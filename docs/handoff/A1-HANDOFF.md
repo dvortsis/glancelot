@@ -3,8 +3,8 @@
 PR 1 of 2 for A1 (PERF-ENUM + F016). The continuation beyond the 100k cap ("Show more") is the stacked PR 2, as the lead approved. It has its own section in this file on its branch.
 
 - **Branch:** `claude/a1-perf-enum`
-- **Code tip:** `bc7b33e`, after the second review's fixes. The commit after it changes only this file and `docs/verification/A1/`. No local full suite ran after `902a765`. By the lead's decision the PR's hosted `viewer` job is the full suite.
-- **Exact base:** `20f1210`, the `main` commit merged in `c353d26`, so the head the reviewer approves can be the head the gate runs on. Not stacked. The second review was against `ac49031`, the first against `3a14044`.
+- **Code tip:** `9ee2cec`, after the third review's fixes. The commit after it changes only this file and `docs/verification/A1/`. The previous tip was `5018b8f`.
+- **Exact base:** `15a8fe8`, the `main` commit merged in `56f4a02`, so the head the reviewer approves can be the head the gate runs on. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
 - **PR:** https://github.com/dvortsis/glancelot/pull/7
 
 ## What a user sees
@@ -44,29 +44,35 @@ The "after" lines are in `docs/verification/A1/traces-after.txt` (`902a765`, gat
 - At 100k the identity baseline is over its byte budget, so no probes run and "done" follows the definitive order closely.
 - Closing during arrival took 13 ms against 29 ms before. The worker stopped at 1279 entries with a 1024-row queue.
 
-## First review: CHANGES REQUIRED, and what changed
+## Third review: CHANGES REQUIRED, and what changed
 
-`docs/verification/A1-REVIEW.md` on `claude/review-a1` (`ec92bb5`), against `e425a90`. Each fix's fail-before evidence is in `docs/verification/A1/mutations-review.txt`.
+`docs/verification/A1-REVIEW-R3.md` on `claude/review-a1`, against `5018b8f`. This round, taken over from the earlier session: merged `main` (`15a8fe8`) first, then one commit per finding, each pushed. Fail-before evidence is in `docs/verification/A1/mutations-review3.txt`.
 
 | Finding | Fix | Tests |
 | --- | --- | --- |
-| **B1.** Keys, Ctrl+A and the scrollbar during arrival were overridden when the placement fired | `settleByUser()` from `Keys.onPressed`, the scrollbar and the right-click handler | `keyboardDuringArrivalIsNotReplaced`, `selectAllDuringArrivalIsNotReplaced`, `scrollbarDuringArrivalKeepsTheView`, `rightClickDuringArrivalIsNotReplaced`, `aKeyBeforeAnyRowKeepsThePlacement` |
-| **B2.** The restore at the definitive order read geometry the view had not laid out | `grid.forceLayout()` in `onLayoutAboutToBeChanged`, and `eeb1c42`'s in `restoreViewport` | `foldersInTheLastRowsKeepTheAnchor`, `definitiveOrderBeforeAnyFrameKeepsTheVisibleRow`, `tryAgainWithTheOrderUnchangedReturnsToTheBrowsedPosition` |
-| **B3.** Try again on a folder that arrives lost the browsed position | `recoveryViewport`, kept when an arrival starts with no rows, restored when `arriving` clears, dropped if the user settles first | `tryAgainOnAnArrivingFolderReturnsToTheBrowsedPosition`, `tryAgainWithTheOrderUnchangedReturnsToTheBrowsedPosition`, `failingAgainKeepsTheBrowsedPositionForTheNextTry`, `scrollingDuringTryAgainWinsOverTheBrowsedPosition` |
-| **B4.** A file renamed while the grid was hidden lost the cursor | `reveal()` waits for the baseline when the cursor has no row; settling covers the whole of `loading` | `renamedWhileHiddenKeepsTheCursor`, `aClickInTheProbeWindowDecidesThePlacement`, `reenteringPlacesTheCursorAtTheDefinitiveOrder` |
-| **B5.** A lost wakeup could leave `loading` stuck | The definitive batch ends the drain whatever the budget clock says | `aFinishedScanIsNotLostAtTheDefinitiveBatch`, with a 7 ms delay injected through a new seam, `beforeDryCheck` |
-| **C1.** The 10k numbers overstated the gain | The table above, this file's summary, the comment in `trace10k` and the PR description | None |
-| **N1.** "1 items so far" | Singular strings, added to `en_XA` | `oneItemSoFarReadsInTheSingular`, `oneMatchSoFarReadsInTheSingular` |
-| **N2.** `cursorRow` stale during arrival | `selectionChanged` after a folder insert and at the definitive order | `cursorRowIsNotifiedWhenRowsMoveAroundIt` |
-| **N5.** Weak oracle in `trace10k` | First row and definitive order compared with the end of loading, not with a fixed 500 ms | `trace10k` |
-| **N7.** PR description | Updated with C1 | None |
+| **Merging `main`** (`56f4a02`) | Conflicts in `CMakeLists.txt` (both test includes kept) and `ui/PhotoGrid.qml`. EN-07 moved the grid's commands into its own `Connections { target: viewer }` chain. The menu-selection settle that sat before that chain now sits inside the four selection branches, so `fit` and the other commands still settle nothing | `menuSelectionDuringArrivalIsNotReplaced`, `otherCommandsDuringArrivalKeepThePlacement`, `command_handlers_ui` |
+| **R3-B1.** With a filter on, the first frame after the definitive order was about 397 lines off (`daa44c4`) | The restore after a reset now runs on the grid's `countChanged`, before any frame. A direct restore in `onModelReset` does not work: the delegate model connects its own one-shot reset handler at about-to-reset time, so it runs after ours, regenerates the view and moves it to the top. Its last step announces the count, so `countChanged` is the first moment the view has regenerated. `Qt.callLater` stays as a fallback for a reset the view did not take | `aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder` (no filter, kind filter, persistent text filter). `definitiveOrderBeforeAnyFrameKeepsTheVisibleRow` gains a row with folders above and a filter (`9ee2cec`), which catches a reset that skips `forceLayout` |
+| **R3-I1.** `theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder` failed 1 run in 4, one line off (`6844ebe`) | Root cause found, in the test's anchor. It took the anchor at release, then folder ticks kept inserting rows above the view. GridView compensates an insert above the view by whole lines, so with 6 columns the rows under the view shift columns and the anchored row can end one line away from where the user still sees it. Reproduced 2 in 12 with tracing: one tick inserted 173 rows, the anchor moved 29 lines and the view 28. The definitive order kept the row actually in view, so it behaved correctly. The test now anchors on the row in view as the definitive order begins, and keeps every other check | `ctest -R '^perf_enum_ui$' --repeat until-fail:20`: 20 of 20, below |
+| **Found during R3-I1:** rows read wrong at the definitive order's about-to signals (`69b9eed`) | The model ended its provisional index before `layoutAboutToBeChanged` and `modelAboutToBeReset`. A reader in those slots, such as the grid remembering its viewport, decoded file rows without the folder offset: the cursor read row 920 instead of 1000. The index now ends inside the change, after the about-to signal, at every path that replaces it | `rowsReadTrueAsTheDefinitiveOrderIsAnnounced` (layout change, a filter's reset) |
+| **R3-I2.** The selection count lagged one batch while a kept selection arrived (`4143b7d`) | Cheap, so fixed, as the review proposed: a tick that admits a key from the kept selection emits `selectionChanged`. The cost is bounded by the kept selection, because select-all during arrival does not extend to rows still arriving | `aKeptSelectionsCountIsAnnouncedAsItsRowsArrive` |
+| **Linux only:** two `perf_enum` tests failed here after the merge (`671e5d3`) | Unchanged by the merge, and not seen on Windows. `trace10k` asserted that the first row comes within half the settle time. On Linux an identity probe is one cheap `stat`, so the probe window that makes this true on Windows is short here (51 to 71 ms of 101). The ratio is now checked on Windows only, and every platform checks first row < settled and definitive <= settled. `definitiveOrderDoesNotWaitForIdentityProbes` relied on probes being slow; it now holds them through the existing seam and asserts the definitive order lands while they are held | `trace10k`, `definitiveOrderDoesNotWaitForIdentityProbes`. 5 runs of `perf_enum` after: 35 of 35 each |
 
-**Both `forceLayout` calls stay, because they fix different paths.** B2's runs before the position is read, and folders landing above the view make that read wrong without it. Mine runs before `contentHeight` is read when the viewport is restored. When the order is unchanged no layout signal fires, so B2's never runs on that path, and Try again would clamp short. Each has a mutation that fails only its own test.
+The review's non-blocking N1 (footer number format) is an open question below, because it changes text outside the granted expression. N2 and N3 carry forward to PR 2 as the review says.
 
-**Not done, from the non-blocking list:**
-- **N3** (a deleted row stays visible until the probes end). It fails safe, and restarting a scan changes the cancellation behaviour the review just cleared, so I'd rather not add that in a fix round.
-- **N4** (a slot that changes folder synchronously in `countChanged`). No caller does this today, and I could not build a test that fails reliably without a further seam.
-- **N6** (`fs_watch` log line shows zeros). No oracle reads it.
+**Mutation run.** 33 mutations at `671e5d3`, 26 caught on the first run. Two survived because no test reached them, and both are caught at `9ee2cec`:
+
+- `r3b1-reset-layout-not-forced` (`onModelAboutToBeReset` without `grid.forceLayout()`): caught by the new folders-and-filter row of `definitiveOrderBeforeAnyFrameKeepsTheVisibleRow`.
+- `cursor-tick-silent`: caught by `cursorRowIsNotifiedWhenRowsMoveAroundIt`, which the first run did not name.
+
+Five survive and are equivalent at this head. I kept the code, because it is cheap and guards paths that may change:
+
+- `totals-kept-past-selectionChanged`. Every selection command also emits `dataChanged` for the rows it changes, which forgets the totals.
+- `totals-kept-past-countChanged`. Every count change comes with a row signal that forgets them.
+- `totals-kept-past-directoryChanged`. `setDirectory` resets the model and emits `selectionChanged`.
+- `totals-kept-past-layoutChanged`. A layout change keeps the same rows and selection, and the totals do not depend on order.
+- `no-changing-rows-in-a-tick`. A tick appends rows and updates the index before it emits, and row lookups check the key, so a reader inside a tick gets true rows either way.
+
+The second review's run caught some of these. The likely reason is the early provisional clear fixed in `69b9eed`, which let a wrong reading be cached during publication.
 
 ## Second review: CHANGES REQUIRED, and what changed
 
@@ -97,9 +103,44 @@ The totals now come from the selected keys, once, and are kept until the rows or
 
 **Not done, from the non-blocking list:** N3 (any non-modifier key settles, Tab included), which follows the first review's suggestion, and N4 (a fixed 200 ms wait in `aFinishedScanIsNotLostAtTheDefinitiveBatch`), which cannot fail falsely.
 
+## First review: CHANGES REQUIRED, and what changed
+
+`docs/verification/A1-REVIEW.md` on `claude/review-a1` (`ec92bb5`), against `e425a90`. Each fix's fail-before evidence is in `docs/verification/A1/mutations-review.txt`.
+
+| Finding | Fix | Tests |
+| --- | --- | --- |
+| **B1.** Keys, Ctrl+A and the scrollbar during arrival were overridden when the placement fired | `settleByUser()` from `Keys.onPressed`, the scrollbar and the right-click handler | `keyboardDuringArrivalIsNotReplaced`, `selectAllDuringArrivalIsNotReplaced`, `scrollbarDuringArrivalKeepsTheView`, `rightClickDuringArrivalIsNotReplaced`, `aKeyBeforeAnyRowKeepsThePlacement` |
+| **B2.** The restore at the definitive order read geometry the view had not laid out | `grid.forceLayout()` in `onLayoutAboutToBeChanged`, and `eeb1c42`'s in `restoreViewport` | `foldersInTheLastRowsKeepTheAnchor`, `definitiveOrderBeforeAnyFrameKeepsTheVisibleRow`, `tryAgainWithTheOrderUnchangedReturnsToTheBrowsedPosition` |
+| **B3.** Try again on a folder that arrives lost the browsed position | `recoveryViewport`, kept when an arrival starts with no rows, restored when `arriving` clears, dropped if the user settles first | `tryAgainOnAnArrivingFolderReturnsToTheBrowsedPosition`, `tryAgainWithTheOrderUnchangedReturnsToTheBrowsedPosition`, `failingAgainKeepsTheBrowsedPositionForTheNextTry`, `scrollingDuringTryAgainWinsOverTheBrowsedPosition` |
+| **B4.** A file renamed while the grid was hidden lost the cursor | `reveal()` waits for the baseline when the cursor has no row; settling covers the whole of `loading` | `renamedWhileHiddenKeepsTheCursor`, `aClickInTheProbeWindowDecidesThePlacement`, `reenteringPlacesTheCursorAtTheDefinitiveOrder` |
+| **B5.** A lost wakeup could leave `loading` stuck | The definitive batch ends the drain whatever the budget clock says | `aFinishedScanIsNotLostAtTheDefinitiveBatch`, with a 7 ms delay injected through a new seam, `beforeDryCheck` |
+| **C1.** The 10k numbers overstated the gain | The table above, this file's summary, the comment in `trace10k` and the PR description | None |
+| **N1.** "1 items so far" | Singular strings, added to `en_XA` | `oneItemSoFarReadsInTheSingular`, `oneMatchSoFarReadsInTheSingular` |
+| **N2.** `cursorRow` stale during arrival | `selectionChanged` after a folder insert and at the definitive order | `cursorRowIsNotifiedWhenRowsMoveAroundIt` |
+| **N5.** Weak oracle in `trace10k` | First row and definitive order compared with the end of loading, not with a fixed 500 ms | `trace10k` |
+| **N7.** PR description | Updated with C1 | None |
+
+**Both `forceLayout` calls stay, because they fix different paths.** B2's runs before the position is read, and folders landing above the view make that read wrong without it. Mine runs before `contentHeight` is read when the viewport is restored. When the order is unchanged no layout signal fires, so B2's never runs on that path, and Try again would clamp short. Each has a mutation that fails only its own test.
+
+**Not done, from the non-blocking list:**
+- **N3** (a deleted row stays visible until the probes end). It fails safe, and restarting a scan changes the cancellation behaviour the review just cleared, so I'd rather not add that in a fix round.
+- **N4** (a slot that changes folder synchronously in `countChanged`). No caller does this today, and I could not build a test that fails reliably without a further seam.
+- **N6** (`fs_watch` log line shows zeros). No oracle reads it.
+
 ## Files changed
 
-Grant check, `git diff --name-only 20f1210..bc7b33e`, with `docs/` left out of the list:
+**Third round.** The grant check the brief asked for, `git diff --name-only 5018b8f..9ee2cec`, lists 51 files, because it includes everything `main` brought in through the merge (EN-07, the Conventional Commits tooling and their docs). This round's own changes, `git diff --name-only 56f4a02..9ee2cec`:
+
+```text
+src/app/directory_entry_model.cpp
+tests/perf_enum_tests.cpp
+tests/perf_enum_ui_tests.cpp
+ui/PhotoGrid.qml
+```
+
+All four were already in the PR's grant. The merge commit itself resolved `CMakeLists.txt` and `ui/PhotoGrid.qml` and changed nothing else of this PR's. Against `main`, `git diff --name-only 15a8fe8..9ee2cec` outside `docs/` is the same list as below, which the earlier rounds justified. No file under `.github/`, `scripts/ci/`, `scripts/lead-*` or `docs/WORK-QUEUE.yaml` is changed by this PR. No UI string changed this round, so the catalog is as it was.
+
+**Earlier rounds.** Grant check, `git diff --name-only 20f1210..bc7b33e`, with `docs/` left out of the list:
 
 ```text
 CMakeLists.txt
@@ -142,7 +183,133 @@ Everything is in the brief's grant except these, which it allows or the lead gra
 
 ## Tests
 
-**After the second review, at `bc7b33e`, with `main` at `20f1210` merged in.** The first 19 ran in a build slot. `folder_grid`, `input_ui` and `fs_watch_budget` ran under the gate lock, and the traces after them. Everything passed on its first run. No budget oracle changed.
+**Third round, in a Linux cloud session** (Ubuntu, Qt 6.8.3 `gcc_64`, Release, offscreen), built with `scripts/linux-bootstrap.sh`. There is no gate lock here: the budget suites ran with nothing else running, and the full suite ran alone at `-j1`.
+
+**Straight after merging `main` (`56f4a02`),** the targeted suites. `perf_enum`'s two failures are Linux-only and came before any fix this round: the merge changed no model or test file. `671e5d3` fixes both tests (see the third review's table).
+
+```text
+ 1/16 Test  #4: directory_listing ................   Passed    0.77 sec
+ 2/16 Test #16: directory_model ..................   Passed    3.27 sec
+ 3/16 Test #20: grid_search ......................   Passed    0.13 sec
+ 4/16 Test #21: grid_density .....................   Passed    0.08 sec
+ 5/16 Test  #7: viewer_acceptance ................   Passed    5.24 sec
+ 6/16 Test #26: fs_watch_ui ......................   Passed    2.33 sec
+ 7/16 Test #30: filter ...........................   Passed    1.58 sec
+ 8/16 Test #41: recovery_startup .................   Passed    0.19 sec
+ 9/16 Test #40: recovery .........................   Passed   10.93 sec
+10/16 Test #43: recovery_process .................   Passed   23.95 sec
+11/16 Test #48: translation_coverage_ui ..........   Passed   18.18 sec
+12/16 Test #44: tabs_recovery ....................   Passed   53.17 sec
+13/16 Test #51: command_handlers_ui ..............   Passed   23.33 sec
+14/16 Test #52: perf_enum ........................***Failed    8.04 sec
+FAIL!  : PerfEnumTests::trace10k() 'second.firstRowMs < second.settledMs / 2' returned FALSE. (10k first row took 71 of 101 ms)
+FAIL!  : PerfEnumTests::definitiveOrderDoesNotWaitForIdentityProbes() 'definitiveWhileLoading' returned FALSE. (the definitive order waited for the identity baseline)
+15/16 Test #53: perf_enum_ui .....................   Passed   32.08 sec
+16/16 Test #56: stack_confirm_ui .................   Passed   98.76 sec
+94% tests passed, 1 tests failed out of 16
+Total Test time (real) = 177.48 sec
+```
+
+**R3-I1, at `6844ebe`:** `ctest -R '^perf_enum_ui$' --repeat until-fail:20`, quiet machine:
+
+```text
+    Test #53: perf_enum_ui .....................   Passed   34.36 sec
+    Test #53: perf_enum_ui .....................   Passed   34.82 sec
+    Test #53: perf_enum_ui .....................   Passed   32.61 sec
+    Test #53: perf_enum_ui .....................   Passed   32.61 sec
+    Test #53: perf_enum_ui .....................   Passed   32.90 sec
+    Test #53: perf_enum_ui .....................   Passed   34.21 sec
+    Test #53: perf_enum_ui .....................   Passed   33.90 sec
+    Test #53: perf_enum_ui .....................   Passed   33.28 sec
+    Test #53: perf_enum_ui .....................   Passed   32.48 sec
+    Test #53: perf_enum_ui .....................   Passed   34.49 sec
+    Test #53: perf_enum_ui .....................   Passed   32.86 sec
+    Test #53: perf_enum_ui .....................   Passed   33.17 sec
+    Test #53: perf_enum_ui .....................   Passed   32.10 sec
+    Test #53: perf_enum_ui .....................   Passed   31.60 sec
+    Test #53: perf_enum_ui .....................   Passed   31.80 sec
+    Test #53: perf_enum_ui .....................   Passed   31.40 sec
+    Test #53: perf_enum_ui .....................   Passed   31.98 sec
+    Test #53: perf_enum_ui .....................   Passed   32.11 sec
+    Test #53: perf_enum_ui .....................   Passed   31.94 sec
+1/1 Test #53: perf_enum_ui .....................   Passed   31.79 sec
+100% tests passed, 0 tests failed out of 1
+Total Test time (real) = 656.43 sec
+```
+
+**At the code tip `9ee2cec`,** `input_ui` and `fs_watch_budget`, which the reviewer did not reach, then the full offscreen suite. Both passed on their first run, and so did every budget-labelled suite in the full run, so nothing was rerun.
+
+```text
+1/2 Test #13: input_ui .........................   Passed   49.29 sec
+2/2 Test #24: fs_watch_budget ..................   Passed   14.15 sec
+100% tests passed, 0 tests failed out of 2
+Total Test time (real) =  63.45 sec
+```
+
+```text
+ 1/56 Test  #1: selection_export .................   Passed    0.03 sec
+ 2/56 Test  #2: perf_trace .......................   Passed    0.03 sec
+ 3/56 Test  #3: navigation .......................   Passed    0.13 sec
+ 4/56 Test  #4: directory_listing ................   Passed    0.57 sec
+ 5/56 Test  #5: file_operations ..................   Passed    0.01 sec
+ 6/56 Test  #6: startup_window_geometry ..........   Passed    0.00 sec
+ 7/56 Test  #7: viewer_acceptance ................   Passed    4.95 sec
+ 8/56 Test  #8: thumbnails .......................   Passed    3.68 sec
+ 9/56 Test  #9: folder_tree ......................   Passed    5.97 sec
+10/56 Test #10: pane_layout ......................   Passed    0.52 sec
+11/56 Test #11: window_slots .....................   Passed   14.89 sec
+12/56 Test #12: folder_grid ......................   Passed  146.23 sec
+13/56 Test #13: input_ui .........................   Passed   49.99 sec
+14/56 Test #14: pathbar_ui .......................   Passed    2.30 sec
+15/56 Test #15: file_operation_service ...........   Passed    0.98 sec
+16/56 Test #16: directory_model ..................   Passed    2.96 sec
+17/56 Test #17: viewport .........................   Passed    0.03 sec
+18/56 Test #18: themes ...........................   Passed    0.16 sec
+19/56 Test #19: platform_integration .............   Passed    0.47 sec
+20/56 Test #20: grid_search ......................   Passed    0.10 sec
+21/56 Test #21: grid_density .....................   Passed    0.08 sec
+22/56 Test #22: ui_settings ......................   Passed    0.42 sec
+23/56 Test #23: fs_watch .........................   Passed   69.68 sec
+24/56 Test #24: fs_watch_budget ..................   Passed   15.00 sec
+25/56 Test #25: late_baseline ....................   Passed    0.95 sec
+26/56 Test #26: fs_watch_ui ......................   Passed    1.86 sec
+27/56 Test #27: favorites ........................   Passed    0.06 sec
+28/56 Test #28: folder_history ...................   Passed    0.01 sec
+29/56 Test #29: shortcuts_help ...................   Passed    0.24 sec
+30/56 Test #30: filter ...........................   Passed    1.48 sec
+31/56 Test #31: cache ............................   Passed    2.31 sec
+32/56 Test #32: io_scheduler .....................   Passed    0.06 sec
+33/56 Test #33: metadata .........................   Passed    0.02 sec
+34/56 Test #34: animation ........................   Passed    0.38 sec
+35/56 Test #35: mutation .........................   Passed    0.06 sec
+36/56 Test #36: copy_move ........................   Passed    0.63 sec
+37/56 Test #37: copy_safety ......................   Passed    0.13 sec
+38/56 Test #38: format ...........................   Passed    0.02 sec
+39/56 Test #39: monitor_output ...................   Passed    1.98 sec
+40/56 Test #40: recovery .........................   Passed   10.73 sec
+41/56 Test #41: recovery_startup .................   Passed    0.15 sec
+42/56 Test #42: recovery_controller ..............   Passed   12.19 sec
+43/56 Test #43: recovery_process .................   Passed   23.20 sec
+44/56 Test #44: tabs_recovery ....................   Passed   52.98 sec
+45/56 Test #45: contract_headers .................   Passed    0.01 sec
+46/56 Test #46: monitor_customization ............   Passed    7.02 sec
+47/56 Test #47: monitor_customization_ui .........   Passed   14.77 sec
+48/56 Test #48: translation_coverage_ui ..........   Passed   17.82 sec
+49/56 Test #49: layout_presets_ui ................   Passed   21.03 sec
+50/56 Test #50: command_routing ..................   Passed    5.36 sec
+51/56 Test #51: command_handlers_ui ..............   Passed   25.25 sec
+52/56 Test #52: perf_enum ........................   Passed    8.12 sec
+53/56 Test #53: perf_enum_ui .....................   Passed   35.16 sec
+54/56 Test #54: reference_pin ....................   Passed   15.40 sec
+55/56 Test #55: export_ui ........................   Passed   16.41 sec
+56/56 Test #56: stack_confirm_ui .................   Passed   96.97 sec
+100% tests passed, 0 tests failed out of 56
+Total Test time (real) = 691.92 sec
+```
+
+The QTest totals of the two A1 suites at `9ee2cec`: `perf_enum` 35 passed, 0 failed; `perf_enum_ui` 43 passed, 0 failed, 1 skipped (`traceSelectionChangedCost`, opt-in).
+
+**Earlier rounds.** **After the second review, at `bc7b33e`, with `main` at `20f1210` merged in.** The first 19 ran in a build slot. `folder_grid`, `input_ui` and `fs_watch_budget` ran under the gate lock, and the traces after them. Everything passed on its first run. No budget oracle changed.
 
 ```text
  1/19 Test  #4: directory_listing ................   Passed   16.74 sec
@@ -276,6 +443,12 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Fail-before evidence
 
+- **Third review's fixes:** `docs/verification/A1/mutations-review3.txt`. Each new or changed assertion fails with its fix removed:
+  - R3-B1: the kind and text filter rows fail at 397 lines with the restore deferred, and again with a direct restore in `onModelReset`. The unfiltered row passes, so the test measures the reset path. The new folders-and-filter row fails when the reset skips `forceLayout`.
+  - R3-I1: the changed test still fails the second review's mutation (`r2b2-restore-deferred`), at 297, 287 and 273 lines.
+  - The provisional index: both rows of `rowsReadTrueAsTheDefinitiveOrderIsAnnounced` fail ("the cursor reads row 920") with the index ended before the about-to signal.
+  - R3-I2: `aKeptSelectionsCountIsAnnouncedAsItsRowsArrive` fails with the flag removed (lagging 1, expected 0), as the review's probe did.
+  - The Linux probe-ordering change: `definitiveOrderDoesNotWaitForIdentityProbes` fails when the probes run before the definitive order ("the definitive order waited for the identity probes").
 - **Against base:** the public-API tests were written first and four failed on `main`: `trace100k` (no partial rows), `arrivedRowsDoNotMoveUntilTheDefinitiveOrder` (nothing arrived, since renamed `arrivedRowsKeepTheirOrderUntilTheDefinitiveOrder`), `newerFolderOpenedDuringArrivalWins` and `closingDuringArrivalIsBounded` (no arrival to catch). The output is at the end of `docs/verification/A1/traces-before.txt`: `Totals: 3 passed, 4 failed`. The seam and `arriving` tests do not compile on base, so they are covered by mutations.
 - **Second review's fixes:** `docs/verification/A1/mutations-review2.txt`. 23 mutations, all of which fail their named tests. My first accessible-press test used an image row, so pressing it opened the photo and the test failed for that reason, with or without the fix. It now uses a non-photo row, and the mutation was rerun. `totals-never-cached` fails only because its readings change, since caching is a speed change. The measure above is its real evidence.
 - **First review's fixes and menu selections:** `docs/verification/A1/mutations-review.txt`. 21 mutations, all of which fail their named tests. Without the fix, `menuSelectionDuringArrivalIsNotReplaced` fails for all four commands. One survived its first run (`b3-failing-again-forgets`), because its test failed before any row arrived. The test now fails with rows showing.
@@ -298,9 +471,17 @@ Budget and listing tests from that run, oracles unchanged:
 - Refresh during arrival finishes, then refreshes. A sort change restarts. A filter projects each batch.
 - A screen reader's press, and the grid's own buttons, during arrival keep what they chose.
 - A reader inside a merge gets totals from the rows, not from an index that lags them.
+- A filter's definitive order (a reset) keeps the view, with and without folders above it, and a reader of the about-to signals gets true rows.
 
 ## Decisions taken
 
+- **Third round: the settle for menu selections moved into EN-07's chain.** EN-07 moved the grid's command handling into its own `Connections { target: viewer }`. The settle now sits in the four selection branches, beside the call it guards, rather than in a separate check before the chain. A command the grid does not own still settles nothing.
+- **Third round: the restore after a reset waits for `countChanged`.** Qt 6.8.3's delegate model connects a one-shot reset handler at about-to-reset time, so any `onModelReset` of ours runs before the view regenerates and is undone by it. The view's `countChanged` is emitted at the end of that same regeneration, before any frame, so the restore goes there. I considered connecting late (after the delegate model) and a `Qt.callLater` with a forced frame skip. The first depends on connection order Qt does not promise, and the second is the bug. `Qt.callLater` stays only as a fallback if the view did not take the reset.
+- **Third round: R3-I1 fixed in the test, and the product drift accepted.** The one-line miss is GridView's insert compensation during arrival, not the definitive order. The definitive order keeps the row the user sees, which is what the test now checks. Compensating inserts above the view to the row rather than the line would need the grid to reposition on every tick, which is the jump this PR avoids. See the open question.
+- **Third round: the provisional index ends inside each change.** Found while chasing R3-I1, and fixed in the model rather than the grid, so any reader of the about-to signals gets true rows.
+- **Third round: R3-I2 fixed, not deferred.** It cost one flag per tick and one hash lookup per arriving row while a selection is kept.
+- **Third round: Linux-only test changes.** The half-the-settle-time ratio in `trace10k` is a Windows property (probes are costly there), so it is asserted on Windows only. The probe-ordering test holds the probes through the seam instead of relying on them being slow, which makes it hold on any platform.
+- **Third round: five equivalent mutants kept.** See the third review's section. The code they remove is defensive and cheap.
 - **Probes run after the definitive order, not before.** The advisor suggested probing before publishing. The baseline showed enumeration at about 25 ms and sorting at about 60 ms out of 1.5 s at 10k, so nearly all the wait was probes. Publishing first is the change that moves time to first row. This needed `arriving`, because `loading` now outlives the final order. Lead approved.
 - **Tuning:** patience 120 ms, slow floor 1000 ms, minimum 2048 rows, 2048 rows per batch, 100 ms flush, 16,384 rows queued. GUI drain is 6 ms in each 16 ms tick, with at most one folder insert and one file insert. These are starting points set from the traces above.
 - **Definitive order as `layoutChanged` with `VerticalSortHint`, not a reset:** QML rebinds delegates in place and keeps `contentY`. No signal if the order is unchanged. Tested through the shipped `ui/Main.qml`.
@@ -318,15 +499,19 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Open questions for the lead
 
-None. The lead answered the review's two product questions: Select all stays on the rows that have arrived, and the footer says so.
+1. **Line drift while rows arrive above the view.** During arrival, a folder tick that inserts rows above the view can leave the row under the pointer one line higher or lower, because GridView compensates by whole lines (R3-I1's cause). The definitive order no longer adds to it. Fixing it means repositioning on every tick. I left it, since nothing jumps at the definitive order and the drift is at most one line per tick. Is that acceptable?
+2. **The review's N1, footer number format.** While arriving the footer formats counts with `toLocaleString` ("1,024 selected of 1,024 so far"); once settled the existing branches do not ("1024 selected"). Making the settled branches match changes text outside the one granted expression, so I did not. Should PR 2 or a follow-up take it?
+
+The lead answered the second review's two product questions: Select all stays on the rows that have arrived, and the footer says so.
 
 ## Not verified
 
 - A slow or dead network share. The patience, floor and flush paths are covered through the seam only.
 - Physical hardware and a real display. All UI evidence is offscreen with the software backend. The first-frame check reads the view at the definitive order itself, but how a threaded render loop schedules that frame is not verified.
 - Selection cost at 1,000,000 rows. Measured at 100,000 only. With every row selected it is about 18 ms there, so about ten times that at a million.
-- `docker build` was not part of my run, and no local full suite ran after `902a765`, so `main`'s merge has only the targeted runs above. The hosted `viewer` job and the lead's tester cover the head.
+- `docker build` and the Windows gate were not part of the third round: it ran in a Linux cloud session. The full offscreen suite ran on Linux at `9ee2cec` (above). The hosted `viewer` job and the lead's tester cover Windows.
+- The third review's scratch UI probe for the kept-selection chip. R3-I2 is covered at the model, as the review's own probe was.
 
 ## UI skills
 
-`application-interface-design` was read before the QML edits. The visible changes in this PR are the "so far" wording in the existing count label and in the footer, with no new control or layout. `layout-spacing`, `component-geometry`, `responsive-layout` and `typography-ui` were read for the banner in PR 2.
+`application-interface-design` was read again in the third round. That round's QML changes are not visible: they move where the view is restored and where a selection settles. `application-interface-design` was read before the earlier QML edits. The visible changes in this PR are the "so far" wording in the existing count label and in the footer, with no new control or layout. `layout-spacing`, `component-geometry`, `responsive-layout` and `typography-ui` were read for the banner in PR 2.
