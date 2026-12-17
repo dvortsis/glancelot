@@ -225,6 +225,14 @@ Rectangle {
         const offset = row >= 0 ? Math.floor(row / columns) * grid.cellHeight + saved.offset : saved.scroll
         grid.contentY = grid.originY + Math.max(0, Math.min(offset, grid.contentHeight - grid.height))
     }
+    // Set by a model reset until the view has regenerated over the new rows; restoreAfterReset consumes it once.
+    property var viewportAfterReset: null
+    function restoreAfterReset() {
+        const pending = viewportAfterReset
+        if (!pending) return
+        viewportAfterReset = null
+        restoreViewport(pending.saved)
+    }
     // Failing again leaves no rows to return to, so the position waits for the next try.
     function settleRecovery(saved) {
         if (fileGrid.count === 0) resetViewport = saved
@@ -324,8 +332,14 @@ Rectangle {
             if (recovery) Qt.callLater(panel.settleRecovery, recovery) // with or without a layout change
         }
         function onCountChanged() { if (panel.visible && fileGrid.arriving && panel.placeCursor && panel.revealPath.length) Qt.callLater(panel.reveal) }
-        function onModelAboutToBeReset() { panel.rememberViewport() }
-        function onModelReset() { Qt.callLater(panel.restoreViewport, panel.resetViewport) }
+        // A reset (a filtered listing's definitive order, a refresh): the view only takes it after this handler, in the
+        // delegate model's own one-shot modelReset connection, where it regenerates at the top and then announces its
+        // count. The restore waits for that announcement, so it lands before any frame, as onLayoutChanged's does.
+        function onModelAboutToBeReset() { grid.forceLayout(); panel.rememberViewport() }
+        function onModelReset() {
+            panel.viewportAfterReset = { saved: panel.resetViewport }
+            Qt.callLater(panel.restoreAfterReset) // in case the view did not take the reset
+        }
         // The definitive order of a listing that arrived: same rows, same delegates, same visible item.
         // The last rows and this can come in one call, and the view applies rows in a frame: lay them out first, so the
         // position read here and the rows it is read against agree.
@@ -651,6 +665,7 @@ Rectangle {
                                Math.ceil(height / Math.max(1, Math.floor(panel.currentBucketSize / panel.columns) - 4)))
         cacheBuffer: cellHeight // one extra row; requests disappear with delegates and the hidden model
         boundsBehavior: Flickable.StopAtBounds
+        onCountChanged: panel.restoreAfterReset() // after a reset the view announces its count once it has regenerated
         onMovementStarted: panel.settleByUser()
         keyNavigationEnabled: false
         activeFocusOnTab: true
@@ -1187,13 +1202,14 @@ Rectangle {
             }
             // F009
             else if (id === "view-details") panel.details = !panel.details
-            // INPUT-02
+            // INPUT-02. A selection made from a menu or key is as explicit as one made with a click: it settles an arriving
+            // listing's placement first (A1), as the Clear and Invert buttons do.
             else if (id === "grid-open") panel.activate()
             else if (id === "grid-up") panel.goUp()
-            else if (id === "grid-select-all") fileGrid.selectAll()
-            else if (id === "select-all") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) fileGrid.selectAll() }
-            else if (id === "clear-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) fileGrid.clearSelection() }
-            else if (id === "invert-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) fileGrid.invertSelection() }
+            else if (id === "grid-select-all") { panel.settleByUser(); fileGrid.selectAll() }
+            else if (id === "select-all") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.selectAll() } }
+            else if (id === "clear-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.clearSelection() } }
+            else if (id === "invert-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.invertSelection() } }
             else if (id === "grid-zoom-in") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomIn() }
             else if (id === "grid-zoom-out") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomOut() }
             else if (id === "grid-zoom-reset") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.resetZoom() }

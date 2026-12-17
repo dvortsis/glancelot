@@ -198,8 +198,12 @@ struct DirectoryEntryModel::Private {
         emit q->arrivingChanged();
         if (couldLoadMore != canLoadMore()) emit q->directoryChanged();
     }
-    void applyFilter() {
+    // The rows stay provisional, and rowOfKey reads `index` by segment, until the row signals that replace them: a
+    // reader woken by an about-to signal (the view saving what it shows) still finds the rows it is about to lose.
+    void endProvisional() { provisional = false; provisionalFolders = 0; }
+    void applyFilter(bool definitive = false) {
         q->beginResetModel();
+        if (definitive) endProvisional();
         retireRows(std::move(rows), std::move(index));
         rows = {}; index = {};
         if (provisional) {
@@ -365,8 +369,9 @@ struct DirectoryEntryModel::Private {
         if (totalsBefore) selectionTotals = SelectionTotals{totalsBefore->count + added.count, totalsBefore->bytes + added.bytes};
         else selectionTotals.reset();
         // Every selectionChanged re-reads the selection, so this says only what changed: the cursor's row moved below
-        // inserted folders, or it has just arrived.
-        if (rowOfKey(cursorKey) != cursorBefore) emit q->selectionChanged();
+        // inserted folders or has just arrived, or a selected row arrived. Only a kept selection's keys can arrive
+        // selected (select-all during arrival covers the rows already here), so that costs at most one signal per tick.
+        if (added.count > 0 || rowOfKey(cursorKey) != cursorBefore) emit q->selectionChanged();
         if (!folders.empty() || !files.empty()) emit q->countChanged();
         keepTotals = false;
         if (provisional && !accessible) { accessible = true; emit q->directoryChanged(); } // recovering: rows, not the failure, are showing
@@ -446,12 +451,11 @@ struct DirectoryEntryModel::Private {
 #endif
                 if (int(rows.size()) != oldCount) emit q->countChanged();
             } else {
-                provisional = false; provisionalFolders = 0;
                 retireListing(std::move(rawListing));
                 rawListing = std::move(listing);
                 retireRows(std::move(rawListing.rawRows), {});
                 rawListing.rawRows = {};
-                applyFilter();
+                applyFilter(true);
             }
 #ifdef GLANCELOT_FS_WATCH_TESTING
             publicationStats.projectionMs=phase.restart();
@@ -534,8 +538,7 @@ struct DirectoryEntryModel::Private {
         QElapsedTimer scanClock;scanClock.start();
 #endif
         auto& incoming = listing.rows;
-        const bool arrived = std::exchange(provisional, false);
-        provisionalFolders = 0;
+        const bool arrived = provisional; // every path below ends it where it replaces the index
         if (rows.empty() || incoming.empty()) { reset(std::move(listing)); return; }
         // A file-content notification usually leaves membership and order intact.
         // Prove that directly before building survivors and repeatedly hashing
@@ -615,6 +618,7 @@ struct DirectoryEntryModel::Private {
             }
         }
         index = std::move(listing.index);
+        endProvisional();
         if (firstChanged >= 0) emit q->dataChanged(q->index(firstChanged), q->index(lastChanged));
     }
     // Publishes a new order of the same rows. VerticalSortHint makes QML item views rebind in place instead of resetting.
@@ -628,6 +632,7 @@ struct DirectoryEntryModel::Private {
         retireRows(std::move(rows), std::move(index));
         rows = std::move(listing.rows);
         index = std::move(listing.index);
+        endProvisional();
         QModelIndexList after;
         after.reserve(before.size());
         for (const auto& key : keys) after << q->index(index.value(key, -1));
@@ -639,6 +644,7 @@ struct DirectoryEntryModel::Private {
         QElapsedTimer resetClock;resetClock.start();
 #endif
         q->beginResetModel();
+        endProvisional();
         retireRows(std::move(rows), std::move(index));
         rows = std::move(listing.rows);
         index = std::move(listing.index);
@@ -652,9 +658,9 @@ struct DirectoryEntryModel::Private {
     // or freeing that many rows here would stall the GUI, so the worker made the copy and the pool frees the old rows.
     // Selection is by key, and the view restores its anchor after a reset.
     void replaceRows(Listing listing) {
-        // A sort can land on rows still in arrival order: those positions are by segment, and these are not.
-        provisional = false; provisionalFolders = 0;
         q->beginResetModel();
+        // A sort can land on rows still in arrival order: those positions are by segment, and these are not.
+        endProvisional();
         auto old = std::make_shared<Listing>(std::move(rawListing));
         old->rawRows = std::move(rows);
         rows = std::move(listing.rows);
@@ -667,15 +673,14 @@ struct DirectoryEntryModel::Private {
     }
     template <typename T> void retire(std::shared_ptr<T> old) { retirePool->start([old = std::move(old)]() mutable { old.reset(); }); }
     void release() {
-        provisional = false; provisionalFolders = 0;
-        if (!rows.empty() || !rawListing.rows.empty()) {
-            q->beginResetModel();
-            retireRows(std::move(rows), std::move(index));
-            retireListing(std::move(rawListing));
-            rows = {}; index = {}; rawListing = {};
-            q->endResetModel();
-            emit q->countChanged();
-        }
+        if (rows.empty() && rawListing.rows.empty()) { endProvisional(); return; }
+        q->beginResetModel();
+        endProvisional();
+        retireRows(std::move(rows), std::move(index));
+        retireListing(std::move(rawListing));
+        rows = {}; index = {}; rawListing = {};
+        q->endResetModel();
+        emit q->countChanged();
     }
     void changedRows(const QSet<QString>& keys, const QList<int>& roles) {
         // Past a few rows, one signal over every row is cheaper than finding each one.

@@ -306,11 +306,17 @@ private slots:
         listAndReport("10k-warm", ten.path(), kTenThousand, second);
         if (QTest::currentTestFailed()) return;
         QVERIFY2(std::max(first.worstGapMs, second.worstGapMs) < kGuiGapBudgetMs, "10k listing stalled the GUI thread");
-        // R1: useful content does not wait for per-file identity probes, which are nearly all of the wait. On base, the
-        // first row and the end of loading came together, at about 530 to 920 ms on this machine under one gate lock.
+        // R1: useful content does not wait for per-file identity probes. definitiveOrderDoesNotWaitForIdentityProbes
+        // proves the order on every platform by holding the probes; this records what it is worth.
+        QVERIFY2(second.firstRowMs < second.settledMs, qPrintable(QString("10k first row took %1 of %2 ms").arg(second.firstRowMs).arg(second.settledMs)));
+        QVERIFY(second.definitiveMs <= second.settledMs);
+#ifdef Q_OS_WIN
+        // On Windows the probes are nearly all of the wait. On base, the first row and the end of loading came together,
+        // at about 530 to 920 ms on the gate machine under one gate lock. On Linux a probe is one stat, the listing
+        // settles in about 100 ms and reading takes about half of it, so the ratio says nothing there.
         QVERIFY2(second.firstRowMs < second.settledMs / 2, qPrintable(QString("10k first row took %1 of %2 ms").arg(second.firstRowMs).arg(second.settledMs)));
         QVERIFY2(second.definitiveMs < second.settledMs / 2, qPrintable(QString("10k definitive order took %1 of %2 ms").arg(second.definitiveMs).arg(second.settledMs)));
-        QVERIFY(second.definitiveMs <= second.settledMs);
+#endif
     }
     void trace100k() {
         QVERIFY(ensure(hundred, hundredReady, kHundredThousand));
@@ -446,16 +452,22 @@ private slots:
     void definitiveOrderDoesNotWaitForIdentityProbes() {
         QTemporaryDir dir; QVERIFY(generate(dir.path(), 3000));
         directory_scan::testSeam = {}; // shipped tuning, real files, real probes
+        // The probes wait until the order has been seen. Where they are quick (Linux: one stat each) the whole listing
+        // can otherwise finish before the GUI drains the definitive batch, and the check would depend on the disk.
+        ProbeHold hold; hold.install();
+        const auto cleanup = qScopeGuard([&] { hold.release(); directory_scan::testSeam = {}; });
         DirectoryEntryModel model; model.setActive(true);
         bool definitiveWhileLoading = false; int rowsAtDefinitive = -1;
         connect(&model, &DirectoryEntryModel::arrivingChanged, this, [&] {
             if (model.arriving()) return;
             rowsAtDefinitive = model.count();
             // Next turn of the event loop: the end of a whole listing clears `arriving` and `loading` in one call.
-            QTimer::singleShot(0, &model, [&] { definitiveWhileLoading = model.loading(); });
+            QTimer::singleShot(0, &model, [&] { definitiveWhileLoading = model.loading(); hold.release(); });
         });
         model.setDirectory(dir.path());
         QVERIFY(model.arriving());
+        QTRY_VERIFY_WITH_TIMEOUT(hold.entered->load(), 30000);
+        QTRY_VERIFY2_WITH_TIMEOUT(rowsAtDefinitive >= 0, "the definitive order waited for the identity probes", 10000);
         QTRY_VERIFY_WITH_TIMEOUT(!model.loading(), 30000);
         QVERIFY(!model.arriving());
         QCOMPARE(rowsAtDefinitive, 3000);
@@ -1676,6 +1688,78 @@ private slots:
         f.held.release();
         QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && model.count() == 2000, 10000);
         QCOMPARE(model.pathAt(model.cursorRow()), f.path);
+    }
+    // R3-I2: a kept selection whose other rows arrive in ticks that do not move the cursor. The count, bytes and summary
+    // grow with each of them, so each is announced.
+    void aKeptSelectionsCountIsAnnouncedAsItsRowsArrive() {
+        QTemporaryDir dir;
+        FakeFolder plain, held;
+        plain.total = held.total = 2000; held.heldAfter = 1024;
+        plain.name = held.name = [](int i) { return QString("f%1.png").arg(2000 - i, 5, 10, QChar('0')); };
+        auto hold = std::make_shared<std::atomic_bool>(false);
+        SeamScope seam(nullptr);
+        directory_scan::testSeam.enumerator = [a = plain.enumerator(), b = held.enumerator(), hold](
+            const std::filesystem::path& d, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
+            return (hold->load() ? b : a)(d, hidden, cancel, limit, sink);
+        };
+        DirectoryEntryModel model; model.setActive(true);
+        model.setDirectory(dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && model.count() == 2000, 10000);
+        // Rows 100, 1500 and 1900 arrive at positions 1899, 499 and 99: the last two, the cursor's among them, come before
+        // the hold, and row 100's file arrives in a later tick that leaves the cursor's row where it is.
+        model.select(100); model.select(1500, DirectoryEntryModel::Toggle); model.select(1900, DirectoryEntryModel::Toggle);
+        QCOMPARE(model.selectedCount(), 3);
+        model.setActive(false); hold->store(true); model.setActive(true);
+        QTRY_VERIFY_WITH_TIMEOUT(model.count() == 1024 && model.arriving(), 10000);
+        int notified = model.selectedCount(), lagging = 0;
+        connect(&model, &DirectoryEntryModel::selectionChanged, this, [&] { notified = model.selectedCount(); });
+        connect(&model, &DirectoryEntryModel::countChanged, this, [&] { if (model.arriving() && notified != model.selectedCount()) ++lagging; });
+        QCOMPARE(notified, 2); // the third is still to arrive, or this proves nothing
+        held.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && model.count() == 2000, 10000);
+        QCOMPARE(lagging, 0);
+        QCOMPARE(notified, 3);
+    }
+    // The view saves what it shows when the definitive order is about to land: the cursor's row and the rows by path
+    // must still be the provisional rows then, with folders arrived above the files (a layout change without a filter,
+    // a reset with one).
+    void rowsReadTrueAsTheDefinitiveOrderIsAnnounced_data() {
+        QTest::addColumn<QString>("filter");
+        QTest::newRow("layout change") << QString();
+        QTest::newRow("reset, a text filter") << QString("0");
+    }
+    void rowsReadTrueAsTheDefinitiveOrderIsAnnounced() {
+        QFETCH(QString, filter);
+        QTemporaryDir dir;
+        FakeFolder held; held.total = 2000; held.heldAfter = 1024;
+        held.name = [](int i) { return i % 10 == 0 ? QString("dir%1").arg(2000 - i, 5, 10, QChar('0')) : QString("f%1.png").arg(2000 - i, 5, 10, QChar('0')); };
+        SeamScope seam(&held);
+        DirectoryEntryModel model; model.setActive(true);
+        if (!filter.isEmpty()) model.setFilter(filter, true);
+        model.setDirectory(dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(model.count() == 1024 && model.arriving(), 10000);
+        const int row = model.count() - 1; // a file below the folder segment
+        const QString path = model.pathAt(row);
+        QCOMPARE(model.kindAt(row), QString("image"));
+        QVERIFY(model.kindAt(0) == "folder");
+        model.select(row);
+        QCOMPARE(model.cursorRow(), row);
+        int announced = 0; QStringList wrong;
+        const auto check = [&](const char* signal) {
+            return [&, signal] {
+                if (!model.arriving()) return;
+                ++announced;
+                if (model.pathAt(model.cursorRow()) != path) wrong << QString("%1: the cursor reads row %2").arg(signal).arg(model.cursorRow());
+                if (model.rowOf(path) != model.cursorRow()) wrong << QString("%1: the path reads row %2").arg(signal).arg(model.rowOf(path));
+            };
+        };
+        connect(&model, &QAbstractItemModel::layoutAboutToBeChanged, this, check("layoutAboutToBeChanged"));
+        connect(&model, &QAbstractItemModel::modelAboutToBeReset, this, check("modelAboutToBeReset"));
+        held.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && !model.arriving(), 10000);
+        QCOMPARE(announced, 1);
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join("; ")));
+        QCOMPARE(model.pathAt(model.cursorRow()), path);
     }
     void arrivalsQueueBlocksAtCapacityAndWakesOnStop() {
         directory_scan::Arrivals queue(100);
