@@ -1,4 +1,4 @@
-# SAFETY-01: bounds-safe metadata parsing.
+# SAFETY-01: bounds-safe metadata parsing and terminal launch.
 # Included from the root CMakeLists.txt inside the GLANCELOT_BUILD_VIEWER block.
 if(BUILD_TESTING)
   # Hostile EXIF/TIFF, PNG and WebP payloads built in code, parsed through the header parser
@@ -8,6 +8,13 @@ if(BUILD_TESTING)
   target_link_libraries(metadata_safety_tests PRIVATE glancelot_platform Qt6::Gui Qt6::Test)
   add_test(NAME metadata_safety COMMAND metadata_safety_tests -o "${CMAKE_CURRENT_BINARY_DIR}/metadata_safety-results.txt,txt" -o -,txt)
   set_tests_properties(metadata_safety PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+
+  # The "Open terminal here" launch plan for Windows and Unix, as pure data.
+  qt_add_executable(platform_terminal_launch_tests tests/terminal_launch_tests.cpp src/app/terminal_launch.hpp)
+  target_include_directories(platform_terminal_launch_tests PRIVATE src/app)
+  target_link_libraries(platform_terminal_launch_tests PRIVATE Qt6::Core Qt6::Test)
+  add_test(NAME platform_terminal_launch COMMAND platform_terminal_launch_tests -o "${CMAKE_CURRENT_BINARY_DIR}/platform_terminal_launch-results.txt,txt" -o -,txt)
+  set_tests_properties(platform_terminal_launch PROPERTIES TIMEOUT 30)
 endif()
 
 # libFuzzer target for the metadata header parser. Off by default; never part of ctest.

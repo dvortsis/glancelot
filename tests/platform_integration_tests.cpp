@@ -18,12 +18,13 @@ class PlatformIntegrationTests : public QObject {
     QString originalCwd,directory,photo;
     QByteArray originalPath;
     QString native(const QString& path) const {return QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());}
-    void verify(const QString& launcher,const QStringList& arguments) {
+    void verify(const QString& launcher,const QStringList& arguments,const QString& workingDirectory=QString()) {
         const auto& capture=platform_fixture::state();QVERIFY2(capture.error.isEmpty(),qPrintable(capture.error));
         QCOMPARE(capture.launches.size(),1);QCOMPARE(capture.nativeRecords.size(),1);
         QCOMPARE(capture.launches.first().program,launcher);QCOMPARE(capture.launches.first().arguments,arguments);
-        QVERIFY(capture.launches.first().workingDirectory.isEmpty());
-        QVERIFY(platform_fixture::samePath(capture.nativeRecords.first().value("cwd").toString(),directory));
+        QCOMPARE(capture.launches.first().workingDirectory,workingDirectory);
+        QVERIFY(platform_fixture::samePath(capture.nativeRecords.first().value("cwd").toString(),
+                                           workingDirectory.isEmpty()?directory:workingDirectory));
     }
     void verifyShell() {
         const auto& capture=platform_fixture::state().shell;
@@ -88,12 +89,13 @@ private slots:
     }
     void terminalDirectoryAndFileParentRoundtrip() {
         QFETCH(bool,file);QVERIFY(glancelot::PlatformIntegration::openTerminal(file?photo:directory));
-        verify(platform_fixture::state().terminalExecutable,{"-d",native(directory)});
+        // SAFETY-01: the folder is only the working directory, never an argument wt.exe parses.
+        verify(platform_fixture::state().terminalExecutable,{"-d","."},native(directory));
         QCOMPARE(platform_fixture::state().lookupCalls,1);
     }
     void terminalRootRoundtrip() {
         QVERIFY(glancelot::PlatformIntegration::openTerminal(QDir::rootPath()));
-        verify(platform_fixture::state().terminalExecutable,{"-d",native(QDir::rootPath())});
+        verify(platform_fixture::state().terminalExecutable,{"-d","."},native(QDir::rootPath()));
     }
     void terminalLiteralFallbackAndControlledFailure_data() {
         QTest::addColumn<bool>("wtPresent");QTest::addColumn<bool>("psSucceeds");
@@ -106,10 +108,15 @@ private slots:
         capture.launchResults.push_back(psSucceeds);
         QCOMPARE(glancelot::PlatformIntegration::openTerminal(photo),psSucceeds);
         QCOMPARE(capture.lookupCalls,1);QCOMPARE(capture.launches.size(),wtPresent?2:1);
-        if(wtPresent){QCOMPARE(capture.launches.first().program,capture.terminalExecutable);QCOMPARE(capture.launches.first().arguments,QStringList({"-d",native(directory)}));}
-        auto escaped=native(directory);escaped.replace("'","''");
+        if(wtPresent){
+            QCOMPARE(capture.launches.first().program,capture.terminalExecutable);
+            QCOMPARE(capture.launches.first().arguments,QStringList({"-d","."}));
+            QCOMPARE(capture.launches.first().workingDirectory,native(directory));
+        }
+        // SAFETY-01: PowerShell gets no -Command; it starts in the folder as its working directory.
         QCOMPARE(capture.launches.last().program,QString("powershell.exe"));
-        QCOMPARE(capture.launches.last().arguments,QStringList({"-NoExit","-Command",QString("Set-Location -LiteralPath '%1'").arg(escaped)}));
+        QCOMPARE(capture.launches.last().arguments,QStringList({"-NoExit"}));
+        QCOMPARE(capture.launches.last().workingDirectory,native(directory));
         QCOMPARE(capture.nativeRecords.size(),psSucceeds?1:0);QVERIFY2(capture.error.isEmpty(),qPrintable(capture.error));
     }
     void nativeArgumentEdgeCases_data() {
