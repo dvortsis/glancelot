@@ -7,11 +7,15 @@ import Glancelot
 // that changes behind the dialog can change what is confirmed. Plain files with nothing to decide run straight through, with no
 // dialog, as Paste always has. Anything else (a companion, a collision, an exclusion, a check that couldn't finish) waits for
 // Copy or Move to be pressed, and a held key can't press it. This file also remembers what was cut or copied, because the
-// service's clipboard list isn't readable from QML.
+// service's clipboard list isn't readable from QML. It owns the cut, copy and paste commands (EN-07), so nothing reaches the
+// service's pasteTo from the UI without going through this plan.
 Item {
     id: flow
     property var host
     property var service
+    // The panes the cut, copy and paste commands read their targets from.
+    property var gridPane
+    property var treePane
     readonly property bool modal: confirmDialog.visible || resultsDialog.visible
     // "" | "planning" | "confirm"
     property string phase: ""
@@ -115,6 +119,24 @@ Item {
         return error
     }
     function leaf(path) { return path.split(/[\\/]/).pop() }
+
+    Connections { // EN-07: the clipboard commands, each handled here and nowhere else
+        target: viewer
+        function onViewCommand(id) {
+            if (id === "cut-selection" || id === "copy-selection") {
+                let targets = flow.gridPane.deletionTargets()
+                if (targets.length === 0 && viewer.filePath.length > 0) targets = [viewer.filePath]
+                if (targets.length === 0) return
+                if (id === "cut-selection") flow.markCut(targets)
+                else flow.markCopy(targets)
+            } else if (id === "paste") {
+                let dest = viewer.directory.length > 0 ? viewer.directory : fileGrid.directory
+                const treeFolder = flow.treePane.currentSelectedFolder()
+                if (flow.host.focusWithin(flow.treePane) && treeFolder.length > 0) dest = treeFolder
+                if (dest.length > 0) flow.paste(dest)
+            }
+        }
+    }
 
     Connections {
         target: flow.service

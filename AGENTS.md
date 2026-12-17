@@ -29,6 +29,7 @@ The three-lane model (Claude, Codex, Gemini) is retired; docs/AGENT-LANES-PLAN.m
 
 - The lead names, per integration cycle, which packet may edit `ui/Main.qml` and `src/app/viewer_controller.{cpp,hpp}`, and which region of them (the current cycle's grants are in its cycle document under docs/handoff/). Everyone else adds a component file or a library class under `src/app/` with a thin call site, and the lead resolves the include or instantiation line.
 - New commands go in a per-task block of `src/app/command_registry.cpp`; edit only your own block.
+- A command is handled in the component that owns it, in that component's `Connections { target: viewer }` handler (EN-07). `ui/Main.qml` keeps `invoke`, scope routing, and the commands that act on the canvas, the window or Main's own dialogs and modes. `handleViewCommand` is the list. Within one file, `Connections` handlers run in reverse declaration order (measured on Qt 6.8.3). So the `Connections` that calls `handleViewCommand` is declared last, and the loupe ends before a component's handler runs (`loupeEndsBeforeAMovedHandlerActs`). A handler inside a component that isn't loaded yet misses the command that would create it. So a command whose owner loads lazily is handled on the `Loader` in `Main.qml`, as `export-selection` is.
 - New UI tests go in a new per-feature test file (`tests/<feature>_ui_tests.cpp`), never `tests/grid_ui_tests.cpp`. New test targets go in a lead-provided `cmake/<Feature>Tests.cmake`.
 - Track ownership of other files is in docs/handoff/LEAD-PLAN-2026-10-22.md, section 2.
 
@@ -62,7 +63,7 @@ Branch protection on `main` enforces the first rule and the `ci-ok` check for ev
 - No direct pushes to `main`, docs fixes included. Every change goes through a pull request.
 - One session per branch.
 - Do not rebase a shared branch or force-push it. Merge `main` in only when needed (a conflict, the lead asks, or review needs a fresher head), and never while your own CI is running.
-- Packet branches are `claude/<task>`, lead branches `lead/<name>`, and PR titles `<TASK-ID>: <title>` (lead bookkeeping uses `LEAD: <title>`).
+- Packet branches are `claude/<task>`, lead branches `lead/<name>`, and commit subjects and PR titles follow Conventional Commits, `type(scope): description` (docs/RELEASING.md). A packet PR's title ends with its task, as in `feat(grid): incremental folder listing (A1)`, and packet commits carry a `Task: <TASK-ID>` trailer. Lead bookkeeping uses `docs(queue): ...` or `docs(evidence): ...`. `guard` enforces the format for commits from November 6, 2026 and for titles from PR 19 on; PRs 18 and earlier may keep `<TASK-ID>: ` subjects.
 - In a shallow clone, run `git fetch origin main` before pushing.
 
 **Merging**
@@ -80,6 +81,7 @@ Branch protection on `main` enforces the first rule and the `ci-ok` check for ev
 **Keeping PRs from colliding**
 
 - Keep PRs to about 1,500 changed lines where practical (docs and generated catalogs do not count). The lead splits a packet estimated over about 3,000 lines before it starts. `guard` fails a larger PR unless its body has a `Large PR: <reason>` line.
+- An integration batch carries only PRs whose own `guard` passed, and the lead's own commits on a batch branch use the Conventional Commits format, because `guard` doesn't check a batch's commit subjects (docs/RELEASING.md).
 - Integration is serial, because the full gate is. The lead batches 2-4 approved packets into `lead/integrate-<n>` (or merges `main` into one reviewed branch), opens a PR, has the tester gate that exact head, posts `fresh-review` naming the packet reviews, and merges. A packet PR whose commits land this way closes as merged. A failing packet is pulled from the batch and returned. Evidence, queue updates and the review documents from `claude/review-*` follow in a `lead/` bookkeeping PR; review branches are never merged themselves.
 - A reviewed PR that keeps needing `main` goes into the lead's landing lane: the lead merges `main` into it and lands it next.
 - Push once per round of fixes. Each push cancels and restarts that PR's CI.
@@ -101,7 +103,8 @@ Branch protection on `main` enforces the first rule and the `ci-ok` check for ev
 
 **Before pushing**
 
-- `python scripts/ci/pr_guard.py --base origin/main --head-ref <branch>` (needs PyYAML).
+- `python scripts/ci/pr_guard.py --base origin/main --head-ref <branch>` (needs PyYAML; add `--pr <n>` for a PR numbered 18 or below). It also checks commit subjects. The opt-in `commit-msg` hook (`git config core.hooksPath scripts/hooks`) checks them as you commit.
+- Versions and releases follow docs/RELEASING.md. The only version is `project(... VERSION)` in root `CMakeLists.txt`, and only the lead prepares a release, after the user approves it.
 - The `ctest` runs from the pre-handoff checklist.
 - `translations/glancelot_en_XA.ts` regenerated if UI strings changed.
 - No fixed sleeps in tests. Wait on a condition with a deadline of at least 10 s, such as `QTRY_VERIFY_WITH_TIMEOUT(condition, 10000)`. A fixed sleep is a blocking review finding, and `guard` fails added `QTest::qWait`, `sleep` calls and shorter explicit deadlines. It is best effort: plain `QTRY_*` (5 s default) and multi-line calls stay with the reviewer. Where the code really must let time pass (asserting that nothing fires, backoff in a fake, a hang loop in a child process), end the line with `// sleep-ok: <reason>`.
