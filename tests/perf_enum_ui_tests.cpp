@@ -263,8 +263,27 @@ private slots:
     }
     // The view learns its new height in a frame. On a busy machine no frame runs between the last rows and the definitive
     // order, and placing the anchor against the old height left the view far above it. A hidden window has no frames.
+    // With a filter the definitive order is a reset, and folders that arrived above the view since the last frame must
+    // be laid out before the position is read (R3-B1).
+    void definitiveOrderBeforeAnyFrameKeepsTheVisibleRow_data() {
+        QTest::addColumn<bool>("filteredWithFolders");
+        QTest::newRow("files, a layout change") << false;
+        QTest::newRow("folders above, a filter's reset") << true;
+    }
     void definitiveOrderBeforeAnyFrameKeepsTheVisibleRow() {
-        ArrivalFixture f; QVERIFY(f.start());
+        QFETCH(bool, filteredWithFolders);
+        ArrivalFixture f;
+        if (filteredWithFolders) f.customName = [](int i) {
+            return i == 2500 ? QString("p1.png") : i % 7 == 0 ? QString("dir%1").arg(kRows - i, 5, 10, QChar('0')) : QString("f%1.txt").arg(kRows - i, 5, 10, QChar('0'));
+        };
+        QVERIFY(f.start());
+        QSignalSpy resets(&f.h->fileGrid, &QAbstractItemModel::modelReset);
+        if (filteredWithFolders) {
+            f.h->fileGrid.setFilter("0", true); // every name but the photo's
+            QTRY_VERIFY_WITH_TIMEOUT(f.h->fileGrid.count() == kHeldAfter && f.h->fileGrid.arriving() && f.view()->property("count").toInt() == kHeldAfter, 10000);
+            runPlacements();
+            resets.clear();
+        }
         QMetaObject::invokeMethod(f.view(), "movementStarted");
         const int columns = f.h->window->findChild<QQuickItem*>("photoGrid")->property("columns").toInt();
         f.view()->setProperty("contentY", f.view()->property("originY").toReal() + f.view()->property("cellHeight").toReal() * (900 / columns));
@@ -272,10 +291,14 @@ private slots:
         const QString anchor = f.h->fileGrid.pathAt(f.rowAtViewTop());
         f.h->window->hide();
         f.folder.release();
-        QTRY_VERIFY_WITH_TIMEOUT(f.settled(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && f.h->fileGrid.count() == (filteredWithFolders ? kRows - 1 : kRows), 10000);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall); // the placement waiting behind the definitive order
         f.h->window->show();
-        const auto anchored = [&] { const int top = f.rowAtViewTop(), row = f.h->fileGrid.rowOf(anchor); return top >= 0 && row / columns == top / columns; };
+        QCOMPARE(resets.count() > 0, filteredWithFolders); // the path this row is meant to take
+        // Folders inserted above move the rows under the view by whole lines plus a few columns, so the row chosen before
+        // the release can end one line away (see checkTheDefinitiveOrderKeepsTheView). Unlaid-out folders leave it tens of lines away.
+        const int slack = filteredWithFolders ? 1 : 0;
+        const auto anchored = [&] { const int top = f.rowAtViewTop(), row = f.h->fileGrid.rowOf(anchor); return top >= 0 && std::abs(row / columns - top / columns) <= slack; };
         QTRY_VERIFY_WITH_TIMEOUT(anchored(), 10000);
     }
     void keyboardDuringArrivalIsNotReplaced() {
