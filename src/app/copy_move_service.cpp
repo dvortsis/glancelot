@@ -1,5 +1,6 @@
 #include "glancelot/copy_move_service.hpp"
 #include "asset_group_internal.hpp"
+#include "numbered_name.hpp"
 #include "copy_safety.hpp"
 #include <QDir>
 #include <QFile>
@@ -75,34 +76,29 @@ bool isSameVolume(const QString& pathA, const QString& pathB) {
 #endif
 }
 
-QString resolveCollision(const QString& targetPath, CopyMoveService::CollisionPolicy policy) {
-    if (!QFileInfo::exists(targetPath) && !QDir(targetPath).exists()) {
-        return targetPath;
-    }
+// The path an unplanned item (enqueueTransfer's, or one inside a copied folder) is written to. Empty under Skip when the name
+// is taken, and empty with `exhausted` set when keep both finds no free number: never the taken path, so nothing is
+// truncated. A link at the path counts as taken whether or not it resolves (F-007).
+QString resolveCollision(const QString& targetPath, CopyMoveService::CollisionPolicy policy, bool* exhausted = nullptr) {
+    if (exhausted) *exhausted = false;
+    if (!assets::detail::occupiedOnDisk(targetPath)) return targetPath;
+    if (policy == CopyMoveService::CollisionPolicy::Overwrite) return targetPath;
+    if (policy == CopyMoveService::CollisionPolicy::Skip) return QString();
 
-    if (policy == CopyMoveService::CollisionPolicy::Overwrite) {
-        return targetPath;
-    }
-
-    if (policy == CopyMoveService::CollisionPolicy::Skip) {
+    // RenameBoth: name (2).ext, name (3).ext...
+    const QFileInfo info(targetPath);
+    const QDir dir = info.dir();
+    const auto parts = assets::detail::nameParts(info.fileName(), info.isDir() && !info.isSymLink());
+    QString candidate;
+    const int n = assets::detail::firstFreeNumber([&](int number) {
+        candidate = dir.filePath(assets::detail::numberedName(parts, number));
+        return !assets::detail::occupiedOnDisk(candidate);
+    });
+    if (n == 0) {
+        if (exhausted) *exhausted = true;
         return QString();
     }
-
-    // RenameBoth: generate name (2).ext, name (3).ext...
-    QFileInfo info(targetPath);
-    const QString dir = info.dir().absolutePath();
-    const QString baseName = info.completeBaseName();
-    const QString suffix = info.suffix().isEmpty() ? QString() : (QLatin1Char('.') + info.suffix());
-
-    int counter = 2;
-    while (counter < 10000) {
-        const QString candidate = QDir(dir).filePath(QStringLiteral("%1 (%2)%3").arg(baseName).arg(counter).arg(suffix));
-        if (!QFileInfo::exists(candidate) && !QDir(candidate).exists()) {
-            return candidate;
-        }
-        ++counter;
-    }
-    return targetPath;
+    return candidate;
 }
 
 // Why an Overwrite of `targetPath` by the file `source` must not start, or an empty string when it may.
@@ -557,6 +553,7 @@ struct BatchItem {
     QString source;
     QString targetName;
     std::optional<MutationTarget> snapshot;
+    int asset{-1}; // planned items of one asset share it and run together; -1 for enqueueTransfer's items
 };
 struct PlannedItem {
     BatchItem item;
@@ -582,87 +579,95 @@ QVariantMap rejection(const std::filesystem::path& path, const QString& reason) 
 
 // Worker: the immutable snapshot a transfer confirmation shows. Reads only. One asset keeps one name: when any of its
 // members collide, every member takes the same " (n)" under keep-both and none is copied under skip, because a sidecar that
-// lands beside a different photo of the same name would describe the wrong picture.
+// lands beside a different photo of the same name would describe the wrong picture. Members of one group are one asset in
+// either scope; anything ungrouped is its own (contract, "What counts as one asset"). The destination is read once, and every
+// collision below is a lookup in that set (contract, "Plan cost and cancel").
 TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& requested, const QString& destination,
                                CopyMoveService::TransferMode mode, assets::Scope scope, std::stop_token cancel) {
     namespace fs = std::filesystem;
+    using namespace assets::detail;
     TransferPlan plan;
     plan.mode = mode;
-    const auto expansion = assets::expand(requested, scope,
+    const auto stopped = [&] {
+        if (!cancel.stop_requested()) return false;
+        plan = TransferPlan{};
+        plan.cancelled = true;
+        return true;
+    };
+    const auto keyed = expandWithAssetKeys(requested, scope,
         mode == CopyMoveService::TransferMode::Move ? assets::Operation::Move : assets::Operation::Copy, nullptr, cancel);
+    const assets::Expansion& expansion = keyed.expansion;
     if (expansion.cancelled) { plan.cancelled = true; return plan; }
     QVariantMap summary;
-    assets::detail::addCompanionSummary(summary, expansion, scope);
+    addCompanionSummary(summary, expansion, scope);
     const QString destinationDir = clean(destination);
+    const QString destinationKey = transferKey(destinationDir);
     QVariantList rejected, targets, collisions;
-    if (!QFileInfo(destinationDir).isDir()) summary.insert(QStringLiteral("error"), QStringLiteral("destinationMissing"));
+    const bool destinationExists = QFileInfo(destinationDir).isDir();
+    if (!destinationExists) summary.insert(QStringLiteral("error"), QStringLiteral("destinationMissing"));
 
-    struct Candidate { assets::Planned planned; MutationTarget snapshot; QString name; };
+    struct Candidate { assets::Planned planned; MutationTarget snapshot; QString name; bool sameFolder{}; };
     std::vector<std::vector<Candidate>> assetsInOrder;
-    std::map<QString, std::size_t> assetOfKey;
-    int files = 0, folders = 0;
-    double bytes = 0;
-    for (const auto& planned : expansion.included) {
-        if (cancel.stop_requested()) { plan.cancelled = true; return plan; }
+    std::map<std::string, std::size_t> assetOfKey;
+    for (std::size_t i = 0; i < expansion.included.size(); ++i) {
+        if (stopped()) return plan;
+        const assets::Planned& planned = expansion.included[i];
         std::error_code error;
         const auto snapshot = snapshotTarget(planned.member.path, error);
         if (error) { rejected.append(rejection(planned.member.path, QStringLiteral("inaccessible"))); continue; }
         if (!snapshot) { rejected.append(rejection(planned.member.path, QStringLiteral("missing"))); continue; }
-        const QString name = assets::detail::displayPath(planned.member.path.filename());
-        const QString parent = assets::detail::displayPath(planned.member.path.parent_path());
-        if (mode == CopyMoveService::TransferMode::Move && transferKey(parent) == transferKey(destinationDir)) {
+        const QString name = displayPath(planned.member.path.filename());
+        const bool sameFolder = transferKey(displayPath(planned.member.path.parent_path())) == destinationKey;
+        if (mode == CopyMoveService::TransferMode::Move && sameFolder) {
             rejected.append(rejection(planned.member.path, QStringLiteral("sameFolder")));
             continue;
         }
-        (snapshot->kind == TargetKind::Folder ? folders : files) += 1;
-        bytes += double(snapshot->bytes);
-        QString assetKey = transferKey(parent + QLatin1Char('/') + name);
-        if (scope == assets::Scope::Asset && snapshot->kind == TargetKind::File) {
-            assetKey = transferKey(parent + QLatin1Char('/') + assets::detail::splitAssetName(name, planned.member.sidecar).stem) + QLatin1String("/asset");
-        }
-        const auto [slot, added] = assetOfKey.try_emplace(assetKey, assetsInOrder.size());
+        const auto [slot, added] = assetOfKey.try_emplace(keyed.assetKeys[i], assetsInOrder.size());
         if (added) assetsInOrder.emplace_back();
-        assetsInOrder[slot->second].push_back({planned, *snapshot, name});
+        assetsInOrder[slot->second].push_back({planned, *snapshot, name, sameFolder});
     }
 
-    QSet<QString> taken; // names this plan already gave out, so two sources can't aim at one target
+    // Names this plan gives out join the set, so two sources can't aim at one target.
+    NameSet names = destinationExists ? NameSet::read(nativePath(destinationDir), cancel) : NameSet(true);
+    if (stopped()) return plan;
     const QDir target(destinationDir);
-    const auto occupied = [&](const QString& name) {
-        const QString path = clean(target.filePath(name));
-        const QFileInfo info(path);
-        return info.exists() || info.isSymLink() || taken.contains(transferKey(path));
-    };
+    int files = 0, folders = 0, nextAsset = 0;
+    double bytes = 0;
     for (const auto& asset : assetsInOrder) {
-        bool collides = false;
-        for (const auto& member : asset) collides = occupied(member.name) || collides;
-        const auto splitOf = [&](const Candidate& member) {
-            if (asset.size() > 1) return assets::detail::splitAssetName(member.name, member.planned.member.sidecar);
-            const QFileInfo info(member.name); // a single item keeps enqueueTransfer's naming
-            return assets::detail::AssetName{info.completeBaseName(), info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix()};
-        };
-        const auto renamed = [&](const Candidate& member, int n) {
-            const auto parts = splitOf(member);
-            return QStringLiteral("%1 (%2)%3").arg(parts.stem).arg(n).arg(parts.suffix);
+        if (stopped()) return plan;
+        const bool collides = std::any_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(member.name); });
+        const auto partsOf = [&](const Candidate& member) {
+            const bool folder = member.snapshot.kind == TargetKind::Folder;
+            return asset.size() > 1 && !folder ? splitAssetName(member.name, member.planned.member.sidecar) : nameParts(member.name, folder);
         };
         int shared = 0;
         if (collides) {
-            for (int n = 2; n < 10000 && !shared; ++n) {
-                const bool free = std::none_of(asset.begin(), asset.end(), [&](const Candidate& member) { return occupied(renamed(member, n)); });
-                if (free) shared = n;
+            shared = firstFreeNumber([&](int n) {
+                return std::none_of(asset.begin(), asset.end(), [&](const Candidate& member) { return names.contains(numberedName(partsOf(member), n)); });
+            }, cancel);
+            if (stopped()) return plan;
+            if (!shared) { // keep both can't name it, and skip leaves it: either way it doesn't run
+                for (const auto& member : asset) rejected.append(rejection(member.planned.member.path, QStringLiteral("noFreeName")));
+                continue;
             }
         }
+        const int assetIndex = nextAsset++;
         for (const auto& member : asset) {
-            const QString chosen = shared ? renamed(member, shared) : member.name;
-            const QString source = assets::detail::displayPath(member.planned.member.path);
-            if (occupied(member.name)) {
+            const QString chosen = shared ? numberedName(partsOf(member), shared) : member.name;
+            const QString source = displayPath(member.planned.member.path);
+            if (names.contains(member.name)) {
+                // A copy into the source's own folder collides only with itself (contract, November 12).
                 collisions.append(QVariantMap{{"path", source}, {"target", clean(target.filePath(member.name))},
-                                              {"requestedBy", assets::detail::displayPath(member.planned.requestedBy)}, {"name", member.name}});
+                                              {"requestedBy", displayPath(member.planned.requestedBy)}, {"name", member.name},
+                                              {"self", member.sameFolder}});
             }
             targets.append(QVariantMap{{"path", source}, {"name", member.name}, {"kind", member.snapshot.kind == TargetKind::Folder ? "folder" : "file"},
                                        {"link", member.snapshot.link}, {"bytes", double(member.snapshot.bytes)}, {"renamedTo", chosen == member.name ? QString() : chosen}});
-            plan.items.push_back({{source, chosen, member.snapshot}, collides});
+            plan.items.push_back({{source, chosen, member.snapshot, assetIndex}, collides});
+            (member.snapshot.kind == TargetKind::Folder ? folders : files) += 1;
+            bytes += double(member.snapshot.bytes);
         }
-        for (const auto& member : asset) taken.insert(transferKey(target.filePath(shared ? renamed(member, shared) : member.name)));
+        for (const auto& member : asset) names.insert(shared ? numberedName(partsOf(member), shared) : member.name);
     }
     summary.insert(QStringLiteral("mode"), mode == CopyMoveService::TransferMode::Move ? QStringLiteral("move") : QStringLiteral("copy"));
     summary.insert(QStringLiteral("destination"), destinationDir);
@@ -977,16 +982,33 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return false;
             }
 
-            const QString targetName = plannedName.isEmpty() ? srcInfo.fileName() : std::exchange(plannedName, QString());
+            // A planned item runs under the name its confirmation showed, or not at all; anything else resolves its name here.
+            const bool planned = !plannedName.isEmpty();
+            const QString targetName = planned ? std::exchange(plannedName, QString()) : srcInfo.fileName();
             QString destPath = clean(QDir(dstDir).filePath(targetName));
-
-            // Collision check
-            destPath = resolveCollision(destPath, collision);
-            if (destPath.isEmpty()) {
-                // Policy was Skip
+            const auto fail = [&](const QString& message) {
+                ++failedCount;
+                QMetaObject::invokeMethod(self, [self, src, destPath, message]() {
+                    if (self) emit self->itemFinished(src, destPath, false, message);
+                }, Qt::QueuedConnection);
+                return false;
+            };
+            const auto skip = [&] {
                 self->d->completedItems.fetch_add(1);
                 QMetaObject::invokeMethod(self, [self]() { if (self) emit self->progressChanged(); }, Qt::QueuedConnection);
                 return true;
+            };
+            const QString destinationChanged = QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed.");
+            const QString noFreeName = QStringLiteral("No numbered name is free for it in the destination.");
+
+            // Collision check
+            if (planned) {
+                if (collision != CollisionPolicy::Overwrite && assets::detail::occupiedOnDisk(destPath)) return fail(destinationChanged);
+            } else {
+                bool exhausted = false;
+                destPath = resolveCollision(destPath, collision, &exhausted);
+                if (exhausted) { destPath = clean(QDir(dstDir).filePath(targetName)); return fail(noFreeName); }
+                if (destPath.isEmpty()) return skip(); // Policy was Skip
             }
 
             self->d->updateStatus(targetName, QStringLiteral("%1 %2...").arg(mode == TransferMode::Move ? QStringLiteral("Moving") : QStringLiteral("Copying"), targetName));
@@ -999,7 +1021,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // An existing destination folder that is the source folder through an alias (subst letter,
                 // junction, mount): merging it into itself would copy files onto themselves and remove the
                 // source's empty subfolders (COPY-SAFETY-01).
-                if (QFileInfo::exists(destPath)) {
+                if (assets::detail::occupiedOnDisk(destPath)) {
                     const auto match = copy_safety::compareFileIdentity(src, destPath);
                     if (match != copy_safety::FileIdentityMatch::Different) {
                         const QString refusal = match == copy_safety::FileIdentityMatch::Same
@@ -1013,7 +1035,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     }
                 }
                 const bool sameVol = isSameVolume(src, dstDir);
-                if (mode == TransferMode::Move && sameVol && !QFileInfo::exists(destPath)) {
+                if (mode == TransferMode::Move && sameVol && !assets::detail::occupiedOnDisk(destPath)) {
                     // Fast atomic directory rename on same volume
                     if (QDir().rename(src, destPath)) {
                         self->d->completedItems.fetch_add(1);
@@ -1076,7 +1098,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             }
 
             const bool sameVol = isSameVolume(src, dstDir);
-            if (mode == TransferMode::Move && sameVol && (replaceTarget || !QFileInfo::exists(destPath))) {
+            if (mode == TransferMode::Move && sameVol && (replaceTarget || !assets::detail::occupiedOnDisk(destPath))) {
                 // Fast atomic rename on same volume (under Overwrite it replaces the target in one step)
                 QString replaceError;
                 bool originalDisplaced = false;
@@ -1128,8 +1150,21 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 temporary = std::make_unique<copy_safety::TemporaryCopy>(destPath);
                 if (temporary->isOpen()) destFile = &temporary->file();
             } else {
-                directFile.setFileName(destPath);
-                if (directFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) destFile = &directFile;
+                // NewOnly creates the file or fails: a name taken since the check above (a file, a folder, a link whether
+                // or not it resolves) is never truncated or written through (F-007). An unplanned item looks for the next
+                // free name; a planned one ran under its confirmed name or not at all.
+                for (int attempt = 0; attempt < 3; ++attempt) {
+                    copy_safety::injectFault(copy_safety::FaultPoint::BeforeOpen, destPath, 0);
+                    directFile.setFileName(destPath);
+                    if (directFile.open(QIODevice::WriteOnly | QIODevice::NewOnly)) { destFile = &directFile; break; }
+                    if (!assets::detail::occupiedOnDisk(destPath)) break; // an open error, not a name taken
+                    if (planned) return fail(destinationChanged);
+                    bool exhausted = false;
+                    const QString next = resolveCollision(destPath, collision, &exhausted);
+                    if (exhausted) return fail(noFreeName);
+                    if (next.isEmpty()) return skip();
+                    destPath = next;
+                }
             }
             if (!destFile) {
                 ++failedCount;
@@ -1225,6 +1260,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             }
 
             // Cross-volume Move: source deletion ONLY AFTER verified copy (META-07)
+            QString warning; // a success that isn't clean: reported once, with the item, so the flow can say so (F-008)
             if (mode == TransferMode::Move) {
                 // Second guard (COPY-SAFETY-01): never delete a source that is, or may be, the file now at the
                 // destination, e.g. the same file reached through two drive letters.
@@ -1237,14 +1273,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     return false;
                 }
                 if (match == copy_safety::FileIdentityMatch::Unknown && QFileInfo::exists(src)) {
-                    QMetaObject::invokeMethod(self, [self, src, destPath]() {
-                        if (self) emit self->itemFinished(src, destPath, true, QStringLiteral("Copied successfully, but the original source was kept because it could not be confirmed as a separate file."));
-                    }, Qt::QueuedConnection);
-                } else if (match == copy_safety::FileIdentityMatch::Different && !QFile::remove(src)) {
-                    // Could not remove source; report error
-                    QMetaObject::invokeMethod(self, [self, src, destPath]() {
-                        if (self) emit self->itemFinished(src, destPath, true, QStringLiteral("Copied successfully, but could not delete original source."));
-                    }, Qt::QueuedConnection);
+                    warning = QStringLiteral("SourceKept: copied successfully, but the original source was kept because it could not be confirmed as a separate file.");
+                } else if (match == copy_safety::FileIdentityMatch::Different
+                           && (copy_safety::injectFault(copy_safety::FaultPoint::RemoveSource, src, bytesCopied) || !QFile::remove(src))) {
+                    warning = QStringLiteral("SourceKept: copied successfully, but could not delete original source.");
                 }
             }
 
@@ -1252,27 +1284,45 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             mutatedSources.append(src);
             mutatedDestinations.append(destPath);
             ++successfulCount;
-            QMetaObject::invokeMethod(self, [self, src, destPath]() {
-                if (self) emit self->itemFinished(src, destPath, true, QString());
+            QMetaObject::invokeMethod(self, [self, src, destPath, warning]() {
+                if (self) emit self->itemFinished(src, destPath, true, warning);
             }, Qt::QueuedConnection);
             return true;
         };
 
-        for (const auto& item : items) {
+        int skippedAsset = -1; // an asset whose destination changed after the plan: none of it runs
+        for (qsizetype index = 0; index < items.size(); ++index) {
+            const BatchItem& item = items[index];
             if (self->d->cancelled.load()) break;
+            const auto report = [&](const QString& why) {
+                const QString dest = clean(QDir(destinationDirectory).filePath(item.targetName));
+                ++failedCount;
+                self->d->completedItems.fetch_add(1);
+                QMetaObject::invokeMethod(self, [self, source = item.source, dest, why]() {
+                    if (self) emit self->itemFinished(source, dest, false, why);
+                }, Qt::QueuedConnection);
+            };
+            // Before an asset's first member: every member's confirmed name must still be free, or the whole asset stays
+            // where it is. A name that appeared after the plan never splits an asset (contract, November 12).
+            const bool firstOfAsset = item.asset >= 0 && (index == 0 || items[index - 1].asset != item.asset);
+            if (firstOfAsset && collision != CollisionPolicy::Overwrite) {
+                bool changed = false;
+                for (qsizetype member = index; member < items.size() && items[member].asset == item.asset && !changed; ++member) {
+                    changed = assets::detail::occupiedOnDisk(clean(QDir(destinationDirectory).filePath(items[member].targetName)));
+                }
+                skippedAsset = changed ? item.asset : -1;
+            }
+            if (item.asset >= 0 && item.asset == skippedAsset) {
+                report(QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed."));
+                continue;
+            }
             if (item.snapshot) {
                 // Reported, never substituted; the other members proceed (ASSET-GROUP, failure table).
                 const auto state = assets::detail::compareToSnapshot(*item.snapshot);
                 if (state != assets::detail::SnapshotState::Same) {
-                    const QString dest = clean(QDir(destinationDirectory).filePath(item.targetName));
-                    const QString why = state == assets::detail::SnapshotState::Missing
+                    report(state == assets::detail::SnapshotState::Missing
                         ? QStringLiteral("Missing: it no longer exists.")
-                        : QStringLiteral("Changed: it changed after you confirmed, so it was left in place.");
-                    ++failedCount;
-                    self->d->completedItems.fetch_add(1);
-                    QMetaObject::invokeMethod(self, [self, source = item.source, dest, why]() {
-                        if (self) emit self->itemFinished(source, dest, false, why);
-                    }, Qt::QueuedConnection);
+                        : QStringLiteral("Changed: it changed after you confirmed, so it was left in place."));
                     continue;
                 }
             }

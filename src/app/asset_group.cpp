@@ -66,6 +66,7 @@ QString leaf(const fs::path& path) { return displayPath(path.filename()); }
 }
 
 void setLookupBackendForTests(LookupBackend* backend) { activeLookup.store(backend ? backend : &realLookup); }
+LookupBackend& activeLookupBackend() { return *activeLookup.load(); }
 Scope scopeFromName(const QString& name) { return name == QLatin1String("asset") ? Scope::Asset : Scope::FileOnly; }
 QString scopeName(Scope scope) { return scope == Scope::Asset ? QStringLiteral("asset") : QStringLiteral("file"); }
 QString displayPath(const fs::path& path) {
@@ -364,7 +365,12 @@ GroupingSnapshot groupListing(const fs::path& directory, const std::vector<Listi
     return snapshot;
 }
 
-Expansion expand(const std::vector<fs::path>& requested, Scope scope, Operation operation, const GroupingSnapshot* hint, std::stop_token cancel) {
+namespace {
+// path -> the key of the group it is a member of, filled as expand() meets each group a request belongs to.
+using GroupKeys = std::unordered_map<fs::path::string_type, std::string>;
+
+Expansion expandInto(const std::vector<fs::path>& requested, Scope scope, Operation operation, const GroupingSnapshot* hint,
+                     std::stop_token cancel, GroupKeys* groupKeys) {
     Expansion out;
     if (operation == Operation::LosslessTransform) scope = Scope::FileOnly;
     struct Request { fs::path path; Member member; bool duplicate{}; };
@@ -424,7 +430,9 @@ Expansion expand(const std::vector<fs::path>& requested, Scope scope, Operation 
     };
     for (const fs::path& directory : directories) {
         if (cancelled()) return out;
-        if (out.companionsIncomplete || outOfBudget()) { out.companionsIncomplete = true; break; }
+        // Only the budget ends the lookups. A folder that couldn't be read, or whose read the budget cut short, is noted
+        // and passed: the next folder may still be read in time.
+        if (outOfBudget()) { out.companionsIncomplete = true; break; }
         const std::vector<std::size_t>& indices = byDirectory[directory.native()];
         const fs::path sample = requests[indices.front()].path.filename();
 
@@ -491,14 +499,22 @@ Expansion expand(const std::vector<fs::path>& requested, Scope scope, Operation 
                 }
             }
             if (members.empty()) continue;
+            if (groupKeys) {
+                // Indexed by the group's place in this folder's analysis: a stem key alone could name two groups (the
+                // pair "IMG.tif" + "IMG.tif.xmp" and the stem "IMG.tif" of "IMG.tif.jpg").
+                const std::string key = "group:" + displayPath(directory).toStdString() + "#" + std::to_string(groupIndex);
+                for (const Member* member : members) (*groupKeys)[normalised(member->path).native()] = key;
+                for (const Member& member : group.members) (*groupKeys)[normalised(member.path).native()] = key;
+            }
             if (hintUsable) {
                 // Re-probe every member: the hint is never trusted for existence.
+                bool spent = false;
                 for (const Member& member : group.members) {
-                    if (outOfBudget()) { out.companionsIncomplete = true; break; }
+                    if (outOfBudget()) { out.companionsIncomplete = spent = true; break; }
                     const auto now = lookup.snapshot(member.path);
                     if (!now || now->kind != TargetKind::File || now->link) missing.push_back(member.path);
                 }
-                if (out.companionsIncomplete) break;
+                if (spent) break;
             }
             expander.applyGroup(group, analysis.overflow[groupIndex], analysis.leftOut[groupIndex], members, namesSeen, caseSensitive, missing, room);
             missing.clear();
@@ -506,6 +522,28 @@ Expansion expand(const std::vector<fs::path>& requested, Scope scope, Operation 
     }
     if (cancelled()) return out;
     return finish(std::move(expander.companions));
+}
+}
+
+Expansion expand(const std::vector<fs::path>& requested, Scope scope, Operation operation, const GroupingSnapshot* hint, std::stop_token cancel) {
+    return expandInto(requested, scope, operation, hint, cancel, nullptr);
+}
+
+namespace detail {
+KeyedExpansion expandWithAssetKeys(const std::vector<fs::path>& requested, Scope scope, Operation operation,
+                                   const GroupingSnapshot* hint, std::stop_token cancel) {
+    GroupKeys groupKeys;
+    KeyedExpansion keyed;
+    keyed.expansion = expandInto(requested, scope, operation, hint, cancel, &groupKeys);
+    if (keyed.expansion.cancelled) return keyed;
+    keyed.assetKeys.reserve(keyed.expansion.included.size());
+    for (const Planned& item : keyed.expansion.included) {
+        const auto found = groupKeys.find(normalised(item.member.path).native());
+        keyed.assetKeys.push_back(found != groupKeys.end() ? found->second
+                                                            : "path:" + displayPath(normalised(item.member.path)).toStdString());
+    }
+    return keyed;
+}
 }
 
 std::vector<std::pair<fs::path, fs::path>> renameAsset(const Expansion& planned, const std::string& newStem) {
