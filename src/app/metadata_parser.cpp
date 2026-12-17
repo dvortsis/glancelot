@@ -1,4 +1,5 @@
 #include "glancelot/metadata_parser.hpp"
+#include "metadata_payload.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "shared_file_read.hpp"
 #include <QFileInfo>
@@ -41,31 +42,33 @@ inline qint32 readS32BE(const uchar* p) {
     return static_cast<qint32>(readU32BE(p));
 }
 
+// Every offset and length read from the file is a qint64 here, and canRead never adds
+// them before comparing, so no value in the file can wrap a check (SAFETY-01).
 struct TiffReader {
     const uchar* data = nullptr;
-    int size = 0;
+    qint64 size = 0;
     bool isLittleEndian = true;
 
-    bool canRead(int offset, int len) const {
-        return offset >= 0 && len >= 0 && offset + len <= size;
+    bool canRead(qint64 offset, qint64 len) const {
+        return offset >= 0 && len >= 0 && offset <= size && len <= size - offset;
     }
 
-    quint16 u16(int offset) const {
+    quint16 u16(qint64 offset) const {
         if (!canRead(offset, 2)) return 0;
         return isLittleEndian ? readU16LE(data + offset) : readU16BE(data + offset);
     }
 
-    quint32 u32(int offset) const {
+    quint32 u32(qint64 offset) const {
         if (!canRead(offset, 4)) return 0;
         return isLittleEndian ? readU32LE(data + offset) : readU32BE(data + offset);
     }
 
-    qint32 s32(int offset) const {
+    qint32 s32(qint64 offset) const {
         if (!canRead(offset, 4)) return 0;
         return isLittleEndian ? readS32LE(data + offset) : readS32BE(data + offset);
     }
 
-    double rational(int offset) const {
+    double rational(qint64 offset) const {
         if (!canRead(offset, 8)) return 0.0;
         const quint32 num = u32(offset);
         const quint32 den = u32(offset + 4);
@@ -73,7 +76,7 @@ struct TiffReader {
         return static_cast<double>(num) / static_cast<double>(den);
     }
 
-    double srational(int offset) const {
+    double srational(qint64 offset) const {
         if (!canRead(offset, 8)) return 0.0;
         const qint32 num = s32(offset);
         const qint32 den = s32(offset + 4);
@@ -81,11 +84,11 @@ struct TiffReader {
         return static_cast<double>(num) / static_cast<double>(den);
     }
 
-    QString string(int offset, int count) const {
+    QString string(qint64 offset, qint64 count) const {
         if (count <= 0 || !canRead(offset, count)) return {};
         // Find NUL terminator or cap at count (max 4096)
-        int len = std::min(count, 4096);
-        for (int i = 0; i < len; ++i) {
+        qsizetype len = static_cast<qsizetype>(std::min<qint64>(count, 4096));
+        for (qsizetype i = 0; i < len; ++i) {
             if (data[offset + i] == '\0') {
                 len = i;
                 break;
@@ -117,14 +120,14 @@ void setRecordOrientation(MetadataRecord& record, int code) {
     }
 }
 
-void parseTiffIFD(const TiffReader& tiff, int ifdOffset, MetadataRecord& record,
-                  QSet<quint32>& visited, int depth, const QString& parentCategory = QStringLiteral("Camera")) {
+void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& record,
+                  QSet<qint64>& visited, int depth, const QString& parentCategory = QStringLiteral("Camera")) {
     if (depth > 16 || ifdOffset <= 0 || !tiff.canRead(ifdOffset, 2)) return;
-    if (visited.contains(static_cast<quint32>(ifdOffset))) return; // Cycle protection
-    visited.insert(static_cast<quint32>(ifdOffset));
+    if (visited.contains(ifdOffset)) return; // Cycle protection
+    visited.insert(ifdOffset);
 
     const quint16 numEntries = tiff.u16(ifdOffset);
-    int entryOffset = ifdOffset + 2;
+    qint64 entryOffset = ifdOffset + 2;
 
     for (int i = 0; i < numEntries; ++i) {
         if (!tiff.canRead(entryOffset, 12)) break;
@@ -133,7 +136,7 @@ void parseTiffIFD(const TiffReader& tiff, int ifdOffset, MetadataRecord& record,
         const quint16 type = tiff.u16(entryOffset + 2);
         const quint32 count = tiff.u32(entryOffset + 4);
 
-        int valueOffset = entryOffset + 8;
+        qint64 valueOffset = entryOffset + 8;
         // Determine type size
         int typeSize = 1;
         switch (type) {
@@ -144,12 +147,14 @@ void parseTiffIFD(const TiffReader& tiff, int ifdOffset, MetadataRecord& record,
         default: typeSize = 1; break;
         }
 
-        const quint32 totalBytes = count * typeSize;
+        // 64-bit, so a count from the file cannot wrap the size: (2^32 - 1) * 8 fits.
+        const qint64 totalBytes = static_cast<qint64>(count) * typeSize;
         if (totalBytes > 4) {
-            valueOffset = static_cast<int>(tiff.u32(entryOffset + 8));
+            valueOffset = tiff.u32(entryOffset + 8);
         }
 
-        if (tiff.canRead(valueOffset, static_cast<int>(totalBytes))) {
+        // A value that does not fit in the payload is skipped whole.
+        if (tiff.canRead(valueOffset, totalBytes)) {
             // Process known tags
             switch (tag) {
             case 0x010F: // Make
@@ -193,12 +198,12 @@ void parseTiffIFD(const TiffReader& tiff, int ifdOffset, MetadataRecord& record,
             }
             case 0x8769: { // ExifIFD pointer
                 const quint32 subOffset = tiff.u32(valueOffset);
-                parseTiffIFD(tiff, static_cast<int>(subOffset), record, visited, depth + 1, QStringLiteral("Camera"));
+                parseTiffIFD(tiff, subOffset, record, visited, depth + 1, QStringLiteral("Camera"));
                 break;
             }
             case 0x8825: { // GPSInfo IFD pointer
                 const quint32 gpsOffset = tiff.u32(valueOffset);
-                parseTiffIFD(tiff, static_cast<int>(gpsOffset), record, visited, depth + 1, QStringLiteral("GPS"));
+                parseTiffIFD(tiff, gpsOffset, record, visited, depth + 1, QStringLiteral("GPS"));
                 break;
             }
             // --- Exif SubIFD Tags ---
@@ -206,8 +211,8 @@ void parseTiffIFD(const TiffReader& tiff, int ifdOffset, MetadataRecord& record,
                 const double val = tiff.rational(valueOffset);
                 if (val > 0.0) {
                     if (val < 1.0) {
-                        const int denom = static_cast<int>(std::round(1.0 / val));
-                        record.exposureTime = QString::asprintf("1/%ds", denom);
+                        // Formatted as a double: 1/val from the file can exceed int (SAFETY-01).
+                        record.exposureTime = QString::asprintf("1/%.0fs", std::round(1.0 / val));
                     } else {
                         record.exposureTime = QString::asprintf("%.1fs", val);
                     }
@@ -327,8 +332,9 @@ void parseTiffIFD(const TiffReader& tiff, int ifdOffset, MetadataRecord& record,
                     if (record.gpsLatitudeStr.startsWith(QLatin1Char('S'), Qt::CaseInsensitive)) dec = -dec;
                     record.latitude = dec;
                     record.hasGps = true;
-                    record.gpsLatitudeStr = QString::asprintf("%d° %d' %.1f\" %s",
-                        static_cast<int>(deg), static_cast<int>(min), sec,
+                    // Whole degrees and minutes as doubles: a rational from the file can exceed int.
+                    record.gpsLatitudeStr = QString::asprintf("%.0f° %.0f' %.1f\" %s",
+                        std::trunc(deg), std::trunc(min), sec,
                         record.latitude >= 0.0 ? "N" : "S");
                     record.items.append(MetadataItem{QStringLiteral("Exif.GPSInfo.GPSLatitude"), QStringLiteral("Latitude"), record.gpsLatitudeStr, QString::number(dec), QStringLiteral("GPS")});
                 }
@@ -348,8 +354,8 @@ void parseTiffIFD(const TiffReader& tiff, int ifdOffset, MetadataRecord& record,
                     if (record.gpsLongitudeStr.startsWith(QLatin1Char('W'), Qt::CaseInsensitive)) dec = -dec;
                     record.longitude = dec;
                     record.hasGps = true;
-                    record.gpsLongitudeStr = QString::asprintf("%d° %d' %.1f\" %s",
-                        static_cast<int>(deg), static_cast<int>(min), sec,
+                    record.gpsLongitudeStr = QString::asprintf("%.0f° %.0f' %.1f\" %s",
+                        std::trunc(deg), std::trunc(min), sec,
                         record.longitude >= 0.0 ? "E" : "W");
                     record.items.append(MetadataItem{QStringLiteral("Exif.GPSInfo.GPSLongitude"), QStringLiteral("Longitude"), record.gpsLongitudeStr, QString::number(dec), QStringLiteral("GPS")});
                 }
@@ -374,13 +380,13 @@ void parseTiffIFD(const TiffReader& tiff, int ifdOffset, MetadataRecord& record,
     // Follow next IFD pointer if present (e.g. IFD1 thumbnail)
     if (tiff.canRead(entryOffset, 4)) {
         const quint32 nextIfd = tiff.u32(entryOffset);
-        if (nextIfd > 0 && nextIfd < static_cast<quint32>(tiff.size)) {
-            parseTiffIFD(tiff, static_cast<int>(nextIfd), record, visited, depth + 1, parentCategory);
+        if (nextIfd > 0 && nextIfd < tiff.size) {
+            parseTiffIFD(tiff, nextIfd, record, visited, depth + 1, parentCategory);
         }
     }
 }
 
-void parseTiffPayload(const uchar* data, int size, MetadataRecord& record) {
+void parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record) {
     if (size < 8) return;
     TiffReader tiff;
     tiff.data = data;
@@ -398,8 +404,8 @@ void parseTiffPayload(const uchar* data, int size, MetadataRecord& record) {
     if (magic != 42 && magic != 0x002A) return;
 
     const quint32 firstIfd = tiff.u32(4);
-    QSet<quint32> visited;
-    parseTiffIFD(tiff, static_cast<int>(firstIfd), record, visited, 0);
+    QSet<qint64> visited;
+    parseTiffIFD(tiff, firstIfd, record, visited, 0);
 }
 
 void parseXmpPayload(const QByteArray& xmpData, MetadataRecord& record) {
@@ -427,15 +433,15 @@ void parseXmpPayload(const QByteArray& xmpData, MetadataRecord& record) {
     }
 }
 
-void parseIptcPayload(const uchar* data, int size, MetadataRecord& record) {
-    int i = 0;
-    while (i + 5 <= size) {
+void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record) {
+    qint64 i = 0;
+    while (size - i >= 5) {
         if (data[i] == 0x1C) { // IPTC tag marker
             const quint8 recordNum = data[i + 1];
             const quint8 datasetNum = data[i + 2];
             const quint16 dataLen = readU16BE(data + i + 3);
             i += 5;
-            if (i + dataLen > size) break;
+            if (dataLen > size - i) break;
 
             if (recordNum == 2) { // Application Record
                 const QString val = QString::fromUtf8(reinterpret_cast<const char*>(data + i), dataLen).trimmed();
@@ -470,6 +476,114 @@ void parseIptcPayload(const uchar* data, int size, MetadataRecord& record) {
 }
 
 } // namespace
+
+void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record) {
+    const uchar* raw = reinterpret_cast<const uchar*>(headerBytes.constData());
+    const qint64 rawSize = headerBytes.size();
+
+    if (rawSize >= 4) {
+        // Format Dispatch
+        if (raw[0] == 0xFF && raw[1] == 0xD8) {
+            // --- JPEG ---
+            qint64 pos = 2;
+            while (rawSize - pos >= 4) {
+                if (raw[pos] != 0xFF) {
+                    ++pos;
+                    continue;
+                }
+                const quint8 marker = raw[pos + 1];
+                if (marker == 0xDA || marker == 0xD9) { // SOS (Start of Scan) or EOI
+                    break;
+                }
+                const quint16 segmentLen = readU16BE(raw + pos + 2);
+                if (segmentLen < 2 || segmentLen > rawSize - pos - 2) {
+                    break;
+                }
+
+                const uchar* payload = raw + pos + 4;
+                const int payloadLen = segmentLen - 2;
+
+                if (marker == 0xE1) { // APP1 (Exif or XMP)
+                    if (payloadLen >= 6 && std::memcmp(payload, "Exif\0\0", 6) == 0) {
+                        parseTiffPayload(payload + 6, payloadLen - 6, record);
+                    } else if (payloadLen >= 29 && std::memcmp(payload, "http://ns.adobe.com/xap/1.0/\0", 29) == 0) {
+                        const QByteArray xmp(reinterpret_cast<const char*>(payload + 29), payloadLen - 29);
+                        parseXmpPayload(xmp, record);
+                    }
+                } else if (marker == 0xED) { // APP13 (Photoshop 3.0 / IPTC)
+                    if (payloadLen >= 14 && std::memcmp(payload, "Photoshop 3.0\0", 14) == 0) {
+                        parseIptcPayload(payload + 14, payloadLen - 14, record);
+                    }
+                } else if (marker == 0xE2) { // APP2 (ICC Profile)
+                    if (payloadLen >= 12 && std::memcmp(payload, "ICC_PROFILE\0", 12) == 0) {
+                        record.colorSpace = QStringLiteral("ICC Profile");
+                    }
+                }
+
+                pos += 2 + segmentLen;
+            }
+        } else if (rawSize >= 8 && std::memcmp(raw, "\x89PNG\r\n\x1a\n", 8) == 0) {
+            // --- PNG ---
+            // 64-bit and subtraction-only checks: a chunk length from the file can neither wrap
+            // the bounds check nor move pos backwards (SAFETY-01).
+            qint64 pos = 8;
+            while (rawSize - pos >= 8) {
+                const quint32 chunkLen = readU32BE(raw + pos);
+                const char* chunkType = reinterpret_cast<const char*>(raw + pos + 4);
+                pos += 8;
+                if (chunkLen > rawSize - pos) break;
+
+                if (std::memcmp(chunkType, "eXIf", 4) == 0) {
+                    parseTiffPayload(raw + pos, chunkLen, record);
+                } else if (std::memcmp(chunkType, "tEXt", 4) == 0 || std::memcmp(chunkType, "iTXt", 4) == 0) {
+                    // Keyword / null / text
+                    const char* textPtr = reinterpret_cast<const char*>(raw + pos);
+                    const qsizetype textLen = static_cast<qsizetype>(chunkLen);
+                    qsizetype keyLen = 0;
+                    while (keyLen < textLen && textPtr[keyLen] != '\0') ++keyLen;
+                    if (keyLen < textLen) {
+                        const QString key = QString::fromUtf8(textPtr, keyLen);
+                        const QString val = QString::fromUtf8(textPtr + keyLen + 1, textLen - keyLen - 1).trimmed();
+                        if (key.compare(QStringLiteral("Title"), Qt::CaseInsensitive) == 0) record.iptcTitle = val;
+                        else if (key.compare(QStringLiteral("Author"), Qt::CaseInsensitive) == 0) record.iptcCreator = val;
+                        else if (key.compare(QStringLiteral("Description"), Qt::CaseInsensitive) == 0) record.iptcDescription = val;
+                        else if (key.compare(QStringLiteral("Copyright"), Qt::CaseInsensitive) == 0) record.iptcCopyright = val;
+                        record.items.append(MetadataItem{QStringLiteral("PNG.Text.") + key, key, val, val, QStringLiteral("IPTC")});
+                    }
+                }
+
+                pos += static_cast<qint64>(chunkLen) + 4; // Skip CRC
+            }
+        } else if (rawSize >= 12 && std::memcmp(raw, "RIFF", 4) == 0 && std::memcmp(raw + 8, "WEBP", 4) == 0) {
+            // --- WebP ---
+            qint64 pos = 12;
+            while (rawSize - pos >= 8) {
+                const char* chunkType = reinterpret_cast<const char*>(raw + pos);
+                const quint32 chunkLen = readU32LE(raw + pos + 4);
+                pos += 8;
+                if (chunkLen > rawSize - pos) break;
+
+                if (std::memcmp(chunkType, "EXIF", 4) == 0) {
+                    const uchar* exifData = raw + pos;
+                    qint64 exifLen = chunkLen;
+                    if (exifLen >= 6 && std::memcmp(exifData, "Exif\0\0", 6) == 0) {
+                        exifData += 6;
+                        exifLen -= 6;
+                    }
+                    parseTiffPayload(exifData, exifLen, record);
+                } else if (std::memcmp(chunkType, "XMP ", 4) == 0) {
+                    const QByteArray xmp(reinterpret_cast<const char*>(raw + pos), static_cast<qsizetype>(chunkLen));
+                    parseXmpPayload(xmp, record);
+                }
+
+                pos += static_cast<qint64>(chunkLen) + (chunkLen % 2); // WebP chunks are padded to 2-byte boundary
+            }
+        } else if ((raw[0] == 'I' && raw[1] == 'I') || (raw[0] == 'M' && raw[1] == 'M')) {
+            // --- TIFF ---
+            parseTiffPayload(raw, rawSize, record);
+        }
+    }
+}
 
 MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation, qint64 maxReadBytes) {
     MetadataRecord record;
@@ -557,108 +671,7 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     }
     source.close();
 
-    const uchar* raw = reinterpret_cast<const uchar*>(headerBytes.constData());
-    const int rawSize = headerBytes.size();
-
-    if (rawSize >= 4) {
-        // Format Dispatch
-        if (raw[0] == 0xFF && raw[1] == 0xD8) {
-            // --- JPEG ---
-            int pos = 2;
-            while (pos + 4 <= rawSize) {
-                if (raw[pos] != 0xFF) {
-                    ++pos;
-                    continue;
-                }
-                const quint8 marker = raw[pos + 1];
-                if (marker == 0xDA || marker == 0xD9) { // SOS (Start of Scan) or EOI
-                    break;
-                }
-                const quint16 segmentLen = readU16BE(raw + pos + 2);
-                if (segmentLen < 2 || pos + 2 + segmentLen > rawSize) {
-                    break;
-                }
-
-                const uchar* payload = raw + pos + 4;
-                const int payloadLen = segmentLen - 2;
-
-                if (marker == 0xE1) { // APP1 (Exif or XMP)
-                    if (payloadLen >= 6 && std::memcmp(payload, "Exif\0\0", 6) == 0) {
-                        parseTiffPayload(payload + 6, payloadLen - 6, record);
-                    } else if (payloadLen >= 29 && std::memcmp(payload, "http://ns.adobe.com/xap/1.0/\0", 29) == 0) {
-                        const QByteArray xmp(reinterpret_cast<const char*>(payload + 29), payloadLen - 29);
-                        parseXmpPayload(xmp, record);
-                    }
-                } else if (marker == 0xED) { // APP13 (Photoshop 3.0 / IPTC)
-                    if (payloadLen >= 14 && std::memcmp(payload, "Photoshop 3.0\0", 14) == 0) {
-                        parseIptcPayload(payload + 14, payloadLen - 14, record);
-                    }
-                } else if (marker == 0xE2) { // APP2 (ICC Profile)
-                    if (payloadLen >= 12 && std::memcmp(payload, "ICC_PROFILE\0", 12) == 0) {
-                        record.colorSpace = QStringLiteral("ICC Profile");
-                    }
-                }
-
-                pos += 2 + segmentLen;
-            }
-        } else if (rawSize >= 8 && std::memcmp(raw, "\x89PNG\r\n\x1a\n", 8) == 0) {
-            // --- PNG ---
-            int pos = 8;
-            while (pos + 8 <= rawSize) {
-                const quint32 chunkLen = readU32BE(raw + pos);
-                const char* chunkType = reinterpret_cast<const char*>(raw + pos + 4);
-                pos += 8;
-                if (pos + chunkLen > static_cast<quint32>(rawSize)) break;
-
-                if (std::memcmp(chunkType, "eXIf", 4) == 0) {
-                    parseTiffPayload(raw + pos, chunkLen, record);
-                } else if (std::memcmp(chunkType, "tEXt", 4) == 0 || std::memcmp(chunkType, "iTXt", 4) == 0) {
-                    // Keyword / null / text
-                    const char* textPtr = reinterpret_cast<const char*>(raw + pos);
-                    int keyLen = 0;
-                    while (keyLen < static_cast<int>(chunkLen) && textPtr[keyLen] != '\0') ++keyLen;
-                    if (keyLen < static_cast<int>(chunkLen)) {
-                        const QString key = QString::fromUtf8(textPtr, keyLen);
-                        const QString val = QString::fromUtf8(textPtr + keyLen + 1, chunkLen - keyLen - 1).trimmed();
-                        if (key.compare(QStringLiteral("Title"), Qt::CaseInsensitive) == 0) record.iptcTitle = val;
-                        else if (key.compare(QStringLiteral("Author"), Qt::CaseInsensitive) == 0) record.iptcCreator = val;
-                        else if (key.compare(QStringLiteral("Description"), Qt::CaseInsensitive) == 0) record.iptcDescription = val;
-                        else if (key.compare(QStringLiteral("Copyright"), Qt::CaseInsensitive) == 0) record.iptcCopyright = val;
-                        record.items.append(MetadataItem{QStringLiteral("PNG.Text.") + key, key, val, val, QStringLiteral("IPTC")});
-                    }
-                }
-
-                pos += chunkLen + 4; // Skip CRC
-            }
-        } else if (rawSize >= 12 && std::memcmp(raw, "RIFF", 4) == 0 && std::memcmp(raw + 8, "WEBP", 4) == 0) {
-            // --- WebP ---
-            int pos = 12;
-            while (pos + 8 <= rawSize) {
-                const char* chunkType = reinterpret_cast<const char*>(raw + pos);
-                const quint32 chunkLen = readU32LE(raw + pos + 4);
-                pos += 8;
-                if (pos + chunkLen > static_cast<quint32>(rawSize)) break;
-
-                if (std::memcmp(chunkType, "EXIF", 4) == 0) {
-                    const uchar* exifData = raw + pos;
-                    int exifLen = static_cast<int>(chunkLen);
-                    if (exifLen >= 6 && std::memcmp(exifData, "Exif\0\0", 6) == 0) {
-                        exifData += 6;
-                        exifLen -= 6;
-                    }
-                    parseTiffPayload(exifData, exifLen, record);
-                } else if (std::memcmp(chunkType, "XMP ", 4) == 0) {
-                    const QByteArray xmp(reinterpret_cast<const char*>(raw + pos), chunkLen);
-                    parseXmpPayload(xmp, record);
-                }
-
-                pos += chunkLen + (chunkLen % 2); // WebP chunks are padded to 2-byte boundary
-            }
-        } else if ((raw[0] == 'I' && raw[1] == 'I') || (raw[0] == 'M' && raw[1] == 'M')) {
-            // --- TIFF ---
-            parseTiffPayload(raw, rawSize, record);
-        }
-    }
+    detail::parseMetadataHeader(headerBytes, record);
 
     // Append primary summary tags if not already present
     record.items.prepend(MetadataItem{
