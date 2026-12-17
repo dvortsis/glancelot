@@ -1,5 +1,6 @@
 #include "asset_group_internal.hpp"
 #include "numbered_name.hpp"
+#include "copy_safety.hpp"
 #include "glancelot/asset_group.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/file_operation_service.hpp"
@@ -147,6 +148,23 @@ struct CountingRealVolume final : detail::LookupBackend {
     }
     std::chrono::steady_clock::time_point now() override { return real.now(); }
 };
+QByteArray contents(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("<unreadable>");
+}
+struct FaultHookScope { // clears the copy worker's hook when a test ends, passed or not
+    explicit FaultHookScope(copy_safety::FaultHook hook) { copy_safety::setFaultHookForTesting(std::move(hook)); }
+    ~FaultHookScope() { copy_safety::setFaultHookForTesting({}); }
+};
+struct NumberLimitScope {
+    explicit NumberLimitScope(int limit) { detail::setNumberLimitForTests(limit); }
+    ~NumberLimitScope() { detail::setNumberLimitForTests(0); }
+};
+QStringList failuresOf(const QSignalSpy& finished) {
+    QStringList out;
+    for (const auto& args : finished) if (!args[2].toBool()) out << QFileInfo(args[0].toString()).fileName() + ": " + args[3].toString();
+    return out;
+}
 struct LookupScope { // restores the real filesystem when a test ends, passed or not
     explicit LookupScope(detail::LookupBackend* backend) { detail::setLookupBackendForTests(backend); }
     ~LookupScope() { detail::setLookupBackendForTests(nullptr); }
@@ -1204,6 +1222,92 @@ private slots:
         const auto names = detail::NameSet::read(detail::nativePath(target.path()), stop.get_token());
         QVERIFY(!names.listed());
         QVERIFY(detail::NameSet::read(detail::nativePath(target.path())).listed());
+    }
+
+    // ---- F-007: a copy never truncates or writes through a name that is taken, whenever it was taken
+    void aDanglingLinkAtTheTargetIsNeverWrittenThrough() {
+#ifdef Q_OS_WIN
+        QSKIP("A symbolic link needs a privilege the test machine may not have; the POSIX run covers it.");
+#else
+        QTemporaryDir source, target, outside;
+        const QString a = touch(source, "a.txt", "ours");
+        const QString escaped = outside.filePath("escaped.txt");
+        QVERIFY(QFile::link(escaped, target.filePath("a.txt")));
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished);
+        // Unplanned (enqueueTransfer), under each policy that writes a new file or skips.
+        service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::Skip);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 2, kWait);
+        // Planned: the link is a collision the confirmation shows.
+        const QVariantMap summary = planOf(service, {a}, target.path(), "file");
+        QCOMPARE(namesIn(summary["collisions"].toList()), QStringList{"a.txt"});
+        QVERIFY(service.confirmTransfer(summary["id"].toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth));
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 3, kWait);
+        QVERIFY(!QFileInfo::exists(escaped));                // nothing written outside the destination
+        QVERIFY(QFileInfo(target.filePath("a.txt")).isSymLink());
+        QCOMPARE(contents(target.filePath("a (2).txt")), QByteArray("ours"));
+        QCOMPARE(contents(target.filePath("a (3).txt")), QByteArray("ours"));
+        QCOMPARE(QDir(target.path()).entryList(QDir::Files | QDir::System).size(), 3);
+#endif
+    }
+    void aNameTakenJustBeforeTheOpenIsNeverTruncated() {
+        QTemporaryDir source, target;
+        const QString a = touch(source, "a.txt", "ours"), b = touch(source, "b.txt", "ours");
+        int taken = 0;
+        FaultHookScope hook([&](copy_safety::FaultPoint point, const QString& path, qint64) {
+            if (point == copy_safety::FaultPoint::BeforeOpen && QFileInfo(path).fileName() == "a.txt" && !taken++) {
+                QFile theirs(path);
+                if (theirs.open(QIODevice::WriteOnly | QIODevice::NewOnly)) theirs.write("theirs");
+            }
+            return false;
+        });
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+        // Unplanned: the next free name.
+        service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(contents(target.filePath("a.txt")), QByteArray("theirs"));
+        QCOMPARE(contents(target.filePath("a (2).txt")), QByteArray("ours"));
+        // Planned: its confirmed name or nothing, and the plan said "a.txt" was free.
+        QVERIFY(QFile::remove(target.filePath("a.txt")) && QFile::remove(target.filePath("a (2).txt")));
+        taken = 0;
+        const QVariantMap summary = planOf(service, {a, b}, target.path(), "file");
+        QVERIFY(summary["collisions"].toList().isEmpty());
+        finished.clear();
+        QVERIFY(service.confirmTransfer(summary["id"].toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth));
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 2, kWait);
+        QCOMPARE(contents(target.filePath("a.txt")), QByteArray("theirs"));
+        QCOMPARE(contents(target.filePath("b.txt")), QByteArray("ours"));
+        QVERIFY(!QFileInfo::exists(target.filePath("a (2).txt")));
+        const QStringList failures = failuresOf(finished);
+        QCOMPARE(failures.size(), 1);
+        QVERIFY2(failures[0].startsWith("a.txt: DestinationChanged"), qPrintable(failures[0]));
+    }
+    void anExhaustedNameSearchOverwritesNothing() {
+        QTemporaryDir source, target;
+        const QString a = touch(source, "a.txt", "ours");
+        touch(target, "a.txt", "first");
+        touch(target, "a (2).txt", "second");
+        touch(target, "a (3).txt", "third");
+        NumberLimitScope limit(4); // only (2) and (3) may be tried
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        const QStringList failures = failuresOf(finished);
+        QCOMPARE(failures.size(), 1);
+        QVERIFY2(failures[0].contains("No numbered name is free"), qPrintable(failures[0])); // said, not an open error
+        // The plan says so before anything runs, and has nothing to confirm.
+        const QVariantMap summary = planOf(service, {a}, target.path(), "file");
+        QCOMPARE(namesIn(summary["rejected"].toList(), "reason"), QStringList{"noFreeName"});
+        QVERIFY(summary["targets"].toList().isEmpty());
+        QVERIFY(!service.confirmTransfer(summary["id"].toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth));
+        QCOMPARE(contents(target.filePath("a.txt")), QByteArray("first"));
+        QCOMPARE(contents(target.filePath("a (2).txt")), QByteArray("second"));
+        QCOMPARE(contents(target.filePath("a (3).txt")), QByteArray("third"));
+        QCOMPARE(QDir(target.path()).entryList(QDir::Files).size(), 3);
     }
 };
 

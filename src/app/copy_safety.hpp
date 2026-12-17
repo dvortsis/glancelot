@@ -55,6 +55,7 @@ enum class FaultPoint {
     AfterChunk,  // after each chunk was written; returning true is ignored (use it to cancel or inspect)
     Sync,        // flush/fsync of the written temporary (simulates a full volume at flush)
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
+    BeforeOpen,  // before a new (non-Overwrite) target is created; returning true is ignored (use it to take the name)
     // Windows only, inside replaceFileAtomically:
     ReplaceUnsupported,  // ReplaceFileW reports ERROR_NOT_SUPPORTED, so the MoveFileExW fallback runs
     ReplacePartial,      // ReplaceFileW renamed the target to its backup name, then failed (error 1177)

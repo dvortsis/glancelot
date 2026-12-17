@@ -76,8 +76,12 @@ bool isSameVolume(const QString& pathA, const QString& pathB) {
 #endif
 }
 
-QString resolveCollision(const QString& targetPath, CopyMoveService::CollisionPolicy policy) {
-    if (!QFileInfo::exists(targetPath) && !QDir(targetPath).exists()) return targetPath;
+// The path an unplanned item (enqueueTransfer's, or one inside a copied folder) is written to. Empty under Skip when the name
+// is taken, and empty with `exhausted` set when keep both finds no free number: never the taken path, so nothing is
+// truncated. A link at the path counts as taken whether or not it resolves (F-007).
+QString resolveCollision(const QString& targetPath, CopyMoveService::CollisionPolicy policy, bool* exhausted = nullptr) {
+    if (exhausted) *exhausted = false;
+    if (!assets::detail::occupiedOnDisk(targetPath)) return targetPath;
     if (policy == CopyMoveService::CollisionPolicy::Overwrite) return targetPath;
     if (policy == CopyMoveService::CollisionPolicy::Skip) return QString();
 
@@ -88,9 +92,13 @@ QString resolveCollision(const QString& targetPath, CopyMoveService::CollisionPo
     QString candidate;
     const int n = assets::detail::firstFreeNumber([&](int number) {
         candidate = dir.filePath(assets::detail::numberedName(parts, number));
-        return !QFileInfo::exists(candidate) && !QDir(candidate).exists();
+        return !assets::detail::occupiedOnDisk(candidate);
     });
-    return n == 0 ? targetPath : candidate;
+    if (n == 0) {
+        if (exhausted) *exhausted = true;
+        return QString();
+    }
+    return candidate;
 }
 
 // Why an Overwrite of `targetPath` by the file `source` must not start, or an empty string when it may.
@@ -974,16 +982,33 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return false;
             }
 
-            const QString targetName = plannedName.isEmpty() ? srcInfo.fileName() : std::exchange(plannedName, QString());
+            // A planned item runs under the name its confirmation showed, or not at all; anything else resolves its name here.
+            const bool planned = !plannedName.isEmpty();
+            const QString targetName = planned ? std::exchange(plannedName, QString()) : srcInfo.fileName();
             QString destPath = clean(QDir(dstDir).filePath(targetName));
-
-            // Collision check
-            destPath = resolveCollision(destPath, collision);
-            if (destPath.isEmpty()) {
-                // Policy was Skip
+            const auto fail = [&](const QString& message) {
+                ++failedCount;
+                QMetaObject::invokeMethod(self, [self, src, destPath, message]() {
+                    if (self) emit self->itemFinished(src, destPath, false, message);
+                }, Qt::QueuedConnection);
+                return false;
+            };
+            const auto skip = [&] {
                 self->d->completedItems.fetch_add(1);
                 QMetaObject::invokeMethod(self, [self]() { if (self) emit self->progressChanged(); }, Qt::QueuedConnection);
                 return true;
+            };
+            const QString destinationChanged = QStringLiteral("DestinationChanged: skipped because the destination changed after you confirmed.");
+            const QString noFreeName = QStringLiteral("No numbered name is free for it in the destination.");
+
+            // Collision check
+            if (planned) {
+                if (collision != CollisionPolicy::Overwrite && assets::detail::occupiedOnDisk(destPath)) return fail(destinationChanged);
+            } else {
+                bool exhausted = false;
+                destPath = resolveCollision(destPath, collision, &exhausted);
+                if (exhausted) { destPath = clean(QDir(dstDir).filePath(targetName)); return fail(noFreeName); }
+                if (destPath.isEmpty()) return skip(); // Policy was Skip
             }
 
             self->d->updateStatus(targetName, QStringLiteral("%1 %2...").arg(mode == TransferMode::Move ? QStringLiteral("Moving") : QStringLiteral("Copying"), targetName));
@@ -996,7 +1021,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // An existing destination folder that is the source folder through an alias (subst letter,
                 // junction, mount): merging it into itself would copy files onto themselves and remove the
                 // source's empty subfolders (COPY-SAFETY-01).
-                if (QFileInfo::exists(destPath)) {
+                if (assets::detail::occupiedOnDisk(destPath)) {
                     const auto match = copy_safety::compareFileIdentity(src, destPath);
                     if (match != copy_safety::FileIdentityMatch::Different) {
                         const QString refusal = match == copy_safety::FileIdentityMatch::Same
@@ -1010,7 +1035,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     }
                 }
                 const bool sameVol = isSameVolume(src, dstDir);
-                if (mode == TransferMode::Move && sameVol && !QFileInfo::exists(destPath)) {
+                if (mode == TransferMode::Move && sameVol && !assets::detail::occupiedOnDisk(destPath)) {
                     // Fast atomic directory rename on same volume
                     if (QDir().rename(src, destPath)) {
                         self->d->completedItems.fetch_add(1);
@@ -1073,7 +1098,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             }
 
             const bool sameVol = isSameVolume(src, dstDir);
-            if (mode == TransferMode::Move && sameVol && (replaceTarget || !QFileInfo::exists(destPath))) {
+            if (mode == TransferMode::Move && sameVol && (replaceTarget || !assets::detail::occupiedOnDisk(destPath))) {
                 // Fast atomic rename on same volume (under Overwrite it replaces the target in one step)
                 QString replaceError;
                 bool originalDisplaced = false;
@@ -1125,8 +1150,21 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 temporary = std::make_unique<copy_safety::TemporaryCopy>(destPath);
                 if (temporary->isOpen()) destFile = &temporary->file();
             } else {
-                directFile.setFileName(destPath);
-                if (directFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) destFile = &directFile;
+                // NewOnly creates the file or fails: a name taken since the check above (a file, a folder, a link whether
+                // or not it resolves) is never truncated or written through (F-007). An unplanned item looks for the next
+                // free name; a planned one ran under its confirmed name or not at all.
+                for (int attempt = 0; attempt < 3; ++attempt) {
+                    copy_safety::injectFault(copy_safety::FaultPoint::BeforeOpen, destPath, 0);
+                    directFile.setFileName(destPath);
+                    if (directFile.open(QIODevice::WriteOnly | QIODevice::NewOnly)) { destFile = &directFile; break; }
+                    if (!assets::detail::occupiedOnDisk(destPath)) break; // an open error, not a name taken
+                    if (planned) return fail(destinationChanged);
+                    bool exhausted = false;
+                    const QString next = resolveCollision(destPath, collision, &exhausted);
+                    if (exhausted) return fail(noFreeName);
+                    if (next.isEmpty()) return skip();
+                    destPath = next;
+                }
             }
             if (!destFile) {
                 ++failedCount;
