@@ -236,16 +236,24 @@ private slots:
         QCOMPARE(stale.calls,0);
         QCOMPARE(prefetchGeneration,quint64(2));
         prefetch.cancel();prefetchLease={};
-        // Cancelling the decode session (a deadline included) leaves a running prefetch alone.
+        // Cancelling the decode session leaves a running prefetch alone: the prefetch worker is still waiting for its
+        // acknowledgement when the decode session is retired, and exits 0 only if it then receives it.
         Record hung,survivor;
-        decode.setDeadline(250);
         decode.start(request("hang",1),recording(decode,hung));
-        prefetch.start(request("decode:blue",2,JobPriority::Thumbnail),recording(prefetch,survivor));
-        QTRY_VERIFY_WITH_TIMEOUT(hung.timedOut,10000);
+        auto holding=recording(prefetch,survivor);
+        holding.decoded=[&survivor](DecodeClient::Result result){++survivor.calls;survivor.pixels=result.pixels;};
+        prefetch.start(request("decode:blue",2,JobPriority::Thumbnail),std::move(holding));
+        QTRY_VERIFY_WITH_TIMEOUT(survivor.pixels.has_value(),10000);
+        const QPointer<QProcess> hungProcess=decode.runningProcess();
+        QVERIFY(hungProcess&&prefetch.active());
+        decode.cancel();
+        QTRY_VERIFY_WITH_TIMEOUT(hungProcess.isNull(),10000);
+        QVERIFY(prefetch.active());
+        prefetch.acknowledge();
         QTRY_VERIFY_WITH_TIMEOUT(survivor.exitCode.has_value(),10000);
-        QVERIFY(!survivor.failure&&!survivor.timedOut);
-        QCOMPARE(survivor.pixels->pixelColor(0,0),QColor("blue"));
         QCOMPARE(*survivor.exitCode,0);
+        QVERIFY(!survivor.failure&&!survivor.timedOut&&!hung.calls);
+        QCOMPARE(survivor.pixels->pixelColor(0,0),QColor("blue"));
     }
 };
 
