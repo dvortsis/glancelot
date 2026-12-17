@@ -163,3 +163,52 @@ No blocking findings.
   - the gate-lock wording against `lock-common.ps1`.
 
   Findings 4-7 are notes. Under the new rules the fixes are mechanical, so the same reviewer may confirm them.
+
+## Round 2 (fix diff ef6b684..9028194)
+
+- **Diff reviewed:** `git diff ef6b6840713e2b66a4f4e75d05afe0d4bed8d629 9028194d641c12b18d9e675e1a7fda65765e9a14` on `lead/process-rules`. The same reviewer confirms mechanical fixes, as the new rules allow.
+- **Verdict for PR 30: APPROVED** at `9028194d641c12b18d9e675e1a7fda65765e9a14`.
+
+### Blocking findings
+
+1. **Resolved.** SAFETY-01 and EN-12 are now `ready`, each with a `state_note` saying it becomes `implementing` once its branch exists on origin (`docs/WORK-QUEUE.yaml:1400`, `:1410`). `git ls-remote` still shows neither branch, so `ready` is correct.
+2. **Resolved.** `AGENTS.md:23` now reads "Do not mark a PR ready or hand off while it is red." No other "push red" or "push once per round" text remains.
+3. **Resolved.** The lock text now agrees with `scripts/lock-common.ps1`:
+   - `AGENTS.md:53` says the lock is in the git common directory of the clone until audit F-001 lands, and that every gate and heavy build goes through the main checkout's scripts.
+   - `AGENTS.md:100` says capacity lives in the lock folder that `scripts/lock-common.ps1` names.
+   - Resume rule 7 now says the separate runner checkout comes only after F-001.
+
+### Applied notes
+
+- **PR 30, finding 4:** `AGENTS.md:78` no longer claims a fallback the merge script can't provide, and now says anyone with write access can post a status.
+- **PR 30, findings 5 to 7:** applied. AGENTS.md now says a fix that is not mechanical gets a new fresh reviewer, it names the remediation roadmap as the current plan, and the roadmap records D-2 as decided.
+- **PR 29, notes N1 to N5:** applied.
+  - UX-04 now reads "1.x histogram". Only its phase cell changed, and the row count is still 96.
+  - META-HUD-01's acceptance text is updated.
+  - The FMT-11 wording is clarified.
+  - F069 has moved to the 1.1 list, which is defined as the first 1.x release.
+  - SAFETY-01 and EN-12 are named in the decision.
+  - REL-01's `state_note` is updated.
+  - The planned `branch` and `cycle` values are annotated.
+  - The audit links now point to `docs/decisions/` through `../../decisions/`, which resolves.
+  - `BASELINE.md` no longer contains an absolute path.
+
+### New-defect checks
+
+- **Queue:** strict duplicate-key load at `9028194` passes, with 103 tasks, no duplicate ids, all states valid and every dependency resolved. The trailing `# planned name` comments on `branch` and `cycle` parse as comments, so the values are unchanged.
+- **Guard:** `python scripts/ci/pr_guard.py --base origin/main --head-ref lead/process-rules` gives `code=False, 0 error(s)`.
+- **GitHub state, checked against the new AGENTS.md:78 text:**
+  - `branches/main/protection` requires `ci-ok`, `fresh-review` and `local-gate`.
+  - The ruleset "gate branches: owner only" is active.
+- **Privacy:** the diff adds no private data.
+
+### Non-blocking notes (round 2)
+
+- **R2-1.** `AGENTS.md:5` ends "LEAD-PLAN-2026-10-22.md is its background.md." The ".md" after "background" is a typo.
+- **R2-2.** `AGENTS.md:78` states "Workflows pin actions by commit SHA" as current fact. At this head no workflow pins by SHA:
+  - every workflow uses tag references, for example `actions/checkout@v4` (`.github/workflows/build.yml:20`) and `jurplel/install-qt-action@v4` (`:58`);
+  - the repository's Actions setting has `sha_pinning_required: false`.
+
+  Suggest wording it as a requirement that is still pending ("workflows must pin...") until the CI change lands. Resume rule 4 has the same wording.
+- **R2-3.** `AGENTS.md:59` still says branch protection enforces "the `ci-ok` check". It now requires all three statuses, as line 78 says.
+- **R2-4.** EN-12's `state_note` (`docs/WORK-QUEUE.yaml:1411`) names `claude/en-12`, but the row's `branch` is `claude/en-12-decode-client`.
