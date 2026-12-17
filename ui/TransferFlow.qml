@@ -26,9 +26,13 @@ Item {
     property bool keepBoth: true
     property var clipboardPaths: []
     property var request: null // {paths, destination, move}
-    property var failures: []
+    // The outcome of the batch this flow started, kept until the user closes its summary (F-008).
+    property var failures: []          // [{name, path, error}]: not copied or moved
+    property var warnings: []          // [{name, path, error}]: done, but not cleanly (a move that kept its source)
     property int transferredCount: 0
     property bool awaitingBatch: false
+    property bool resultIsMove: false
+    readonly property var results: failures.concat(warnings)
     // How long a plan may take before anything appears, so the usual paste shows nothing at all. Only a slow share gets this far.
     property int progressDelay: 400
     readonly property bool isMove: request ? request.move : false
@@ -103,7 +107,9 @@ Item {
         }
         planId = 0
         failures = []
+        warnings = []
         transferredCount = 0
+        resultIsMove = wasMove
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         if (wasMove) { service.clearClipboard(); clipboardPaths = [] }
         phase = ""
@@ -125,6 +131,14 @@ Item {
         if (error.startsWith("Changed")) return qsTr("It changed after you confirmed, so it was left in place.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
+        if (error.startsWith("SourceKept: copied successfully, but could not delete"))
+            return qsTr("It was copied, but the original couldn't be removed, so it's now in both folders.")
+        if (error.startsWith("SourceKept")) return qsTr("It was copied, but the original was kept because it couldn't be confirmed as a separate file.")
+        if (error.startsWith("No numbered name")) return qsTr("No numbered name is free for it here.")
+        if (error.startsWith("Cannot open source")) return qsTr("It couldn't be read.")
+        if (error.startsWith("Cannot open destination") || error.startsWith("Could not create destination"))
+            return qsTr("It couldn't be written to this folder.")
+        if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
         return error
     }
     function leaf(path) { return path.split(/[\\/]/).pop() }
@@ -173,13 +187,17 @@ Item {
         }
         function onItemFinished(source, destination, success, error) {
             if (!flow.awaitingBatch) return
-            if (success) ++flow.transferredCount
-            else flow.failures = flow.failures.concat([{ name: flow.leaf(source), path: source, error: error }])
+            const row = { name: flow.leaf(source), path: source, error: error, warning: success }
+            if (!success) flow.failures = flow.failures.concat([row])
+            else {
+                ++flow.transferredCount
+                if (error.length > 0) flow.warnings = flow.warnings.concat([row])
+            }
         }
         function onBatchFinished(id, succeeded, failed) {
             if (!flow.awaitingBatch) return
             flow.awaitingBatch = false
-            if (flow.failures.length > 0) resultsDialog.open()
+            if (flow.results.length > 0) resultsDialog.open() // a clean batch needs no word beyond the progress it showed
         }
     }
 
@@ -391,12 +409,23 @@ Item {
         anchors.centerIn: parent
         width: Math.min(520, (parent ? parent.width : 520) - 2 * Theme.gapLg)
         readonly property real maximumList: (parent ? parent.height : 600) - 2 * Theme.gapLg - topPadding - bottomPadding - implicitHeaderHeight - Theme.controlHeight - 120
-        title: flow.failures.length === 1 ? qsTr("1 item wasn't transferred") : qsTr("%L1 items weren't transferred").arg(flow.failures.length)
+        title: {
+            const n = flow.failures.length
+            if (n > 0) return flow.resultIsMove ? (n === 1 ? qsTr("1 item wasn't moved") : qsTr("%L1 items weren't moved").arg(n))
+                                                : (n === 1 ? qsTr("1 item wasn't copied") : qsTr("%L1 items weren't copied").arg(n))
+            return flow.warnings.length === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(flow.warnings.length)
+        }
         onOpened: closeResults.forceActiveFocus(Qt.TabFocusReason)
         onClosed: flow.flowClosed()
         ColumnLayout {
             anchors.fill: parent
             spacing: Theme.gapMd
+            Caption { // the whole outcome first, so a partial success reads as one
+                objectName: "transferOutcome"
+                text: flow.resultIsMove ? qsTr("%L1 of %L2 items were moved.").arg(flow.transferredCount).arg(flow.transferredCount + flow.failures.length)
+                                        : qsTr("%L1 of %L2 items were copied.").arg(flow.transferredCount).arg(flow.transferredCount + flow.failures.length)
+                color: Theme.text
+            }
             ListView {
                 id: failureList
                 objectName: "transferFailures"
@@ -405,7 +434,7 @@ Item {
                 clip: true
                 spacing: Theme.gapSm
                 boundsBehavior: Flickable.StopAtBounds
-                model: flow.failures
+                model: flow.results
                 ScrollBar.vertical: UiScrollBar {}
                 delegate: ColumnLayout {
                     required property var modelData
@@ -414,15 +443,24 @@ Item {
                     RowLayout {
                         spacing: Theme.gapSm
                         Layout.fillWidth: true
-                        UiIcon { name: "alert"; color: Theme.danger }
+                        UiIcon { name: modelData.warning ? "info" : "alert"; color: modelData.warning ? Theme.text : Theme.danger }
                         Label { text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
+                        Label { // the state as a word, not only an icon colour
+                            objectName: "transferResultState"
+                            text: modelData.warning ? qsTr("Done, check it") : flow.resultIsMove ? qsTr("Not moved") : qsTr("Not copied")
+                            color: Theme.muted
+                            font.pixelSize: Theme.textCaption
+                        }
                     }
                     Caption { text: flow.failureText(modelData.error); color: Theme.text; Layout.leftMargin: Theme.iconSize + Theme.gapSm }
                 }
             }
             RowLayout {
                 Layout.fillWidth: true
-                Caption { text: qsTr("Files that weren't transferred are still where they were."); Layout.alignment: Qt.AlignVCenter }
+                Caption {
+                    text: flow.failures.length > 0 ? qsTr("Files that weren't transferred are still where they were.") : ""
+                    Layout.alignment: Qt.AlignVCenter
+                }
                 UiButton { id: closeResults; objectName: "transferResultsClose"; variant: "primary"; text: qsTr("Close"); onClicked: resultsDialog.close() }
             }
         }

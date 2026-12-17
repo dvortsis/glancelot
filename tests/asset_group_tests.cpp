@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QSignalSpy>
+#include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <atomic>
@@ -1322,6 +1323,35 @@ private slots:
         QCOMPARE(self.size(), 2);
         QCOMPARE(self["p.png"].toBool(), true);
         QCOMPARE(self["q.png"].toBool(), false);
+    }
+
+    // ---- F-008: a move that copied but kept its source says so once, as a success with a warning
+    void aMoveThatKeptItsSourceIsOneWarnedSuccess() {
+        QTemporaryDir source;
+        // A move within one volume is a rename; only a copy across volumes removes the source afterwards.
+        QString otherVolume;
+        for (const QString& candidate : {QStringLiteral("/dev/shm"), QDir::homePath()}) {
+            QFileInfo info(candidate);
+            if (!info.isDir() || !info.isWritable()) continue;
+            if (QStorageInfo(candidate).device() != QStorageInfo(source.path()).device()) {
+                otherVolume = candidate;
+                break;
+            }
+        }
+        if (otherVolume.isEmpty()) QSKIP("No second writable volume here; the hosted Linux run has /dev/shm.");
+        QTemporaryDir target(QDir(otherVolume).filePath("glancelot-b1-XXXXXX"));
+        QVERIFY(target.isValid());
+        const QString a = touch(source, "a.txt", "ours");
+        FaultHookScope hook([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::RemoveSource; });
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(finished.count(), 1); // one report per item
+        QCOMPARE(finished[0][2].toBool(), true);
+        QVERIFY2(finished[0][3].toString().startsWith("SourceKept"), qPrintable(finished[0][3].toString()));
+        QVERIFY(QFile::exists(a));
+        QCOMPARE(contents(target.filePath("a.txt")), QByteArray("ours"));
     }
 };
 

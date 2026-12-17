@@ -1260,6 +1260,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             }
 
             // Cross-volume Move: source deletion ONLY AFTER verified copy (META-07)
+            QString warning; // a success that isn't clean: reported once, with the item, so the flow can say so (F-008)
             if (mode == TransferMode::Move) {
                 // Second guard (COPY-SAFETY-01): never delete a source that is, or may be, the file now at the
                 // destination, e.g. the same file reached through two drive letters.
@@ -1272,14 +1273,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     return false;
                 }
                 if (match == copy_safety::FileIdentityMatch::Unknown && QFileInfo::exists(src)) {
-                    QMetaObject::invokeMethod(self, [self, src, destPath]() {
-                        if (self) emit self->itemFinished(src, destPath, true, QStringLiteral("Copied successfully, but the original source was kept because it could not be confirmed as a separate file."));
-                    }, Qt::QueuedConnection);
-                } else if (match == copy_safety::FileIdentityMatch::Different && !QFile::remove(src)) {
-                    // Could not remove source; report error
-                    QMetaObject::invokeMethod(self, [self, src, destPath]() {
-                        if (self) emit self->itemFinished(src, destPath, true, QStringLiteral("Copied successfully, but could not delete original source."));
-                    }, Qt::QueuedConnection);
+                    warning = QStringLiteral("SourceKept: copied successfully, but the original source was kept because it could not be confirmed as a separate file.");
+                } else if (match == copy_safety::FileIdentityMatch::Different
+                           && (copy_safety::injectFault(copy_safety::FaultPoint::RemoveSource, src, bytesCopied) || !QFile::remove(src))) {
+                    warning = QStringLiteral("SourceKept: copied successfully, but could not delete original source.");
                 }
             }
 
@@ -1287,8 +1284,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             mutatedSources.append(src);
             mutatedDestinations.append(destPath);
             ++successfulCount;
-            QMetaObject::invokeMethod(self, [self, src, destPath]() {
-                if (self) emit self->itemFinished(src, destPath, true, QString());
+            QMetaObject::invokeMethod(self, [self, src, destPath, warning]() {
+                if (self) emit self->itemFinished(src, destPath, true, warning);
             }, Qt::QueuedConnection);
             return true;
         };

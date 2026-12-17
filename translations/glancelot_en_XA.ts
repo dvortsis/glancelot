@@ -2862,14 +2862,6 @@
         <translation>[Çõpý héré]</translation>
     </message>
     <message>
-        <source>1 item wasn&apos;t transferred</source>
-        <translation>[1 îtém wàsñ&apos;t tràñsférréd]</translation>
-    </message>
-    <message>
-        <source>%L1 items weren&apos;t transferred</source>
-        <translation>[%L1 îtéms wéréñ&apos;t tràñsférréd]</translation>
-    </message>
-    <message>
         <source>Files that weren&apos;t transferred are still where they were.</source>
         <translation>[Fîlés thàt wéréñ&apos;t tràñsférréd àré stîll whéré théý wéré.]</translation>
     </message>
@@ -2884,6 +2876,70 @@
     <message>
         <source>Skipped because the destination changed after you confirmed.</source>
         <translation>[Skîppéd béçàûsé thé déstîñàtîõñ çhàñgéd àftér ýõû çõñfîrméd.]</translation>
+    </message>
+    <message>
+        <source>It was copied, but the original couldn&apos;t be removed, so it&apos;s now in both folders.</source>
+        <translation>[Ît wàs çõpîéd, bût thé õrîgîñàl çõûldñ&apos;t bé rémõvéd, sõ ît&apos;s ñõw îñ bõth fõldérs.]</translation>
+    </message>
+    <message>
+        <source>It was copied, but the original was kept because it couldn&apos;t be confirmed as a separate file.</source>
+        <translation>[Ît wàs çõpîéd, bût thé õrîgîñàl wàs képt béçàûsé ît çõûldñ&apos;t bé çõñfîrméd às à sépàràté fîlé.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be read.</source>
+        <translation>[Ît çõûldñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be written to this folder.</source>
+        <translation>[Ît çõûldñ&apos;t bé wrîttéñ tõ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>The copy didn&apos;t match the original, so it was removed. The original is unchanged.</source>
+        <translation>[Thé çõpý dîdñ&apos;t màtçh thé õrîgîñàl, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>1 item wasn&apos;t moved</source>
+        <translation>[1 îtém wàsñ&apos;t mõvéd]</translation>
+    </message>
+    <message>
+        <source>%L1 items weren&apos;t moved</source>
+        <translation>[%L1 îtéms wéréñ&apos;t mõvéd]</translation>
+    </message>
+    <message>
+        <source>1 item wasn&apos;t copied</source>
+        <translation>[1 îtém wàsñ&apos;t çõpîéd]</translation>
+    </message>
+    <message>
+        <source>%L1 items weren&apos;t copied</source>
+        <translation>[%L1 îtéms wéréñ&apos;t çõpîéd]</translation>
+    </message>
+    <message>
+        <source>Moved, with 1 thing to check</source>
+        <translation>[Mõvéd, wîth 1 thîñg tõ çhéçk]</translation>
+    </message>
+    <message>
+        <source>Moved, with %L1 things to check</source>
+        <translation>[Mõvéd, wîth %L1 thîñgs tõ çhéçk]</translation>
+    </message>
+    <message>
+        <source>%L1 of %L2 items were moved.</source>
+        <translation>[%L1 õf %L2 îtéms wéré mõvéd.]</translation>
+    </message>
+    <message>
+        <source>%L1 of %L2 items were copied.</source>
+        <translation>[%L1 õf %L2 îtéms wéré çõpîéd.]</translation>
+    </message>
+    <message>
+        <source>Done, check it</source>
+        <translation>[Dõñé, çhéçk ît]</translation>
+    </message>
+    <message>
+        <source>Not moved</source>
+        <translation>[Ñõt mõvéd]</translation>
+    </message>
+    <message>
+        <source>Not copied</source>
+        <translation>[Ñõt çõpîéd]</translation>
     </message>
 </context>
 <context>

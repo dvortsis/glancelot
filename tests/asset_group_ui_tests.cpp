@@ -367,6 +367,69 @@ private slots:
         click(h, item(h, "transferResultsClose"));
         QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "transferResults"), kWait);
     }
+    // F-008: the batch the flow started is summarised when anything in it wasn't clean, and the summary stays until closed.
+    // The service's own signals drive it, so every outcome can be had on any machine (the service side is in asset_group).
+    void aPartialOutcomeIsSummarisedUntilClosed_data() {
+        QTest::addColumn<bool>("withFailure");
+        QTest::newRow("a failure and a warning") << true;
+        QTest::newRow("a warning alone") << false;
+    }
+    void aPartialOutcomeIsSummarisedUntilClosed() {
+        QFETCH(bool, withFailure);
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        auto* service = h.viewer.copyMoveService();
+        QObject* flow = h.object("transferFlow");
+        flow->setProperty("awaitingBatch", true); // as confirmPlan leaves it for a move
+        flow->setProperty("resultIsMove", true);
+        const QString to = scene.target.path();
+        const auto finish = [&](const QString& name, bool success, const QString& error) {
+            QVERIFY(QMetaObject::invokeMethod(service, "itemFinished", Q_ARG(QString, scene.media.filePath(name)),
+                                              Q_ARG(QString, QDir(to).filePath(name)), Q_ARG(bool, success), Q_ARG(QString, error)));
+        };
+        finish("clean.jpg", true, QString());
+        finish("kept.jpg", true, "SourceKept: copied successfully, but could not delete original source.");
+        if (withFailure) finish("gone.jpg", false, "Missing: it no longer exists.");
+        QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 1), Q_ARG(int, 2), Q_ARG(int, withFailure ? 1 : 0)));
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
+        const QString shown = textIn(h.window->contentItem());
+        if (withFailure) {
+            QVERIFY2(shown.contains("1 item wasn't moved"), qPrintable(shown));
+            QVERIFY(shown.contains("2 of 3 items were moved."));
+            QVERIFY(shown.contains("Not moved") && shown.contains("It no longer exists."));
+            QVERIFY(shown.contains("still where they were"));
+        } else {
+            QVERIFY2(shown.contains("Moved, with 1 thing to check"), qPrintable(shown));
+            QVERIFY(shown.contains("2 of 2 items were moved."));
+            QVERIFY(!shown.contains("still where they were"));
+        }
+        // The list lays out its rows after it opens.
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("Done, check it"), kWait);
+        QVERIFY(textIn(h.window->contentItem()).contains("now in both folders"));
+        capture(h, withFailure ? "move-results-partial" : "move-results-warning");
+        QVERIFY(!shown.contains("clean.jpg")); // a clean item isn't listed
+        QVERIFY(h.window->property("modalOpen").toBool());
+        // Another batch ending doesn't take it away: only the user does.
+        QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 2), Q_ARG(int, 1), Q_ARG(int, 0)));
+        QCoreApplication::processEvents();
+        QVERIFY(dialogOpen(h, "transferResults"));
+        click(h, item(h, "transferResultsClose"));
+        QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "transferResults"), kWait);
+    }
+    void aCleanBatchNeedsNoSummary() {
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        auto* service = h.viewer.copyMoveService();
+        QObject* flow = h.object("transferFlow");
+        flow->setProperty("awaitingBatch", true);
+        QVERIFY(QMetaObject::invokeMethod(service, "itemFinished", Q_ARG(QString, scene.media.filePath("a.jpg")),
+                                          Q_ARG(QString, scene.target.filePath("a.jpg")), Q_ARG(bool, true), Q_ARG(QString, QString())));
+        QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 1), Q_ARG(int, 1), Q_ARG(int, 0)));
+        QTRY_VERIFY_WITH_TIMEOUT(!flow->property("awaitingBatch").toBool(), kWait);
+        QVERIFY(!dialogOpen(h, "transferResults"));
+    }
     void thePasteCommandGoesThroughTheConfirmation() {
         Scene scene;
         const QString file = scene.touch("p.png");
