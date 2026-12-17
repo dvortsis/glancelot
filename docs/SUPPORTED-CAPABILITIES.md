@@ -151,8 +151,10 @@ None of the following has been measured on real hardware. Headless and software-
 | High refresh rate (120/144 Hz) presentation and frame pacing | Unverified | PERF-RENDER; packet D3 |
 | Native Linux on X11 and Wayland compositors, GPU acceleration, other distributions | Unverified; no Wayland plugin in the package | PLATFORM-01, MONITOR-VERIFY-01 |
 | Monitor hotplug, suspend/resume, GPU loss | Unverified | MONITOR-VERIFY-01 |
-| Screen readers (NVDA, Orca), real keyboard layouts and IME, trackpad gestures | Unverified | F052, IN-03 |
+| Screen readers (NVDA, Orca), real keyboard layouts and IME, trackpad gestures | Unverified | F052, IN-03; packet E5 (IME and layouts) |
 | Clean-machine Windows install; HDD and SMB share performance | Unverified | PLATFORM-01; packet F6 |
+
+Which planned items are in release 1.0 and which follow in 1.x is set by the [1.0 scope decision](decisions/2026-12-17-v1-scope.md).
 
 ## Not part of the viewer
 

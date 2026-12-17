@@ -4,6 +4,8 @@ Baseline: October 17, 2026. Rows describe target acceptance, not blanket impleme
 
 Approved workspace amendment, October 17, 2026: add UX-13 through UX-18 and FS-01/FS-02, bringing the target inventory to 96 rows. These eight new requirements take priority within M3 per WORK-QUEUE.yaml. Advance only explicit file/folder deletion and its safety gates from the M4 file-operation scope; tagged copy/move, XMP and other culling remain M4. Existing acceptance criteria remain in force; this amendment is planning, not delivery evidence.
 
+Approved scope amendment, December 17, 2026 ([decision](decisions/2026-12-17-v1-scope.md)): release 1.0 is the viewer and culler, M0-M4 plus the M5 items already delivered, qualified for release. Rows whose phase reads "1.x" are outside 1.0 and follow it; their acceptance criteria are unchanged. PERF-02 is a measured report in 1.0, not a release gate. E1-E3 are unchanged. Moving a 1.x row back into 1.0 needs a new decision file approved by the user.
+
 Each implementation issue should reference these IDs and record the exact tests, platform coverage, screenshots/traces where useful, and remaining limitations. Preserve the [original input](original-feature-specification.txt) when requirements change; record amendments explicitly.
 
 The broader [feature opportunity inventory](FEATURE-OPPORTUNITIES.md) and [platform performance strategy](PERFORMANCE-STRATEGY.md) are planning companions. Their proposals do not add requirement rows, change acceptance, or claim completed capabilities until promoted through the change-control process below.
@@ -32,7 +34,7 @@ The broader [feature opportunity inventory](FEATURE-OPPORTUNITIES.md) and [platf
 | ID | Requirement | Phase | Acceptance evidence |
 | --- | --- | --- | --- |
 | PERF-01 | Hardware-accelerated canvas; high-refresh pan/zoom/rotation | M0 proof; M2-M3 | D3D12/Vulkan qualified per platform with explicit fallbacks; frame/presentation distributions meet named hardware budgets. |
-| PERF-02 | Fast native startup; <100 ms ambition | M0 baseline; M6 gate | First correctly displayed image timed from shell launch; cold/warm caches and preview/full detail reported separately; stretch goal not universal guarantee. |
+| PERF-02 | Fast native startup; <100 ms ambition | M0 baseline; 1.0 measured report; 1.x gate | First correctly displayed image timed from shell launch; cold/warm caches and preview/full detail reported separately; stretch goal not universal guarantee. |
 | PERF-03 | RAW embedded-preview-first, optional sensor decode | M3 preview; E2 full | Extraction/read/decode timing separated; absent/low-resolution previews identified; full-decode swap preserves viewport and labels quality. |
 | PERF-04 | Bidirectional decoded cache with RAM/VRAM limits | M2; tune M3 | Next/previous hits, pressure eviction and admission tested; includes worker/staging allocations and 4-up cases; no unrestricted full-res texture ring. |
 | PERF-05 | Storage-aware I/O concurrency | M3 | SSD/HDD/SMB fixtures and manual override; adaptive metrics and cancellation; no UI blocking or decoder thread oversubscription. |
@@ -48,9 +50,9 @@ The broader [feature opportunity inventory](FEATURE-OPPORTUNITIES.md) and [platf
 | UX-04 | Right HUD: EXIF, histogram and ICC status | M3 metadata; M5 histogram | Clear preview/source/color status; expensive calculations async; no metadata wait on initial display. |
 | UX-05 | Bottom HUD: zoom, size, pixel coordinates, index, actions | M3 | Physical zoom accurate; orientation-aware coordinates; unknown count shows scanning; menu/exit routes remain available. |
 | UX-06 | Four edge triggers with configurable delay and pinning | M3 | Dwell, corner arbitration, focus persistence, active-drag suppression and reduced-motion behavior pass usability tests. |
-| UX-07 | Black/dark gray/middle gray/white/custom/ambient/checker backgrounds | M3 presets; M5 ambient | Single command cycles chosen presets; checker alpha correct; ambient bounded and optional; hex values persisted. |
+| UX-07 | Black/dark gray/middle gray/white/custom/ambient/checker backgrounds | M3 presets; 1.x ambient | Single command cycles chosen presets; checker alpha correct; ambient bounded and optional; hex values persisted. |
 | UX-08 | Single-instance reuse versus independent windows | M3 | Shell-open races, IPC startup, failed recipient recovery, per-window state and shared-config writes tested. |
-| UX-09 | Always-on-top reference, 20-100% opacity and click-through | M5 conditional per platform | Actual capability detected; reliable recovery outside click-through canvas; unsupported controls disabled with reasons. |
+| UX-09 | Always-on-top reference, 20-100% opacity and click-through | 1.x conditional per platform; 1.0 keeps the always-on-top reference as built | Actual capability detected; reliable recovery outside click-through canvas; unsupported controls disabled with reasons. |
 | UX-10 | Controller plus clean second-monitor presentation | M5 | Controller UI never appears on output; output-specific color/scale; monitor unplug and focus changes recover. Explicit display choice, mirror/pinned-reference/comparison routing, clean fullscreen/windowed output, linked or independent viewports, backgrounds/overlays/cursor customization, named presets, per-slot persistence and always-reachable recovery; missing display identities never restore the only controls offscreen. Qualify mixed DPI/refresh, low memory, stale results, output close, suspend and GPU loss per SECOND-MONITOR-PLAN.md; Docker/browser multi-output remains conditional. |
 | UX-11 | Modern minimal visual system and accessibility | M0 designs; M6 gate | Cohesive controls/icons/text, screen-reader names, keyboard routes, text scaling/contrast, five-workflow usability record. |
 | UX-12 | Persist last folder/image independently for each window-opening-order slot | M2.1 | First/second/etc windows retain stable slots; close order does not change ownership. After complete app exit, reopen windows one by one and restore each slot's own folder/image. Retain unopened slots; save atomically during browsing and on close/exit; coordinate independent processes. Explicit file opens take precedence. Test sort changes, missing image/folder, inaccessible/empty sources and write interruption without cross-slot or theme/binding data loss. |
@@ -75,7 +77,7 @@ The broader [feature opportunity inventory](FEATURE-OPPORTUNITIES.md) and [platf
 | VIEW-03 | Hold loupe at 100/200/400% and configurable values | M2 basic; M3 settings | Cursor anchor stable; exact prior view restored on all release/cancel paths; click/double-click conflicts resolved. |
 | VIEW-04 | 100% means one image pixel per physical display pixel | M0 proof; M2 | Checkerboard/pixel-grid verification at 100/125/150/175/200% OS scale and mixed-DPI transitions. |
 | VIEW-05 | Lanczos3, bicubic, Mitchell and area downsampling | M3 default; M5 alternatives | CPU-reference comparisons, large minification anti-aliasing, transparency/fringe tests and performance measurements. |
-| VIEW-06 | Optional post-resize sharpening | M5 | Disabled by default in exact inspection; no metadata/source mutation; excessive halos prevented by bounded controls. |
+| VIEW-06 | Optional post-resize sharpening | 1.x | Disabled by default in exact inspection; no metadata/source mutation; excessive halos prevented by bounded controls. |
 | VIEW-07 | Nearest/bicubic/Lanczos upscaling hotkey | M3 nearest/bicubic; M5 Lanczos | Instant switch without re-decode; pixel-art nearest output exact; persistent selection matches settings. |
 
 ## 5. Advanced viewing and diagnostics
@@ -84,17 +86,17 @@ The broader [feature opportunity inventory](FEATURE-OPPORTUNITIES.md) and [platf
 | --- | --- | --- | --- |
 | ADV-01 | 2-up/4-up synchronized comparison | M4 | Pan/zoom link modes, active candidate swaps and removal; memory budgets include every pane; removing pane never deletes file. |
 | ADV-02 | Archives behave as virtual folders without disk extraction | E1 | ZIP/CBZ first then qualified families; deterministic traversal, entry cancellation, bounded decompression, no archive payload temp files. |
-| ADV-03 | RGB/alpha channel isolation, invert and luminance grayscale | M5 | Reference pixel outputs; color-domain labels; alpha/opaque-image behavior and view-only persistence tested. |
-| ADV-04 | Highlight/shadow warnings with optional blinking | M5 | Bit-depth-aware thresholds, any/all-channel policy, HDR-domain distinction, reduced-motion/non-blinking alternative. |
-| ADV-05 | Full-image and visible-region RGBA/luminance histograms | M5 whole; E2 region | Exact oracle counts for known fixtures; approximate mode labeled; crop/orientation/alpha and async freshness correct. |
+| ADV-03 | RGB/alpha channel isolation, invert and luminance grayscale | 1.x | Reference pixel outputs; color-domain labels; alpha/opaque-image behavior and view-only persistence tested. |
+| ADV-04 | Highlight/shadow warnings with optional blinking | 1.x | Bit-depth-aware thresholds, any/all-channel policy, HDR-domain distinction, reduced-motion/non-blinking alternative. |
+| ADV-05 | Full-image and visible-region RGBA/luminance histograms | 1.x whole; E2 region | Exact oracle counts for known fixtures; approximate mode labeled; crop/orientation/alpha and async freshness correct. |
 | ADV-06 | GIF/WebP/APNG playback and TIFF page navigation | M5 | Correct frame durations/disposal/blending/loop policy, bounded cache; TIFF pages not assigned invented timing. |
 | ADV-07 | Animation timeline, 0.1-4x speed, loop, forward/back step and extraction | E2 | Seeking/checkpoint replay correct; speed uses monotonic time; export color/orientation and overwrite rules tested. |
 | ADV-08 | Animated AVIF/JXL variants | E2 conditional by decoder | Sequence fixtures prove actual decode/timing support; still-only support never advertised as animation support. |
 | ADV-09 | Apple Live Photos and Android motion photos | E2 | Paired-asset and embedded-payload fixtures, missing partner behavior, user-triggered playback, audited video codec build. |
 | ADV-10 | Continuous vertical strip | E1 | Virtualized image/layout working set; padding control, 10,000-item scrolling, tall-image and cancellation tests. |
 | ADV-11 | Dual-page spreads, LTR/RTL and cover offset | E1 | Odd/even counts, cover toggles, direction changes and folder/archive boundaries preserve correct ordering. |
-| ADV-12 | On-canvas hex/RGB/float/CMYK/HSL/Lab sampling | M5 RGB/hex; E2 full | Source versus displayed sample explicit; profile/white point supplied; alpha and HDR out-of-range values not silently clipped. |
-| ADV-13 | Thirds/golden-ratio/crosshair/custom pixel guides | M5 | Viewport versus image anchoring defined; correct transforms at rotation/zoom; no alteration to copied original/source. |
+| ADV-12 | On-canvas hex/RGB/float/CMYK/HSL/Lab sampling | 1.x RGB/hex; E2 full | Source versus displayed sample explicit; profile/white point supplied; alpha and HDR out-of-range values not silently clipped. |
+| ADV-13 | Thirds/golden-ratio/crosshair/custom pixel guides | 1.x | Viewport versus image anchoring defined; correct transforms at rotation/zoom; no alteration to copied original/source. |
 
 ## 6. Color and HDR
 
@@ -102,7 +104,7 @@ The broader [feature opportunity inventory](FEATURE-OPPORTUNITIES.md) and [platf
 | --- | --- | --- | --- |
 | COLOR-01 | Current-monitor ICC awareness and transition handling | M0 proof; M4 | SDR reference patches on tested displays; spanning-window ownership, profile updates and dual-output behavior; fallback labeled. |
 | COLOR-02 | Embedded sRGB/AdobeRGB/P3/ProPhoto and untagged fallback | M2 baseline; M4 full | CPU color oracle and invalid-profile fixtures; no mandatory 8-bit intermediate or double compositor transform. |
-| COLOR-03 | Proof in sRGB command | M5 | Explicit gamut/proof semantics and rendering intent; reversible view transform; does not falsely imply print soft-proofing. |
+| COLOR-03 | Proof in sRGB command | 1.x | Explicit gamut/proof semantics and rendering intent; reversible view transform; does not falsely imply print soft-proofing. |
 | COLOR-04 | Integer/float input precision and native HDR output | M0 capability proof; E3 | Source precision preserved, actual negotiated surface format documented; calibrated output measurements; SDR fallback and UI white correct. |
 | COLOR-05 | ISO 21496-1 gain maps and Ultra HDR JPEG | E3 | Independently labeled variants and conformance fixtures; gain/headroom sweeps and SDR base-layer fallback. |
 | COLOR-06 | Apple Adaptive HDR HEIC | E3 conditional | Actual exported-file variants decoded and compared on qualified displays; not inferred from ordinary HEIC support. |
@@ -119,8 +121,8 @@ The broader [feature opportunity inventory](FEATURE-OPPORTUNITIES.md) and [platf
 | META-05 | 1-5 stars, pick/reject and color labels via `.xmp` sidecars | M4 | Per-property Lightroom/Capture One/darktable fixture matrix, sidecar naming collisions, preserved unknown XML, save conflicts and errors. |
 | META-06 | Temporary tagging and tagged-only filter | M4 | Space/Insert remappable, cross-directory tags stable, temporary filter reset follows NAV-05, selection distinct from ratings. |
 | META-07 | Tagged batch copy/move/delete/path copy | M3 explicit deletion subset via FS-01; remainder M4 | Stable target snapshot, paired-file policy, collisions, cross-volume verify, trash fallback confirmation, cancellation/partial-failure recovery. |
-| META-08 | Lossless JPEG rotation/flips | M5 | Separate from view rotation; EXIF and perfect MCU cases, edge dimensions, orientation normalization, metadata preservation and recovery tested. |
-| META-09 | Bitmap/file-object/path/Base64 clipboard choices | M4 bitmap/file/path; M5 Base64 | Native Windows and Linux transfer formats; encoded/rendered color semantics documented; resource limits/cancellation tested. |
+| META-08 | Lossless JPEG rotation/flips | 1.x | Separate from view rotation; EXIF and perfect MCU cases, edge dimensions, orientation normalization, metadata preservation and recovery tested. |
+| META-09 | Bitmap/file-object/path/Base64 clipboard choices | M4 bitmap/file/path; 1.x Base64 | Native Windows and Linux transfer formats; encoded/rendered color semantics documented; resource limits/cancellation tested. |
 | META-10 | Nine external-tool slots, single/tagged arguments | M4 | Argument arrays, Unicode/spaces/metacharacters, missing tools, working directory and command-length limits; no shell interpolation. |
 
 ### Priority file and folder deletion (October 17, 2026)
@@ -139,14 +141,14 @@ Each row is a target inventory, not a support claim. The package's generated cap
 | FMT-01 | `.jpg`, `.jpeg`, `.png` | M2 | Grayscale/RGB/CMYK where relevant, EXIF orientation, ICC, transparency, bit depth and malformed fixtures. |
 | FMT-02 | `.bmp`, `.tga`, `.tif`, `.tiff`, `.gif` | M3-M5 | Raster variants, TIFF multiple pages/high precision, GIF animation/disposal; publish unsupported compression/variants. |
 | FMT-03 | `.webp`, `.apng` | M3-M5 | Still and animated capability tracked separately, including alpha and timing. |
-| FMT-04 | `.avif`, `.jxl`, `.qoi` | M5 stills; E2 sequences | Bit depth/alpha/ICC/orientation validated; AVIF/JXL animation conditional on adapter support. |
-| FMT-05 | `.heic`, `.heif` | M5 conditional SDR; E3 HDR | Codec/backend/license qualification, auxiliary images and transforms; gain maps not assumed. |
+| FMT-04 | `.avif`, `.jxl`, `.qoi` | 1.x stills; E2 sequences | Bit depth/alpha/ICC/orientation validated; AVIF/JXL animation conditional on adapter support. |
+| FMT-05 | `.heic`, `.heif` | 1.x conditional SDR; E3 HDR | Codec/backend/license qualification, auxiliary images and transforms; gain maps not assumed. |
 | FMT-06 | `.dng`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.sr2`, `.raf`, `.orf`, `.rw2`, `.pef`, `.iiq` | M3 previews; E2 full | Camera model/variant fixture matrix, preview dimensions and profile, missing-preview fallback. Extension alone insufficient. |
-| FMT-07 | `.exr`, `.hdr`, Ultra HDR `.jpg`, gain-map `.heic`, 16/32-bit `.tiff` | TIFF M5; others E3 | Numeric precision and SDR rendering separate from HDR output; EXR deep/multipart/channel limitations explicit. |
+| FMT-07 | `.exr`, `.hdr`, Ultra HDR `.jpg`, gain-map `.heic`, 16/32-bit `.tiff` | 16/32-bit TIFF 1.x; others E3 | Numeric precision and SDR rendering separate from HDR output; EXR deep/multipart/channel limitations explicit. |
 | FMT-08 | `.svg`, `.svgz` | E3 | Bounded rasterization, text/font policy, no scripts/remote resource fetching, compressed-input limits. |
 | FMT-09 | `.psd`, `.psb`, `.kra`, `.clip` | E3; CLIP conditional | Flattened/merged-preview extraction; absent composite is reported; no full editor/layer rendering promise. |
 | FMT-10 | `.dds`, `.ktx2` | E3 | Compression/transcode, mip levels, array/cube/volume slices qualified individually. |
-| FMT-11 | `.ico`, `.icns` | ICO M5; ICNS E3 | Multiple resolutions and embedded codec variants, selection of displayed size. |
+| FMT-11 | `.ico`, `.icns` | ICO M5 (in 1.0); ICNS E3 | Multiple resolutions and embedded codec variants, selection of displayed size. |
 | FMT-12 | `.zip`, `.cbz`, `.rar`, `.cbr`, `.7z`, `.tar` | E1 | Encryption/solid archives/seek behavior and limits; no extraction to disk; archive revision invalidates cached entries. |
 | FMT-13 | Apple Live Photos, Android motion photos; “Motion JPEG” wording in input | E2 | Distinguish paired media, embedded MP4/video and actual MJPEG streams; publish exactly which assets/codecs work. |
 
