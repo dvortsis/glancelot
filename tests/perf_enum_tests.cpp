@@ -193,11 +193,17 @@ private slots:
         listAndReport("10k-warm", ten.path(), kTenThousand, second);
         if (QTest::currentTestFailed()) return;
         QVERIFY2(std::max(first.worstGapMs, second.worstGapMs) < kGuiGapBudgetMs, "10k listing stalled the GUI thread");
-        // R1: useful content does not wait for per-file identity probes, which are nearly all of the wait. On base, the
-        // first row and the end of loading came together, at about 530 to 920 ms on this machine under one gate lock.
+        // R1: useful content does not wait for per-file identity probes. definitiveOrderDoesNotWaitForIdentityProbes
+        // proves the order on every platform by holding the probes; this records what it is worth.
+        QVERIFY2(second.firstRowMs < second.settledMs, qPrintable(QString("10k first row took %1 of %2 ms").arg(second.firstRowMs).arg(second.settledMs)));
+        QVERIFY(second.definitiveMs <= second.settledMs);
+#ifdef Q_OS_WIN
+        // On Windows the probes are nearly all of the wait. On base, the first row and the end of loading came together,
+        // at about 530 to 920 ms on the gate machine under one gate lock. On Linux a probe is one stat, the listing
+        // settles in about 100 ms and reading takes about half of it, so the ratio says nothing there.
         QVERIFY2(second.firstRowMs < second.settledMs / 2, qPrintable(QString("10k first row took %1 of %2 ms").arg(second.firstRowMs).arg(second.settledMs)));
         QVERIFY2(second.definitiveMs < second.settledMs / 2, qPrintable(QString("10k definitive order took %1 of %2 ms").arg(second.definitiveMs).arg(second.settledMs)));
-        QVERIFY(second.definitiveMs <= second.settledMs);
+#endif
     }
     void trace100k() {
         QVERIFY(ensure(hundred, hundredReady, kHundredThousand));
@@ -333,16 +339,22 @@ private slots:
     void definitiveOrderDoesNotWaitForIdentityProbes() {
         QTemporaryDir dir; QVERIFY(generate(dir.path(), 3000));
         directory_scan::testSeam = {}; // shipped tuning, real files, real probes
+        // The probes wait until the order has been seen. Where they are quick (Linux: one stat each) the whole listing
+        // can otherwise finish before the GUI drains the definitive batch, and the check would depend on the disk.
+        ProbeHold hold; hold.install();
+        const auto cleanup = qScopeGuard([&] { hold.release(); directory_scan::testSeam = {}; });
         DirectoryEntryModel model; model.setActive(true);
         bool definitiveWhileLoading = false; int rowsAtDefinitive = -1;
         connect(&model, &DirectoryEntryModel::arrivingChanged, this, [&] {
             if (model.arriving()) return;
             rowsAtDefinitive = model.count();
             // Next turn of the event loop: the end of a whole listing clears `arriving` and `loading` in one call.
-            QTimer::singleShot(0, &model, [&] { definitiveWhileLoading = model.loading(); });
+            QTimer::singleShot(0, &model, [&] { definitiveWhileLoading = model.loading(); hold.release(); });
         });
         model.setDirectory(dir.path());
         QVERIFY(model.arriving());
+        QTRY_VERIFY_WITH_TIMEOUT(hold.entered->load(), 30000);
+        QTRY_VERIFY2_WITH_TIMEOUT(rowsAtDefinitive >= 0, "the definitive order waited for the identity probes", 10000);
         QTRY_VERIFY_WITH_TIMEOUT(!model.loading(), 30000);
         QVERIFY(!model.arriving());
         QCOMPARE(rowsAtDefinitive, 3000);
