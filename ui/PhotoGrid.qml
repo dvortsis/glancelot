@@ -1195,8 +1195,6 @@ Rectangle {
     Connections {
         target: viewer
         function onViewCommand(id) {
-            // A selection made from a menu is as explicit as one made with a key.
-            if (["select-all", "grid-select-all", "clear-selection", "invert-selection"].indexOf(id) >= 0) panel.settleByUser()
             if (id === "filter") {
                 panel.openFilter()
             }
