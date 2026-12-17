@@ -409,6 +409,51 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(f.anchoredOn(anchor), 10000);
         for (const int drift : std::as_const(frameDrift)) QCOMPARE(drift, 0);
     }
+    // R3-B1: with a text or kind filter on, the definitive order is published through the filter, a model reset, not a
+    // layout change. The view is on the anchor inside that signal, before any frame, as it is without a filter.
+    void aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder_data() {
+        QTest::addColumn<QString>("filter");
+        QTest::newRow("no filter, a layout change") << QString();
+        QTest::newRow("kind filter, a reset") << QString("kind");
+        QTest::newRow("persistent text filter, a reset") << QString("text");
+    }
+    void aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder() {
+        QFETCH(QString, filter);
+        ArrivalFixture f; QVERIFY(f.start());
+        if (filter == "kind") f.h->fileGrid.setKindFilter("image");
+        if (filter == "text") f.h->fileGrid.setFilter("f", true);
+        QTRY_VERIFY_WITH_TIMEOUT(f.h->fileGrid.count() > 900 && f.h->fileGrid.arriving(), 10000);
+        runPlacements();
+        QMetaObject::invokeMethod(f.view(), "movementStarted");
+        f.scrollDown(600);
+        QTRY_VERIFY_WITH_TIMEOUT(f.rowAtViewTop() > 0, 10000);
+        const QString anchor = f.h->fileGrid.pathAt(f.rowAtViewTop());
+        const int columns = f.columns();
+        const qreal cell = f.view()->property("cellHeight").toReal();
+        const auto line = [&] { return (f.contentY() - f.view()->property("originY").toReal()) / cell; };
+        qreal linesOff = -1; int rowsMoved = 0;
+        const int rowBefore = f.h->fileGrid.rowOf(anchor);
+        QSignalSpy resets(&f.h->fileGrid, &QAbstractItemModel::modelReset);
+        connect(&f.h->fileGrid, &DirectoryEntryModel::arrivingChanged, this, [&] {
+            if (f.h->fileGrid.arriving()) return;
+            rowsMoved = std::abs(f.h->fileGrid.rowOf(anchor) - rowBefore);
+            linesOff = std::abs(line() - f.h->fileGrid.rowOf(anchor) / columns);
+        });
+        QList<int> frameDrift;
+        connect(f.h->window, &QQuickWindow::frameSwapped, this, [&] {
+            const int row = f.h->fileGrid.rowOf(anchor), top = f.rowAtViewTop();
+            if (!f.h->fileGrid.arriving() && row >= 0 && top >= 0) frameDrift << std::abs(row / columns - top / columns);
+        }, Qt::DirectConnection);
+        f.folder.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && !f.h->fileGrid.arriving(), 10000);
+        QCOMPARE(resets.count() > 0, !filter.isEmpty()); // the path this row is meant to take
+        QVERIFY(linesOff >= 0);
+        QVERIFY(rowsMoved > 100 * columns); // the order did move rows, or this proves nothing
+        QVERIFY2(linesOff < 1, qPrintable(QString("%1 lines from the anchor at the definitive order").arg(linesOff)));
+        runPlacements();
+        QTRY_VERIFY_WITH_TIMEOUT(f.anchoredOn(anchor), 10000);
+        for (const int drift : std::as_const(frameDrift)) QCOMPARE(drift, 0);
+    }
     void escapeFromTypeAheadReturnsToTheSameFile() {
         ArrivalFixture f; QVERIFY(f.start()); QVERIFY(f.readyForInput());
         f.view()->forceActiveFocus();
