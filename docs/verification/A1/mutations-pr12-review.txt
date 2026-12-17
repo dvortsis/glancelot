@@ -1,47 +1,155 @@
-A1 PR 12, review round (A1-REVIEW-PR12): fail-before evidence.
-Each mutation was applied to the file named, the test target rebuilt in a build slot, the named tests run, and the file restored.
-Run on 2026-11-12 at the code committed in a80f9bf, offscreen with the software backend. The run was stopped after 10 of 28
-mutations to fit the session's time; the other 18 ran on 2026-11-05 at the code before the last selection-totals changes and are
-summarised in docs/handoff/A1-HANDOFF.md, "PR 2", "Fail-before evidence".
-exit 0 with no FAIL! means the mutation survived. The two b1-only-* survivals are by design: either defence alone closes B1.
+A1 PR 12 review fixes: fail-before evidence, rerun in full at e8b2d96 (after PR 1's third review was merged in), Linux, offscreen.
+Each mutation removes one fix, rebuilds where needed, and runs the named tests. A non-zero exit means the tests caught it; QTest's exit code is the number of failed functions, and -6 is an abort.
+34 mutations: the review's 28, then six of PR 1's third-review mutations re-expressed for this branch. 31 caught.
+Expected survivors: b1-only-the-clear-off and b1-only-the-guard-off (either B1 defence alone closes B1; both off fails all three B1 tests), and totals-rename-not-recounted (no test reaches it; dropping the totals on a rename is a conservative reset).
+This replaces the earlier partial rerun (10 of 28 at a80f9bf) that was in this file.
+
 ### b1-both-defences-off [src/app/directory_entry_model.cpp] -> perf_enum_tests aSortWhileTheGridIsHiddenKeepsEveryLookupRight aSortDuringReArrivalKeepsEveryLookupRight
 exit 2
   FAIL!  : PerfEnumTests::aSortWhileTheGridIsHiddenKeepsEveryLookupRight() Compared values are not the same
   FAIL!  : PerfEnumTests::aSortDuringReArrivalKeepsEveryLookupRight() Compared values are not the same
-  Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 225ms
+  Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 176ms
 ### b1-both-defences-off-ui [src/app/directory_entry_model.cpp] -> perf_enum_ui_tests aSortInThePhotoViewKeepsTheGridsRowsRight
 exit 1
   FAIL!  : PerfEnumUiTests::aSortInThePhotoViewKeepsTheGridsRowsRight() Compared values are not the same
-  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3215ms
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 918ms
 ### b1-only-the-clear-off [src/app/directory_entry_model.cpp] -> perf_enum_tests aSortWhileTheGridIsHiddenKeepsEveryLookupRight aSortDuringReArrivalKeepsEveryLookupRight
 exit 0
-  Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 325ms
+  Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 280ms
 ### b1-only-the-guard-off [src/app/directory_entry_model.cpp] -> perf_enum_tests aSortWhileTheGridIsHiddenKeepsEveryLookupRight aSortDuringReArrivalKeepsEveryLookupRight
 exit 0
-  Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 335ms
+  Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 280ms
 ### b2-refusal-hides-the-button [src/app/directory_entry_model.cpp] -> perf_enum_tests aRefusedPressIsCheckedAgainOnTheNextPress loadMoreChecksFreeMemory
 exit 2
   FAIL!  : PerfEnumTests::aRefusedPressIsCheckedAgainOnTheNextPress() 'model.canLoadMore()' returned FALSE. ()
   FAIL!  : PerfEnumTests::loadMoreChecksFreeMemory(too little free) 'model.canLoadMore()' returned FALSE. ()
-  Totals: 4 passed, 2 failed, 0 skipped, 0 blacklisted, 145ms
+  Totals: 4 passed, 2 failed, 0 skipped, 0 blacklisted, 95ms
 ### b2-refusal-hides-the-button-ui [src/app/directory_entry_model.cpp] -> perf_enum_ui_tests notEnoughMemorySaysWhatToDoAndTheNextPressChecksAgain
 exit 1
   FAIL!  : PerfEnumUiTests::notEnoughMemorySaysWhatToDoAndTheNextPressChecksAgain() 'f.showMore()->isVisible()' returned FALSE. ()
-  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2911ms
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 770ms
 ### b2-refusal-sticks [src/app/directory_entry_model.cpp] -> perf_enum_tests aRefusedPressIsCheckedAgainOnTheNextPress
 exit 1
   FAIL!  : PerfEnumTests::aRefusedPressIsCheckedAgainOnTheNextPress() '!model.loadMoreRefused()' returned FALSE. ()
-  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 83ms
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 63ms
 ### b2-no-way-forward-in-the-banner [ui/PhotoGrid.qml] -> perf_enum_ui_tests notEnoughMemorySaysWhatToDoAndTheNextPressChecksAgain
 exit 1
   FAIL!  : PerfEnumUiTests::notEnoughMemorySaysWhatToDoAndTheNextPressChecksAgain() 'f.bannerText().contains("Close other apps, then try again")' returned FALSE. ()
-  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3363ms
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1096ms
 ### n4-offered-while-arriving [src/app/directory_entry_model.cpp] -> perf_enum_tests showMoreIsNotOfferedWhileATruncatedFolderReArrives
 exit 1
   FAIL!  : PerfEnumTests::showMoreIsNotOfferedWhileATruncatedFolderReArrives() '!model.canLoadMore()' returned FALSE. ()
-  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 68ms
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 63ms
 ### n4-offered-while-arriving-ui [src/app/directory_entry_model.cpp] -> perf_enum_ui_tests showMoreIsNotOfferedWhileTheFolderReArrives
 exit 1
   FAIL!  : PerfEnumUiTests::showMoreIsNotOfferedWhileTheFolderReArrives() '!f.showMore()->isVisible()' returned FALSE. ()
-  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4071ms
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1136ms
+### n5-another-folder-keeps-listing-more [ui/PhotoGrid.qml] -> perf_enum_ui_tests anotherFolderDuringAPageDoesNotSayListingMore
+exit 1
+  FAIL!  : PerfEnumUiTests::anotherFolderDuringAPageDoesNotSayListingMore() '!f.photoGrid()->property("moreRequested").toBool()' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1102ms
+### n6-refused-press-says-listing-more [ui/PhotoGrid.qml] -> perf_enum_ui_tests aRefusedPressDuringARefreshSaysWhy
+exit 1
+  FAIL!  : PerfEnumUiTests::aRefusedPressDuringARefreshSaysWhy() 'f.bannerText().contains("not enough free memory")' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 31590ms
+### n3-no-sorting-banner [ui/PhotoGrid.qml] -> perf_enum_ui_tests aSortOfATruncatedFolderSaysItIsSorting
+exit 1
+  FAIL!  : PerfEnumUiTests::aSortOfATruncatedFolderSaysItIsSorting() 'f.bannerText() == QString("Sorting the %1 items listed here…").arg(QLocale().toString(kPage))' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 31652ms
+### race-cap-not-rechecked [src/app/directory_entry_model.cpp] -> perf_enum_tests aRaisedCapThatNoLongerFitsListsWhatDoes aWholeFolderRefreshedWithTooLittleMemoryShowsWhatFits
+exit 3
+  FAIL!  : PerfEnumTests::aRaisedCapThatNoLongerFitsListsWhatDoes(sort) '!model.loading() && model.count() == kPage' returned FALSE. ()
+  FAIL!  : PerfEnumTests::aRaisedCapThatNoLongerFitsListsWhatDoes(back to the grid) '!model.loading() && model.count() == kPage' returned FALSE. ()
+  FAIL!  : PerfEnumTests::aWholeFolderRefreshedWithTooLittleMemoryShowsWhatFits() Compared values are not the same
+  Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 61114ms
+### race-cap-not-lowered [src/app/directory_entry_model.cpp] -> perf_enum_tests aRaisedCapThatNoLongerFitsListsWhatDoes
+exit 2
+  FAIL!  : PerfEnumTests::aRaisedCapThatNoLongerFitsListsWhatDoes(sort) 'listed(model, 2000)' returned FALSE. ()
+  FAIL!  : PerfEnumTests::aRaisedCapThatNoLongerFitsListsWhatDoes(back to the grid) 'listed(model, 2000)' returned FALSE. ()
+  Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 20154ms
+### race-no-refusal [src/app/directory_entry_model.cpp] -> perf_enum_tests aRaisedCapThatNoLongerFitsListsWhatDoes aWholeFolderRefreshedWithTooLittleMemoryShowsWhatFits
+exit 3
+  FAIL!  : PerfEnumTests::aRaisedCapThatNoLongerFitsListsWhatDoes(sort) 'model.loadMoreRefused()' returned FALSE. ()
+  FAIL!  : PerfEnumTests::aRaisedCapThatNoLongerFitsListsWhatDoes(back to the grid) 'model.loadMoreRefused()' returned FALSE. ()
+  FAIL!  : PerfEnumTests::aWholeFolderRefreshedWithTooLittleMemoryShowsWhatFits() 'model.loadMoreRefused()' returned FALSE. ()
+  Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 223ms
+### race-whole-folder-not-published [src/app/directory_entry_model.cpp] -> perf_enum_tests aWholeFolderRefreshedWithTooLittleMemoryShowsWhatFits
+exit 1
+  FAIL!  : PerfEnumTests::aWholeFolderRefreshedWithTooLittleMemoryShowsWhatFits() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 74ms
+### oom-not-caught [src/app/directory_entry_model.cpp] -> perf_enum_tests runningOutOfMemoryDuringAPageKeepsTheRows
+exit -6
+  FAIL!  : PerfEnumTests::runningOutOfMemoryDuringAPageKeepsTheRows() Caught unhandled exception
+  Totals: 1 passed, 1 failed, 0 skipped, 0 blacklisted, 25ms
+### oom-cap-not-restored [src/app/directory_entry_model.cpp] -> perf_enum_tests runningOutOfMemoryDuringAPageKeepsTheRows
+exit 1
+  FAIL!  : PerfEnumTests::runningOutOfMemoryDuringAPageKeepsTheRows() 'listed(model, 2000)' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 10066ms
+### oom-no-refusal [src/app/directory_entry_model.cpp] -> perf_enum_tests runningOutOfMemoryDuringAPageKeepsTheRows
+exit 1
+  FAIL!  : PerfEnumTests::runningOutOfMemoryDuringAPageKeepsTheRows() 'model.loadMoreRefused()' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 63ms
+### oom-first-listing-silent [src/app/directory_entry_model.cpp] -> perf_enum_tests runningOutOfMemoryOnAFirstListingSaysSo
+exit 1
+  FAIL!  : PerfEnumTests::runningOutOfMemoryOnAFirstListingSaysSo() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 54ms
+### n9-cgroup-cache-counted-as-used [src/app/directory_scan.hpp] -> perf_enum_tests linuxFreeMemoryReadsMemAvailableAndTheCgroup
+exit 1
+  FAIL!  : PerfEnumTests::linuxFreeMemoryReadsMemAvailableAndTheCgroup() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1ms
+### cap-step-down-not-whole-steps [src/app/directory_scan.hpp] -> perf_enum_tests largestCapThatFitsStepsDown
+exit 1
+  FAIL!  : PerfEnumTests::largestCapThatFitsStepsDown() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1ms
+### totals-rename-not-recounted [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 0
+  Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 212ms
+### totals-metadata-kept [src/app/directory_entry_model.cpp] -> perf_enum_tests selectedBytesFollowANewSize
+exit 1
+  FAIL!  : PerfEnumTests::selectedBytesFollowANewSize() '!model.loading() && model.selectedBytes() != bytes' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 30523ms
+### totals-toggle-not-counted [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange selectedBytesFollowANewSize
+exit 2
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() Compared values are not the same
+  FAIL!  : PerfEnumTests::selectedBytesFollowANewSize() Compared values are not the same
+  Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 66ms
+### totals-tick-not-added [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange aKeptSelectionsCountIsAnnouncedAsItsRowsArrive
+exit 2
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() 'model.selectedCount() == expected.first' returned FALSE. (arriving)
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() '!model.loading() && model.count() == 2000' returned FALSE. ()
+  FAIL!  : PerfEnumTests::aKeptSelectionsCountIsAnnouncedAsItsRowsArrive() Compared values are not the same
+  Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 314ms
+### totals-select-all-not-set [src/app/directory_entry_model.cpp] -> perf_enum_tests selectionTotalsFollowEveryChange
+exit 1
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() 'model.selectedCount() == expected.first' returned FALSE. (all selected)
+  FAIL!  : PerfEnumTests::selectionTotalsFollowEveryChange() '!model.loading() && model.count() == 1500' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 55ms
+### r3b1-reset-restore-deferred [ui/PhotoGrid.qml] -> perf_enum_ui_tests aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder definitiveOrderBeforeAnyFrameKeepsTheVisibleRow
+exit 2
+  FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(kind filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+  FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(persistent text filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+  Totals: 5 passed, 2 failed, 0 skipped, 0 blacklisted, 4767ms
+### r3b1-reset-restore-direct [ui/PhotoGrid.qml] -> perf_enum_ui_tests aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder definitiveOrderBeforeAnyFrameKeepsTheVisibleRow
+exit 3
+  FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(kind filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+  FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(persistent text filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+  FAIL!  : PerfEnumUiTests::definitiveOrderBeforeAnyFrameKeepsTheVisibleRow(folders above, a filter's reset) 'anchored()' returned FALSE. ()
+  Totals: 4 passed, 3 failed, 0 skipped, 0 blacklisted, 35844ms
+### r3b1-reset-layout-not-forced [ui/PhotoGrid.qml] -> perf_enum_ui_tests definitiveOrderBeforeAnyFrameKeepsTheVisibleRow
+exit 1
+  FAIL!  : PerfEnumUiTests::definitiveOrderBeforeAnyFrameKeepsTheVisibleRow(folders above, a filter's reset) 'anchored()' returned FALSE. ()
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 32970ms
+### r3i2-kept-selection-silent [src/app/directory_entry_model.cpp] -> perf_enum_tests aKeptSelectionsCountIsAnnouncedAsItsRowsArrive
+exit 1
+  FAIL!  : PerfEnumTests::aKeptSelectionsCountIsAnnouncedAsItsRowsArrive() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 153ms
+### provisional-ends-before-the-layout-change [src/app/directory_entry_model.cpp] -> perf_enum_tests rowsReadTrueAsTheDefinitiveOrderIsAnnounced
+exit 1
+  FAIL!  : PerfEnumTests::rowsReadTrueAsTheDefinitiveOrderIsAnnounced(layout change) 'wrong.isEmpty()' returned FALSE. (layoutAboutToBeChanged: the cursor reads row 920)
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 206ms
+### provisional-ends-before-the-filter-reset [src/app/directory_entry_model.cpp] -> perf_enum_tests rowsReadTrueAsTheDefinitiveOrderIsAnnounced
+exit 1
+  FAIL!  : PerfEnumTests::rowsReadTrueAsTheDefinitiveOrderIsAnnounced(reset, a text filter) 'wrong.isEmpty()' returned FALSE. (modelAboutToBeReset: the cursor reads row 920)
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 208ms
 
+31 of 34 caught
