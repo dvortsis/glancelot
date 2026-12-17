@@ -382,7 +382,7 @@ The per-row requirement status is in specialist A §3.
 
 | # | Decision or risk | Owner | Needed evidence | Impact of delay | Recommendation |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 1.0 scope (F-005) | **User** | This report, specialist A §5 | Everything downstream is unsized | **Decided December 17, 2026: Option B** (`decisions/2026-12-17-v1-scope.md`) |
+| 1 | 1.0 scope (F-005) | **User** | This report, specialist A §5 | Everything downstream is unsized | **Decided December 17, 2026: Option B** ([`docs/decisions/2026-12-17-v1-scope.md`](../../decisions/2026-12-17-v1-scope.md)) |
 | 2 | Process: push rule, review tiers, batching, GitHub-enforced statuses, 4–6 slots (F-003, F-015, F-016) | **User** | D-03 metrics | The same losses and latency recur | Approve all four. Keep code review and the gate unchanged. |
 | 3 | Check the D1, D2, B8 and E5 cloud sessions for unpushed work | **User** (in the app) | — | Up to about 12 points of redo | Check before Wave 3 |
 | 4 | Clipboard key bindings and the stale-cut rule (F-009) | User (product) | — | Wave 4 rework | Mark cut items, and confirm a stale cut |

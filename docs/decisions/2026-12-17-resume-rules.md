@@ -18,10 +18,10 @@ The November 12 pause ended with the local checkout deleted. About 25 reviewed-f
    - A re-review covers only the fix diff, and the same reviewer may confirm a mechanical fix.
    - Docs and bookkeeping PRs get at most one review round. The lead applies non-blocking notes.
 3. **Batched gates.** The lead batches two to four approved packets per full gate.
-4. **Enforced merge checks.** GitHub rulesets on `main` require `ci-ok`, `fresh-review` and `local-gate` and restrict pushes to `gate/**` to the owner. Workflows pin actions by commit SHA. Where AGENTS.md says a status is not needed, the lead posts it as "not applicable".
+4. **Enforced merge checks.** Branch protection on `main` requires `ci-ok`, `fresh-review` and `local-gate`; a ruleset lets only admins push `gate/**`; workflows pin actions by commit SHA. Where AGENTS.md says a status is not needed, the lead posts it as "not applicable".
 5. **Slots.** Start with four to six and scale with what the gate absorbs. Twelve stays the ceiling.
 6. **Evidence.** Commit summaries and QTest XML results. Raw logs stay as CI artifacts.
-7. **No machine paths.** No script, workflow or document depends on where a checkout lives. The gate runner works from its own checkout (audit F-001).
+7. **No machine paths.** No script, workflow or document depends on where a checkout lives. Once the portable-gate change (audit F-001) lands, the gate runner works from its own checkout and the lock is machine-wide; until then every gate runs through the main checkout.
 
 ## Consequences
 

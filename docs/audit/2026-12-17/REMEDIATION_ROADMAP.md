@@ -4,16 +4,16 @@ Audit GLANCELOT-AUDIT-2026-12-17, baseline `main` @ `15a8fe8`. This roadmap repl
 
 Effort uses relative points (S=1, M=2, L=3, XL=5), not dates. The points come from specialist A's scope model and include redoing lost work.
 
-## Decision gate 0: user decisions (D-1 decided; D-2 to D-4 open)
+## Decision gate 0: user decisions (D-1 and D-2 decided; D-3 and D-4 open)
 
 | # | Decision | Recommendation | Finding |
 | --- | --- | --- | --- |
-| D-1 | What "1.0" contains | **Decided December 17, 2026: Option B, "viewer and culler 1.0"** (about 76 points): M0–M4 plus the M5 items already built. F-only packets and M5 breadth move to 1.x. The rows moved and the packets kept are listed in `decisions/2026-12-17-v1-scope.md`. | F-005 |
-| D-2 | Process changes | Push after every commit. Tier reviews by risk. Batch 2–4 packets per gate. Have GitHub enforce `fresh-review` and `local-gate`. Size slots to merge throughput (start at 4–6, not 12). | F-003, F-015, F-016 |
+| D-1 | What "1.0" contains | **Decided December 17, 2026: Option B, "viewer and culler 1.0"** (about 76 points): M0–M4 plus the M5 items already built. F-only packets and M5 breadth move to 1.x. The rows moved and the packets kept are listed in [`docs/decisions/2026-12-17-v1-scope.md`](../../decisions/2026-12-17-v1-scope.md). | F-005 |
+| D-2 | Process changes | Push after every commit. Tier reviews by risk. Batch 2–4 packets per gate. Have GitHub enforce `fresh-review` and `local-gate`. Size slots to merge throughput (start at 4–6, not 12). **Decided December 17, 2026: "Resume, new rules"** ([`docs/decisions/2026-12-17-resume-rules.md`](../../decisions/2026-12-17-resume-rules.md)). | F-003, F-015, F-016 |
 | D-3 | Check the cloud environments | Open the D1, D2, B8 and E5 cloud sessions in the app and push any work they still hold. Each one recovered saves 2–5 points. | F-003 |
 | D-4 | Smaller product calls | Default clipboard keys and the stale-cut rule (F-009). English-only 1.0 or not (F-029). The artwork licence (F-023). Docker LAN exposure posture (F-028). | — |
 
-D-1 is drafted as `decisions/2026-12-17-v1-scope.md` in this folder. The lead commits it as `docs/decisions/2026-12-17-v1-scope.md`, with the REQUIREMENTS phase amendments, in Wave 0's first bookkeeping PR. Options A and C, and the alternative wave sizes for them, are kept below for the record only.
+D-1 is recorded in [`docs/decisions/2026-12-17-v1-scope.md`](../../decisions/2026-12-17-v1-scope.md) with the REQUIREMENTS phase amendments. Options A and C, and the alternative wave sizes for them, are kept below for the record only.
 
 ## Wave 0: restore the environment and the gate (lead and user; blocks everything)
 

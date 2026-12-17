@@ -51,7 +51,7 @@ Other unmerged branches without a PR: `claude/contracts-draft-a`, `claude/contra
 ## Rules for specialists
 
 - Read-only. Do not change the clone, push, comment on PRs, post statuses or merge. Use `gh` for reading only.
-- No nested agents. Write your report only to `C:/src/Github/Glancelot/audit-report-2026-12-17/specialists/<letter>-<name>.md`.
+- No nested agents. Write your report only to `audit-report-2026-12-17/specialists/<letter>-<name>.md` in the local checkout (committed later under `docs/audit/2026-12-17/specialists/`).
 - Evidence classes E1–E5, finding types, severities P0–P4 and dispositions follow the audit skill's `references/evidence-and-findings.md`. Catalog rows are in `.../references/audit-catalog.md`.
 - Distinguish planned work (in LEAD-PLAN or the queue) from unexpected defects. Do not report an unbuilt planned packet as a defect.
 - Scale depth to risk. Spend depth on: data safety in file mutations (delete, copy, move, rename, B1/B2), correctness of the in-flight PRs, release gates, and the critical path to v1. Be brief on low-risk areas.
