@@ -2877,6 +2877,14 @@
         <source>These items are already in this folder.</source>
         <translation>[Thésé îtéms àré àlréàdý îñ thîs fõldér.]</translation>
     </message>
+    <message>
+        <source>No numbered name is free for it here.</source>
+        <translation>[Ñõ ñûmbéréd ñàmé îs fréé fõr ît héré.]</translation>
+    </message>
+    <message>
+        <source>Skipped because the destination changed after you confirmed.</source>
+        <translation>[Skîppéd béçàûsé thé déstîñàtîõñ çhàñgéd àftér ýõû çõñfîrméd.]</translation>
+    </message>
 </context>
 <context>
     <name>TransferHud</name>

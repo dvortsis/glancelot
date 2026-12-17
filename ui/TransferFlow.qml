@@ -111,11 +111,13 @@ Item {
     function rejectionText(reason) {
         return ({ missing: qsTr("It no longer exists."),
                   inaccessible: qsTr("It can't be read."),
-                  sameFolder: qsTr("It's already in this folder.") })[reason] || qsTr("It can't be moved.")
+                  sameFolder: qsTr("It's already in this folder."),
+                  noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
     }
     function failureText(error) {
         if (error.startsWith("Changed")) return qsTr("It changed after you confirmed, so it was left in place.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
+        if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
         return error
     }
     function leaf(path) { return path.split(/[\\/]/).pop() }

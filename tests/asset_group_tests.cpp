@@ -1,4 +1,5 @@
 #include "asset_group_internal.hpp"
+#include "numbered_name.hpp"
 #include "glancelot/asset_group.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/file_operation_service.hpp"
@@ -12,6 +13,7 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 
 Q_DECLARE_METATYPE(glancelot::assets::Operation)
@@ -128,6 +130,35 @@ QStringList namesIn(const QVariantList& rows, const char* key = "name") {
     for (const auto& row : rows) out << row.toMap().value(key).toString();
     out.sort();
     return out;
+}
+// The real filesystem, with the reads counted per folder and the case rule optionally forced, so a test can see how often a
+// plan reads its destination and what an insensitive volume does on a sensitive test machine.
+struct CountingRealVolume final : detail::LookupBackend {
+    detail::LookupBackend& real = detail::activeLookupBackend();
+    std::map<QString, int> reads;
+    std::optional<bool> forceCaseSensitive;
+    bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override {
+        ++reads[QDir::cleanPath(detail::displayPath(directory))];
+        return real.readDirectory(directory, visit);
+    }
+    std::optional<MutationTarget> snapshot(const fs::path& path) override { return real.snapshot(path); }
+    bool caseSensitive(const fs::path& directory, const fs::path& sample) override {
+        return forceCaseSensitive ? *forceCaseSensitive : real.caseSensitive(directory, sample);
+    }
+    std::chrono::steady_clock::time_point now() override { return real.now(); }
+};
+struct LookupScope { // restores the real filesystem when a test ends, passed or not
+    explicit LookupScope(detail::LookupBackend* backend) { detail::setLookupBackendForTests(backend); }
+    ~LookupScope() { detail::setLookupBackendForTests(nullptr); }
+};
+QVariantMap planOf(CopyMoveService& service, const QStringList& paths, const QString& destination, const QString& scope,
+                   CopyMoveService::TransferMode mode = CopyMoveService::TransferMode::Copy) {
+    QSignalSpy ready(&service, &CopyMoveService::transferPlanReady);
+    const quint64 id = service.planTransfer(paths, destination, mode, scope);
+    if (!QTest::qWaitFor([&] { return ready.count() == 1; }, kWait)) return {};
+    QVariantMap summary = ready[0][1].toMap();
+    summary.insert("id", id);
+    return summary;
 }
 }
 
@@ -1043,6 +1074,136 @@ private slots:
         QCOMPARE(ready[0][0].toULongLong(), assetScope);
         QCOMPARE(ready[0][1].toMap()["scope"].toString(), QString("asset"));
         QVERIFY(!service.confirm(fileScope));
+    }
+
+    // ---- B1 round 2: what counts as one asset (R3, I-3), and one read of the destination (R2, I-2)
+    void fileScopeKeepsAFullNameSidecarWithItsFile() {
+        QTemporaryDir source, target;
+        const QString cr2 = touch(source, "IMG.CR2"), xmp = touch(source, "IMG.CR2.xmp");
+        touch(target, "IMG.CR2", "another photo");
+        CopyMoveService service;
+        const QVariantMap summary = planOf(service, {cr2, xmp}, target.path(), "file");
+        QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), (QStringList{"IMG (2).CR2", "IMG (2).CR2.xmp"}));
+    }
+    void unrelatedFilesThatShareAStemAreSeparateAssets() {
+        QTemporaryDir source, target;
+        const QString txt = touch(source, "notes.txt"), pdf = touch(source, "notes.pdf");
+        touch(target, "notes.txt", "other notes");
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished);
+        QVariantMap summary = planOf(service, {txt, pdf}, target.path(), "asset");
+        QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), (QStringList{"", "notes (2).txt"}));
+        QVERIFY(service.confirmTransfer(summary["id"].toULongLong(), CopyMoveService::CollisionPolicy::Skip));
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QVERIFY(QFile::exists(target.filePath("notes.pdf"))); // skip leaves only what collides
+        QCOMPARE(QDir(target.path()).entryList(QDir::Files).size(), 2);
+    }
+    void aLeftOutDerivedKeepsItsOwnSidecar() {
+        QTemporaryDir source, target;
+        const QString cr2 = touch(source, "IMG.CR2"), tif = touch(source, "IMG.tif"), tifXmp = touch(source, "IMG.tif.xmp");
+        touch(target, "IMG.tif", "another export");
+        CopyMoveService service;
+        for (const QString scope : {"file", "asset"}) {
+            const QVariantMap summary = planOf(service, {cr2, tif, tifXmp}, target.path(), scope);
+            QVariantMap renamed;
+            for (const auto& row : summary["targets"].toList()) renamed[row.toMap()["name"].toString()] = row.toMap()["renamedTo"];
+            QCOMPARE(renamed["IMG.tif"].toString(), QString("IMG (2).tif"));
+            QCOMPARE(renamed["IMG.tif.xmp"].toString(), QString("IMG (2).tif.xmp"));
+            QCOMPARE(renamed["IMG.CR2"].toString(), QString()); // the photo is another asset, and nothing collides with it
+        }
+    }
+    void aNameTakenAfterThePlanSkipsTheWholeAsset() {
+        QTemporaryDir source, target;
+        const QString cr2 = touch(source, "IMG.CR2"), jpg = touch(source, "IMG.jpg");
+        const QString free = touch(source, "free.png");
+        CopyMoveService service;
+        QSignalSpy finished(&service, &CopyMoveService::itemFinished), batch(&service, &CopyMoveService::batchFinished);
+        const QVariantMap summary = planOf(service, {cr2, free}, target.path(), "asset");
+        QVERIFY(summary["collisions"].toList().isEmpty());
+        touch(target, "IMG.jpg", "arrived after the plan");
+        QVERIFY(service.confirmTransfer(summary["id"].toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth));
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        const QDir out(target.path());
+        QStringList landed = out.entryList(QDir::Files);
+        landed.sort();
+        QCOMPARE(landed, (QStringList{"IMG.jpg", "free.png"})); // nothing of the asset, under any name
+        QFile kept(out.filePath("IMG.jpg"));
+        QVERIFY(kept.open(QIODevice::ReadOnly));
+        QCOMPARE(kept.readAll(), QByteArray("arrived after the plan"));
+        QStringList reported;
+        for (const auto& args : finished) {
+            if (!args[2].toBool()) {
+                QVERIFY2(args[3].toString().startsWith("DestinationChanged"), qPrintable(args[3].toString()));
+                reported << QFileInfo(args[0].toString()).fileName();
+            }
+        }
+        reported.sort();
+        QCOMPARE(reported, (QStringList{"IMG.CR2", "IMG.jpg"}));
+        QCOMPARE(batch[0][2].toInt(), 2);
+    }
+    void theDestinationIsReadOnceWithEveryEntry() {
+        QTemporaryDir source, target;
+        QStringList paths;
+        for (int i = 0; i < 20; ++i) {
+            paths << touch(source, QString("p%1.png").arg(i));
+            touch(target, QString("p%1.png").arg(i), "taken");
+        }
+        paths << touch(source, ".hidden"); // hidden entries count
+        touch(target, ".hidden", "taken");
+        paths << touch(source, "linked.png");
+#ifndef Q_OS_WIN
+        QVERIFY(QFile::link(target.filePath("nowhere"), target.filePath("linked.png"))); // and so does a link that resolves nowhere
+#else
+        touch(target, "linked.png", "taken");
+#endif
+        CountingRealVolume volume;
+        LookupScope scope(&volume);
+        CopyMoveService service;
+        const QVariantMap summary = planOf(service, paths, target.path(), "file");
+        QCOMPARE(summary["collisions"].toList().size(), 22);
+        QCOMPARE(volume.reads[QDir::cleanPath(target.path())], 1);
+        QVERIFY(!QFileInfo::exists(target.filePath("nowhere")));
+    }
+    void namesFollowTheVolumesCaseRule() {
+        QTemporaryDir source, target;
+        const QString jpg = touch(source, "IMG.jpg");
+        touch(target, "img.JPG", "another photo");
+        CountingRealVolume volume;
+        LookupScope scope(&volume);
+        CopyMoveService service;
+        volume.forceCaseSensitive = false; // NTFS, APFS: one name
+        QVariantMap summary = planOf(service, {jpg}, target.path(), "file");
+        QCOMPARE(namesIn(summary["collisions"].toList()), QStringList{"IMG.jpg"});
+        QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), QStringList{"IMG (2).jpg"});
+        volume.forceCaseSensitive = true; // ext4: two names
+        summary = planOf(service, {jpg}, target.path(), "file");
+        QVERIFY(summary["collisions"].toList().isEmpty());
+        // Two sources whose names differ only in case can't land on one name of an insensitive volume.
+        QTemporaryDir other;
+        const QString upper = touch(other, "IMG.JPG");
+        volume.forceCaseSensitive = false;
+        summary = planOf(service, {jpg, upper}, QDir(target.path()).filePath("."), "file");
+        QCOMPARE(namesIn(summary["targets"].toList(), "renamedTo"), (QStringList{"IMG (2).jpg", "IMG (3).JPG"}));
+    }
+    void theNumberSearchStopsOnCancelAndAtItsLimit() {
+        std::stop_source stop;
+        int asked = 0;
+        stop.request_stop();
+        QCOMPARE(detail::firstFreeNumber([&](int) { ++asked; return false; }, stop.get_token()), 0);
+        QCOMPARE(asked, 0);
+        QCOMPARE(detail::firstFreeNumber([&](int n) { return n == 7; }), 7);
+        detail::setNumberLimitForTests(5);
+        QCOMPARE(detail::firstFreeNumber([&](int n) { return n == 7; }), 0);
+        detail::setNumberLimitForTests(0);
+    }
+    void theDestinationReadStopsOnCancel() {
+        QTemporaryDir target;
+        for (int i = 0; i < 3; ++i) touch(target, QString("p%1.png").arg(i));
+        std::stop_source stop;
+        stop.request_stop();
+        const auto names = detail::NameSet::read(detail::nativePath(target.path()), stop.get_token());
+        QVERIFY(!names.listed());
+        QVERIFY(detail::NameSet::read(detail::nativePath(target.path())).listed());
     }
 };
 

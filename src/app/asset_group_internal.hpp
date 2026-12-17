@@ -7,6 +7,8 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace glancelot::assets::detail {
 // The reads expand() may perform. Worker thread only.
@@ -22,6 +24,20 @@ struct LookupBackend {
 };
 // Tests only: nullptr restores the real filesystem. Not synchronised, so set it while no expansion is running.
 void setLookupBackendForTests(LookupBackend* backend);
+// The backend in use: the real filesystem unless a test set one. Worker thread only.
+LookupBackend& activeLookupBackend();
+
+// expand(), plus the asset each `included` entry belongs to, for keep both and skip (contract, "What counts as one asset"):
+// assetKeys[i] is the key of included[i]. Members of one group share a key, in either scope. A Derived file left out beside a
+// Raw or Rendered member is a group of its own with its FullName sidecar, so the pair shares a key apart from that group.
+// Anything ungrouped (role Other, a folder, a link, a lone file, or a file whose folder couldn't be read in time) is keyed by
+// its own path. Same reads, budget and cancel as expand(); on cancel the keys are empty.
+struct KeyedExpansion {
+    Expansion expansion;
+    std::vector<std::string> assetKeys;
+};
+KeyedExpansion expandWithAssetKeys(const std::vector<std::filesystem::path>& requested, Scope scope, Operation operation,
+                                   const GroupingSnapshot* hint, std::stop_token cancel = {});
 
 // A snapshot is only a hint while it describes the current listing. Older generations are dropped, never merged.
 inline const GroupingSnapshot* hintIfCurrent(const GroupingSnapshot* snapshot, std::uint64_t currentListingGeneration) {
