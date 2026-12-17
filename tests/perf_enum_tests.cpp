@@ -918,6 +918,47 @@ private slots:
         QCOMPARE(lagging, 0);
         QCOMPARE(notified, 3);
     }
+    // The view saves what it shows when the definitive order is about to land: the cursor's row and the rows by path
+    // must still be the provisional rows then, with folders arrived above the files (a layout change without a filter,
+    // a reset with one).
+    void rowsReadTrueAsTheDefinitiveOrderIsAnnounced_data() {
+        QTest::addColumn<QString>("filter");
+        QTest::newRow("layout change") << QString();
+        QTest::newRow("reset, a text filter") << QString("0");
+    }
+    void rowsReadTrueAsTheDefinitiveOrderIsAnnounced() {
+        QFETCH(QString, filter);
+        QTemporaryDir dir;
+        FakeFolder held; held.total = 2000; held.heldAfter = 1024;
+        held.name = [](int i) { return i % 10 == 0 ? QString("dir%1").arg(2000 - i, 5, 10, QChar('0')) : QString("f%1.png").arg(2000 - i, 5, 10, QChar('0')); };
+        SeamScope seam(&held);
+        DirectoryEntryModel model; model.setActive(true);
+        if (!filter.isEmpty()) model.setFilter(filter, true);
+        model.setDirectory(dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(model.count() == 1024 && model.arriving(), 10000);
+        const int row = model.count() - 1; // a file below the folder segment
+        const QString path = model.pathAt(row);
+        QCOMPARE(model.kindAt(row), QString("image"));
+        QVERIFY(model.kindAt(0) == "folder");
+        model.select(row);
+        QCOMPARE(model.cursorRow(), row);
+        int announced = 0; QStringList wrong;
+        const auto check = [&](const char* signal) {
+            return [&, signal] {
+                if (!model.arriving()) return;
+                ++announced;
+                if (model.pathAt(model.cursorRow()) != path) wrong << QString("%1: the cursor reads row %2").arg(signal).arg(model.cursorRow());
+                if (model.rowOf(path) != model.cursorRow()) wrong << QString("%1: the path reads row %2").arg(signal).arg(model.rowOf(path));
+            };
+        };
+        connect(&model, &QAbstractItemModel::layoutAboutToBeChanged, this, check("layoutAboutToBeChanged"));
+        connect(&model, &QAbstractItemModel::modelAboutToBeReset, this, check("modelAboutToBeReset"));
+        held.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && !model.arriving(), 10000);
+        QCOMPARE(announced, 1);
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join("; ")));
+        QCOMPARE(model.pathAt(model.cursorRow()), path);
+    }
     void arrivalsQueueBlocksAtCapacityAndWakesOnStop() {
         directory_scan::Arrivals queue(100);
         std::atomic_int pushed{}; std::atomic_bool refused{};

@@ -153,8 +153,12 @@ struct DirectoryEntryModel::Private {
     }
     void setLoading(bool value) { if (loading != value) { loading = value; emit q->loadingChanged(); } }
     void setArriving(bool value) { if (arriving != value) { arriving = value; emit q->arrivingChanged(); } }
-    void applyFilter() {
+    // The rows stay provisional, and rowOfKey reads `index` by segment, until the row signals that replace them: a
+    // reader woken by an about-to signal (the view saving what it shows) still finds the rows it is about to lose.
+    void endProvisional() { provisional = false; provisionalFolders = 0; }
+    void applyFilter(bool definitive = false) {
         q->beginResetModel();
+        if (definitive) endProvisional();
         rows.clear();
         index.clear();
         if (provisional) {
@@ -359,9 +363,8 @@ struct DirectoryEntryModel::Private {
                 rawListing.index = index;
                 if (int(rows.size()) != oldCount) emit q->countChanged();
             } else {
-                provisional = false; provisionalFolders = 0;
                 rawListing = std::move(listing);
-                applyFilter();
+                applyFilter(true);
             }
         }
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -432,8 +435,7 @@ struct DirectoryEntryModel::Private {
         QElapsedTimer scanClock;scanClock.start();
 #endif
         auto& incoming = listing.rows;
-        const bool arrived = std::exchange(provisional, false);
-        provisionalFolders = 0;
+        const bool arrived = provisional; // every path below ends it where it replaces the index
         if (rows.empty() || incoming.empty()) { reset(std::move(listing)); return; }
         // A file-content notification usually leaves membership and order intact.
         // Prove that directly before building survivors and repeatedly hashing
@@ -511,6 +513,7 @@ struct DirectoryEntryModel::Private {
             }
         }
         index = std::move(listing.index);
+        endProvisional();
         if (firstChanged >= 0) emit q->dataChanged(q->index(firstChanged), q->index(lastChanged));
     }
     // Publishes a new order of the same rows. VerticalSortHint makes QML item views rebind in place instead of resetting.
@@ -523,6 +526,7 @@ struct DirectoryEntryModel::Private {
         for (const auto& at : before) keys << (at.row() < int(rows.size()) ? rows[std::size_t(at.row())].key : QString());
         rows = std::move(listing.rows);
         index = std::move(listing.index);
+        endProvisional();
         QModelIndexList after;
         after.reserve(before.size());
         for (const auto& key : keys) after << q->index(index.value(key, -1));
@@ -534,6 +538,7 @@ struct DirectoryEntryModel::Private {
         QElapsedTimer resetClock;resetClock.start();
 #endif
         q->beginResetModel();
+        endProvisional();
         rows = std::move(listing.rows);
         index = std::move(listing.index);
         q->endResetModel();
@@ -542,16 +547,15 @@ struct DirectoryEntryModel::Private {
 #endif
     }
     void release() {
-        provisional = false; provisionalFolders = 0;
-        if (!rows.empty() || !rawListing.rows.empty()) {
-            q->beginResetModel();
-            rows.clear();
-            index.clear();
-            rawListing.rows.clear();
-            rawListing.index.clear();
-            q->endResetModel();
-            emit q->countChanged();
-        }
+        if (rows.empty() && rawListing.rows.empty()) { endProvisional(); return; }
+        q->beginResetModel();
+        endProvisional();
+        rows.clear();
+        index.clear();
+        rawListing.rows.clear();
+        rawListing.index.clear();
+        q->endResetModel();
+        emit q->countChanged();
     }
     void changedRows(const QSet<QString>& keys, const QList<int>& roles) {
         int first = -1, last = -1, n = 0;
