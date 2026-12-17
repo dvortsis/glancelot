@@ -1,6 +1,6 @@
 # B1-HANDOFF: ASSET-GROUP + F022
 
-Implementer: local Claude subagent on the lead's Windows PC. Contract: [docs/contracts/ASSET-GROUP.md](../contracts/ASSET-GROUP.md), frozen. Written for the lead and the fresh reviewer.
+Implementer: local Claude subagent on the lead's Windows PC (round 1); a cloud session (round 2). Contract: [docs/contracts/ASSET-GROUP.md](../contracts/ASSET-GROUP.md), frozen. Written for the lead and the fresh reviewer.
 
 ## Branches, PRs and tips
 
@@ -10,9 +10,108 @@ Three stacked PRs, because the packet came to about 3,400 changed lines and the 
 | --- | --- | --- | --- | --- | --- |
 | 1, grouping | `claude/b1-asset-group` | [#13](https://github.com/dvortsis/glancelot/pull/13) | `main` | `e0e76ca` | 1133 |
 | 2, scoped plans | `claude/b1-asset-services` | [#14](https://github.com/dvortsis/glancelot/pull/14) | part 1 | `8650d78` | 1067 |
-| 3, confirmations | `claude/b1-asset-ui` | [#16](https://github.com/dvortsis/glancelot/pull/16) | part 2 | the commit that adds this file | 1185 |
+| 3, confirmations | `claude/b1-asset-ui` | [#16](https://github.com/dvortsis/glancelot/pull/16) | part 2 | round 2: see below | 1185 in round 1 |
 
 Part 1 needs no other part. Part 2 sits on part 1's exact tip, and part 3 on part 2's exact tip.
+
+## Round 2 (December 17, 2026)
+
+A cloud session redid round 2 on part 3 only, from `0324e94`, against the findings in B1-REVIEW. One commit per step, each pushed:
+
+| Commit | Step | What |
+| --- | --- | --- |
+| `4fe8693` | R1 | Merged `origin/main` (`15a8fe8`). Cut, copy and paste are handled in `TransferFlow`'s own `Connections` (EN-07), not `TransferHud`. `command_handlers_ui` follows: section renamed, `cutAndCopyMarkTheSelection` checks the flow's copy, new `pasteWithACollisionAsksFirst`, `TransferFlow` row in `loupeEndsBeforeAMovedHandlerActs`. Catalog regenerated |
+| `6ac95da` | R2, R3 | `buildTransferPlan` reads the destination once (`NameSet::read`, every entry, links included, cancellable) and follows the volume's case rule. Assets are keyed by the expansion's group, not by stem or path, and the number search runs across the whole asset. The shared numbered-name helper is `src/app/numbered_name.{hpp,cpp}` |
+| `ddd1609` | F-007 | The worker never truncates or writes through a taken name. The direct open is `WriteOnly | NewOnly`. A planned name that is now taken fails as `DestinationChanged`; an unplanned one is resolved again, up to 3 times. An exhausted search gives no target and fails, never the original name. A link, dangling included, counts as taken (`occupiedOnDisk`, `symlink_status`). Before an asset's first member, every member's target is checked; if any is taken, the whole asset is skipped and reported |
+| `89464b7` | R4 | A copy into its own folder: when the only collisions are with the items themselves and nothing else needs deciding, it runs straight through as keep-both, with no dialog. Anything else to decide still asks |
+| `c80bbf1` | F-008 | Copy and move results: per-item failures, and successes that carry a warning (a move that copied but kept its source), stay in a summary until closed. A clean batch shows none. The service reports a kept source as one success with a warning, not a failure and a success. Messages are mapped to plain sentences |
+| `88ac8e9` | R5 to R9 | R5: test for a budget-stopped read. R6: `aSlowPlanCanBeCancelled` waits for the withdrawn plan's watcher to go (10 s deadline) instead of `qWait(1000)`. R7: a move clears the clipboard only while it still holds the pasted paths. R8: only the budget ends the lookups; an unreadable folder is passed. R9: `confirmPlan`'s failure branch calls `discardPlan()` |
+| `fcefd1d` | R10 | Production lines moved from `cmake/AssetGroupTests.cmake` into root `CMakeLists.txt`, marked `# B1` (lead grant). Also adds `fail-before-round2.txt` |
+| this commit | | Handoff |
+
+### Round 2 checklist
+
+**1. Fail-before.** [docs/verification/B1/fail-before-round2.txt](../verification/B1/fail-before-round2.txt) records 32 mutation runs, each applied alone, built and run with the targeted test functions, then reverted. Every new or changed assertion failed under at least one. Two runs passed, and the file notes both:
+- The first `f007-exhausted-gives-target` survived because `NewOnly` still refused the write. The assertion now requires the "No numbered name is free" failure, and both its re-run and `f007-pre-fix-pair` (truncating open plus the old target fallback) fail.
+- The first R6 draft waited on a sentinel plan, and `r6-withdraw-skipped` showed that the sentinel itself supersedes a plan left un-withdrawn. R6 now waits on the plan's watcher, and the re-run fails.
+
+| Item | Mutations caught |
+| --- | --- |
+| R1 | `r1-paste-bypasses-flow`, `r1-mark-twice`, `r1-mark-skips-flow` |
+| R2 | `r2-stat-per-name`, `r2-platform-case-rule`, `r2-links-not-listed`, `r2-search-ignores-cancel`, `r2-read-ignores-cancel` |
+| R3 | `r3-keyed-by-path`, `r3-asset-keyed-by-stem`, `r3-no-asset-check` |
+| F-007 | `f007-truncate`, `f007-links-follow`, `f007-exhausted-gives-target`, `f007-pre-fix-pair` |
+| R4 | `r4-no-self-rule`, `r4-self-ignores-the-rest`, `r4-some-self`, `r4-self-always`, `r4-self-always-ui` |
+| F-008 | `f008-warnings-dropped`, `f008-summary-on-failures-only`, `f008-second-clean-report`, `f008-warning-not-said` |
+| R5 to R9 | `r5-partial-read-grouped`, `r6-withdraw-skipped`, `r7-clear-always`, `r8-break-on-unreadable`, `r9-no-discard` |
+
+**2. Grant check.** `git diff --name-only 0324e94..HEAD` lists 75 files. Most come from `main` through the R1 merge. The files this round changed itself (from `git diff-tree --cc` on the merge plus the later commits) are:
+
+| Files | Grant |
+| --- | --- |
+| `src/app/asset_group.cpp`, `asset_group_internal.hpp`, `copy_move_service.cpp`, `numbered_name.{cpp,hpp}` (new), `copy_safety.hpp` (two test fault points, `BeforeOpen` and `RemoveSource`) | Implementation under `src/app/` |
+| `ui/TransferFlow.qml` | B1 component |
+| `ui/DeleteFlow.qml`, `ui/RenameFlow.qml` | Merge resolution only: main's EN-07 handlers kept beside B1's changes |
+| `ui/TransferHud.qml` | R1: main's cut, copy and paste handlers moved out to `TransferFlow`, with the properties only they used |
+| `ui/Main.qml` | `modalOpen` and the `TransferFlow` instance, as before. **Outside that:** the `host`, `gridPane` and `treePane` lines were taken off the `TransferHud` instance, since R1 moved what used them, and the EN-07 comment names `TransferFlow` |
+| `CMakeLists.txt` | R10, lead-granted: the `glancelot_platform` sources, its `glancelot_core` link and three QML files, each marked `# B1` |
+| `cmake/AssetGroupTests.cmake` | Test targets only now |
+| `tests/asset_group_tests.cpp`, `tests/asset_group_ui_tests.cpp`, `tests/command_handlers_ui_tests.cpp` | B1 tests; `command_handlers_ui` as R1 asks |
+| `translations/glancelot_en_XA.ts` | Regenerated: 732 messages, 0 new on the last run |
+| `docs/verification/B1/move-results-{partial,warning}-{560,1180}.png`, `fail-before-round2.txt`, this file | Evidence and handoff |
+
+Nothing in `include/glancelot/`, `docs/WORK-QUEUE.yaml`, `.github/*`, `scripts/ci/*` or `scripts/lead-*` was changed by this round.
+
+**3. Exact base.** Round 2 starts at `0324e94`, part 3's round-1 tip. `4fe8693` merges `origin/main` at `15a8fe8`. Since then `main` has gained `aba84eb` (PRs 29 and 30, docs and process only), which is not merged here.
+
+**4. ctest.** Linux, GCC, Qt 6.8.3, offscreen and software Quick, in this cloud container.
+
+Targeted, at `fcefd1d`: `ctest -R 'asset_group|copy_move|command_handlers_ui|command_routing|translation'`
+
+```text
+Test project /home/user/glancelot/build
+    Start 36: copy_move
+1/6 Test #36: copy_move ........................   Passed    0.78 sec
+    Start 48: translation_coverage_ui
+2/6 Test #48: translation_coverage_ui ..........   Passed   17.21 sec
+    Start 50: command_routing
+3/6 Test #50: command_routing ..................   Passed    4.25 sec
+    Start 51: command_handlers_ui
+4/6 Test #51: command_handlers_ui ..............   Passed   24.01 sec
+    Start 53: asset_group
+5/6 Test #53: asset_group ......................   Passed    4.77 sec
+    Start 54: asset_group_ui
+6/6 Test #54: asset_group_ui ...................   Passed   31.73 sec
+100% tests passed, 0 tests failed out of 6
+Label Time Summary:
+clipboard    =  24.01 sec*proc (1 test)
+fast         =   5.56 sec*proc (2 tests)
+process      =  77.98 sec*proc (5 tests)
+ui           =  77.20 sec*proc (4 tests)
+Total Test time (real) =  82.76 sec
+```
+
+QTest totals: `asset_group` 96 passed, 0 skipped (`aMoveThatKeptItsSourceIsOneWarnedSuccess` ran, across `/dev/shm`); `asset_group_ui` 52 passed; `command_handlers_ui` 35 passed; `copy_move` 23 passed, 5 skipped. The 5 `copy_move` skips are existing Windows-only tests (the `ReplaceFileW` fallback and Windows case rules). No baseline failures.
+
+Full offscreen suite, once, at `fcefd1d`: `ctest -j2 --timeout 900` with `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software`:
+
+```text
+100% tests passed, 0 tests failed out of 56
+
+Label Time Summary:
+budget       = 327.86 sec*proc (7 tests)
+clipboard    = 236.01 sec*proc (4 tests)
+fast         = 100.09 sec*proc (31 tests)
+native       = 269.68 sec*proc (10 tests)
+process      = 678.05 sec*proc (34 tests)
+ui           = 458.86 sec*proc (13 tests)
+
+Total Test time (real) = 373.45 sec
+```
+
+Every budget-labelled test (`fs_watch_budget`, `fs_watch`, `folder_grid`, `cache`, `window_slots`, `recovery_controller`, `input_ui`) passed on the first run, so none was rerun. Running two at a time is harder on them than the gate, not easier.
+
+**5. Round 2 decisions and open questions.** Decisions 23 to 33 and the open questions are below.
 
 ## What changed
 
@@ -251,26 +350,41 @@ See below.
 | 11 | Beyond `companions` and `scope`, summaries gain `companionsNotListed` and `companionsIncomplete`, which the contract's own count and notice need, and a `name` on each companion. Included companions are listed first within the 256 | Bury them in the list | No |
 | 12 | The contract has no cancel for transfer or rename plans, and `CopyMoveService::cancel` would stop a running batch. An empty request withdraws the plan and stops its lookups (`planTransfer({}, ...)`, `planRename("", ...)`) | Add a method: outside the frozen diff | No |
 | 13 | `confirmRename` runs on a worker, revalidates the source and reports through `renameFinished`. `RenameFlow` still executes a file-only rename with `renamePath` and uses the plan for its preview, so typing and Enter stay as they were and a rename never waits for a preview | Move the flow to `confirmRename` now: Enter would have to wait for the worker, for no safety gain, since file-only touches one file. B4 and B2 use the pair | No |
-| 14 | `TransferFlow` keeps its own copy of what was cut or copied: `clipboardTargets()` isn't invokable and isn't in the diff. All of Main's cut and copy commands go through it. `pasteTo` stays for its tests | Ask for a grant: unnecessary | No |
+| 14 | `TransferFlow` keeps its own copy of what was cut or copied: `clipboardTargets()` isn't invokable and isn't in the diff. Since round 2 (R1), cut, copy and paste are handled in `TransferFlow`'s own `Connections` (EN-07). `pasteTo` stays for its tests | Ask for a grant: unnecessary | No |
 | 15 | A Move into the source's own folder is rejected in the plan, because nothing would change. When that is the whole paste, it is a non-modal notice ("It's already in this folder.") through the existing `deleteFlow.showNotice`, and what was cut stays cut. Mixed with other items, it is listed as an exclusion in the confirmation. A Copy there still makes a keep-both copy. **Lead's answer, November 5** | Today's behaviour, which renames the file to `name (2)`. A blocking dialog for something that changes nothing | Yes |
 | 16 | The plan's asset choice uses one shared component. `UiRadioButton` is a new canonical primitive, because a dialog with two mutually exclusive choices had none | A switch: the choice isn't on/off. Buttons: no state shape | Yes |
 | 17 | Copy and Move focus the action once the plan is ready, because they aren't destructive; the action ignores auto-repeat. Delete keeps Cancel focused | | Yes |
 | 18 | The rename preview is debounced 150 ms | One directory read per key press | No |
-| 19 | `cmake/AssetGroupTests.cmake` also adds production sources, so that one include line is the whole root change, and `glancelot_platform` now links `glancelot_core` | A second root edit, outside the grant | No |
+| 19 | *Superseded in round 2 by R10:* the production sources, the `glancelot_core` link and the QML files are now in root `CMakeLists.txt`, marked `# B1`. `cmake/AssetGroupTests.cmake` keeps only test targets | A second root edit, outside the grant | No |
 | 20 | **Paste asks only when there is something to decide or show. Lead's answer, November 5:** it runs straight through when the plan has no companions (listed or `companionsNotListed`), no collisions, no exclusions, `companionsIncomplete` false, nothing refused and something to run. File-only stays the default, so nothing is included silently. This reads the contract's "copy and move get a confirmation" as applying when there is something to decide; the lead adds that line to the contract in bookkeeping | A confirmation on every paste (my first build): Ctrl+V on plain files would have changed | Yes |
 | 21 | Nothing appears for the first 400 ms of a plan, so a plain paste has no flash. A slower plan opens the dialog with "Checking the selected items…" and Cancel, and closes it and runs if there is then nothing to ask. The planning state isn't modal until then, so a plan that needs a decision opens the dialog over whatever is on screen | Open at once: a flash on every paste. A non-modal progress line: no Cancel | Yes, on a slow share |
 | 22 | `UiRadioButton` is one Tab stop per group, on the checked option, and the arrows move and select with wrap-around, in screen order (Left and Right follow layout direction). Keyboard focus outlines the whole option, and the options are inset to line up with the list text beside them. A held arrow moves once, so it can't churn through plans. A focused choice scrolls into view in a short window. Qt's `RadioButton` has no arrow handling, so this is in the primitive | Every option a Tab stop: more stops in a dialog with two groups, and against the platform convention | Yes |
 
+| 23 | **Round 2.** Assets in a plan are keyed by the expansion's group (`expandWithAssetKeys`, in the internal header only), so two files that share a stem but aren't one asset are numbered separately, and a Collision group keeps each file with its own sidecar | Key by stem: the bug R3 found | Yes |
+| 24 | The destination is read once per plan, every entry. The case rule comes from that folder, and an empty folder falls back to the platform's rule through the same probe. If the read fails, each name is checked on disk instead | A stat per candidate name: R2's cost on a share | No |
+| 25 | A folder is numbered whole (`Photos (2)`); a single file through `splitAssetName`, so `IMG.CR2.xmp` stays readable; a multi-member asset shares one number across every member. The search stops at 10,000 or on cancel, and an exhausted asset is rejected in the plan as `noFreeName` ("No numbered name is free for it here.") | Unbounded search; a timestamp suffix | Yes, rarely |
+| 26 | At execution, a planned name that has been taken since is reported as "Skipped because the destination changed after you confirmed", never renamed again: the user confirmed those names. An unplanned item (the old `enqueueTransfer` path) is still resolved again, as before | Re-resolve planned names silently: the result would differ from what was shown | Yes |
+| 27 | The asset check before the first member reports and skips every member, so an asset is never split. A target taken between that check and an individual open is still never overwritten (`NewOnly`), but is reported for that member only | A lock on the folder: not portable | Rarely |
+| 28 | A copy into its own folder with nothing but self-collisions runs straight through as keep-both. Any other collision, a companion, an exclusion or an incomplete check still asks | Ask every time: Ctrl+C, Ctrl+V to duplicate would need a dialog | Yes |
+| 29 | Copy and move outcomes: a summary only when something failed or needs a look. Title says how many weren't moved or copied, or "Moved, with N things to check" when only warnings; one line per item, icon plus text so state isn't colour alone; it stays until closed. A clean batch says nothing new, as before | A toast: gone before a long list can be read. A summary on every batch: noise | Yes |
+| 30 | A move that copied but kept the source is one success with a warning. The message says it is now in both folders | A failure plus a success for the same item (round 1) | Yes |
+| 31 | Service messages are mapped to short sentences in QML (`failureText`), so the catalog carries them; an unknown message is shown as it comes | Translate in C++: the service has no translation context today | Yes |
+| 32 | After Cancel, items that never started aren't listed: the user stopped them. Failures and warnings from items that did run still open the summary | List every item not started | Yes |
+| 33 | R6 waits for the plan's `QFutureWatcher` to be gone rather than on a sentinel plan, because a new plan supersedes the old one and would hide the bug | Sentinel plan (tried, and shown not to fail) | No |
+
 ## Open questions for the lead
 
-None. The three from the first round are answered: decisions 20 and 21 (paste), 2 (whole-asset collisions) and 15 (a Move within one folder). The lead adds the first two to the contract and notes the second for B2 in lead bookkeeping.
+1. **PR 16's `guard` fails on its stacked base, not on B1.** PR 16's base, `claude/b1-asset-services` (PR 14, another session's branch), predates `main`. R1 merged `main` into part 3, so against that base the PR shows `main`'s `scripts/ci/commit_lint.py`, `pr_guard.py` and `test_pr_guard.py` as changed (lead-owned), and its size is over 3,000 lines. Run locally against a local merge of PR 14's branch with `main`, the guard passes but for size (4,784 lines for the whole stack). I didn't push to PR 13 or 14, or retarget PR 16. Options: merge `main` into parts 1 and 2 (landing lane), or land them first and retarget PR 16 to `main`, plus a `Large PR:` line if needed. `ci-ok` stays red until then.
+2. A move whose source was kept is still listed in `pathsMutated` as moved, as before B1. The grid refreshes both folders anyway. Fix in B2 with the journal?
 
 ## Unverified
 
-- **Linux and Docker were not run by me.** The `caseVariantsOnThisVolume` branch for a case-sensitive volume, and the `glancelot_platform` to `glancelot_core` link order under GNU ld, run for the first time at the gate's `docker build`. The hosted `viewer` is Windows only.
+- **Round 2 ran on Linux only** (cloud container, GCC, offscreen). Windows and `docker build` were not run for round 2; the hosted `viewer` job and the gate cover them. `aDanglingLinkAtTheTargetIsNeverWrittenThrough` skips on Windows. `aMoveThatKeptItsSourceIsOneWarnedSuccess` needs a second device (here `/dev/shm`) and skips without one. Round 1's note on Docker stands: the GNU ld link order is now exercised here, but `docker build` itself was not run.
+- **Round 2 races.** Between the asset check and one member's open, a newly taken name is reported for that member only (decision 27). The move's rename relies on Qt's rename, which doesn't replace on Linux; on Windows it is the gate's to confirm.
 - **The real Recycle Bin with an asset.** The trash is a fake in every asset test. `ShellTrash` is unchanged and sees one target at a time.
 - **Keyboard:** Tab, Shift+Tab and the arrow keys through the choices in Delete, Copy, Move and Rename are now tested (`theKeyboardWalksTheChoices` and the four tests after it), with the focus outline in the `*-keyboard-*.png` captures. Closed.
 - **A real slow share.** The budget runs on a virtual clock, and the 400 ms progress path on a gated lookup. A read that hangs inside the OS call isn't interrupted, because the budget is checked between entries. The dialog then stays on "Checking…" with Cancel available. `planDeletion` has the same limit today.
 - **Offscreen software rendering only**: the captures prove layout, not a physical display.
 - **Widths.** Captured at 560 and 1180 px as the brief asks. Dialogs narrow with the window, and names elide, but 320 px wasn't captured.
+- Round 2: application-interface-design was read before the results summary (F-008) was designed, and the new captures `move-results-*` were reviewed by eye at both widths. No separate design-review session.
 - ui-design skills were read before the QML was written (application-interface-design, layout-spacing, responsive-layout, typography-ui, component-geometry, iconography-ui, motion-ui, design-review). Self-review of the captures found nothing blocking. The dialogs add no motion. No separate design-review session was run.
