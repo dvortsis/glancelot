@@ -887,6 +887,37 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && model.count() == 2000, 10000);
         QCOMPARE(model.pathAt(model.cursorRow()), f.path);
     }
+    // R3-I2: a kept selection whose other rows arrive in ticks that do not move the cursor. The count, bytes and summary
+    // grow with each of them, so each is announced.
+    void aKeptSelectionsCountIsAnnouncedAsItsRowsArrive() {
+        QTemporaryDir dir;
+        FakeFolder plain, held;
+        plain.total = held.total = 2000; held.heldAfter = 1024;
+        plain.name = held.name = [](int i) { return QString("f%1.png").arg(2000 - i, 5, 10, QChar('0')); };
+        auto hold = std::make_shared<std::atomic_bool>(false);
+        SeamScope seam(nullptr);
+        directory_scan::testSeam.enumerator = [a = plain.enumerator(), b = held.enumerator(), hold](
+            const std::filesystem::path& d, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
+            return (hold->load() ? b : a)(d, hidden, cancel, limit, sink);
+        };
+        DirectoryEntryModel model; model.setActive(true);
+        model.setDirectory(dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && model.count() == 2000, 10000);
+        // Rows 100, 1500 and 1900 arrive at positions 1899, 499 and 99: the last two, the cursor's among them, come before
+        // the hold, and row 100's file arrives in a later tick that leaves the cursor's row where it is.
+        model.select(100); model.select(1500, DirectoryEntryModel::Toggle); model.select(1900, DirectoryEntryModel::Toggle);
+        QCOMPARE(model.selectedCount(), 3);
+        model.setActive(false); hold->store(true); model.setActive(true);
+        QTRY_VERIFY_WITH_TIMEOUT(model.count() == 1024 && model.arriving(), 10000);
+        int notified = model.selectedCount(), lagging = 0;
+        connect(&model, &DirectoryEntryModel::selectionChanged, this, [&] { notified = model.selectedCount(); });
+        connect(&model, &DirectoryEntryModel::countChanged, this, [&] { if (model.arriving() && notified != model.selectedCount()) ++lagging; });
+        QCOMPARE(notified, 2); // the third is still to arrive, or this proves nothing
+        held.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!model.loading() && model.count() == 2000, 10000);
+        QCOMPARE(lagging, 0);
+        QCOMPARE(notified, 3);
+    }
     void arrivalsQueueBlocksAtCapacityAndWakesOnStop() {
         directory_scan::Arrivals queue(100);
         std::atomic_int pushed{}; std::atomic_bool refused{};

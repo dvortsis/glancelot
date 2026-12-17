@@ -250,10 +250,12 @@ struct DirectoryEntryModel::Private {
         { glancelot::perf::ScopedSpan publication(glancelot::perf::Stage::Publish, generation);
         std::vector<Row> folders, files;
         const int cursorBefore = rowOfKey(cursorKey);
+        bool selectedArrived = false; // a kept selection's row came in: the count, bytes and summary grew
         const auto admit = [&](std::vector<Row>& from, std::vector<Row>& to, bool folder) {
             for (auto& row : from) {
                 rawListing.rows.push_back(row);
                 if (!passesFilter(row)) continue;
+                if (!selected.isEmpty() && selected.contains(row.key)) selectedArrived = true;
                 index.insert(row.key, folder ? kFolderSegment | (provisionalFolders + int(to.size())) : int(rows.size()) - provisionalFolders + int(to.size()));
                 to.push_back(std::move(row));
             }
@@ -286,8 +288,9 @@ struct DirectoryEntryModel::Private {
         }
         }
         // Every selectionChanged re-reads the selection, so this says only what changed: the cursor's row moved below
-        // inserted folders, or it has just arrived.
-        if (rowOfKey(cursorKey) != cursorBefore) emit q->selectionChanged();
+        // inserted folders or has just arrived, or a selected row arrived. Only a kept selection's keys can arrive
+        // selected (select-all during arrival covers the rows already here), so that costs at most one signal per tick.
+        if (selectedArrived || rowOfKey(cursorKey) != cursorBefore) emit q->selectionChanged();
         if (!folders.empty() || !files.empty()) emit q->countChanged();
         if (provisional && !accessible) { accessible = true; emit q->directoryChanged(); } // recovering: rows, not the failure, are showing
         }
