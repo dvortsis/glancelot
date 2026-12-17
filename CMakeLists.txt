@@ -46,9 +46,12 @@ if(GLANCELOT_BUILD_VIEWER)
     src/app/mutation_service.cpp include/glancelot/mutation_service.hpp
     src/app/copy_move_service.cpp include/glancelot/copy_move_service.hpp
     src/app/raw_preview.cpp include/glancelot/raw_preview.hpp
-    src/app/display_manager.cpp include/glancelot/display_manager.hpp)
+    src/app/display_manager.cpp include/glancelot/display_manager.hpp
+    src/app/asset_group.cpp include/glancelot/asset_group.hpp src/app/asset_group_internal.hpp # B1
+    src/app/numbered_name.cpp src/app/numbered_name.hpp) # B1
   target_include_directories(glancelot_platform PUBLIC include)
   target_link_libraries(glancelot_platform PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent)
+  target_link_libraries(glancelot_platform PUBLIC glancelot_core) # B1: asset grouping uses snapshotTarget
   if(WIN32)
     target_link_libraries(glancelot_platform PUBLIC shell32 ole32)
   endif()
@@ -68,7 +71,8 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/StartupWindowGeometryTests.cmake)
   set_source_files_properties(ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
   qt_add_qml_module(glancelot URI Glancelot VERSION 1.0 QML_FILES ui/Main.qml ui/Theme.qml ui/ThemePicker.qml ui/Filmstrip.qml ui/FolderTree.qml ui/PhotoGrid.qml
-    ui/PaneArrangement.qml ui/SettingsDialog.qml ui/SettingRow.qml ui/UiButton.qml ui/UiComboBox.qml ui/UiDialog.qml ui/UiIcon.qml ui/UiScrollBar.qml ui/UiSwitch.qml ui/UiTextField.qml ui/DeleteFlow.qml ui/ShortcutCheatSheet.qml ui/MetadataHud.qml ui/AnimationBar.qml ui/RenameFlow.qml ui/TransferHud.qml ui/CommandMenuItem.qml ui/ShortcutRecorder.qml)
+    ui/PaneArrangement.qml ui/SettingsDialog.qml ui/SettingRow.qml ui/UiButton.qml ui/UiComboBox.qml ui/UiDialog.qml ui/UiIcon.qml ui/UiScrollBar.qml ui/UiSwitch.qml ui/UiTextField.qml ui/DeleteFlow.qml ui/ShortcutCheatSheet.qml ui/MetadataHud.qml ui/AnimationBar.qml ui/RenameFlow.qml ui/TransferHud.qml ui/CommandMenuItem.qml ui/ShortcutRecorder.qml
+    ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml) # B1
   # Interface typefaces (SIL OFL 1.1, assets/fonts/geist/OFL.txt), registered at startup.
   set(ui_fonts assets/fonts/geist/Geist-Light.ttf assets/fonts/geist/Geist-Regular.ttf assets/fonts/geist/Geist-Medium.ttf assets/fonts/geist/Geist-SemiBold.ttf assets/fonts/geist/GeistMono-Regular.ttf)
   qt_add_resources(glancelot ui_fonts PREFIX "/" BASE assets FILES ${ui_fonts})

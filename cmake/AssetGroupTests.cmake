@@ -1,11 +1,4 @@
-# B1 ASSET-GROUP. This file also adds the production source, so one include line in the root CMakeLists.txt is the whole
-# root change: asset_group.cpp joins glancelot_platform as the contract says, and glancelot_platform now needs the core
-# (snapshotTarget), which it did not before. Include it after every target below exists.
-target_sources(glancelot_platform PRIVATE src/app/asset_group.cpp include/glancelot/asset_group.hpp src/app/asset_group_internal.hpp
-  src/app/numbered_name.cpp src/app/numbered_name.hpp)
-target_link_libraries(glancelot_platform PUBLIC glancelot_core)
-# The confirmations' components, in the module root CMakeLists.txt declares. The UI test targets load ui/ from source.
-qt_target_qml_sources(glancelot QML_FILES ui/AssetCompanions.qml ui/TransferFlow.qml ui/UiRadioButton.qml)
+# B1 ASSET-GROUP tests. The production sources, the glancelot_core link and the QML files are in the root CMakeLists.txt.
 if(BUILD_TESTING)
   # FileOperationService now expands through glancelot_platform.
   target_link_libraries(file_operation_service_tests PRIVATE glancelot_platform)
