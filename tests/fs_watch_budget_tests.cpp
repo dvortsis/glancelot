@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "budget_assert.hpp"
 #include <QProcess>
 #include <QPointer>
 #include <QTemporaryDir>
@@ -125,11 +126,11 @@ private slots:
                 admittedWithoutPrefix=true;
         }
         QVERIFY2(admittedWithoutPrefix,"100k rows must publish without a partial identity prefix and retain the one-entry complete baseline");
-        QVERIFY2(!publications.isEmpty()&&maxPublication<250,"actual model publication exceeded the unchanged 250ms GUI budget");
+        QVERIFY(!publications.isEmpty());GLANCELOT_BUDGET_VERIFY2(maxPublication<250,"actual model publication exceeded the unchanged 250ms GUI budget");
         QCOMPARE(grid.count(),100000);QVERIFY(viewer.imageReady());QCOMPARE(viewer.filePath(),image);
         QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::red));QCOMPARE(hash(image),original);
-        QVERIFY2(initialGap<250,qPrintable(QString("100k initial publication GUI gap %1 ms").arg(initialGap)));
-        QVERIFY2(worst<250,qPrintable(QString("100k sustained writer GUI gap %1 ms").arg(worst)));
+        GLANCELOT_BUDGET_VERIFY2(initialGap<250,qPrintable(QString("100k initial publication GUI gap %1 ms").arg(initialGap)));
+        GLANCELOT_BUDGET_VERIFY2(worst<250,qPrintable(QString("100k sustained writer GUI gap %1 ms").arg(worst)));
         // Exercise the real active-filter projection at the same dense row limit.
         // "0" matches every generated name; it cannot hide publication costs.
         const auto firstFilteredPublication=publications.size();
@@ -170,9 +171,9 @@ private slots:
         qInfo()<<"100k active filter: change"<<filterChangeMs<<"ms; GUI gap"<<worst
                <<"ms; publication"<<filteredMaximum<<"ms; writes"<<filteredWrites.load();
         QVERIFY(filteredPublished);
-        QVERIFY2(filterChangeMs<250,"100k filter change exceeded the unchanged 250ms GUI budget");
-        QVERIFY2(filteredMaximum<250,"100k filtered publication exceeded the unchanged 250ms GUI budget");
-        QVERIFY2(worst<250,"100k filtered writer exceeded the unchanged 250ms GUI budget");
+        GLANCELOT_BUDGET_VERIFY2(filterChangeMs<250,"100k filter change exceeded the unchanged 250ms GUI budget");
+        GLANCELOT_BUDGET_VERIFY2(filteredMaximum<250,"100k filtered publication exceeded the unchanged 250ms GUI budget");
+        GLANCELOT_BUDGET_VERIFY2(worst<250,"100k filtered writer exceeded the unchanged 250ms GUI budget");
         phaseLog("clear-filter");
         viewer.clearFilter();
         // Return to a complete observation and rename the selected original.
@@ -186,7 +187,7 @@ private slots:
         const auto renamed=dir.filePath("renamed.png");QVERIFY(QFile::rename(image,renamed));grid.refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!grid.loading()&&grid.count()==1&&grid.rowOf(renamed)>=0,10000);
         for(const auto& value:publications)
-            QVERIFY2(value.totalMs<250,"model publication exceeded 250ms while recovering the complete baseline");
+            GLANCELOT_BUDGET_VERIFY2(value.totalMs<250,"model publication exceeded 250ms while recovering the complete baseline");
         if(nativeIdentity.isEmpty())QSKIP("No native identity: budget assertions ran, rename retention is unqualified");
         QCOMPARE(grid.selectedPaths(),QStringList{renamed});QCOMPARE(grid.cursorRow(),grid.rowOf(renamed));
         QCOMPARE(hash(renamed),original);
