@@ -99,9 +99,11 @@ Item {
     function confirmPlan() {
         if (!canConfirm || summary.id !== planId) return
         const wasMove = isMove
+        const pasted = request.paths
         // Collision policies: 0 skip, 2 keep both. Overwrite arrives with the operation journal.
         if (!service.confirmTransfer(planId, keepBoth ? 2 : 0)) {
-            noticeRequested(qsTr("That list is out of date. Paste again."))
+            noticeRequested(service.active ? qsTr("Wait for the current copy or move to finish.") : qsTr("That list is out of date. Paste again."))
+            discardPlan() // with no dialog open (a paste that ran straight through), nothing else would let the plan go
             confirmDialog.close()
             return
         }
@@ -111,7 +113,8 @@ Item {
         transferredCount = 0
         resultIsMove = wasMove
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
-        if (wasMove) { service.clearClipboard(); clipboardPaths = [] }
+        // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
+        if (wasMove && sameList(clipboardPaths, pasted)) { service.clearClipboard(); clipboardPaths = [] }
         phase = ""
         confirmDialog.close()
     }
@@ -142,6 +145,7 @@ Item {
         return error
     }
     function leaf(path) { return path.split(/[\\/]/).pop() }
+    function sameList(a, b) { return a.length === b.length && a.every((item, i) => item === b[i]) }
 
     Connections { // EN-07: the clipboard commands, each handled here and nowhere else
         target: viewer

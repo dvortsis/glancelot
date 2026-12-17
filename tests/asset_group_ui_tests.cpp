@@ -2,14 +2,17 @@
 // and the explicit choice between the named files and the whole asset. Generated files only; the trash is a fake.
 // GLANCELOT_B1_EVIDENCE=<folder> also saves captures of each confirmation at 560 and 1180 px.
 #include "asset_group_internal.hpp"
+#include "copy_safety.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "ui_test_support.hpp"
+#include <QFutureWatcher>
 #include <QQmlComponent>
 #include <QSignalSpy>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
+#include <thread>
 
 namespace fs = std::filesystem;
 using namespace glancelot;
@@ -587,13 +590,76 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferConfirmation"), kWait);
         click(h, item(h, "transferCancel"));
         QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "transferConfirmation"), kWait);
+        QCOMPARE(flow->property("planId").toULongLong(), 0ull); // the flow let it go
+        QCOMPARE(flowPhase(h, "transferFlow"), QString());
         gate.release();
-        // A withdrawn plan reports nothing, so there is no signal to wait for. Give it the time it would need to run.
-        QTest::qWait(1000); // sleep-ok: asserting that nothing fires
+        // A withdrawn plan reports nothing. Its result still comes back to the service, which drops it in the same call
+        // that lets the plan's watcher go, so once no watcher is left the plan has finished and been dropped.
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.copyMoveService()->findChildren<QFutureWatcherBase*>().isEmpty(), 10000);
         QCOMPARE(planned.count(), 0);
         QVERIFY(started.isEmpty());
         QVERIFY(QDir(scene.target.path()).isEmpty());
         assets::detail::setLookupBackendForTests(nullptr);
+    }
+    // P-1: a Ctrl+X while a move's plan is checked marks other files; the move that then runs must not clear that newer mark.
+    void aNewerCutSurvivesTheMoveBeforeIt() {
+        Scene scene;
+        const QString moved = scene.touch("moved.jpg"), later = scene.touch("later.jpg");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        GatedLookup gate;
+        gate.readable = true;
+        assets::detail::setLookupBackendForTests(&gate);
+        auto* service = h.viewer.copyMoveService();
+        QSignalSpy batch(service, &CopyMoveService::batchFinished);
+        QObject* flow = h.object("transferFlow");
+        startPaste(h, {moved}, scene.target.path(), "markCut");
+        QTRY_VERIFY_WITH_TIMEOUT(gate.entered.load() > 0, kWait);
+        QVERIFY(QMetaObject::invokeMethod(flow, "markCut", Q_ARG(QVariant, QStringList{later})));
+        gate.release();
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        assets::detail::setLookupBackendForTests(nullptr);
+        QVERIFY(QFile::exists(QDir(scene.target.path()).filePath("moved.jpg")));
+        QVERIFY(service->hasClipboardTargets());
+        QCOMPARE(service->clipboardMode(), QString("cut"));
+        QCOMPARE(flow->property("clipboardPaths").toStringList(), QStringList{later});
+    }
+    // P-5: a paste that runs with no dialog, refused at confirmation, lets its plan go.
+    void aRefusedPasteThroughLeavesNoPlan() {
+        Scene scene;
+        const QString jpg = scene.touch("IMG.jpg");
+        const QString busy = scene.touch("busy.bin", QByteArray(1024, 'x'));
+        QTemporaryDir elsewhere;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        GatedLookup gate;
+        gate.readable = true;
+        assets::detail::setLookupBackendForTests(&gate);
+        struct Hold { // keeps a batch open until released; released and cleared when the test ends, passed or not
+            std::atomic_bool on{true};
+            Hold() {
+                copy_safety::setFaultHookForTesting([this](copy_safety::FaultPoint point, const QString&, qint64) {
+                    if (point == copy_safety::FaultPoint::AfterChunk) while (on.load()) std::this_thread::yield(); // sleep-ok: holds a batch open
+                    return false;
+                });
+            }
+            ~Hold() { on = false; copy_safety::setFaultHookForTesting({}); }
+        } hold;
+        auto* service = h.viewer.copyMoveService();
+        QSignalSpy batch(service, &CopyMoveService::batchFinished);
+        QObject* flow = h.object("transferFlow");
+        startPaste(h, {jpg}, scene.target.path(), "markCopy");
+        QTRY_VERIFY_WITH_TIMEOUT(gate.entered.load() > 0, kWait);
+        service->enqueueTransfer({busy}, elsewhere.path(), CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_VERIFY_WITH_TIMEOUT(service->active(), kWait);
+        gate.release();
+        QTRY_VERIFY_WITH_TIMEOUT(flowPhase(h, "transferFlow").isEmpty(), kWait);
+        QCOMPARE(flow->property("planId").toULongLong(), 0ull);
+        QVERIFY(!dialogOpen(h, "transferConfirmation"));
+        hold.on = false;
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        assets::detail::setLookupBackendForTests(nullptr);
+        QVERIFY(!QFile::exists(QDir(scene.target.path()).filePath("IMG.jpg")));
     }
     void movingWithinOneFolderIsANoticeNotADialog() {
         Scene scene;

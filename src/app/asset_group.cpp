@@ -430,7 +430,9 @@ Expansion expandInto(const std::vector<fs::path>& requested, Scope scope, Operat
     };
     for (const fs::path& directory : directories) {
         if (cancelled()) return out;
-        if (out.companionsIncomplete || outOfBudget()) { out.companionsIncomplete = true; break; }
+        // Only the budget ends the lookups. A folder that couldn't be read, or whose read the budget cut short, is noted
+        // and passed: the next folder may still be read in time.
+        if (outOfBudget()) { out.companionsIncomplete = true; break; }
         const std::vector<std::size_t>& indices = byDirectory[directory.native()];
         const fs::path sample = requests[indices.front()].path.filename();
 
@@ -506,12 +508,13 @@ Expansion expandInto(const std::vector<fs::path>& requested, Scope scope, Operat
             }
             if (hintUsable) {
                 // Re-probe every member: the hint is never trusted for existence.
+                bool spent = false;
                 for (const Member& member : group.members) {
-                    if (outOfBudget()) { out.companionsIncomplete = true; break; }
+                    if (outOfBudget()) { out.companionsIncomplete = spent = true; break; }
                     const auto now = lookup.snapshot(member.path);
                     if (!now || now->kind != TargetKind::File || now->link) missing.push_back(member.path);
                 }
-                if (out.companionsIncomplete) break;
+                if (spent) break;
             }
             expander.applyGroup(group, analysis.overflow[groupIndex], analysis.leftOut[groupIndex], members, namesSeen, caseSensitive, missing, room);
             missing.clear();

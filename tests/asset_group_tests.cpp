@@ -65,10 +65,11 @@ struct FakeVolume final : detail::LookupBackend {
     std::chrono::milliseconds costPerEntry{0}, costPerRead{0};
     std::function<void()> duringRead;
     bool unreadable{};
+    std::set<fs::path> unreadableDirectories;
     bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override {
         ++reads;
         if (duringRead) duringRead();
-        if (unreadable) return false;
+        if (unreadable || unreadableDirectories.contains(directory)) return false;
         clock += costPerRead;
         for (const auto& n : directories[directory]) {
             clock += costPerEntry;
@@ -582,6 +583,33 @@ private slots:
         QCOMPARE(volume.reads, 2);
         QVERIFY(e.companionsIncomplete);
         QCOMPARE(included(e), (QStringList{"a.CR2", "b.CR2", "a.jpg"}));
+    }
+    // I-1: a read the budget stops partway is thrown away, not grouped: a.NEF, never read, would make the group a Collision.
+    void aReadStoppedPartwayIsNotGrouped() {
+        FakeVolume volume;
+        InstallVolume install(volume);
+        volume.directories[root()] = {"a.CR2", "a.jpg", "a.NEF"};
+        volume.costPerRead = std::chrono::milliseconds(0);
+        volume.costPerEntry = std::chrono::milliseconds(kExpandBudgetMs / 2 - 1); // a.CR2 and a.jpg in time, a.NEF past it
+        const auto e = expand({root() / "a.CR2"}, Scope::Asset, Operation::Copy, nullptr);
+        QCOMPARE(volume.reads, 1);
+        QVERIFY(e.companionsIncomplete);
+        QCOMPARE(included(e), QStringList{"a.CR2"});
+        QVERIFY(e.excluded.empty());
+        QVERIFY(!e.cancelled);
+    }
+    // P-3: one unreadable folder doesn't stop the lookups in the folders after it while budget is left.
+    void anUnreadableFolderDoesNotStopTheNext() {
+        FakeVolume volume;
+        InstallVolume install(volume);
+        const fs::path second = root() / "second";
+        volume.directories[root()] = {"a.CR2", "a.jpg"};
+        volume.directories[second] = {"b.CR2", "b.jpg"};
+        volume.unreadableDirectories = {root()};
+        const auto e = expand({root() / "a.CR2", second / "b.CR2"}, Scope::Asset, Operation::Trash, nullptr);
+        QCOMPARE(volume.reads, 2);
+        QVERIFY(e.companionsIncomplete);
+        QCOMPARE(included(e), (QStringList{"a.CR2", "b.CR2", "b.jpg"}));
     }
     void anUnreadableParentIsReportedNotGuessed() {
         FakeVolume volume;
