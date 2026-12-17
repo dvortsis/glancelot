@@ -550,6 +550,52 @@ private slots:
         QVERIFY(QFile::exists(jpg));
         QVERIFY(service->hasClipboardTargets()); // still cut: it can be pasted somewhere else
     }
+    // Ctrl+C then Ctrl+V in a file's own folder duplicates it, as keep both, with no dialog (contract, November 12).
+    void aCopyIntoItsOwnFolderDuplicatesWithNoDialog() {
+        Scene scene;
+        const QString png = scene.touch("p.png", "ours");
+        const QString cr2 = scene.touch("IMG.CR2"), xmp = scene.touch("IMG.CR2.xmp");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        auto* service = h.viewer.copyMoveService();
+        QSignalSpy batch(service, &CopyMoveService::batchFinished);
+        QSignalSpy shown(h.window->findChild<QObject*>("transferConfirmation"), SIGNAL(visibleChanged()));
+        startPaste(h, {png, cr2, xmp}, scene.media.path(), "markCopy");
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(shown.count(), 0);
+        const QDir here(scene.media.path());
+        QVERIFY(here.exists("p (2).png"));
+        QVERIFY(here.exists("IMG (2).CR2") && here.exists("IMG (2).CR2.xmp")); // the sidecar still names its file
+        QCOMPARE(here.entryList(QDir::Files).size(), 6);
+        QCOMPARE(service->hasClipboardTargets(), true); // a copy can be pasted again
+    }
+    void aCopyHereWithSomethingElseToDecideStillAsks_data() {
+        QTest::addColumn<QString>("kind");
+        QTest::newRow("companion") << QString("companion");
+        QTest::newRow("foreign collision") << QString("foreign");
+    }
+    void aCopyHereWithSomethingElseToDecideStillAsks() {
+        QFETCH(QString, kind);
+        Scene scene;
+        QTemporaryDir elsewhere;
+        QStringList paths{scene.touch("IMG.CR2")};
+        if (kind == "companion") {
+            scene.touch("IMG.CR2.xmp"); // not selected: listed as a companion that stays out
+        } else {
+            QFile other(QDir(elsewhere.path()).filePath("p.png"));
+            QVERIFY(other.open(QIODevice::WriteOnly));
+            other.close();
+            scene.touch("p.png", "already here");
+            paths << other.fileName(); // collides with a different file of the same name
+        }
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QSignalSpy started(h.viewer.copyMoveService(), &CopyMoveService::itemStarted);
+        startPaste(h, paths, scene.media.path(), "markCopy");
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferConfirmation"), kWait);
+        QVERIFY(started.isEmpty());
+        QVERIFY(!QFile::exists(QDir(scene.media.path()).filePath("IMG (2).CR2")));
+    }
     void aMoveWithOnlySomeItemsAlreadyHereStillAsks() {
         Scene scene;
         const QString here = scene.touch("here.jpg");

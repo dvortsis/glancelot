@@ -1309,6 +1309,20 @@ private slots:
         QCOMPARE(contents(target.filePath("a (3).txt")), QByteArray("third"));
         QCOMPARE(QDir(target.path()).entryList(QDir::Files).size(), 3);
     }
+
+    // ---- R4: a copy into the source's own folder collides only with itself
+    void aCopyIntoItsOwnFolderCollidesWithItself() {
+        QTemporaryDir here, elsewhere;
+        const QString mine = touch(here, "p.png"), theirs = touch(elsewhere, "q.png");
+        touch(here, "q.png", "a different file");
+        CopyMoveService service;
+        const QVariantMap summary = planOf(service, {mine, theirs}, here.path(), "file");
+        QVariantMap self;
+        for (const auto& row : summary["collisions"].toList()) self[row.toMap()["name"].toString()] = row.toMap()["self"];
+        QCOMPARE(self.size(), 2);
+        QCOMPARE(self["p.png"].toBool(), true);
+        QCOMPARE(self["q.png"].toBool(), false);
+    }
 };
 
 QTEST_GUILESS_MAIN(AssetGroupTests)

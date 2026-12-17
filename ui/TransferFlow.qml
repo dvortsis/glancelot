@@ -70,9 +70,16 @@ Item {
         progressDelayTimer.restart()
     }
     // Nothing to show and nothing to choose. File-only is the default, so no companion can be carried along by this.
-    function nothingToDecide(plan) {
-        return plan.targets.length > 0 && plan.rejected.length === 0 && plan.collisions.length === 0
+    function nothingToDecide(plan) { return plan.collisions.length === 0 && nothingElseToDecide(plan) }
+    function nothingElseToDecide(plan) {
+        return plan.targets.length > 0 && plan.rejected.length === 0
             && plan.companions.length === 0 && !plan.companionsNotListed && !plan.companionsIncomplete && !plan.error
+    }
+    // A copy pasted into its own folder collides only with itself, so keep both is the only useful answer: it duplicates with
+    // no dialog, as a file manager's duplicate does, and files of one group share one (n). Any other collision, a companion,
+    // an exclusion or a check that couldn't finish still asks (contract, November 12).
+    function onlyDuplicatesHere(plan) {
+        return plan.mode === "copy" && plan.collisions.length > 0 && plan.collisions.every(c => c.self) && nothingElseToDecide(plan)
     }
     // A cut pasted where it already is: nothing would change, so it isn't a failure and doesn't need a dialog.
     function alreadyHere(plan) {
@@ -155,7 +162,11 @@ Item {
                 confirmDialog.close()
                 return
             }
-            if (first && flow.nothingToDecide(plan)) { flow.confirmPlan(); return }
+            if (first && (flow.nothingToDecide(plan) || flow.onlyDuplicatesHere(plan))) {
+                flow.keepBoth = true
+                flow.confirmPlan()
+                return
+            }
             if (!confirmDialog.visible) { confirmDialog.open(); return }
             // Not destructive, so the action holds the focus once it can act; a scope change leaves focus on the choice.
             if (first && flow.canConfirm) confirmAction.forceActiveFocus(Qt.TabFocusReason)
