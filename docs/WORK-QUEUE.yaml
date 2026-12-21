@@ -12,10 +12,12 @@ lead_takeover_2026_10_22: "User decision: Claude Code Opus 5.5 lead owns all lan
 lead_plan_2026_10_22: "User-approved execution plan: enablement phase EN-01..EN-10, frozen Wave A stack correction, then six concurrent subsystem tracks A-F with cross-track contracts; CI lead-windows-gate is the only gate that decides done; physical qualification via RUNBOOK packets. Replaces takeover waves B-G. Plan: docs/handoff/LEAD-PLAN-2026-10-22.md"
 operating_model: "AGENTS.md (October 22, 2026): lead plus track and fresh-context review sessions; CI lead-windows-gate decides done. Lanes retired."
 phase0_memory_action: act_mvk70jg4_e555f0e2e57c
-current_cycle: docs/handoff/PHASE0-CYCLE1-2026-10-22.md
-slot_holds: {}
-new_slices_paused: "User decision (2026-11-05): finish the open slices (A1 PR 7 and PR 12, B1 PR 13, PR 14 and its part 3, EN-07), then stop; open no new ones. This overrides the Slots rule in AGENTS.md until the user lifts it. The hourly slot timer is cancelled."
-resumed: "User decision (2026-11-04): pause lifted; finish Phase 1, then continue the plan into Phase 2 with up to four child sessions at a time. All changes go through pull requests (AGENTS.md, Pull requests and merging; docs/decisions/2026-11-04-merge-protections.md)."
+current_cycle: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md
+slot_holds:
+  B3-FOLLOWUPS: "File conflict with a running slice: its Export context-menu item needs ui/PhotoGrid.qml, which A1 (PR 7) is rewriting in its main merge. Starts when PR 7 merges."
+slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
+resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
+release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
 planning_documents:
   feature_opportunities: docs/FEATURE-OPPORTUNITIES.md
   performance_strategy: docs/PERFORMANCE-STRATEGY.md
@@ -647,7 +649,7 @@ tasks:
     depends: [IO-01]
     outcome: Bounded asynchronous metadata HUD and accurate basic image/index status
     evidence: docs/verification/META-HUD-01.md; independent review approved; Windows scripts/build.ps1 -Test 25/25 (177.95s); Linux Docker Qt 25/25 (114.06s)
-    acceptance: No parsing on UI/render thread; generation validation; malformed/large metadata fixtures; histogram remains M5
+    acceptance: No parsing on UI/render thread; generation validation; malformed/large metadata fixtures; histogram moves to 1.x with ADV-05 (docs/decisions/2026-12-17-v1-scope.md)
   - id: ANIM-01
     requirements: [ADV-06, FMT-03]
     milestone: M3
@@ -1258,6 +1260,7 @@ tasks:
     title: OPERATION-JOURNAL + F017 + F062
     owner: lead
     state: ready
+    scope_note: "1.0 builds B2-slim: the operation journal and restart reconciliation. The undo UI and operation center (F017, F062) move to 1.1 (docs/decisions/2026-12-17-v1-scope.md)."
     depends: [B1, PHASE2-CONTRACTS]
     lead_note_b1: "B1 moves or skips a whole asset on a collision under asset scope and names every member stem (n) (ASSET-GROUP.md, Lead decisions). B2's Overwrite still applies only to members that collide, which can leave the destination's old non-colliding companions (an old IMG.CR2.xmp, say) beside the new photo, describing the wrong picture. B2's brief decides whether Overwrite also replaces or removes those companions, through the journal, and tests it."
     brief_notes: "From docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md. Required acceptance tests: R3-N2 (a same-size Overwrite killed before the replace on a volume with no file index must not read as Done) and R3-N4 (an offline volume at restart is not 'backup vanished', and the only record of an original is never pruned). Also resolve in the contract text with the packet: R3-N1 (what revalidation and undo fall through to on an index-less identity), R3-N3 (permanent consent after a refused trash must take effect), R3-N5 (test migration wording: the service is built at 38 test sites, and the fake must move the file away), R3-N6, R3-N7 (preimage record synced before the mutation), R3-N8."
@@ -1279,13 +1282,138 @@ tasks:
     state: ready
     depends: [B3]
     outcome: "An Export item in the grid's context menu (discoverability; needs a ui/Main.qml or PhotoGrid site); ExportDialog listed in translation_coverage_ui's surfaces; selection_export tests for zero rows with the option on and off (B3-REVIEW-R2 finding 1); translations/README.md message count corrected at the next catalog regeneration (B3-REVIEW-R3 R3-N1)"
-    acceptance: "Fresh review and a full gate; not started, per the user's November 5 decision to open no new slices"
+    acceptance: "Fresh review and a full gate; held under slot_holds until PR 7 merges"
   - id: REL-01
     title: Build provenance for releases
     owner: lead
-    state: ready
+    state: review
+    pr: 28
     outcome: "Version from project() plus GLANCELOT_VERSION_SUFFIX, full and short Git SHA, UTC build time and build kind injected at configure or build time; shown in About and printed by --version; Windows file version; Docker image OCI version, revision and created labels and a sha-<full SHA> tag; a release build fails without a SHA"
-    acceptance: "docs/RELEASING.md 'Build provenance'; no hand-written SHA in source; fresh review and full gate; not started while new slices are paused"
+    acceptance: "docs/RELEASING.md 'Build provenance'; no hand-written SHA in source; fresh review and full gate"
+    state_note: "In review from 2026-12-17 (PR 28); implemented from 2026-11-12 in a cloud session"
+    branch: claude/rel-01-provenance
+  - id: D1
+    title: DECODE-TIER + PERF-DECODE + F033
+    owner: lead
+    state: ready
+    depends: [EN-05, PHASE2-CONTRACTS, EN-12]
+    branch: claude/d1-decode-tier  # planned name; no branch exists yet
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md  # original cycle; now docs/audit/2026-12-17/REMEDIATION_ROADMAP.md
+    state_note: "Lost December 2026: the cloud session never pushed and no branch exists (docs/audit/2026-12-17/FINAL_AUDIT_REPORT.md). Restart from main under docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
+    outcome: "docs/contracts/DECODE-TIER.md: fit-sized preview tier then full detail with identical orientation and colour; tier labels; tier in the decode-cache key; no stale or lower-tier replacement; measured launch, probe, decode and copy; persistent-worker experiment behind a switch; corrupt versus unsupported reporting; scaled fallback above 64 MP; animation decode off the GUI thread with a byte cap. Two stacked PRs."
+    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/D1-HANDOFF.md with the pre-handoff checklist"
+  - id: E1
+    title: RESOURCE-LEDGER + PERF-RESOURCE
+    owner: lead
+    state: review
+    pr: 26
+    depends: [PHASE2-CONTRACTS]
+    branch: claude/e1-resource-ledger
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
+    outcome: "docs/contracts/RESOURCE-LEDGER.md: one ledger behind the display_manager aggregate, canvas texture admission and IoScheduler budgets; effective limit = min(user cap, OS headroom, cgroup limit); pressure response with hysteresis; tests for crash after reserve, cancel during transfer, late completion and two windows on one source; closes the CACHE-01 and IO-01 follow-ups. Two stacked PRs."
+    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E1-HANDOFF.md with the pre-handoff checklist"
+  - id: D2
+    title: F043 capability model
+    owner: lead
+    state: ready
+    depends: [PHASE2-CONTRACTS]
+    branch: claude/d2-capability  # planned name; no branch exists yet
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md  # original cycle; now docs/audit/2026-12-17/REMEDIATION_ROADMAP.md
+    state_note: "Lost December 2026: the cloud session never pushed and no branch exists (docs/audit/2026-12-17/FINAL_AUDIT_REPORT.md). Restart from main under docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
+    outcome: "docs/contracts/CAPABILITY.md: decoder, colour, display and source status with explicit unknown, shown in Settings and the metadata HUD; replaces the fixed SDR text and the 'display profile not yet managed' noise."
+    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/D2-HANDOFF.md with the pre-handoff checklist"
+  - id: B8
+    title: F066 tool slots + F068 shell and single instance + F069 CLI
+    owner: lead
+    state: ready
+    depends: [EN-07]
+    branch: claude/b8-tools-shell-cli  # planned name; no branch exists yet
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md  # original cycle; now docs/audit/2026-12-17/REMEDIATION_ROADMAP.md
+    scope_note: "1.0 splits it: B8a single instance and associations, B8b tool slots (META-10). The F069 CLI entry points beyond what META-10 needs move to 1.1."
+    state_note: "Lost December 2026: the cloud session never pushed and no branch exists (docs/audit/2026-12-17/FINAL_AUDIT_REPORT.md). Restart from main under docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
+    outcome: "Nine external tool slots with argument arrays and a settings page; shell associations and open-folder; QLocalServer instance routing that honours window slots; CLI folder, layout and temporary-config entry points with diagnostic exit codes. Owns app/main.cpp this cycle. Two or three stacked PRs."
+    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/B8-HANDOFF.md with the pre-handoff checklist"
+  - id: B9
+    title: F057 restore UI
+    owner: lead
+    state: review
+    pr: 27
+    depends: [EN-07]
+    branch: claude/b9-restore-ui
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
+    outcome: "In-app restore of a recovered workspace over the existing recovery engine: lazy restore, an explicit open wins, SAFE and reset states visible."
+    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/B9-HANDOFF.md with the pre-handoff checklist"
+  - id: E5
+    title: Workspace completion
+    owner: lead
+    state: ready
+    depends: [EN-07]
+    branch: claude/e5-workspace  # planned name; no branch exists yet
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md  # original cycle; now docs/audit/2026-12-17/REMEDIATION_ROADMAP.md
+    scope_note: "1.0 keeps only E5-req: IN-01 IME and keyboard-layout tests and the IN-06 conflict view; the F-only parts (F050 import preview, F055, F056, F031, F037, F002, F067, F041) move to 1.1."
+    state_note: "Lost December 2026: the cloud session never pushed and no branch exists (docs/audit/2026-12-17/FINAL_AUDIT_REPORT.md). Restart from main under docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
+    outcome: "E5a: F050 changed-from-default and import preview, F051 conflict view and import/export. E5b: F055 toolbar, F056 first-run hints. E5c: F031, F037, F002, F067 and F041 leftovers. Two or three PRs."
+    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E5-HANDOFF.md with the pre-handoff checklist"
+  - id: E6
+    title: High contrast and theme contrast (E6 first part)
+    owner: lead
+    state: review
+    pr: 25
+    depends: [EN-07]
+    branch: claude/e6-contrast
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
+    outcome: "F052 and F053 native high-contrast detection; light-theme border and placeholder contrast from the UX audit; --window-size clamp. Plural forms, the 540x360 layout and the NVDA and Orca RUNBOOK stay for Phase 4."
+    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E6-HANDOFF.md with the pre-handoff checklist"
+  - id: F3
+    title: F072 GPS handoff
+    owner: lead
+    state: review
+    pr: 24
+    depends: [EN-07]
+    branch: claude/f3-gps-handoff
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
+    outcome: "User-invoked map handoff for an image with valid GPS coordinates only; no background fetch, no network from the viewer except the user's own browser on request."
+    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/F3-HANDOFF.md with the pre-handoff checklist"
+  - id: A1
+    title: Incremental, cancellable folder listing (PERF-ENUM) and load-more
+    owner: lead
+    state: implementing
+    depends: [PHASE2-CONTRACTS]
+    branch: claude/a1-perf-enum
+    pr: 7
+    stacked: "PR 12 on claude/a1-load-more"
+    state_note: "Row added December 17, 2026 (audit F-022). Round 3 CHANGES REQUIRED (A1-REVIEW-R3.md on claude/review-a1): R3-B1 model-reset anchor, R3-I1 flake; a cloud fix session took the branches over on resume."
+    acceptance: "Fresh re-review of the fix diff and a full Windows and Docker gate on the integrated commit"
+  - id: B1
+    title: ASSET-GROUP in copy, move, rename and delete
+    owner: lead
+    state: implementing
+    depends: [PHASE2-CONTRACTS, COPY-SAFETY-01]
+    branch: claude/b1-asset-ui
+    pr: 16
+    stacked: "PR 16 on PR 14 on PR 13"
+    state_note: "Row added December 17, 2026 (audit F-022). Round 2 fixes (25 local commits on 0324e94) were lost with the local folder; redone in a cloud session from 0324e94: merge main, R1-R10 of docs/audit/2026-12-17/specialists/B-architecture-data.md plus F-007 and F-008."
+    acceptance: "Fresh re-review of the redo diff and a full Windows and Docker gate on the integrated commit"
+  - id: SAFETY-01
+    title: Bounds-safe metadata parsing and terminal launch
+    owner: lead
+    state: ready
+    state_note: "Cloud session started 2026-12-17; becomes implementing when claude/safety-01 exists on origin."
+    priority: 1
+    branch: claude/safety-01
+    outcome: "Audit F-004: overflow-safe TIFF/EXIF bounds checks, 64-bit size math, regression tests and a libFuzzer target; audit F-025: Open terminal here passes the folder as the working directory, never inside a command string"
+    acceptance: "Fail-before tests, 10 minutes of fuzzing under ASan and UBSan, fresh review and a full gate"
+    granted_files: [src/app/metadata_parser.cpp, src/app/platform_integration.cpp, tests/*, tests/fuzz/*, cmake/SafetyTests.cmake, CMakeLists.txt (one include line)]
+  - id: EN-12
+    title: One decoder-worker client for decode and prefetch
+    owner: lead
+    state: ready
+    state_note: "Cloud session started 2026-12-17; becomes implementing when claude/en-12 exists on origin."
+    depends: [EN-05]
+    branch: claude/en-12-decode-client
+    outcome: "src/app/decode_client.{hpp,cpp} owns the worker session, protocol, transfer segment, deadline, crash handling and generation fencing; ViewerController's decode and prefetch paths use it; no behaviour change"
+    acceptance: "Existing suites unchanged, new DecodeClient unit tests, no readAllStandardOutput left in viewer_controller.cpp; fresh review and a full gate"
+    granted_files: [src/app/decode_client.hpp, src/app/decode_client.cpp, src/app/viewer_controller.cpp, cmake/ViewerSources.cmake (EN-12 block), cmake/En12Tests.cmake, CMakeLists.txt (one include line), tests/*]
   - id: COPY-SAFETY-01
     title: Copy/move Overwrite never destroys the existing target
     requirements: [META-07, SYS-06, SYS-02]
