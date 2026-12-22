@@ -720,10 +720,11 @@ private slots:
         QVERIFY2(std::abs(f.scrolled()) < 1, qPrintable(QString("thrown to row %1").arg(f.rowAtViewTop())));
     }
     // Opt-in: what keeping the place costs on each tick, with few and with many rows already there. `idle` calls the two
-    // handlers alone; `tick` runs from the model's last insert to the end of countChanged, which is where the work is.
+    // handlers alone; `tick` runs from the model's last insert to a view laid out over the new rows, which without
+    // the handlers would happen in the next frame, so runs with and without them compare like with like.
     void traceArrivalAnchorCost() {
         if (qEnvironmentVariableIsEmpty("GLANCELOT_PERF_ENUM_ANCHOR")) QSKIP("set GLANCELOT_PERF_ENUM_ANCHOR to measure");
-        for (const int start : {5120, 94976}) {
+        for (const int start : {5120, 49984, 94976}) {
             ArrivalFixture f; f.heldAfter = start; f.photoAt = 99999;
             f.total = 100000; // with the photo last
             f.customName = [](int i) { return i == 99999 ? QString("p1.png") : i % 64 < 10 ? QString("dir%1").arg(100000 - i, 6, 10, QChar('0')) : QString("f%1.txt").arg(100000 - i, 6, 10, QChar('0')); };
@@ -732,7 +733,7 @@ private slots:
             f.userScrollsTo(start / 2);
             const auto report = [&](const char* what, std::vector<qint64> times) {
                 std::sort(times.begin(), times.end());
-                qInfo().noquote() << QString("PERF_ENUM_ANCHOR rows=%1 %2 runs=%3 median_us=%4 worst_us=%5").arg(start).arg(what).arg(times.size()).arg(times[times.size() / 2] / 1000).arg(times.back() / 1000);
+                qInfo().noquote() << QString("PERF_ENUM_ANCHOR rows=%1 %2 runs=%3 median_us=%4 p90_us=%5 worst_us=%6").arg(start).arg(what).arg(times.size()).arg(times[times.size() / 2] / 1000).arg(times[times.size() * 9 / 10] / 1000).arg(times.back() / 1000);
             };
             QVERIFY(f.step(start + 64));
             std::vector<qint64> idle, tick;
@@ -744,7 +745,7 @@ private slots:
             }
             QObject scope;
             QObject::connect(&f.h->fileGrid, &QAbstractItemModel::rowsInserted, &scope, [&] { clock.start(); });
-            QObject::connect(&f.h->fileGrid, &DirectoryEntryModel::countChanged, &scope, [&] { tick.push_back(clock.nsecsElapsed()); });
+            QObject::connect(&f.h->fileGrid, &DirectoryEntryModel::countChanged, &scope, [&] { f.layOut(); tick.push_back(clock.nsecsElapsed()); });
             for (int i = 2; i <= 42; ++i) QVERIFY(f.step(start + i * 64));
             report("idle", idle); report("tick", tick);
         }
