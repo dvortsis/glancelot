@@ -1,0 +1,15 @@
+********* Start testing of ThemeTests *********
+PASS   : ThemeTests::initTestCase()
+PASS   : ThemeTests::allCatalogVariantsAreValidAndLegible()
+PASS   : ThemeTests::slateIceMatchesUserPalette()
+PASS   : ThemeTests::invalidSelectionsDoNotChangePreferences()
+PASS   : ThemeTests::themeAndControlsPreserveEachOther()
+PASS   : ThemeTests::futureSchemaRemainsByteIdentical()
+PASS   : ThemeTests::corruptPreferencesRemainByteIdentical()
+PASS   : ThemeTests::unavailableConfigIsSessionOnly()
+PASS   : ThemeTests::topBarRolesMeetContrastInEveryVariant()
+PASS   : ThemeTests::nativeTitleBarColorsFollowTokens()
+PASS   : ThemeTests::nativeTitleBarAppliesOnWindows()
+PASS   : ThemeTests::cleanupTestCase()
+Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 436ms
+********* Finished testing of ThemeTests *********
