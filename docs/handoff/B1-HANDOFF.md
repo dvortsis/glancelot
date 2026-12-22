@@ -14,6 +14,100 @@ Three stacked PRs, because the packet came to about 3,400 changed lines and the 
 
 Part 1 needs no other part. Part 2 sits on part 1's exact tip, and part 3 on part 2's exact tip.
 
+## Round 3 (December 21, 2026)
+
+A local Opus subagent fixed the findings of `B1-REVIEW-R2` (`68aac09`) and two file-safety items the lead added during the round. Part 3 only.
+
+**Exact base:** `b316ced`. **Code tip:** `35f2185`; the commit after it is this handoff and its evidence. `main` was not merged. Re-review with `git diff b316ced..<tip>`.
+
+| Item | Result |
+| --- | --- |
+| N-1 | Fixed. `copy_safety::renameNoReplace` is `MoveFileExW` with no flags, or `renameat2` with `RENAME_NOREPLACE`. If it fails for any reason, the `NewOnly` copy decides. Folders use the same rename, then a single `mkdir` that fails if the name is taken, so a folder that just appeared is never merged into. Only Overwrite merges |
+| N-7 | Fixed. A moved folder that is still there afterwards is a success with a `SourceKept` warning. A folder with a failed file, or stopped by Cancel, is reported as `Incomplete`, for copies too, and so is every folder around it |
+| N-2 | Fixed, in the plan (`insideItself`) and again in the worker for `enqueueTransfer`. See "How N-2 works" |
+| N-3 | Fixed. Cancel has its own message, and the footer is left out when an item is missing |
+| N-4 | Fixed. The summary counts the items pasted, not the files inside folders |
+| N-5 | Fixed. A dangling link is reported, alone or inside a folder. Listing links that way also lists pipes and devices on Linux, so anything that isn't a regular file is refused before it is opened: opening a pipe would hang the worker |
+| N-6 | Fixed. Both tests now run on Windows; see "Skipped tests" |
+| Lead 1: sync before delete | Fixed. See "Sync before delete" |
+| Lead 2: modified time | Done. Set on the open copy after the last write, for new and replaced files. If the volume refuses it, the item is still a success |
+
+**Found on the way**
+- **An ordinary deep folder crashed the copy.** Each folder level kept a 64 KB buffer on the worker's 1 MB stack, which is why N-2 overflowed at 15 levels. Any real tree about that deep would have crashed too. The buffer is now off the stack, and a transfer goes at most 100 folders deep. A deeper folder is reported.
+- **Taken names over 260 characters looked free on Windows** (`occupiedOnDisk`). `NewOnly` still prevented an overwrite, but "keep both" failed instead of numbering. Fixed, because N-1's folder handling depends on it.
+
+**How N-2 works.** The folder is compared by file identity with every folder the destination stands in, both as written and after `GetFinalPathNameByHandleW` (or `canonicalFilePath` on Linux) resolves it. That covers path case, links, junctions, `subst` drives and mounted folders. If a volume gives no file identity, resolved path text is compared, and an unknown is never a refusal by itself. If an alias still gets past the check, the worker refuses to enter the folder it is creating, so the copy ends after one level.
+
+**Sync before delete.** This applies to every move that has to copy: another volume, or a failed rename, including N-1's fallback.
+- The new file is synced, and the bytes copied must match as well as the size, before the source is removed.
+- On Linux the folder holding the copy is synced too, and so is the parent of each folder the move creates. This is best effort, as in `replaceFileAtomically`.
+- A failed sync keeps the source, removes our copy and says so.
+- A plain copy is not synced, because its source stays.
+
+**Does the kept modified time confuse change detection?** From reading the code, no.
+- The decode cache and the grid compare a revision that also holds the file's ID, creation time and change time, not only size and modified time.
+- The transfer, delete and export snapshots compare identity as well.
+- The viewer clears its cache after every transfer.
+
+### Round 3 checklist
+
+**1. Fail-before.** [fail-before-round3.txt](../verification/B1/fail-before-round3.txt) has 36 Windows and 6 Linux mutations. Each one fails at least one new or changed assertion. Two need explaining:
+- `n1-qfile-rename-back` fails because the hook that takes the name sits inside the new helper and is never reached. `n1-replace-flag` is the one that shows data loss: the other program's file is replaced.
+- `n2-buffer-on-the-stack` fails by crashing with `0xC00000FD`, as the review's probe did.
+
+**2. Grant check.** `git diff --name-only b316ced..35f2185`, plus this commit's files:
+
+| Files | Grant |
+| --- | --- |
+| `src/app/copy_move_service.cpp`, `copy_safety.hpp`, `numbered_name.cpp` | Implementation under `src/app/` |
+| `ui/TransferFlow.qml` | B1 component |
+| `tests/asset_group_tests.cpp`, `tests/asset_group_ui_tests.cpp` | B1 tests |
+| `translations/glancelot_en_XA.ts` | Regenerated with lupdate 6.8.3: 745 messages, 13 new |
+| `docs/handoff/B1-HANDOFF.md`, `docs/verification/B1/*` | Handoff and evidence |
+
+Nothing in `include/`, CMake, `.github/`, `scripts/` or the queue changed.
+
+**3. Exact base.** `b316ced`, on part 2's tip `8650d78` as before.
+
+**4. ctest** at `35f2185`. Windows 11, MSVC 2022, Qt 6.8.3, offscreen, in a build slot:
+
+```text
+ctest -R 'asset_group|copy_move|copy_safety|command_handlers_ui|command_routing|translation_coverage_ui'
+1/7 Test #36: copy_move ........................   Passed    1.83 sec
+2/7 Test #37: copy_safety ......................   Passed    0.84 sec
+3/7 Test #48: translation_coverage_ui ..........   Passed   26.31 sec
+4/7 Test #50: command_routing ..................   Passed   11.74 sec
+5/7 Test #51: command_handlers_ui ..............   Passed   99.91 sec
+6/7 Test #54: asset_group ......................   Passed   15.42 sec
+7/7 Test #55: asset_group_ui ...................   Passed  132.60 sec
+100% tests passed out of 7
+Total Test time (real) = 289.15 sec
+```
+
+QTest totals: `asset_group` 135 passed, 1 skipped; `asset_group_ui` 55 passed; `command_handlers_ui` 35 passed; `command_routing` 7 passed; `copy_move` 27 passed, 1 skipped; `copy_safety` 11 passed, 1 skipped; `translation_coverage_ui` 10 passed.
+
+Linux, the same source in WSL Ubuntu on this PC (GCC, Qt 6.8.3), service tests only:
+
+```text
+1/3 Test #36: copy_move ........................   Passed    2.34 sec
+2/3 Test #37: copy_safety ......................   Passed    0.91 sec
+3/3 Test #53: asset_group ......................   Passed    9.03 sec
+100% tests passed, 0 tests failed out of 3
+```
+
+`asset_group` there: 132 passed, 4 skipped. No baseline failures on either platform.
+
+**Skipped tests (N-6).** The two tests the review named now run on Windows and Linux. The dangling-link test uses a junction on Windows, which needs no privilege. The kept-source test uses `GLANCELOT_CROSS_VOLUME_DIR` or `/dev/shm` when there is one, and otherwise forces the rename to fail. What still skips:
+
+| Test | Skips on | Run by |
+| --- | --- | --- |
+| `asset_group` `aPipeInAFolderIsReportedNotWaitedOn` | Windows | This round, WSL |
+| `asset_group` `aFolderIsNeverPutIntoItself`, "other case" and "drive" rows | Linux | This round, Windows |
+| `copy_move` `testOverwriteMoveCrossVolume` | Windows without `GLANCELOT_CROSS_VOLUME_DIR` | This round, WSL (`/dev/shm`) |
+| `copy_safety` `fileSymlinkToTargetIsRefused` | Windows without Developer Mode | This round, WSL |
+
+**5. Round 3 decisions and open questions.** Decisions 34 to 40 and questions 3 to 5, below.
+
 ## Round 2 (December 17, 2026)
 
 A cloud session redid round 2 on part 3 only, from `0324e94`, against the findings in B1-REVIEW. One commit per step, each pushed:
@@ -371,13 +465,29 @@ See below.
 | 31 | Service messages are mapped to short sentences in QML (`failureText`), so the catalog carries them; an unknown message is shown as it comes | Translate in C++: the service has no translation context today | Yes |
 | 32 | After Cancel, items that never started aren't listed: the user stopped them. Failures and warnings from items that did run still open the summary | List every item not started | Yes |
 | 33 | R6 waits for the plan's `QFutureWatcher` to be gone rather than on a sentinel plan, because a new plan supersedes the old one and would hide the bug | Sentinel plan (tried, and shown not to fail) | No |
+| 34 | **Round 3.** Where the filesystem has no no-replace rename (`renameat2` returns an error, or the system is neither Windows nor Linux), a move copies and then deletes | `link` plus `unlink` for files: keeps the rename's speed on some network filesystems, but adds a second mechanism to get right | Slower moves there |
+| 35 | An incomplete folder is a failure, not a warning. The title then says "wasn't fully copied" or "wasn't fully moved" | A warning: the title would read as a success | Yes |
+| 36 | In the summary, folders inside a pasted folder aren't repeated as incomplete or left behind. The failed file and the pasted folder are listed. The service still reports each one | List every level | Yes |
+| 37 | A folder is refused for being pasted into itself in the confirmation dialog, which says "Nothing can be copied" and why | A notice: the reason would disappear | Yes |
+| 38 | 100 folders deep at most, only when files are copied one by one. A rename moves any depth | An explicit work list instead of recursion: a larger rewrite of this function | Practically never |
+| 39 | A move that copies syncs every file before deleting its source. A plain copy doesn't sync | One sync per batch, then the deletes: faster, but it changes when sources disappear and what Cancel leaves | Slower moves across volumes |
+| 40 | A failed folder sync on Linux doesn't stop the move, as in `replaceFileAtomically`, because some filesystems refuse it | Keep the source: moves to those filesystems would never finish | No |
 
 ## Open questions for the lead
 
 1. **PR 16's `guard` fails on its stacked base, not on B1.** PR 16's base, `claude/b1-asset-services` (PR 14, another session's branch), predates `main`. R1 merged `main` into part 3, so against that base the PR shows `main`'s `scripts/ci/commit_lint.py`, `pr_guard.py` and `test_pr_guard.py` as changed (lead-owned), and its size is over 3,000 lines. Run locally against a local merge of PR 14's branch with `main`, the guard passes but for size (4,784 lines for the whole stack). I didn't push to PR 13 or 14, or retarget PR 16. Options: merge `main` into parts 1 and 2 (landing lane), or land them first and retarget PR 16 to `main`, plus a `Large PR:` line if needed. `ci-ok` stays red until then.
 2. A move whose source was kept is still listed in `pathsMutated` as moved, as before B1. The grid refreshes both folders anyway. Fix in B2 with the journal?
+3. **Moves within some network shares on Linux now copy and delete** (decision 34). Safe, but slower. Is a `link` plus `unlink` path worth a follow-up?
+4. **Folders don't keep their modified time** when copied file by file; only files do. Follow-up?
+5. **A source folder that can't be listed copies as an empty folder and counts as a success.** From reading, and it predates B1. A move keeps such a folder and now warns, but a copy says nothing. I left it out to keep the diff to the findings; I suggest B2.
 
 ## Unverified
+
+- **Round 3:** the full suite, `docker build`, and the UI tests on Linux were not run. The hosted Ubuntu job builds no viewer targets, so the gate's `docker build` is the next Linux compile of this code.
+- **Round 3:** no test cuts the power. The tests prove the order (sync, then delete) and that a failed sync keeps the source.
+- **Round 3:** no move was run between two real Windows volumes, on a network share, or on a filesystem without `RENAME_NOREPLACE`. The tests force the rename to fail instead. A bind mount and a volume with no file IDs were not tested for N-2.
+- **Round 3:** `application-interface-design` was read before the QML changes. The new captures were checked by eye at 560 px: `copy-results-cancelled` and `copy-into-itself`. No screen reader or physical display.
+- The two "Round 2" entries below about skipped Windows tests and Qt's rename are superseded by this round.
 
 - **Round 2 ran on Linux only** (cloud container, GCC, offscreen). Windows and `docker build` were not run for round 2; the hosted `viewer` job and the gate cover them. `aDanglingLinkAtTheTargetIsNeverWrittenThrough` skips on Windows. `aMoveThatKeptItsSourceIsOneWarnedSuccess` needs a second device (here `/dev/shm`) and skips without one. Round 1's note on Docker stands: the GNU ld link order is now exercised here, but `docker build` itself was not run.
 - **Round 2 races.** Between the asset check and one member's open, a newly taken name is reported for that member only (decision 27). The move's rename relies on Qt's rename, which doesn't replace on Linux; on Windows it is the gate's to confirm.
