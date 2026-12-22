@@ -2,7 +2,7 @@
 
 ## Operating model (user decision, October 22, 2026)
 
-The three-lane model (Claude, Codex, Gemini) is retired; docs/AGENT-LANES-PLAN.md and the lane rules in docs/handoff/LEAD-TAKEOVER-2026-10-22.md are history. The current plan is docs/audit/2026-12-17/REMEDIATION_ROADMAP.md (resumed December 17, 2026); docs/handoff/LEAD-PLAN-2026-10-22.md is its background.md.
+The three-lane model (Claude, Codex, Gemini) is retired; docs/AGENT-LANES-PLAN.md and the lane rules in docs/handoff/LEAD-TAKEOVER-2026-10-22.md are history. The current plan is docs/audit/2026-12-21/REMEDIATION_ROADMAP.md, which amends docs/audit/2026-12-17/REMEDIATION_ROADMAP.md; docs/handoff/LEAD-PLAN-2026-10-22.md is background.
 
 - **Lead (parent).** One Claude Code Opus 5.5 session owns every remaining task. It alone edits shared contracts (`include/glancelot/*`), root `CMakeLists.txt`, `cmake/*.cmake`, `AGENTS.md`, `.github/workflows/*`, `scripts/ci/*`, `scripts/lead-*` and everything in `docs/WORK-QUEUE.yaml` except a packet's own row, freezes contracts, assigns packets and reviews, pushes `gate/*` branches, integrates and is the only session that merges. A packet's queue row or brief may grant a track named lead-owned files; that grant covers only those files.
 - **Track sessions.** One session per track or packet set. Each implements only its assigned packets, through subagents if it likes, on branch `claude/<task>` cut from the contract commit the lead names. Locally: worktree `.worktrees/claude-<task>`, build directory `build-claude-<task>`; never edit another session's worktree. A track edits only its own row of the queue (never a top-level key or another row), and never root CMake, shared headers or another track's owned files; it asks the lead in its handoff. Nobody pushes to another session's branch: to change someone else's PR, message that session. The two exceptions: the lead may merge `main` into a branch in the landing lane, and a fix session may take over the branch of a finished cloud session, which cannot be messaged.
@@ -41,7 +41,7 @@ The three-lane model (Claude, Codex, Gemini) is retired; docs/AGENT-LANES-PLAN.m
 - Async results carry a generation/revision; stale results cannot replace a newer selection. Bound allocation, queues and decoder lifetime.
 - UI/render code never performs image decoding or blocking directory scans. Viewing never writes original media.
 - Use disposable/generated test media. Include failure/cancellation cases and actual command output in handoffs.
-- Task states: ready -> implementing -> review -> integration -> done. A task is done only after independent review and a passing authoritative gate on the integrated commit.
+- Task states: planned -> ready -> implementing -> review -> integration -> done. `planned` means that the row can't start yet: a dependency or a user decision is open, or it is a split parent or 1.1 work. `blocked_on_user` names an open user decision and the part of the row it holds up; the rest of a `ready` row can start. A task is done only after independent review and a passing authoritative gate on the integrated commit.
 - `scripts/build.ps1 -Test` is the Windows gate command; targeted runs are in the pre-handoff checklist. CMake/CTest commands, including Linux, are documented in BUILDING.md. Qt is project-local under .tools/Qt.
 - No cloud, telemetry, mandatory catalog, automatic updates, publishing or paid infrastructure in the viewer.
 - Report hardware/platform tests as unverified when unavailable. Physical qualification is done by the user from RUNBOOK packets; no headless result is relabeled as physical.
@@ -56,7 +56,7 @@ Only one full `scripts/build.ps1 -Test` or `docker build` runs on this machine a
 
 ## Pull requests and merging (user decision, November 4, 2026)
 
-Branch protection on `main` enforces the first rule and the `ci-ok` check for everyone, administrators included. The rest are rules for every session. Background: docs/decisions/2026-11-04-merge-protections.md.
+Branch protection on `main` enforces the first rule and the `ci-ok`, `fresh-review` and `local-gate` statuses for everyone, administrators included. The rest are rules for every session. Background: docs/decisions/2026-11-04-merge-protections.md.
 
 **Branches**
 
@@ -75,7 +75,7 @@ Branch protection on `main` enforces the first rule and the `ci-ok` check for ev
   - Code changes passed the full gate (above) on that head, and `main` holds no code that head lacks: if it does, merge `main` in and gate again. The tester posts `local-gate`; when `lead-windows-gate` ran the gate, the lead posts it after checking the run and names the run URL.
   - Docs-only and CI-tooling PRs (`.github/*`, `scripts/ci/*`, `scripts/lead-*`) need no `local-gate`. Deleting or moving root `README.md` or `THIRD_PARTY_NOTICES.md` counts as code, because the packaging copies them.
   - Lead bookkeeping (a `lead/` branch touching only the queue, handoffs, decisions or evidence) needs `ci-ok` only.
-- GitHub enforces part of this (user decision, December 17, 2026): branch protection on `main` requires `ci-ok`, `fresh-review` and `local-gate` on every PR, and where a rule above says a status is not needed the lead posts it with the description "not applicable: <reason>". A ruleset lets only admins create, update or delete `gate/**` branches. Workflows pin actions by commit SHA. Anyone with write access can post a status, so only reviewers, the tester and the lead post them, and `scripts/lead-merge.ps1` still checks them.
+- GitHub enforces part of this (user decision, December 17, 2026): branch protection on `main` requires `ci-ok`, `fresh-review` and `local-gate` on every PR, and where a rule above says a status is not needed the lead posts it with the description "not applicable: <reason>"; on a PR that changes code, `scripts/lead-merge.ps1` refuses a waived `fresh-review` and a `local-gate` whose description names neither `docs/verification/` nor a run URL, and its `-Check` switch reports the verdict without merging. A ruleset lets only admins create, update or delete `gate/**` branches. Workflows pin actions by commit SHA. Anyone with write access can post a status, so only reviewers, the tester and the lead post them, and `scripts/lead-merge.ps1` still checks them.
 - Post a status with: `gh api -X POST repos/dvortsis/glancelot/statuses/<sha> -f state=success -f context=fresh-review -f description="<review document>"` (`context=local-gate` for the tester, describing the evidence folder). A new push needs new statuses.
 - A failing check that is also red on `main`, or a known flake with a fix PR open, in code the PR does not touch, does not block. First rerun the failed jobs (`gh run rerun <id> --failed`). If it stays red, the lead says so in a PR comment, adds the `ci-known-red` label and reruns; `ci-ok` then passes with a warning. The label counts only on a rerun, so a new push must fail and be looked at again, and it never excuses a cancelled build. Only the lead adds that label, and removes it when the flake is fixed.
 
