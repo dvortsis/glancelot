@@ -40,7 +40,7 @@ Both also exist on `main`. They block because they are a path to data loss and a
 | Copy `Album` with an unlistable `Sub` | Empty `Sub`, **all clean successes** | The same |
 | Move `Album`, unlistable | Empty `Album`; source kept; success with a `SourceKept` warning | Source kept, clean success |
 | Move `Album` with a junction to an unlistable folder | Empty folder in place of the junction, **junction removed, clean success** | The same |
-| Move or copy a dangling junction, alone or in a folder | Empty folder at the destination, **clean success**; a move also removes the junction | The same |
+| Copy or move a folder holding a dangling junction, or move the junction by itself | Empty folder at the destination, **clean success**; a move also removes the junction | The same |
 
 - *What the user sees after a copy:* nothing. `TransferFlow.qml` opens the summary only when something was reported, so a clean batch is silent. Someone who then clears the memory card or deletes the original loses those photos.
 - *What the user sees after a move of a real folder:* "1 of 1 items were moved", with a note that the original folder couldn't be removed and should be checked. Nothing in it was moved. The photos are safe, because Windows won't remove a folder that isn't empty, but the count is wrong.
@@ -56,6 +56,7 @@ Both also exist on `main`. They block because they are a path to data loss and a
 - *What:* for a `.lnk` file, `QFileInfo::size()` is the size of the file it points to, while the bytes copied are the shortcut's own. They differ, so the copy is deleted.
 - *Evidence:* probe K2, a folder holding a shortcut to a photo. `main` copies the shortcut. This head reports "Copy verification failed" for it, and the folder as incomplete.
 - *Effect:* nothing is lost, but the user is told "The copy didn't match the original", which is untrue. A folder with one shortcut in it can never be fully copied, or moved to another drive.
+- *Shortcuts to a folder (K1):* these are treated as folders, on both versions. An empty folder named `s.lnk` arrives, and the shortcut stays. This head reports the album as incomplete, where `main` called it a success. The size fix won't cure this; copy any `.lnk` as an ordinary file.
 - *Fix:* compare with the size from the open source file (`srcFile.size()`), and check the destination's size through its own handle as well.
 
 **N-2. Links inside a moved folder (for B1-FOLLOWUP, as the lead decided).** Not worse than on `main`, and not easier to trigger on Windows. On Linux, links to folders are never entered. See question 4 below, and N-5.
@@ -70,7 +71,8 @@ Both also exist on `main`. They block because they are a path to data loss and a
 - *Where:* `copy_safety::renameNoReplace`, and the folder branch that falls back to copying.
 - *Evidence:* the probe on `/mnt/c` in WSL, where `renameat2` with `RENAME_NOREPLACE` returns `EINVAL`. `main` renames the folder there and keeps its links. This head copies file by file: a link to a file becomes a copy of that file, and a link to a folder fails and stays behind, so the folder is reported as incomplete. On ext4 both versions rename.
 - *Effect:* nothing is lost, and nothing is taken out of the linked folder. The handoff mentions the slower move, but not the links.
-- *Fix:* for a folder, create the target with `mkdir`, then call plain `rename(2)`. It replaces an empty folder and fails on one that isn't empty, so it can't overwrite anything. This could go in B1-FOLLOWUP with the other link work.
+- *Fix:* for a folder, create the target with `mkdir`, then call plain `rename(2)`. It replaces an empty folder and fails on one that isn't empty, so it can't overwrite anything. Please fix it in the next round.
+- *Why it isn't blocking:* the lead's rule blocks link behaviour that is worse than on `main`. I read that as being about files taken out of a linked folder, which doesn't happen here. The lead may read it more strictly.
 
 ## The review questions
 
@@ -80,7 +82,7 @@ Both also exist on `main`. They block because they are a path to data loss and a
 
 **3. Folder into itself.** Compared by file identity, both as written and resolved. The tests cover path case, junctions and `subst`. The loop check compares only with the folders above, so a link to a sibling folder isn't called a loop. The 100-level limit reports what it leaves.
 
-**4. Links inside a folder being moved.** The same results on this head and on `main`:
+**4. Links inside a folder being moved.** On Windows, this head and `main` gave the same results:
 
 | Case | Result on both |
 | --- | --- |
@@ -88,13 +90,15 @@ Both also exist on `main`. They block because they are a path to data loss and a
 | The same, on one volume, with the folder's own rename blocked by an open file | The junction moves as a link; the outside folder is untouched |
 | A junction moved by itself to another drive letter | The outside folder is emptied, clean success |
 | Junction to a sibling folder in the same album | The photos arrive under the link's name, and the real folder arrives empty |
-| Dangling junction | Arrives as an empty folder and the original is removed. Confirmed; B-2's fix covers it |
+| Dangling junction, in a folder or by itself | Arrives as an empty folder and the original is removed. Confirmed; B-2's fix covers it |
+
+On Linux, a link to a folder is never entered, so nothing can be taken out of it. On filesystems without a no-replace rename, though, a moved folder now loses its links: N-5.
 
 **5. Unlistable folder.** Confirmed. See B-2.
 
 **6. Messages and counts.** The round-2 findings are fixed. What is still untrue: B-1 and B-2's clean successes, B-2's "1 of 1 items were moved", and N-1's "didn't match".
 
-**7. UI thread and stale results.** From reading: the plan, the folder checks and the transfer all run on workers. A superseded plan is dropped in the service, and again in the flow. No other UI code starts a transfer, so an older batch can't report into a newer one.
+**7. UI thread and stale results.** From reading: the plan, the folder checks and the transfer all run on workers. A superseded plan is dropped in the service, and again in the flow. No other UI code starts a transfer, and an older batch's last signals are queued before a new plan can come back and be confirmed, so they can't be counted in the newer one.
 
 **8. Whether the tests can fail.** Nine mutations, none from the implementer's list. Four were caught.
 
