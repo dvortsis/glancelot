@@ -628,6 +628,10 @@
         <source>No filesystem locations are available.</source>
         <translation>[Ñõ fîlésýstém lõçàtîõñs àré àvàîlàblé.]</translation>
     </message>
+    <message>
+        <source>Move “%1” to the %2</source>
+        <translation>[Mõvé “%1” tõ thé %2]</translation>
+    </message>
 </context>
 <context>
     <name>Grid</name>
@@ -1896,6 +1900,22 @@
         <source>Renaming a whole set of files together isn&apos;t available yet. If one file failed partway, the others couldn&apos;t be put back automatically.</source>
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
     </message>
+    <message>
+        <source>It&apos;s open in another app. Close it there and try again.</source>
+        <translation>[Ît&apos;s õpéñ îñ àñõthér àpp. Çlõsé ît théré àñd trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be renamed. You may not have permission, or it may be open in another app.</source>
+        <translation>[Ît çõûldñ&apos;t bé réñàméd. Ýõû màý ñõt hàvé pérmîssîõñ, õr ît màý bé õpéñ îñ àñõthér àpp.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be renamed: %1</source>
+        <translation>[Ît çõûldñ&apos;t bé réñàméd: %1]</translation>
+    </message>
+    <message>
+        <source>The rename stopped halfway, and the old name couldn&apos;t be put back. The item is now called “%1”, in “%2”. Nothing in it was changed.</source>
+        <translation>[Thé réñàmé stõppéd hàlfwàý, àñd thé õld ñàmé çõûldñ&apos;t bé pût bàçk. Thé îtém îs ñõw çàlléd “%1”, îñ “%2”. Ñõthîñg îñ ît wàs çhàñgéd.]</translation>
+    </message>
 </context>
 <context>
     <name>RenameFlow</name>
@@ -3119,6 +3139,50 @@
     <message>
         <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original wasn&apos;t found.</source>
         <translation>[Ît wàsñ&apos;t fûllý çõpîéd, sõ thé ûñfîñîshéd çõpý wàs rémõvéd. Thé õrîgîñàl wàsñ&apos;t fõûñd.]</translation>
+    </message>
+    <message>
+        <source>Stopping…</source>
+        <translation>[Stõppîñg…]</translation>
+    </message>
+    <message>
+        <source>Stop and close Glancelot?</source>
+        <translation>[Stõp àñd çlõsé Glàñçélõt?]</translation>
+    </message>
+    <message>
+        <source>Finishing the current step first.</source>
+        <translation>[Fîñîshîñg thé çûrréñt stép fîrst.]</translation>
+    </message>
+    <message>
+        <source>The drive isn&apos;t answering. If you close now, an unfinished copy may be left in the new folder. Check it before you delete anything.</source>
+        <translation>[Thé drîvé îsñ&apos;t àñswérîñg. Îf ýõû çlõsé ñõw, àñ ûñfîñîshéd çõpý màý bé léft îñ thé ñéw fõldér. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>The drive isn&apos;t answering. If you close now, check whether the last item reached the %1.</source>
+        <translation>[Thé drîvé îsñ&apos;t àñswérîñg. Îf ýõû çlõsé ñõw, çhéçk whéthér thé làst îtém réàçhéd thé %1.]</translation>
+    </message>
+    <message>
+        <source>Files are still being moved. If you stop, the ones already moved stay in the new folder, and the rest stay where they are.</source>
+        <translation>[Fîlés àré stîll béîñg mõvéd. Îf ýõû stõp, thé õñés àlréàdý mõvéd stàý îñ thé ñéw fõldér, àñd thé rést stàý whéré théý àré.]</translation>
+    </message>
+    <message>
+        <source>Files are still being copied. If you stop, the copies already finished stay, and the unfinished one is removed.</source>
+        <translation>[Fîlés àré stîll béîñg çõpîéd. Îf ýõû stõp, thé çõpîés àlréàdý fîñîshéd stàý, àñd thé ûñfîñîshéd õñé îs rémõvéd.]</translation>
+    </message>
+    <message>
+        <source>Items are still being moved to the %1. If you stop, the ones already there stay there, and the rest stay where they are.</source>
+        <translation>[Îtéms àré stîll béîñg mõvéd tõ thé %1. Îf ýõû stõp, thé õñés àlréàdý théré stàý théré, àñd thé rést stàý whéré théý àré.]</translation>
+    </message>
+    <message>
+        <source>Keep running</source>
+        <translation>[Kéép rûññîñg]</translation>
+    </message>
+    <message>
+        <source>Close anyway</source>
+        <translation>[Çlõsé àñýwàý]</translation>
+    </message>
+    <message>
+        <source>Stop and close</source>
+        <translation>[Stõp àñd çlõsé]</translation>
     </message>
 </context>
 <context>
