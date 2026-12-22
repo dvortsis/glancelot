@@ -57,4 +57,19 @@ The block runs before the gate lock is taken, so a failure leaves no lock behind
 ## Unverified
 
 - That Task Scheduler itself lowers I/O and memory priority at 7, and leaves both normal at 5. Microsoft documents only the CPU class; no task was registered here.
-- A real gate through the runner. Run 51007984040 (`6c91db0`, which contains this commit) was in progress when this was written. Its log should say `Priority: was BelowNormal, now Normal`.
+- That low priority was the whole cause of the runner's failures. See the next section.
+
+## Addendum: the first real gate with this change failed
+
+Run 51007984040 gated `6c91db0`, which contains this commit and PR 40's theme changes. Its log says `Priority: was BelowNormal, now Normal (CPU, disk and memory).`, so the change works on the real runner. The gate still failed: `folder_grid` timed out at 400 s, and 59 of 60 tests passed.
+
+| | Unfixed run 50988508742 (from the PR) | This run | PR 34's local gate |
+| --- | --- | --- | --- |
+| All tests | 2057 s | 1723 s | 1126 s |
+| `folder_grid` | timeout | timeout, 400 s | 209 s |
+| `input_ui` | timeout | 112 s | 77 s |
+| `directory_model` | failed, 545 ms stall | 41 s, passed | 24 s |
+
+The runner is faster than before, but still much slower than a local gate. Either priority was not the only cause, or something else slowed this run. PR 40 also changes `ui/PhotoGrid.qml`, so `folder_grid` may have a cause of its own. This run can't separate them.
+
+The verdict on the code stands: it does what it says and fails closed. The runbook's "an older task still gives valid results" is not supported by this run and should be reworded, and the run is not the proof the PR description promises.
