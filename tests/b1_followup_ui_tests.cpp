@@ -1,5 +1,6 @@
 // B1-FOLLOWUP: which files delete, rename, cut and copy act on, the destructive menu rows, closing the window during a batch,
 // and renames that never replace anything. Service cases first, then the shipped ui/Main.qml. Generated files only.
+// GLANCELOT_B1FU_EVIDENCE=<folder> also saves captures of the menus and the question.
 #include "copy_safety.hpp"
 #include "copy_safety_test_support.hpp"
 #include "glancelot/copy_move_service.hpp"
@@ -72,6 +73,10 @@ class B1FollowupUiTests final : public QObject {
         }
         QCOMPARE(h.fileGrid.selectedPaths(), QStringList{h.fileGrid.pathAt(h.fileGrid.rowOf(media.path(0)))}); // what the old rule took
     }
+    void capture(Harness& h, const QString& name) {
+        const QString folder = qEnvironmentVariable("GLANCELOT_B1FU_EVIDENCE");
+        if (!folder.isEmpty()) QVERIFY(h.window->grabWindow().save(QDir(folder).filePath(QString("%1-%2.png").arg(name).arg(h.window->width()))));
+    }
     QStringList deletePlan(Harness& h) {
         QStringList paths;
         for (const QVariant& target : h.object("deleteFlow")->property("targets").toList()) paths << QDir::cleanPath(target.toMap()["path"].toString());
@@ -103,6 +108,7 @@ class B1FollowupUiTests final : public QObject {
             if (item == row) before = previous;
         }
         QVERIFY(before && before->inherits("QQuickMenuSeparator"));
+        capture(h, QString("menu-") + command);
         closeMenu(menu);
         QTRY_VERIFY_WITH_TIMEOUT(!menuOpen(menu), kWait);
     }
@@ -378,6 +384,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(gate.entered.load(), kWait);
         closeIsRefusedWithTheQuestion(h);
         QVERIFY(shown(h, "closeWhileWorkingText")->property("text").toString().contains(says));
+        capture(h, "close-" + QString(mark));
         click(h, "closeKeepRunning");
         QTRY_VERIFY_WITH_TIMEOUT(!open(h, "closeWhileWorking"), kWait);
         QVERIFY(h.viewer.copyMoveService()->active() && h.window->isVisible());
@@ -458,6 +465,7 @@ private slots:
         click(h, "closeStop");
         QTRY_VERIFY_WITH_TIMEOUT(h.object("transferFlow")->property("stopIsSlow").toBool(), 15000);
         QVERIFY(shown(h, "closeWhileWorkingText")->property("text").toString().contains("isn't answering"));
+        capture(h, "close-slow");
         click(h, "closeStop");
         QTRY_VERIFY_WITH_TIMEOUT(!h.window->isVisible(), kWait);
         gate.open = true; // or the harness would wait for it
@@ -494,12 +502,12 @@ private slots:
         QObject* flow = h.object("renameFlow");
         QVERIFY(QMetaObject::invokeMethod(flow, "openRename", Q_ARG(QVariant, from)));
         QTRY_VERIFY_WITH_TIMEOUT(h.window->activeFocusItem() && h.window->activeFocusItem()->property("selectedText").toString() == "a", kWait);
-        QTest::keyClicks(h.window, "A");
+        QTest::keyClick(h.window, 'A', Qt::ShiftModifier);
         QTest::keyClick(h.window, Qt::Key_Return);
         const QString left = cstest::entriesIn(dir.path()).value(0);
         QVERIFY(left.startsWith(".tmp_rename_"));
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "renameError") && shown(h, "renameError")->property("text").toString().contains(left), kWait);
-        QTest::keyClicks(h.window, "b"); // typing no longer clears it, because the message is all that says where the file is
+        QTest::keyClick(h.window, 'b'); // typing no longer clears it, because the message is all that says where the file is
         QVERIFY(shown(h, "renameError")->property("text").toString().contains(left));
         QVERIFY(!flow->property("renameAllowed").toBool());
     }
