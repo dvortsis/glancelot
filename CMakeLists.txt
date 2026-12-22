@@ -82,6 +82,17 @@ if(GLANCELOT_BUILD_VIEWER)
     enable_language(RC)
     target_sources(glancelot PRIVATE app/glancelot.rc)
   endif()
+  # REL-01: build provenance (docs/RELEASING.md "Build provenance"). The version is project() plus GLANCELOT_VERSION_SUFFIX;
+  # the Git SHA, one UTC build time and the build kind live in one generated translation unit (src/app/build_info.*), so a
+  # new commit rebuilds that file only. A release or rc build without a SHA fails here, at configure time.
+  include(cmake/Provenance.cmake)
+  glancelot_add_build_info(glancelot_build_info)
+  target_link_libraries(glancelot PRIVATE glancelot_build_info)
+  qt_target_qml_sources(glancelot QML_FILES ui/AboutBuildInfo.qml)
+  if(WIN32)
+    glancelot_provenance_windows_rc(glancelot_version_rc)
+    target_sources(glancelot PRIVATE "${glancelot_version_rc}")
+  endif()
   file(GLOB glancelot_ts "${CMAKE_CURRENT_SOURCE_DIR}/translations/glancelot_*.ts")
   if(GLANCELOT_LRELEASE AND glancelot_ts)
     set(glancelot_qm)
@@ -331,6 +342,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ExportUiTests.cmake) # B3 (F070)
   include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
+  include(cmake/ProvenanceTests.cmake) # REL-01
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   glancelot_attach_recovery_consumers()

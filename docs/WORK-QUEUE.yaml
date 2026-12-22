@@ -1305,6 +1305,7 @@ tasks:
     acceptance: "docs/RELEASING.md 'Build provenance'; no hand-written SHA in source; fresh review and full gate"
     state_note: "In review from 2026-12-17 (PR 28); implemented from 2026-11-12 in a cloud session"
     branch: claude/rel-01-provenance
+    handoff: docs/handoff/REL-01-HANDOFF.md
   - id: D1
     title: DECODE-TIER + PERF-DECODE + F033
     owner: lead
