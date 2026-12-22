@@ -52,7 +52,7 @@ index 86a19d6..7d68eb9 100644
          } else {fail(DecodeFailure::UnknownResponse);return;}
 diff --git a/src/app/qos_probe.hpp b/src/app/qos_probe.hpp
 new file mode 100644
-index 0000000..76f59b7
+index 0000000..17c307c
 --- /dev/null
 +++ b/src/app/qos_probe.hpp
 @@ -0,0 +1,67 @@
@@ -118,17 +118,17 @@ index 0000000..76f59b7
 +    PROCESS_POWER_THROTTLING_STATE state{PROCESS_POWER_THROTTLING_CURRENT_VERSION,0,0};
 +    GetProcessInformation(GetCurrentProcess(),ProcessPowerThrottling,&state,sizeof(state));
 +    DWORD_PTR affinity=0,system=0;GetProcessAffinityMask(GetCurrentProcess(),&affinity,&system);
-+    append(path,{{"type",kind},{"pid",int(GetCurrentProcessId())},{"cpuMs",cpu-priorCpu},{"ageMs",ms(now)-ms(created)},{"fast",onFast},{"slow",onSlow},
++    append(path+"."+QString::number(GetCurrentProcessId()),{{"type",kind},{"t",nowMs()},{"pid",int(GetCurrentProcessId())},{"cpuMs",cpu-priorCpu},{"ageMs",ms(now)-ms(created)},{"fast",onFast},{"slow",onSlow},
 +        {"control",int(state.ControlMask)},{"state",int(state.StateMask)},{"affinity",QString::number(quint64(affinity),16)},{"priority",int(GetPriorityClass(GetCurrentProcess()))}});
 +    priorCpu=cpu;
 +}
 +}
 diff --git a/src/app/qos_replay.hpp b/src/app/qos_replay.hpp
 new file mode 100644
-index 0000000..b0b3844
+index 0000000..9e9df82
 --- /dev/null
 +++ b/src/app/qos_replay.hpp
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,72 @@
 +#pragma once
 +// Measurement only (DECODER-QOS). QOS_PLAN names a JSON file: {"grid":bool,"steps":[{"kind":"photo","arm","path","label","gapMs"}|
 +// {"kind":"thumbs","arm","paths","edge","label","gapMs"}]}. Results go to QOS_LOG, one JSON object a line.
@@ -142,10 +142,10 @@ index 0000000..b0b3844
 +namespace qos {
 +class Replay:public QObject {
 +    ViewerController& viewer;ThumbnailService& thumbs;QQuickWindow* window;QString log;
-+    QJsonArray steps;int at=-1;bool running=false,shown=false;double begin=0,quiet=0,imageAt=0;QSet<quint64> ids;int failed=0;QTimer timer;
++    QJsonArray steps;int at=-1;bool running=false,shown=false;double begin=0,quiet=0,imageAt=0;QSet<quint64> ids;int failed=0;DWORD lastInput=0;QTimer timer;
 +    QJsonObject step() const { return steps.at(at).toObject(); }
 +    void finish(QJsonObject line) {
-+        line["type"]="step";line["label"]=step()["label"];line["arm"]=step()["arm"];
++        line["type"]="step";line["t"]=nowMs()+5;line["label"]=step()["label"];line["arm"]=step()["arm"];
 +        LASTINPUTINFO input{sizeof(LASTINPUTINFO),0};GetLastInputInfo(&input);line["idleMs"]=double(GetTickCount()-input.dwTime);
 +        line["foregroundEnd"]=GetForegroundWindow()==HWND(window->winId());line["foreground"]=events["foreground"];
 +        for(auto it=events.begin();it!=events.end();++it)if(it.key()!="foreground")line[it.key()]=it.key()=="applyError"?it.value():QJsonValue(it.value().toDouble()-begin);
@@ -153,6 +153,8 @@ index 0000000..b0b3844
 +    }
 +    void tick() {
 +        const double now=nowMs();
++        LASTINPUTINFO input{sizeof(LASTINPUTINFO),0};GetLastInputInfo(&input); // someone is using the PC: give the screen back
++        if(input.dwTime!=lastInput){append(log,{{"type","app"},{"t",now},{"affinity","stopped: user input"},{"priority",0}});timer.stop();qApp->quit();return;}
 +        if(running){if(now-begin>40000)finish({{"error","deadline"},{"status",viewer.status()}});
 +            else if(step()["kind"]=="photo"&&!viewer.loading()&&!viewer.imageReady()&&now-begin>500)finish({{"error",viewer.status()}});return;}
 +        if(viewer.loading()||thumbs.active()||thumbs.pending()){quiet=now;return;}
@@ -170,7 +172,7 @@ index 0000000..b0b3844
 +    }
 +    void thumbDone(quint64 id,bool ok) {
 +        if(!running||!ids.remove(id))return;if(!ok)++failed;
-+        if(!events.contains("firstThumb"))event("firstThumb");
++        if(!events.contains("firstThumb"))qos::event("firstThumb");
 +        if(ids.isEmpty())finish({{"doneMs",nowMs()-begin},{"failed",failed}});
 +    }
 +public:
@@ -188,9 +190,10 @@ index 0000000..b0b3844
 +        connect(&thumbs,&ThumbnailService::failed,this,[this](quint64 id,const QString&){thumbDone(id,false);});
 +        if(plan["grid"].toBool())QTimer::singleShot(300,&viewer,[this]{viewer.trigger("view-grid");});
 +        QTimer::singleShot(200,window,[w]{w->raise();w->requestActivate();});
++        {LASTINPUTINFO input{sizeof(LASTINPUTINFO),0};GetLastInputInfo(&input);lastInput=input.dwTime;}
 +        quiet=nowMs()+1500;connect(&timer,&QTimer::timeout,this,[this]{tick();});timer.start(20);
 +        DWORD_PTR a=0,s=0;GetProcessAffinityMask(GetCurrentProcess(),&a,&s);
-+        append(log,{{"type","app"},{"pid",int(GetCurrentProcessId())},{"affinity",QString::number(quint64(a),16)},{"priority",int(GetPriorityClass(GetCurrentProcess()))}});
++        append(log,{{"type","app"},{"t",begin},{"pid",int(GetCurrentProcessId())},{"affinity",QString::number(quint64(a),16)},{"priority",int(GetPriorityClass(GetCurrentProcess()))}});
 +    }
 +};
 +inline void install(ViewerController& viewer,ThumbnailService& thumbs,QQuickWindow* window) {

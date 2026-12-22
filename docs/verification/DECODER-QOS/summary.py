@@ -1,12 +1,17 @@
 # Medians and spread per file and setting: summary.py LOG... [--csv FILE]
-import json, statistics as st, sys, collections, csv
+import glob, json, re, statistics as st, sys, collections, csv
 args=sys.argv[1:]; out=None
 if '--csv' in args: i=args.index('--csv'); out=args[i+1]; del args[i:i+2]
 rows=[]; app=None
 for si,name in enumerate(args,1):
     work=[]
-    for line in open(name,encoding='utf-8'):
-        d=json.loads(line)
+    # The viewer and every decoder write their own file; "t" is a clock they share. (Early logs shared one file: a torn line is dropped.)
+    lines=[]
+    for part in [name]+glob.glob(glob.escape(name)+'.*'):
+        for text in re.findall(r'\{[^{}]*\}',open(part,encoding='utf-8',errors='replace').read()):
+            try: lines.append(json.loads(text))
+            except ValueError: pass
+    for d in sorted(lines,key=lambda d:d.get('t',0)):
         if d['type']=='app': print('app',{k:d[k] for k in('affinity','priority')})
         elif d['type'] in('photo','thumb'): work.append(d)
         else:

@@ -1,8 +1,9 @@
-# Writes a plan of hard-linked images for the probe build: plan.py SRC WORK SESSION KIND ARMS RUNS GAP_MS [KEYS]
+# Writes a plan of hard-linked images for the probe build: plan.py SRC WORK SESSION KIND ARMS RUNS GAP_MS [KEYS] [THUMBS]
 import json, os, random, sys
 src, work, session, kind, arms, runs, gap = sys.argv[1:8]
 arms=arms.split(','); runs=int(runs); gap=int(gap)
 keys=(sys.argv[8] if len(sys.argv)>8 else '24mp.jpg,24mp.png,64mp.jpg,64mp.png').split(',')
+count=int(sys.argv[9]) if len(sys.argv)>9 else 12
 random.seed(session); folder=os.path.abspath(os.path.join(work,session)); os.makedirs(folder)
 steps=[]; n=0
 def link(key,sub='photos'):
@@ -18,11 +19,11 @@ if kind=='photo':
     spacer()
 else:
     first=link('2mp.jpg')
-    files={k:[link(k,'thumbs') for _ in range(12)] for k in keys}
+    files={k:[link(k,'thumbs') for _ in range(count)] for k in keys}
     edge=256
     for r in range(runs):
         cells=[(k,a) for k in keys for a in arms]; random.shuffle(cells)
         for k,a in cells:
-            edge-=1; steps.append(dict(kind='thumbs',arm=a,label='12x'+k,paths=files[k],edge=edge,gapMs=gap))
+            edge-=1; steps.append(dict(kind='thumbs',arm=a,label=f'{count}x{k}',paths=files[k],edge=edge,gapMs=gap))
 json.dump(dict(first=first,grid=kind!='photo',steps=steps),open(os.path.join(folder,'plan.json'),'w'))
 print(folder,len(steps),'steps')
