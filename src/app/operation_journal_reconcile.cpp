@@ -1,0 +1,503 @@
+#include "operation_journal_internal.hpp"
+#include "copy_safety.hpp"
+#include <QDateTime>
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+// What the disk says about an interrupted operation, and the few things reconcile may do about it: remove a partial copy, a
+// preimage that is no longer needed or an extra hard link, and move an original back to its own empty name. Whenever the
+// evidence is incomplete the file stays where it is and the item is reported.
+namespace glancelot::journal {
+using namespace detail;
+namespace {
+QString folderOf(const QString& path) { return QDir::cleanPath(QFileInfo(path).path()); }
+QString shown(const QString& path) { return QDir::toNativeSeparators(path); }
+
+#ifdef Q_OS_WIN
+// With the \\?\ prefix, so that a path over MAX_PATH isn't reported as missing.
+std::wstring nativePath(const QString& path) {
+    const QString native = QDir::toNativeSeparators(QDir::cleanPath(path));
+    if (native.startsWith(QLatin1String("\\\\?\\"))) return native.toStdWString();
+    if (native.startsWith(QLatin1String("\\\\"))) return (QLatin1String("\\\\?\\UNC\\") + native.mid(2)).toStdWString();
+    return (QLatin1String("\\\\?\\") + native).toStdWString();
+}
+QString systemError(DWORD code) { return QStringLiteral("Windows error %1").arg(code); }
+#else
+QByteArray nativePath(const QString& path) { return QFile::encodeName(path); }
+QString systemError(int code) { return QString::fromLocal8Bit(std::strerror(code)); }
+#endif
+
+// The volume of the folder a path names, links followed: that is the volume its entries live on.
+Seen folderVolume(const QString& path, quint64* volume) {
+#ifdef Q_OS_WIN
+    const HANDLE handle = CreateFileW(nativePath(path).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        const DWORD error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? Seen::Absent : Seen::Unreachable;
+    }
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool ok = GetFileInformationByHandle(handle, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+    CloseHandle(handle);
+    *volume = info.dwVolumeSerialNumber;
+    return ok ? Seen::Present : Seen::Unreachable;
+#else
+    struct stat info {};
+    if (::stat(nativePath(path).constData(), &info) != 0) return errno == ENOENT ? Seen::Absent : Seen::Unreachable;
+    *volume = quint64(info.st_dev);
+    return S_ISDIR(info.st_mode) ? Seen::Present : Seen::Unreachable;
+#endif
+}
+quint64 linkCount(const QString& path) {
+#ifdef Q_OS_WIN
+    const HANDLE handle = CreateFileW(nativePath(path).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return 0;
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool ok = GetFileInformationByHandle(handle, &info);
+    CloseHandle(handle);
+    return ok ? info.nNumberOfLinks : 0;
+#else
+    struct stat info {};
+    return ::lstat(nativePath(path).constData(), &info) == 0 ? quint64(info.st_nlink) : 0;
+#endif
+}
+bool removeName(const QString& path) {
+#ifdef Q_OS_WIN
+    return DeleteFileW(nativePath(path).c_str());
+#else
+    return ::unlink(nativePath(path).constData()) == 0;
+#endif
+}
+
+// Two names of one file, proven: removing one of them loses nothing.
+bool extraName(const QString& held, const Look& heldLook, const QString& name, const Look& nameLook) {
+    const MutationTarget &a = heldLook.now, &b = nameLook.now;
+    return a.kind == TargetKind::File && b.kind == TargetKind::File && !a.link && !b.link && a.identity.file != 0 && a.identity == b.identity
+        && copy_safety::compareFileIdentity(held, name) == copy_safety::FileIdentityMatch::Same && linkCount(held) >= 2;
+}
+
+enum class Moved { Yes, Occupied, Failed };
+#ifndef Q_OS_WIN
+int renameNoReplace(const QString& from, const QString& to) {
+#if defined(Q_OS_LINUX)
+    return ::renameat2(AT_FDCWD, nativePath(from).constData(), AT_FDCWD, nativePath(to).constData(), RENAME_NOREPLACE) == 0 ? 0 : errno;
+#elif defined(Q_OS_MACOS)
+    return ::renamex_np(nativePath(from).constData(), nativePath(to).constData(), RENAME_EXCL) == 0 ? 0 : errno;
+#else
+    (void)from; (void)to;
+    return ENOSYS;
+#endif
+}
+#endif
+// Never replaces what stands at `to`, whenever it appeared, and never copies.
+Moved moveBack(const QString& from, const QString& to, bool folder, QString* error) {
+    if (hook(Point::MoveBack, from)) { *error = QStringLiteral("access denied"); return Moved::Failed; }
+#ifdef Q_OS_WIN
+    (void)folder;
+    if (MoveFileExW(nativePath(from).c_str(), nativePath(to).c_str(), MOVEFILE_WRITE_THROUGH)) return Moved::Yes;
+    const DWORD code = GetLastError();
+    *error = systemError(code);
+    return code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS ? Moved::Occupied : Moved::Failed;
+#else
+    int code = 0;
+    if (!folder && ::linkat(AT_FDCWD, nativePath(from).constData(), AT_FDCWD, nativePath(to).constData(), 0) == 0) {
+        syncFolder(folderOf(to));
+        hook(Point::MoveBackLinked, from);
+        if (::unlink(nativePath(from).constData()) != 0) code = errno;      // both names stay; the next start removes the extra one
+    } else {
+        // Folders can't be hard-linked, and neither can files on some volumes.
+        if (!folder) code = errno;
+        if (folder || code == EPERM || code == EOPNOTSUPP || code == ENOSYS) code = renameNoReplace(from, to);
+    }
+    if (code == 0) { syncFolder(folderOf(to)); return Moved::Yes; }
+    *error = systemError(code);
+    return code == EEXIST ? Moved::Occupied : Moved::Failed;
+#endif
+}
+
+// Whether the folder lists exactly this spelling. On a volume that ignores case, "a.jpg" and "A.jpg" both open the same file.
+bool storedAs(const QString& path) {
+    const QString name = QFileInfo(path).fileName();
+    QDirIterator it(folderOf(path), QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    while (it.hasNext()) if (QFileInfo(it.next()).fileName() == name) return true;
+    return false;
+}
+
+struct Verdict {
+    bool resolved{true};            // false: something can't be read now, so the next start looks again
+    Outcome outcome{Outcome::Unknown};
+    std::uint32_t undo{};
+    FileIdentity result;
+    QString message;
+    bool dropPreimage{};
+};
+Verdict notStarted() { return {true, Outcome::Pending, 0, {}, {}, false}; }
+Verdict unknown(const QString& evidence) { return {true, Outcome::Unknown, 0, {}, evidence, false}; }
+Verdict tryLater() { return {false, Outcome::Unknown, 0, {}, {}, false}; }
+Verdict done(UndoCapability undo, const Look& at) { return {true, Outcome::Done, std::uint32_t(undo), at.now.identity, {}, false}; }
+
+// One pass over one operation whose owner is gone.
+class Pass {
+public:
+    Pass(const Core& core, quint64 id, Claim& claim, std::stop_token cancel, OperationJournal::ReconcileReport& report)
+        : core_(core), id_(id), claim_(claim), cancel_(std::move(cancel)), report_(report),
+          interrupted_(!claim.scan.reconciled && (!terminal(claim.scan.state) || claim.scan.unresolved() > 0)), file_(core.operationPath(id)) {
+        counts_.id = {id};
+    }
+    void run() {
+        if (!file_.open(QIODevice::ReadOnly)) return;
+        for (const ItemState& item : claim_.scan.items) {
+            if (cancel_.stop_requested()) { complete_ = false; break; }
+            const bool open = interrupted_ && item.outcome == Outcome::Unknown;
+            if (!open && !interrupted_ && !item.holdsOriginal()) continue;
+            if (!resolve(item, open)) { complete_ = false; break; }
+        }
+        const bool written = flush();
+        if (interrupted_ && complete_ && written) claim_.log.append(stateLine(std::nullopt, true, QDateTime::currentMSecsSinceEpoch()));
+        if (interrupted_ || counts_.resolvedDone || counts_.notStarted || counts_.stillUnknown || counts_.backupsRestored) report_.operations.push_back(counts_);
+    }
+private:
+    struct Held { enum What { None, Unreachable, Restored, ExtraRemoved, Kept } what{None}; BackupState state{}; QString path, message; };
+
+    // False when the pass can't go on: the record is damaged or can't be written.
+    bool resolve(const ItemState& item, bool open) {
+        ItemIntent intent;
+        ItemOutcome outcome;
+        std::optional<BackupState> before;
+        QJsonObject o;
+        if (!readRecordAt(file_, item.intentAt, &o) || !readIntent(o, &intent)) return false;
+        if (item.outcomeAt >= 0 && (!readRecordAt(file_, item.outcomeAt, &o) || !readOutcome(o, &outcome, &before))) return false;
+        outcome.index = item.index;
+        const bool displaced = item.outcome == Outcome::OriginalDisplaced;
+        const bool inPlace = intent.kind == Kind::SidecarWrite || intent.kind == Kind::LosslessTransform;
+        const TargetSnapshot& original = intent.overwritten ? *intent.overwritten : intent.source;
+
+        Held held = lookForHeld(intent, original, before);
+        if (before && held.what == Held::Kept && held.state == *before && !outcome.message.isEmpty()) held.message = outcome.message;
+        if (held.what == Held::Unreachable) {
+            complete_ = false;
+            if (before) find(intent, original, {Held::Kept, *before, held.path, QStringLiteral("Its folder can't be read right now.")});
+            if (open || (displaced && !before)) ++counts_.stillUnknown;
+            return true;
+        }
+        Verdict verdict{true, item.outcomeAt >= 0 ? item.outcome : Outcome::Unknown, item.undo, outcome.resultIdentity, outcome.message, false};
+        bool judged = false;
+        const auto judge = [&] { verdict = byKind(item, intent, inPlace); judged = true; };
+        switch (held.what) {
+        case Held::ExtraRemoved:
+            if (!interrupted_) { if (item.outcome != Outcome::Done) verdict = notStarted(); break; }    // nothing to report
+            [[fallthrough]];
+        case Held::Restored:
+            // For an in-place write the checksums decide what happens to the preimage (R3-N6).
+            if (inPlace) judge(); else { verdict = notStarted(); judged = true; }
+            break;
+        case Held::Kept:
+            if (open && inPlace && held.state == BackupState::TargetOccupied) { judge(); break; }
+            if (!open && !(displaced && (!before || held.state != *before))) break;     // already reported; only the finding is repeated
+            verdict = unknown(held.message);
+            if (held.state == BackupState::RestoreFailed) verdict.outcome = Outcome::OriginalDisplaced;
+            judged = true;
+            break;
+        default:        // never held, or gone since: no finding and no error
+            if (open || displaced) judge();
+            break;
+        }
+        if (held.what == Held::Restored) ++counts_.backupsRestored;
+        if (held.what == Held::Restored || held.what == Held::Kept) find(intent, original, held);
+        const std::optional<BackupState> after = held.what == Held::Kept ? std::optional(held.state) : std::nullopt;
+        if (!verdict.resolved) { complete_ = false; ++counts_.stillUnknown; if (after == before) return true; }
+        else if (judged) ++(verdict.outcome == Outcome::Done ? counts_.resolvedDone : verdict.outcome == Outcome::Pending ? counts_.notStarted : counts_.stillUnknown);
+        if (item.outcomeAt >= 0 && after == before && verdict.outcome == item.outcome) return true;     // nothing new to record
+        outcome.outcome = verdict.outcome; outcome.undo = verdict.undo; outcome.resultIdentity = verdict.result; outcome.message = verdict.message;
+        lines_ += outcomeLine(outcome, after, QDateTime::currentMSecsSinceEpoch());
+        if (verdict.dropPreimage) preimages_.append(core_.preimagePath(id_, item.index));
+        return ++pending_ < int(kMaxIntentBatch) || flush();
+    }
+    bool flush() {
+        if (lines_.isEmpty()) return true;
+        if (claim_.log.append(lines_).code != Code::Ok) return complete_ = false;
+        lines_.clear(); pending_ = 0;
+        hook(Point::OutcomeDurable, file_.fileName());
+        // Only after the result is on the disk: without it, a missing preimage would make the item unknown.
+        for (const QString& path : std::as_const(preimages_)) removeName(path);
+        preimages_.clear();
+        return true;
+    }
+    void find(const ItemIntent& intent, const TargetSnapshot& original, const Held& held) {
+        if (report_.backups.size() >= std::size_t(kMaxBackupFindings)) { ++report_.backupsNotListed; return; }
+        report_.backups.push_back({{id_}, intent.index, held.path, original.path, held.state, held.message});
+    }
+
+    // The backup table. `before` is what an earlier pass reported: the move back is tried once, ever (decision line 7).
+    Held lookForHeld(const ItemIntent& intent, const TargetSnapshot& original, std::optional<BackupState> before) {
+        for (const QString& path : {intent.backupPath, intent.replacedPath}) {
+            if (path.isEmpty()) continue;
+            const Look held = look(path, original.identity.volume);
+            if (held.seen == Seen::Unreachable) return {Held::Unreachable, {}, path, {}};
+            if (held.seen == Seen::Absent) continue;
+            const Look name = look(original.path, original.identity.volume);
+            if (name.seen == Seen::Unreachable) return {Held::Unreachable, {}, path, {}};
+            const QString file = QFileInfo(original.path).fileName();
+            const Held occupied{Held::Kept, BackupState::TargetOccupied, path,
+                                QStringLiteral("An older copy of %1 is still in this folder as %2.").arg(file, QFileInfo(path).fileName())};
+            if (name.seen == Seen::Present) return extraName(path, held, original.path, name) && removeName(path) ? Held{Held::ExtraRemoved, {}, path, {}} : occupied;
+            if (!matches(original, held.now) || (original.kind == TargetKind::File && qint64(held.now.bytes) != original.bytes))
+                return {Held::Kept, BackupState::IdentityMismatch, path, QStringLiteral("%1 is not the file that was recorded, so it was not moved.").arg(shown(path))};
+            QString error = QStringLiteral("it was tried before");
+            const Moved moved = before ? Moved::Failed : moveBack(path, original.path, original.kind == TargetKind::Folder && !original.link, &error);
+            if (moved == Moved::Yes) return {Held::Restored, BackupState::Restored, path, QStringLiteral("%1 was put back after an interrupted replace.").arg(file)};
+            if (moved == Moved::Occupied) return occupied;
+            return {Held::Kept, BackupState::RestoreFailed, path, QStringLiteral("%1 could not be put back (%2). It is kept as %3.").arg(file, error, shown(path))};
+        }
+        return {};
+    }
+
+    Verdict byKind(const ItemState& item, const ItemIntent& intent, bool inPlace) {
+        if (inPlace) return byContent(item, intent);
+        if (intent.kind == Kind::CreateFolder) {
+            const Look folder = look(intent.target.isEmpty() ? intent.source.path : intent.target);
+            if (folder.seen == Seen::Unreachable) return tryLater();
+            if (folder.seen == Seen::Absent) return notStarted();
+            return folder.now.kind == TargetKind::Folder ? done(UndoCapability::None, folder) : unknown(QStringLiteral("a file has the folder's name"));
+        }
+        const Look source = look(intent.source.path, intent.source.identity.volume);
+        if (intent.kind == Kind::Trash) {
+            if (source.seen == Seen::Unreachable) return tryLater();
+            if (source.seen == Seen::Absent) return done(UndoCapability::None, {});
+            return matches(intent.source, source.now, true) ? notStarted() : unknown(QStringLiteral("another item now has the name %1").arg(shown(intent.source.path)));
+        }
+        return byPlace(intent, source);
+    }
+
+    // Copy, Move, Rename.
+    Verdict byPlace(const ItemIntent& intent, Look source) {
+        if (intent.overwritten || intent.kind == Kind::BatchRename) return unknown(QStringLiteral("this version doesn't judge an interrupted replace or batch rename"));
+        const quint64 volume = folderOf(intent.target) == folderOf(intent.source.path) ? intent.source.identity.volume : 0;
+        Look target = look(intent.target, volume);
+        if (target.seen == Seen::Unreachable) return tryLater();
+        if (intent.source.path != intent.target && intent.source.path.compare(intent.target, Qt::CaseInsensitive) == 0) {
+            if (source.seen == Seen::Present && !storedAs(intent.source.path)) source.seen = Seen::Absent;
+            if (target.seen == Seen::Present && !storedAs(intent.target)) target.seen = Seen::Absent;
+        }
+        const bool intact = source.seen == Seen::Present && matches(intent.source, source.now, true);
+        if (!intent.partialPath.isEmpty()) {
+            const Look partial = look(intent.partialPath, volume);
+            if (partial.seen == Seen::Unreachable) return tryLater();
+            if (partial.seen == Seen::Present) {
+                const bool placed = target.seen == Seen::Present && extraName(intent.partialPath, partial, intent.target, target);
+                if (!placed && source.seen == Seen::Unreachable) return tryLater();
+                // Without its source a partial copy may be all that is left of the file, so it stays.
+                if (!placed && !intact) return unknown(QStringLiteral("the original is gone or replaced; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
+                if (!removePartial(intent, partial)) return tryLater();
+                if (!placed) return notStarted();
+            }
+        }
+        const bool leaves = intent.kind != Kind::Copy;      // the source goes away when the item is done
+        if (leaves && source.seen == Seen::Unreachable) return tryLater();
+        if (target.seen == Seen::Present && target.now.kind == intent.source.kind && target.now.link == intent.source.link && (!leaves || source.seen == Seen::Absent)) {
+            const auto undo = intent.kind == Kind::Copy ? UndoCapability::TrashCopy : intent.kind == Kind::Move ? UndoCapability::ReverseMove : UndoCapability::ReverseRename;
+            // A folder has no size to compare, so a folder that is there doesn't prove that its copy finished.
+            if (intent.source.kind == TargetKind::File ? qint64(target.now.bytes) == intent.source.bytes : leaves) return done(undo, target);
+        }
+        if (source.seen == Seen::Unreachable) return tryLater();
+        if (intact && target.seen == Seen::Absent) return notStarted();
+        return unknown(QStringLiteral("%1 is %2 and %3 is %4").arg(shown(intent.source.path),
+            source.seen == Seen::Absent ? QStringLiteral("gone") : intact ? QStringLiteral("still there") : QStringLiteral("a different item"),
+            shown(intent.target), target.seen == Seen::Absent ? QStringLiteral("not there") : QStringLiteral("there, but not proven complete")));
+    }
+    // Only a regular file with a temporary name beside the target, and never the original itself.
+    bool removePartial(const ItemIntent& intent, const Look& partial) {
+        if (!copy_safety::isTemporaryName(QFileInfo(intent.partialPath).fileName()) || folderOf(intent.partialPath) != folderOf(intent.target)
+            || partial.now.kind != TargetKind::File || partial.now.link
+            || (partial.now.identity.file != 0 && partial.now.identity == intent.source.identity) || !removeName(intent.partialPath)) return false;
+        ++counts_.partialsRemoved;
+        return true;
+    }
+
+    // SidecarWrite and LosslessTransform: decided by content, because a write often keeps the size.
+    Verdict byContent(const ItemState& item, const ItemIntent& intent) {
+        const Look target = look(intent.target, intent.source.identity.volume);
+        if (target.seen == Seen::Unreachable) return tryLater();
+        if (target.seen == Seen::Present && (target.now.kind != TargetKind::File || target.now.link)) return unknown(QStringLiteral("another item now has the file's name"));
+        Verdict verdict;
+        const QString preimage = core_.preimagePath(id_, item.index);
+        if (intent.preimagePath.isEmpty()) {
+            verdict = target.seen == Seen::Absent ? notStarted() : done(UndoCapability::TrashCopy, target);
+        } else if (intent.preimagePath != preimage) {
+            return unknown(QStringLiteral("the recorded preimage is not in the journal"));
+        } else if (target.seen == Seen::Absent) {
+            return unknown(QStringLiteral("the file is gone; its earlier content is kept in the journal"));
+        } else if (item.preimageAt >= 0) {
+            QJsonObject seal;
+            if (!readRecordAt(file_, item.preimageAt, &seal)) return unknown(QStringLiteral("the preimage record can't be read"));
+            const QByteArray sealed = seal.value("sha256").toString().toLatin1();
+            const auto kept = hashFile(preimage, cancel_);
+            if (cancel_.stop_requested()) return tryLater();
+            if (!kept || *kept != sealed) return unknown(QStringLiteral("the kept copy of the earlier content is missing or damaged"));
+            const auto current = hashFile(intent.target, cancel_);
+            if (!current) return tryLater();
+            verdict = *current == sealed ? notStarted() : done(UndoCapability::RestorePreimage, target);
+            verdict.dropPreimage = verdict.outcome == Outcome::Pending;
+        } else {
+            // Never sealed, and nothing touches the file before the seal.
+            if (!matches(intent.source, target.now) || qint64(target.now.bytes) != intent.source.bytes || target.now.modified != intent.source.modified)
+                return unknown(QStringLiteral("the file changed, and there is no copy of its earlier content"));
+            verdict = notStarted();
+            verdict.dropPreimage = true;
+        }
+        if (!intent.partialPath.isEmpty()) {
+            const Look partial = look(intent.partialPath, intent.source.identity.volume);
+            if (partial.seen == Seen::Unreachable || (partial.seen == Seen::Present && !removePartial(intent, partial))) return tryLater();
+        }
+        return verdict;
+    }
+
+    const Core& core_;
+    quint64 id_;
+    Claim& claim_;
+    std::stop_token cancel_;
+    OperationJournal::ReconcileReport& report_;
+    OperationJournal::Reconciled counts_;
+    bool interrupted_, complete_{true};
+    QFile file_;
+    QByteArray lines_;
+    int pending_{};
+    QStringList preimages_;
+};
+
+// A held file the user acts on. The outcome is recorded after the action; if that fails the next start sees that nothing is held.
+struct HeldItem {
+    std::unique_ptr<Claim> claim;
+    Status status;
+    ItemIntent intent;
+    ItemOutcome outcome;
+    QString path;           // where the original sits now
+    Look held;
+    const TargetSnapshot& original() const { return intent.overwritten ? *intent.overwritten : intent.source; }
+    Status record(std::optional<Outcome> result, const QString& message) {
+        if (result) { outcome.outcome = *result; outcome.undo = 0; }
+        outcome.message = message;
+        const Status written = claim->log.append(outcomeLine(outcome, std::nullopt, QDateTime::currentMSecsSinceEpoch()));
+        return {Code::Ok, written.code == Code::Ok ? QString() : QStringLiteral("done, but not recorded: ") + written.detail};
+    }
+};
+HeldItem openHeld(const Core& core, quint64 id, quint32 index) {
+    HeldItem h;
+    h.claim = claim(core, id);
+    h.status = h.claim->status;
+    if (!*h.claim) return h;
+    const auto item = std::find_if(h.claim->scan.items.begin(), h.claim->scan.items.end(), [index](const ItemState& i) { return i.index == index; });
+    if (item == h.claim->scan.items.end() || !item->holdsOriginal()) { h.status = {Code::Conflict, QStringLiteral("this item holds no file")}; return h; }
+    QFile file(core.operationPath(id));
+    QJsonObject o;
+    std::optional<BackupState> state;
+    if (!file.open(QIODevice::ReadOnly) || !readRecordAt(file, item->intentAt, &o) || !readIntent(o, &h.intent)
+        || !readRecordAt(file, item->outcomeAt, &o) || !readOutcome(o, &h.outcome, &state)) { h.status = {Code::Corrupt, QStringLiteral("the record can't be read")}; return h; }
+    for (const QString& path : {h.intent.backupPath, h.intent.replacedPath}) {
+        if (path.isEmpty()) continue;
+        h.held = look(path, h.original().identity.volume);
+        h.path = path;
+        if (h.held.seen != Seen::Absent) break;
+    }
+    if (h.path.isEmpty() || h.held.seen == Seen::Absent) h.status = {Code::Conflict, QStringLiteral("the held file is gone")};
+    else if (h.held.seen == Seen::Unreachable) h.status = {Code::Unwritable, QStringLiteral("the folder can't be read right now")};
+    return h;
+}
+}
+
+namespace detail {
+Look look(const QString& path, quint64 volume) {
+    Look at;
+    if (path.isEmpty() || hook(Point::Look, path)) return at;
+    std::error_code error;
+#ifdef Q_OS_WIN
+    const auto now = snapshotTarget(std::filesystem::path(nativePath(path)), error);
+#else
+    const auto now = snapshotTarget(std::filesystem::path(nativePath(path).toStdString()), error);
+#endif
+    if (now) {
+        at.seen = Seen::Present;
+        at.now = *now;
+        if (copy_safety::reportsNoFileIndex(path)) at.now.identity.file = 0;
+        return at;
+    }
+    if (error) return at;
+    QString folder = folderOf(path);
+    for (bool parent = true;; parent = false) {
+        quint64 actual{};
+        const Seen seen = folderVolume(folder, &actual);
+        if (seen == Seen::Present) { if (volume ? actual == volume : parent) at.seen = Seen::Absent; return at; }
+        const QString up = folderOf(folder);
+        if (seen == Seen::Unreachable || up == folder) return at;
+        folder = up;
+    }
+}
+bool matches(const TargetSnapshot& recorded, const MutationTarget& now, bool folderByKind) {
+    if (recorded.link != now.link || (!now.link && recorded.kind != now.kind)) return false;
+    if (recorded.identity.file != 0 && now.identity.file != 0) return recorded.identity == now.identity;
+    if (recorded.kind == TargetKind::Folder) return folderByKind;
+    return recorded.bytes == qint64(now.bytes) && recorded.modified == now.modified;
+}
+}
+
+OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token cancel) {
+    ReconcileReport report;
+    Core& core = *d->core;
+    for (const quint64 id : core.ids()) {
+        if (cancel.stop_requested()) break;
+        {
+            const std::lock_guard guard(core.mutex);
+            const Core::Entry e = core.entry(id);
+            const bool interrupted = !e.summary.reconciled && (!terminal(e.summary.state) || e.unresolved > 0);
+            if (e.health != Health::Good || (!interrupted && e.summary.heldBackups == 0 && e.summary.displaced == 0)) continue;
+        }
+        const auto owned = claim(core, id);
+        if (!*owned) continue;          // still running, or another process is at it
+        const Scan& scan = owned->scan;
+        const bool interrupted = !scan.reconciled && (!terminal(scan.state) || scan.unresolved() > 0);
+        const bool holds = std::any_of(scan.items.begin(), scan.items.end(), [](const ItemState& item) { return item.holdsOriginal(); });
+        if (interrupted || holds) Pass(core, id, *owned, cancel, report).run();
+    }
+    return report;
+}
+
+Status OperationJournal::restoreBackup(OperationId operation, quint32 index) {
+    HeldItem h = openHeld(*d->core, operation.value, index);
+    if (h.status.code != Code::Ok) return h.status;
+    const TargetSnapshot& original = h.original();
+    const Look name = look(original.path, original.identity.volume);
+    if (name.seen == Seen::Unreachable) return {Code::Unwritable, QStringLiteral("the folder can't be read right now")};
+    QString error = QStringLiteral("the name is taken");
+    const Moved moved = name.seen == Seen::Present ? Moved::Occupied
+        : moveBack(h.path, original.path, h.held.now.kind == TargetKind::Folder && !h.held.now.link, &error);
+    if (moved != Moved::Yes) return {moved == Moved::Occupied ? Code::Conflict : Code::Unwritable, error};
+    return h.record(Outcome::Pending, {});
+}
+Status OperationJournal::trashBackup(OperationId operation, quint32 index) {
+    HeldItem h = openHeld(*d->core, operation.value, index);
+    if (h.status.code != Code::Ok) return h.status;
+    MutationTarget target = h.held.now;
+#ifdef Q_OS_WIN
+    target.path = std::filesystem::path(QDir::toNativeSeparators(h.path).toStdWString());   // the shell takes no \\?\ prefix
+#endif
+    DeleteResult result;
+    try { result = d->core->trash->moveToTrash(target); }
+    catch (const std::exception& failure) { result = {target.path, DeleteOutcome::Failed, failure.what()}; }
+    if (result.outcome != DeleteOutcome::Trashed || look(h.path, h.original().identity.volume).seen != Seen::Absent)
+        return {Code::Unwritable, result.message.empty() ? QStringLiteral("the file could not be moved to the trash") : QString::fromStdString(result.message)};
+    // Without its original the item is no longer displaced: it failed, and the user removed what was left.
+    return h.record(h.outcome.outcome == Outcome::OriginalDisplaced ? std::optional(Outcome::Failed) : std::nullopt, QStringLiteral("the held file was moved to the trash"));
+}
+}

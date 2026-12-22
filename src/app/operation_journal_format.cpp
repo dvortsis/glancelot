@@ -1,0 +1,299 @@
+#include "operation_journal_internal.hpp"
+#include <QCryptographicHash>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <algorithm>
+#ifdef Q_OS_WIN
+#include <io.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
+namespace glancelot::journal::detail {
+namespace {
+constexpr qint64 kMaxLineBytes = 4 << 20;   // eight 32767-character paths, escaped
+constexpr quint32 kNoSlot = 0xffffffffu;
+std::mutex seamMutex;
+Hook& seam() { static Hook value; return value; }
+
+// Enumerators are stored as numbers: the header is frozen, and 1.1 reads what 1.0 writes.
+template <class E> bool readEnum(const QJsonObject& record, const char* key, E last, E* out) {
+    const qint64 value = record.value(QLatin1String(key)).toInteger(-1);
+    if (value < 0 || value > qint64(last)) return false;
+    *out = E(value);
+    return true;
+}
+void put(QJsonObject& record, const char* key, const QString& value) { if (!value.isEmpty()) record.insert(QLatin1String(key), value); }
+QString text(const QJsonObject& record, const char* key) { return record.value(QLatin1String(key)).toString(); }
+// 64-bit identities don't fit a JSON number.
+QJsonObject identityJson(const FileIdentity& identity) { return {{"vol", hex(identity.volume)}, {"file", hex(identity.file)}}; }
+FileIdentity readIdentity(const QJsonObject& o) { return {text(o, "vol").toULongLong(nullptr, 16), text(o, "file").toULongLong(nullptr, 16)}; }
+QJsonObject snapshotJson(const TargetSnapshot& s) {
+    QJsonObject o = identityJson(s.identity);
+    o["path"] = s.path; o["kind"] = int(s.kind); o["bytes"] = s.bytes; o["modified"] = s.modified;
+    if (s.link) o["link"] = true;
+    return o;
+}
+bool readSnapshot(const QJsonObject& o, TargetSnapshot* s) {
+    s->path = text(o, "path"); s->link = o.value("link").toBool(); s->identity = readIdentity(o);
+    s->bytes = o.value("bytes").toInteger(); s->modified = o.value("modified").toInteger();
+    return !s->path.isEmpty() && readEnum(o, "kind", TargetKind::Folder, &s->kind);
+}
+bool readIndex(const QJsonObject& record, quint32* index) {
+    const qint64 value = record.value("i").toInteger(-1);
+    if (value < 0 || value >= qint64(kMaxItemsPerOperation)) return false;
+    *index = quint32(value);
+    return true;
+}
+}
+
+void setHookForTesting(Hook value) { const std::lock_guard lock(seamMutex); seam() = std::move(value); }
+bool hook(Point point, const QString& path) {
+    Hook current;
+    { const std::lock_guard lock(seamMutex); current = seam(); }
+    return current && current(point, path);
+}
+Limits& limits() { static Limits value; return value; }
+QString hex(quint64 value) { return QString::number(value, 16).rightJustified(16, QLatin1Char('0')); }
+bool terminal(State state) { return state == State::Completed || state == State::Cancelled || state == State::Failed; }
+
+// The crc is over the raw bytes of the line without it, so reading never depends on how a JSON library orders or escapes.
+QByteArray sealLine(const QJsonObject& record) {
+    QByteArray line = QJsonDocument(record).toJson(QJsonDocument::Compact);
+    const QByteArray crc = QCryptographicHash::hash(line, QCryptographicHash::Sha256).toHex().first(16);
+    line.chop(1);
+    return line + ",\"crc\":\"" + crc + "\"}\n";
+}
+bool openLine(QByteArrayView line, QJsonObject* record) {
+    constexpr qsizetype tail = 8 + 16 + 2;      // ,"crc":"<16 hex>"}
+    if (line.size() <= tail || line.last(tail).first(8) != QByteArrayView(",\"crc\":\"") || line.last(2) != QByteArrayView("\"}")) return false;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(line.chopped(tail));
+    hash.addData(QByteArrayView("}"));
+    if (hash.result().toHex().first(16) != line.last(18).first(16)) return false;
+    const auto document = QJsonDocument::fromJson(line.toByteArray());
+    if (!document.isObject()) return false;
+    *record = document.object();
+    return true;
+}
+
+QJsonObject headerJson(const OperationHeader& h) {
+    QJsonObject o{{"kind", int(h.kind)}, {"items", qint64(h.itemCount)}, {"pathBytes", hex(h.totalPathBytes)}};
+    put(o, "origin", h.origin); put(o, "scope", h.scope); put(o, "destination", h.destination);
+    if (h.permanentReplaceConsented) o["permanentReplaceConsented"] = true;
+    if (h.undoOf) o["undoOf"] = hex(h.undoOf->value);
+    return o;
+}
+QByteArray headerLine(quint64 id, const OperationHeader& header, qint64 now) {
+    QJsonObject o = headerJson(header);
+    o["v"] = kSchemaVersion; o["type"] = "header"; o["id"] = hex(id); o["t"] = now;
+    return sealLine(o);
+}
+QByteArray intentLine(const ItemIntent& intent) {
+    QJsonObject o{{"type", "intent"}, {"i", qint64(intent.index)}, {"kind", int(intent.kind)}, {"source", snapshotJson(intent.source)}};
+    put(o, "target", intent.target); put(o, "partial", intent.partialPath); put(o, "backup", intent.backupPath);
+    put(o, "replaced", intent.replacedPath); put(o, "preimage", intent.preimagePath); put(o, "requestedBy", intent.requestedBy);
+    if (intent.overwritten) o["overwritten"] = snapshotJson(*intent.overwritten);
+    return sealLine(o);
+}
+QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes) {
+    return sealLine({{"type", "preimage"}, {"i", qint64(index)}, {"sha256", QString::fromLatin1(sha256)}, {"bytes", bytes}});
+}
+QByteArray outcomeLine(const ItemOutcome& outcome, std::optional<BackupState> held, qint64 now) {
+    QJsonObject o{{"type", "outcome"}, {"i", qint64(outcome.index)}, {"outcome", int(outcome.outcome)}, {"undo", qint64(outcome.undo)},
+                  {"result", identityJson(outcome.resultIdentity)}, {"t", now}};
+    put(o, "trashToken", outcome.trashToken); put(o, "overwrittenTrashToken", outcome.overwrittenTrashToken); put(o, "message", outcome.message);
+    if (held) o["held"] = int(*held);
+    return sealLine(o);
+}
+QByteArray stateLine(std::optional<State> state, bool reconciled, qint64 now) {
+    QJsonObject o{{"type", "state"}, {"t", now}};
+    if (state) o["state"] = int(*state);
+    if (reconciled) o["reconciled"] = true;
+    return sealLine(o);
+}
+bool readHeader(const QJsonObject& o, OperationHeader* h) {
+    const qint64 items = o.value("items").toInteger(-1);
+    if (items < 0 || items > qint64(kMaxItemsPerOperation) || !readEnum(o, "kind", Kind::BatchRename, &h->kind)) return false;
+    h->itemCount = quint32(items);
+    h->totalPathBytes = text(o, "pathBytes").toULongLong(nullptr, 16);
+    h->origin = text(o, "origin"); h->scope = text(o, "scope"); h->destination = text(o, "destination");
+    h->permanentReplaceConsented = o.value("permanentReplaceConsented").toBool();
+    if (o.contains("undoOf")) h->undoOf = OperationId{text(o, "undoOf").toULongLong(nullptr, 16)};
+    return true;
+}
+bool readIntent(const QJsonObject& o, ItemIntent* intent) {
+    if (!readIndex(o, &intent->index) || !readEnum(o, "kind", Kind::BatchRename, &intent->kind)
+        || !readSnapshot(o.value("source").toObject(), &intent->source)) return false;
+    intent->target = text(o, "target"); intent->partialPath = text(o, "partial"); intent->backupPath = text(o, "backup");
+    intent->replacedPath = text(o, "replaced"); intent->preimagePath = text(o, "preimage"); intent->requestedBy = text(o, "requestedBy");
+    if (o.contains("overwritten") && !readSnapshot(o.value("overwritten").toObject(), &intent->overwritten.emplace())) return false;
+    return true;
+}
+bool readOutcome(const QJsonObject& o, ItemOutcome* outcome, std::optional<BackupState>* held) {
+    if (!readIndex(o, &outcome->index) || !readEnum(o, "outcome", Outcome::OriginalDisplaced, &outcome->outcome)) return false;
+    outcome->undo = std::uint32_t(o.value("undo").toInteger());
+    outcome->resultIdentity = readIdentity(o.value("result").toObject());
+    outcome->trashToken = text(o, "trashToken"); outcome->overwrittenTrashToken = text(o, "overwrittenTrashToken");
+    outcome->message = text(o, "message");
+    held->reset();
+    return !o.contains("held") || readEnum(o, "held", BackupState::TrashFailed, &held->emplace());
+}
+
+quint32 Scan::unresolved() const {
+    return quint32(std::count_if(items.begin(), items.end(), [](const ItemState& item) { return item.outcome == Outcome::Unknown; }));
+}
+
+namespace {
+bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, qint64 at) {
+    const QString type = text(record, "type");
+    if (type == QLatin1String("state")) {
+        if (record.contains("state") && !readEnum(record, "state", State::Failed, &scan.state)) return false;
+        scan.reconciled |= record.value("reconciled").toBool();
+    } else {
+        quint32 index{};
+        if (!readIndex(record, &index) || index >= scan.header.itemCount) return false;
+        quint32& slot = slotOf[index];
+        if (type == QLatin1String("intent")) {
+            ItemIntent intent;
+            if (slot != kNoSlot || !readIntent(record, &intent)) return false;
+            slot = quint32(scan.items.size());
+            ItemState item;
+            item.index = index; item.intentAt = at;
+            scan.items.push_back(item);
+        } else if (slot == kNoSlot) {
+            return false;
+        } else if (type == QLatin1String("preimage")) {
+            scan.items[slot].preimageAt = at;
+        } else if (type == QLatin1String("outcome")) {
+            ItemState& item = scan.items[slot];
+            ItemOutcome outcome;
+            if (!readOutcome(record, &outcome, &item.held)) return false;
+            item.outcomeAt = at; item.outcome = outcome.outcome; item.undo = outcome.undo;
+        } else {
+            return false;
+        }
+    }
+    scan.updatedMs = std::max(scan.updatedMs, record.value("t").toInteger());
+    return true;
+}
+}
+
+// Reads what was in the file when it was opened. A process that is appending right now can show a half-written last line; it is
+// ignored here and only cut off by whoever holds the operation's lock.
+Scan scanFile(const QString& path) {
+    Scan scan;
+    QFile file(path);
+    if (!file.exists()) return scan;
+    scan.health = Health::Corrupt;      // until a header says otherwise; also a file that can't be read
+    if (!file.open(QIODevice::ReadOnly)) return scan;
+    scan.fileBytes = file.size();
+    if (scan.fileBytes > 2 * limits().operationBytes) return scan;
+    std::vector<quint32> slotOf;
+    bool first = true;
+    while (scan.goodBytes < scan.fileBytes) {
+        const qint64 at = scan.goodBytes;
+        QByteArray line = file.readLine(kMaxLineBytes + 1);
+        const bool last = at + line.size() >= scan.fileBytes;
+        const bool whole = line.endsWith('\n');
+        if (line.isEmpty()) { scan.health = Health::Corrupt; break; }     // read error
+        if (whole) line.chop(1);
+        QJsonObject record;
+        bool good = whole && openLine(line, &record);
+        if (first) {
+            // The version comes before the checksum: a later version may check its lines differently.
+            const qint64 version = (good ? record : QJsonDocument::fromJson(line).object()).value("v").toInteger();
+            if (version > kSchemaVersion) scan.health = Health::Future;
+            else if (!good && last) { scan.health = Health::Empty; break; }
+            else if (good && version == kSchemaVersion && text(record, "type") == QLatin1String("header")) scan.health = Health::Good;
+            else break;
+            good = good && readHeader(record, &scan.header);
+            if (!good) { if (scan.health == Health::Good) scan.health = Health::Corrupt; break; }
+            scan.createdMs = scan.updatedMs = record.value("t").toInteger();
+            slotOf.assign(scan.header.itemCount, kNoSlot);
+            first = false;
+        } else if (!good) {
+            if (!last && scan.health == Health::Good) scan.health = Health::Corrupt;
+            break;
+        } else if (!apply(scan, slotOf, record, at)) {
+            if (scan.health == Health::Good) scan.health = Health::Corrupt;
+            break;
+        }
+        scan.goodBytes = at + line.size() + 1;
+        ++scan.revision;
+    }
+    if (scan.fileBytes == 0) scan.health = Health::Empty;
+    std::sort(scan.items.begin(), scan.items.end(), [](const ItemState& a, const ItemState& b) { return a.index < b.index; });
+    return scan;
+}
+bool readRecordAt(QFile& file, qint64 offset, QJsonObject* record) {
+    if (offset < 0 || !file.seek(offset)) return false;
+    QByteArray line = file.readLine(kMaxLineBytes + 1);
+    if (!line.endsWith('\n')) return false;
+    line.chop(1);
+    return openLine(line, record);
+}
+
+bool syncFile(QFile& file) {
+    if (hook(Point::Sync, file.fileName()) || !file.flush()) return false;
+#ifdef Q_OS_WIN
+    const auto handle = reinterpret_cast<HANDLE>(_get_osfhandle(file.handle()));
+    return handle != INVALID_HANDLE_VALUE && FlushFileBuffers(handle);
+#else
+    return ::fsync(file.handle()) == 0;
+#endif
+}
+void syncFolder(const QString& folder) {
+#ifdef Q_OS_WIN
+    (void)folder;
+#else
+    const int fd = ::open(QFile::encodeName(folder).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd >= 0) { ::fsync(fd); ::close(fd); }
+#endif
+}
+
+bool Log::create(const QString& path) {
+    file_.setFileName(path);
+    broken_ = !file_.open(QIODevice::ReadWrite | QIODevice::NewOnly | QIODevice::Unbuffered, QFile::ReadOwner | QFile::WriteOwner);
+    return !broken_;
+}
+bool Log::open(const QString& path, qint64 goodBytes) {
+    file_.setFileName(path);
+    broken_ = !file_.open(QIODevice::ReadWrite | QIODevice::ExistingOnly | QIODevice::Unbuffered)
+        || (file_.size() > goodBytes && !(file_.resize(goodBytes) && syncFile(file_)));
+    size_ = goodBytes;
+    return !broken_;
+}
+Status Log::append(const QByteArray& lines) {
+    if (broken_) return {Code::Unwritable, QStringLiteral("the operation's record can't be written any more")};
+    const bool fail = hook(Point::Append, file_.fileName());
+    const qint64 wanted = fail ? lines.size() / 2 : lines.size();
+    if (!file_.seek(size_) || file_.write(lines.constData(), wanted) != wanted || fail) {
+        const QString reason = file_.errorString();
+        broken_ = !file_.resize(size_);
+        return {Code::Unwritable, reason};
+    }
+    if (!syncFile(file_)) {
+        // The bytes may or may not be on the device, and a later sync could wrongly report success.
+        broken_ = true;
+        return {Code::Unwritable, QStringLiteral("the operation's record can't be synced to the disk")};
+    }
+    size_ += lines.size();
+    return {Code::Ok, {}};
+}
+
+std::optional<QByteArray> hashFile(const QString& path, std::stop_token cancel) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    QByteArray chunk(1 << 20, Qt::Uninitialized);
+    for (;;) {
+        if (cancel.stop_requested()) return std::nullopt;
+        const qint64 read = file.read(chunk.data(), chunk.size());
+        if (read < 0) return std::nullopt;
+        if (read == 0) return hash.result().toHex();
+        hash.addData(QByteArrayView(chunk.constData(), read));
+    }
+}
+}

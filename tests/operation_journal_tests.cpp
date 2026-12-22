@@ -1,0 +1,1143 @@
+// B2-SLIM-A: the operation journal engine (docs/contracts/OPERATION-JOURNAL.md, tests 1 to 13 of the B2-slim decision), against
+// generated files and a fake trash. The crash cases start this executable again as a child that ends itself at a named step,
+// the way a crash or a power cut ends the viewer, and then let a new journal reconcile what is left.
+#include <QtTest>
+#include <QCryptographicHash>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <csignal>
+#include <iostream>
+#include "copy_safety.hpp"
+#include "copy_safety_test_support.hpp"
+#include "operation_journal_internal.hpp"
+
+using namespace glancelot::journal;
+using cstest::entriesIn;
+using cstest::writeBytes;
+using detail::Point;
+using glancelot::TargetKind;
+
+namespace {
+constexpr int kKilled = 97;
+[[noreturn]] void die() {
+#ifdef Q_OS_WIN
+    TerminateProcess(GetCurrentProcess(), kKilled);
+#else
+    ::kill(::getpid(), SIGKILL);
+#endif
+    std::abort();
+}
+QByteArray bytesOf(const QString& path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); }
+const QByteArray kOld("rating=3 of an old sidecar"), kNew("rating=4 of a new sidecar!");      // the same size on purpose
+
+TargetSnapshot snapshot(const QString& path) {
+    const auto at = detail::look(path);
+    TargetSnapshot s;
+    s.path = path;
+    if (at.seen == detail::Seen::Present) {
+        s.kind = at.now.kind; s.link = at.now.link; s.identity = at.now.identity; s.bytes = qint64(at.now.bytes); s.modified = at.now.modified;
+    }
+    return s;
+}
+// Moves files to a folder of its own, so that nothing reaches the real trash.
+struct FakeTrash : glancelot::TrashBackend {
+    QString bin;
+    QStringList moved;
+    bool fails{};
+    glancelot::DeleteResult moveToTrash(const glancelot::MutationTarget& target) override {
+        const QString path = QDir::fromNativeSeparators(QString::fromStdU16String(target.path.u16string()));
+        moved.append(path);
+        if (fails) return {target.path, glancelot::DeleteOutcome::TrashUnavailable, "no trash here"};
+        const bool ok = QDir().mkpath(bin) && QFile::rename(path, bin + "/" + QFileInfo(path).fileName());
+        return {target.path, ok ? glancelot::DeleteOutcome::Trashed : glancelot::DeleteOutcome::Failed, {}};
+    }
+};
+
+// ---- a small service that follows the contract's protocol -----------------------------------------------------------
+// The steps a run can be killed at, in order. "copied" is inside sealPreimage, before its record.
+ItemIntent plan(const QString& what, const QString& media, const Operation& operation, quint32 index = 0) {
+    ItemIntent i;
+    i.index = index;
+    i.source = snapshot(media + "/a.jpg");
+    if (what == "trash") return i;
+    if (what == "copy") { i.kind = Kind::Copy; i.target = media + "/copy.jpg"; i.partialPath = media + "/.~gl0000000a.tmp"; }
+    if (what == "move") { i.kind = Kind::Move; i.target = media + "/moved.jpg"; }
+    if (what == "rename") { i.kind = Kind::Rename; i.target = media + "/renamed.jpg"; }
+    if (what == "case") { i.kind = Kind::Rename; i.target = media + "/A.jpg"; i.backupPath = media + "/.tmp_rename_0a"; }
+    if (what == "folder") { i.kind = Kind::CreateFolder; i.target = i.source.path = media + "/New Folder"; i.source = snapshot(i.target); i.source.kind = TargetKind::Folder; }
+    if (what == "sidecar" || what == "new-sidecar") {
+        i.kind = Kind::SidecarWrite;
+        i.target = media + (what == "sidecar" ? "/a.xmp" : "/new.xmp");
+        i.source = snapshot(i.target);
+        i.partialPath = media + "/.~gl0000000b.tmp";
+        if (what == "sidecar") { i.backupPath = media + "/.~gb0000000b.tmp"; i.preimagePath = operation.preimagePathFor(index); }
+    }
+    return i;
+}
+bool mutate(const QString& what, const ItemIntent& i, Operation& operation, const std::function<void(const char*)>& at) {
+    const auto partial = [&](const QByteArray& data) {
+        if (!writeBytes(i.partialPath, data.first(data.size() / 2))) return false;
+        at("copying");
+        return writeBytes(i.partialPath, data);
+    };
+    if (what == "trash") return QDir().mkpath(QFileInfo(i.source.path).path() + "/bin") && QFile::rename(i.source.path, QFileInfo(i.source.path).path() + "/bin/a.jpg");
+    if (what == "folder") return QDir().mkdir(i.target);
+    if (what == "move" || what == "rename") return QFile::rename(i.source.path, i.target);
+    if (what == "copy") return partial(bytesOf(i.source.path)) && QFile::rename(i.partialPath, i.target);
+    if (what == "case") {
+        if (!QFile::rename(i.source.path, i.backupPath)) return false;
+        at("away");
+        return QFile::rename(i.backupPath, i.target);
+    }
+    if (what == "new-sidecar") return partial(kNew) && QFile::rename(i.partialPath, i.target);
+    if (operation.sealPreimage(i.index).code != Code::Ok) return false;
+    at("sealed");
+    if (!partial(kNew)) return false;
+    // ReplaceFileW as documented: the original goes to the backup name, then the new file takes its place.
+    if (!QFile::rename(i.target, i.backupPath)) return false;
+    at("away");
+    if (!QFile::rename(i.partialPath, i.target)) return false;
+    at("replaced");
+    return QFile::remove(i.backupPath);
+}
+// One operation with one item. Ends the process at `killAt`; returns the id otherwise.
+quint64 serve(OperationJournal& journal, const QString& what, const QString& media, const QString& killAt, State last = State::Completed) {
+    const auto at = [&](const char* step) { if (killAt == QLatin1String(step)) die(); };
+    detail::setHookForTesting([&](Point p, const QString&) { if (p == Point::PreimageCopied) at("copied"); return false; });
+    const auto unhook = qScopeGuard([] { detail::setHookForTesting({}); });
+    OperationHeader header;
+    header.itemCount = 1; header.origin = "grid";
+    header.kind = what == "sidecar" || what == "new-sidecar" ? Kind::SidecarWrite : Kind::Rename;
+    Status status;
+    auto operation = journal.begin(header, &status);
+    if (!operation) return 0;
+    at("header");
+    const ItemIntent intent = plan(what, media, *operation);
+    if (operation->recordIntents({intent}).code != Code::Ok) return 0;
+    at("intent");
+    if (!mutate(what, intent, *operation, at)) return 0;
+    at("mutated");
+    ItemOutcome outcome;
+    outcome.outcome = Outcome::Done;
+    outcome.undo = std::uint32_t(what == "sidecar" ? UndoCapability::RestorePreimage : what == "new-sidecar" || what == "copy" ? UndoCapability::TrashCopy : UndoCapability::None);
+    if (operation->recordOutcomes({outcome}).code != Code::Ok) return 0;
+    at("outcome");
+    return operation->setState(last).code == Code::Ok ? operation->id().value : 0;
+}
+QByteArray counts(const OperationSummary& s) {
+    return QStringLiteral("%1 %2/%3/%4/%5/%6").arg(detail::hex(s.id.value)).arg(s.done).arg(s.failed).arg(s.unknown).arg(s.notStarted).arg(s.displaced).toLatin1();
+}
+bool noIndex(const QString&) { return true; }
+
+// Child modes: <mode> <journal> <media> [what] [step]
+int childMain(const QStringList& args) {
+    const QString mode = args.value(1), media = args.value(3);
+    FakeTrash trash;
+    trash.bin = media + "/bin";
+    const auto journal = OperationJournal::open(args.value(2), nullptr, &trash);
+    if (!journal) return 2;
+    if (mode == "--serve") {
+        if (args.contains("no-index")) glancelot::copy_safety::noFileIndexHookForTesting = noIndex;
+        return serve(*journal, args.value(4), media, args.value(5)) ? 0 : 3;
+    }
+    if (mode == "--hold") {                 // an operation that runs until stdin closes, then ends without a terminal state
+        OperationHeader header;
+        header.itemCount = 1;
+        auto operation = journal->begin(header, nullptr);
+        if (!operation || operation->recordIntents({plan("trash", media, *operation)}).code != Code::Ok) return 3;
+        std::cout << "running" << std::endl;
+        while (std::cin.get() != EOF) {}
+        die();
+    }
+    if (mode == "--reconcile") {            // waits for the parent, so that two of these start together
+        std::cout << "ready" << std::endl;
+        if (std::cin.get() == EOF) return 4;
+        const auto report = journal->reconcile();
+        std::cout << report.operations.size() << std::endl;
+        return 0;
+    }
+    if (mode == "--restore-kill") {         // dies inside restoreBackup or reconcile, between link and unlink
+        detail::setHookForTesting([](Point p, const QString&) { if (p == Point::MoveBackLinked) die(); return false; });
+        journal->reconcile();
+        return 5;
+    }
+    if (mode == "--reconcile-kill") {       // dies after the outcomes are recorded, before preimages are removed
+        detail::setHookForTesting([](Point p, const QString&) { if (p == Point::OutcomeDurable) die(); return false; });
+        journal->reconcile();
+        return 5;
+    }
+    if (mode == "--list") {                 // everything the restart report needs, from list() and items() alone
+        for (const auto& s : journal->list()) {
+            Status status;
+            std::size_t withIntent = 0;
+            for (quint32 first = 0;;) {
+                const auto page = journal->items(s.id, first, kMaxIntentBatch, &status);
+                if (page.empty()) break;
+                withIntent += page.size();
+                first = page.back().intent.index + 1;
+            }
+            std::cout << counts(s).constData() << " " << int(s.state) << " " << withIntent << "\n";
+        }
+        return 0;
+    }
+    return 6;
+}
+
+struct Rig {
+    QTemporaryDir temp;
+    FakeTrash trash;
+    QString journalDir() const { return temp.filePath("profile/journal"); }
+    QString media() const { return temp.filePath("photos"); }
+    QString file(const char* name) const { return media() + "/" + name; }
+    Rig() {
+        QDir().mkpath(media());
+        trash.bin = temp.filePath("bin");
+        writeBytes(file("a.jpg"), cstest::makeData(5000, 1));
+        writeBytes(file("a.xmp"), kOld);
+    }
+    ~Rig() { detail::setHookForTesting({}); glancelot::copy_safety::noFileIndexHookForTesting = nullptr; detail::limits() = {}; }
+    std::unique_ptr<OperationJournal> open() { return OperationJournal::open(journalDir(), nullptr, &trash); }   // a new start of the viewer
+    void start(QProcess& p, const QStringList& args) const {
+        p.start(QCoreApplication::applicationFilePath(), QStringList{args.first(), journalDir(), media()} + args.mid(1));
+    }
+    // True when the child really was killed at the step, not when it finished or failed.
+    bool killed(const QStringList& args) const {
+        QProcess p;
+        start(p, args);
+        if (!p.waitForFinished(30000)) { p.kill(); p.waitForFinished(10000); return false; }
+#ifdef Q_OS_WIN
+        return p.exitCode() == kKilled;
+#else
+        return p.exitStatus() == QProcess::CrashExit && p.exitCode() == SIGKILL;
+#endif
+    }
+    bool crash(const char* what, const char* step, bool withIndex = true) const {
+        return killed(QStringList{"--serve", what, step} + (withIndex ? QStringList{} : QStringList{"no-index"}));
+    }
+    QString onlyRecord() const { return QDir(journalDir()).filePath(QDir(journalDir()).entryList({"op-*.gjl"}).value(0)); }
+};
+// The recorded result of item 0 of the only operation.
+ItemOutcome resultOf(OperationJournal& journal) {
+    const auto all = journal.list();
+    if (all.size() != 1) return {99, Outcome::Failed, {}, {}, {}, 0, "not one operation"};
+    const auto items = journal.items(all[0].id, 0, 1, nullptr);
+    return items.size() == 1 && items[0].outcome ? *items[0].outcome : ItemOutcome{98, Outcome::Failed, {}, {}, {}, 0, "no outcome"};
+}
+QList<int> tally(const OperationJournal::ReconcileReport& r) {     // done, not started, unknown, partials, restored
+    QList<int> sum{0, 0, 0, 0, 0};
+    for (const auto& o : r.operations) { sum[0] += o.resolvedDone; sum[1] += o.notStarted; sum[2] += o.stillUnknown; sum[3] += o.partialsRemoved; sum[4] += o.backupsRestored; }
+    return sum;
+}
+}
+
+class OperationJournalTests final : public QObject {
+    Q_OBJECT
+private slots:
+    // 1. Format
+    void recordsRoundTrip();
+    void tornLastLineIsCutOffByReconcileOnly();
+    void damageInTheMiddleIsNeverActedOn();
+    void futureVersionIsReadOnly();
+    void tooLargeIsRefusedBeforeAnything();
+    void failedWriteNeverDamagesTheRecord();
+    void indexIsOnlyACache();
+    // 2. Reading
+    void itemsArePaged();
+    void freshProcessListsInterruptedOperations();
+    // 3. Durability
+    void killPoints_data();
+    void killPoints();
+    void everythingIsSyncedBeforeTheCallerGoesOn();
+    void unsafeIntentsAreRefused();
+    // 4. Restart
+    void runningOperationIsLeftAlone();
+    void twoProcessesResolveOnce();
+    void replacedSourceStaysUnknown();
+    void finishedWithoutAnOutcomeIsResolved();
+    void cancelledReconcileContinuesNextStart();
+    // 6, 7. Volumes
+    void volumeWithoutFileIndex_data();
+    void volumeWithoutFileIndex();
+    void heldFileWithoutFileIndexIsKept();
+    void offlineFolderIsLookedAtAgain_data();
+    void offlineFolderIsLookedAtAgain();
+    void missingNeedsProof();
+    void partialIsKeptWhenItsSourceIsGone();
+    // 8, 9. Held files
+    void displacedOriginalIsPutBackNextStart();
+    void occupiedNameIsReported();
+    void otherFileAtTheHeldNameStays();
+    void vanishedHeldFileIsNoFinding();
+    void failedMoveBackIsReportedNotRetried();
+    void heldFileGoesToTheGivenTrash();
+    void unrecordedHeldFileIsNeverTouched();
+    // 10, 11. In-place writes
+    void damagedPreimageStaysUnknown();
+    void changedFileIsNotSealed();
+    void preimageOutlivesACrashInReconcile();
+    void crashBetweenLinkAndUnlink();
+    // 12, 13. Bounds, no journal
+    void pruningKeepsWhatIsNeeded();
+    void sizeLimitHolds();
+    void refusedWithoutAJournal();
+};
+
+void OperationJournalTests::recordsRoundTrip() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.kind = Kind::LosslessTransform; header.origin = "command"; header.scope = "asset"; header.destination = "D:/x"; header.itemCount = 3;
+    header.permanentReplaceConsented = true; header.totalPathBytes = 12345; header.undoOf = OperationId{0xfedcba9876543210ull};
+    auto operation = journal->begin(header, nullptr);
+    QVERIFY(operation);
+    ItemIntent full;
+    full.index = 2; full.kind = Kind::Copy;
+    full.source = {rig.file("quote\" back\\slash \u00e9\u4e2d\n.jpg") + QChar(0xD800), TargetKind::File, true, {0xffffffffffffffffull, 0x8000000000000001ull}, (1ll << 60) + 1, (1ll << 61) + 3};
+    full.target = rig.file("t.jpg"); full.partialPath = rig.file(".~gl12345678.tmp"); full.requestedBy = rig.file("a.jpg");
+    full.overwritten = TargetSnapshot{full.target, TargetKind::File, false, {1, 2}, 3, 4};
+    full.backupPath = rig.file(".~gb12345678.tmp"); full.replacedPath = rig.file("t (replaced).jpg");
+    ItemIntent sidecar = plan("sidecar", rig.media(), *operation, 1);
+    QCOMPARE(operation->recordIntents({full, sidecar}).code, Code::Ok);
+    QCOMPARE(operation->sealPreimage(1).code, Code::Ok);
+    QCOMPARE(bytesOf(sidecar.preimagePath), kOld);
+    ItemOutcome outcome{2, Outcome::Done, {0xffffffffffffffffull, 7}, "token", "other token", 5, "message"};
+    QCOMPARE(operation->recordOutcomes({outcome}).code, Code::Ok);
+    QCOMPARE(operation->recordOutcomes({outcome}).code, Code::Conflict);          // decided once
+    QCOMPARE(operation->setState(State::Paused).code, Code::Ok);
+    QCOMPARE(journal->list().at(0).state, State::Paused);
+    QCOMPARE(operation->setState(State::Failed).code, Code::Ok);
+    QCOMPARE(operation->setState(State::Running).code, Code::Conflict);           // terminal states are final
+    ItemOutcome late{1, Outcome::Denied, {}, {}, {}, 4, {}};
+    QCOMPARE(operation->recordOutcomes({late}).code, Code::Ok);                   // a late outcome is still recorded
+
+    const auto fresh = rig.open();
+    const auto all = fresh->list();
+    QCOMPARE(all.size(), 1u);
+    const OperationSummary& s = all[0];
+    QVERIFY(s.id == operation->id());
+    QCOMPARE(s.state, State::Failed);
+    QCOMPARE(s.header.kind, header.kind); QCOMPARE(s.header.origin, header.origin); QCOMPARE(s.header.scope, header.scope);
+    QCOMPARE(s.header.destination, header.destination); QVERIFY(s.header.permanentReplaceConsented); QVERIFY(s.header.undoOf == header.undoOf);
+    QCOMPARE(s.header.totalPathBytes, header.totalPathBytes); QCOMPARE(s.header.itemCount, 3u);
+    QCOMPARE(s.done, 1u); QCOMPARE(s.failed, 1u); QCOMPARE(s.notStarted, 1u); QCOMPARE(s.undoAvailable, 5u);
+    QCOMPARE(s.revision, 8u);                                                     // header, 2 intents, preimage, 2 outcomes, 2 states
+    const auto items = fresh->items(s.id, 0, 10, nullptr);
+    QCOMPARE(items.size(), 2u);
+    QCOMPARE(items[0].intent.preimagePath, sidecar.preimagePath);
+    QCOMPARE(items[0].outcome->undo, 0u);                                         // only a Done item can be undone
+    const ItemIntent& read = items[1].intent;
+    QCOMPARE(read.source.path, full.source.path); QVERIFY(read.source.link); QVERIFY(read.source.identity == full.source.identity);
+    QCOMPARE(read.source.bytes, full.source.bytes); QCOMPARE(read.source.modified, full.source.modified);
+    QCOMPARE(read.target, full.target); QCOMPARE(read.partialPath, full.partialPath); QCOMPARE(read.backupPath, full.backupPath);
+    QCOMPARE(read.replacedPath, full.replacedPath); QCOMPARE(read.requestedBy, full.requestedBy);
+    QVERIFY(read.overwritten && read.overwritten->identity == full.overwritten->identity && read.overwritten->modified == 4);
+    QVERIFY(items[1].outcome->resultIdentity == outcome.resultIdentity);
+    QCOMPARE(items[1].outcome->trashToken, outcome.trashToken); QCOMPARE(items[1].outcome->overwrittenTrashToken, outcome.overwrittenTrashToken);
+    QCOMPARE(items[1].outcome->message, outcome.message);
+}
+
+void OperationJournalTests::tornLastLineIsCutOffByReconcileOnly() {
+    Rig rig;
+    QVERIFY(rig.crash("trash", "intent"));
+    const QByteArray good = bytesOf(rig.onlyRecord());
+    for (const QByteArray& torn : {QByteArray("{\"type\":\"outco"), QByteArray("{\"type\":\"state\",\"crc\":\"0000000000000000\"}\n")}) {
+        QVERIFY(writeBytes(rig.onlyRecord(), good + torn));
+        const auto journal = rig.open();
+        Status status;
+        const auto all = journal->list();
+        QCOMPARE(all.size(), 1u);
+        QCOMPARE(all[0].unknown, 1u);
+        QCOMPARE(journal->items(all[0].id, 0, 5, &status).size(), 1u);
+        QCOMPARE(status.code, Code::Ok);
+        QCOMPARE(bytesOf(rig.onlyRecord()), good + torn);     // reading changes nothing: a live process may be writing that line
+        QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 1, 0, 0, 0}));
+        const QByteArray after = bytesOf(rig.onlyRecord());
+        QVERIFY(after.startsWith(good + "{") && !after.startsWith(good + torn.first(13) + "o\"") && after.size() > good.size());
+        QCOMPARE(journal->items(all[0].id, 0, 5, &status).size(), 1u);
+        QCOMPARE(status.code, Code::Ok);
+    }
+}
+
+void OperationJournalTests::damageInTheMiddleIsNeverActedOn() {
+    Rig rig;
+    QVERIFY(rig.crash("copy", "copying"));
+    QByteArray bytes = bytesOf(rig.onlyRecord());
+    bytes += detail::outcomeLine({0, Outcome::Skipped, {}, {}, {}, 0, {}}, {}, 1);
+    const qsizetype second = bytes.indexOf('\n') + 1;
+    bytes[bytes.indexOf("copy.jpg", second)] = 'X';
+    QVERIFY(writeBytes(rig.onlyRecord(), bytes));
+    detail::limits().retained = 0;
+    const auto journal = rig.open();
+    const auto report = journal->reconcile();
+    QVERIFY(report.operations.empty() && report.backups.empty());
+    const auto all = journal->list();
+    QCOMPARE(all.size(), 1u);
+    QCOMPARE(all[0].state, State::Interrupted);
+    QVERIFY(!all[0].reconciled);
+    Status status;
+    QCOMPARE(journal->items(all[0].id, 0, 5, &status).size(), 0u);                // the good prefix is the header
+    QCOMPARE(status.code, Code::Corrupt);
+    QCOMPARE(journal->dismiss(all[0].id).code, Code::Corrupt);
+    QVERIFY(serve(*journal, "folder", rig.media(), {}));                          // prunes, but not this one
+    QCOMPARE(bytesOf(QDir(rig.journalDir()).filePath("op-" + detail::hex(all[0].id.value) + ".gjl")), bytes);
+    QVERIFY(QFile::exists(rig.file(".~gl0000000a.tmp")));
+}
+
+void OperationJournalTests::futureVersionIsReadOnly() {
+    Rig rig;
+    QVERIFY(rig.crash("copy", "copying"));
+    QByteArray bytes = bytesOf(rig.onlyRecord());
+    const qsizetype end = bytes.indexOf('\n');
+    QJsonObject header;
+    QVERIFY(detail::openLine(QByteArrayView(bytes).first(end), &header));
+    header.remove("crc");
+    header["v"] = kSchemaVersion + 1;
+    bytes = detail::sealLine(header) + bytes.mid(end + 1) + "{\"type\":\"something new\"}\n";
+    QVERIFY(writeBytes(rig.onlyRecord(), bytes));
+    const auto journal = rig.open();
+    QVERIFY(journal->reconcile().operations.empty());
+    const auto all = journal->list();
+    QCOMPARE(all.size(), 1u);
+    Status status;
+    QCOMPARE(journal->items(all[0].id, 0, 5, &status).size(), 1u);
+    QCOMPARE(status.code, Code::Ok);
+    QCOMPARE(journal->dismiss(all[0].id).code, Code::Conflict);
+    QCOMPARE(journal->restoreBackup(all[0].id, 0).code, Code::Conflict);
+    QCOMPARE(bytesOf(rig.onlyRecord()), bytes);
+    QVERIFY(QFile::exists(rig.file(".~gl0000000a.tmp")));
+}
+
+void OperationJournalTests::tooLargeIsRefusedBeforeAnything() {
+    Rig rig;
+    const auto journal = rig.open();
+    Status status;
+    OperationHeader header;
+    header.itemCount = quint32(kMaxItemsPerOperation) + 1;
+    QVERIFY(!journal->begin(header, &status));
+    QCOMPARE(status.code, Code::LimitExceeded);
+    header.itemCount = 10;
+    header.totalPathBytes = quint64(kMaxOperationFileBytes);
+    QVERIFY(!journal->begin(header, &status));
+    QCOMPARE(status.code, Code::LimitExceeded);
+    header.totalPathBytes = ~0ull;
+    QVERIFY(!journal->begin(header, &status));
+    QCOMPARE(status.code, Code::LimitExceeded);
+    QCOMPARE(entriesIn(rig.journalDir()), QStringList{});
+    header.totalPathBytes = 0;
+    header.itemCount = quint32(kMaxItemsPerOperation);                            // the limit itself fits
+    auto operation = journal->begin(header, &status);
+    QVERIFY(operation);
+    std::vector<ItemIntent> many(kMaxIntentBatch + 1, plan("trash", rig.media(), *operation));
+    for (quint32 i = 0; i < many.size(); ++i) many[i].index = i;
+    QCOMPARE(operation->recordIntents(many).code, Code::LimitExceeded);
+    // A plan whose paths were longer than the header said stops before the batch, not after it.
+    detail::limits().operationBytes = 2000;
+    many.pop_back();
+    QCOMPARE(operation->recordIntents(many).code, Code::LimitExceeded);
+    QCOMPARE(journal->items(operation->id(), 0, 5, nullptr).size(), 0u);
+}
+
+void OperationJournalTests::failedWriteNeverDamagesTheRecord() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.itemCount = 2;
+    auto operation = journal->begin(header, nullptr);
+    const ItemIntent first = plan("trash", rig.media(), *operation, 0), second = plan("trash", rig.media(), *operation, 1);
+    // A full disk: half of the batch reaches the file. The next append must not follow a torn line.
+    detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
+    QCOMPARE(operation->recordIntents({first}).code, Code::Unwritable);
+    QCOMPARE(journal->probe().code, Code::Unwritable);
+    detail::setHookForTesting({});
+    QCOMPARE(journal->probe().code, Code::Ok);
+    QCOMPARE(operation->recordIntents({first}).code, Code::Ok);
+    // A failed sync says nothing about what is on the disk, so nothing more is accepted.
+    detail::setHookForTesting([](Point p, const QString&) { return p == Point::Sync; });
+    QCOMPARE(operation->recordIntents({second}).code, Code::Unwritable);
+    QCOMPARE(journal->probe().code, Code::Unwritable);
+    QVERIFY(!journal->begin(header, nullptr));
+    detail::setHookForTesting({});
+    QCOMPARE(operation->recordIntents({second}).code, Code::Unwritable);
+    QCOMPARE(operation->setState(State::Completed).code, Code::Unwritable);
+    const auto id = operation->id();
+    operation.reset();
+    QCOMPARE(tally(journal->reconcile())[2], 0);
+    Status status;
+    journal->items(id, 0, 5, &status);
+    QCOMPARE(status.code, Code::Ok);
+    QCOMPARE(QDir(rig.journalDir()).entryList({"op-*.gjl"}).size(), 1);           // the refused begin left nothing
+}
+
+void OperationJournalTests::indexIsOnlyACache() {
+    Rig rig;
+    { const auto journal = rig.open(); QVERIFY(serve(*journal, "rename", rig.media(), {})); QCOMPARE(journal->list().size(), 1u); }
+    const QString index = rig.journalDir() + "/index.json";
+    const QByteArray saved = bytesOf(index);
+    QVERIFY(saved.contains("operations"));
+    const QByteArray expected = counts(rig.open()->list().at(0));
+    QVERIFY(expected.endsWith(" 1/0/0/0/0"));
+    for (const QByteArray& bad : {QByteArray(), QByteArray("{}"), saved.first(saved.size() / 2)}) {
+        QVERIFY(writeBytes(index, bad));
+        QCOMPARE(counts(rig.open()->list().at(0)), expected);
+        QCOMPARE(bytesOf(index), saved);                                          // rebuilt from the operation files
+    }
+}
+
+void OperationJournalTests::itemsArePaged() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.itemCount = 100;
+    auto operation = journal->begin(header, nullptr);
+    std::vector<ItemIntent> all;
+    for (quint32 i = 0; i < 70; ++i) { all.push_back(plan("trash", rig.media(), *operation, i)); all.back().requestedBy = QString::number(i); }
+    QCOMPARE(operation->recordIntents({all.begin(), all.begin() + 64}).code, Code::Ok);
+    QCOMPARE(operation->recordIntents({all.begin() + 64, all.end()}).code, Code::Ok);
+    QCOMPARE(operation->recordOutcomes({{65, Outcome::InUse, {}, {}, {}, 0, "in use"}}).code, Code::Ok);
+    Status status;
+    auto page = journal->items(operation->id(), 60, 10, &status);                 // across the batch boundary
+    QCOMPARE(page.size(), 10u);
+    for (quint32 i = 0; i < 10; ++i) { QCOMPARE(page[i].intent.index, 60 + i); QCOMPARE(page[i].intent.requestedBy, QString::number(60 + i)); QCOMPARE(page[i].outcome.has_value(), i == 5); }
+    QCOMPARE(journal->items(operation->id(), 0, 1000, &status).size(), kMaxIntentBatch);
+    QCOMPARE(journal->items(operation->id(), 64, 1000, &status).size(), 6u);
+    QCOMPARE(journal->items(operation->id(), 70, 10, &status).size(), 0u);
+    QCOMPARE(status.code, Code::Ok);
+    journal->items(OperationId{42}, 0, 10, &status);
+    QCOMPARE(status.code, Code::Conflict);
+    const auto live = journal->list().at(0);
+    QCOMPARE(live.state, State::Open);
+    QCOMPARE(live.unknown, 0u);                                                   // still running, so nothing is unknown yet
+    QCOMPARE(live.notStarted, 99u);
+}
+
+void OperationJournalTests::freshProcessListsInterruptedOperations() {
+    Rig rig;
+    QVERIFY(rig.crash("copy", "copying"));
+    QVERIFY(rig.crash("copy", "mutated"));
+    QVERIFY(rig.crash("folder", "outcome"));
+    const auto journal = rig.open();
+    QByteArrayList expected;
+    for (const auto& s : journal->list()) expected << counts(s) + " " + QByteArray::number(int(State::Interrupted)) + " 1";
+    QCOMPARE(expected.size(), 3);
+    QProcess p;
+    rig.start(p, {"--list"});
+    QVERIFY(p.waitForFinished(30000));
+    QCOMPARE(p.readAllStandardOutput().replace('\r', "").trimmed().split('\n'), expected);
+}
+
+void OperationJournalTests::killPoints_data() {
+    QTest::addColumn<QString>("what"); QTest::addColumn<QString>("step"); QTest::addColumn<QList<int>>("expected");  // done, not started, unknown, partials, restored
+    QTest::addColumn<Outcome>("outcome"); QTest::addColumn<UndoCapability>("undo"); QTest::addColumn<QStringList>("left"); QTest::addColumn<int>("preimages");
+    const auto row = [](const char* what, const char* step, QList<int> expected, Outcome outcome, UndoCapability undo, QStringList left, int preimages = 0) {
+        QTest::addRow("%s killed at %s", what, step) << QString(what) << QString(step) << expected << outcome << undo << left << preimages;
+    };
+    const QList<int> done{1, 0, 0, 0, 0}, not_{0, 1, 0, 0, 0}, partial{0, 1, 0, 1, 0}, restored{0, 1, 0, 1, 1};
+    const auto none = UndoCapability::None;
+    row("trash", "intent", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("trash", "mutated", done, Outcome::Done, none, {"a.xmp", "bin"});
+    row("copy", "intent", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("copy", "copying", partial, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("copy", "mutated", done, Outcome::Done, UndoCapability::TrashCopy, {"a.jpg", "a.xmp", "copy.jpg"});
+    row("move", "intent", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("move", "mutated", done, Outcome::Done, UndoCapability::ReverseMove, {"a.xmp", "moved.jpg"});
+    row("rename", "intent", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("rename", "mutated", done, Outcome::Done, UndoCapability::ReverseRename, {"a.xmp", "renamed.jpg"});
+    // A volume that ignores case finds the file under both spellings, before and after.
+    row("case", "intent", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("case", "away", {0, 1, 0, 0, 1}, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("case", "mutated", done, Outcome::Done, UndoCapability::ReverseRename, {"A.jpg", "a.xmp"});
+    row("folder", "intent", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("folder", "mutated", done, Outcome::Done, none, {"New Folder", "a.jpg", "a.xmp"});
+    row("sidecar", "intent", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("sidecar", "copied", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("sidecar", "sealed", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("sidecar", "copying", partial, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("sidecar", "away", restored, Outcome::Pending, none, {"a.jpg", "a.xmp"});            // R3-N6: put back first, then compared
+    row("sidecar", "replaced", done, Outcome::Done, UndoCapability::RestorePreimage, {".~gb0000000b.tmp", "a.jpg", "a.xmp"}, 1);
+    row("sidecar", "mutated", done, Outcome::Done, UndoCapability::RestorePreimage, {"a.jpg", "a.xmp"}, 1);
+    row("new-sidecar", "intent", not_, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("new-sidecar", "copying", partial, Outcome::Pending, none, {"a.jpg", "a.xmp"});
+    row("new-sidecar", "mutated", done, Outcome::Done, UndoCapability::TrashCopy, {"a.jpg", "a.xmp", "new.xmp"});
+}
+void OperationJournalTests::killPoints() {
+    QFETCH(QString, what); QFETCH(QString, step); QFETCH(QList<int>, expected); QFETCH(Outcome, outcome); QFETCH(UndoCapability, undo);
+    QFETCH(QStringList, left); QFETCH(int, preimages);
+    Rig rig;
+    const QByteArray photo = bytesOf(rig.file("a.jpg"));
+    const TargetSnapshot before = snapshot(rig.file("a.jpg")), sidecar = snapshot(rig.file("a.xmp"));
+    QVERIFY(rig.crash(qPrintable(what), qPrintable(step)));
+    const auto journal = rig.open();
+    const auto report = journal->reconcile();
+    QCOMPARE(tally(report), expected);
+    QStringList found = entriesIn(rig.media());
+    found.sort();
+    QCOMPARE(found, left);
+    const ItemOutcome result = resultOf(*journal);
+    QCOMPARE(result.outcome, outcome);
+    QCOMPARE(result.undo, std::uint32_t(undo));
+    QCOMPARE(QDir(rig.journalDir()).entryList({"pre-*"}).size(), preimages);
+    // The photo's bytes survive under whichever name the item ended with, and the sidecar is whole: old or new.
+    const QStringList photos = left.filter(".jpg");
+    for (const QString& name : photos) QCOMPARE(bytesOf(rig.media() + "/" + name), photo);
+    QCOMPARE(bytesOf(rig.file("a.xmp")), what == "sidecar" && outcome == Outcome::Done ? kNew : kOld);
+    if (expected[4]) {
+        QCOMPARE(report.backups.size(), 1u);
+        QCOMPARE(report.backups[0].state, BackupState::Restored);
+        const TargetSnapshot& original = what == "case" ? before : sidecar;
+        QVERIFY(snapshot(original.path).identity == original.identity);           // the same file, not a copy
+    }
+    if (outcome == Outcome::Done && what != "trash") QVERIFY(result.resultIdentity.file != 0);
+    // A second start repeats nothing and changes nothing, except that a held file is reported again.
+    const QByteArray record = bytesOf(rig.onlyRecord());
+    const auto again = rig.open()->reconcile();
+    QVERIFY(again.operations.empty());
+    QCOMPARE(again.backups.size(), step == "replaced" ? 1u : 0u);
+    QCOMPARE(bytesOf(rig.onlyRecord()), record);
+    const auto summary = journal->list().at(0);
+    QVERIFY(summary.reconciled);
+    QCOMPARE(summary.state, State::Interrupted);
+    QCOMPARE(journal->dismiss(summary.id).code, step == "replaced" ? Code::Conflict : Code::Ok);
+}
+
+// A killed process doesn't lose what it handed to the system, so the kill tests can't show a missing sync. This one watches the
+// writes and syncs: when a call returns, everything it wrote was synced after the last write.
+void OperationJournalTests::everythingIsSyncedBeforeTheCallerGoesOn() {
+    Rig rig;
+    const auto journal = rig.open();
+    QStringList events;
+    detail::setHookForTesting([&](Point p, const QString& path) {
+        const QString file = path.endsWith(".bin") ? "preimage" : "record";
+        if (p == Point::Append) events << "write " + file;
+        if (p == Point::Sync) events << "sync " + file;
+        if (p == Point::PreimageCopied) events << "copied";
+        if (p == Point::IntentsDurable || p == Point::PreimageDurable) events << "go";
+        return false;
+    });
+    OperationHeader header;
+    header.kind = Kind::SidecarWrite; header.itemCount = 1;
+    auto operation = journal->begin(header, nullptr);
+    QCOMPARE(events, (QStringList{"write record", "sync record"}));
+    events.clear();
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QCOMPARE(events, (QStringList{"write record", "sync record", "go"}));
+    QVERIFY(bytesOf(rig.onlyRecord()).contains("a.xmp"));
+    events.clear();
+    QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+    QCOMPARE(events, (QStringList{"sync preimage", "copied", "write record", "sync record", "go"}));     // R3-N7
+    QVERIFY(bytesOf(rig.onlyRecord()).contains(QCryptographicHash::hash(kOld, QCryptographicHash::Sha256).toHex()));
+    events.clear();
+    QCOMPARE(operation->recordOutcomes({{0, Outcome::Done, {}, {}, {}, 16, {}}}).code, Code::Ok);
+    QCOMPARE(events, (QStringList{"write record", "sync record"}));
+}
+
+void OperationJournalTests::unsafeIntentsAreRefused() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.itemCount = 1;
+    auto operation = journal->begin(header, nullptr);
+    const auto refused = [&](const char* what, const std::function<void(ItemIntent&)>& change) {
+        ItemIntent intent = plan(what, rig.media(), *operation);
+        change(intent);
+        return operation->recordIntents({intent}).code == Code::Conflict;
+    };
+    QVERIFY(refused("copy", [&](ItemIntent& i) { i.partialPath = rig.file("a.jpg"); }));              // would be deleted as a partial
+    QVERIFY(refused("copy", [&](ItemIntent& i) { i.partialPath = rig.temp.filePath(".~gl0000000a.tmp"); }));
+    QVERIFY(refused("case", [&](ItemIntent& i) { i.backupPath = rig.file(".~gl0000000a.tmp"); }));    // would be swept as a leftover
+    QVERIFY(refused("case", [&](ItemIntent& i) { i.backupPath = rig.temp.filePath("elsewhere"); }));
+    QVERIFY(refused("sidecar", [&](ItemIntent& i) { i.preimagePath.clear(); }));
+    QVERIFY(refused("sidecar", [&](ItemIntent& i) { i.preimagePath = rig.file("a.jpg"); }));
+    QVERIFY(refused("trash", [&](ItemIntent& i) { i.source.path = "a.jpg"; }));
+    QVERIFY(refused("trash", [&](ItemIntent& i) { i.index = 1; }));
+    QCOMPARE(operation->recordOutcomes({{0, Outcome::Done, {}, {}, {}, 0, {}}}).code, Code::Conflict);   // no intent
+    QCOMPARE(operation->recordIntents({plan("trash", rig.media(), *operation)}).code, Code::Ok);
+    QCOMPARE(operation->recordOutcomes({{0, Outcome::Pending, {}, {}, {}, 0, {}}}).code, Code::Conflict);
+}
+
+void OperationJournalTests::runningOperationIsLeftAlone() {
+    Rig rig;
+    QProcess p;
+    rig.start(p, {"--hold"});
+    QTRY_VERIFY_WITH_TIMEOUT(p.canReadLine(), 30000);
+    const auto journal = rig.open();
+    const QByteArray record = bytesOf(rig.onlyRecord());
+    QVERIFY(journal->reconcile().operations.empty());
+    QCOMPARE(journal->list().at(0).state, State::Open);
+    QCOMPARE(journal->dismiss(journal->list().at(0).id).code, Code::Conflict);
+    QCOMPARE(bytesOf(rig.onlyRecord()), record);
+    p.closeWriteChannel();
+    QVERIFY(p.waitForFinished(30000));
+    QCOMPARE(journal->list().at(0).state, State::Interrupted);
+    QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 1, 0, 0, 0}));
+}
+
+void OperationJournalTests::twoProcessesResolveOnce() {
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "away"));
+    QProcess a, b;
+    for (QProcess* p : {&a, &b}) { rig.start(*p, {"--reconcile"}); QTRY_VERIFY_WITH_TIMEOUT(p->canReadLine(), 30000); p->readLine(); }
+    for (QProcess* p : {&a, &b}) p->write("\n");
+    for (QProcess* p : {&a, &b}) if (p->state() != QProcess::NotRunning) QVERIFY(p->waitForFinished(30000));
+    QCOMPARE(a.readAll().trimmed().toInt() + b.readAll().trimmed().toInt(), 1);
+    QCOMPARE(bytesOf(rig.onlyRecord()).count("\"reconciled\""), 1);
+    QCOMPARE(bytesOf(rig.onlyRecord()).count("\"outcome\":"), 1);
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
+}
+
+void OperationJournalTests::replacedSourceStaysUnknown() {
+    Rig rig;
+    QVERIFY(rig.crash("trash", "mutated"));
+    QVERIFY(writeBytes(rig.file("a.jpg"), "someone else's file"));
+    const auto journal = rig.open();
+    QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 0, 1, 0, 0}));
+    const ItemOutcome result = resultOf(*journal);
+    QCOMPARE(result.outcome, Outcome::Unknown);
+    QVERIFY(result.message.contains("a.jpg"));
+    QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray("someone else's file"));
+    QVERIFY(rig.open()->reconcile().operations.empty());
+}
+
+void OperationJournalTests::finishedWithoutAnOutcomeIsResolved() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.itemCount = 1;
+    auto operation = journal->begin(header, nullptr);
+    QCOMPARE(operation->recordIntents({plan("trash", rig.media(), *operation)}).code, Code::Ok);
+    QCOMPARE(operation->setState(State::Cancelled).code, Code::Ok);               // the worker never answered
+    const auto id = operation->id();
+    operation.reset();
+    QCOMPARE(journal->dismiss(id).code, Code::Conflict);
+    QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 1, 0, 0, 0}));
+    QCOMPARE(journal->list().at(0).state, State::Cancelled);                      // a terminal state is never reopened
+    QCOMPARE(journal->dismiss(id).code, Code::Ok);
+    QCOMPARE(QDir(rig.journalDir()).entryList({"op-*"}).size(), 0);
+}
+
+void OperationJournalTests::cancelledReconcileContinuesNextStart() {
+    Rig rig;
+    QVERIFY(rig.crash("trash", "mutated"));
+    const auto journal = rig.open();
+    std::stop_source stop;
+    detail::setHookForTesting([&](Point p, const QString&) { if (p == Point::Append) stop.request_stop(); return false; });
+    stop.request_stop();
+    QVERIFY(journal->reconcile(stop.get_token()).operations.empty());
+    QCOMPARE(journal->list().at(0).unknown, 1u);
+    QCOMPARE(tally(journal->reconcile()), (QList<int>{1, 0, 0, 0, 0}));
+}
+
+void OperationJournalTests::volumeWithoutFileIndex_data() {
+    QTest::addColumn<QString>("what"); QTest::addColumn<QString>("step"); QTest::addColumn<QList<int>>("expected"); QTest::addColumn<int>("preimages");
+    QTest::newRow("trash before") << "trash" << "intent" << QList<int>{0, 1, 0, 0, 0} << 0;
+    QTest::newRow("trash after") << "trash" << "mutated" << QList<int>{1, 0, 0, 0, 0} << 0;
+    QTest::newRow("move before") << "move" << "intent" << QList<int>{0, 1, 0, 0, 0} << 0;
+    QTest::newRow("move after") << "move" << "mutated" << QList<int>{1, 0, 0, 0, 0} << 0;
+    QTest::newRow("held original") << "case" << "away" << QList<int>{0, 1, 0, 0, 1} << 0;
+    // A same-size write is told apart by its content: the preimage survives a write that happened.
+    QTest::newRow("sidecar before") << "sidecar" << "sealed" << QList<int>{0, 1, 0, 0, 0} << 0;
+    QTest::newRow("sidecar after") << "sidecar" << "mutated" << QList<int>{1, 0, 0, 0, 0} << 1;
+}
+void OperationJournalTests::volumeWithoutFileIndex() {
+    QFETCH(QString, what); QFETCH(QString, step); QFETCH(QList<int>, expected); QFETCH(int, preimages);
+    Rig rig;
+    QVERIFY(rig.crash(qPrintable(what), qPrintable(step), false));
+    glancelot::copy_safety::noFileIndexHookForTesting = noIndex;
+    const auto journal = rig.open();
+    QCOMPARE(tally(journal->reconcile()), expected);
+    QCOMPARE(QDir(rig.journalDir()).entryList({"pre-*"}).size(), preimages);
+    // The recorded identity really had no index, so size and modified decided.
+    QCOMPARE(journal->items(journal->list().at(0).id, 0, 1, nullptr).at(0).intent.source.identity.file, 0u);
+}
+void OperationJournalTests::heldFileWithoutFileIndexIsKept() {
+    Rig rig;
+    QVERIFY(rig.crash("case", "away", false));
+    glancelot::copy_safety::noFileIndexHookForTesting = noIndex;
+    QVERIFY(writeBytes(rig.file("a.jpg"), cstest::makeData(5000, 1)));            // the same size and bytes prove nothing
+    const auto journal = rig.open();
+    const auto report = journal->reconcile();
+    QCOMPARE(report.backups.size(), 1u);
+    QCOMPARE(report.backups[0].state, BackupState::TargetOccupied);
+    QVERIFY(QFile::exists(rig.file(".tmp_rename_0a")));
+}
+
+void OperationJournalTests::offlineFolderIsLookedAtAgain_data() {
+    QTest::addColumn<QString>("what"); QTest::addColumn<QString>("step"); QTest::addColumn<bool>("restored");
+    QTest::newRow("held original") << "case" << "away" << true;
+    QTest::newRow("in-place write") << "sidecar" << "away" << true;
+    QTest::newRow("trash") << "trash" << "intent" << false;
+}
+void OperationJournalTests::offlineFolderIsLookedAtAgain() {
+    QFETCH(QString, what); QFETCH(QString, step); QFETCH(bool, restored);
+    Rig rig;
+    QVERIFY(rig.crash(qPrintable(what), qPrintable(step)));
+    const auto journal = rig.open();
+    const QString media = rig.media();
+    detail::setHookForTesting([media](Point p, const QString& path) { return p == Point::Look && path.startsWith(media); });
+    detail::limits().retained = 0;
+    for (int start = 0; start < 2; ++start) {
+        const auto report = rig.open()->reconcile();
+        QCOMPARE(tally(report), (QList<int>{0, 0, 1, 0, 0}));
+        QVERIFY(report.backups.empty());
+        QVERIFY(!journal->list().at(0).reconciled);
+        QCOMPARE(journal->dismiss(journal->list().at(0).id).code, Code::Conflict);
+    }
+    detail::setHookForTesting({});
+    QVERIFY(serve(*journal, "folder", rig.media(), {}));                          // pruning runs and drops only the finished one
+    QCOMPARE(journal->list().size(), 1u);
+    const auto report = rig.open()->reconcile();
+    QCOMPARE(tally(report)[1], 1);
+    QCOMPARE(report.backups.size(), restored ? 1u : 0u);
+    QVERIFY(journal->list().at(0).reconciled);
+}
+
+void OperationJournalTests::missingNeedsProof() {
+    Rig rig;
+    using detail::Seen;
+    const quint64 volume = snapshot(rig.file("a.jpg")).identity.volume;
+    QCOMPARE(detail::look(rig.file("none.jpg"), volume).seen, Seen::Absent);
+    QCOMPARE(detail::look(rig.file("none.jpg"), 0).seen, Seen::Absent);
+    QCOMPARE(detail::look(rig.file("none.jpg"), volume + 1).seen, Seen::Unreachable);         // another volume is mounted there now
+    QCOMPARE(detail::look(rig.file("deleted/folder/a.jpg"), volume).seen, Seen::Absent);      // the volume is there, the folder isn't
+    QCOMPARE(detail::look(rig.file("deleted/folder/a.jpg"), 0).seen, Seen::Unreachable);
+#ifdef Q_OS_WIN
+    const DWORD used = GetLogicalDrives();
+    for (char letter = 'Z'; letter >= 'D'; --letter) {
+        if (used & (1u << (letter - 'A'))) continue;
+        QCOMPARE(detail::look(QString(QLatin1Char(letter)) + ":/photos/a.jpg", volume).seen, Seen::Unreachable);
+        QCOMPARE(detail::look(QString(QLatin1Char(letter)) + ":/a.jpg", 0).seen, Seen::Unreachable);
+        break;
+    }
+#endif
+    // A path over MAX_PATH is found, not taken for missing.
+    QString deep = rig.media();
+    while (deep.size() < 300) deep += "/" + QString(60, 'd');
+    QVERIFY(QDir().mkpath(deep));
+    QVERIFY(writeBytes(deep + "/a.jpg", "x"));
+    QCOMPARE(detail::look(deep + "/a.jpg", volume).seen, Seen::Present);
+}
+
+void OperationJournalTests::partialIsKeptWhenItsSourceIsGone() {
+    Rig rig;
+    QVERIFY(rig.crash("copy", "copying"));
+    QVERIFY(QFile::remove(rig.file("a.jpg")));                                    // for example a card that was formatted since
+    const auto journal = rig.open();
+    QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 0, 1, 0, 0}));
+    QVERIFY(QFile::exists(rig.file(".~gl0000000a.tmp")));
+    QVERIFY(resultOf(*journal).message.contains(".~gl0000000a.tmp"));
+}
+
+// No crash: the replace failed after it moved the original away, and moving it back failed too (error 1177).
+void OperationJournalTests::displacedOriginalIsPutBackNextStart() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.kind = Kind::SidecarWrite; header.itemCount = 1;
+    auto operation = journal->begin(header, nullptr);
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+    QVERIFY(QFile::rename(intent.target, intent.backupPath));
+    QCOMPARE(operation->recordOutcomes({{0, Outcome::OriginalDisplaced, {}, {}, {}, 0, "error 1177"}}).code, Code::Ok);
+    QCOMPARE(operation->setState(State::Failed).code, Code::Ok);
+    const auto id = operation->id();
+    operation.reset();
+    auto summary = journal->list().at(0);
+    QCOMPARE(summary.displaced, 1u);
+    QCOMPARE(summary.heldBackups, 1u);
+    QCOMPARE(journal->dismiss(id).code, Code::Conflict);
+    const auto report = rig.open()->reconcile();
+    QCOMPARE(report.backups.size(), 1u);
+    QCOMPARE(report.backups[0].state, BackupState::Restored);
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
+    summary = journal->list().at(0);
+    QCOMPARE(summary.displaced + summary.heldBackups, 0u);
+    QCOMPARE(summary.state, State::Failed);
+    QVERIFY(rig.open()->reconcile().backups.empty());
+    QCOMPARE(journal->dismiss(id).code, Code::Ok);
+}
+
+void OperationJournalTests::occupiedNameIsReported() {
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "replaced"));
+    const auto journal = rig.open();
+    const auto report = journal->reconcile();
+    QCOMPARE(report.backups.size(), 1u);
+    QCOMPARE(report.backups[0].state, BackupState::TargetOccupied);
+    QCOMPARE(report.backups[0].backupPath, rig.file(".~gb0000000b.tmp"));
+    QCOMPARE(report.backups[0].targetPath, rig.file("a.xmp"));
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kNew);
+    const auto id = report.backups[0].operation;
+    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Conflict);                 // the name is taken
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kNew);
+    QCOMPARE(bytesOf(rig.file(".~gb0000000b.tmp")), kOld);
+    QCOMPARE(journal->trashBackup(id, 0).code, Code::Ok);
+    QCOMPARE(rig.trash.moved, QStringList{rig.file(".~gb0000000b.tmp")});
+    QCOMPARE(bytesOf(rig.trash.bin + "/.~gb0000000b.tmp"), kOld);
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Done);
+    QVERIFY(rig.open()->reconcile().backups.empty());
+    QCOMPARE(journal->trashBackup(id, 0).code, Code::Conflict);
+    QCOMPARE(journal->dismiss(id).code, Code::Ok);
+}
+
+void OperationJournalTests::otherFileAtTheHeldNameStays() {
+    Rig rig;
+    QVERIFY(rig.crash("case", "away"));
+    const QString held = rig.file(".tmp_rename_0a");
+    QVERIFY(QFile::rename(held, rig.file("moved by the user.jpg")));
+    QVERIFY(writeBytes(held, cstest::makeData(5000, 9)));
+    const auto journal = rig.open();
+    for (int start = 0; start < 2; ++start) {
+        const auto report = rig.open()->reconcile();
+        QCOMPARE(report.backups.size(), 1u);
+        QCOMPARE(report.backups[0].state, BackupState::IdentityMismatch);
+        QVERIFY(!QFile::exists(rig.file("a.jpg")));
+        QCOMPARE(bytesOf(held), cstest::makeData(5000, 9));
+    }
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Unknown);
+}
+
+void OperationJournalTests::vanishedHeldFileIsNoFinding() {
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "away"));
+    QVERIFY(QFile::rename(rig.file(".~gb0000000b.tmp"), rig.file("a.xmp")));      // the user put it back by hand
+    const auto report = rig.open()->reconcile();
+    QVERIFY(report.backups.empty());
+    QCOMPARE(tally(report), (QList<int>{0, 1, 0, 1, 0}));
+
+    Rig later;                                                                     // or between two starts
+    QVERIFY(later.crash("sidecar", "replaced"));
+    const auto journal = later.open();
+    QCOMPARE(journal->reconcile().backups.size(), 1u);
+    QVERIFY(QFile::remove(later.file(".~gb0000000b.tmp")));
+    QCOMPARE(journal->list().at(0).heldBackups, 1u);
+    QVERIFY(later.open()->reconcile().backups.empty());
+    QCOMPARE(journal->list().at(0).heldBackups, 0u);
+}
+
+void OperationJournalTests::failedMoveBackIsReportedNotRetried() {
+    Rig rig;
+    QVERIFY(rig.crash("case", "away"));
+    const QString held = rig.file(".tmp_rename_0a");
+    const QByteArray photo = bytesOf(held);
+    detail::setHookForTesting([](Point p, const QString&) { return p == Point::MoveBack; });
+    const auto journal = rig.open();
+    const auto first = journal->reconcile();
+    QCOMPARE(first.backups.size(), 1u);
+    QCOMPARE(first.backups[0].state, BackupState::RestoreFailed);
+    QCOMPARE(first.backups[0].backupPath, held);
+    QVERIFY(first.backups[0].message.contains("access denied"));
+    detail::setHookForTesting({});                                                // the cause is gone
+    detail::limits().retained = 0;
+    QVERIFY(serve(*journal, "folder", rig.media(), {}));
+    const auto second = rig.open()->reconcile();
+    QCOMPARE(second.backups.size(), 1u);
+    QCOMPARE(second.backups[0].state, BackupState::RestoreFailed);
+    QVERIFY(second.backups[0].message.contains("access denied"));
+    QVERIFY(second.operations.empty());
+    QCOMPARE(bytesOf(held), photo);
+    QVERIFY(!QFile::exists(rig.file("a.jpg")));
+    const auto id = first.backups[0].operation;
+    QCOMPARE(journal->dismiss(id).code, Code::Conflict);
+    QCOMPARE(journal->list().size(), 1u);
+    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Ok);
+    QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
+    QVERIFY(!QFile::exists(held));
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Pending);
+    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Conflict);
+    QVERIFY(rig.open()->reconcile().backups.empty());
+    QCOMPARE(journal->dismiss(id).code, Code::Ok);
+}
+
+void OperationJournalTests::heldFileGoesToTheGivenTrash() {
+    Rig rig;
+    QVERIFY(rig.crash("case", "away"));
+    detail::setHookForTesting([](Point p, const QString&) { return p == Point::MoveBack; });
+    const auto journal = rig.open();
+    const auto id = journal->reconcile().backups.at(0).operation;
+    rig.trash.fails = true;
+    const Status refused = journal->trashBackup(id, 0);
+    QCOMPARE(refused.code, Code::Unwritable);
+    QCOMPARE(refused.detail, QString("no trash here"));
+    QVERIFY(QFile::exists(rig.file(".tmp_rename_0a")));                           // never deleted instead
+    QCOMPARE(journal->list().at(0).heldBackups, 1u);
+    rig.trash.fails = false;
+    QCOMPARE(journal->trashBackup(id, 0).code, Code::Ok);
+    QVERIFY(QFile::exists(rig.trash.bin + "/.tmp_rename_0a"));
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Failed);
+    QCOMPARE(journal->list().at(0).heldBackups, 0u);
+}
+
+void OperationJournalTests::unrecordedHeldFileIsNeverTouched() {
+    Rig rig;
+    const QStringList strangers{".tmp_rename_ff", ".~gb000000ff.tmp", ".~gl000000ff.tmp"};
+    for (const QString& name : strangers) QVERIFY(writeBytes(rig.media() + "/" + name, name.toUtf8()));
+    QVERIFY(rig.crash("copy", "copying"));
+    const auto report = rig.open()->reconcile();
+    QVERIFY(report.backups.empty());
+    QCOMPARE(tally(report)[3], 1);
+    for (const QString& name : strangers) QCOMPARE(bytesOf(rig.media() + "/" + name), name.toUtf8());
+}
+
+void OperationJournalTests::damagedPreimageStaysUnknown() {
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "mutated"));
+    const QString preimage = QDir(rig.journalDir()).filePath(QDir(rig.journalDir()).entryList({"pre-*"}).value(0));
+    QVERIFY(writeBytes(preimage, kNew));
+    const auto journal = rig.open();
+    QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 0, 1, 0, 0}));
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Unknown);
+    QCOMPARE(resultOf(*journal).undo, 0u);
+    QVERIFY(QFile::exists(preimage));
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kNew);
+}
+
+void OperationJournalTests::changedFileIsNotSealed() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.kind = Kind::SidecarWrite; header.itemCount = 1;
+    auto operation = journal->begin(header, nullptr);
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->sealPreimage(0).code, Code::Conflict);                    // no intent yet
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QVERIFY(writeBytes(intent.target, kOld + "edited meanwhile"));
+    QCOMPARE(operation->sealPreimage(0).code, Code::Conflict);
+    QVERIFY(!QFile::exists(intent.preimagePath));
+}
+
+void OperationJournalTests::preimageOutlivesACrashInReconcile() {
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "sealed"));
+    QVERIFY(rig.killed({"--reconcile-kill"}));
+    const auto journal = rig.open();
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Pending);                       // recorded before the preimage was removed
+    journal->reconcile();
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Pending);
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
+}
+
+void OperationJournalTests::crashBetweenLinkAndUnlink() {
+#ifdef Q_OS_WIN
+    QSKIP("Windows moves the file back in one step (MoveFileExW); the link and unlink pair exists only on POSIX.");
+#else
+    for (const char* what : {"case", "sidecar"}) {
+        Rig rig;
+        const QString name = rig.file(QByteArray(what) == "case" ? "a.jpg" : "a.xmp");
+        const QString held = rig.file(QByteArray(what) == "case" ? ".tmp_rename_0a" : ".~gb0000000b.tmp");
+        const TargetSnapshot before = snapshot(name);
+        const QByteArray bytes = bytesOf(name);
+        QVERIFY(rig.crash(what, "away"));
+        QVERIFY(rig.killed({"--restore-kill"}));
+        QVERIFY(QFile::exists(name) && QFile::exists(held));                      // two names of one file
+        QVERIFY(snapshot(name).identity == snapshot(held).identity);
+        const auto journal = rig.open();
+        const auto report = journal->reconcile();
+        QVERIFY(report.backups.empty());                                          // nothing to report
+        QCOMPARE(tally(report)[1], 1);
+        QVERIFY(!QFile::exists(held));
+        QVERIFY(snapshot(name).identity == before.identity);
+        QCOMPARE(bytesOf(name), bytes);
+        QCOMPARE(journal->list().at(0).heldBackups, 0u);
+    }
+#endif
+}
+
+void OperationJournalTests::pruningKeepsWhatIsNeeded() {
+    Rig rig;
+    QVERIFY(rig.crash("trash", "intent"));                                        // interrupted, the oldest of all
+    QVERIFY(rig.crash("sidecar", "replaced"));                                    // holds a file
+    const auto journal = rig.open();
+    const auto interrupted = journal->list();
+    QCOMPARE(interrupted.size(), 2u);
+    const auto complete = [&] {
+        auto operation = journal->begin({}, nullptr);
+        if (operation) operation->setState(State::Completed);
+        return operation ? operation->id().value : 0;
+    };
+    const quint64 oldest = complete();
+    for (int i = 1; i < kMaxRetainedOperations; ++i) QVERIFY(complete());
+    const auto ids = [&] { QList<quint64> all; for (const auto& s : journal->list(1000)) all << s.id.value; return all; };
+    QCOMPARE(ids().size(), kMaxRetainedOperations + 2);
+    QVERIFY(ids().contains(oldest));
+    QVERIFY(complete());                                                          // the 201st
+    QCOMPARE(ids().size(), kMaxRetainedOperations + 2);
+    QVERIFY(!ids().contains(oldest));
+    for (const auto& s : interrupted) QVERIFY(ids().contains(s.id.value));
+    QCOMPARE(journal->list().size(), std::size_t(kMaxRetainedOperations));        // newest first
+    QVERIFY(journal->list().front().createdMs >= journal->list().back().createdMs);
+}
+
+void OperationJournalTests::sizeLimitHolds() {
+    Rig rig;
+    const auto used = [&] { qint64 sum = 0; for (const auto& f : QDir(rig.journalDir()).entryInfoList({"op-*.gjl", "pre-*"})) sum += f.size(); return sum; };
+    QCOMPARE(detail::limits().journalBytes, kMaxJournalBytes);
+    QCOMPARE(detail::limits().operationBytes, kMaxOperationFileBytes);
+    detail::limits().journalBytes = 64 * 1024;
+    const QByteArray sidecar(20 * 1024, 's');
+    QVERIFY(writeBytes(rig.file("a.xmp"), sidecar));
+    const auto journal = rig.open();
+    QVERIFY(serve(*journal, "folder", rig.media(), {}));
+    const quint64 first = journal->list().at(0).id.value;
+    for (int i = 0; i < 6; ++i) {                                                 // each keeps a 20 KiB preimage
+        QVERIFY(writeBytes(rig.file("a.xmp"), sidecar));
+        QVERIFY(serve(*journal, "sidecar", rig.media(), {}));
+        QVERIFY2(used() <= detail::limits().journalBytes, qPrintable(QString::number(used())));
+    }
+    for (const auto& s : journal->list()) QVERIFY(s.id.value != first);           // the oldest went first
+    // Nothing left to prune can make room: the item is refused, its file untouched, and no half copy stays.
+    QVERIFY(writeBytes(rig.file("a.xmp"), QByteArray(65 * 1024, 'b')));
+    OperationHeader header;
+    header.kind = Kind::SidecarWrite; header.itemCount = 1;
+    auto operation = journal->begin(header, nullptr);
+    QVERIFY(operation);
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QCOMPARE(operation->sealPreimage(0).code, Code::LimitExceeded);
+    QVERIFY(!QFile::exists(intent.preimagePath));
+    // An operation that can't fit is refused by begin, before anything is changed.
+    header.itemCount = 1000;
+    Status status;
+    QVERIFY(!journal->begin(header, &status));
+    QCOMPARE(status.code, Code::LimitExceeded);
+}
+
+void OperationJournalTests::refusedWithoutAJournal() {
+    static_assert(requiresJournal(Kind::SidecarWrite) && !requiresJournal(Kind::Trash) && !requiresJournal(Kind::Copy));
+    Status status;
+    Rig rig;
+    QVERIFY(writeBytes(rig.temp.filePath("file"), "x"));
+    QVERIFY(!OperationJournal::open(rig.temp.filePath("file/journal"), &status, &rig.trash));
+    QCOMPARE(status.code, Code::Unwritable);
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.kind = Kind::SidecarWrite; header.itemCount = 1;
+    const auto refused = [&] {
+        const QStringList before = entriesIn(rig.journalDir());
+        status = {};
+        const bool none = !journal->begin(header, &status) && status.code == Code::Unwritable;
+        return none && entriesIn(rig.journalDir()) == before && bytesOf(rig.file("a.xmp")) == kOld;
+    };
+    QVERIFY(QDir().mkpath(rig.journalDir() + "/journal.lock"));                   // on every platform and for every account
+    QVERIFY(refused());
+    QVERIFY(QDir().rmdir(rig.journalDir() + "/journal.lock"));
+#ifdef Q_OS_WIN
+    const QString native = QDir::toNativeSeparators(rig.journalDir());
+    QCOMPARE(QProcess::execute("icacls", {native, "/deny", "*S-1-1-0:(WD,AD)"}), 0);
+    const auto restore = qScopeGuard([&] { QProcess::execute("icacls", {native, "/remove:d", "*S-1-1-0"}); });
+#else
+    if (::geteuid() == 0) QSKIP("root ignores folder permissions; the case above covers the refusal.");
+    QVERIFY(QFile::setPermissions(rig.journalDir(), QFile::ReadOwner | QFile::ExeOwner));
+    const auto restore = qScopeGuard([&] { QFile::setPermissions(rig.journalDir(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner); });
+#endif
+    QCOMPARE(journal->probe().code, Code::Unwritable);
+    QVERIFY(refused());
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    if (argc > 1 && QByteArray(argv[1]).startsWith("--")) return childMain(app.arguments());
+    OperationJournalTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+#include "operation_journal_tests.moc"

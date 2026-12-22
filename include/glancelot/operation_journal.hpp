@@ -132,7 +132,7 @@ public:
     // operation returns its good prefix with Status Corrupt.
     std::vector<ItemRecord> items(OperationId operation, quint32 first, std::size_t max, Status* status) const;
     // Interrupted operations not yet reconciled whose lock is free (owner process gone), and any operation with heldBackups or
-    // displaced items. Probes the filesystem with exact stats; never re-executes; resolves Unknown items to done or not started
+    // displaced items. Probes exact paths, and for in-place writes also compares checksums; never re-executes; resolves Unknown items to done or not started
     // with evidence and records the pass durably.
     struct Reconciled {
         OperationId id;
