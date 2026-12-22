@@ -1,0 +1,10 @@
+********* Start testing of CommandRoutingTests *********
+PASS   : CommandRoutingTests::initTestCase()
+PASS   : CommandRoutingTests::explicitRouteExecutesOnce()
+PASS   : CommandRoutingTests::defaultKeysExecuteOnce()
+PASS   : CommandRoutingTests::storageProfileIsControllerOnly()
+PASS   : CommandRoutingTests::folderHistoryStepsOnceOnEveryRoute()
+PASS   : CommandRoutingTests::mainQmlLoadsWithoutQmlWarnings()
+PASS   : CommandRoutingTests::cleanupTestCase()
+Totals: 7 passed, 0 failed, 0 skipped, 0 blacklisted, 9661ms
+********* Finished testing of CommandRoutingTests *********

@@ -1,0 +1,16 @@
+********* Start testing of FilterTests *********
+PASS   : FilterTests::initTestCase()
+PASS   : FilterTests::filterSpecBasics()
+PASS   : FilterTests::directoryModelFilterMatches()
+PASS   : FilterTests::directoryModelSelectedCountWithFilter()
+PASS   : FilterTests::directoryModelTemporaryFilterClearsOnFolderChange()
+PASS   : FilterTests::directoryModelPersistentFilterSurvivesFolderChange()
+PASS   : FilterTests::viewerControllerFilterCommands()
+PASS   : FilterTests::viewerIntraFolderNavigationObeysFilter()
+PASS   : FilterTests::viewerCrossingSuccessClearsTemporaryFilter()
+PASS   : FilterTests::viewerCrossingSuccessRetainsPersistentFilter()
+PASS   : FilterTests::viewerCrossingFailurePreservesTemporaryFilter()
+PASS   : FilterTests::viewerTraversalCrossingClearsTemporaryFilter()
+PASS   : FilterTests::cleanupTestCase()
+Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 2946ms
+********* Finished testing of FilterTests *********
