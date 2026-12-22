@@ -323,6 +323,12 @@ private slots:
     void neededPreimageIsNeverDeleted_data();
     void neededPreimageIsNeverDeleted();
     void onlyPointerToAPartialIsNotPruned();
+    void unreadableFileLeavesTheRecordAsItIs_data();
+    void unreadableFileLeavesTheRecordAsItIs();
+    void restoredFileThatCannotBeReadIsNotDoneLater();
+    void preimageGoesOnlyAfterTheOutcomeIsWritten();
+    void cutRecordKeepsItsPreimages_data();
+    void cutRecordKeepsItsPreimages();
     void fullJournalRefusesInsteadOfDeleting();
     void sealingDoesNotSlowDown();
     // 12, 13. Bounds, no journal
@@ -1254,6 +1260,135 @@ void OperationJournalTests::onlyPointerToAPartialIsNotPruned() {
     QVERIFY(prunedPast(*journal, id));
 }
 
+namespace {
+enum class Block { Cancel, OpenElsewhere };
+// One start of the viewer that can't hash `path`: it is closing, or another program has the file open.
+void startWithout(OperationJournal& journal, const QString& path, Block block) {
+    std::stop_source stop;
+    if (block == Block::Cancel) {
+        // After the item was begun: the look at the file comes right before its hash.
+        detail::setHookForTesting([&](Point p, const QString& at) { if (p == Point::Look && at == path) stop.request_stop(); return false; });
+        journal.reconcile(stop.get_token());
+        detail::setHookForTesting({});
+        return;
+    }
+#ifdef Q_OS_WIN
+    const HANDLE open = CreateFileW(cstest::nativeW(path).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    journal.reconcile();
+    CloseHandle(open);
+#else
+    QFile::setPermissions(path, QFile::WriteOwner);
+    journal.reconcile();
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+#endif
+}
+}
+// Review round 2, R2-1: the record knows that the replace failed, and a start that can't read the file must not forget it.
+void OperationJournalTests::unreadableFileLeavesTheRecordAsItIs_data() {
+    QTest::addColumn<int>("block"); QTest::addColumn<bool>("preimage");
+    QTest::newRow("closing during the hash") << int(Block::Cancel) << false;
+    QTest::newRow("file open elsewhere") << int(Block::OpenElsewhere) << false;
+    QTest::newRow("preimage open elsewhere") << int(Block::OpenElsewhere) << true;
+}
+void OperationJournalTests::unreadableFileLeavesTheRecordAsItIs() {
+    QFETCH(int, block); QFETCH(bool, preimage);
+#ifndef Q_OS_WIN
+    if (Block(block) == Block::OpenElsewhere && ::geteuid() == 0) QSKIP("root reads every file.");
+#endif
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, true)};
+    const QString kept = rig.journalDir() + "/pre-" + detail::hex(id.value) + "-0.bin";
+    detail::setHookForTesting([](Point p, const QString&) { return p == Point::MoveBack; });
+    QCOMPARE(journal->reconcile().backups.at(0).state, BackupState::RestoreFailed);           // start 1
+    detail::setHookForTesting({});
+    QVERIFY(QFile::remove(rig.file(".~gb0000000b.tmp")) && writeBytes(rig.file("a.xmp"), kNew));
+    for (int start = 0; start < 2; ++start) {
+        startWithout(*journal, preimage ? kept : rig.file("a.xmp"), Block(block));       // start 2
+        QCOMPARE(resultOf(*journal).outcome, Outcome::OriginalDisplaced);
+        QCOMPARE(journal->dismiss(id).code, Code::Conflict);
+    }
+    rig.open()->reconcile();                                                                  // start 3
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Unknown);
+    QVERIFY(prunedPast(*journal, id.value));
+    QCOMPARE(bytesOf(kept), kOld);
+}
+
+// The pass moved the original back and then could not read it. Another program's edit after that is not our result.
+void OperationJournalTests::restoredFileThatCannotBeReadIsNotDoneLater() {
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "away"));
+    const auto journal = rig.open();
+    std::stop_source stop;
+    detail::setHookForTesting([&](Point p, const QString&) { if (p == Point::MoveBack) stop.request_stop(); return false; });
+    journal->reconcile(stop.get_token());
+    detail::setHookForTesting({});
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
+    QVERIFY(QFile::remove(rig.file(".~gl0000000b.tmp")) && writeBytes(rig.file("a.xmp"), kNew));
+    for (int start = 0; start < 2; ++start) rig.open()->reconcile();
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Unknown);
+    QCOMPARE(resultOf(*journal).undo, 0u);
+    // The same when the name is taken while the original is being moved back.
+    Rig taken;
+    QVERIFY(taken.crash("sidecar", "away"));
+    detail::setHookForTesting([&](Point p, const QString&) { if (p == Point::MoveBack) writeBytes(taken.file("a.xmp"), kNew); return false; });
+    const auto other = taken.open();
+    QVERIFY(QFile::remove(taken.file(".~gl0000000b.tmp")));
+    QCOMPARE(other->reconcile().backups.at(0).state, BackupState::TargetOccupied);
+    QCOMPARE(resultOf(*other).outcome, Outcome::Unknown);
+}
+
+void OperationJournalTests::preimageGoesOnlyAfterTheOutcomeIsWritten() {
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "sealed"));
+    const auto journal = rig.open();
+    const auto kept = [&] { return QDir(rig.journalDir()).entryList({"pre-*"}).size(); };
+    detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });      // a full disk
+    journal->reconcile();
+    detail::setHookForTesting({});
+    QCOMPARE(kept(), 1);
+    QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 1, 0, 0, 0}));
+    QCOMPARE(kept(), 0);
+}
+
+// Review round 2, R2-2: the end of a record is lost. What it kept is still on the disk and proves that something was started.
+void OperationJournalTests::cutRecordKeepsItsPreimages_data() {
+    QTest::addColumn<int>("lines"); QTest::addColumn<bool>("torn");
+    for (const int lines : {1, 2, 3, 6}) for (const bool torn : {false, true}) QTest::addRow("%d lines%s", lines, torn ? " and a half" : "") << lines << torn;
+}
+void OperationJournalTests::cutRecordKeepsItsPreimages() {
+    QFETCH(int, lines); QFETCH(bool, torn);
+    Rig rig;
+    const auto journal = rig.open();
+    quint64 id{};
+    {
+        OperationHeader header;
+        header.kind = Kind::SidecarWrite; header.itemCount = 2;
+        const auto operation = journal->begin(header, nullptr);
+        id = operation->id().value;
+        QVERIFY(writeBytes(rig.file("b.xmp"), kOld));
+        for (quint32 i = 0; i < 2; ++i) {                                         // header; intent, grant, seal, outcome; intent, seal
+            const QString path = rig.file(i ? "b.xmp" : "a.xmp");
+            QCOMPARE(operation->recordIntents({sidecarIntent(path, *operation, i)}).code, Code::Ok);
+            QCOMPARE(operation->sealPreimage(i).code, Code::Ok);
+            QVERIFY(writeBytes(path, kNew));
+            if (i == 0) QCOMPARE(operation->recordOutcomes({{0, Outcome::Done, {}, {}, {}, 16, {}}}).code, Code::Ok);
+        }
+    }
+    QVERIFY(QFile::remove(rig.file("a.xmp")) && QFile::remove(rig.file("b.xmp")));
+    const QByteArrayList whole = bytesOf(rig.onlyRecord()).split('\n');
+    QByteArray cut = whole.first(lines).join('\n') + '\n';
+    if (torn) cut += whole[lines].first(whole[lines].size() / 2);
+    QVERIFY(writeBytes(rig.onlyRecord(), cut));
+    for (int start = 0; start < 2; ++start) rig.open()->reconcile();
+    const auto summary = rig.open()->list().at(0);
+    QVERIFY(summary.unknown > 0);
+    QCOMPARE(summary.notStarted, 0u);
+    QCOMPARE(journal->dismiss({id}).code, Code::Conflict);
+    QVERIFY(prunedPast(*journal, id));
+    QCOMPARE(QDir(rig.journalDir()).entryList({"pre-*"}).size(), 2);
+}
+
 void OperationJournalTests::fullJournalRefusesInsteadOfDeleting() {
     Rig rig;
     const auto journal = rig.open();
@@ -1277,6 +1412,9 @@ void OperationJournalTests::fullJournalRefusesInsteadOfDeleting() {
 
 void OperationJournalTests::sealingDoesNotSlowDown() {
     Rig rig;
+    QVERIFY(rig.crash("trash", "intent"));                                        // interrupted ones stay, so there may be many
+    const QString interrupted = QFileInfo(rig.onlyRecord()).fileName();
+    int reread = 0;
     const auto journal = rig.open();
     constexpr quint32 count = 256;
     const QByteArray data(64 * 1024, 's');
@@ -1284,8 +1422,12 @@ void OperationJournalTests::sealingDoesNotSlowDown() {
     OperationHeader header;
     header.kind = Kind::SidecarWrite; header.itemCount = count;
     auto operation = journal->begin(header, nullptr);
-    int measured = 0;                                                             // each one reads every record in the journal
-    detail::setHookForTesting([&](Point p, const QString&) { measured += p == Point::MakeRoom; return false; });
+    int measured = 0;
+    detail::setHookForTesting([&](Point p, const QString& path) {
+        measured += p == Point::MakeRoom;
+        reread += p == Point::Scan && path.endsWith(interrupted);
+        return false;
+    });
     const auto record = [&](quint32 first, quint32 last) {
         std::vector<ItemIntent> batch;
         for (quint32 i = first; i < last; ++i) batch.push_back(sidecarIntent(rig.media() + QString("/s%1.xmp").arg(i), *operation, i));
@@ -1296,6 +1438,7 @@ void OperationJournalTests::sealingDoesNotSlowDown() {
         QCOMPARE(operation->sealPreimage(i).code, Code::Ok);
     }
     QVERIFY2(measured <= 4, qPrintable(QString::number(measured)));               // 4 batches; one per item would be 256
+    QCOMPARE(reread, 0);                                                          // begin() read it; it has not changed since
     std::vector<ItemOutcome> all;
     for (quint32 i = 0; i < count; ++i) all.push_back({i, Outcome::Done, {}, {}, {}, 0, {}});
     QCOMPARE(operation->recordOutcomes(all).code, Code::Ok);

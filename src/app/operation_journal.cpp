@@ -34,6 +34,10 @@ bool quiet(const OperationSummary& s, quint32 unresolved) {
 // Finished, with a known result for every item, so its preimages are only undo history. An Unknown item's preimage may be the
 // last copy of a file, and its record the only pointer to a held file or a partial.
 bool prunable(const OperationSummary& s, quint32 unresolved) { return terminal(s.state) && unresolved == 0 && quiet(s, unresolved); }
+struct ByIndex {
+    bool operator()(const ItemState& item, qint64 index) const { return item.index < index; }
+    bool operator()(qint64 index, const ItemState& item) const { return index < item.index; }
+};
 const QString kJournalFull = QStringLiteral("the journal is full, and everything in it is still needed");
 }
 
@@ -60,17 +64,32 @@ bool Core::lockJournal(FileLock& lock, int timeoutMs, Status* status) const {
 }
 bool Core::ownerGone(quint64 id) const { FileLock probe(lockPath(id)); return probe.acquire(0); }
 
-bool Core::hasPreimages(quint64 id) const {
-    return QDirIterator(dir, {QStringLiteral("pre-%1-*.bin").arg(hex(id))}, QDir::Files | QDir::Hidden).hasNext();
+std::vector<qint64> Core::preimagesOf(quint64 id) const {
+    std::vector<qint64> found;
+    const QString prefix = QStringLiteral("pre-%1-").arg(hex(id));
+    QDirIterator it(dir, {prefix + QStringLiteral("*.bin")}, QDir::Files | QDir::Hidden);
+    while (it.hasNext()) {
+        bool ok = false;
+        const qint64 index = QFileInfo(it.next()).completeBaseName().mid(prefix.size()).toUInt(&ok);
+        found.push_back(ok ? index : -1);
+    }
+    return found;
+}
+bool Core::cutShort(quint64 id, const Scan& scan) const {
+    const auto kept = preimagesOf(id);
+    return std::any_of(kept.begin(), kept.end(), [&](qint64 index) { return !std::binary_search(scan.items.begin(), scan.items.end(), index, ByIndex{}); });
 }
 bool Core::mayRemove(quint64 id, const Scan& scan, Why why) const {
-    // begin() never returned for a record without a header, so it has no preimages. If it has, the record was damaged later.
-    if (scan.health == Health::Empty) return !hasPreimages(id);
-    if (scan.health != Health::Good) return false;
-    const OperationSummary s = summarize(id, scan);
-    if (why == Why::Prune) return prunable(s, scan.unresolved());
-    return quiet(s, scan.unresolved()) && std::none_of(scan.items.begin(), scan.items.end(), [&](const ItemState& item) {
-        return item.outcome == Outcome::Unknown && QFileInfo::exists(preimagePath(id, item.index));
+    if (scan.health != Health::Good && scan.health != Health::Empty) return false;
+    if (scan.health == Health::Good) {
+        const OperationSummary s = summarize(id, scan);
+        if (why == Why::Prune ? !prunable(s, scan.unresolved()) : !quiet(s, scan.unresolved())) return false;
+    }
+    // Asked of the disk, not of the record: the end of a record can be lost, and then it doesn't mention what it kept.
+    const auto kept = preimagesOf(id);
+    return std::all_of(kept.begin(), kept.end(), [&](qint64 index) {
+        const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), index, ByIndex{});
+        return item != scan.items.end() && item->index == index && item->outcome != Outcome::Unknown;
     });
 }
 
@@ -106,11 +125,11 @@ Core::Entry Core::entry(quint64 id) {
     const qint64 size = info.size(), stamp = info.lastModified().toMSecsSinceEpoch();
     if (const auto known = index.constFind(id); known != index.constEnd() && known->fileBytes == size && known->stamp == stamp) return *known;
     Scan scan = scanFile(operationPath(id));
-    if (scan.health == Health::Empty && hasPreimages(id)) scan.health = Health::Corrupt;
+    if (scan.health == Health::Empty && !preimagesOf(id).empty()) scan.health = Health::Corrupt;
     Entry e{summarize(id, scan), scan.health, scan.unresolved(), size, stamp, scan.reserve};
     index.remove(id);
-    // Only records nobody writes to any more are worth remembering.
-    if (scan.health == Health::Good && quiet(e.summary, e.unresolved)) { index.insert(id, e); ++indexStale; }
+    // Records only grow, so an unchanged size means an unchanged record. Without this, every measurement reads all interrupted ones.
+    if (scan.health == Health::Good) { index.insert(id, e); indexStale += quiet(e.summary, e.unresolved); }
     return e;
 }
 void Core::loadIndex() {
@@ -139,6 +158,7 @@ void Core::saveIndex() {
     QJsonArray rows;
     for (auto it = index.cbegin(); it != index.cend(); ++it) {
         const OperationSummary& s = it->summary;
+        if (!quiet(s, it->unresolved)) continue;        // its held files and grants are not in the rows
         rows.append(QJsonObject{{"id", hex(it.key())}, {"header", headerJson(s.header)}, {"state", int(s.state)}, {"reconciled", s.reconciled},
             {"done", qint64(s.done)}, {"failed", qint64(s.failed)}, {"unknown", qint64(s.unknown)}, {"notStarted", qint64(s.notStarted)},
             {"undo", qint64(s.undoAvailable)}, {"revision", qint64(s.revision)}, {"created", s.createdMs}, {"updated", s.updatedMs},
@@ -155,7 +175,7 @@ bool Core::remove(quint64 id, Why why) {
     }
     // Preimages first: a crash in between leaves a record without them, never a file that no record names.
     QDirIterator it(dir, {QStringLiteral("pre-%1-*.bin").arg(hex(id))}, QDir::Files | QDir::Hidden);
-    while (it.hasNext()) QFile::remove(it.next());
+    while (it.hasNext()) if (!QFile::remove(it.next())) return false;      // open elsewhere: the record stays, for another try
     if (!QFile::remove(operationPath(id))) return false;
     QFile::remove(lockPath(id));
     index.remove(id);
@@ -169,7 +189,8 @@ bool Core::makeRoom(qint64 need, qint64* spare) {
     QHash<quint64, qint64> bytes;
     QDirIterator preimages(dir, {QStringLiteral("pre-*.bin")}, QDir::Files | QDir::Hidden);
     while (preimages.hasNext()) {
-        const QFileInfo info(preimages.next());
+        preimages.next();
+        const QFileInfo info = preimages.fileInfo();        // the size comes with the listing; asking for each file takes seconds
         bytes[QStringView(info.fileName()).sliced(4).first(std::min<qsizetype>(16, info.fileName().size() - 4)).toULongLong(nullptr, 16)] += info.size();
     }
     for (const qint64 size : std::as_const(bytes)) total += size;
@@ -219,6 +240,7 @@ std::unique_ptr<Claim> claim(const Core& core, quint64 id) {
     case Health::Future: return refuse(Code::Conflict, "a newer version wrote this record");
     default: return refuse(Code::Conflict, "no such operation");
     }
+    if (core.cutShort(id, c->scan)) return refuse(Code::Corrupt, "the end of the operation's record is lost");
     if (!c->log.open(core.operationPath(id), c->scan.goodBytes)) return refuse(Code::Unwritable, "the operation's record can't be written");
     c->status = okStatus();
     return c;
@@ -319,7 +341,11 @@ std::vector<OperationSummary> OperationJournal::list(std::size_t max) const {
             journalLock.release();
             if (gone) e = core.entry(id);
             if (open() && !gone) { e.summary.notStarted += e.summary.unknown; e.summary.unknown = 0; }
-            else if (open()) e.summary.state = State::Interrupted;
+            else if (open()) {
+                e.summary.state = State::Interrupted;
+                // The lost part of the record may have been about any of them.
+                if (core.cutShort(id, scanFile(core.operationPath(id)))) { e.summary.unknown += e.summary.notStarted; e.summary.notStarted = 0; }
+            }
         } else if (open()) {
             e.summary.state = State::Interrupted;
         }

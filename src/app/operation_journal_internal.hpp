@@ -28,6 +28,7 @@ enum class Point {
     MoveBackLinked,  // POSIX: the original name exists again, the held name is not unlinked yet
     OutcomeDurable,  // reconcile has recorded outcomes and has not removed the preimages it no longer needs
     MakeRoom,        // the whole journal is about to be measured
+    Scan,            // a record is about to be read from start to end
 };
 using Hook = std::function<bool(Point point, const QString& path)>;
 void setHookForTesting(Hook hook);
@@ -116,7 +117,9 @@ public:
     // Every operation lock is taken while journal.lock is held, so a free lock always means "no owner".
     bool lockJournal(FileLock& lock, int timeoutMs, Status* status) const;
     bool ownerGone(quint64 id) const;                   // needs journal.lock
-    bool hasPreimages(quint64 id) const;
+    // The items that have a preimage on the disk; -1 for a name that can't be read.
+    std::vector<qint64> preimagesOf(quint64 id) const;
+    bool cutShort(quint64 id, const Scan& scan) const;  // a preimage no intent names: the end of the record is lost. Needs a free operation lock
     struct Entry { OperationSummary summary; Health health{Health::Good}; quint32 unresolved{}; qint64 fileBytes{}, stamp{}, reserve{}; };
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
     // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit. False when they don't fit

@@ -190,6 +190,7 @@ bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, 
 Scan scanFile(const QString& path) {
     Scan scan;
     QFile file(path);
+    hook(Point::Scan, path);
     if (!file.exists()) return scan;
     scan.health = Health::Corrupt;      // until a header says otherwise; also a file that can't be read
     if (!file.open(QIODevice::ReadOnly)) return scan;
