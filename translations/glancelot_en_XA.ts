@@ -643,6 +643,10 @@
 <context>
     <name>Main</name>
     <message>
+        <source>Open “%1”</source>
+        <translation>[Õpéñ “%1”]</translation>
+    </message>
+    <message>
         <source>%1 of %2 so far</source>
         <translation>[%1 õf %2 sõ fàr]</translation>
     </message>
@@ -1718,6 +1722,18 @@
 </context>
 <context>
     <name>PhotoGrid</name>
+    <message>
+        <source>1 selected item is no longer in this folder.</source>
+        <translation>[1 séléçtéd îtém îs ñõ lõñgér îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>%1 selected items are no longer in this folder.</source>
+        <translation>[%1 séléçtéd îtéms àré ñõ lõñgér îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>“%1” is no longer in this folder.</source>
+        <translation>[“%1” îs ñõ lõñgér îñ thîs fõldér.]</translation>
+    </message>
     <message>
         <source>Up one folder</source>
         <translation>[Ûp õñé fõldér]</translation>

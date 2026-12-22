@@ -105,8 +105,30 @@ Rectangle {
     signal deleteRequested(var paths)
     property bool deleteBlocked: false // every item here is on a read-only drive
     readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
-    // The selected paths, or the cursor item when nothing is selected.
+    // MENU-TARGET. What the context menu was opened on, for as long as it is open: {file, kind, files}. `file` is the one under
+    // the pointer and `files` the whole selection. Every command issued then acts on these paths, whatever the cursor, the
+    // selection or the rows have become. Null for a menu on the empty area.
+    property var menuTarget: null
+    readonly property bool menuHasFile: menuTarget !== null
+    // For a command on one file. "" when it has gone, after saying so. A listing in progress can't tell yet.
+    function menuFile() {
+        const file = menuTarget.file
+        if (fileGrid.rowOf(file) >= 0 || fileGrid.loading || fileGrid.arriving) return file
+        showNotice(qsTr("“%1” is no longer in this folder.").arg(file.slice(file.lastIndexOf("/") + 1)))
+        return ""
+    }
+    // For Copy: the menu's files without those that have gone, after saying so.
+    function menuFilesLeft() {
+        const files = menuTarget.files
+        const left = fileGrid.loading || fileGrid.arriving ? files : files.filter(file => fileGrid.rowOf(file) >= 0)
+        const gone = files.length - left.length
+        if (gone > 0) showNotice(gone === 1 ? qsTr("1 selected item is no longer in this folder.")
+                                            : qsTr("%1 selected items are no longer in this folder.").arg(gone.toLocaleString(Qt.locale(), "f", 0)))
+        return left
+    }
+    // The menu's files, else the selected paths, or the cursor item when nothing is selected.
     function deletionTargets() {
+        if (menuTarget) return menuTarget.files
         const selected = fileGrid.selectedPaths()
         return selected.length ? selected : (selectedPath.length ? [selectedPath] : [])
     }
@@ -285,9 +307,10 @@ Rectangle {
         else restoreViewport(saved)
     }
     function activate() {
-        const row = fileGrid.cursorRow
-        if (!inputEnabled || row < 0) return
-        const path = fileGrid.pathAt(row), kind = fileGrid.kindAt(row)
+        if (!inputEnabled) return
+        const path = menuHasFile ? menuFile() : fileGrid.pathAt(fileGrid.cursorRow)
+        if (!path.length) return
+        const kind = menuHasFile ? menuTarget.kind : fileGrid.kindAt(fileGrid.cursorRow)
         if (kind === "folder") { noticeText = ""; viewer.navigateDirectory(path); return }
         if (kind === "image") { if (!viewer.isCurrentImage(path)) viewer.open(path); itemActivated(path); return }
         // Unsupported files are never decoded, previewed or launched.
@@ -1318,6 +1341,14 @@ Rectangle {
             else if (id === "grid-zoom-in") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomIn() }
             else if (id === "grid-zoom-out") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomOut() }
             else if (id === "grid-zoom-reset") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.resetZoom() }
+            else if (panel.menuHasFile && (id === "reveal-in-file-manager" || id === "copy-path")) {
+                const file = panel.menuFile()
+                if (file.length) { if (id === "copy-path") viewer.copyFilePath([file]); else viewer.revealInFileManager(file) }
+            }
+            else if (panel.menuHasFile && id === "copy-file") {
+                const files = panel.menuFilesLeft()
+                if (files.length > 0) viewer.copyFileUrls(files)
+            }
             else if (id === "reveal-in-file-manager") {
                 let target = ""
                 const hasGridFocusOrSelection = panel.host.focusWithin(panel) || panel.host.gridScope || panel.selectedCount > 0

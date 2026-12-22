@@ -1413,13 +1413,16 @@ ApplicationWindow {
         canvasMenu.popup(canvas, Math.max(0, Math.min(x, canvas.width - 1)), Math.max(0, Math.min(y, canvas.height - 1)))
     }
     // `row` is the item under the pointer or cursor (-1: empty area). A click outside the selection selects that item
-    // first, like a file manager, so "Move to the Recycle Bin" always names what it will move.
+    // first, like a file manager. The menu then keeps its files: Open acts on the item, "Move to the Recycle Bin" on the
+    // whole selection, and each row names what it will act on. A menu on the empty area has neither row (MENU-TARGET).
     function openGridMenu(x, y, row) {
         if (modalOpen) return
         if (row >= 0 && fileGrid.selectedPaths().indexOf(fileGrid.pathAt(row)) < 0) photoGrid.select(row)
         photoGrid.focusGrid()
+        photoGrid.menuTarget = null // the last menu's
         gridMenu.row = row
-        gridMenu.targets = photoGrid.deletionTargets()
+        gridMenu.targets = row >= 0 ? photoGrid.deletionTargets() : []
+        if (row >= 0) photoGrid.menuTarget = { file: fileGrid.pathAt(row), kind: fileGrid.kindAt(row), files: gridMenu.targets }
         gridMenu.popup(photoGrid, x, y)
     }
     ContextMenu {
@@ -1448,7 +1451,12 @@ ApplicationWindow {
         objectName: "gridContextMenu"
         property int row: -1
         property var targets: []
-        CommandMenuItem { host: app; commandId: "grid-open"; available: gridMenu.row >= 0 }
+        // Later, because a menu closes before the chosen row runs its command.
+        onClosed: Qt.callLater(() => { if (!gridMenu.visible) photoGrid.menuTarget = null })
+        CommandMenuItem {
+            host: app; commandId: "grid-open"; available: gridMenu.row >= 0
+            label: photoGrid.menuHasFile ? app.fillText(qsTr("Open “%1”"), [app.menuName(app.leafName(photoGrid.menuTarget.file))]) : ""
+        }
         CommandMenuItem { host: app; commandId: "grid-up" }
         CommandMenuItem { host: app; commandId: "grid-select-all" }
         MenuRule { visible: gridMenu.targets.length > 0 }
