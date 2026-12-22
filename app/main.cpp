@@ -37,6 +37,7 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QSysInfo>
+#include <QLibraryInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -151,11 +152,25 @@ struct GraphicsEvidence {
     int backend{-1},deviceType{-1};
     QString deviceName;
 };
+// The plugins that ship with the app come first; QT_PLUGIN_PATH can still add kinds that don't, such as input methods.
+// Qt needs an application object to find the app's folder (qt.conf), and this must happen before the real one.
+void useOwnPluginsFirst(char* program) {
+    if(qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))return;
+    QStringList paths;
+    {
+        int count=1;char* values[]{program,nullptr};const QCoreApplication probe(count,values);
+        const auto own=QDir(QLibraryInfo::path(QLibraryInfo::PluginsPath)).canonicalPath();
+        paths=QCoreApplication::libraryPaths();
+        if(!own.isEmpty()){paths.removeAll(own);paths.prepend(own);}
+    }
+    QCoreApplication::setLibraryPaths(paths);
+}
 }
 int main(int argc,char** argv) {
     const auto perfStartupBegin=glancelot::perf::Recorder::nowNs();
     const auto arguments=glancelot::startup::originalArguments(argc,argv);
     const auto originalConfig=glancelot::startup::captureOriginalConfig();
+    useOwnPluginsFirst(argv[0]);
     QCommandLineParser parser;glancelot::startup::configure(parser);
     const auto intent=glancelot::startup::parse(arguments,parser);
     using glancelot::startup::Mode;
