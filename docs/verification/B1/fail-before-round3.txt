@@ -1,4 +1,4 @@
-B1 round 3 fail-before record. Each mutation was applied alone to 35f2185, built, run with the named tests, and reverted.
+B1 round 3 fail-before record. Each mutation was applied alone to 0a9375a, built, run with the named tests, and reverted.
 Windows: MSVC 2022, Qt 6.8.3, offscreen. The Linux section is WSL Ubuntu, GCC, Qt 6.8.3.
 
 === mutation n1-replace-flag
@@ -6,39 +6,39 @@ file: src/app/copy_move_service.cpp
 edit: winPath(to).c_str(), 0) != 0;  ->  winPath(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 FAIL!  : AssetGroupTests::renameNoReplaceNeverReplaces() '!copy_safety::renameNoReplace(a, taken)' returned FALSE. ()
 FAIL!  : AssetGroupTests::aNameTakenDuringAMoveIsNeverReplaced(file) Compared values are not the same
-Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 231ms
+Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 262ms
 === mutation n1-qfile-rename-back
 file: src/app/copy_move_service.cpp
 edit: : copy_safety::renameNoReplace(src, destPath); //  ->  : QFile::rename(src, destPath); //
 FAIL!  : AssetGroupTests::aNameTakenDuringAMoveIsNeverReplaced(file) Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 88ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 100ms
 === mutation n1-qdir-rename-back
 file: src/app/copy_move_service.cpp
 edit: if (copy_safety::renameNoReplace(src, destPath)) {  ->  if (QDir().rename(src, destPath)) {
 FAIL!  : AssetGroupTests::aNameTakenDuringAMoveIsNeverReplaced(folder) Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 88ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 92ms
 === mutation n1-mkpath-back
 file: src/app/copy_move_service.cpp
 edit: return CreateDirectoryW(winPath(path).c_str(), nullptr) != 0;  ->  return QDir().mkpath(path);
 FAIL!  : AssetGroupTests::renameNoReplaceNeverReplaces() '!copy_safety::createNewFolder(dir.filePath("empty"))' returned FALSE. ()
 FAIL!  : AssetGroupTests::aFolderTakenBeforeItIsCreatedIsNeverMergedInto() 'QDir(target.filePath("a")).isEmpty()' returned FALSE. ()
 FAIL!  : AssetGroupTests::aNameTakenDuringAMoveIsNeverReplaced(folder) Compared values are not the same
-Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 197ms
+Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 350ms
 === mutation n1-long-path-reads-free
 file: src/app/numbered_name.cpp
 edit: text.size() >= 240 &&  ->  false &&
 FAIL!  : AssetGroupTests::longPathsMoveAndCountAsTaken() 'detail::occupiedOnDisk(deep + "/a.txt")' returned FALSE. ()
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 65ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 75ms
 === mutation n1-rename-short-paths-only
 file: src/app/copy_move_service.cpp
 edit: MoveFileExW(winPath(from).c_str(), winPath(to).c_str(), 0)  ->  MoveFileExW(QDir::toNativeSeparators(from).toStdWString().c_str(), QDir::toNativeSeparators(to).toStdWString().c_str(), 0)
 FAIL!  : AssetGroupTests::longPathsMoveAndCountAsTaken() Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 76ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 86ms
 === mutation n7-kept-folder-silent
 file: src/app/copy_move_service.cpp
 edit: ? QStringLiteral("SourceKept: the original folder could not be removed.") : QString();  ->  ? QString() : QString();
 FAIL!  : AssetGroupTests::aMovedFolderWhoseSourceStaysIsWarned() Compared lists have different sizes.
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 71ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 76ms
 === mutation n7-incomplete-is-success
 file: src/app/copy_move_service.cpp
 edit: if (!allChildrenOk) return fail(  ->  if (false) return fail(
@@ -46,7 +46,7 @@ FAIL!  : AssetGroupTests::aFolderWithAFailedFileIsIncomplete(copy, a file fails)
 FAIL!  : AssetGroupTests::aFolderWithAFailedFileIsIncomplete(move, a file fails) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderWithAFailedFileIsIncomplete(copy, cancelled) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderWithAFailedFileIsIncomplete(move, cancelled) Compared lists have different sizes.
-Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 257ms
+Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 319ms
 === mutation n2-no-plan-check
 file: src/app/copy_move_service.cpp
 edit: if (enclosing->contains(displayPath(planned.member.path))) {  ->  if (false) {
@@ -62,7 +62,7 @@ FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(copy, alias below it) Comp
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(move, alias below it) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(copy, through an alias) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(move, through an alias) Compared lists have different sizes.
-Totals: 4 passed, 14 failed, 0 skipped, 0 blacklisted, 831ms
+Totals: 4 passed, 14 failed, 0 skipped, 0 blacklisted, 1037ms
 === mutation n2-no-worker-check
 file: src/app/copy_move_service.cpp
 edit: if (enclosing->contains(item.source)) {  ->  if (false) {
@@ -78,13 +78,13 @@ FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(copy, alias to it) Compare
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(move, alias to it) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(copy, alias below it) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(move, alias below it) Compared lists have different sizes.
-Totals: 2 passed, 16 failed, 0 skipped, 0 blacklisted, 1687ms
+Totals: 2 passed, 16 failed, 0 skipped, 0 blacklisted, 1983ms
 === mutation n2-path-text-only
 file: src/app/copy_move_service.cpp
 edit: const FileIdentityMatch match = compareIdentities(id, entry.id);  ->  const FileIdentityMatch match = clean(folder) == entry.path ? FileIdentityMatch::Same : FileIdentityMatch::Different;
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(copy, through an alias) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(move, through an alias) Compared lists have different sizes.
-Totals: 16 passed, 2 failed, 0 skipped, 0 blacklisted, 1686ms
+Totals: 16 passed, 2 failed, 0 skipped, 0 blacklisted, 2278ms
 === mutation n2-destination-not-resolved
 file: src/app/copy_move_service.cpp
 edit: if (!real.isEmpty() && real != at) addFrom(real);  ->  (removed)
@@ -92,7 +92,7 @@ FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(copy, alias below it) Comp
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(move, alias below it) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(copy, drive) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(move, drive) Compared lists have different sizes.
-Totals: 14 passed, 4 failed, 0 skipped, 0 blacklisted, 1444ms
+Totals: 14 passed, 4 failed, 0 skipped, 0 blacklisted, 1781ms
 === mutation n2-refuses-everything
 file: src/app/copy_move_service.cpp
 edit: if (match == FileIdentityMatch::Same) return true;  ->  if (match != FileIdentityMatch::Same) return true;
@@ -103,153 +103,173 @@ file: src/app/copy_move_service.cpp
 edit: else if (createdRoot &&  ->  else if (false &&
 FAIL!  : AssetGroupTests::aFolderCopiedIntoItselfPastTheCheckStillEnds(copy) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderCopiedIntoItselfPastTheCheckStillEnds(move) Compared lists differ at index 0.
-Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 986ms
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 1579ms
 === mutation n2-buffer-on-the-stack
 file: src/app/copy_move_service.cpp
 edit: bool copyFailed = false;  ->  char stackBuffer[ChunkSize]; stackBuffer[bytesOnStack()] = 1; bool copyFailed = stackBuffer[bytesOnStack()] == 0;
-Exception address: 0x00007FF7A6B5FD07
+Exception address: 0x00007FF7C8830E17
 Exception code   : 0xc00000fd
 #  2: UnhandledExceptionFilter() - 0x00007FFE9B0DF8D0
 #  7: KiUserExceptionDispatcher() - 0x00007FFE9DFBA460
 exit code 0xc00000fd
 === mutation n2-no-depth-limit
 file: src/app/copy_move_service.cpp
-edit: if (depth >= kMaxFolderDepth) return  ->  if (false) return
+edit: if (entered.size() >= std::size_t(kMaxFolderDepth)) return  ->  if (false) return
 FAIL!  : AssetGroupTests::aDeepTreeIsCopiedAndABottomlessOneIsReported(one too many) Compared values are not the same
-Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 415ms
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 1006ms
 === mutation n3-cancel-reads-as-mismatch
 file: src/app/copy_move_service.cpp
 edit: return fail(self->d->cancelled.load() ?  ->  return fail(false ?
 FAIL!  : AssetGroupTests::aFolderWithAFailedFileIsIncomplete(copy, cancelled) Compared lists differ at index 0.
 FAIL!  : AssetGroupTests::aFolderWithAFailedFileIsIncomplete(move, cancelled) Compared lists differ at index 0.
-Totals: 4 passed, 2 failed, 0 skipped, 0 blacklisted, 248ms
+Totals: 4 passed, 2 failed, 0 skipped, 0 blacklisted, 294ms
 === mutation n5-links-not-listed
 file: src/app/copy_move_service.cpp
 edit: QDir::Hidden | QDir::System;  ->  QDir::Hidden;
 FAIL!  : AssetGroupTests::aDanglingLinkIsReported() Compared lists have different sizes.
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 503ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2018ms
 === mutation n5-missing-is-silent
 file: src/app/copy_move_service.cpp
 edit: return fail(srcInfo.isSymLink() ?  ->  ++failedCount; return false; return fail(srcInfo.isSymLink() ?
 FAIL!  : AssetGroupTests::aDanglingLinkIsReported() Compared lists have different sizes.
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 326ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 470ms
 === mutation n6-links-follow
 file: src/app/numbered_name.cpp
 edit: fs::symlink_status(native, error)  ->  fs::status(native, error)
 FAIL!  : AssetGroupTests::aDanglingLinkAtTheTargetIsNeverWrittenThrough() 'detail::occupiedOnDisk(link)' returned FALSE. ()
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 260ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 270ms
 === mutation n6-kept-source-silent
 file: src/app/copy_move_service.cpp
 edit: warning = QStringLiteral("SourceKept: copied successfully, but could not delete original source.");  ->  (removed)
 FAIL!  : AssetGroupTests::aMoveThatKeptItsSourceIsOneWarnedSuccess() 'finished[0][3].toString().startsWith("SourceKept")' returned FALSE. ()
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 71ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 78ms
 === mutation l1-move-not-synced
 file: src/app/copy_move_service.cpp
 edit: flushed && (mode != TransferMode::Move  ->  flushed && (true
 FAIL!  : AssetGroupTests::aMoveIsOnTheDiskBeforeItsSourceGoes(move) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aMoveThatCannotBeSyncedKeepsItsSource() Compared values are not the same
-Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 182ms
+Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 192ms
 === mutation l1-copy-synced-too
 file: src/app/copy_move_service.cpp
 edit: flushed && (mode != TransferMode::Move  ->  flushed && (false
 FAIL!  : AssetGroupTests::aMoveIsOnTheDiskBeforeItsSourceGoes(copy) Compared lists have different sizes.
-Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 121ms
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 142ms
 === mutation l1-folder-not-synced-before-delete
 file: src/app/copy_move_service.cpp
 edit: copy_safety::syncFolder(QFileInfo(destPath).absolutePath()); // an  ->  ; // an
 FAIL!  : AssetGroupTests::aMoveIsOnTheDiskBeforeItsSourceGoes(move) Compared lists have different sizes.
-Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 121ms
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 137ms
 === mutation l1-new-folder-not-synced
 file: src/app/copy_move_service.cpp
 edit: if (mode == TransferMode::Move) copy_safety::syncFolder(  ->  if (false) copy_safety::syncFolder(
 FAIL!  : AssetGroupTests::aMoveIsOnTheDiskBeforeItsSourceGoes(move) Compared lists have different sizes.
-Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 119ms
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 132ms
 === mutation l1-bytes-not-compared
 file: src/app/copy_move_service.cpp
 edit: || bytesCopied != srcInfo.size() || QFileInfo(destPath)  ->  || QFileInfo(destPath)
 FAIL!  : AssetGroupTests::aMoveWhoseSizeOnlyLooksRightKeepsItsSource() 'QFileInfo::exists(a)' returned FALSE. ()
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 68ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 72ms
 === mutation l2-time-not-kept
 file: src/app/copy_move_service.cpp
 edit: if (flushed && modified.isValid())  ->  if (false)
 FAIL!  : AssetGroupTests::aCopyKeepsTheModifiedTime(copy) Compared values are not the same
 FAIL!  : AssetGroupTests::aCopyKeepsTheModifiedTime(move by copy) Compared values are not the same
 FAIL!  : AssetGroupTests::aCopyKeepsTheModifiedTime(copy over a file) Compared values are not the same
-Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 230ms
-
+Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 227ms
+=== mutation a1-loop-followed
+file: src/app/copy_move_service.cpp
+edit: if (alreadyEntered(entered, sourceId)) return fail(  ->  if (false) return fail(
+FAIL!  : AssetGroupTests::aLinkBackUpTheSourceIsNotFollowed(copy) Compared lists have different sizes.
+FAIL!  : AssetGroupTests::aLinkBackUpTheSourceIsNotFollowed(move, file by file) Compared lists have different sizes.
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 2237ms
+=== mutation a1-loop-counted-round
+file: src/app/copy_move_service.cpp
+edit: if (alreadyEntered(entered, id)) return;  ->  (removed)
+FAIL!  : AssetGroupTests::aLinkBackUpTheSourceIsNotFollowed(copy) Compared values are not the same
+FAIL!  : AssetGroupTests::aLinkBackUpTheSourceIsNotFollowed(move, file by file) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 1573ms
+=== mutation a2-title-counts-reports-only
+file: ui/TransferFlow.qml
+edit: readonly property int untransferredCount: batchTotal - transferredCount  ->  readonly property int untransferredCount: failures.length
+FAIL!  : AssetGroupUiTests::aCancelCountsWhatNeverStarted(cancelled within the second file) 'shown.contains(warningOnly ? "2 items weren't moved" : "2 items weren't copied")' returned FALSE. (Glancelot | Your photographs, front an
+FAIL!  : AssetGroupUiTests::aCancelCountsWhatNeverStarted(cancelled after a kept original) 'shown.contains(warningOnly ? "2 items weren't moved" : "2 items weren't copied")' returned FALSE. (Glancelot | Your photographs, front and
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 5970ms
+=== mutation a2-footer-needs-a-failure
+file: ui/TransferFlow.qml
+edit: text: flow.untransferredCount > 0 &&  ->  text: flow.failures.length > 0 &&
+FAIL!  : AssetGroupUiTests::aCancelCountsWhatNeverStarted(cancelled after a kept original) 'shown.contains("still where they were")' returned FALSE. ()
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 6365ms
 === mutation l1-unsaved-has-no-text
 file: ui/TransferFlow.qml
 edit: if (error.startsWith("Could not save the copy")) return  ->  if (false) return
 FAIL!  : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a failure and a warning) Compared values are not the same
 FAIL!  : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a warning alone) Compared values are not the same
-Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 4085ms
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 6262ms
 === mutation n4-counts-every-file
 file: ui/TransferFlow.qml
 edit: const pasted = !!flow.batchItems[source]  ->  const pasted = true
 FAIL!  : AssetGroupUiTests::aCancelledFolderIsSummarisedAsPasted() 'shown.contains("1 item wasn't fully copied")' returned FALSE. (Glancelot | Your photographs, front and center. | Open a photo | or drop a JPEG or PNG here. Arrow
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2155ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3552ms
 === mutation n4-total-is-what-reported
 file: ui/TransferFlow.qml
 edit: .arg(flow.batchTotal)  ->  .arg(flow.transferredCount + flow.failures.length)
 FAIL!  : AssetGroupUiTests::aCancelledFolderIsSummarisedAsPasted() 'shown.contains("1 of 2 items were copied.")' returned FALSE. (Glancelot | Your photographs, front and center. | Open a photo | or drop a JPEG or PNG here. Arrow k
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1850ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3015ms
 === mutation n4-skipped-are-counted
 file: ui/TransferFlow.qml
 edit: if (keepBoth || !t.renamedTo)  ->  if (true)
 FAIL!  : AssetGroupUiTests::skippedItemsAreNotCounted() Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2033ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3261ms
 === mutation n4-inner-folders-repeat
 file: ui/TransferFlow.qml
 edit: } else if (incomplete || error  ->  } else if (error
 FAIL!  : AssetGroupUiTests::aCancelledFolderIsSummarisedAsPasted() Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2327ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3071ms
 === mutation n7-title-says-not-copied
 file: ui/TransferFlow.qml
 edit: if (n > 0 && flow.someIncomplete)  ->  if (false)
 FAIL!  : AssetGroupUiTests::aCancelledFolderIsSummarisedAsPasted() 'shown.contains("1 item wasn't fully copied")' returned FALSE. (Glancelot | Your photographs, front and center. | Open a photo | or drop a JPEG or PNG here. Arrow
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2005ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4148ms
 === mutation n3-cancel-has-no-text
 file: ui/TransferFlow.qml
 edit: if (error.startsWith("Cancelled")) return  ->  if (false) return
 FAIL!  : AssetGroupUiTests::aCancelledFolderIsSummarisedAsPasted() 'shown.contains("Stopped before it finished. The original is unchanged.")' returned FALSE. ()
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2522ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3693ms
 === mutation n3-footer-always
 file: ui/TransferFlow.qml
 edit: && !flow.failures.some(f => f.error.startsWith("Missing"))  ->  (removed)
 FAIL!  : AssetGroupUiTests::aPartialOutcomeIsSummarisedUntilClosed(a failure and a warning) '!shown.contains("still where they were")' returned FALSE. ()
-Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 3241ms
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 5125ms
 === mutation n2-no-reason-text
 file: ui/TransferFlow.qml
 edit: insideItself: qsTr("A folder can't be copied or moved into itself."),  ->  (removed)
 FAIL!  : AssetGroupUiTests::aFolderPastedIntoItselfIsRefused() 'textIn(item(h, "transferRejected")).contains("A folder can't be copied or moved into itself.")' returned FALSE. ()
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 39097ms
-
---- Linux
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 40716ms
 === mutation n1-replace-flag (Linux)
 edit: s/noReplace = 1;/noReplace = 0;/
 FAIL!  : AssetGroupTests::renameNoReplaceNeverReplaces() '!copy_safety::renameNoReplace(a, taken)' returned FALSE. ()
 FAIL!  : AssetGroupTests::aNameTakenDuringAMoveIsNeverReplaced(file) Compared values are not the same
-Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 702ms
+Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 603ms
 === mutation n5-links-not-listed (Linux)
 edit: s/QDir::Hidden | QDir::System;/QDir::Hidden;/
 FAIL!  : AssetGroupTests::aDanglingLinkIsReported() Compared lists have different sizes.
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1721ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 389ms
 === mutation n5-opens-a-pipe (Linux)
 edit: s/if (!srcInfo.isFile()) return/if (false) return/
 FAIL!  : AssetGroupTests::aPipeInAFolderIsReportedNotWaitedOn() Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 31170ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 30684ms
 === mutation n2-destination-not-resolved (Linux)
 edit: s/if (!real.isEmpty() \&\& real != at) addFrom(real);//
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(copy, alias below it) Compared lists have different sizes.
 FAIL!  : AssetGroupTests::aFolderIsNeverPutIntoItself(move, alias below it) Compared lists have different sizes.
-Totals: 12 passed, 2 failed, 4 skipped, 0 blacklisted, 1022ms
+Totals: 12 passed, 2 failed, 4 skipped, 0 blacklisted, 1169ms
 === mutation l1-move-not-synced (Linux)
 edit: s/flushed \&\& (mode != TransferMode::Move/flushed \&\& (true/
 FAIL!  : AssetGroupTests::aMoveThatCannotBeSyncedKeepsItsSource() Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 481ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1184ms
 === mutation l2-time-not-kept (Linux)
 edit: s/if (flushed \&\& modified.isValid())/if (false)/
 FAIL!  : AssetGroupTests::aCopyKeepsTheModifiedTime(copy) Compared values are not the same
 FAIL!  : AssetGroupTests::aCopyKeepsTheModifiedTime(move by copy) Compared values are not the same
 FAIL!  : AssetGroupTests::aCopyKeepsTheModifiedTime(copy over a file) Compared values are not the same
-Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 558ms
+Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 870ms
