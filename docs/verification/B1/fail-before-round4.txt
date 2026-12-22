@@ -1,4 +1,5 @@
 B1 round 4 fail-before record. Each mutation was applied alone to the code of 27e32be, built, run with the named tests, and reverted.
+The Windows service mutations b1-* and m1-* (except b1-not-checked-before-a-replace) were rerun on e32e795.
 n2-link-counted-through survived at first; it was rerun after f6d36ce added the assertion that catches it.
 Windows: MSVC 2022, Qt 6.8.3, offscreen. The Linux section is WSL Ubuntu, GCC, Qt 6.8.3, on ext4.
 
@@ -11,7 +12,7 @@ FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(after the sync, same si
 FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(just before the delete, same size) Compared values are not the same
 FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(over a file, just before the delete) Compared values are not the same
 FAIL!  : AssetGroupTests::aSourceReplacedDuringAMoveIsKept() Compared values are not the same
-Totals: 3 passed, 6 failed, 0 skipped, 0 blacklisted, 438ms
+Totals: 3 passed, 6 failed, 0 skipped, 0 blacklisted, 431ms
 === mutation b1-delete-unchecked
 file: src/app/copy_move_service.cpp
 edit: : copy_safety::removeIfUnchanged(src, sourceState);  ->  : QFile::remove(src) ? copy_safety::Removal::Removed : copy_safety::Removal::Kept;
@@ -22,7 +23,7 @@ FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(just before the delete,
 FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(over a file, just before the delete) Compared values are not the same
 FAIL!  : AssetGroupTests::aSourceReplacedDuringAMoveIsKept() Compared values are not the same
 FAIL!  : AssetGroupTests::aSourceOpenForWritingIsKept() Compared values are not the same
-Totals: 3 passed, 7 failed, 0 skipped, 0 blacklisted, 495ms
+Totals: 3 passed, 7 failed, 0 skipped, 0 blacklisted, 497ms
 === mutation b1-size-only
 file: src/app/copy_move_service.cpp
 edit: if (!now.known || now != copied) return Removal::Changed;  ->  if (!now.known || now.size != copied.size) return Removal::Changed;
@@ -31,7 +32,7 @@ FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(after the sync, same si
 FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(just before the delete, same size) Compared values are not the same
 FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(over a file, just before the delete) Compared values are not the same
 FAIL!  : AssetGroupTests::aSourceReplacedDuringAMoveIsKept() Compared values are not the same
-Totals: 4 passed, 5 failed, 0 skipped, 0 blacklisted, 432ms
+Totals: 4 passed, 5 failed, 0 skipped, 0 blacklisted, 431ms
 === mutation b1-copy-left-behind
 file: src/app/copy_move_service.cpp
 edit: if (!replaceTarget) QFile::remove(destPath); // ours  ->  ; // ours
@@ -39,7 +40,7 @@ FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(during the copy, same s
 FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(during the sync, longer) 'QDir(target.path()).isEmpty()' returned FALSE. ()
 FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(after the sync, same size) 'QDir(target.path()).isEmpty()' returned FALSE. ()
 FAIL!  : AssetGroupTests::aSourceEditedDuringAMoveIsKept(just before the delete, same size) 'QDir(target.path()).isEmpty()' returned FALSE. ()
-Totals: 4 passed, 4 failed, 0 skipped, 0 blacklisted, 502ms
+Totals: 4 passed, 4 failed, 0 skipped, 0 blacklisted, 378ms
 === mutation b1-not-checked-before-a-replace
 file: src/app/copy_move_service.cpp
 edit: const bool changed = mode == TransferMode::Move &&  ->  const bool changed = false &&
@@ -49,12 +50,18 @@ Totals: 7 passed, 1 failed, 0 skipped, 0 blacklisted, 370ms
 file: src/app/copy_move_service.cpp
 edit: if (!now.known && !assets::detail::occupiedOnDisk(source)) return Removal::Removed;  ->  (removed)
 FAIL!  : AssetGroupTests::aSourceGoneBeforeTheDeleteLeavesItsCopy() Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 61ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 67ms
 === mutation b1-deletes-under-a-writer
 file: src/app/copy_move_service.cpp
 edit: return opened && QFile::remove(source)  ->  return QFile::remove(source)
 FAIL!  : AssetGroupTests::aSourceOpenForWritingIsKept() Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 67ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 68ms
+=== mutation b1-name-lingers
+file: src/app/copy_move_service.cpp
+edit: (SetFileInformationByHandle(handle, FileDispositionInfoEx, &atOnce, sizeof(atOnce))
+                ||  ->  (
+FAIL!  : AssetGroupTests::aSourceBeingReadIsStillRemovedAtOnce() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 68ms
 === mutation b2-error-reads-as-empty
 file: src/app/copy_move_service.cpp
 edit: if (error) return std::nullopt;  ->  if (error) return QStringList();
@@ -142,7 +149,7 @@ Totals: 6 passed, 2 failed, 0 skipped, 0 blacklisted, 1368ms
 file: src/app/copy_move_service.cpp
 edit: if (match == copy_safety::FileIdentityMatch::Unknown && QFileInfo::exists(src)) {  ->  if (match == copy_safety::FileIdentityMatch::Unknown && copy_safety::removeIfUnchanged(src, sourceState) == copy_safety::Removal::Kept) {
 FAIL!  : AssetGroupTests::aSourceOfUnknownIdentityIsKept() Compared values are not the same
-Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 62ms
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 65ms
 === mutation m5-no-pop-back
 file: src/app/copy_move_service.cpp
 edit: entered.pop_back();  ->  (removed)

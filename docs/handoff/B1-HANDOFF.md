@@ -18,7 +18,7 @@ Part 1 needs no other part. Part 2 sits on part 1's exact tip, and part 3 on par
 
 A local Opus subagent fixed the findings of `B1-REVIEW-R3` and the lead's rule for linked folders. Part 3 only.
 
-**Bases:** round 3's tip `7fd7739`. `origin/main` at `c26891d` was merged first, as `d44bec8`, without conflicts. **Code tip:** `f6d36ce`. Review with `git diff d44bec8..<tip>`.
+**Bases:** round 3's tip `7fd7739`. `origin/main` at `c26891d` was merged first, as `d44bec8`, without conflicts. **Code tip:** `e32e795`. Review with `git diff d44bec8..<tip>`.
 
 | Item | Result |
 | --- | --- |
@@ -32,7 +32,8 @@ A local Opus subagent fixed the findings of `B1-REVIEW-R3` and the lead's rule f
 
 **The delete (B-1)**
 - On Windows, the check and the delete go through one handle that lets no other program write, so nothing can change in between. If a program already has the file open for writing, the delete is refused: both files stay, with the usual warning. Links, and volumes that refuse a delete through a handle, are checked and then deleted by name, with a very short gap in between.
-- If the source's identity can't be read at all, both files stay with a warning, as before this round. Our copy is removed only when the source is known to have changed, or can't be read at the very last check.
+- The delete frees the name at once, as `DeleteFileW` does, even while an indexer or a virus scanner has the file open. Without that, its folder stayed with a false warning (`aSourceBeingReadIsStillRemovedAtOnce`). A volume that doesn't support it gets the older form, where that can still happen.
+- If the final check can't tell whether source and copy are separate files, both stay with a warning, as before this round. If the source's size and time can't be read before the copy starts, the item fails verification: the source stays and our copy is removed, for plain copies too.
 - On Linux there is no such lock. A write between the `stat` and the `unlink` would still be lost.
 - An edit that keeps the size **and** puts the old modified time back, in the same file, isn't noticed. The plan's own check has the same limit.
 - Under Overwrite the check also runs before the target is replaced. After that, an edited source stays, but the older copy stays too, because the old target is already gone. The UI doesn't offer Overwrite yet.
@@ -43,31 +44,31 @@ A local Opus subagent fixed the findings of `B1-REVIEW-R3` and the lead's rule f
 
 ### Round 4 checklist
 
-**1. Fail-before.** [fail-before-round4.txt](../verification/B1/fail-before-round4.txt): 20 Windows service, 4 UI and 7 Linux mutations. Each one fails at least one test. One of them, `n2-link-counted-through`, survived the first run; a new assertion now catches it. Round 3's record still describes `0a9375a`; it wasn't rerun.
+**1. Fail-before.** [fail-before-round4.txt](../verification/B1/fail-before-round4.txt): 21 Windows service, 4 UI and 7 Linux mutations. Each one fails at least one test. One of them, `n2-link-counted-through`, survived the first run; a new assertion now catches it. Round 3's record still describes `0a9375a`; it wasn't rerun.
 
 N-5 was also run without a fault point, on `/mnt/c` in WSL, which refuses the no-replace rename. The folder is renamed with its link, and the test fails with the fix removed.
 
 **2. Grant check.** `git diff --name-only d44bec8..<tip>`: `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `ui/TransferFlow.qml`, the two `asset_group` test files, `translations/glancelot_en_XA.ts` (747 messages, 1 new), this handoff and `docs/verification/B1/`.
 
-**3. ctest** at `f6d36ce`. Windows 11, MSVC 2022, Qt 6.8.3, offscreen, in a build slot:
+**3. ctest** at `e32e795`. Windows 11, MSVC 2022, Qt 6.8.3, offscreen, in a build slot:
 
 ```text
 ctest -R '^(asset_group|copy_move|copy_safety|asset_group_ui)$'
-1/4 Test #36: copy_move ........................   Passed    1.37 sec    27 passed, 1 skipped
-2/4 Test #37: copy_safety ......................   Passed    0.70 sec    11 passed, 1 skipped
-3/4 Test #54: asset_group ......................   Passed   24.74 sec   170 passed, 2 skipped
-4/4 Test #55: asset_group_ui ...................   Passed  243.86 sec    60 passed
+1/4 Test #36: copy_move ........................   Passed    1.35 sec    27 passed, 1 skipped
+2/4 Test #37: copy_safety ......................   Passed    0.81 sec    11 passed, 1 skipped
+3/4 Test #54: asset_group ......................   Passed   19.77 sec   171 passed, 2 skipped
+4/4 Test #55: asset_group_ui ...................   Passed  136.66 sec    60 passed
 ```
 
 Linux (WSL Ubuntu, GCC, Qt 6.8.3), service tests only:
 
 ```text
-1/3 Test #36: copy_move ........................   Passed    0.96 sec
-2/3 Test #37: copy_safety ......................   Passed    0.46 sec
-3/3 Test #53: asset_group ......................   Passed    8.17 sec   160 passed, 11 skipped
+1/3 Test #36: copy_move ........................   Passed    0.83 sec
+2/3 Test #37: copy_safety ......................   Passed    0.41 sec
+3/3 Test #53: asset_group ......................   Passed    7.83 sec   160 passed, 12 skipped
 ```
 
-New skips: the shortcut rows and `aSourceOpenForWritingIsKept` run only on Windows, `aFolderRenameWithoutNoReplaceNeverReplaces` only on Linux. Both sides were run this round.
+New skips: the shortcut rows, `aSourceOpenForWritingIsKept` and `aSourceBeingReadIsStillRemovedAtOnce` run only on Windows, `aFolderRenameWithoutNoReplaceNeverReplaces` only on Linux. Both sides were run this round.
 
 **4. Decisions and open questions.** Decisions 41 to 44 and question 7, below. Open question 6 is closed by the lead's rule, and question 5 by B-2.
 
@@ -540,7 +541,7 @@ See below.
 
 ## Open questions for the lead
 
-1. **PR 16's `guard` fails on its stacked base, not on B1.** PR 16's base, `claude/b1-asset-services` (PR 14, another session's branch), predates `main`. R1 merged `main` into part 3, so against that base the PR shows `main`'s `scripts/ci/commit_lint.py`, `pr_guard.py` and `test_pr_guard.py` as changed (lead-owned), and its size is over 3,000 lines. Run locally against a local merge of PR 14's branch with `main`, the guard passes but for size (4,784 lines for the whole stack). I didn't push to PR 13 or 14, or retarget PR 16. Options: merge `main` into parts 1 and 2 (landing lane), or land them first and retarget PR 16 to `main`, plus a `Large PR:` line if needed. `ci-ok` stays red until then.
+1. *(Closed in round 4: PR 16 now targets `main` with a `Large PR:` line, and `guard` passes.)* **PR 16's `guard` fails on its stacked base, not on B1.** PR 16's base, `claude/b1-asset-services` (PR 14, another session's branch), predates `main`. R1 merged `main` into part 3, so against that base the PR shows `main`'s `scripts/ci/commit_lint.py`, `pr_guard.py` and `test_pr_guard.py` as changed (lead-owned), and its size is over 3,000 lines. Run locally against a local merge of PR 14's branch with `main`, the guard passes but for size (4,784 lines for the whole stack). I didn't push to PR 13 or 14, or retarget PR 16. Options: merge `main` into parts 1 and 2 (landing lane), or land them first and retarget PR 16 to `main`, plus a `Large PR:` line if needed. `ci-ok` stays red until then.
 2. A move whose source was kept is still listed in `pathsMutated` as moved, as before B1. The grid refreshes both folders anyway. Fix in B2 with the journal?
 3. **Moves within some network shares on Linux now copy and delete** (decision 34). Safe, but slower. Is a `link` plus `unlink` path worth a follow-up?
 4. **Folders don't keep their modified time** when copied file by file; only files do. Follow-up?
@@ -550,7 +551,7 @@ See below.
 
 ## Unverified
 
-- **Round 4:** the full suite, `docker build` and the UI tests on Linux were not run. Targeted suites only, as asked.
+- **Round 4:** the full suite, `docker build` and the UI tests on Linux were not run locally. The hosted `viewer` and `linux-viewer` jobs run the suite on both systems.
 - **Round 4:** a folder refused by permissions, and a share that drops partway through a listing, were simulated with a fault point. The dangling junction is a real listing error.
 - **Round 4:** no move between two real Windows volumes or on a network share. The delete through a handle was run on local NTFS only.
 - **Round 4:** `application-interface-design` was read. `move-results-link` was checked by eye at 560 px.
