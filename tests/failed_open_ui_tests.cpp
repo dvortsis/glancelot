@@ -472,8 +472,9 @@ private slots:
     void aChangeWhileLoadingIsStillAnOpen() { // the previous photo is on the canvas when the next one's file changes
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
         Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
-        QVERIFY(worker.set(R"({"p2.png":{"decodeDelayMs":60000}})"));
-        h.viewer.open(folder.bad); QTRY_VERIFY_WITH_TIMEOUT(!worker.of("p2.png").isEmpty(), kWait);
+        QTemporaryDir marks; // the first read has its orders once its mark is there, so they can change
+        QVERIFY(worker.set(QString(R"({"p2.png":{"decodeDelayMs":60000,"markerDir":"%1"}})").arg(marks.path()).toUtf8()));
+        h.viewer.open(folder.bad); QTRY_VERIFY_WITH_TIMEOUT(!QDir(marks.path()).isEmpty(), kWait);
         QVERIFY(worker.set(R"({"p2.png":{"omitSourceToken":true}})")); QVERIFY(write(folder.bad, "changed on disk"));
         QVERIFY(failed(h, folder.bad));
         QCOMPARE(errorProblem(h, folder.bad, "Something went wrong"), QString());
