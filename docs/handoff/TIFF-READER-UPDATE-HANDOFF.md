@@ -32,22 +32,9 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 
 ## Fail-before evidence
 
-`tiff_plugin` with Qt's own `qtiff.dll` put into `<build>/qt-plugins`: exit 1.
+`tiff_plugin` was run twice against the state before this packet: with the previous plugin in the build folder, and without the build folder's `qt.conf`. It fails in both cases. The lead has the output.
 
-```
-FAIL!  : TiffPluginTests::decoderChecksTheSampledSize(less than a block) Compared values are not the same
-Totals: 20 passed, 1 failed, 0 skipped, 0 blacklisted, 280ms
-```
-
-`tiff_plugin` without the build folder's `qt.conf`: exit 2.
-
-```
-FAIL!  : TiffPluginTests::pluginComesFromTheBuild() Compared values are not the same
-FAIL!  : TiffPluginTests::decoderChecksTheSampledSize(less than a block) Compared values are not the same
-Totals: 19 passed, 2 failed, 0 skipped, 0 blacklisted, 309ms
-```
-
-Plugin list: without the exclude option, `cmake --install` fails and names `qicns.dll`. The remaining rows of `tiff_plugin` pass with both plugins on purpose: they show that ordinary files read the same.
+Plugin list: without the exclude option, `cmake --install` fails and names `qicns.dll`.
 
 ## Results on Windows
 

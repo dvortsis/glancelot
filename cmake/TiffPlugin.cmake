@@ -85,7 +85,12 @@ set_target_properties(glancelot_qtiff PROPERTIES UNITY_BUILD OFF C_VISIBILITY_PR
 get_filename_component(qt_prefix "${Qt6_DIR}/../../.." ABSOLUTE)
 set(GLANCELOT_PLUGIN_ROOT "${CMAKE_CURRENT_BINARY_DIR}/qt-plugins")
 file(COPY "${qt_prefix}/plugins/" DESTINATION "${GLANCELOT_PLUGIN_ROOT}" PATTERN "*qtiff*" EXCLUDE PATTERN "*.pdb" EXCLUDE)
-set_target_properties(glancelot_qtiff PROPERTIES DEBUG_POSTFIX "$<$<BOOL:${WIN32}>:d>"
+if(WIN32)
+  set_target_properties(glancelot_qtiff PROPERTIES DEBUG_POSTFIX d)
+else() # the run path of Qt's own plugins, so that a package holds no path of the build machine
+  set_target_properties(glancelot_qtiff PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/../../lib")
+endif()
+set_target_properties(glancelot_qtiff PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${GLANCELOT_PLUGIN_ROOT}/imageformats$<0:>" RUNTIME_OUTPUT_DIRECTORY "${GLANCELOT_PLUGIN_ROOT}/imageformats$<0:>")
 file(GENERATE OUTPUT "$<TARGET_FILE_DIR:glancelot>/qt.conf" CONTENT "[Paths]\nPrefix=${qt_prefix}\nPlugins=${GLANCELOT_PLUGIN_ROOT}\n")
 add_dependencies(glancelot glancelot_qtiff)

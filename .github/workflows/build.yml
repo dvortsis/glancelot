@@ -100,7 +100,10 @@ jobs:
       - run: cmake --build build --config Release --parallel 4
       # One run for the whole suite, budget tests included, with one retry for timing noise. Retried passes are
       # listed by the report step, so a flake stays visible.
+      # The Qt install action points QT_PLUGIN_PATH at Qt's own plugins. The tests must run on the build's (qt.conf).
       - name: Tests
+        env:
+          QT_PLUGIN_PATH: ''
         run: ctest --test-dir build -C Release --output-on-failure --repeat until-pass:2 --output-junit ctest-junit.xml
       - name: Test report
         if: ${{ !cancelled() }}
