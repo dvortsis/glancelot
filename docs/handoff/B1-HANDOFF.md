@@ -14,7 +14,106 @@ Three stacked PRs, because the packet came to about 3,400 changed lines and the 
 
 Part 1 needs no other part. Part 2 sits on part 1's exact tip, and part 3 on part 2's exact tip.
 
+## Round 5 (December 22, 2026)
+
+A local Opus subagent fixed the findings of `B1-REVIEW-R4` (`c131c59`) and swept the whole service for the same mistake. Part 3 only.
+
+**Exact base:** `48c66fa`. **Code tip:** `47c3199`; anything after it is this handoff and its evidence. `main` was not merged. Review with `git diff 48c66fa..<tip>`.
+
+| Item | Result |
+| --- | --- |
+| B-1 | Fixed. A source counts as changed only when it was read and differs. A source that can't be read keeps itself and its copy, with a warning |
+| B-2 | Fixed, for files and folders. A source counts as gone only when nothing has its name **and** its folder still opens and is the same folder as before the copy |
+| Sweep | Done: the table below |
+| N-1, change time | Compared too. It was a small addition, because the same open file answers it |
+| N-2, outdated copy | Said in the report, with the folder to look in. The same goes for an unfinished copy that can't be removed |
+| N-3 | Fixed by the sweep: "It couldn't be read" |
+| N-4, flaky test | Fixed: see "The flaky test" |
+
+**Two rules** come out of it, and everything in the table follows them:
+- The source is deleted only if both the source and our copy were just read and neither has changed.
+- A complete copy is taken back only if the source was just read and is there.
+
+**What the user reads** when the original can't be checked: "The original couldn't be checked after copying. The copy is in “D:\Photos”. Check the original before you delete anything." The item counts as moved and is listed as "Done, check it".
+
+### The state table
+
+`conditionOf` answers unchanged, changed, gone or unknown for a source; `presenceOf` answers present, gone or unknown for a name. "Unknown" covers an access error, a file still being deleted, a drive or share that can't be reached, and another card or an empty mount folder where the source's folder was.
+
+**Sources**
+
+| Where | Unchanged or present | Changed | Proven gone | Unknown | Test for unknown |
+| --- | --- | --- | --- | --- | --- |
+| Item starts (`processItem`) | Goes on | Not known yet | "It no longer exists" | "It couldn't be read"; nothing made | `aSourceThatCannotBeReadIsNotCalledMissing` |
+| A link's target, for "broken link" | Followed on a copy | - | Broken link | "It couldn't be read" | The same |
+| Confirmed item against its plan (`compareToSnapshot`) | Runs | Left, "changed" | "No longer exists" | "It couldn't be read"; left | `aPlanSaysUnreadableNotGone` |
+| Planning (`buildTransferPlan`) | In the plan | - | Rejected, "missing" | Rejected, "can't be read" | The same |
+| State before the first read | Recorded | - | Not copied | Not copied, nothing made | `aSourceThatCannotBeReadIsNotCalledMissing` |
+| Folder listing | Listed | - | "It couldn't be read" | "It couldn't be read"; nothing made or removed | The same, and `aFolderThatCannotBeListedIsAFailure` |
+| After the copy, before the delete (`removeIfUnchanged`) | Deleted, or "couldn't be removed" | Left; our copy taken back | Copy stays, clean | Both stay, warning | `aSourceThatCannotBeCheckedIsKept` |
+| The same, when source and copy can't be told apart | Both stay, warning | Both stay, warning | Copy stays, clean | Both stay, warning | The same, "sync" rows |
+| Folder after its files moved | `rmdir`, or "couldn't be removed" | Another folder there: left, warning | Clean | Left, warning | `aFolderThatCannotBeCheckedIsLeft`, `anotherFolderInItsPlaceIsNotRemoved` |
+| Overwrite, before the replace | Replaces | Stops, target untouched | Replaces: the copy may be the last | Replaces, then warns | `anOverwriteWithAnUnknownSourceKeepsTheNewCopy` |
+| Overwrite, the replace fails | Temporary removed | Temporary removed | Complete copy kept as "name (2)" | The same | The same |
+| Failed or cancelled copy (`takeBack`) | Our copy removed | Our copy removed | Complete: both stay. Partial: removed, and said | The same as gone | `aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere` |
+| Shortcut test (`isShortcut`) | Copied as a file | - | See item starts | Read fails, so nothing is entered or made | `anUnreadableShortcutTakesNothingFromItsTarget` |
+
+**Targets, copies and folders on the way**
+
+| Where | Present | Changed | Proven gone | Unknown | Test for unknown |
+| --- | --- | --- | --- | --- | --- |
+| Name check, unplanned (`resolveCollision`) | By policy | - | Name used | "Couldn't be written"; nothing made. Skip used to say nothing | `aTargetThatCannotBeCheckedIsNeitherFreeNorTaken` |
+| Name check, confirmed item | "Destination changed" | - | Name used | "Couldn't be written" | `aPlanSaysUnreadableNotGone` |
+| Name check, whole asset | Whole asset left | - | Runs | Whole asset left, "couldn't be written" | The same |
+| Destination folder, confirmed | Used | - | "Couldn't be written"; not made again, since its drive may be gone | The same | The same |
+| Name taken again while creating a file or folder | Next name, or "destination changed" | - | "Couldn't be written" | "Couldn't be written" | `aTargetThatCannotBeCheckedIsNeitherFreeNorTaken` |
+| Numbered names (`occupiedOnDisk`), and names in a folder the plan couldn't list | Next number | - | Used | May be offered; creating it never replaces anything, so it fails and says so | From reading |
+| Our copy, when verified | Goes on | Wrong size: taken back | Both stay, "couldn't be confirmed" | The same | `aCopyThatCannotBeConfirmedKeepsTheSource` |
+| Our copy, right before the source is deleted | Source deleted | Source stays, "couldn't be confirmed" | The same | The same | The same |
+| Our copy, when taken back | Removed, or said that it stays | Stays, said | Nothing to do | Stays, said | `aCopyThatStaysBehindIsSaid` |
+| Overwrite's temporary, when verified | Replaces | Discarded; source and target untouched | The same | The same | `anOverwriteThatCannotCheckItsCopyChangesNothing` |
+| Overwrite's target | Checked, then replaced | - | Plain rename, which never replaces | Refused | `aTargetThatCannotBeCheckedIsNeitherFreeNorTaken`, `aReplaceThatCannotCheckItsFilesRemovesNothing` (Linux) |
+| Windows' backup of the target | Put back, or named | - | Error reported | Named as "may be kept as"; never "original kept" | `aReplaceThatCannotCheckItsFilesRemovesNothing` |
+| Source and existing destination folder the same? | Refused | - | - | Refused | `aFolderOfUnknownIdentityIsNotMergedInto` |
+| Folder inside itself, or a loop | Refused | - | - | Compared by path, then stopped by the guard on the made folder or the depth limit | `aFolderCopiedIntoItselfPastTheCheckStillEnds` |
+
+Reads that decide nothing about a file: `isSameVolume` only chooses whether to try a rename, and the rename refuses another volume; `collectStats` only feeds the progress total; `removeStaleTemporaries` goes by name and reads no state.
+
+### The flaky test
+
+The test took one snapshot as soon as the first row's text appeared. The list makes its rows over several frames and grows as it does. With a counter in the old test, 1 run in 30 failed, and it had made 1 of 2 rows, with a list height of 0. `waitForResults` now waits until every result has its row. Every test that reads the results dialog's text uses it, because some had the same pattern.
+
+After the fix: 30 clean repeats in a row, on the performance cores.
+
+### Round 5 checklist
+
+**1. Fail-before.** [fail-before-round5.txt](../verification/B1/fail-before-round5.txt): 36 Windows service, 7 UI and 6 Linux mutations. Each one fails at least one test. Among them are "any unreadable source counts as gone" and "counts as changed", which are the two findings. Three survived the first run (`unknown-planned-target-is-taken`, `gone-destination-made-again`, `r4-gone-is-unknown`); new assertions now catch them. The first run of the UI suite had two failures, because `failureText` had gained an argument that an older test didn't pass; the test now passes it.
+
+**2. Grant check.** `git diff --name-only 48c66fa..<tip>`: `src/app/copy_move_service.cpp`, `copy_safety.hpp`, `asset_group.cpp`, `asset_group_internal.hpp`, `mutation_service.cpp`, `ui/TransferFlow.qml`, the two `asset_group` test files, `tests/copy_safety_test_support.hpp`, the catalog (752 messages, 5 new), this handoff and `docs/verification/B1/`. `mutation_service.cpp` has one new line: rename shares the plan's check, and would otherwise say "it changed" about a file nobody could read.
+
+**3. ctest** at `47c3199`. Windows 11, MSVC 2022, Qt 6.8.3, offscreen, in a build slot, on the performance cores:
+
+```text
+1/5 Test #36: copy_move ........................   Passed    2.15 sec    27 passed, 1 skipped
+2/5 Test #37: copy_safety ......................   Passed    1.32 sec    11 passed, 1 skipped
+3/5 Test #48: translation_coverage_ui ..........   Passed   45.57 sec
+4/5 Test #54: asset_group ......................   Passed   21.81 sec    225 passed, 2 skipped
+5/5 Test #55: asset_group_ui ...................   Passed  200.33 sec    66 passed
+```
+
+Linux (WSL Ubuntu, GCC, Qt 6.8.3), service tests only:
+
+```text
+1/3 Test #36: copy_move ........................   Passed    2.24 sec    23 passed, 5 skipped
+2/3 Test #37: copy_safety ......................   Passed    0.82 sec    10 passed, 2 skipped
+3/3 Test #53: asset_group ......................   Passed   10.71 sec    208 passed, 13 skipped
+```
+
+**4. Decisions and open questions.** Decisions 45 to 49, and 41 is replaced. No new questions.
+
 ## Round 4 (December 22, 2026)
+
+*Round 5 replaced parts of this section: an original that can't be read no longer counts as changed or gone, the change time is compared, and a source that can't be read before the copy isn't copied.*
 
 A local Opus subagent fixed the findings of `B1-REVIEW-R3` and the lead's rule for linked folders. Part 3 only.
 
@@ -534,10 +633,15 @@ See below.
 | 38 | 100 folders deep at most, only when files are copied one by one. A rename moves any depth | An explicit work list instead of recursion: a larger rewrite of this function | Practically never |
 | 39 | A move that copies syncs every file before deleting its source. A plain copy doesn't sync | One sync per batch, then the deletes: faster, but it changes when sources disappear and what Cancel leaves | Slower moves across volumes |
 | 40 | A failed folder sync on Linux doesn't stop the move, as in `replaceFileAtomically`, because some filesystems refuse it | Keep the source: moves to those filesystems would never finish | No |
-| 41 | **Round 4.** An edited source is compared by identity, size and modified time, not by change time as well | Change time catches an edit that puts the modified time back, but indexers and backup tools change it too, so moves would fail for no reason the user can see | Yes |
+| 41 | *(Replaced by 45.)* **Round 4.** An edited source is compared by identity, size and modified time, not by change time as well | Change time catches an edit that puts the modified time back, but indexers and backup tools change it too, so moves would fail for no reason the user can see | Yes |
 | 42 | A folder that can't be fully listed isn't transferred at all | Transfer what was listed and call it incomplete: more arrives, but nobody can say what is missing | Yes |
 | 43 | A link left behind is listed as "Not moved", and its folder as "Done, check it". The title counts both | Call the folder incomplete: the lead asked for a warning | Yes |
 | 44 | A dangling junction inside a moved folder gets the linked-folder message, not the broken-link one | Test the target first: one more read for a message that changes nothing | Yes |
+| 45 | **Round 5.** The change time is compared as well, as the lead asked | Size and modified time only: an edit that puts the time back was lost. The cost: if another program changes the file's attributes during its own copy, that move is refused and the original stays | Rarely |
+| 46 | A move whose original can't be checked counts as moved, with a warning | A failure: "Not moved" would be untrue, since the copy is there | Yes |
+| 47 | A complete copy stays if its original can't be found, even when the copy couldn't be synced. A partial one is removed, and the report says that the original couldn't be checked | Keep partial copies too: a pulled card would leave cut-off photos under their real names | Yes |
+| 48 | Right before the original is deleted, our copy is read again. If it is gone, edited or unreadable, the original stays | Trust the earlier verification: another program could take the copy in between | Practically never |
+| 49 | A confirmed destination folder that has gone isn't made again | Make it, as before: with the drive gone, that can write to the wrong disk | Yes |
 
 ## Open questions for the lead
 
@@ -550,6 +654,12 @@ See below.
 7. **A read-only source moved to another drive ends up in both places** (B1-REVIEW-R3, N-4). The copy loses the read-only attribute, and the original can't be deleted, so the user gets the "now in both folders" warning. Goes to B2-SLIM-B.
 
 ## Unverified
+
+- **Round 5:** the full suite, `docker build` and the UI tests on Linux were not run locally; hosted CI covers them.
+- **Round 5:** no real memory card, network share, FAT or exFAT volume. A removed `subst` drive, a renamed folder and a fault point stood in for them. On a share or volume that reports changing file numbers or times, a move would keep its original with a warning or a refusal, never lose it. How often that happens isn't known.
+- **Round 5:** two unknown states have no test of their own: numbered names in a folder that can't be read (the table says "from reading"), and the rename's new sentence in `mutation_service.cpp`.
+- **Round 5:** on Linux, the gap between the last check and the `unlink` remains, as in round 4.
+- **Round 5:** the texts were checked by eye at 560 px (`move-results-unchecked`). The capture isn't committed, because it shows a local user path. `application-interface-design` was read first.
 
 - **Round 4:** the full suite, `docker build` and the UI tests on Linux were not run locally. The hosted `viewer` and `linux-viewer` jobs run the suite on both systems.
 - **Round 4:** a folder refused by permissions, and a share that drops partway through a listing, were simulated with a fault point. The dangling junction is a real listing error.
