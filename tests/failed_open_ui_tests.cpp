@@ -24,7 +24,7 @@ constexpr int kWait = 15000;
 #ifdef Q_OS_WIN
 const QString kOddName = QStringLiteral("p2 &lt;b&gt; \u00fcn\u00ef \u65e5\u672c.jpg"); // Windows names cannot hold < or >
 #else
-const QString kOddName = QStringLiteral("p2 <b>\u00fcn\u00ef</b> \u65e5\u672c.jpg");
+const QString kOddName = QStringLiteral("p2 <b>\u00fcn\u00ef<br> \u65e5\u672c.jpg");
 #endif
 
 bool write(const QString& path, const QByteArray& bytes) {
@@ -399,10 +399,14 @@ private slots:
         QVERIFY(shot(h, QString("matrix-") + QTest::currentDataTag()));
         const auto rect = [](QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
         auto* panel = named(h.window, "previewState"); auto* title = named(h.window, "previewStateTitle"); auto* detail = named(h.window, "previewStateDetail");
-        QTRY_VERIFY2_WITH_TIMEOUT(detail->height() + 0.5 >= detail->property("contentHeight").toReal() && detail->width() + 0.5 >= detail->property("contentWidth").toReal(), "the reason is clipped", 10000);
-        QVERIFY2(rect(panel).adjusted(-1, -1, 1, 1).contains(rect(title)) && rect(panel).adjusted(-1, -1, 1, 1).contains(rect(detail)), "the error leaves its pane");
-        if (!both) for (const auto* bar : {"topBar", "filmstripList"}) if (shown(h, bar))
-            QVERIFY2(!rect(named(h.window, bar)).intersects(rect(title)) && !rect(named(h.window, bar)).intersects(rect(detail)), bar);
+        const auto problem = [&]() -> QString { // empty once the layout has settled and everything fits
+            if (detail->height() + 0.5 < detail->property("contentHeight").toReal() || detail->width() + 0.5 < detail->property("contentWidth").toReal()) return "the reason is clipped";
+            const QRectF pane = rect(panel).adjusted(-1, -1, 1, 1);
+            if (title->height() <= 0 || detail->height() <= 0 || !pane.contains(rect(title)) || !pane.contains(rect(detail))) return "the error leaves its pane";
+            if (!both) for (const auto* bar : {"topBar", "filmstripList"}) if (shown(h, bar) && (rect(named(h.window, bar)).intersects(rect(title)) || rect(named(h.window, bar)).intersects(rect(detail)))) return QString("the error is under %1").arg(bar);
+            return {};
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(problem().isEmpty(), qPrintable(problem()), 10000);
     }
 };
 QTEST_MAIN(FailedOpenUiTests)
