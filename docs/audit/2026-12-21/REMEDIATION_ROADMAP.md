@@ -28,6 +28,8 @@ Effort uses the same relative points (S=1, M=2, L=3, XL=5), not dates. Points ar
 
 **Added after the draft (Dec 21, visual audit):** FAILED-OPEN-CLEAR, then INFO-PANE-FIX, in Wave 1 after SAFETY-02. FAILED-OPEN-CLEAR must land before C2: today a file that cannot be read can leave the previous photo on screen under the new file's name.
 
+**Added on Dec 22 (visual audit, complete):** eight 1.0 rows. TAB-FILE-NAME joins Wave 1, DIALOG-FRAME Wave 2, and GRID-HEADER-STATES, COMMAND-LIST-ENTER, FOLDER-PANEL-OVERLAY, SETTINGS-SEARCH-FEEDBACK, CONTRAST-AFTER-E6 and CHEATSHEET-LABELS join Wave 4 and its exit. Nine polish rows are 1.1. All of them repair features already in the app. Their edges are in the queue's `depends`, which is authoritative where the list under "Critical path" is older. The "Order with the visual rows" table replaces the hot-file order for the files it names.
+
 **Still open with the lead:** four small riders (lookahead on its own thread pool in E1B; a deadline for a stalled metadata read in META-01-FULL; the empty-folder state in E4; the rename dialog's file-or-folder guess in B1-FOLLOWUP); a Dependabot configuration for actions and the single-identity question (F-122); whether TAB-LIST-EXTRACT is 1.0: PR 27's review advises, and adding it to 1.0 needs the user's approval.
 
 ## Decision gate 0: user decisions
@@ -139,6 +141,20 @@ The order is for the edit to the file. A packet starts on its own files and take
 | `src/worker/main.cpp` | D1A → D1B → C1B (one mode-dispatch block) | C1B may go before D1B if D1B has not opened |
 | `app/main.cpp` | SAFETY-02 (engine set-up) → DIAG (two lines) → B8A (owner for the rest of the wave) | — |
 | `ui/SettingsDialog.qml`, `ui/MetadataHud.qml` | One registration line each for D2, B8B, E5-REQ; HUD rows: D2, then F3's action row, then META-01-FULL's entry point | — |
+
+### Order with the visual rows (December 22)
+
+| File | Order |
+| --- | --- |
+| `ui/Main.qml` | SAFETY-02 → FAILED-OPEN-CLEAR (now also the status pill and the notice call) → INFO-PANE-FIX (now also the Info button and the docked pane's anchor) → TAB-FILE-NAME (title and tab strip) → B1 (PR 16) → B1-FOLLOWUP (now also the destructive rows of the canvas and grid menus) → OPEN-FILTER-STRINGS → E4. FOLDER-PANEL-OVERLAY (the panel's dock rule) and COMMAND-LIST-ENTER (the match helper) edit regions no other row holds and take any free slot. E6-PART2 adds the view switch's focus policy with its other layout edits. |
+| `ui/PhotoGrid.qml` | A1 (PR 7, then 12) → E6 (PR 25) → B3-FOLLOWUPS and OPEN-FILTER-STRINGS (two strings) → A1-DRIFT-FIX if it exists → GRID-HEADER-STATES (header and folder states) → CONTRAST-AFTER-E6 (the filter pin, one line) → B1-FOLLOWUP (the right-click target, one handler) → RATING-BADGE → CLIPBOARD-FIX |
+| `ui/UiDialog.qml and the dialog files (DeleteFlow, RenameFlow, TransferFlow, ExportDialog, MonitorSettings, the alias dialog in FolderTree)` | SAFETY-02 → E6 (PR 25, UiDialog.qml only) → B1 (PR 16: DeleteFlow, RenameFlow, TransferFlow) → B1-FOLLOWUP → DIALOG-FRAME → SETTINGS-SEARCH-FEEDBACK (button variants in dialog bodies) → C2, E4 and B8A build their dialogs on the frame |
+| `ui/SettingsDialog.qml` | SAFETY-02 → E6 (PR 25) and F3 (PR 24) → COMMAND-LIST-ENTER (the command list) → DIALOG-FRAME (reset-all confirmation and the five reset buttons) → SETTINGS-SEARCH-FEEDBACK (search, section list, variants) → E5-REQ (reset handlers). One registration line each for D2, B8B and E5-REQ, the existing control for A7A and the Early alpha section for OPEN-FILTER-STRINGS, at any time |
+| `ui/FolderTree.qml` | SAFETY-02 → B1-FOLLOWUP (the folder-row menu) → DIALOG-FRAME (the alias dialog) |
+| `ui/UiButton.qml` | SAFETY-02 → E6 (PR 25) → CONTRAST-AFTER-E6 (the focus ring) |
+| `ui/Theme.qml` | E6 (PR 25) → CONTRAST-AFTER-E6 (only if a token is needed) |
+| `ui/Filmstrip.qml, ui/MetadataHud.qml, ui/ShortcutCheatSheet.qml, ui/CommandMenuItem.qml` | Each after SAFETY-02. Filmstrip: E6 (PR 25) → E6-PART2. MetadataHud: INFO-PANE-FIX's wrap mode is one property and takes any slot beside D2, F3 (PR 24) and META-01-FULL. ShortcutCheatSheet: CHEATSHEET-LABELS. CommandMenuItem: B1-FOLLOWUP |
+| `CMakeLists.txt` | LEAD-ANCHORS's optional includes gain: TabFileNameTests, DialogFrameTests, GridHeaderTests, CommandListTests, FolderPanelTests, SettingsSearchTests, ContrastUiTests; and for after 1.0: ContextMenuTests, ViewStatusTests, SettingsPagesTests |
 
 **Option A** and **Option C** of December 17 are unchanged and stay for the record only.
 
