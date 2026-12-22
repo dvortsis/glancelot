@@ -28,6 +28,8 @@ Effort uses the same relative points (S=1, M=2, L=3, XL=5), not dates. Points ar
 | One lead PR adds the `OPTIONAL` test includes and the empty command blocks (LEAD-ANCHORS) | Dec 21 |
 | The queue gains the state `planned`. The lead adds it to `pr_guard.py` together with the `lead-merge.ps1` waiver check, in one CI-tooling PR (LEAD-TOOLING) that lands before the new rows | Dec 21 |
 
+**Added after the draft (Dec 21, visual audit):** FAILED-OPEN-CLEAR, then INFO-PANE-FIX, in Wave 1 after SAFETY-02. FAILED-OPEN-CLEAR must land before C2: today a file that cannot be read can leave the previous photo on screen under the new file's name.
+
 **Still open with the lead:** four small riders (lookahead on its own thread pool in E1B; a deadline for a stalled metadata read in META-01-FULL; the empty-folder state in E4; the rename dialog's file-or-folder guess in B1-FOLLOWUP); a Dependabot configuration for actions and the single-identity question (F-122); whether TAB-LIST-EXTRACT is 1.0, which PR 27's review decides.
 
 ## Decision gate 0: user decisions

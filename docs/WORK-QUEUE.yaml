@@ -1763,7 +1763,7 @@ tasks:
     requirements: [META-05, META-06, META-07]
     owner: lead
     state: planned
-    depends: [C1B, A2]
+    depends: [C1B, A2, FAILED-OPEN-CLEAR]
     wave: 4
     blocked_on_user: "blocked on user decision: default keys for ratings and picks (1 to 5 and Space already have canvas bindings); and the A-02 clauses 1 and 2 (tagged-only filter; tagged batch copy, move, delete, path copy)"
     outcome: "Pick or reject, stars and colour labels with keyboard advance, in the grid and on the canvas; ephemeral marks distinct from saved metadata; culling progress and next-unreviewed; installs the sidecar rating overlay and invalidates rows after a write. If the user keeps the A-02 clauses in 1.0: a session tag command, a filter by tag, pick, reject or rating, and 'act on the filtered set' for delete, copy, move and path copy."
@@ -2032,6 +2032,28 @@ tasks:
     wave: 5
     outcome: "docs/milestones/MILESTONE-M2.1.md and MILESTONE-M3.md now; MILESTONE-M4.md and MILESTONE-1.0.md later. Each lists every requirement row of the milestone as verified (with the evidence path), partial or unverified. MILESTONE-1.0.md also names the platforms that count for 1.0."
     acceptance: "A small check script committed with the first record (lead-owned, under scripts/ci/; proposed in audit F-104) prints every REQUIREMENTS.md row whose phase is not 1.x or E1 to E3 and that has no status line in a milestone file, and every verified line whose evidence path does not exist; it prints nothing, and its output is committed with each record"
+  - id: FAILED-OPEN-CLEAR
+    title: A photo that cannot be opened never leaves the previous photo on screen
+    requirements: [SYS-05]
+    owner: lead
+    state: planned
+    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording."
+    depends: [EN-12, SAFETY-02]
+    wave: 1
+    outcome: "Every failed open clears the canvas and the size label, disables zoom, fit and rotate, and shows an error on the canvas that names the file and does not hide with the bars."
+    acceptance: "UI test, shown to fail on the base: step from a good photo to a zero-byte file and to a truncated file, with the bars shown and hidden; the previous picture is gone, the size label is empty, the controls are disabled and the message names the file; stepping on to a good photo recovers. Fresh review and a full gate"
+    granted_files: ["src/app/viewer_controller.cpp (fail() and its callers)", "ui/Main.qml (error state and view controls)", "tests/failed_open_ui_tests.cpp", "cmake/FailedOpenTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: INFO-PANE-FIX
+    title: Info and the I key show the metadata inspector on a new profile
+    requirements: [UX-03]
+    owner: lead
+    state: planned
+    state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Same slot as FAILED-OPEN-CLEAR."
+    depends: [FAILED-OPEN-CLEAR]
+    wave: 1
+    outcome: "The Info button, the I key and the pane's close button show and hide the inspector on any profile, and the button state always matches what is shown."
+    acceptance: "UI test on a fresh profile, shown to fail on the base: Info opens the inspector and I closes it; the button state always matches; a saved layout is respected after a restart. Fresh review and a full gate"
+    granted_files: ["ui/Main.qml (metadata pane lines)", "src/app/viewer_controller.cpp (toggle-metadata)", "tests/info_pane_ui_tests.cpp", "cmake/InfoPaneTests.cmake", "CMakeLists.txt (one include line)"]
 next_milestone: "1.0; milestone records are row MILESTONES, order is in docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 # History: priority_order to priority_amendment are the October 2026 order. The current order is current_cycle.
 priority_order: [PATH-BAR-01, PANES-01, GRID-PREVIEW-01, FILE-GRID-01, DELETE-01, DELETE-KEYS-01, GRID-SEARCH-01, GRID-DENSITY-01, UI-SETTINGS-01, TOPBAR-THEME-01, PLATFORM-01, CACHE-01, IO-01, FAVORITES-01, FILTER-01, META-HUD-01, ANIM-01, RENAME-01, COPY-MOVE-01, INPUT-02, FORMAT-02, MONITOR-OUTPUT-01]
