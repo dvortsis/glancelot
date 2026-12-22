@@ -1607,7 +1607,8 @@ tasks:
     title: Record the XMP engine decision and the Qt line for 1.0
     requirements: [META-05]
     owner: lead
-    state: ready
+    state: review
+    branch: lead/dep-01-decision
     depends: []
     wave: 3
     outcome: "Audit F-107 and December 17 F-014: a file under docs/decisions/ recording DEP-01 (own engine on Qt, preservation at infoset level, read and rewrite in a worker mode) and the Qt line for 1.0 (6.8.3, with the security-patch posture). It also records the lead's decision of December 21: DEP-16 is deferred to the first 1.x codec packet, and the libjpeg-turbo experiment moves to 1.1 planning. Docs-only; needs no gate."

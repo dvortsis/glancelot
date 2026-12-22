@@ -1,6 +1,6 @@
-# Third-party dependency decisions (proposals)
+# Third-party dependency decisions
 
-EN-09 (track session S4, Phase 0 cycle 1). Base `afeac1a`. Written 2026-10-22/23. **Every entry is a proposal. The lead decides; nothing is adopted until the lead records a decision here and a packet that uses it passes the authoritative gate.**
+EN-09 (track session S4, Phase 0 cycle 1). Base `afeac1a`. Written 2026-10-22/23. **DEP-01 is decided, and DEP-16 is deferred to the first 1.x codec packet: see [the decision](decisions/2026-12-22-xmp-engine-and-qt-line.md). Every other entry is still a proposal. The lead decides; nothing is adopted until the lead records a decision here and a packet that uses it passes the authoritative gate.** Release 1.0 adds no third-party library.
 
 Scope: the libraries Tracks C and D need (XMP sidecars, lossless JPEG transforms, content hashing, optional RAW/HEIF/AVIF/JXL decode) plus what the eight feasibility documents added (archives for F039, HDR formats for F048, perceptual hashing for F024, export encoders for F071, the Docker desktop stack for F074-F078).
 
@@ -12,8 +12,8 @@ How facts were gathered: release tags fetched from the upstream git repositories
 
 | ID | Need (consumer) | Proposal | Licence | Pin | New dependency? |
 | --- | --- | --- | --- | --- | --- |
-| DEP-01 | XMP sidecar read/write (C1, F025) | **Write our own** on `QXmlStreamReader`/`QXmlStreamWriter`, run in the decoder worker | ours | Qt 6.8.3 | No |
-| DEP-02 | Lossless JPEG transforms (D7, F047) | **libjpeg-turbo** TurboJPEG `tj3Transform`, in a helper process | IJG AND BSD-3-Clause AND Zlib (TurboJPEG also contains libspng: BSD-2-Clause AND libpng-2.0) | 3.2.0 | Yes |
+| DEP-01 | XMP sidecar read/write (C1, F025) | **[Decided](decisions/2026-12-22-xmp-engine-and-qt-line.md): write our own** on `QXmlStreamReader`/`QXmlStreamWriter`, run in the decoder worker | ours | Qt 6.8.3 | No |
+| DEP-02 | Lossless JPEG transforms (D7, F047) | (1.x; the experiment is 1.1 planning) **libjpeg-turbo** TurboJPEG `tj3Transform`, in a helper process | IJG AND BSD-3-Clause AND Zlib (TurboJPEG also contains libspng: BSD-2-Clause AND libpng-2.0) | 3.2.0 | Yes |
 | DEP-03 | Content hashing (B7, F023) | **Qt `QCryptographicHash`** (BLAKE2b-256 or SHA-256) + byte compare | Qt LGPL-3 | Qt 6.8.3 | No |
 | DEP-04 | Full RAW decode (E2, FMT-06) | **DEFER**; LibRaw is the pre-vetted candidate | LGPL-2.1 (chosen) or CDDL-1.0 | 0.22.2 | Later |
 | DEP-05 | HEIF/HEIC (FMT-05, conditional) | **DEFER**; libheif + libde265 only as an opt-in build | LGPL-3.0-or-later | 1.23.6 / 1.1.3 | Later |
@@ -27,9 +27,9 @@ How facts were gathered: release tags fetched from the upstream git repositories
 | DEP-13 | Perceptual hashing (F024) | **Write our own** dHash + DCT pHash | ours | — | No |
 | DEP-14 | Export encoders (F071) | **Qt `QImageWriter`** only (JPEG/PNG; WebP/TIFF via DEP-09) | Qt | 6.8.3 | No |
 | DEP-15 | Docker desktop (F074-F078) | **Keep Ubuntu packages**; no new component; pin note on noVNC | GPL-2.0-or-later; MPL-2.0/BSD-2; LGPL-3.0 | noble versions | No |
-| DEP-16 | Supply route for all of the above | **vcpkg manifest, pinned baseline, no default features, never Qt** (alternative: FetchContent + SHA256) | — | — | Policy |
+| DEP-16 | Supply route for all of the above | **[Deferred](decisions/2026-12-22-xmp-engine-and-qt-line.md) to the first 1.x codec packet.** Proposal: **vcpkg manifest, pinned baseline, no default features, never Qt** (alternative: FetchContent + SHA256) | — | — | Policy |
 
-Net effect for Tracks C and D in Phase 2: **one** new library (libjpeg-turbo, for D7). C1, B7, F024, F071 and the GO slices of F048 need none. libarchive (with a pinned zlib, which Windows needs) arrives only if the lead promotes F039 slice B. AVIF/JXL arrive with FMT-04 at M5.
+Net effect for 1.0: no new library. What follows is the October 22 estimate for the later packets. Net effect for Tracks C and D in Phase 2: **one** new library (libjpeg-turbo, for D7). C1, B7, F024, F071 and the GO slices of F048 need none. libarchive (with a pinned zlib, which Windows needs) arrives only if the lead promotes F039 slice B. AVIF/JXL arrive with FMT-04 at M5.
 
 ## 2. Cross-cutting rules (proposed)
 
@@ -46,6 +46,8 @@ Net effect for Tracks C and D in Phase 2: **one** new library (libjpeg-turbo, fo
 
 ### DEP-01 XMP sidecar read/write (C1)
 
+**Status: decided December 21, 2026, recorded in [2026-12-22-xmp-engine-and-qt-line.md](decisions/2026-12-22-xmp-engine-and-qt-line.md).** The text below is the design C1A and C1B follow. Falling back to Exiv2 would add a library to 1.0, so it needs a new decision.
+
 | Option | Licence / GPL-3 | Version, maintenance | Provenance | Fit for META-05 "preserved unknown XML" |
 | --- | --- | --- | --- | --- |
 | **Write our own** (Qt `QXmlStreamReader`/`Writer`) | ours | Qt 6.8.3 | n/a | **Only option that can keep unknown XML token-for-token**: stream with `writeCurrentToken()` and replace only the properties we own. `QXmlStreamReader` does not expand external entities and has `setEntityExpansionLimit` [1] |
@@ -53,7 +55,7 @@ Net effect for Tracks C and D in Phase 2: **one** new library (libjpeg-turbo, fo
 | Adobe XMP-Toolkit-SDK | BSD-3-Clause: compatible [5] | v2025.03, 2025-03-28; low cadence; OSS-Fuzz no [5] | Unsigned tags | Same data-model rewrite; awkward build (expat/zlib dropped into `third-party/` by hand); no vcpkg port |
 | Exempi | BSD-3-Clause | 2.6.x; small; Windows unconfirmed | unconfirmed | Wraps the Adobe SDK |
 
-**Proposal: write our own.** Scope: a bounded RDF/XML subset reader (Description with attribute and element properties, Bag/Seq/Alt, `xml:lang`, `parseType="Resource"`, nested structs, qualifiers) and a token-preserving editor, roughly 2.3-3.7k lines (estimate) plus the Lightroom / Capture One / darktable fixture matrix C1 already requires.
+**Decided: write our own.** Scope: a bounded RDF/XML subset reader (Description with attribute and element properties, Bag/Seq/Alt, `xml:lang`, `parseType="Resource"`, nested structs, qualifiers) and a token-preserving editor, roughly 2.3-3.7k lines (estimate) plus the Lightroom / Capture One / darktable fixture matrix C1 already requires.
 
 - **Placement.** Sidecars are untrusted input (they arrive with the photos, and SYS-02 asks for parser boundaries), and the token-preserving rewrite re-parses the existing sidecar, so **both read and rewrite run in a worker mode of `glancelot-decoder`** (for example `--xmp-read` / `--xmp-rewrite`), not in a thread of the GUI process. The worker returns the parsed fields or the new sidecar bytes; the parent writes them through temp sibling + rename and the B2 journal as C1 specifies.
 - **Hard rejections.** Reject any document containing a DOCTYPE outright (`QXmlStreamReader::DTD` token -> fail), rather than relying on `setEntityExpansionLimit(0)` alone; also reject processing instructions other than the `xpacket` wrapper, and any non-UTF-8 encoding declaration.
@@ -197,10 +199,10 @@ These are separate programs in the container, so GPL-2.0-or-later and LGPL terms
 
 ## 4. Questions for the lead
 
-1. Supply route (DEP-16): FetchContent now and vcpkg at M5, or vcpkg from the first dependency?
-2. XMP (DEP-01): accept "write our own" with infoset-level (not byte-level) preservation as meeting META-05?
+1. Supply route (DEP-16): FetchContent now and vcpkg at M5, or vcpkg from the first dependency? **Deferred** to the first 1.x codec packet ([decision](decisions/2026-12-22-xmp-engine-and-qt-line.md)).
+2. XMP (DEP-01): accept "write our own" with infoset-level (not byte-level) preservation as meeting META-05? **Answered: yes** ([decision](decisions/2026-12-22-xmp-engine-and-qt-line.md)).
 3. HEIC (DEP-05): defer, or opt-in build now? Patent posture stays "no clearance claimed" either way.
-4. Qt version: staying on 6.8.3 rules out maintained kimageformats (DEP-08). Is a Qt move to >= 6.10 in scope for v1? It changes DEP-08 only.
+4. Qt version: staying on 6.8.3 rules out maintained kimageformats (DEP-08). Is a Qt move to >= 6.10 in scope for v1? It changes DEP-08 only. **Answered: 1.0 stays on 6.8.3** ([decision](decisions/2026-12-22-xmp-engine-and-qt-line.md)).
 5. Unconfirmed facts to check from an unrestricted network before pinning: libjpeg-turbo tarball key fingerprint; whether aqt's Qt 6.8.3 binaries use the bundled libjpeg-turbo 3.1.0 (`grep -i jpeg .tools/Qt/6.8.3/msvc2022_64/sbom/*`) and enable `openssl_hash`; whether libturbojpeg exports only `tj*`; libaom's patent licence position; Openbox copyright line; libarchive `.asc` assets and signing-key fingerprint (DEP-11). (The aqt Qt 6.8.3 bundled libjpeg-turbo version, 3.1.0, was confirmed from the local `qtbase-6.8.3.spdx` by the EN-09 review; the brotli CVE id is confirmed in the release notes.)
 
 ## Sources
