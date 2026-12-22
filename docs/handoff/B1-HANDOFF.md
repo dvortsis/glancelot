@@ -18,7 +18,7 @@ Part 1 needs no other part. Part 2 sits on part 1's exact tip, and part 3 on par
 
 A local Opus subagent fixed the findings of `B1-REVIEW-R4` (`c131c59`) and swept the whole service for the same mistake. Part 3 only.
 
-**Exact base:** `48c66fa`. **Code tip:** `47c3199`; anything after it is this handoff and its evidence. `main` was not merged. Review with `git diff 48c66fa..<tip>`.
+**Exact base:** `48c66fa`. **The fix range is `48c66fa..7d7da88`**, with its last code or test change in `47c3199`. After it, `main` at `c434979` was merged as `c07aa5b`, because GitHub reported a conflict; see "The merge". Anything later is this handoff.
 
 | Item | Result |
 | --- | --- |
@@ -84,6 +84,23 @@ Reads that decide nothing about a file: `isSameVolume` only chooses whether to t
 The test took one snapshot as soon as the first row's text appeared. The list makes its rows over several frames and grows as it does. With a counter in the old test, 1 run in 30 failed, and it had made 1 of 2 rows, with a list height of 0. `waitForResults` now waits until every result has its row. Every test that reads the results dialog's text uses it, because some had the same pattern.
 
 After the fix: 30 clean repeats in a row, on the performance cores.
+
+### The merge
+
+`c07aa5b` merges `main` at `c434979` (batch 3). For the fresh reviewer, with `git show c07aa5b`:
+
+- **One conflict, `CMakeLists.txt`**, in the source list of `glancelot_platform`. B1 had added `asset_group.cpp` and `numbered_name.cpp` at the end of the list, and E1 had added `resource_ledger.cpp` at the same place. Both are kept, and only the closing parenthesis moved. Root CMake is lead-owned; nothing else in it was edited by hand.
+- **Merged by git without a conflict**, but changed on both sides: `ui/Main.qml`, `ui/DeleteFlow.qml`, `ui/RenameFlow.qml`, `ui/TransferHud.qml` and the catalog. Every line that either side added is still there. `lupdate` finds 773 messages, none new.
+- `ui/PhotoGrid.qml` (the right-click fix) and `tests/input_ui_tests.cpp` are `main`'s, unchanged. `main` touched none of the files that hold this round's fixes.
+
+Targeted tests on the merged tree:
+
+```text
+Windows   copy_move 27 passed, 1 skipped; copy_safety 11/1; asset_group 225/2; asset_group_ui 66/0; translation_coverage_ui passed
+Linux     copy_move 23 passed, 5 skipped; copy_safety 10/2; asset_group 208/13
+```
+
+`glancelot.exe` also builds. `input_ui`, `folder_grid` and the full suite were not run here, as instructed, so the right-click fix together with B1 is checked only by hosted CI and the gate.
 
 ### Round 5 checklist
 
