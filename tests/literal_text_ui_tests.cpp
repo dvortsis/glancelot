@@ -137,23 +137,23 @@ QList<QObject*> textsShowing(QObject* root, const QString& text) {
     return found;
 }
 
-// A page that asks for one remote resource in each way an element can.
+// A page that asks for one remote resource in each way an element can. (Not a raw string: moc stops finding this file's class after one.)
 QByteArray remotePage(quint16 port) {
-    return QStringLiteral(R"(
-import QtQuick
-Item {
-    property int refused: 0
-    Text { text: "<img src=\"http://127.0.0.1:%1/text.png\">" }
-    Image { source: "http://127.0.0.1:%1/image.png" }
-    Loader { source: "http://127.0.0.1:%1/Page.qml" }
-    FontLoader { source: "http://127.0.0.1:%1/font.ttf" }
-    Component.onCompleted: {
-        const request = new XMLHttpRequest
-        request.onreadystatechange = () => { if (request.readyState === XMLHttpRequest.DONE) refused += 1 }
-        request.open("GET", "http://127.0.0.1:%1/data")
-        request.send()
-    }
-})").arg(port).toUtf8();
+    return QStringLiteral(
+        "import QtQuick\n"
+        "Item {\n"
+        "    property int refused: 0\n"
+        "    Text { text: \"<img src=\\\"http://127.0.0.1:%1/text.png\\\">\" }\n"
+        "    Image { source: \"http://127.0.0.1:%1/image.png\" }\n"
+        "    Loader { source: \"http://127.0.0.1:%1/Page.qml\" }\n"
+        "    FontLoader { source: \"http://127.0.0.1:%1/font.ttf\" }\n"
+        "    Component.onCompleted: {\n"
+        "        const request = new XMLHttpRequest\n"
+        "        request.onreadystatechange = () => { if (request.readyState === XMLHttpRequest.DONE) refused += 1 }\n"
+        "        request.open(\"GET\", \"http://127.0.0.1:%1/data\")\n"
+        "        request.send()\n"
+        "    }\n"
+        "}\n").arg(port).toUtf8();
 }
 } // namespace
 
