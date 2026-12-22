@@ -1,5 +1,7 @@
 # Remediation and development roadmap: shortest path to Glancelot 1.0
 
+> Amended on December 21, 2026 by [the current roadmap](../2026-12-21/REMEDIATION_ROADMAP.md).
+
 Audit GLANCELOT-AUDIT-2026-12-17, baseline `main` @ `15a8fe8`. This roadmap replaces the November 12 Phase 3 plan. That plan's plan-mode file no longer exists; its content was in LEAD-PLAN §6 and PHASE3-CYCLE1, which stay authoritative for packet scopes. Nothing here has been started. Each wave lists its gate to the next.
 
 Effort uses relative points (S=1, M=2, L=3, XL=5), not dates. The points come from specialist A's scope model and include redoing lost work.
