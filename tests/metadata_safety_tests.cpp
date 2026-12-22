@@ -481,9 +481,7 @@ void MetadataSafetyTests::xmpMarkupIsCountedAsTheParserReadsIt_data() {
     const char* const start = "<x><e t='\" >'";
     QTest::newRow("tag end in a value, at the limit") << start + attributes(kMaxXmpElementAttributes - 1) + "/>" + kTitle << true;
     QTest::newRow("tag end in a value, over the limit") << start + attributes(kMaxXmpElementAttributes) + "/>" + kTitle << false;
-    // No space between a value and the next name.
-    QTest::newRow("declarations without spaces, at the limit") << "<x a=\"\"" + attributes(kMaxXmpElementNamespaces, "xmlns:n%1=\"u\"") + ">" + kTitle << true;
-    QTest::newRow("declarations without spaces, over the limit") << "<x a=\"\"" + attributes(kMaxXmpElementNamespaces + 1, "xmlns:n%1=\"u\"") + ">" + kTitle << false;
+    QTest::newRow("no space between attributes") << "<x a=\"\"b=\"\">" + kTitle << false; // not well-formed: the parser stops here
     const auto utf16 = [](const QByteArray& xmp) {
         QStringEncoder encode(QStringConverter::Utf16LE, QStringConverter::Flag::WriteBom);
         const QByteArray bytes = encode(QString::fromUtf8(xmp));
@@ -521,6 +519,14 @@ void MetadataSafetyTests::xmpNamespacesCountTheWholeFile() {
     };
     QCOMPARE(both(kMaxXmpNamespaces / 2), QStringLiteral("Kept"));
     QCOMPARE(both(kMaxXmpNamespaces / 2 + 1), QString());
+
+    // A declaration right after a quoted value counts too, although the parser stops at it.
+    const auto afterUnspaced = [&](int second) {
+        const QByteArray first = "<x a=\"\"" + attributes(100, "xmlns:n%1=\"u\"") + "/>";
+        return parseHeader(webp(webpChunk("XMP ", first) + webpChunk("XMP ", declarations(second) + kTitle))).iptcTitle;
+    };
+    QCOMPARE(afterUnspaced(kMaxXmpNamespaces - 100), QStringLiteral("Kept"));
+    QCOMPARE(afterUnspaced(kMaxXmpNamespaces - 100 + 1), QString());
 }
 
 void MetadataSafetyTests::xmpListEntries_data() {

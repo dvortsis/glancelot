@@ -518,6 +518,9 @@ qsizetype xmpLanguageRank(QStringView language, ParseWork& work) {
         for (const QString& name : all)
             if (name.section(u'-', 0, 0) == all.first().section(u'-', 0, 0)) work.languages.append(name);
         if (work.languages.isEmpty()) work.languages.append(QStringLiteral("en"));
+        // An entry for the language as a whole comes before one for another region.
+        const QString whole = work.languages.first().section(u'-', 0, 0);
+        if (!work.languages.contains(whole)) work.languages.append(whole);
     }
     const QString name = language.toString().replace(u'_', u'-');
     const qsizetype count = work.languages.size();
