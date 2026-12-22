@@ -43,6 +43,10 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 }
 if ($Package) {
+    # dist is reused between builds: remove the folders whose old files would otherwise stay in the package.
+    foreach ($folder in 'dist\Glancelot\plugins\imageformats', 'dist\Glancelot\qt-sbom') {
+        if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+    }
     & cmake --install $BuildDir --prefix (Join-Path $repoRoot 'dist\Glancelot')
     if ($LASTEXITCODE -ne 0) { throw 'Deploy failed.' }
     Copy-Item -LiteralPath 'README.md','LICENSE','THIRD_PARTY_NOTICES.md' -Destination 'dist\Glancelot'

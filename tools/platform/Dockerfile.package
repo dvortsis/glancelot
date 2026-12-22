@@ -3,12 +3,15 @@ ARG QT_IMAGE=glancelot-qt:codex-perf-measure
 FROM ${QT_IMAGE} AS build
 WORKDIR /src
 COPY CMakeLists.txt ./
+COPY cmake cmake
 COPY app app
 COPY assets assets
 COPY include include
 COPY src src
 COPY ui ui
 COPY tests tests
+COPY translations translations
+COPY scripts scripts
 COPY LICENSE README.md THIRD_PARTY_NOTICES.md ./
 ARG BUILD_ATTEMPT=default
 ARG SOURCE_DATE_EPOCH

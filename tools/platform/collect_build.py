@@ -3,6 +3,7 @@ import argparse
 import json
 import re
 import shlex
+import subprocess
 from pathlib import Path
 from artifacts import build_info, encoded, read_limited, require
 
@@ -20,6 +21,13 @@ def cmake_string(text, name):
     match = re.search(r"^set\(" + re.escape(name) + r' "([^"\r\n]*)"\)', text, re.M)
     require(match is not None, "configured compiler identity missing")
     return match[1]
+
+
+def check_image_plugins(repo, build, folder):
+    """Fail unless folder holds exactly the image-format plugins listed in cmake/ImagePlugins.cmake."""
+    cmake = cache_values(Path(build) / "CMakeCache.txt")["CMAKE_COMMAND"]
+    subprocess.run([cmake, f"-DGLANCELOT_PLUGIN_DIR={folder}", "-P", str(Path(repo) / "cmake/ImagePlugins.cmake")],
+                   check=True, timeout=60)
 
 
 def collect(repo, build, qt, target):
@@ -47,10 +55,9 @@ def collect(repo, build, qt, target):
     require(flags is not None, "actual viewer compile flags absent from Ninja build")
     tokens = shlex.split(flags)
     require(any(flag in tokens for flag in ("-std:c++20", "/std:c++20", "-std=c++20")), "actual viewer is not configured as C++20")
-    source = read_limited(repo / "app/main.cpp", 1024**2).decode("utf-8")
-    app_version = re.search(r'setApplicationVersion\("([^"]+)"\)', source)
-    require(app_version is not None, "application source version missing")
-    return build_info({"app_version": app_version[1], "qt_version": version[1],
+    # The version that the application reports: project(VERSION) plus the pre-release suffix (cmake/Provenance.cmake).
+    app_version = cache["CMAKE_PROJECT_VERSION"] + cache["GLANCELOT_VERSION_SUFFIX"]
+    return build_info({"app_version": app_version, "qt_version": version[1],
         "compiler_id": cmake_string(compiler, "CMAKE_CXX_COMPILER_ID"),
         "compiler_version": cmake_string(compiler, "CMAKE_CXX_COMPILER_VERSION"),
         "cmake_version": cmake, "build_type": cache["CMAKE_BUILD_TYPE"],

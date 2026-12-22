@@ -21,9 +21,9 @@ Decoding happens in a separate `glancelot-decoder` process. It sniffs the file c
 
 Each format needs a Qt image plugin:
 
-- **Windows.** Local Windows builds and the `build.yml` Windows job install Qt's `qtimageformats` module (`BUILDING.md`, `.github/workflows/build.yml`). The portable package copies the installed plugins through Qt's deploy script (`CMakeLists.txt`, `qt_generate_deploy_qml_app_script`). The authoritative self-hosted gate job uses the main checkout's local Qt, which includes these plugins.
+- **Windows.** Local Windows builds and the `build.yml` Windows job install Qt's `qtimageformats` module (`BUILDING.md`, `.github/workflows/build.yml`). The portable package gets its plugins through Qt's deploy script (`CMakeLists.txt`, `qt_generate_deploy_qml_app_script`), and the install fails unless they are exactly the ones listed in `cmake/ImagePlugins.cmake`. The authoritative self-hosted gate job uses the main checkout's local Qt, which includes these plugins.
 - **Hosted advisory Windows job.** The hosted job in `windows-gate.yml` installs `qtimageformats` too (EN-01, with EN-02's integration).
-- **Docker.** Since EN-02 the image installs `qtimageformats` with `qtbase`, `qtdeclarative`, `qtshadertools` and ICU (`Dockerfile`, `qt` stage), and the runtime stage checks that the WebP, TIFF and TGA plugins and their libraries are present. `AnimationTests::testMultipageTiffNavigation` passes in the Docker build stage (`docs/verification/EN-02-REVIEW.md` on `claude/review-en-02`).
+- **Docker.** Since EN-02 the image installs `qtimageformats` with `qtbase`, `qtdeclarative`, `qtshadertools` and ICU (`Dockerfile`, `qt` stage), the `qt-runtime` stage checks the plugins against the same list, and the runtime stage checks that their libraries are present. `AnimationTests::testMultipageTiffNavigation` passes in the Docker build stage (`docs/verification/EN-02-REVIEW.md` on `claude/review-en-02`).
 
 The Windows and Docker columns below therefore match for formats.
 

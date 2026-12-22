@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from artifacts import MARKER, archive, encoded, require, seal, verify_tree
-from collect_build import collect
+from collect_build import check_image_plugins, collect
 
 
 def elf(path):
@@ -85,7 +85,8 @@ exec "$here/bin/glancelot" "$@"
     for name in ("libqxcb.so", "libqoffscreen.so", "libqminimal.so"):
         shutil.copy2(qt / "plugins/platforms" / name, root / "qt/plugins/platforms" / name)
     for folder in ("imageformats", "xcbglintegrations"):
-        shutil.copytree(qt / "plugins" / folder, root / "qt/plugins" / folder)
+        shutil.copytree(qt / "plugins" / folder, root / "qt/plugins" / folder, ignore=shutil.ignore_patterns("libqicns.so"))
+    check_image_plugins(repo, build, root / "qt/plugins/imageformats")
     qml_imports = copy_qml(repo, qt, root / "qt/qml")
     (root / "QML-IMPORTS.json").write_bytes(encoded({"schema": 1, **qml_imports}))
     shutil.copytree(qt / "sbom", root / "qt-sbom", symlinks=False)
