@@ -1,6 +1,6 @@
 # INTEGRATE-4 review: PR 56
 
-**Verdict: APPROVED** at `0f6a6e7bb7c2e45ad583d4ab7448105ede4b8578`. Nothing blocks. The hosted run, `fuzz-smoke` included, was still queued; see "Not verified".
+**Verdict: APPROVED** at `0f6a6e7bb7c2e45ad583d4ab7448105ede4b8578`. Nothing blocks.
 
 - **Reviewer:** a fresh-context local Opus subagent on the lead's Windows PC. I wrote none of this batch. I also reviewed PR 52, one of its packets.
 - **Method:** read from Git objects. Nothing was built, as asked: the full gate builds and tests this head.
@@ -42,5 +42,5 @@ The fuzz target calls `parseMetadataHeader`, so it doesn't reach `rawPhotoSize`,
 
 ## Not verified
 
-- Hosted checks on this head: `guard` was queued and `fuzz-smoke` hadn't started. `ci-ok` needs `fuzz-smoke` to pass.
+- `viewer` and `linux-viewer` were still queued. After the approval, `guard`, both `core` jobs and `fuzz-smoke` passed on this head.
 - Any build or test of the combined tree. That is the full gate's part, Docker included.
