@@ -46,7 +46,9 @@ if(GLANCELOT_BUILD_VIEWER)
     src/app/mutation_service.cpp include/glancelot/mutation_service.hpp
     src/app/copy_move_service.cpp include/glancelot/copy_move_service.hpp
     src/app/raw_preview.cpp include/glancelot/raw_preview.hpp
-    src/app/display_manager.cpp include/glancelot/display_manager.hpp)
+    src/app/display_manager.cpp include/glancelot/display_manager.hpp
+    # E1: RESOURCE-LEDGER
+    src/app/resource_ledger.cpp include/glancelot/resource_ledger.hpp src/app/resource_ledger_setup.hpp)
   target_include_directories(glancelot_platform PUBLIC include)
   target_link_libraries(glancelot_platform PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent)
   if(WIN32)
@@ -343,6 +345,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
   include(cmake/ProvenanceTests.cmake) # REL-01
+  include(cmake/ResourceLedgerTests.cmake) # E1
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   glancelot_attach_recovery_consumers()
