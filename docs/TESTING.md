@@ -54,6 +54,7 @@ ctest -N -L budget                       # list the tests a label selects, witho
 
 `-L` and `-LE` take a regular expression; use `-L '^ui$'` if a future label could contain `ui`.
 
+- **On a hybrid Windows PC, run UI and budget tests on the performance cores.** Windows can keep programs without a visible window on the efficiency cores. On the gate PC five `folder_grid` functions then took 57 s instead of 11 s, and some failed. `scripts/build.ps1 -Test` selects the performance cores itself. For a targeted run, use `scripts/performance-cores.ps1 -Run { ctest ... }`.
 - **Tests with labels can run in parallel.** Budget tests hold `RESOURCE_LOCK budget` and clipboard tests hold `RESOURCE_LOCK clipboard`, so `ctest -j N` never runs two of either kind at once. Budget tests still compete with everything else running on the machine, so run them serially, or with nothing heavy alongside, when timing matters.
 - **These subsets do not replace the full suite.** The PR's hosted `viewer` job and the full gate on the merge head run everything; AGENTS.md (pre-handoff checklist) says who runs what.
 - **When a packet adds a test,** label it in the packet's own `cmake/<Feature>Tests.cmake`, right after its `add_test`. Do not edit `cmake/TestLabels.cmake`.

@@ -1,0 +1,13 @@
+********* Start testing of CanvasTests *********
+PASS   : CanvasTests::initTestCase()
+PASS   : CanvasTests::fitModes()
+PASS   : CanvasTests::portraitAndResize()
+PASS   : CanvasTests::cursorZoomAndPan()
+PASS   : CanvasTests::presetsZoomLockAndNavigator()
+PASS   : CanvasTests::loupeRestoresExactly()
+PASS   : CanvasTests::imageChangeCancelsHold()
+PASS   : CanvasTests::rotationAndInverseMapping()
+PASS   : CanvasTests::emptyAndInvalidInputs()
+PASS   : CanvasTests::cleanupTestCase()
+Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 9ms
+********* Finished testing of CanvasTests *********

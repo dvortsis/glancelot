@@ -48,6 +48,6 @@ Dialog {
         radius: Theme.radiusLarge
         color: Theme.surface
         border.width: Theme.borderWidth
-        border.color: Theme.border
+        border.color: Theme.controlBorder
     }
 }

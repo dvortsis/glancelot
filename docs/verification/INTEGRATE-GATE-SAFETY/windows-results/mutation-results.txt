@@ -1,0 +1,14 @@
+********* Start testing of MutationTests *********
+PASS   : MutationTests::initTestCase()
+PASS   : MutationTests::testFileNameValidation()
+PASS   : MutationTests::testTargetValidationAndCollisions()
+PASS   : MutationTests::testSuggestNewFolderName()
+PASS   : MutationTests::testFileRename()
+PASS   : MutationTests::testCaseOnlyRename()
+PASS   : MutationTests::testDirectoryRename()
+PASS   : MutationTests::testCreateFolder()
+PASS   : MutationTests::testFolderHistoryReconciliation()
+PASS   : MutationTests::testViewerControllerReconciliation()
+PASS   : MutationTests::cleanupTestCase()
+Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 101ms
+********* Finished testing of MutationTests *********

@@ -120,7 +120,7 @@ Rectangle {
                 Rectangle { // reserved space while loading, so cells never jump
                     anchors.fill: parent; anchors.margins: 2; radius: Theme.radiusSmall
                     visible: thumb.status !== Image.Ready
-                    color: Theme.hover
+                    color: Theme.placeholder
                 }
                 Image {
                     id: thumb

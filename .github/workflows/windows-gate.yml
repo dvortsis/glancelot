@@ -138,6 +138,17 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $logs = Join-Path $env:RUNNER_TEMP 'gate-logs'; New-Item -ItemType Directory -Force $logs | Out-Null
           "GATE_LOGS=$logs" >> $env:GITHUB_ENV
+          # A runner started by Task Scheduler (default priority 7) runs with low CPU, disk and memory priority, which
+          # child processes inherit; the timing-budget tests then fail (run 50988508742). Set all three back to normal.
+          Add-Type -Namespace Glancelot -Name Priority -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSetInformationProcess(IntPtr process, int kind, ref int value, int size);'
+          $me = Get-Process -Id $PID
+          $before = $me.PriorityClass
+          $me.PriorityClass = 'Normal'
+          $value = 2; $io = [Glancelot.Priority]::NtSetInformationProcess($me.Handle, 33, [ref]$value, 4)   # ProcessIoPriority: normal
+          $value = 5; $page = [Glancelot.Priority]::NtSetInformationProcess($me.Handle, 39, [ref]$value, 4) # ProcessPagePriority: normal
+          $me.Refresh()
+          if ($me.PriorityClass -ne 'Normal' -or $io -or $page) { throw "Could not set normal priority (class $($me.PriorityClass), disk status $io, memory status $page)." }
+          "Priority: was $before, now Normal (CPU, disk and memory)."
           $result = @{}  # mutated inside the locked block (dynamic scope)
           # The lock directory is machine-wide (scripts/lock-common.ps1), so this run serialises with every local
           # build slot and gate on this machine.
