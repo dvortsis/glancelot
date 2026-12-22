@@ -2997,6 +2997,10 @@
         <source>It leads back to a folder it&apos;s in, so it was skipped.</source>
         <translation>[Ît léàds bàçk tõ à fõldér ît&apos;s îñ, sõ ît wàs skîppéd.]</translation>
     </message>
+    <message>
+        <source>It&apos;s a link to a folder, so it was left where it was.</source>
+        <translation>[Ît&apos;s à lîñk tõ à fõldér, sõ ît wàs léft whéré ît wàs.]</translation>
+    </message>
 </context>
 <context>
     <name>TransferHud</name>

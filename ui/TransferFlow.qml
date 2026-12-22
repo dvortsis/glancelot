@@ -150,6 +150,7 @@ Item {
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")
         if (error.startsWith("BrokenLink")) return qsTr("It's a link to something that no longer exists, so it was skipped.")
+        if (error.startsWith("LinkKept")) return qsTr("It's a link to a folder, so it was left where it was.")
         if (error.startsWith("Loop")) return qsTr("It leads back to a folder it's in, so it was skipped.")
         if (error.startsWith("TooDeep")) return qsTr("Its folders are nested too deeply.")
         if (error.startsWith("Cancelled")) return qsTr("Stopped before it finished. The original is unchanged.")
@@ -448,7 +449,7 @@ Item {
                                          : (n === 1 ? qsTr("1 item wasn't fully copied") : qsTr("%L1 items weren't fully copied").arg(n))
             if (n > 0) return flow.resultIsMove ? (n === 1 ? qsTr("1 item wasn't moved") : qsTr("%L1 items weren't moved").arg(n))
                                                 : (n === 1 ? qsTr("1 item wasn't copied") : qsTr("%L1 items weren't copied").arg(n))
-            return flow.warnings.length === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(flow.warnings.length)
+            return flow.results.length === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(flow.results.length)
         }
         onOpened: closeResults.forceActiveFocus(Qt.TabFocusReason)
         onClosed: flow.flowClosed()

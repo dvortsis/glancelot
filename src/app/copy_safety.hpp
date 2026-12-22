@@ -45,7 +45,8 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
 // Renames `from` (a file, folder or link) to `to` on the same volume, and never replaces anything that stands there, whenever
 // it appeared: the system checks and renames in one step. False when the name is taken, and on any other error, including a
 // filesystem that has no such rename; nothing has changed then. QFile::rename checks first and, when the name is taken after
-// that, copies over it. Windows: MoveFileExW with no flags, long paths included. Linux: renameat2 with RENAME_NOREPLACE.
+// that, copies over it. Windows: MoveFileExW with no flags, long paths included. Linux: renameat2 with RENAME_NOREPLACE; where the
+// filesystem has none, a folder is renamed over an empty one made for it, and a file isn't renamed.
 bool renameNoReplace(const QString& from, const QString& to);
 
 // Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
@@ -68,6 +69,9 @@ enum class FaultPoint {
     BeforeOpen,  // before a new (non-Overwrite) target is created; returning true is ignored (use it to take the name)
     BeforeRename, // inside renameNoReplace, right before the system call; true makes the rename fail (use it to take the name,
                   // or to send a same-volume move through the file-by-file copy that another volume needs)
+    NoReplaceUnsupported, // Linux only, inside renameNoReplace: true makes the filesystem have no no-replace rename
+    ListFolder,  // when a source folder is opened for listing, and after each entry (bytes = entries read so far); true makes it fail
+    Identify,    // reading a file's or folder's identity; true makes it unknown
     BeforeCreateFolder, // inside createNewFolder, right before the system call; returning true is ignored
     SelfCheck,   // the check that a folder isn't copied into itself; true makes it find nothing (an alias it can't see)
     RemoveSource, // a move's removal of its source after a verified cross-volume copy (simulates a locked original)

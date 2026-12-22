@@ -3,6 +3,7 @@
 // GLANCELOT_B1_EVIDENCE=<folder> also saves captures of each confirmation at 560 and 1180 px.
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
+#include "copy_safety_test_support.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "ui_test_support.hpp"
@@ -457,6 +458,55 @@ private slots:
         QVERIFY(shown.contains("still where they were"));
         QCOMPARE(h.object("transferFlow")->property("failures").toList().size(), 2); // p1.bin and Album; Sub isn't repeated
         capture(h, "copy-results-cancelled");
+    }
+    // Round 4, B-2: a folder that couldn't be read isn't counted as copied or moved, and nothing about it reads as a success.
+    void anUnreadableFolderIsNotCounted_data() {
+        QTest::addColumn<bool>("move");
+        QTest::newRow("copy") << false;
+        QTest::newRow("move") << true;
+    }
+    void anUnreadableFolderIsNotCounted() {
+        QFETCH(bool, move);
+        Scene scene;
+        QVERIFY(QDir(scene.media.path()).mkpath("Album"));
+        scene.touch("Album/p.jpg");
+        const QString album = scene.media.filePath("Album");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
+        copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString& path, qint64) {
+            return point == copy_safety::FaultPoint::BeforeRename || (point == copy_safety::FaultPoint::ListFolder && path.endsWith("Album"));
+        });
+        startPaste(h, {album}, scene.target.path(), move ? "markCut" : "markCopy");
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("It couldn't be read."), kWait);
+        const QString shown = textIn(h.window->contentItem());
+        QVERIFY2(shown.contains(move ? "1 item wasn't moved" : "1 item wasn't copied"), qPrintable(shown));
+        QVERIFY2(shown.contains(move ? "0 of 1 items were moved." : "0 of 1 items were copied."), qPrintable(shown));
+        QVERIFY(shown.contains("still where they were"));
+        QVERIFY(!shown.contains("Done, check it"));
+    }
+    // Round 4, N-2: a link to a folder inside a moved folder stays, and so does the folder around it. Both are listed.
+    void aLinkLeftBehindByAMoveIsSaid() {
+        Scene scene;
+        QVERIFY(QDir(scene.media.path()).mkpath("Album") && QDir(scene.media.path()).mkpath("Elsewhere"));
+        scene.touch("Album/p.jpg");
+        const QString album = scene.media.filePath("Album"), link = album + "/link";
+        QVERIFY(cstest::makeFolderAlias(scene.media.filePath("Elsewhere"), link));
+        const auto removeLink = qScopeGuard([&] { cstest::removeFolderAlias(link); });
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
+        copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::BeforeRename; });
+        startPaste(h, {album}, scene.target.path(), "markCut");
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("It's a link to a folder, so it was left where it was."), kWait);
+        const QString shown = textIn(h.window->contentItem());
+        QVERIFY2(shown.contains("Moved, with 2 things to check"), qPrintable(shown));
+        QVERIFY(shown.contains("1 of 1 items were moved."));
+        QVERIFY(shown.contains("Not moved") && shown.contains("Done, check it"));
+        QVERIFY(shown.contains("The original folder couldn't be removed."));
+        capture(h, "move-results-link");
     }
     // Items that Cancel left unstarted count as not copied, in the title as in the line below it.
     void aCancelCountsWhatNeverStarted_data() {
