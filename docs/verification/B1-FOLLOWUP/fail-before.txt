@@ -1,0 +1,199 @@
+B1-FOLLOWUP fail-before evidence, December 22, 2026.
+Windows 11, MSVC 2022, Qt 6.8.3, offscreen; the last section is Linux (Ubuntu in WSL, GCC, Qt 6.8.3).
+Part 1 runs the new tests against the base's ui/, copy_move_service.cpp, copy_safety.hpp and mutation_service.cpp.
+Parts 2 to 4 each change one thing in the finished code, run the tests named for it, and put the file back.
+"exit code 0xc0000005" follows some failures: the test stopped while its worker was still held, so the process ended before the totals line.
+stranded-text-clears first ended in a crash of the test itself (a null label); the test now fails instead, and that result is shown.
+
+PART 1: the base
+=== base ca62962: its ui/, copy_move_service, copy_safety and mutation_service, with the new tests
+FAIL!  : B1FollowupUiTests::destroyingTheServiceMidCopyLeavesNoPartialFile() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 70ms
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::aStuckWorkerDoesNotHoldTheServiceForever() 'waited.elapsed() >= 4500 && waited.elapsed() < 9000' returned FALSE. (0)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 66ms
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(file) Compared values are not the same
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(folder) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 11ms
+FAIL!  : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(put back) '!result["success"].toBool()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(not put back) '!result["success"].toBool()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 10ms
+FAIL!  : B1FollowupUiTests::aFileOpenElsewhereIsSaidToBeOpen() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 7ms
+FAIL!  : B1FollowupUiTests::aRenameThatStoppedHalfwayStaysOnScreen() 'left.startsWith(".tmp_rename_")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1747ms
+FAIL!  : B1FollowupUiTests::thePhotoInTheFocusedPreviewIsTheTarget() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1767ms
+FAIL!  : B1FollowupUiTests::aDriveInTheTreeIsNoTargetForAnyCommand() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1967ms
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1854ms
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst() 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt() 'h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt() 'h.window->isVisible() && QFile::exists(target.filePath("a.jpg"))' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1658ms
+FAIL!  : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst() 'h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst() 'shown(h, name)' returned FALSE. (closeStop)
+FAIL!  : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst() 'open(h, "transferResults") && !open(h, "closeWhileWorking")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1921ms
+FAIL!  : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft() 'h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft() 'shown(h, name)' returned FALSE. (closeStop)
+FAIL!  : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft() 'h.object("transferFlow")->property("stopIsSlow").toBool()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1804ms
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(folder with a dot) Compared values are not the same
+FAIL!  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(file without one) Compared values are not the same
+Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 4271ms
+
+PART 2: ui/
+=== mutation grid-first
+file: ui/Main.qml
+edit: const first = gridScope ? grid : photo  ->  const first = grid
+FAIL!  : B1FollowupUiTests::thePhotoInTheFocusedPreviewIsTheTarget() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3008ms
+=== mutation photo-first
+file: ui/Main.qml
+edit: const first = gridScope ? grid : photo  ->  const first = photo
+FAIL!  : B1FollowupUiTests::theGridsSelectionIsTheTargetWhileTheGridHasTheKeys() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3009ms
+=== mutation drive-falls-through
+file: ui/Main.qml
+edit: if (focusRegion === "tree" && treePanel.cursorIsRoot()) return none  ->  if (false) return none
+FAIL!  : B1FollowupUiTests::aDriveInTheTreeIsNoTargetForAnyCommand() 'h.object("transferFlow")->property("clipboardPaths").toStringList().isEmpty()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3268ms
+=== mutation no-rule-canvas
+file: ui/Main.qml
+edit: CommandMenuItem { host: app; commandId: "fullscreen" } MenuRule {}  ->  CommandMenuItem { host: app; commandId: "fullscreen" }
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() 'before && before->inherits("QQuickMenuSeparator")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2390ms
+=== mutation no-rule-tree
+file: ui/FolderTree.qml
+edit: CommandMenuItem.Rule {}  ->  (removed)
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() 'before && before->inherits("QQuickMenuSeparator")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3440ms
+=== mutation name-not-elided
+file: ui/CommandMenuItem.qml
+edit: item.filled(shownName.elidedText || "…")  ->  item.filled(item.targetName)
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() 'drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").toBool
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2429ms
+=== mutation tree-menu-narrow
+file: ui/FolderTree.qml
+edit: implicitWidth: 368  ->  implicitWidth: 232
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination() 'drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").toBool
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2835ms
+=== mutation close-not-asked
+file: ui/TransferFlow.qml
+edit: if (!working || (closePhase  ->  if (true || (closePhase
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst() 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+=== mutation trash-not-counted
+file: ui/TransferFlow.qml
+edit: (!!service && service.active) || fileOperations.busy  ->  (!!service && service.active)
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst() 'h.window->isVisible()' returned FALSE. ()
+exit code 0xc0000005
+=== mutation question-stays
+file: ui/TransferFlow.qml
+edit: onWorkingChanged: Qt.callLater(workChanged)  ->  (removed)
+FAIL!  : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt() '!open(h, "closeWhileWorking")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 39491ms
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) '!h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(move) '!h.window->isVisible()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 78330ms
+=== mutation closes-anyway-after-finish
+file: ui/TransferFlow.qml
+edit: if (stopping && !mine  ->  if (!mine
+FAIL!  : B1FollowupUiTests::aBatchThatEndsByItselfTakesTheQuestionWithIt() 'h.window->isVisible() && QFile::exists(target.filePath("a.jpg"))' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2303ms
+=== mutation leftover-not-shown
+file: ui/TransferFlow.qml
+edit: if (stopping && !mine &&  ->  if (stopping &&
+FAIL!  : B1FollowupUiTests::whatStoppingCouldNotCleanUpIsShownFirst() 'h.window->isVisible() && QFile::exists(copy)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2671ms
+=== mutation cancelled-counts-as-news
+file: ui/TransferFlow.qml
+edit: !r.error.startsWith("Cancelled") && !r.incomplete  ->  true
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) '!h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(move) '!h.window->isVisible()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 78052ms
+=== mutation no-way-out
+file: ui/TransferFlow.qml
+edit: onTriggered: flow.stopIsSlow = true  ->  onTriggered: {}
+FAIL!  : B1FollowupUiTests::aDriveThatDoesNotAnswerCanBeLeft() 'h.object("transferFlow")->property("stopIsSlow").toBool()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 63147ms
+=== mutation second-x-leaves-at-once
+file: ui/TransferFlow.qml
+edit: closePhase === "stopping" && stopIsSlow  ->  closePhase === "stopping"
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) 'h.window->isVisible()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(move) 'h.window->isVisible()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 13361ms
+=== mutation stranded-text-clears
+file: ui/RenameFlow.qml
+edit: readOnly: root.renameStranded  ->  (removed)
+FAIL!  : B1FollowupUiTests::aRenameThatStoppedHalfwayStaysOnScreen() 'shown(h, "renameError") && shown(h, "renameError")->property("text").toString().contains(left)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2866ms
+=== mutation folder-by-dot
+file: ui/RenameFlow.qml
+edit: renameIsFolder = renameValidation.isFolder === true  ->  renameIsFolder = fileName.lastIndexOf(".") <= 0
+FAIL!  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(folder with a dot) Compared values are not the same
+FAIL!  : B1FollowupUiTests::theRenameDialogKnowsAFolderFromAFile(file without one) Compared values are not the same
+Totals: 3 passed, 2 failed, 0 skipped, 0 blacklisted, 4408ms
+
+PART 3: services
+=== mutation no-wait
+file: src/app/copy_move_service.cpp
+edit: if (!d->batchPool->waitForDone(kStopWaitMs)) (void)d.release();  ->  (void)d.release();
+FAIL!  : B1FollowupUiTests::destroyingTheServiceMidCopyLeavesNoPartialFile() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 79ms
+FAIL!  : B1FollowupUiTests::aStuckWorkerDoesNotHoldTheServiceForever() 'waited.elapsed() >= 4500 && waited.elapsed() < 9000' returned FALSE. (0)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 70ms
+=== mutation waits-forever
+file: src/app/copy_move_service.cpp
+edit: waitForDone(kStopWaitMs)  ->  waitForDone(20000)
+FAIL!  : B1FollowupUiTests::aStuckWorkerDoesNotHoldTheServiceForever() 'waited.elapsed() >= 4500 && waited.elapsed() < 9000' returned FALSE. (20000)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 20071ms
+=== mutation rename-replaces
+file: src/app/copy_move_service.cpp
+edit: MoveFileExW(source.c_str(), target.c_str(), 0)  ->  MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(file) Compared values are not the same
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(folder) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 23ms
+=== mutation no-rollback
+file: src/app/mutation_service.cpp
+edit: if (renameItem(tempPath, cleanSource, back)) {  ->  if (false) {
+FAIL!  : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(put back) Compared values are not the same
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 13ms
+=== mutation stranded-unsaid
+file: src/app/mutation_service.cpp
+edit: if (renameItem(tempPath, cleanSource, back)) {  ->  if (renameItem(tempPath, cleanSource, back) || true) {
+FAIL!  : B1FollowupUiTests::aCaseRenameThatFailsIsPutBackOrSaysWhereItIs(not put back) 'error.contains(left.first()) && error.contains(QDir::toNativeSeparators(dir.path()))' returned FALSE. (It couldn
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 11ms
+FAIL!  : B1FollowupUiTests::aRenameThatStoppedHalfwayStaysOnScreen() 'shown(h, "renameError") && shown(h, "renameError")->property("text").toString().contains(left)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 38806ms
+=== mutation error-guessed
+file: src/app/mutation_service.cpp
+edit: if (inUse) return  ->  if (false) return
+FAIL!  : B1FollowupUiTests::aFileOpenElsewhereIsSaidToBeOpen() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 9ms
+
+PART 4: Linux
+=== mutation placeholder-not-exclusive (Linux)
+file: src/app/mutation_service.cpp
+edit: O_CREAT | O_EXCL |  ->  O_CREAT |
+FAIL!  : B1FollowupUiTests::aNameTakenAfterTheCheckIsNeverReplaced(file, no such rename here) Compared values are not the same
+Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 359ms
+=== mutation no-fallback (Linux)
+file: src/app/mutation_service.cpp
+edit: if (code != EINVAL && code != ENOSYS && code != EOPNOTSUPP) return false;  ->  return false;
+FAIL!  : B1FollowupUiTests::aFileIsRenamedWhereTheFilesystemHasNoSuchRename() 'service.renamePath(from, "new.jpg")["success"].toBool()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 408ms
+=== mutation other-item-not-checked (Linux)
+file: src/app/mutation_service.cpp
+edit: (copy_safety::presenceOf(cleanTarget) == copy_safety::Presence::Present  ->  (false
+FAIL!  : B1FollowupUiTests::aNameThatDiffersOnlyInCaseCanBeAnotherFile() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 408ms
