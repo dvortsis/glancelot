@@ -178,6 +178,7 @@ Item {
     }
 
     component Caption: Label {
+        textFormat: Text.PlainText
         color: Theme.muted
         font.pixelSize: Theme.textSmall
         wrapMode: Text.Wrap
@@ -185,6 +186,7 @@ Item {
         Layout.fillWidth: true
     }
     component FieldLabel: Label {
+        textFormat: Text.PlainText
         color: Theme.text
         font.pixelSize: Theme.textSmall
         font.weight: Font.Medium
@@ -239,9 +241,10 @@ Item {
                             visible: flow.phase === "checking"
                             spacing: Theme.gapSm
                             UiIcon { name: "spinner"; color: Theme.muted }
-                            Label { text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                            Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
                         }
                         Label {
+                            textFormat: Text.PlainText
                             objectName: "exportSummary"
                             visible: flow.summary !== null && flow.phase !== "checking"
                             text: {
@@ -370,6 +373,7 @@ Item {
                                     spacing: Theme.gapXxs
                                     Layout.fillWidth: true
                                     Label {
+                                        textFormat: Text.PlainText
                                         objectName: "exportErrorText"
                                         text: flow.errorText
                                         color: Theme.danger
@@ -407,6 +411,7 @@ Item {
                         spacing: Theme.gapSm
                         Layout.fillWidth: true
                         Label {
+                            textFormat: Text.PlainText
                             objectName: "exportResultText"
                             text: {
                                 if (!flow.result) return ""
@@ -437,6 +442,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.topMargin: Theme.gapSm
                             Label {
+                                textFormat: Text.PlainText
                                 objectName: "exportSkippedTitle"
                                 text: flow.result ? qsTr("Left out (%1):").arg(flow.number(flow.result.skippedCount)) : ""
                                 color: Theme.text
@@ -449,7 +455,7 @@ Item {
                                     required property var modelData
                                     spacing: 0
                                     Layout.fillWidth: true
-                                    Label { text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                                    Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
                                     Caption { objectName: "exportSkipReason"; text: flow.reasonText(modelData.reason) }
                                 }
                             }
@@ -468,6 +474,7 @@ Item {
                 spacing: Theme.gapSm
                 Layout.fillWidth: true
                 Label {
+                    textFormat: Text.PlainText
                     objectName: "exportStatus"
                     visible: flow.statusText.length > 0
                     text: flow.statusText
@@ -495,6 +502,7 @@ Item {
                         }
                     }
                     Label {
+                        textFormat: Text.PlainText
                         objectName: "exportProgressText"
                         text: flow.stopping ? qsTr("Stopping after the current item…") : qsTr("Exported %1 of %2").arg(flow.number(flow.done)).arg(flow.number(flow.total))
                         color: Theme.text
@@ -503,6 +511,7 @@ Item {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     objectName: "exportReplaceQuestion"
                     visible: flow.phase === "replace"
                     text: flow.result ? qsTr("“%1” already exists. Replace it with this export?").arg(flow.leaf(flow.result.destination)) : ""

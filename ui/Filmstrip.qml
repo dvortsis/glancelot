@@ -133,6 +133,7 @@ Rectangle {
                     Behavior on opacity { NumberAnimation { duration: Theme.durationFast; easing.type: Easing.OutCubic } }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     anchors.fill: parent
                     anchors.margins: 4
                     visible: thumb.status !== Image.Ready

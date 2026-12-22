@@ -54,6 +54,7 @@ Window {
             RowLayout {
                 Layout.fillWidth: true
                 Label {
+                    textFormat: Text.PlainText
                     text: window.paneTitle; color: Theme.text; Layout.fillWidth: true
                     Accessible.name: qsTr("%1 pane; move with the title or choose a display in Settings").arg(text)
                     MouseArea {
@@ -78,7 +79,7 @@ Window {
             }
         }
         FocusScope { id: body; Layout.fillWidth: true; Layout.fillHeight: true; clip: true }
-        Label { Layout.fillWidth: true; Layout.margins: Theme.gapSm; text: customization.feedback || appHost.splitMessage; visible: text.length > 0; color: Theme.muted; wrapMode: Text.Wrap }
+        Label { textFormat: Text.PlainText; Layout.fillWidth: true; Layout.margins: Theme.gapSm; text: customization.feedback || appHost.splitMessage; visible: text.length > 0; color: Theme.muted; wrapMode: Text.Wrap }
     }
     MouseArea {
         LayoutMirroring.enabled: false // the drag grows width and height from the bottom-right corner in every direction

@@ -85,6 +85,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         spacing: Theme.gapXs
                         Label {
+                            textFormat: Text.PlainText
                             text: card.modelData.name
                             color: card.preview.text
                             font.pixelSize: Theme.textBody
@@ -119,6 +120,7 @@ ColumnLayout {
         }
     }
     Label {
+        textFormat: Text.PlainText
         visible: picker.shown.length === 0
         text: qsTr("No palettes match “%1”.").arg(search.text.trim())
         color: Theme.muted
