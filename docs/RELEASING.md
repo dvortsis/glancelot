@@ -86,7 +86,7 @@ build(docker): pin the Qt archive checksum
 
 Publishing is outward, so only the lead prepares a release, and only after the user approves that release. Checklist:
 
-1. Start from `main` on a commit that passed the full Windows and Docker gate, with a clean tree, `git fetch --tags`, and the current version read from `CMakeLists.txt`.
+1. Start from `main` on a commit that passed the full Windows and Docker gate (`gh workflow run windows-gate.yml --ref main -f docker=always`; other gates may leave Docker out), with a clean tree, `git fetch --tags`, and the current version read from `CMakeLists.txt`.
 2. List commits since the previous tag (`git log --no-merges vPREV..HEAD --format=%s`), check each one's type against its diff, and choose the version from the table above.
 3. Raise the version in `CMakeLists.txt` in a `chore(release): X.Y.Z` PR through the normal merge gate, with the release notes, grouped by `feat`, `fix` and `perf` and naming every breaking change, in `docs/releases/X.Y.Z.md`.
 4. Fuzz the metadata parser for 60 minutes on the merged commit: `gh workflow run build.yml --ref main -f minutes=60`. This is the `fuzz-smoke` job with `-max_len=262144`. It must pass, and the run's head SHA must be the commit you tag. The public log withholds the details of a failure: reproduce it as `tests/fuzz/corpus/README.md` says, keep the input private, and don't tag until it is fixed.

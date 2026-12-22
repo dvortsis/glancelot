@@ -2,7 +2,7 @@
 # Merges with a merge commit, pinned to the head that was checked, so a later push cannot slip in.
 #   ci-ok              required by branch protection; checked here too
 #   fresh-review       commit status on the head: a fresh Opus reviewer found nothing blocking
-#   local-gate         commit status on the head: full Windows plus Docker gate passed on this commit
+#   local-gate         commit status on the head: full Windows gate, plus Docker where scripts/ci/gate_scope.py asks for it
 # Needs local-gate unless the PR is only docs or CI tooling, and then main must hold no code the head lacks, so the
 # tree that lands is the tree that was gated. Lead bookkeeping (a lead/ branch that only touches the queue, handoffs,
 # decisions or evidence) needs ci-ok only. -Auto hands the wait for ci-ok to GitHub auto-merge; refused when the PR

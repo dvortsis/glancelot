@@ -32,6 +32,7 @@ jobs:
       - run: python3 -m pip install --disable-pip-version-check pyyaml==6.0.2
       - run: python3 scripts/ci/test_pr_guard.py
       - run: python3 scripts/ci/test_ctest_report.py
+      - run: python3 scripts/ci/test_gate_scope.py
       # fuzz-smoke runs for pull requests that touch the metadata parser, its fuzz target, what builds them or this job.
       - id: fuzz
         env:
