@@ -110,7 +110,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
     if (factor < 1.0)
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
-    QImage image = reader.read();
+    QImage image = glancelot::detail::readImage(reader);
     source.close();
     if (image.isNull()) { error = "Image decode failed: " + reader.errorString(); return {}; }
     const QFileInfo after(path);
@@ -245,7 +245,7 @@ int main(int argc, char** argv) {
     if (parseError.error != QJsonParseError::NoError || configuration.value("key").toString().isEmpty()) return fail("Invalid shared-memory admission request.");
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
-    QImage image = reader.read();
+    QImage image = glancelot::detail::readImage(reader);
     source.close();
     if (image.isNull()) return fail("Image decode failed: " + reader.errorString());
     const QFileInfo after(path);
