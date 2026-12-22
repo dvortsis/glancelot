@@ -1142,7 +1142,7 @@ tasks:
     owner: lead
     state: "integration"
     outcome: Authoritative and advisory Windows gate jobs that keep failure evidence, run once per gate push and match Docker's Qt modules
-    acceptance: "PR 31 merged on the local tester's gate. The clause 'one recorded lead-windows-gate run on main' moves to WAVE0-EXIT check 1."
+    acceptance: "PR 31 merged on the local tester's gate. The clause 'one recorded lead-windows-gate run on main' moves to WAVE0-EXIT check 1. The other earlier clauses stay: one recorded hosted-windows run; gate/* pushes start only the gate workflow; QTest results files uploaded; ci images pruned."
     progress: "First hosted-windows run 39870526245 (c4e0829) PASS 43/43 672.09s; authoritative job on the same commit FAIL 40/43 (folder_tree, folder_grid, fs_watch) with no code diff from green ec05e42 and no QTest detail kept; f033070 adds per-test results files and uploads them; triage run 39874250713 (Docker skipped, triage only); hosted job installs qtimageformats with a new cache key (cycle1-b); build.yml skips gate/** pushes and ci images are removed (dd9dd7b)"
     pr: 31
   - id: EN-02
@@ -1501,10 +1501,10 @@ tasks:
     requirements: [SYS-05]
     owner: lead
     state: "review"
-    state_note: "A CI-tooling PR (scripts/ci/*, scripts/lead-*), so it needs no local-gate. It lands before the rows of this file are added, so by then this row is done."
+    state_note: "A CI-tooling PR (scripts/ci/*, scripts/lead-*), so it needs no local-gate. It lands in PR 37, together with the December 21 rows."
     depends: []
     wave: 0
-    outcome: "scripts/ci/pr_guard.py accepts `planned` as a queue state. Audit F-122: scripts/lead-merge.ps1 refuses a PR that changes code when its local-gate status description starts with 'not applicable', and posts the 'not applicable' statuses itself for the PR classes AGENTS.md exempts."
+    outcome: "scripts/ci/pr_guard.py accepts `planned` as a queue state. Audit F-122: scripts/lead-merge.ps1 refuses a PR that changes code when its fresh-review is waived or its local-gate names no evidence; -Check reports the verdict without merging. The lead still posts the 'not applicable' statuses by hand."
     acceptance: "scripts/ci/test_pr_guard.py: a queue with a `planned` row passes and one with an unknown state fails (the new case fails before the change); a recorded dry run of scripts/lead-merge.ps1 against a code PR carrying a 'not applicable' local-gate is refused, and against a docs-only PR is accepted; fresh review"
     granted_files: [scripts/ci/pr_guard.py, scripts/ci/test_pr_guard.py, scripts/lead-merge.ps1, AGENTS.md]
   - id: FOLDER-TREE-LOCAL
@@ -1623,7 +1623,7 @@ tasks:
     requirements: [PERF-04, PERF-06, SYS-02]
     owner: lead
     state: planned
-    state_note: "May start now, stacked on EN-12's approved head; the lead names the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION."
+    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION."
     depends: [EN-05, PHASE2-CONTRACTS, EN-12, COLOUR-SPACE-DECISION]
     wave: 3
     blocked_on_user: "blocked on user decision: the 1.0 working colour space (B-04); it blocks the wire format only"
@@ -1908,7 +1908,7 @@ tasks:
     requirements: []  # maintainability; no requirement row
     owner: lead
     state: planned
-    state_note: "Conditional scope. It is 1.0 (wave 4) only if PR 27's review says the current shape blocks other work; otherwise it stays 1.1. The lead records which here when that review is in."
+    state_note: "Conditional scope. It is 1.0 (wave 4) only if PR 27's review says the current shape blocks other work; otherwise it stays 1.1. Adding it to 1.0 also needs the user's approval, as docs/decisions/2026-12-17-v1-scope.md requires. The lead records the outcome here."
     depends: [B9]
     wave: "1.1"
     outcome: "Tab state and its persistence move from src/app/viewer_controller.cpp into a library class under src/app/, with a thin call site and no behaviour change."
@@ -2018,7 +2018,7 @@ tasks:
     requirements: [UX-06, UX-11]
     owner: lead
     state: planned
-    depends: [C2, C3, D4, E4, E6-PART2, B8B, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, F5B, F6]
+    depends: [C2, C3, D4, E4, E6-PART2, B8B, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, F5B, F6, INFO-PANE-FIX]
     wave: 5
     outcome: "docs/runbooks/F7-UX-RETEST.md: the five workflows of docs/FEATURE-OPPORTUNITIES.md (find, inspect, compare and cull, organise or hand off, recover), each as numbered tasks with a pass rule, run keyboard-only, at 200 percent text scale, and through the Docker browser."
     acceptance: "The runbook's result table is complete for the release candidate's SHA; every task is pass or carries a finding ID with a severity; no P1 or P2 among them is open"

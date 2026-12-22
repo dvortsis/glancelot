@@ -1,7 +1,5 @@
 # Remediation and development roadmap, amended: shortest path to Glancelot 1.0
 
-To be committed as `docs/audit/2026-12-21/REMEDIATION_ROADMAP.md`. Links are written for that location.
-
 Audit GLANCELOT-AUDIT-2026-12-21, baseline `main` @ `aba84eb`. **This roadmap amends the December 17 roadmap, [`docs/audit/2026-12-17/REMEDIATION_ROADMAP.md`](../2026-12-17/REMEDIATION_ROADMAP.md), which stays where it is.** It rewrites the waves for today's state under the same headings, so the two can be compared side by side; where it is silent, the December 17 text stands. Row IDs are those of [`docs/WORK-QUEUE.yaml`](../../WORK-QUEUE.yaml) once the rows drafted with this roadmap (`QUEUE-ROWS.yaml`) are added to it.
 
 Finding IDs F-001 to F-034 are the December 17 audit's; F-101 to F-134 are this audit's. This audit's finding details and specialist reports (A to D) are cited by name only; they are not yet published. For F-101, F-119 and part of F-120 the detail is withheld until SAFETY-02 merges.
@@ -26,11 +24,11 @@ Effort uses the same relative points (S=1, M=2, L=3, XL=5), not dates. Points ar
 | PR 24 lands after FUZZ-SMOKE. PR 16 goes to `main` with a `Large PR:` line, closing PRs 13 and 14 by ancestry; the lead does that at integration | Dec 21 |
 | `image_canvas.cpp` order VIEW-05-07, D3, D4, C3; C1 split into C1A and C1B; the rating overlay installed by C2; C3 depends on D1A | Dec 21 |
 | One lead PR adds the `OPTIONAL` test includes and the empty command blocks (LEAD-ANCHORS) | Dec 21 |
-| The queue gains the state `planned`. The lead adds it to `pr_guard.py` together with the `lead-merge.ps1` waiver check, in one CI-tooling PR (LEAD-TOOLING) that lands before the new rows | Dec 21 |
+| The queue gains the state `planned`. The lead adds it to `pr_guard.py` together with the `lead-merge.ps1` waiver check, in the same PR as the new rows (LEAD-TOOLING, PR 37) | Dec 21 |
 
 **Added after the draft (Dec 21, visual audit):** FAILED-OPEN-CLEAR, then INFO-PANE-FIX, in Wave 1 after SAFETY-02. FAILED-OPEN-CLEAR must land before C2: today a file that cannot be read can leave the previous photo on screen under the new file's name.
 
-**Still open with the lead:** four small riders (lookahead on its own thread pool in E1B; a deadline for a stalled metadata read in META-01-FULL; the empty-folder state in E4; the rename dialog's file-or-folder guess in B1-FOLLOWUP); a Dependabot configuration for actions and the single-identity question (F-122); whether TAB-LIST-EXTRACT is 1.0, which PR 27's review decides.
+**Still open with the lead:** four small riders (lookahead on its own thread pool in E1B; a deadline for a stalled metadata read in META-01-FULL; the empty-folder state in E4; the rename dialog's file-or-folder guess in B1-FOLLOWUP); a Dependabot configuration for actions and the single-identity question (F-122); whether TAB-LIST-EXTRACT is 1.0: PR 27's review advises, and adding it to 1.0 needs the user's approval.
 
 ## Decision gate 0: user decisions
 
@@ -59,12 +57,12 @@ Already decided on December 17 and unchanged: D-1 (Option B, [`docs/decisions/20
 Done since December 17: the checkout and Qt are back; branch protection requires `ci-ok`, `fresh-review` and `local-gate`; the `gate/**` ruleset is live.
 
 1. **Batch 1 is PRs 31, 32, 33 and 35.** PR 35 (`claude/fix-folder-tree-local`, FOLDER-TREE-LOCAL) joins PR 34's batch: without it `main` fails seven tests on this PC (F-102). **No gate runs before PR 35 is reviewed.** The local tester gates the batch head; that gate decides the merge.
-2. **LEAD-TOOLING (F-122).** One CI-tooling PR: `guard` accepts the state `planned`, and the merge script refuses a "not applicable" `local-gate` on a code PR. It needs no gate and lands before the queue rows.
+2. **LEAD-TOOLING (F-122).** One CI-tooling PR: `guard` accepts the state `planned`, and the merge script refuses a "not applicable" `local-gate` on a code PR. It needs no gate and is in PR 37, together with the queue rows.
 3. **Lock-folder transition (F-109).** After PR 31 merges, every branch with a local worktree merges `main` before its next local build, and the main checkout's git directory holds no `glancelot-*` lock file before each gate. Check 4 of WAVE0-EXIT.
 4. **GATE-HERMETIC (F-108, F-110).** A new temporary folder per gate run and a per-test settings folder; and the three partial fixes of PR 31: a self-test for `budget_assert.hpp`, required opt-in tests that skipped are reported and fail the gate, and a retry keeps the first attempt's result file. Before the first gate that is used as evidence after batch 1.
 5. **The runner.** Start `MONDOSHAWAN-glancelot-gate` and record one green `lead-windows-gate` run on `main`. This is still the first time the CI gate passes.
 6. **After PR 31:** turn on `sha_pinning_required` (check 3).
-7. **Bookkeeping PR (F-104, F-022).** The new queue rows and row corrections. Docs-only; after LEAD-TOOLING.
+7. **Bookkeeping PR (F-104, F-022).** The new queue rows and row corrections, in PR 37 with LEAD-TOOLING.
 
 **Exit.** `WAVE0-EXIT` is `done`, which needs `EN-01` (PR 31), `FOLDER-TREE-LOCAL`, `GATE-HERMETIC` and `LEAD-TOOLING` `done`. Evidence: `docs/verification/WAVE0-EXIT.md` with the nine checks, each a run URL or command output. The tester's gate on PR 34 does not stand in for check 1, so **Wave 0 stays open until the runner is green**; later batches merge on the tester's gate meanwhile, as [AGENTS.md](../../../AGENTS.md) "Gate" allows when the lead is local.
 
@@ -79,7 +77,7 @@ Done since December 17: the checkout and Qt are back; branch protection requires
 
 SAFETY-02 lands before the other UI packets of Wave 4. Each of them then merges `main` and must pass its window-wide test, which is how a later packet that adds an unprotected element is caught. Until it merges, its brief, PR text and commits stay at the level of the row.
 
-**Exit.** `SAFETY-01`, `SAFETY-02` and `FUZZ-SMOKE` `done`. Evidence: the gate summaries under `docs/verification/`, and the two `fuzz-smoke` run URLs (red on the reverted branch, green on `main`).
+**Exit.** `SAFETY-01`, `SAFETY-02`, `FUZZ-SMOKE`, `FAILED-OPEN-CLEAR` and `INFO-PANE-FIX` `done`. Evidence: the gate summaries under `docs/verification/`, and the two `fuzz-smoke` run URLs (red on the reverted branch, green on `main`).
 
 ## Wave 2: land the work that survived (about 9 points, plus about 2 for B1-FOLLOWUP, estimate)
 
@@ -131,9 +129,9 @@ The order is for the edit to the file. A packet starts on its own files and take
 
 | File | Order | Rule |
 | --- | --- | --- |
-| `ui/Main.qml` | SAFETY-02 (plain-text rendering) → B1 (PR 16) → B1-FOLLOWUP (`onClosing`, the action-target helper) → OPEN-FILTER-STRINGS (Open dialog, drop hint) → E4 (the `emptyState` region). One `Loader` or component line each, in any order, for B2-SLIM-B, C2, C3 and META-01-FULL | Region edits are serial; one-line call sites are resolved by the lead at integration |
+| `ui/Main.qml` | SAFETY-02 (plain-text rendering) → FAILED-OPEN-CLEAR → INFO-PANE-FIX (both small; they swap with B1 if it is ready first) → B1 (PR 16) → B1-FOLLOWUP (`onClosing`, the action-target helper) → OPEN-FILTER-STRINGS (Open dialog, drop hint) → E4 (the `emptyState` region). One `Loader` or component line each, in any order, for B2-SLIM-B, C2, C3 and META-01-FULL | Region edits are serial; one-line call sites are resolved by the lead at integration |
 | `ui/PhotoGrid.qml` | A1 (PR 7, then 12) → E6 (PR 25) → B3-FOLLOWUPS and OPEN-FILTER-STRINGS (two strings) → A1-DRIFT-FIX if it exists → RATING-BADGE → CLIPBOARD-FIX (cut mark) | SAFETY-02's lines do not wait for PR 7; PR 7 merges `main` after it |
-| `src/app/viewer_controller.{cpp,hpp}` | EN-12 → B9 and E1 (PRs 27, 26) → D1A (decode region) → D1B → D2 (one property) → C3 (pane decode path) | E1B touches admission only. One member and one forwarder each for B2-SLIM-B, C1B, C2, E4, B8A, OPEN-FILTER-STRINGS |
+| `src/app/viewer_controller.{cpp,hpp}` | EN-12 → FAILED-OPEN-CLEAR → INFO-PANE-FIX → B9 and E1 (PRs 27, 26) → D1A (decode region) → D1B → D2 (one property) → C3 (pane decode path) | E1B touches admission only. One member and one forwarder each for B2-SLIM-B, C1B, C2, E4, B8A, OPEN-FILTER-STRINGS |
 | `src/app/copy_move_service.cpp` | B1 with F-111 → B1-FOLLOWUP → FILE-SAFETY-02 part (a) → B2-SLIM-B → CLIPBOARD-FIX | FILE-SAFETY-02 yields the slot if B2-SLIM-B is ready first |
 | `src/render/image_canvas.cpp` | VIEW-05-07 → D3 → D4 → C3 | D3 and D4 feed F5B and the user's runbooks; D3 is unblocked first (it needs only PR 26) and C3 last |
 | `src/app/command_registry.cpp` | Per-task blocks: VIEW-05-07, C2, C3, B8B, CLIPBOARD-FIX | LEAD-ANCHORS adds the empty marked blocks once, so no two packets touch adjacent lines |
@@ -190,6 +188,8 @@ Wave 0
 Safety
   SAFETY-01 [PR 32] -> SAFETY-02, FUZZ-SMOKE
   SAFETY-02 -> B8A, B8B, META-01-FULL
+  EN-12, SAFETY-02 -> FAILED-OPEN-CLEAR
+  FAILED-OPEN-CLEAR -> INFO-PANE-FIX
   FUZZ-SMOKE -> F3 [PR 24]
   FUZZ-SMOKE, D1A -> F4
 Decode chain (ends in the user's time)
@@ -214,12 +214,12 @@ Browse chain
   A1 [PR 7] -> A2, A7A, A1-DRIFT-FIX
   A2 -> RATING-BADGE
 Join
-  C1B, A2 -> C2
+  C1B, A2, FAILED-OPEN-CLEAR -> C2
 Release
   E6 [PR 25] -> E6-PART2
   REL-01 [PR 28], B8A -> F6
   B9 [PR 27] -> TAB-LIST-EXTRACT
-  C2, C3, D4, E4, E6-PART2, B8B, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, F5B, F6 -> F7
+  C2, C3, D4, E4, E6-PART2, B8B, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, INFO-PANE-FIX, F5B, F6 -> F7
 ```
 
 These are exactly the `depends` entries of the new rows and row corrections that point at a row not yet `done` (checked by script). Not listed: dependencies on rows already done (EN-05, EN-07, PHASE2-CONTRACTS). No unmet dependency: LEAD-TOOLING, FOLDER-TREE-LOCAL, B2-SLIM-A, VIEW-05-07, F5A, MILESTONES, DEP-01-DECISION, COLOUR-SPACE-DECISION, OPEN-FILTER-STRINGS, FMT-ICO, FMT-FIXTURES, DIAG, LOCALE, E5-REQ. B2-UNDO is 1.1; TAB-LIST-EXTRACT is 1.1 unless PR 27's review says otherwise. After F7 come the release gate and 1.0.
