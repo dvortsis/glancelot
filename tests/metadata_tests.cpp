@@ -663,6 +663,8 @@ void MetadataTests::xmpForms_data() {
     QTest::newRow("cut in a list") << cut(title + "<dc:subject><rdf:Bag><rdf:li>a</rdf:li><rdf:li>b</rdf:li><rdf:li>hal") << "Title=Kept | Keywords=a, b";
     QTest::newRow("cut in a title") << cut(rights + "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Hal") << "Copyright=Mine";
     QTest::newRow("cut in plain text") << cut(rights + "<dc:title>Hal") << "Copyright=Mine";
+    QTest::newRow("cut in an entry's end tag") << cut(rights + "<dc:subject><rdf:Bag><rdf:li>a</rdf:li><rdf:li>hal</rdf") << "Copyright=Mine | Keywords=a";
+    QTest::newRow("cut in a property's end tag") << cut(rights + "<dc:title>Hal</dc") << "Copyright=Mine";
 }
 
 void MetadataTests::xmpForms() {
