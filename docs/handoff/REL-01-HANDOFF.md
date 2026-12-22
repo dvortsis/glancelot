@@ -216,6 +216,19 @@ FAILED (failures=2)
 
 `test_lines_end_in_lf_only` can fail only on Windows.
 
+**Checks that pass on the old code.** 20 of the 52 new `provenance_configure` checks do, because they guard what must stay as it was. They were checked with mutations of the new code, in scratch copies:
+
+| Mutation | What fails |
+| --- | --- |
+| `docs` added to the CMake folder list only | `harmless_release`, and `test_shipped_paths_match_cmake` ("Lists differ") |
+| A given SHA refused inside another repository | `given_vendored` (2 checks) |
+| A given SHA not lowercased | `given_release` (2 checks), and three others |
+| Clean-tree check run for `local` too | `untracked_local` and `dirty_local`: "output does not mention the tree" |
+| File flags changed, `local` string dropped | the `FILEFLAGS` check for all four kinds, and the `PrivateBuild` check for `local` |
+| A stray `@` in the resource template | "resource has no unfilled placeholder" |
+
+The other five were not made to fail: four "configure is expected to pass" lines (`stale_dev`, `stale_local`, `untracked_dev`, `untracked_local`) and one setup line.
+
 ### Tests on the code tip
 
 Windows 11, MSVC, Qt 6.8.3, Ninja, Release, in a build slot. Only `glancelot` and `build_info_ui_tests` were built.
