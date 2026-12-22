@@ -242,8 +242,8 @@ struct Rig {
     QString onlyRecord() const { return QDir(journalDir()).filePath(QDir(journalDir()).entryList({"op-*.gjl"}).value(0)); }
 };
 // A finished sidecar write whose item has no good result. The original is at the held name if `displaced`, otherwise the new file
-// took its place and the outcome could not be recorded.
-quint64 brokenWrite(OperationJournal& journal, const Rig& rig, bool displaced) {
+// took its place and the outcome could not be recorded, or was recorded as Unknown.
+quint64 brokenWrite(OperationJournal& journal, const Rig& rig, bool displaced, bool saidUnknown = false) {
     auto operation = beginOne(journal, Kind::SidecarWrite);
     const ItemIntent intent = plan("sidecar", rig.media(), *operation);
     if (operation->recordIntents({intent}).code != Code::Ok || operation->sealPreimage(0).code != Code::Ok) return 0;
@@ -251,6 +251,7 @@ quint64 brokenWrite(OperationJournal& journal, const Rig& rig, bool displaced) {
     if (displaced) {
         if (operation->recordOutcomes({{0, Outcome::OriginalDisplaced, {}, {}, {}, 0, "error 1177"}}).code != Code::Ok) return 0;
     } else if (!writeBytes(intent.target, kNew) || !QFile::remove(intent.backupPath)) return 0;
+    if (saidUnknown && operation->recordOutcomes({{0, Outcome::Unknown, {}, {}, {}, 0, {}}}).code != Code::Ok) return 0;
     return operation->setState(State::Failed).code == Code::Ok ? operation->id().value : 0;
 }
 // The recorded result of item 0 of the only operation.
@@ -327,6 +328,7 @@ private slots:
     void unreadableFileLeavesTheRecordAsItIs();
     void restoredFileThatCannotBeReadIsNotDoneLater();
     void preimageGoesOnlyAfterTheOutcomeIsWritten();
+    void preimageThatCannotGoKeepsItsRecord();
     void cutRecordKeepsItsPreimages_data();
     void cutRecordKeepsItsPreimages();
     void fullJournalRefusesInsteadOfDeleting();
@@ -1203,7 +1205,7 @@ void OperationJournalTests::nameTakenDuringTheMoveBackIsKept() {
 
 void OperationJournalTests::neededPreimageIsNeverDeleted_data() {
     QTest::addColumn<QString>("what");
-    for (const char* what : {"file gone, outcome lost", "held file gone", "held file gone, name taken", "stranger held, put back", "stranger held, trashed",
+    for (const char* what : {"file gone, outcome lost", "file gone, recorded as unknown", "held file gone", "held file gone, name taken", "stranger held, put back", "stranger held, trashed",
                              "held file edited", "held file edited, put back by the user"}) QTest::newRow(what) << QString(what);
 }
 void OperationJournalTests::neededPreimageIsNeverDeleted() {
@@ -1211,7 +1213,7 @@ void OperationJournalTests::neededPreimageIsNeverDeleted() {
     Rig rig;
     const auto journal = rig.open();
     const QString name = rig.file("a.xmp"), held = rig.file(".~gb0000000b.tmp");
-    const OperationId id{brokenWrite(*journal, rig, !what.startsWith("file gone"))};
+    const OperationId id{brokenWrite(*journal, rig, !what.startsWith("file gone"), what.endsWith("as unknown"))};
     QVERIFY(id.value);
     const QString preimage = rig.journalDir() + "/pre-" + detail::hex(id.value) + "-0.bin";
     const QByteArray other(kOld.size(), 'o');
@@ -1349,6 +1351,24 @@ void OperationJournalTests::preimageGoesOnlyAfterTheOutcomeIsWritten() {
     QCOMPARE(kept(), 1);
     QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 1, 0, 0, 0}));
     QCOMPARE(kept(), 0);
+}
+
+void OperationJournalTests::preimageThatCannotGoKeepsItsRecord() {
+#ifdef Q_OS_WIN
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{serve(*journal, "sidecar", rig.media(), {})};
+    QVERIFY(id.value);
+    QFile open(rig.journalDir() + "/pre-" + detail::hex(id.value) + "-0.bin");      // in another program, which doesn't share deletion
+    QVERIFY(open.open(QIODevice::ReadOnly));
+    QCOMPARE(journal->dismiss(id).code, Code::Busy);
+    QVERIFY(prunedPast(*journal, id.value));
+    open.close();
+    QCOMPARE(journal->dismiss(id).code, Code::Ok);
+    QVERIFY(!open.exists() && !lists(*journal, id.value));
+#else
+    QSKIP("On POSIX a file can be deleted while it is open.");
+#endif
 }
 
 // Review round 2, R2-2: the end of a record is lost. What it kept is still on the disk and proves that something was started.
