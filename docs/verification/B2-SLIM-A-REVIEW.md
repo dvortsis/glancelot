@@ -55,7 +55,14 @@ PROBE terminal mismatch: state=2 restore=0 outcome=0 undo=0 "" preimages=1
 PROBE after pruning: preimages=0 listed=0
 ```
 
-**Fix:** record `Pending` only when the moved file matches the recorded original (`matches` plus the size, as `lookForHeld` does at `:256`). Otherwise record Unknown with a message, or refuse with `Conflict`. Add a test.
+**Fix:** record `Pending` only when the moved file matches the recorded original (`matches` plus the size, as `lookForHeld` does at `:256`). For any other file, one of these:
+
+- refuse with `Conflict` and leave the file held. The contract gives `Conflict` only for a taken name, so the lead should confirm this; or
+- record Unknown **and** `reconciled` together.
+
+Recording Unknown alone is not enough (by reading, not run). The operation is finished but not reconciled, so the next start judges the item again. `byContent` sees content that differs from the seal and records Done with `RestorePreimage`, and the operation can be pruned even with B1 fixed.
+
+Add a test that goes through the mismatch, Put back, another start and then pruning, and checks that the preimage is still there.
 
 ## Non-blocking, worth acting on
 
@@ -63,7 +70,7 @@ PROBE after pruning: preimages=0 listed=0
    `external edit after kill at copying: 1/0/0/1/0 outcome=1 undo=16`; `external new sidecar, partial present: 1/0/0/1/0 outcome=1 undo=8`
 2. **Sealing gets slower with every item in the operation.** Each `sealPreimage` calls `makeRoom`, which reads and parses the running operation's whole file again and lists every preimage. Measured averages per seal: 42 ms for items 1-100, 125 ms, 177 ms, then 233 ms for items 301-400; intents and outcomes stay near 1.5 ms. The total grows with the square of the count. Other agents were using the PC, so the trend counts, not the absolute values. Fix it before C1B rates a large selection.
 3. **A message promises a copy that may not exist** (`reconcile.cpp:341`). It appears without checking for a sealed preimage. Killed at the intent with the file then deleted: `"the file is gone; its earlier content is kept in the journal" preimages=0`.
-4. **A swapped card can make a new sidecar read as Done.** `look` compares the volume only when a path is absent (`:430-441`), and the intent of a new sidecar records no volume. With another card at the same letter and path, its sidecar is taken for ours (probe: Done, `TrashCopy`). Nothing on disk changes in 1.0. Part B can record the folder's volume in `source.identity.volume` for a file that doesn't exist yet; the header allows it. By reading, cross-volume copy targets and new folders have the same limit. The handoff lists it only for POSIX mount points.
+4. **A swapped card can make a new sidecar read as Done.** `look` compares the volume only when a path is absent (`:430-441`), and the intent of a new sidecar records no volume. With another card at the same letter and path, its sidecar is taken for ours (the probe counted the item as Done; the `TrashCopy` capability is from reading `:337`). Nothing on disk changes in 1.0. Part B can record the folder's volume in `source.identity.volume` for a file that doesn't exist yet; the header allows it. By reading, cross-volume copy targets and new folders have the same limit. The handoff lists it only for POSIX mount points.
 5. **Path rules are checked only when an intent is written** (`operation_journal.cpp:366`). Reconcile trusts the paths it reads. A hand-made record with a valid checksum moved a file from another folder. That needs write access to the user's profile, so the risk is low, but running the same check on read is cheap.
 6. **"Intact" is decided by the file index alone** (`:294`, `matches` at `:449`). A source edited in place after the crash still counts as intact, and its partial is removed. Compare size and modified time too before deleting a partial.
 7. **POSIX, by reading:** `begin` ignores a failed folder sync (`operation_journal.cpp:281`); a newly created journal folder is not synced in its parent (`:214`); an existing journal folder keeps looser permissions (`:219`), and `index.json`, which holds destination paths, gets default ones.
@@ -74,8 +81,8 @@ PROBE after pruning: preimages=0 listed=0
 ## Checked and found sound
 
 - **Write order.** Header, intents, preimage, preimage record, outcomes and state are each synced before the call returns. A failed sync closes the log; a failed write is cut off.
-- **Damage.** 199 single-byte flips and truncations of a record whose photo sat under its temporary name: no photo lost and no crash (`lost=0`).
-- **Two processes.** Operation locks are taken under `journal.lock`, and `claim` reads the record after both. I isolated that order with a probe: hold `journal.lock`, start `reconcile`, append another process's result, release. The late process adds nothing (`reconciled lines=1 outcomes=1`).
+- **Damage.** 199 single-byte flips and truncations of a record whose photo sat under its temporary name: no photo lost and no crash (`lost=0 put back=0 kept=199`). No damaged record led to a move back, so this shows that damage is not acted on, nothing more.
+- **Two processes.** Operation locks are taken under `journal.lock`, and `claim` reads the record after both. I isolated that order with a probe: hold `journal.lock`, start `reconcile`, append another process's result, release. The late process adds nothing (`reconciled lines=1 outcomes=1`). I did not run the probe against M1, so that it would fail there is argued from the code.
 - **Move back** never replaces on Windows or POSIX, and is tried once.
 - **Header:** comment only. **Test seam in `copy_safety.hpp`:** a null atomic pointer that only the journal reads; no production behaviour changes.
 - **Threads:** the header says worker thread only, and no production code calls the journal yet.
