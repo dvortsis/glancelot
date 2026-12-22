@@ -13,6 +13,7 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <QtTest>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <thread>
