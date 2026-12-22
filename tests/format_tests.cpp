@@ -11,6 +11,7 @@
 #include "transfer_segment.hpp"
 #include <QColorSpace>
 #include <QRgbaFloat>
+#include <QtEndian>
 #include <cstring>
 
 namespace {
@@ -58,6 +59,99 @@ Decoded decodeThumbnail(const QString& path) {
         image = QImage(reinterpret_cast<const uchar*>(pixels.constData()), message.value("width").toInt(), message.value("height").toInt(), QImage::Format_RGBA8888).copy();
     return {message, image};
 }
+
+// The picture as the viewer's own readers give it.
+QImage readInViewer(const QString& path) {
+    QFile file(path);
+    QImageReader reader;
+    return file.open(QIODevice::ReadOnly) && glancelot::detail::selectFormat(reader, file) ? glancelot::detail::readImage(reader) : QImage();
+}
+
+bool writeFile(const QString& path, const QByteArray& bytes) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+template <class T> void put(QByteArray& bytes, qsizetype at, T value) { qToLittleEndian(value, bytes.data() + at); }
+
+// A picture whose colours a 16-bit file can hold, with an alpha channel of 0 and 255, or of all values if it is deep.
+QImage tgaPicture(int depth, QSize size = {20, 12}) {
+    QImage image(size, QImage::Format_ARGB32);
+    const auto five = [](int v) { v &= 31; return v << 3 | v >> 2; };
+    for (int y = 0; y < size.height(); ++y)
+        for (int x = 0; x < size.width(); ++x)
+            image.setPixel(x, y, qRgba(five(x + 3), five(31 - y), five(x * y), depth == 32 ? (x * 12 + y) & 255 : (x + y) % 3 ? 255 : 0));
+    return image;
+}
+
+struct TgaOptions {
+    int alphaBits = 0;
+    bool topDown = false;
+    int extension = -1; // what the extension area says about the alpha channel, if there is one
+};
+
+// An uncompressed true-colour TGA file with the version 2 footer.
+QByteArray tgaFile(const QImage& image, int depth, TgaOptions options) {
+    QByteArray bytes(18, '\0');
+    bytes[2] = 2;
+    put<quint16>(bytes, 12, image.width());
+    put<quint16>(bytes, 14, image.height());
+    bytes[16] = char(depth);
+    bytes[17] = char(options.alphaBits | (options.topDown ? 0x20 : 0));
+    for (int row = 0; row < image.height(); ++row)
+        for (int x = 0; x < image.width(); ++x) {
+            const QRgb c = image.pixel(x, options.topDown ? row : image.height() - 1 - row);
+            const int alpha = options.alphaBits || options.extension >= 0 ? qAlpha(c) : 0;
+            if (depth == 16) {
+                const int v = (alpha ? 0x8000 : 0) | (qRed(c) >> 3) << 10 | (qGreen(c) >> 3) << 5 | qBlue(c) >> 3;
+                bytes.append(char(v & 255)).append(char(v >> 8));
+            } else {
+                bytes.append(char(qBlue(c))).append(char(qGreen(c))).append(char(qRed(c)));
+                if (depth == 32) bytes.append(char(alpha));
+            }
+        }
+    QByteArray footer = QByteArray(8, '\0') + QByteArray("TRUEVISION-XFILE.\0", 18);
+    if (options.extension >= 0) {
+        put<quint32>(footer, 0, quint32(bytes.size()));
+        QByteArray extension(495, '\0');
+        put<quint16>(extension, 0, 495);
+        extension[494] = char(options.extension);
+        bytes += extension;
+    }
+    return bytes + footer;
+}
+
+QImage opaque(QImage image) {
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) image.setPixel(x, y, image.pixel(x, y) | 0xFF000000);
+    return image;
+}
+
+// A 6x4 grey TIFF with one strip: classic or BigTIFF, in either byte order. The grey is 10 for each pixel before it.
+QByteArray greyTiff(bool big, bool bigEndian) {
+    QByteArray bytes;
+    const auto number = [&](quint64 value, int size) {
+        for (int i = 0; i < size; ++i) bytes.append(char(value >> 8 * (bigEndian ? size - 1 - i : i)));
+    };
+    const int wide = big ? 8 : 4, header = big ? 16 : 8;
+    const QList<std::pair<int, int>> entries{{256, 6}, {257, 4}, {258, 8}, {259, 1}, {262, 1}, {273, 0}, {277, 1}, {278, 4}, {279, 24}};
+    const int pixels = header + (big ? 8 : 2) + int(entries.size()) * (big ? 20 : 12) + wide;
+    bytes += bigEndian ? "MM" : "II";
+    number(big ? 43 : 42, 2);
+    if (big) { number(8, 2); number(0, 2); }
+    number(header, wide);
+    number(entries.size(), big ? 8 : 2);
+    for (const auto& [tag, value] : entries) { // each value is one 16-bit number, at the start of its field
+        number(tag, 2);
+        number(3, 2);
+        number(1, wide);
+        number(tag == 273 ? pixels : value, 2);
+        number(0, wide - 2);
+    }
+    number(0, wide);
+    for (int i = 0; i < 24; ++i) bytes.append(char(i * 10));
+    return bytes;
+}
 } // namespace
 
 class FormatTests final : public QObject {
@@ -75,6 +169,15 @@ private slots:
     void testMalformedRawInputs();
     void testFormatByFirstBytes_data();
     void testFormatByFirstBytes();
+    void testTgaPictures_data();
+    void testTgaPictures();
+    void testTgaRefused_data();
+    void testTgaRefused();
+    void testTgaThumbnailColors_data();
+    void testTgaThumbnailColors();
+    void testCutShortBitmap_data();
+    void testCutShortBitmap();
+    void testBitmapOverSizeLimit();
     void testHdrColorsInRange_data();
     void testHdrColorsInRange();
     void testOtherColorsUnchanged_data();
@@ -378,8 +481,17 @@ void FormatTests::testFormatByFirstBytes_data() {
     QTest::newRow("TGA, 24 bits") << tga(24, {}) << QByteArray("tga");
     QTest::newRow("TGA, 32 bits") << tga(32, {}) << QByteArray("tga");
     QTest::newRow("TGA, 16 bits") << tga(16, {}) << QByteArray("tga");
-    QTest::newRow("TGA with an image ID") << tga(24, "photo") << QByteArray("tga");
+    QTest::newRow("TGA with an image ID") << tga(24, "photo") << QByteArray();
     QTest::newRow("WBMP, two-byte width") << QByteArray("\0\0\x81\0\x01", 5) + QByteArray(16, '\x55') << QByteArray("wbmp");
+    // Two pixels wide and 60 tall: its first bytes are those of a TGA file of one 24-bit pixel too.
+    QByteArray narrow("\0\0\x02\x3C", 4);
+    narrow += QByteArray(60, '\0');
+    narrow[12] = narrow[14] = 1;
+    narrow[16] = 24;
+    QTest::newRow("WBMP that begins like a TGA") << narrow << QByteArray("wbmp");
+    for (const bool big : {false, true})
+        for (const bool bigEndian : {false, true})
+            QTest::addRow("%s, %s-endian", big ? "BigTIFF" : "TIFF", bigEndian ? "big" : "little") << greyTiff(big, bigEndian) << QByteArray("tiff");
     for (const char* name : {"GIF87a", "GIF89a"})
         QTest::newRow(name) << name + QByteArray("\x01\0\x01\0\x80\0\0\0\0\0\xFF\xFF\xFF\x2C\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0\x3B", 29) << QByteArray("gif");
 
@@ -416,6 +528,173 @@ void FormatTests::testFormatByFirstBytes() {
         QVERIFY2(photo.value("phase").toString() == "decoded", qPrintable(photo.value("error").toString()));
         QVERIFY2(thumbnail.value("phase").toString() == "thumb", qPrintable(thumbnail.value("error").toString()));
     }
+}
+
+void FormatTests::testTgaPictures_data() {
+    QTest::addColumn<QByteArray>("bytes");
+    QTest::addColumn<QImage>("expected");
+    for (const int depth : {16, 24, 32}) {
+        const QImage picture = tgaPicture(depth);
+        for (const bool topDown : {false, true}) {
+            const char* rows = topDown ? "top-down" : "bottom-up";
+            QTest::addRow("%d bits, no alpha, %s", depth, rows) << tgaFile(picture, depth, {0, topDown}) << opaque(picture);
+            if (depth != 24) QTest::addRow("%d bits, alpha, %s", depth, rows) << tgaFile(picture, depth, {depth == 32 ? 8 : 1, topDown}) << picture;
+        }
+    }
+    const QImage picture = tgaPicture(32);
+    QTest::newRow("extension area: alpha") << tgaFile(picture, 32, {8, false, 3}) << picture;
+    QTest::newRow("extension area: alpha to be ignored") << tgaFile(picture, 32, {8, false, 1}) << opaque(picture);
+    QTest::newRow("extension area: alpha of no known use") << tgaFile(picture, 32, {8, false, 2}) << opaque(picture);
+    QTest::newRow("extension area: no alpha") << tgaFile(picture, 32, {0, false, 0}) << opaque(picture);
+}
+
+// Every pixel is right in the photo, the thumbnail and the viewer's own reader.
+void FormatTests::testTgaPictures() {
+    QFETCH(QByteArray, bytes);
+    QFETCH(QImage, expected);
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("picture.tga"));
+    QVERIFY(writeFile(path, bytes));
+    const auto photo = decodePhoto(path);
+    const auto thumbnail = decodeThumbnail(path);
+    QVERIFY2(!photo.second.isNull(), qPrintable(photo.first.value("error").toString()));
+    QVERIFY2(!thumbnail.second.isNull(), qPrintable(thumbnail.first.value("error").toString()));
+    for (const QImage& image : {photo.second, thumbnail.second, readInViewer(path)}) QCOMPARE(image.convertToFormat(QImage::Format_ARGB32), expected);
+}
+
+void FormatTests::testTgaRefused_data() {
+    QTest::addColumn<QByteArray>("bytes");
+    const QByteArray good = tgaFile(tgaPicture(32), 32, {8});
+    const auto with = [&](int at, int value) { QByteArray bytes = good; bytes[at] = char(value); return bytes; };
+    for (const int depth : {16, 24, 32})
+        for (const int length : {1, 3, 17}) {
+            QByteArray bytes = tgaFile(tgaPicture(depth), depth, {});
+            bytes[0] = char(length);
+            QTest::addRow("%d bits, image ID of %d", depth, length) << bytes.insert(18, QByteArray(length, 'x'));
+        }
+    QByteArray map = with(1, 1);
+    map[5] = 2;
+    map[7] = 24;
+    QTest::newRow("colour map") << map.insert(18, QByteArray(6, 'x'));
+    QTest::newRow("RLE") << with(2, 10);
+    QTest::newRow("right to left") << with(17, 0x18);
+    QTest::newRow("interleaved") << with(17, 0x48);
+    QTest::newRow("four alpha bits") << with(17, 4);
+    QTest::newRow("no footer") << good.chopped(26);
+    QTest::newRow("a row missing") << QByteArray(good).remove(18, 80);
+    QTest::newRow("no width") << with(12, 0);
+    QTest::newRow("extension area: premultiplied alpha") << tgaFile(tgaPicture(32), 32, {8, false, 4});
+    QTest::newRow("extension area: no alpha, against the header") << tgaFile(tgaPicture(32), 32, {8, false, 0});
+    QTest::newRow("extension area beyond the end") << with(int(good.size()) - 23, 1);
+}
+
+// A file whose picture might be wrong gives the usual error.
+void FormatTests::testTgaRefused() {
+    QFETCH(QByteArray, bytes);
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("refused.tga"));
+    QVERIFY(writeFile(path, bytes));
+    const QString error = decodePhoto(path).first.value("error").toString();
+    QVERIFY2(error.startsWith("This alpha supports"), qPrintable(error));
+    QCOMPARE(decodeThumbnail(path).first.value("error").toString(), QStringLiteral("Unsupported format for thumbnails."));
+    QVERIFY(readInViewer(path).isNull());
+}
+
+void FormatTests::testTgaThumbnailColors_data() {
+    QTest::addColumn<int>("depth");
+    QTest::newRow("16 bits") << 16;
+    QTest::newRow("32 bits") << 32;
+}
+
+// A smaller thumbnail has the picture's colours too.
+void FormatTests::testTgaThumbnailColors() {
+    QFETCH(int, depth);
+    QImage picture(200, 100, QImage::Format_ARGB32);
+    picture.fill(0xFFE7DEB5);
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("large.tga"));
+    QVERIFY(writeFile(path, tgaFile(picture, depth, {})));
+    const auto [message, image] = decodeThumbnail(path);
+    QVERIFY2(!image.isNull(), qPrintable(message.value("error").toString()));
+    QCOMPARE(image.size(), QSize(64, 32));
+    QCOMPARE(image.pixel(30, 15), QRgb(0xFFE7DEB5));
+}
+
+void FormatTests::testCutShortBitmap_data() {
+    QTest::addColumn<QByteArray>("bytes");
+    QImage picture(100, 80, QImage::Format_RGB32);
+    picture.fill(QColor(200, 100, 50));
+    QImage grey(100, 80, QImage::Format_Indexed8);
+    for (int i = 0; i < 256; ++i) grey.setColor(i, qRgb(i, i, i));
+    grey.fill(200);
+    const auto bitmap = [](const QImage& image) {
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "BMP");
+        return bytes;
+    };
+    const QByteArray color = bitmap(picture), indexed = bitmap(grey);
+    QTest::newRow("24 bits") << color.first(color.size() / 2);
+    QTest::newRow("8 bits") << indexed.first(indexed.size() * 3 / 4);
+    const QByteArray mono = bitmap(picture.convertToFormat(QImage::Format_Mono));
+    QTest::newRow("1 bit") << mono.first(mono.size() / 2);
+
+    // 32 bits with an alpha mask but no word about it in the compression field.
+    QByteArray alpha = color.first(54);
+    alpha.insert(54, QByteArray(84, '\0'));
+    put<quint32>(alpha, 10, 138);
+    put<quint32>(alpha, 14, 124);
+    put<quint16>(alpha, 28, 32);
+    put<quint32>(alpha, 34, 0);
+    put<quint32>(alpha, 54, 0xFF0000);
+    put<quint32>(alpha, 58, 0xFF00);
+    put<quint32>(alpha, 62, 0xFF);
+    put<quint32>(alpha, 66, 0xFF000000);
+    QTest::newRow("32 bits with alpha") << alpha + QByteArray(100 * 4 * 40, '\x90');
+
+    // Run-length: each row holds five pixels and skips the rest, and the last rows are missing.
+    QByteArray runs = indexed.first(qFromLittleEndian<quint32>(indexed.constData() + 10));
+    put<quint32>(runs, 30, 1);
+    for (int y = 0; y < 40; ++y) runs += QByteArray("\x05\x01\0\0", 4);
+    put<quint32>(runs, 34, quint32(runs.size() - qFromLittleEndian<quint32>(runs.constData() + 10)));
+    QTest::newRow("run-length, 8 bits") << runs + QByteArray("\0\x01", 2);
+}
+
+// The part of the picture that the file lacks is empty each time, whatever pictures were shown before it.
+void FormatTests::testCutShortBitmap() {
+    QFETCH(QByteArray, bytes);
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("short.bmp"));
+    QVERIFY(writeFile(path, bytes));
+    const QImage first = readInViewer(path);
+    QCOMPARE(first.size(), QSize(100, 80));
+    for (int x = 50; x < 100; ++x) // the top row comes last in the file
+        QCOMPARE(first.depth() == 32 ? first.pixel(x, 0) & 0xFFFFFF : uint(first.pixelIndex(x, 0)), 0u);
+    for (const int value : {0x55, 0xAA, 0x33}) {
+        for (int round = 0; round < 4; ++round) {
+            QList<QImage> others;
+            for (int i = 0; i < 24; ++i) {
+                others.append(QImage(first.size(), first.format()));
+                std::memset(others.last().bits(), value, size_t(others.last().sizeInBytes()));
+            }
+            others.clear();
+            QCOMPARE(readInViewer(path), first);
+        }
+    }
+    QCOMPARE(decodePhoto(path).second, first.convertToFormat(QImage::Format_RGBA8888));
+}
+
+void FormatTests::testBitmapOverSizeLimit() {
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    QImage picture(10, 10, QImage::Format_RGB32);
+    picture.fill(Qt::red);
+    QVERIFY(picture.save(&buffer, "BMP"));
+    put<quint32>(bytes, 18, 10000);
+    put<quint32>(bytes, 22, 10000);
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("size.bmp"));
+    QVERIFY(writeFile(path, bytes));
+    QCOMPARE(decodePhoto(path).first.value("error").toString(), QStringLiteral("Image exceeds the 256 MiB decoded-image limit."));
+    const QString error = decodeThumbnail(path).first.value("error").toString();
+    QVERIFY2(error.startsWith("Image decode failed"), qPrintable(error));
 }
 
 // A floating-point picture whose red runs through the values while blue runs back.
