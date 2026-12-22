@@ -1,4 +1,5 @@
 #include "glancelot/folder_tree_model.hpp"
+#include "../core/link_policy.hpp"
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
@@ -6,6 +7,7 @@
 #include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -49,11 +51,16 @@ struct FolderTreeModel::Private {
         quint64 seq{};
     };
     struct Load { std::stop_source stop; quint64 seq{}; bool started{}; };
+    // Checks the one child that leads to the revealed folder when its parent's listing was cut off before it.
+    // At most one is wanted at a time; a newer reveal replaces it.
+    struct Probe { std::stop_source stop; QString parentKey, key; fs::path path; quint64 seq{}; bool active{}, started{}; };
 
     FolderTreeModel* q;
     std::vector<Node> rows;
     QString rootKey, currentKey, revealKey, rootText;
     quint64 epoch{1}, nextSeq{1};
+    fs::path currentPath; // currentKey as the viewer spelled it: keys are case-folded on Windows
+    Probe probe;
     int current{-1}, inFlight{};
     bool canRaise{}, computer{};
     Lister lister{[](const fs::path& path, std::stop_token cancel) { return glancelot::childFolders(path, cancel, kMaxChildren, true); }};
@@ -65,6 +72,7 @@ struct FolderTreeModel::Private {
     // Two workers: one wedged listing (e.g. a dead network share) must not stall every other expansion.
     explicit Private(FolderTreeModel* owner) : q(owner) { pool->setMaxThreadCount(kMaxConcurrentLoads); }
     ~Private() {
+        cancelProbe();
         for (auto& load : loads) load.stop.request_stop();
         if (pool->waitForDone(1000)) delete pool;
         // else: abandon the pool; its worker finishes (or stays wedged in the OS) without touching this object.
@@ -84,7 +92,9 @@ struct FolderTreeModel::Private {
         changed(row, {IsCurrentRole});
         emit q->currentRowChanged();
     }
+    void cancelProbe() { probe.stop.request_stop(); probe = {}; }
     void cancelAll() {
+        cancelProbe();
         for (auto& load : loads) load.stop.request_stop();
         loads.clear();
     }
@@ -126,6 +136,7 @@ struct FolderTreeModel::Private {
         // Canceled OS calls still occupy their slot until completion. Do not create a future,
         // watcher or QThreadPool job for a waiting node; newest current work goes first.
         while(inFlight<kMaxConcurrentLoads) {
+            if(probe.active && !probe.started){launchProbe();continue;}
             auto selected=loads.end();
             for(auto it=loads.begin();it!=loads.end();++it)
                 if(!it->started && (selected==loads.end() || it->seq>selected->seq))selected=it;
@@ -193,6 +204,71 @@ struct FolderTreeModel::Private {
         if (!finishedPath.isEmpty()) processReveal();
         emit q->loadFinished(finishedPath.isEmpty() ? key : finishedPath);
     }
+    void launchProbe() {
+        probe.started = true;
+        auto* watcher = new QFutureWatcher<bool>(q);
+        ++inFlight;
+        QObject::connect(watcher, &QFutureWatcher<bool>::finished, q, [this, watcher, seq = probe.seq] {
+            const bool usable = watcher->result(); watcher->deleteLater(); --inFlight;
+            applyProbe(seq, usable);
+            pumpLoads();
+        });
+        // The parent was listed under the link policy already, so only the child itself needs checking.
+        watcher->setFuture(QtConcurrent::run(pool, [path = probe.path, token = probe.stop.get_token()] {
+            std::error_code ec;
+            return !token.stop_requested() && fs::is_directory(path, ec) && !glancelot::detail::isLink(path);
+        }));
+    }
+    void applyProbe(quint64 seq, bool usable) {
+        if (!probe.active || probe.seq != seq) return; // replaced by a newer reveal or root
+        const Probe done = std::exchange(probe, {});
+        const int row = indexOfKey(done.parentKey);
+        if (!usable || row < 0 || !rows[std::size_t(row)].expanded) { revealKey.clear(); return; }
+        if (rows[std::size_t(row)].loading) return; // relisted meanwhile; its completion calls processReveal() again
+        if (indexOfKey(done.key) < 0) insertUnlistedChild(row, done);
+        refreshCurrent();
+        processReveal();
+    }
+    // Adds the probed child in natural order. When a cap is reached it takes the place of another child, by
+    // preference one that is not expanded.
+    void insertUnlistedChild(int parent, const Probe& found) {
+        const int depth = rows[std::size_t(parent)].depth + 1;
+        int children = 0, victim = -1, collapsed = -1;
+        for (int i = parent + 1; i < int(rows.size()) && rows[std::size_t(i)].depth >= depth; ++i) {
+            if (rows[std::size_t(i)].depth != depth) continue;
+            ++children; victim = i;
+            if (!rows[std::size_t(i)].expanded) collapsed = i;
+        }
+        if (collapsed >= 0) victim = collapsed;
+        if (victim >= 0 && (children >= kMaxChildren || int(rows.size()) >= kMaxRows)) {
+            int last = victim;
+            while (last + 1 < int(rows.size()) && rows[std::size_t(last + 1)].depth > depth) ++last;
+            removeRows(victim, last);
+        }
+        int at = parent + 1;
+        while (at < int(rows.size()) && rows[std::size_t(at)].depth >= depth
+               && (rows[std::size_t(at)].depth > depth || glancelot::naturalLess(nativePath(rows[std::size_t(at)].path), found.path))) ++at;
+        Node child;
+        child.path = displayPath(found.path);
+        child.key = found.key;
+        child.name = displayPath(found.path.filename());
+        child.depth = depth;
+        q->beginInsertRows({}, at, at);
+        rows.insert(rows.begin() + at, std::move(child));
+        q->endInsertRows();
+        emit q->countChanged();
+    }
+    // Loads below the removed rows are cancelled with them.
+    void removeRows(int first, int last) {
+        for (int i = first; i <= last; ++i) {
+            const auto it = loads.find(rows[std::size_t(i)].key);
+            if (it != loads.end()) { it->stop.request_stop(); loads.erase(it); }
+        }
+        q->beginRemoveRows({}, first, last);
+        rows.erase(rows.begin() + first, rows.begin() + last + 1);
+        q->endRemoveRows();
+        emit q->countChanged();
+    }
     void collapseRow(int row) {
         Node& node = rows[std::size_t(row)];
         if (node.loading) {
@@ -203,21 +279,17 @@ struct FolderTreeModel::Private {
         if (node.expanded) {
             int last = row;
             while (last + 1 < int(rows.size()) && rows[std::size_t(last + 1)].depth > node.depth) ++last;
-            if (last > row) {
-                // Children disappearing may hold loads of their own; they are cancelled with the subtree.
-                for (int i = row + 1; i <= last; ++i) {
-                    const auto it = loads.find(rows[std::size_t(i)].key);
-                    if (it != loads.end()) { it->stop.request_stop(); loads.erase(it); }
-                }
-                q->beginRemoveRows({}, row + 1, last);
-                rows.erase(rows.begin() + row + 1, rows.begin() + last + 1);
-                q->endRemoveRows();
-                emit q->countChanged();
-            }
+            if (last > row) removeRows(row + 1, last);
             node.expanded = false;
         }
         changed(row, {ExpandedRole, LoadingRole});
         refreshCurrent();
+    }
+    // The child of `parent` on the way to the current folder, spelled like the listed children; empty when there is none.
+    fs::path childTowardsCurrent(const Node& parent) const {
+        for (fs::path path = currentPath; path.has_relative_path(); path = path.parent_path())
+            if (keyFor(displayPath(path.parent_path())) == parent.key) return nativePath(parent.path) / path.filename();
+        return {};
     }
     // Expand ancestors of the revealed folder one listed level at a time; stop when the path cannot be followed.
     void processReveal() {
@@ -230,7 +302,19 @@ struct FolderTreeModel::Private {
         Node& node = rows[std::size_t(best)];
         if (node.key == revealKey) { revealKey.clear(); refreshCurrent(); return; }
         if (node.loading) return; // its completion calls processReveal() again
-        if (node.expanded || node.state == Empty || node.state == Inaccessible || node.state == Truncated) { revealKey.clear(); return; }
+        if (node.expanded && node.state == Truncated) { // the next folder may exist beyond the listing's limit
+            const auto path = childTowardsCurrent(node);
+            if (path.empty()) { revealKey.clear(); return; }
+            const auto key = keyFor(displayPath(path));
+            if (probe.active && probe.key == key) return;
+            cancelProbe();
+            probe.parentKey = node.key; probe.key = key; probe.path = path; probe.seq = nextSeq++; probe.active = true;
+            pumpLoads();
+            return;
+        }
+        // A truncated folder that is closed can be listed again, unless the row limit left no room for its children.
+        const bool full = node.state == Truncated && int(rows.size()) >= kMaxRows;
+        if (node.expanded || node.state == Empty || node.state == Inaccessible || full) { revealKey.clear(); return; }
         startLoad(best);
     }
 };
@@ -315,7 +399,9 @@ void FolderTreeModel::sync(const glancelot::NavigationSnapshot& snapshot) {
         }
     }
     if (rootChanged || directory != d->currentKey) {
+        d->cancelProbe();
         d->currentKey = directory;
+        d->currentPath = snapshot.directory;
         d->revealKey = directory;
         d->refreshCurrent();
         d->processReveal();
