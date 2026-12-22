@@ -3001,6 +3001,26 @@
         <source>It&apos;s a link to a folder, so it was left where it was.</source>
         <translation>[Ît&apos;s à lîñk tõ à fõldér, sõ ît wàs léft whéré ît wàs.]</translation>
     </message>
+    <message>
+        <source>The original couldn&apos;t be checked after copying. The copy is in “%1”. Check the original before you delete anything.</source>
+        <translation>[Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd àftér çõpýîñg. Thé çõpý îs îñ “%1”. Çhéçk thé õrîgîñàl béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>The copy in “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
+        <translation>[Thé çõpý îñ “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It changed after you confirmed, so it was left in place. An older copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé. Àñ õldér çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, sõ thé ûñfîñîshéd çõpý wàs rémõvéd. Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd.]</translation>
+    </message>
 </context>
 <context>
     <name>TransferHud</name>

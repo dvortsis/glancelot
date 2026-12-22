@@ -281,11 +281,14 @@ QString backupPathFor(const QString& targetPath) {
 }
 #endif
 
+bool injectFault(FaultPoint point, const QString& path, qint64 bytes);
+
 // Whether `info` is a Windows .lnk file. Qt answers for what a shortcut points to (its size, whether it exists, whether it is a
 // folder), but the shortcut is an ordinary file and is copied as one.
 bool isShortcut(const QFileInfo& info) {
 #ifdef Q_OS_WIN
     if (info.suffix().compare(QLatin1String("lnk"), Qt::CaseInsensitive) != 0) return false;
+    if (injectFault(FaultPoint::ReadState, info.filePath(), 0)) return false;
     const DWORD attributes = GetFileAttributesW(winPath(info.absoluteFilePath()).c_str());
     return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
 #else
@@ -489,12 +492,13 @@ FileIdentityMatch compareIdentities(const FileIdentity& a, const FileIdentity& b
 }
 #endif
 
-// What tells whether a file is still the one that was read: which file it is, its size and its modified time. Follows links;
+// What tells whether a file is still the one that was read: which file it is, its size, its modified time and its change time,
+// which a program can't put back after an edit as it can the modified time (0 where the volume has none). Follows links;
 // a Windows shortcut is itself. `known` is false when it couldn't be read, which says nothing about the file.
 struct FileState {
     bool known{false};
     quint64 volume{0}, file{0};
-    qint64 size{-1}, modified{0};
+    qint64 size{-1}, modified{0}, changed{0};
     bool operator==(const FileState&) const = default;
     // The same file or folder, whatever happened to its contents. Some volumes report no file number.
     bool sameItem(const FileState& other) const {
@@ -507,9 +511,11 @@ struct FileState {
 FileState stateOf(HANDLE handle) {
     BY_HANDLE_FILE_INFORMATION info{};
     if (handle == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(handle, &info)) return {};
+    FILE_BASIC_INFO times{};
+    if (!GetFileInformationByHandleEx(handle, FileBasicInfo, &times, sizeof(times))) times.ChangeTime.QuadPart = 0;
     return {true, info.dwVolumeSerialNumber, (quint64(info.nFileIndexHigh) << 32) | info.nFileIndexLow,
             qint64((quint64(info.nFileSizeHigh) << 32) | info.nFileSizeLow),
-            qint64((quint64(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime)};
+            qint64((quint64(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime), times.ChangeTime.QuadPart};
 }
 
 FileState stateOf(const QString& path) {
@@ -526,11 +532,13 @@ FileState stateOf(const QString& path) {
     if (::stat(QFile::encodeName(path).constData(), &info) != 0) return {};
 #ifdef Q_OS_DARWIN
     const timespec& modified = info.st_mtimespec;
+    const timespec& changed = info.st_ctimespec;
 #else
     const timespec& modified = info.st_mtim;
+    const timespec& changed = info.st_ctim;
 #endif
     return {true, quint64(info.st_dev), quint64(info.st_ino), qint64(info.st_size),
-            qint64(modified.tv_sec) * 1000000000 + modified.tv_nsec};
+            qint64(modified.tv_sec) * 1000000000 + modified.tv_nsec, qint64(changed.tv_sec) * 1000000000 + changed.tv_nsec};
 }
 #endif
 
@@ -564,7 +572,7 @@ Presence presenceIn(const QString& path, const FileState& was) {
     if (folder < 0) return Presence::Unknown;
     struct stat about {}, item {};
     FileState now;
-    if (::fstat(folder, &about) == 0) now = {true, quint64(about.st_dev), quint64(about.st_ino), 0, 0};
+    if (::fstat(folder, &about) == 0) now = {true, quint64(about.st_dev), quint64(about.st_ino), 0, 0, 0};
     const QByteArray name = info.fileName().isEmpty() ? QByteArray(".") : QFile::encodeName(info.fileName());
     const int code = ::fstatat(folder, name.constData(), &item, AT_SYMLINK_NOFOLLOW) == 0 ? 0 : errno;
     ::close(folder);

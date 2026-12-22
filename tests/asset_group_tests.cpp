@@ -179,6 +179,19 @@ QStringList failuresOf(const QSignalSpy& finished) {
     for (const auto& args : finished) if (!args[2].toBool()) out << QFileInfo(args[0].toString()).fileName() + ": " + args[3].toString();
     return out;
 }
+qint64 changeTime(const QString& path) { // when anything about the file last changed, which no program sets
+#ifdef Q_OS_WIN
+    const HANDLE handle = CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), FILE_READ_ATTRIBUTES, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+    FILE_BASIC_INFO info{};
+    GetFileInformationByHandleEx(handle, FileBasicInfo, &info, sizeof(info));
+    CloseHandle(handle);
+    return info.ChangeTime.QuadPart;
+#else
+    struct stat info {};
+    ::stat(QFile::encodeName(path).constData(), &info);
+    return qint64(info.st_ctim.tv_sec) * 1000000000 + info.st_ctim.tv_nsec;
+#endif
+}
 const QString kChangedCopyLeft = "a.xmp: ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination.";
 const QString kUnconfirmed = "CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed.";
 const QString kSourceUnknown = "SourceUnknown: copied successfully, but the original source could not be checked.";
@@ -1906,6 +1919,34 @@ private slots:
         if (!overwrite) QVERIFY(QDir(target.path()).isEmpty()); // no outdated copy
         else QCOMPARE(contents(target.filePath("a.xmp")), when == int(FaultPoint::AfterChunk) ? QByteArray("older") : QByteArray("rating=1"));
     }
+    void anEditThatPutsTheTimeBackIsKept_data() {
+        using copy_safety::FaultPoint;
+        QTest::addColumn<int>("when");
+        for (const auto& [name, point] : {std::pair{"while it is read", FaultPoint::AfterChunk}, {"sync", FaultPoint::Sync}, {"after the sync", FaultPoint::SyncFolder}, {"delete", FaultPoint::RemoveSource}})
+            QTest::newRow(name) << int(point);
+    }
+    void anEditThatPutsTheTimeBackIsKept() { // round 5: same file, same size, old modified time; only the change time tells
+        QFETCH(int, when);
+        QTemporaryDir source, target;
+        const QString a = touch(source, "a.xmp", "rating=1");
+        age(a);
+        const qint64 before = changeTime(a);
+        const Ran ran = runWith({a}, target.path(), CopyMoveService::TransferMode::Move, [&](copy_safety::FaultPoint point, const QString&, qint64) {
+            if (int(point) != when) return false;
+            QElapsedTimer timer;
+            timer.start();
+            do { // the system's clock moves in steps, so an edit this quick can fall in the same one
+                QFile file(a);
+                if (file.open(QIODevice::ReadWrite)) file.write("rating=5");
+                file.close();
+                age(a);
+            } while (changeTime(a) == before && timer.elapsed() < kWait);
+            return false;
+        });
+        QCOMPARE(contents(a), QByteArray("rating=5"));
+        QCOMPARE(ran.failures, QStringList{"a.xmp: Changed: it changed while it was being moved, so it was left in place."});
+        QVERIFY(QDir(target.path()).isEmpty());
+    }
     void aSourceReplacedDuringAMoveIsKept() { // as programs save: a new file takes the name, here with the same size and time
         using copy_safety::FaultPoint;
         QTemporaryDir source, target;
@@ -2272,6 +2313,39 @@ private slots:
             QCOMPARE(warningsOf(finished), QStringList{"a.txt: " + kSourceUnknown});
             QCOMPARE(contents(target.filePath("a.txt")), QByteArray("ours"));
         }
+    }
+    void anOverwriteThatCannotCheckItsCopyChangesNothing() {
+        using copy_safety::FaultPoint;
+        for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move}) {
+            QTemporaryDir source, target;
+            const QString a = touch(source, "a.txt", "ours");
+            touch(target, "a.txt", "older");
+            int replaces = 0;
+            const Ran ran = runWith({a}, target.path(), mode, [&](FaultPoint point, const QString& path, qint64) {
+                if (point == FaultPoint::Replace) return mode == CopyMoveService::TransferMode::Move && ++replaces == 1;
+                return point == FaultPoint::ReadState && copy_safety::isTemporaryName(QFileInfo(path).fileName());
+            }, CopyMoveService::CollisionPolicy::Overwrite);
+            QCOMPARE(ran.failures.size(), 1);
+            QCOMPARE(contents(a), QByteArray("ours"));
+            QCOMPARE(contents(target.filePath("a.txt")), QByteArray("older"));
+            QCOMPARE(cstest::entriesIn(target.path()), QStringList{"a.txt"});
+        }
+    }
+    void anUnreadableShortcutTakesNothingFromItsTarget() { // Qt then answers for the folder it points to
+#ifndef Q_OS_WIN
+        QSKIP("Shortcuts are a Windows file.");
+#else
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("Elsewhere"));
+        const QString theirs = touch(source, "Elsewhere/theirs.txt", "theirs"), link = source.filePath("Elsewhere.lnk");
+        QVERIFY(QFile::link(source.filePath("Elsewhere"), link));
+        const Ran ran = runWith({link}, target.path(), CopyMoveService::TransferMode::Move, [&](copy_safety::FaultPoint point, const QString& path, qint64) {
+            return point == copy_safety::FaultPoint::ReadState && path == link; });
+        QCOMPARE(ran.failures, QStringList{"Elsewhere.lnk: " + kUnreadable});
+        QCOMPARE(contents(theirs), QByteArray("theirs"));
+        QVERIFY(QFile::exists(source.filePath("Elsewhere")) && cstest::entriesIn(source.path()).contains("Elsewhere.lnk"));
+        QVERIFY(QDir(target.path()).isEmpty());
+#endif
     }
     void aReplaceThatCannotCheckItsFilesRemovesNothing() {
         using copy_safety::FaultPoint;
