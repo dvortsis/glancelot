@@ -42,6 +42,15 @@ FileIdentityMatch compareFileIdentity(const QString& pathA, const QString& pathB
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error = nullptr,
                            bool* originalDisplaced = nullptr);
 
+// Renames `from` (a file, folder or link) to `to` on the same volume, and never replaces anything that stands there, whenever
+// it appeared: the system checks and renames in one step. False when the name is taken, and on any other error, including a
+// filesystem that has no such rename; nothing has changed then. QFile::rename checks first and, when the name is taken after
+// that, copies over it. Windows: MoveFileExW with no flags, long paths included. Linux: renameat2 with RENAME_NOREPLACE.
+bool renameNoReplace(const QString& from, const QString& to);
+
+// Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
+bool createNewFolder(const QString& path);
+
 // Removes leftover temporaries (isTemporaryName) in `directory` that no copy in this process is writing,
 // e.g. after a crash. Never touches any other file. Returns how many it removed.
 int removeStaleTemporaries(const QString& directory);
@@ -56,6 +65,10 @@ enum class FaultPoint {
     Sync,        // flush/fsync of the written temporary (simulates a full volume at flush)
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
     BeforeOpen,  // before a new (non-Overwrite) target is created; returning true is ignored (use it to take the name)
+    BeforeRename, // inside renameNoReplace, right before the system call; true makes the rename fail (use it to take the name,
+                  // or to send a same-volume move through the file-by-file copy that another volume needs)
+    BeforeCreateFolder, // inside createNewFolder, right before the system call; returning true is ignored
+    SelfCheck,   // the check that a folder isn't copied into itself; true makes it find nothing (an alias it can't see)
     RemoveSource, // a move's removal of its source after a verified cross-volume copy (simulates a locked original)
     // Windows only, inside replaceFileAtomically:
     ReplaceUnsupported,  // ReplaceFileW reports ERROR_NOT_SUPPORTED, so the MoveFileExW fallback runs
