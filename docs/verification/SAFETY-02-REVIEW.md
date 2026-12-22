@@ -22,6 +22,22 @@ Both need small changes and a test each. Neither is a regression from this PR.
 - **Program paths.** Every process start in `app/` and `src/` was read. All use a full path on Windows.
 - **Parser caps.** The limits are far above what the parser reads from ordinary camera files, and a generated 40-page TIFF still gave its values. Rows read before a cap are kept.
 
+## Mutations
+
+Each one changed one thing, on the reviewed head. The unmodified tests passed first with the same function filters. A mutation counts as caught when the test program exited with a small failure count; the names of the failing functions were not captured.
+
+| Part | Caught | Not caught | Inconclusive |
+|---|---|---|---|
+| Plain text | 6 | 0 | 0 |
+| QML engine barrier | 4 | 0 | 2 |
+| Program paths | 6 | 0 | 0 |
+| Parser caps | 6 | 1 | 0 |
+
+## Non-blocking
+
+- **N1.** One parser cap is not tested across several metadata blocks of one file. The code is right; only the test is missing.
+- **N2.** Making the shared tooltip literal creates it at start-up: about 2 to 6 ms once, measured in three fresh processes. It was created on first use before.
+
 ## Tests run
 
 Windows, Qt 6.8.3, MSVC 2022, on the reviewed head:
@@ -39,6 +55,7 @@ Hosted run 51022461082 on the same head: `guard`, both `core` jobs, `linux-viewe
 
 ## Unverified
 
-- Mutation checks and the merge with PR 40 are still to run.
+- Two mutations of the QML engine barrier hit the 60 s limit and one was not run, so they show nothing either way.
+- The merge with PR 40 was not tried: PR 40 is on `main` now, and the author adds the missing lines when merging it.
 - The full suite, `docker build` and the full gate were not run, as instructed.
 - No physical display, real Explorer or Windows Terminal window, or network share was used.
