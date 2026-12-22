@@ -190,13 +190,18 @@ Item {
     property string closePhase: "" // "" | "asking" | "stopping"
     property bool stopIsSlow: false // stopping has taken a while: the drive may not answer, so closing anyway is offered
     readonly property bool working: (!!service && service.active) || fileOperations.busy
+    property int shownAs: Window.Windowed // how the window was shown before it was minimized
+    Connections {
+        target: flow.host
+        function onVisibilityChanged() { if (flow.host.visibility !== Window.Minimized && flow.host.visibility !== Window.Hidden) flow.shownAs = flow.host.visibility }
+    }
     onWorkingChanged: Qt.callLater(workChanged) // after the batch's own report, which may open a list of what went wrong
     function mayClose() {
         if (!working || (closePhase === "stopping" && stopIsSlow)) return true
         if (closePhase === "") {
             closePhase = "asking"
             stopIsSlow = false
-            if (host.visibility === Window.Minimized) host.showNormal()
+            if (host.visibility === Window.Minimized) host.visibility = shownAs // so the question can be seen
             closeDialog.open()
         }
         return false

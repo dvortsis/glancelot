@@ -69,7 +69,10 @@ ApplicationWindow {
         if (viewer.loading) return "loading"
         return viewer.imageReady ? "" : "failed"
     }
-    readonly property string previewSubject: previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
+    readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
+    // What a file command may act on when the preview is the target: the item the preview shows or names, never the photo that was
+    // opened before it. Empty while the preview shows no item. The canvas menu, the commands and the preview itself all read this.
+    readonly property string previewItem: ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(previewState) >= 0 ? "" : previewSubject
     function pathKey(path) { const p = String(path).replace(/\\/g, "/"); return Qt.platform.os === "windows" ? p.toLowerCase() : p }
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
     function syncMode() { gridMode = paneLayout.contentMode === "grid" }
@@ -103,9 +106,9 @@ ApplicationWindow {
     }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
-            if (focusWithin(treePanel)) focusRegion = "tree"
+            if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
-            else if (inputFocusItem === canvas || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel)) focusRegion = "canvas"
+            else if (inputFocusItem === canvas || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
         }
         if (!combinedMode || !inputFocusItem) return
         if (focusWithin(photoGrid)) focusedPane = "grid"
@@ -500,6 +503,7 @@ ApplicationWindow {
     // The pane that last held keyboard focus; popups and dialogs do not change it, so a context menu opened from the
     // tree still counts as the tree's.
     property string focusRegion: "canvas"
+    property var treeFocusItem: null // what in the tree had the keys last
     readonly property var scopeRank: ({ tree: 0, grid: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
     function commandBlockedReason(id) {
@@ -513,20 +517,21 @@ ApplicationWindow {
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
         return ""
     }
-    // The one rule for what delete, rename, cut and copy act on: what the user is looking at. That is the folder under the tree's
-    // cursor while the tree has the keys, the grid's selection (else its cursor) while the grid has them, and otherwise the open
-    // photo, so a photo stepped to in the combined view is the target even while something else is selected in the grid.
+    // The one rule for what delete, rename, cut and copy act on: what the pane with the keys shows. That is the folder under the
+    // tree's cursor, the grid's selection (else its cursor), or the item in the preview. A pane that shows nothing gives nothing:
+    // another pane's item is never taken instead, because cut and copy don't ask first.
     // `paths` is empty when there is nothing to act on; `current` is the one item a command for a single item takes.
     function actionTarget() {
         const none = { origin: "", folder: "", current: "", paths: [] }
-        const treeFolder = treePanel.currentSelectedFolder()
-        if (treeFolder.length > 0) return { origin: "tree", folder: "", current: treeFolder, paths: [treeFolder] }
-        if (focusRegion === "tree" && treePanel.cursorIsRoot()) return none // a drive, not whatever the grid behind it holds
-        const picked = paneAvailable("grid") ? photoGrid.deletionTargets() : []
-        const grid = picked.length > 0 ? { origin: "command", folder: fileGrid.directory, current: photoGrid.selectedPath.length > 0 ? photoGrid.selectedPath : picked[0], paths: picked } : none
-        const photo = paneAvailable("preview") && viewer.filePath.length > 0 ? { origin: "command", folder: viewer.directory, current: viewer.filePath, paths: [viewer.filePath] } : none
-        const first = gridScope ? grid : photo
-        return first.paths.length > 0 ? first : gridScope ? photo : grid
+        if (focusRegion === "tree" && treePanel.visible) { // also while command search is open over it
+            const treeFolder = treePanel.currentSelectedFolder(treeFocusItem)
+            return treeFolder.length > 0 ? { origin: "tree", folder: "", current: treeFolder, paths: [treeFolder] } : none // none: a drive
+        }
+        if (gridScope) {
+            const picked = paneAvailable("grid") ? photoGrid.deletionTargets() : []
+            return picked.length > 0 ? { origin: "command", folder: fileGrid.directory, current: photoGrid.selectedPath.length > 0 ? photoGrid.selectedPath : picked[0], paths: picked } : none
+        }
+        return paneAvailable("preview") && previewItem.length > 0 ? { origin: "command", folder: viewer.directory, current: previewItem, paths: [previewItem] } : none
     }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {
@@ -1410,13 +1415,7 @@ ApplicationWindow {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: UiScrollBar {}
         }
-        background: Rectangle {
-            implicitWidth: 368 // the longest row (label and binding) never elides
-            radius: Theme.radiusControl
-            color: Theme.surface
-            border.width: Theme.borderWidth
-            border.color: Theme.border
-        }
+        background: CommandMenuItem.Backdrop { menu: menu }
     }
     component MenuRule: CommandMenuItem.Rule {}
     // A long file name keeps both ends so a destructive row stays on one line and still names its target.
@@ -1453,8 +1452,9 @@ ApplicationWindow {
         MenuRule {}
         CommandMenuItem {
             host: app; commandId: "delete-current-file"; iconName: "trash"; danger: true
-            label: viewer.fileName.length ? "" : qsTr("Move the photo to the %1").arg(deleteFlow.trashName)
-            pattern: qsTr("Move “%1” to the %2"); targetName: viewer.fileName; destination: deleteFlow.trashName
+            enabled: allowed && app.previewItem.length > 0
+            label: app.previewItem.length ? "" : qsTr("Move the photo to the %1").arg(deleteFlow.trashName)
+            pattern: qsTr("Move “%1” to the %2"); targetName: app.leafName(app.previewItem); destination: deleteFlow.trashName
         }
     }
     ContextMenu {

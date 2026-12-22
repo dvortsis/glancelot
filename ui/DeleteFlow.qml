@@ -145,8 +145,9 @@ Item {
                 else flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
             }
             else if (id === "delete-current-file") {
-                if (viewer.filePath.length > 0) {
-                    flow.request([viewer.filePath], "command", viewer.directory)
+                const item = flow.host.previewItem // what the preview shows, whichever pane has the keys
+                if (item.length > 0) {
+                    flow.request([item], "command", viewer.directory)
                 } else {
                     flow.showNotice(qsTranslate("Main", "No photo is currently open to move to the %1.").arg(flow.trashName))
                 }

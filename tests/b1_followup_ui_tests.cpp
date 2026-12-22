@@ -8,6 +8,7 @@
 #include "ui_test_support.hpp"
 #include <QSignalSpy>
 #include <atomic>
+#include <functional>
 #include <filesystem>
 #include <thread>
 
@@ -36,10 +37,12 @@ QString touch(const QTemporaryDir& dir, const QString& name, const QByteArray& b
     return cstest::writeBytes(path, bytes) ? path : QString();
 }
 QByteArray contents(const QString& path) { QFile file(path); return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("<missing>"); }
-struct GatedTrash final : TrashBackend { // reports success and moves nothing
-    std::shared_ptr<Gate> gate;
-    explicit GatedTrash(std::shared_ptr<Gate> held) : gate(std::move(held)) {}
-    DeleteResult moveToTrash(const MutationTarget& target) override { gate->hold(); return {target.path, DeleteOutcome::Trashed, {}}; }
+struct Held : Gate { std::atomic<int> asked{0}; };
+struct GatedTrash final : TrashBackend { // moves nothing: reports `outcome` for each item
+    std::shared_ptr<Held> gate;
+    DeleteOutcome outcome;
+    explicit GatedTrash(std::shared_ptr<Held> held, DeleteOutcome says = DeleteOutcome::Trashed) : gate(std::move(held)), outcome(says) {}
+    DeleteResult moveToTrash(const MutationTarget& target) override { ++gate->asked; gate->hold(); return {target.path, outcome, {}}; }
 };
 }
 
@@ -73,6 +76,51 @@ class B1FollowupUiTests final : public QObject {
         }
         QCOMPARE(h.fileGrid.selectedPaths(), QStringList{h.fileGrid.pathAt(h.fileGrid.rowOf(media.path(0)))}); // what the old rule took
     }
+    // What the four commands do in the pane that has the keys: `expected` is a file name, or empty for nothing at all. `focus` gives
+    // that pane the keys again, because a dialog that closes may give them to another one.
+    void checkTargets(Harness& h, const QString& expected, bool byKey, const std::function<void()>& focus) {
+        QObject *transfer = h.object("transferFlow"), *remove = h.object("deleteFlow"), *rename = h.object("renameFlow");
+        const auto run = [&](const char* command, int key, Qt::KeyboardModifiers modifiers) {
+            focus();
+            if (QTest::currentTestFailed()) return;
+            if (!byKey) { h.viewer.trigger(command); return; }
+            QTRY_VERIFY_WITH_TIMEOUT(flag(h, "keysLive"), kWait);
+            QTest::keyClick(QGuiApplication::focusWindow() ? QGuiApplication::focusWindow() : h.window, Qt::Key(key), modifiers);
+        };
+        const QStringList wanted = expected.isEmpty() ? QStringList() : QStringList{expected};
+        const auto marked = [&] { QStringList names; for (const QString& path : transfer->property("clipboardPaths").toStringList()) names << QFileInfo(path).fileName(); return names; };
+        for (const char* command : {"cut-selection", "copy-selection"}) {
+            transfer->setProperty("clipboardPaths", QStringList());
+            if (byKey && qstrcmp(command, "copy-selection") == 0) continue; // it has no key of its own
+            run(command, Qt::Key_X, Qt::ControlModifier);
+            QCOMPARE(marked(), wanted);
+        }
+        run("rename", Qt::Key_F2, Qt::NoModifier);
+        QCOMPARE(rename->property("modal").toBool(), !expected.isEmpty());
+        if (!expected.isEmpty()) {
+            QCOMPARE(QFileInfo(rename->property("renameTargetPath").toString()).fileName(), expected);
+            QTest::keyClick(h.window, Qt::Key_Escape);
+            QTRY_VERIFY_WITH_TIMEOUT(!rename->property("modal").toBool(), kWait);
+        }
+        run("delete-selection", Qt::Key_Delete, Qt::NoModifier);
+        if (expected.isEmpty()) { QCOMPARE(remove->property("phase").toString(), QString()); return; }
+        QTRY_COMPARE_WITH_TIMEOUT(remove->property("phase").toString(), QString("confirm"), kWait);
+        const QStringList asked = remove->property("requestPaths").toStringList();
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(QFileInfo(asked.first()).fileName(), expected);
+        QVERIFY(QMetaObject::invokeMethod(remove, "closeConfirm"));
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "modalOpen"), kWait);
+    }
+    // p1 to p3, another file, a folder and a photo that can't be opened; p2 is the open photo.
+    void openMixedFolder(Harness& h, const Media& media) {
+        QVERIFY(!touch(media.dir, "notes.txt").isEmpty() && !touch(media.dir, "broken.png", "not a photo").isEmpty() && QDir(media.dir.path()).mkdir("album"));
+        h.window->resize(1180, 780);
+        h.viewer.setFilmstripVisible(false);
+        h.viewer.open(media.path(1));
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.fileGrid.count() == media.count + 3, 15000);
+        QVERIFY(activate(h));
+    }
+    QString shownName(Harness& h) { return QFileInfo(h.window->property("previewItem").toString()).fileName(); }
     void capture(Harness& h, const QString& name) {
         const QString folder = qEnvironmentVariable("GLANCELOT_B1FU_EVIDENCE");
         if (!folder.isEmpty()) QVERIFY(h.window->grabWindow().save(QDir(folder).filePath(QString("%1-%2.png").arg(name).arg(h.window->width()))));
@@ -98,8 +146,14 @@ class B1FollowupUiTests final : public QObject {
         }
         QVERIFY(label);
         const QString drawn = label->property("text").toString();
-        QVERIFY2(drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").toBool(), qPrintable(drawn));
-        QVERIFY(name.size() > 20 || drawn.contains(name));
+        const QString facts = QString("%1 | %2 lines, %3 of %4 wide, window %5").arg(drawn).arg(label->property("lineCount").toInt())
+            .arg(label->property("contentWidth").toReal()).arg(label->width()).arg(h.window->width());
+        QVERIFY2(drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").toBool(), qPrintable(facts));
+        QVERIFY2(name.size() > 20 || drawn.contains(name), qPrintable(facts));
+        QVERIFY2(label->property("lineCount").toInt() <= 2 && label->property("contentWidth").toReal() <= label->width() + 1, qPrintable(facts));
+        QVERIFY2(label->property("contentHeight").toReal() <= row->height(), qPrintable(facts));
+        const QRectF drawnAt = row->mapRectToScene(row->boundingRect());
+        QVERIFY2(drawnAt.left() >= 0 && drawnAt.right() <= h.window->width(), qPrintable(facts));
         QQuickItem* before = nullptr;
         for (int i = 1; i < menu->property("count").toInt(); ++i) {
             QQuickItem *item = nullptr, *previous = nullptr;
@@ -108,7 +162,7 @@ class B1FollowupUiTests final : public QObject {
             if (item == row) before = previous;
         }
         QVERIFY(before && before->inherits("QQuickMenuSeparator"));
-        capture(h, QString("menu-") + command);
+        capture(h, QString("menu-%1-%2").arg(command).arg(qRound(h.viewer.textScale() * 100)));
         closeMenu(menu);
         QTRY_VERIFY_WITH_TIMEOUT(!menuOpen(menu), kWait);
     }
@@ -136,20 +190,22 @@ private slots:
     // ---- Services
     void destroyingTheServiceMidCopyLeavesNoPartialFile() {
         QTemporaryDir source, target;
-        const QByteArray bytes = cstest::makeData(4 * 1024 * 1024, 7);
+        const QByteArray bytes = cstest::makeData(4 * 1024 * 1024, 7); // 64 chunks
         const QString a = touch(source, "a.jpg", bytes);
-        std::atomic<bool> started{false};
+        std::atomic<int> chunks{0};
         Hook hook([&](FaultPoint point, const QString&, qint64) {
             if (point != FaultPoint::AfterChunk) return point == FaultPoint::BeforeRename; // the move copies, as to another drive
-            started = true;
+            ++chunks;
             std::this_thread::sleep_for(std::chrono::milliseconds(50)); // sleep-ok: a slow drive, so the copy is still running below
             return false;
         });
         auto service = std::make_unique<CopyMoveService>();
         service->enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
-        QTRY_VERIFY_WITH_TIMEOUT(started.load(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(chunks > 0, kWait);
         QVERIFY(service->active());
+        const int before = chunks;
         service.reset();
+        QVERIFY2(chunks - before <= 2, qPrintable(QString::number(chunks - before))); // stopped at the next chunk, not at the end of the file
         QCOMPARE(cstest::entriesIn(target.path()), QStringList()); // at once: nothing is still writing
         QCOMPARE(contents(a), bytes);
     }
@@ -200,6 +256,20 @@ private slots:
         QCOMPARE(contents(toFile), QByteArray("theirs"));
         QVERIFY(!result["success"].toBool());
         QCOMPARE(result["error"].toString(), QString("An item with this name already exists."));
+    }
+    void aRefusedRenameIsNotTriedAnotherWay() { // only a change of case may go through a name in between
+        QTemporaryDir dir;
+        const QString from = touch(dir, "a.jpg", "mine");
+        QStringList tried;
+        Hook hook([&](FaultPoint point, const QString& path, qint64) {
+            if (point != FaultPoint::BeforeRename) return false;
+            tried << QFileInfo(path).fileName();
+            return path == dir.filePath("b.jpg");
+        });
+        MutationService service;
+        QVERIFY(!service.renamePath(from, "b.jpg")["success"].toBool());
+        QCOMPARE(tried, QStringList{"b.jpg"});
+        QCOMPARE(cstest::entriesIn(dir.path()), QStringList{"a.jpg"});
     }
 #ifdef Q_OS_LINUX
     void aFileIsRenamedWhereTheFilesystemHasNoSuchRename() {
@@ -328,17 +398,207 @@ private slots:
         QVERIFY(!h.object("renameFlow")->property("modal").toBool());
     }
 
+    void commandsActOnWhatTheFocusedPaneShows_data() {
+        QTest::addColumn<QString>("view");
+        QTest::addColumn<QString>("subject"); // the grid's cursor is on it
+        QTest::addColumn<QString>("expected");
+        const auto add = [](const char* view, const char* subject, const char* expected) {
+            QTest::newRow(qPrintable(QString("%1, %2").arg(view, subject))) << view << subject << expected;
+        };
+        for (const char* view : {"grid", "details", "both, grid", "both, preview", "both, preview, all selected", "detached grid", "detached preview"})
+            for (const char* subject : {"p1.png", "notes.txt", "album", "broken.png"}) add(view, subject, subject);
+        for (const char* view : {"viewer", "filmstrip"})
+            for (const char* subject : {"p1.png", "broken.png"}) add(view, subject, subject);
+        add("both, preview, not opened yet", "p3.png", "p3.png");
+        add("both, preview, nothing under the cursor", "", "");
+    }
+    void commandsActOnWhatTheFocusedPaneShows() {
+        QFETCH(QString, view);
+        QFETCH(QString, subject);
+        QFETCH(QString, expected);
+        Media media(3, QSize(64, 48));
+        Harness h;
+        QVERIFY(h.window);
+        h.monitor.setControllerWindow(h.window);
+        openMixedFolder(h, media);
+        if (QTest::currentTestFailed()) return;
+        const auto pane = [&](const char* name) { QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString(name)))); };
+        const QString display = h.viewer.displayManager()->displays().first().id;
+        QQuickItem *grid = named(h.window, "photoGrid"), *canvas = h.canvas();
+        const auto pick = [&] { if (!subject.isEmpty()) h.fileGrid.select(h.fileGrid.rowOf(media.dir.filePath(subject))); };
+        std::function<void()> focus;
+        if (view == "grid" || view == "details") {
+            h.viewer.trigger("view-grid");
+            if (view == "details") h.viewer.trigger("view-details");
+            QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && grid->isVisible(), kWait);
+            QCOMPARE(grid->property("details").toBool(), view == "details");
+            focus = [&] { QVERIFY(QMetaObject::invokeMethod(grid, "focusGrid")); };
+            focus();
+            pick();
+        } else if (view == "viewer" || view == "filmstrip") {
+            h.viewer.open(media.dir.filePath(subject));
+            QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.loading() && h.viewer.fileName() == subject && h.viewer.imageReady() == (subject != "broken.png"), kWait);
+            if (view == "filmstrip") h.viewer.setFilmstripVisible(true);
+            focus = [&] {
+                if (view == "viewer") focusCanvas(h);
+                else {
+                    QObject* strip = h.object("filmstrip");
+                    QTRY_VERIFY_WITH_TIMEOUT(strip->property("visible").toBool(), kWait);
+                    QVERIFY(QMetaObject::invokeMethod(strip, "focusCurrent"));
+                    QTRY_VERIFY_WITH_TIMEOUT(strip->property("focusedCells").toInt() > 0, kWait);
+                }
+            };
+        } else {
+            if (view != "detached grid") h.viewer.trigger("view-combined");
+            if (view == "detached grid") {
+                QVERIFY(h.monitor.detachPane("grid", display));
+                QTRY_VERIFY_WITH_TIMEOUT(grid->window() && grid->window() != h.window, kWait);
+                focus = [&] {
+                    grid->window()->requestActivate();
+                    QVERIFY(QMetaObject::invokeMethod(grid, "focusGrid"));
+                    QTRY_VERIFY_WITH_TIMEOUT(grid->window()->isActive() && flag(h, "gridScope"), kWait);
+                };
+                focus();
+                if (QTest::currentTestFailed()) return;
+                pick();
+            } else {
+                QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode"), kWait);
+                if (view == "both, preview, not opened yet") h.object("previewDebounce")->setProperty("interval", 600000); // it never opens
+                pane("grid");
+                QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridScope") && grid->isVisible(), kWait);
+                pick();
+                if (view == "both, preview, nothing under the cursor") { // a filter that leaves nothing, set while the preview follows
+                    h.fileGrid.select(h.fileGrid.rowOf(media.path(0)));
+                    QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileName(), QString("p1.png"), kWait);
+                    h.fileGrid.setFilter("no-such-name", false);
+                    QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.count(), 0, kWait);
+                } else {
+                    QTRY_COMPARE_WITH_TIMEOUT(shownName(h), subject, kWait); // the preview follows the cursor
+                    const QString state = h.window->property("previewState").toString();
+                    if (subject == "notes.txt") QCOMPARE(state, QString("unsupported"));
+                    if (subject == "album") QCOMPARE(state, QString("folder"));
+                    if (view.endsWith("opened yet")) { QCOMPARE(state, QString("loading")); QCOMPARE(h.viewer.fileName(), QString("p2.png")); }
+                    if (subject == "broken.png") QTRY_COMPARE_WITH_TIMEOUT(h.window->property("previewState").toString(), QString("failed"), kWait);
+                    if (subject == "p1.png") QTRY_VERIFY_WITH_TIMEOUT(h.window->property("previewState").toString().isEmpty() && h.viewer.imageReady(), kWait);
+                }
+                if (view.endsWith("all selected")) {
+                    h.fileGrid.selectAll();
+                    QCOMPARE(h.fileGrid.selectedCount(), h.fileGrid.count());
+                    QTRY_COMPARE_WITH_TIMEOUT(shownName(h), subject, kWait);
+                }
+                if (view == "detached preview") {
+                    QVERIFY(h.monitor.detachPane("preview", display));
+                    QTRY_VERIFY_WITH_TIMEOUT(canvas->window() && canvas->window() != h.window, kWait);
+                    focus = [&] {
+                        canvas->window()->requestActivate();
+                        canvas->forceActiveFocus(Qt::TabFocusReason);
+                        QTRY_VERIFY_WITH_TIMEOUT(canvas->window()->isActive() && !flag(h, "gridScope"), kWait);
+                    };
+                } else {
+                    focus = [&, name = QByteArray(view == "both, grid" ? "grid" : "preview")] {
+                        pane(name.constData());
+                        QTRY_COMPARE_WITH_TIMEOUT(flag(h, "gridScope"), name == "grid", kWait);
+                    };
+                }
+            }
+        }
+        for (const bool byKey : {false, true}) {
+            checkTargets(h, expected, byKey, focus);
+            if (QTest::currentTestFailed()) { qWarning("%s", byKey ? "by key" : "by command"); return; }
+        }
+        if (view == "both, preview" || view == "viewer") { // the preview's own command names and takes the same item
+            focus();
+            auto* row = h.object("canvasContextMenu")->findChild<QQuickItem*>("menuItem-delete-current-file");
+            QVERIFY(row->property("text").toString().contains(expected));
+            h.viewer.trigger("delete-current-file");
+            QTRY_COMPARE_WITH_TIMEOUT(h.object("deleteFlow")->property("phase").toString(), QString("confirm"), kWait);
+            QCOMPARE(QFileInfo(h.object("deleteFlow")->property("requestPaths").toStringList().value(0)).fileName(), expected);
+        }
+        if (expected.isEmpty()) {
+            QVERIFY(!h.object("canvasContextMenu")->findChild<QQuickItem*>("menuItem-delete-current-file")->isEnabled());
+            h.viewer.trigger("delete-current-file");
+            QCOMPARE(h.object("deleteFlow")->property("phase").toString(), QString());
+        }
+    }
+    // Whatever takes the place of an item that has gone, the commands act on what the preview names now, or on nothing.
+    void anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto_data() {
+        QTest::addColumn<QString>("subject");
+        for (const char* subject : {"notes.txt", "album", "p1.png"}) QTest::newRow(subject) << subject;
+    }
+    void anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto() {
+        QFETCH(QString, subject);
+        Media media(3, QSize(64, 48));
+        Harness h;
+        QVERIFY(h.window);
+        openMixedFolder(h, media);
+        if (QTest::currentTestFailed()) return;
+        h.viewer.trigger("view-combined");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode"), kWait);
+        QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("grid"))));
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridScope"), kWait);
+        const QString path = media.dir.filePath(subject);
+        h.fileGrid.select(h.fileGrid.rowOf(path));
+        QTRY_COMPARE_WITH_TIMEOUT(shownName(h), subject, kWait);
+        const std::function<void()> focus = [&] {
+            QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("preview"))));
+            QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "gridScope"), kWait);
+        };
+        focus();
+        QVERIFY(subject == "album" ? QDir().rmdir(path) : QFile::remove(path));
+        h.fileGrid.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.rowOf(path) < 0 && !h.fileGrid.loading(), kWait);
+        const QString now = shownName(h);
+        QObject* title = named(h.window, "previewStateTitle");
+        const QString state = h.window->property("previewState").toString();
+        if (state == "folder" || state == "unsupported") QVERIFY2(title->property("text").toString().contains(now), qPrintable(title->property("text").toString()));
+        if (state.isEmpty()) QCOMPARE(h.viewer.fileName(), now);
+        checkTargets(h, now, false, focus);
+    }
+    void aCommandChosenOverTheTreeActsOnItsFolder() {
+        Media media(2, QSize(64, 48));
+        QVERIFY(QDir(media.dir.path()).mkdir("album"));
+        Harness h;
+        QVERIFY(h.window);
+        h.window->resize(1180, 780);
+        QVERIFY(openFolder(h, media) && activate(h));
+        h.viewer.setTreeVisible(true);
+        h.viewer.setTreePinned(true);
+        h.folders.browseComputer();
+        h.folders.sync(h.viewer.snapshot());
+        auto* tree = named(h.window, "folderTree");
+        QTRY_VERIFY_WITH_TIMEOUT(tree && tree->isVisible() && h.folders.currentRow() > 0, kWait);
+        QVERIFY(QMetaObject::invokeMethod(tree, "focusList"));
+        auto* list = named(h.window, "folderList");
+        QTRY_VERIFY_WITH_TIMEOUT(list->hasActiveFocus(), kWait);
+        list->setProperty("currentIndex", h.folders.currentRow());
+        QObject* settings = h.object("settingsDialog");
+        QVERIFY(settings);
+        QVERIFY(QMetaObject::invokeMethod(settings, "open"));
+        QTRY_VERIFY_WITH_TIMEOUT(settings->property("opened").toBool() && !list->hasActiveFocus(), kWait);
+        QVERIFY(QMetaObject::invokeMethod(settings, "run", Q_ARG(QVariant, QString("cut-selection"))));
+        QCOMPARE(QDir::cleanPath(h.object("transferFlow")->property("clipboardPaths").toStringList().value(0)), QDir::cleanPath(media.dir.path()));
+    }
+
     // ---- The destructive rows
+    void destructiveRowsKeepTheirVerbAndDestination_data() {
+        QTest::addColumn<int>("percent");
+        QTest::addColumn<QString>("longName");
+        const QString longName = QString("a").repeated(20) + "-" + QString("m").repeated(30) + "-end.png";
+        for (const int percent : {100, 125, 150, 175, 200}) QTest::newRow(qPrintable(QString("%1%").arg(percent))) << percent << longName;
+        QTest::newRow("name with markers") << 100 << "a%2 $& %1.png";
+    }
     void destructiveRowsKeepTheirVerbAndDestination() {
         QTemporaryDir dir;
-        const QString longName = QString("a").repeated(20) + "-" + QString("m").repeated(30) + "-end.png";
+        QFETCH(int, percent);
+        QFETCH(QString, longName);
         QImage image(64, 48, QImage::Format_RGB32);
         image.fill(Qt::darkCyan);
         QVERIFY(image.save(dir.filePath(longName)));
         QVERIFY(QDir(dir.path()).mkdir("album") && image.save(dir.filePath("album/p.png")));
         Harness h;
         QVERIFY(h.window);
-        for (const int width : {1180, 560}) {
+        h.viewer.setTextScale(percent / 100.0);
+        for (const int width : {1180, 540}) {
             h.window->resize(width, 780);
             h.viewer.open(dir.filePath(longName));
             QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.fileName() == longName, kWait);
@@ -386,6 +646,8 @@ private slots:
         startPaste(h, a, target.path(), mark.constData());
         QTRY_VERIFY_WITH_TIMEOUT(gate.entered.load(), kWait);
         closeIsRefusedWithTheQuestion(h);
+        h.window->close(); // a second close is no answer
+        QVERIFY(h.window->isVisible() && open(h, "closeWhileWorking") && h.viewer.copyMoveService()->active());
         QVERIFY(shown(h, "closeWhileWorkingText")->property("text").toString().contains(says));
         capture(h, "close-" + QString(mark));
         click(h, "closeKeepRunning");
@@ -401,22 +663,56 @@ private slots:
         QCOMPARE(cstest::entriesIn(target.path()), QStringList());
         QCOMPARE(contents(a), bytes);
     }
+    void closingDuringARecycleBinBatchAsksFirst_data() {
+        QTest::addColumn<bool>("fails");
+        QTest::newRow("moved") << false;
+        QTest::newRow("refused") << true;
+    }
     void closingDuringARecycleBinBatchAsksFirst() {
         QTemporaryDir source;
-        const QString a = touch(source, "a.jpg"), b = touch(source, "b.jpg");
-        auto gate = std::make_shared<Gate>();
-        Harness h(std::make_unique<GatedTrash>(gate));
+        QFETCH(bool, fails);
+        const QStringList files{touch(source, "a.jpg"), touch(source, "b.jpg"), touch(source, "c.jpg")};
+        auto gate = std::make_shared<Held>();
+        Harness h(std::make_unique<GatedTrash>(gate, fails ? DeleteOutcome::Denied : DeleteOutcome::Trashed));
         QVERIFY(h.window && activate(h));
         QObject* flow = h.object("deleteFlow");
-        QVERIFY(QMetaObject::invokeMethod(flow, "request", Q_ARG(QVariant, (QStringList{a, b})), Q_ARG(QVariant, QString("grid")), Q_ARG(QVariant, source.path())));
+        QVERIFY(QMetaObject::invokeMethod(flow, "request", Q_ARG(QVariant, files), Q_ARG(QVariant, QString("grid")), Q_ARG(QVariant, source.path())));
         QTRY_COMPARE_WITH_TIMEOUT(flow->property("phase").toString(), QString("confirm"), kWait);
         QVERIFY(QMetaObject::invokeMethod(flow, "confirmPlan"));
         QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(), kWait);
         closeIsRefusedWithTheQuestion(h);
         QVERIFY(shown(h, "closeWhileWorkingText")->property("text").toString().contains(trashName()));
+        h.window->close();
+        QVERIFY(h.window->isVisible() && open(h, "closeWhileWorking") && h.fileOperations.busy());
         click(h, "closeStop");
+        QTRY_COMPARE_WITH_TIMEOUT(h.object("transferFlow")->property("closePhase").toString(), QString("stopping"), kWait);
         gate->open = true;
+        if (fails) { // an item that couldn't be moved is shown before the window goes
+            QTRY_VERIFY_WITH_TIMEOUT(open(h, "deleteResults") && !open(h, "closeWhileWorking"), kWait);
+            QVERIFY(h.window->isVisible());
+            h.window->close();
+        }
         QTRY_VERIFY_WITH_TIMEOUT(!h.window->isVisible(), kWait);
+        QCOMPARE(gate->asked.load(), 1); // the two that were waiting were left alone
+    }
+    void aMinimizedWindowComesBackAsItWasToAsk() {
+        QTemporaryDir source, target;
+        const QString a = touch(source, "a.jpg", QByteArray(300000, 'x'));
+        Gate gate;
+        Hook hook([&](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::AfterChunk) gate.hold(); return false; });
+        Harness h;
+        QVERIFY(h.window && activate(h));
+        h.window->showMaximized();
+        QTRY_COMPARE_WITH_TIMEOUT(h.window->visibility(), QWindow::Maximized, kWait);
+        startPaste(h, a, target.path(), "markCopy");
+        QTRY_VERIFY_WITH_TIMEOUT(gate.entered.load(), kWait);
+        h.window->showMinimized();
+        QTRY_COMPARE_WITH_TIMEOUT(h.window->visibility(), QWindow::Minimized, kWait);
+        h.window->close();
+        QTRY_COMPARE_WITH_TIMEOUT(h.window->visibility(), QWindow::Maximized, kWait);
+        QVERIFY(open(h, "closeWhileWorking"));
+        gate.open = true;
+        QTRY_VERIFY_WITH_TIMEOUT(!open(h, "closeWhileWorking"), kWait);
     }
     void aBatchThatEndsByItselfTakesTheQuestionWithIt() {
         QTemporaryDir source, target;

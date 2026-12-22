@@ -13,6 +13,7 @@ MenuItem {
     property string label: ""          // replaces the registered label
     // A destructive row names its target: `pattern` holds %1 for `targetName` and %2 for `destination`, for example
     // "Move “%1” to the %2". Only the name is shortened to fit, in its middle, so what happens and where it goes always show.
+    // The menu's width comes from CommandMenuItem.Backdrop, which grows with the text up to the window. After that the row wraps.
     // `text` keeps the whole name for assistive technology. Put a CommandMenuItem.Rule before such a row.
     property string pattern: ""
     property string targetName: ""
@@ -28,7 +29,7 @@ MenuItem {
     visible: available
     enabled: allowed
     height: available ? implicitHeight : 0
-    implicitHeight: available ? Theme.controlHeight : 0
+    implicitHeight: available ? Math.max(Theme.controlHeight, Math.ceil(rowLabel.implicitHeight) + 2 * Theme.gapXs) : 0
     leftPadding: Theme.gapSm; rightPadding: Theme.gapSm
     indicator: null
     Accessible.name: text + (keys.length ? ", " + keys : "")
@@ -37,29 +38,51 @@ MenuItem {
         padding: 0; topPadding: Theme.gapXxs; bottomPadding: Theme.gapXxs
         contentItem: Rectangle { implicitWidth: 120; implicitHeight: Theme.borderWidth; color: Theme.border }
     }
+    component Backdrop: Rectangle { // a command menu's background, which sets the menu's width: its widest row, within the window
+        property Menu menu
+        readonly property real room: (Window.window ? Window.window.width : 368) - 2 * Theme.gapSm
+        implicitWidth: {
+            let widest = 368
+            for (let i = 0; menu && i < menu.count; ++i) { const row = menu.itemAt(i); if (row && row.available) widest = Math.max(widest, row.fullWidth + 2 * Theme.gapXs) }
+            return Math.min(widest, room)
+        }
+        radius: Theme.radiusControl
+        color: Theme.surface
+        border.width: Theme.borderWidth
+        border.color: Theme.border
+    }
+    readonly property bool shortensName: pattern.length > 0 && label.length === 0
+    // The least of a name that still says which file it is: about four characters at each end.
+    readonly property real leastName: Math.min(Math.ceil(wholeName.advanceWidth) + 2, 80 * Theme.textScale)
+    readonly property real leastLabel: Math.ceil(around.advanceWidth) + leastName + 2
+    // The width at which the row takes one line. A sentence, such as why the row is disabled, may take more.
+    readonly property real fullWidth: leftPadding + rightPadding + (shortensName ? leastLabel : label.length ? Math.min(rowLabel.implicitWidth, 280 * Theme.textScale) : rowLabel.implicitWidth)
+        + (rowIcon.visible ? rowIcon.implicitWidth + Theme.gapSm : 0) + (rowKeys.visible ? rowKeys.implicitWidth + Theme.gapSm : 0)
     TextMetrics { id: around; font: rowLabel.font; text: item.filled("") }
+    TextMetrics { id: wholeName; font: rowLabel.font; text: item.targetName }
     TextMetrics {
         id: shownName
         font: rowLabel.font
         text: item.targetName
         elide: Text.ElideMiddle
-        elideWidth: Math.max(0, rowLabel.width - Math.ceil(around.advanceWidth) - 1)
+        elideWidth: Math.max(item.leastName, rowLabel.width - Math.ceil(around.advanceWidth) - 2) // at its least, the row wraps
     }
     contentItem: RowLayout {
         spacing: Theme.gapSm
         opacity: item.enabled ? 1 : Theme.disabledOpacity
-        UiIcon { visible: item.iconName.length > 0; name: item.iconName; color: item.danger ? Theme.danger : Theme.text }
+        UiIcon { id: rowIcon; visible: item.iconName.length > 0; name: item.iconName; color: item.danger ? Theme.danger : Theme.text }
         Label {
             id: rowLabel
             objectName: "menuRowLabel"
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            text: item.pattern.length && !item.label.length ? item.filled(shownName.elidedText || "…") : item.text
+            text: item.shortensName ? item.filled(shownName.elidedText || "…") : item.text
             color: item.danger ? Theme.danger : Theme.text
             font.pixelSize: Theme.textBody
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
         }
         Label {
+            id: rowKeys
             textFormat: Text.PlainText
             visible: item.keys.length > 0
             text: item.keys

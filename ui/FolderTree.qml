@@ -106,9 +106,10 @@ Rectangle {
         address.modified = false
         viewer.navigateDirectory(address.text)
     }
-    function currentSelectedFolder() {
+    // `lastFocus`: what in the tree had the keys last, for a command chosen in command search, which takes the focus.
+    function currentSelectedFolder(lastFocus) {
         // The row menu opens on the cursor row and holds focus while a command from it runs.
-        if (!(list.activeFocus || rowMenu.visible) || list.currentIndex < 0 || !folderTree) return ""
+        if (!(list.activeFocus || rowMenu.visible || lastFocus === list) || list.currentIndex < 0 || !folderTree) return ""
         const info = folderTree.rowInfo(list.currentIndex)
         return (info && info.depth > 0 && info.path) ? info.path : ""
     }
@@ -817,13 +818,7 @@ Rectangle {
                 padding: Theme.gapXs
                 onOpened: { handedOff = false; panel.focusedControls += 1 }
                 onClosed: { panel.focusedControls -= 1; if (!handedOff && panel.visible) list.forceActiveFocus(Qt.PopupFocusReason); handedOff = false }
-                background: Rectangle {
-                    implicitWidth: 368 // as the canvas and grid menus: room for the destructive row's verb, destination and key
-                    radius: Theme.radiusControl
-                    color: Theme.surface
-                    border.width: Theme.borderWidth
-                    border.color: Theme.border
-                }
+                background: CommandMenuItem.Backdrop { menu: rowMenu }
                 MenuItem {
                     id: favoriteItem
                     objectName: "folderFavoriteToggle"
