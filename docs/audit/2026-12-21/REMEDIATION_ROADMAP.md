@@ -241,6 +241,7 @@ Release
 These are exactly the `depends` entries of the new rows and row corrections that point at a row not yet `done` (checked by script). Not listed: dependencies on rows already done (EN-05, EN-07, PHASE2-CONTRACTS). No unmet dependency: LEAD-TOOLING, FOLDER-TREE-LOCAL, B2-SLIM-A, VIEW-05-07, F5A, MILESTONES, DEP-01-DECISION, COLOUR-SPACE-DECISION, OPEN-FILTER-STRINGS, FMT-ICO, FMT-FIXTURES, DIAG, LOCALE, E5-REQ. B2-UNDO is 1.1; TAB-LIST-EXTRACT is 1.1 unless PR 27's review says otherwise. After F7 come the release gate and 1.0.
 
 - **There are two long chains of similar length, not one.** Decode: EN-12 2 + D1 5 + D2 2 + D4 3 = 12 points, then F5B 3 and the user's time for the runbooks. Data: B1 2 + B1-FOLLOWUP about 2 + B2-SLIM-B about 2 + C1B about 2 + C2 3 = about 11, with B2-SLIM-A (about 2) and C1A (about 3) beside it. Both start now.
+- **DEP-01 decision, then C1.** C1 is now C1A, then C1B. The decision is recorded in [`2026-12-22-xmp-engine-and-qt-line.md`](../../decisions/2026-12-22-xmp-engine-and-qt-line.md). DEP-16 does not gate it.
 - **C2 has two parents.** It waits for C1B and for A1 → A2. A1 has failed four reviews, which is why its stop rule matters to the critical path.
 - **D1A is on both chains:** C1B needs it for the worker.
 - **What limits the plan** is review rounds on A1 and B1, the user's decisions and runbook time, and gates that fail for reasons of this PC (F-102, F-108). At two to four packets a gate, the serial gate is 12 to 20 runs.

@@ -414,6 +414,7 @@ ApplicationWindow {
         else wakeHud()
     }
     Component { id: detachedPaneComponent; DetachedPaneHost {} }
+    Item { Component.onCompleted: ToolTip.toolTip.contentItem.textFormat = Text.PlainText } // one tooltip serves every ToolTip.text in all windows; names and paths stay literal
     Connections {
         target: app.monitor
         function onChanged() { app.syncDetachedPanes(); app.queueViewportSync() }
@@ -884,6 +885,7 @@ ApplicationWindow {
         }
     }
     component BarLabel: Label {
+        textFormat: Text.PlainText
         color: Theme.muted
         font.pixelSize: Theme.textSmall
         font.features: { "tnum": 1 }
@@ -914,8 +916,9 @@ ApplicationWindow {
             spacing: Theme.gapSm
             UiIcon { name: "check"; color: Theme.primary; opacity: modeItem.current ? 1 : 0 }
             UiIcon { name: modeItem.mode.icon; color: Theme.text }
-            Label { Layout.fillWidth: true; text: modeItem.mode.tip; color: Theme.text; font.pixelSize: Theme.textBody; elide: Text.ElideRight }
+            Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: modeItem.mode.tip; color: Theme.text; font.pixelSize: Theme.textBody; elide: Text.ElideRight }
             Label {
+                textFormat: Text.PlainText
                 visible: text.length > 0
                 text: (viewer.commands, viewer.bindingFor(modeItem.mode.command)) // re-read when bindings change
                 color: Theme.muted
@@ -1095,6 +1098,7 @@ ApplicationWindow {
                         color: previewStatePanel.stateName === "folder" ? Theme.text : Theme.muted
                     }
                     Label {
+                        textFormat: Text.PlainText
                         objectName: "previewExtension"
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: previewStatePanel.stateName === "unsupported" && previewStatePanel.extension.length > 0
@@ -1106,6 +1110,7 @@ ApplicationWindow {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     id: stateTitle
                     objectName: "previewStateTitle"
                     Layout.fillWidth: true
@@ -1120,6 +1125,7 @@ ApplicationWindow {
                     Accessible.role: Accessible.Heading
                 }
                 Label {
+                    textFormat: Text.PlainText
                     id: stateDetail
                     objectName: "previewStateDetail"
                     Layout.fillWidth: true
@@ -1135,6 +1141,7 @@ ApplicationWindow {
                     font.pixelSize: Theme.textSmall
                 }
                 Label { // the one action a folder offers, worded as its key
+                    textFormat: Text.PlainText
                     objectName: "previewStateHint"
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: Theme.gapXs
@@ -1170,6 +1177,7 @@ ApplicationWindow {
                     spacing: Theme.gapSm
                     UiIcon { name: "spinner"; color: Theme.muted }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         text: qsTr("Loading %1…").arg(app.leafName(app.previewSubject))
                         elide: Text.ElideMiddle
@@ -1215,6 +1223,7 @@ ApplicationWindow {
                 Accessible.ignored: true
             }
             Label {
+                textFormat: Text.PlainText
                 objectName: "tabUnavailableTitle"
                 visible: emptyState.unavailable
                 Layout.fillWidth: true
@@ -1230,6 +1239,7 @@ ApplicationWindow {
                 Accessible.name: text
             }
             Label {
+                textFormat: Text.PlainText
                 objectName: "tabUnavailableFolder"
                 visible: emptyState.unavailable && !emptyState.compactContent
                 Layout.fillWidth: true
@@ -1251,6 +1261,7 @@ ApplicationWindow {
                 Accessible.ignored: true
             }
             Label {
+                textFormat: Text.PlainText
                 visible: !emptyState.compactContent && !emptyState.unavailable
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Theme.gapSm
@@ -1263,6 +1274,7 @@ ApplicationWindow {
                 Accessible.role: Accessible.Heading
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 visible: !emptyState.compactContent && !emptyState.unavailable
@@ -1284,6 +1296,7 @@ ApplicationWindow {
                 onClicked: app.invoke(emptyState.unavailable ? "refresh" : "open")
             }
             Label {
+                textFormat: Text.PlainText
                 objectName: "emptyStateHint"
                 Layout.fillWidth: true
                 Layout.topMargin: Theme.gapSm
@@ -1538,6 +1551,7 @@ ApplicationWindow {
         }
     }
     Label {
+        textFormat: Text.PlainText
         objectName: "combinedNotice"
         readonly property var split: app.workspace._split
         readonly property var area: app.paneRect("preview")
@@ -1568,6 +1582,7 @@ ApplicationWindow {
     }
     // ---- end GRID-PREVIEW-01 combined view
     Label {
+        textFormat: Text.PlainText
         objectName: "layoutRecoveryNotice"
         visible: app.workspace._recovered
         x: app.workspace._clear.x+Theme.gapSm
@@ -1824,6 +1839,7 @@ ApplicationWindow {
                                     implicitWidth: tabLabel.implicitWidth
                                     implicitHeight: tabLabel.implicitHeight
                                     Label {
+                                        textFormat: Text.PlainText
                                         id: tabLabel
                                         anchors.fill: parent
                                         text: tabButton.text
@@ -1862,6 +1878,7 @@ ApplicationWindow {
                 onClicked: viewer.newTab()
             }
             Label {
+                textFormat: Text.PlainText
                 objectName: "topBarTitle"
                 visible: viewer.tabs.length < 2
                 text: viewer.fileName || qsTr("No photo open")
@@ -2089,6 +2106,7 @@ ApplicationWindow {
         visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
                  || (viewer.status.length > 0 && app.hudVisible && !(emptyState.visible && defaultHint)))
         Label {
+            textFormat: Text.PlainText
             id: statusText
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)
@@ -2152,6 +2170,7 @@ ApplicationWindow {
             border.width: Theme.borderWidth
             border.color: Theme.danger
             Label {
+                textFormat: Text.PlainText
                 id: referenceStatusText
                 anchors.centerIn: parent
                 width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)

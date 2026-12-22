@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QDateTime>
 #include <QSet>
+#include <QStringConverter>
 #include <QXmlStreamReader>
 #include <cmath>
 #include <cstring>
@@ -120,17 +121,33 @@ void setRecordOrientation(MetadataRecord& record, int code) {
     }
 }
 
+// What one file has used of its caps, over all its metadata blocks.
+struct ParseWork {
+    QSet<qint64> visited; // directories of the current payload
+    int directories = 0;
+    int entries = 0;
+    int xmpAttributes = 0;
+    int xmpNamespaces = 0;
+    qint64 xmpNamespaceLookups = 0;
+};
+
+bool itemsFull(const MetadataRecord& record) { return record.items.size() >= detail::kMaxMetadataItems; }
+
 void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& record,
-                  QSet<qint64>& visited, int depth, const QString& parentCategory = QStringLiteral("Camera")) {
+                  ParseWork& work, int depth, const QString& parentCategory = QStringLiteral("Camera")) {
     if (depth > 16 || ifdOffset <= 0 || !tiff.canRead(ifdOffset, 2)) return;
-    if (visited.contains(ifdOffset)) return; // Cycle protection
-    visited.insert(ifdOffset);
+    if (work.visited.contains(ifdOffset)) return; // Cycle protection
+    if (work.directories >= detail::kMaxTiffDirectories) return;
+    ++work.directories;
+    work.visited.insert(ifdOffset);
 
     const quint16 numEntries = tiff.u16(ifdOffset);
     qint64 entryOffset = ifdOffset + 2;
 
     for (int i = 0; i < numEntries; ++i) {
         if (!tiff.canRead(entryOffset, 12)) break;
+        if (work.entries >= detail::kMaxTiffEntries || itemsFull(record)) return;
+        ++work.entries;
 
         const quint16 tag = tiff.u16(entryOffset);
         const quint16 type = tiff.u16(entryOffset + 2);
@@ -198,12 +215,12 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
             }
             case 0x8769: { // ExifIFD pointer
                 const quint32 subOffset = tiff.u32(valueOffset);
-                parseTiffIFD(tiff, subOffset, record, visited, depth + 1, QStringLiteral("Camera"));
+                parseTiffIFD(tiff, subOffset, record, work, depth + 1, QStringLiteral("Camera"));
                 break;
             }
             case 0x8825: { // GPSInfo IFD pointer
                 const quint32 gpsOffset = tiff.u32(valueOffset);
-                parseTiffIFD(tiff, gpsOffset, record, visited, depth + 1, QStringLiteral("GPS"));
+                parseTiffIFD(tiff, gpsOffset, record, work, depth + 1, QStringLiteral("GPS"));
                 break;
             }
             // --- Exif SubIFD Tags ---
@@ -381,12 +398,12 @@ void parseTiffIFD(const TiffReader& tiff, qint64 ifdOffset, MetadataRecord& reco
     if (tiff.canRead(entryOffset, 4)) {
         const quint32 nextIfd = tiff.u32(entryOffset);
         if (nextIfd > 0 && nextIfd < tiff.size) {
-            parseTiffIFD(tiff, nextIfd, record, visited, depth + 1, parentCategory);
+            parseTiffIFD(tiff, nextIfd, record, work, depth + 1, parentCategory);
         }
     }
 }
 
-void parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record) {
+void parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record, ParseWork& work) {
     if (size < 8) return;
     TiffReader tiff;
     tiff.data = data;
@@ -404,15 +421,60 @@ void parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record) {
     if (magic != 42 && magic != 0x002A) return;
 
     const quint32 firstIfd = tiff.u32(4);
-    QSet<qint64> visited;
-    parseTiffIFD(tiff, firstIfd, record, visited, 0);
+    work.visited.clear();
+    parseTiffIFD(tiff, firstIfd, record, work, 0);
 }
 
-void parseXmpPayload(const QByteArray& xmpData, MetadataRecord& record) {
-    if (xmpData.isEmpty()) return;
-    QXmlStreamReader xml(xmpData);
+// One pass over the text the XML parser would get. It splits markup as the parser does, up to the parser's first
+// error, so it never counts less than the parser would read. False: over a limit, or a DTD, which XMP doesn't allow.
+bool xmpWithinLimits(QStringView xmp, ParseWork& work) {
+    qsizetype i = 0;
+    const auto skipPast = [&](QLatin1StringView open, QLatin1StringView close) {
+        if (!xmp.sliced(i).startsWith(open)) return false;
+        const qsizetype end = xmp.indexOf(close, i + open.size());
+        i = end < 0 ? xmp.size() : end + close.size();
+        return true;
+    };
+    while ((i = xmp.indexOf(u'<', i)) >= 0) {
+        const QStringView rest = xmp.sliced(i);
+        // The XML declaration holds quoted values, so it is read as a tag.
+        const bool declaration = rest.startsWith(QLatin1StringView("<?xml")) && rest.size() > 5 && rest[5].isSpace();
+        if (skipPast(QLatin1StringView("<!--"), QLatin1StringView("-->"))) continue;
+        if (skipPast(QLatin1StringView("<![CDATA["), QLatin1StringView("]]>"))) continue;
+        if (!declaration && skipPast(QLatin1StringView("<?"), QLatin1StringView("?>"))) continue;
+        if (rest.startsWith(QLatin1StringView("<!"))) return false;
+        int attributes = 0, namespaces = 0;
+        qsizetype name = ++i;
+        for (; i < xmp.size() && xmp[i] != u'>'; ++i) {
+            const QChar c = xmp[i];
+            if (c == u'"' || c == u'\'') {
+                i = xmp.indexOf(c, i + 1);
+                if (i < 0) return true; // the parser stops here too
+                name = i + 1;
+            } else if (c == u'=') {
+                if (++attributes > detail::kMaxXmpElementAttributes || ++work.xmpAttributes > detail::kMaxXmpAttributes) return false;
+                if (xmp.sliced(name).startsWith(QLatin1StringView("xmlns")) &&
+                    (++namespaces > detail::kMaxXmpElementNamespaces || ++work.xmpNamespaces > detail::kMaxXmpNamespaces)) return false;
+            } else if (!c.isSpace() && xmp[i - 1].isSpace()) {
+                name = i;
+            }
+        }
+        if (rest.size() > 1 && rest[1] == u'/') continue; // an end tag looks nothing up
+        work.xmpNamespaceLookups += (1 + qint64(attributes)) * work.xmpNamespaces;
+        if (work.xmpNamespaceLookups > detail::kMaxXmpNamespaceLookups) return false;
+    }
+    return true;
+}
 
-    while (!xml.atEnd() && !xml.hasError()) {
+void parseXmpPayload(const QByteArray& xmpData, MetadataRecord& record, ParseWork& work) {
+    if (xmpData.isEmpty()) return;
+    // XMP is Unicode. Decoding it here makes the check and the parser read the same characters, whatever it declares.
+    QStringDecoder decode(QStringConverter::encodingForData(xmpData, u'<').value_or(QStringConverter::Utf8));
+    const QString text = decode(xmpData);
+    if (!xmpWithinLimits(text, work)) return;
+    QXmlStreamReader xml(text);
+
+    while (!xml.atEnd() && !xml.hasError() && !itemsFull(record)) {
         xml.readNext();
         if (xml.isStartElement()) {
             const QString name = xml.name().toString();
@@ -435,7 +497,7 @@ void parseXmpPayload(const QByteArray& xmpData, MetadataRecord& record) {
 
 void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record) {
     qint64 i = 0;
-    while (size - i >= 5) {
+    while (size - i >= 5 && !itemsFull(record)) {
         if (data[i] == 0x1C) { // IPTC tag marker
             const quint8 recordNum = data[i + 1];
             const quint8 datasetNum = data[i + 2];
@@ -480,6 +542,7 @@ void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record) {
 void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record) {
     const uchar* raw = reinterpret_cast<const uchar*>(headerBytes.constData());
     const qint64 rawSize = headerBytes.size();
+    ParseWork work;
 
     if (rawSize >= 4) {
         // Format Dispatch
@@ -505,10 +568,10 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
 
                 if (marker == 0xE1) { // APP1 (Exif or XMP)
                     if (payloadLen >= 6 && std::memcmp(payload, "Exif\0\0", 6) == 0) {
-                        parseTiffPayload(payload + 6, payloadLen - 6, record);
+                        parseTiffPayload(payload + 6, payloadLen - 6, record, work);
                     } else if (payloadLen >= 29 && std::memcmp(payload, "http://ns.adobe.com/xap/1.0/\0", 29) == 0) {
                         const QByteArray xmp(reinterpret_cast<const char*>(payload + 29), payloadLen - 29);
-                        parseXmpPayload(xmp, record);
+                        parseXmpPayload(xmp, record, work);
                     }
                 } else if (marker == 0xED) { // APP13 (Photoshop 3.0 / IPTC)
                     if (payloadLen >= 14 && std::memcmp(payload, "Photoshop 3.0\0", 14) == 0) {
@@ -534,7 +597,9 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
                 if (chunkLen > rawSize - pos) break;
 
                 if (std::memcmp(chunkType, "eXIf", 4) == 0) {
-                    parseTiffPayload(raw + pos, chunkLen, record);
+                    parseTiffPayload(raw + pos, chunkLen, record, work);
+                } else if (itemsFull(record)) {
+                    break;
                 } else if (std::memcmp(chunkType, "tEXt", 4) == 0 || std::memcmp(chunkType, "iTXt", 4) == 0) {
                     // Keyword / null / text
                     const char* textPtr = reinterpret_cast<const char*>(raw + pos);
@@ -570,17 +635,17 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
                         exifData += 6;
                         exifLen -= 6;
                     }
-                    parseTiffPayload(exifData, exifLen, record);
+                    parseTiffPayload(exifData, exifLen, record, work);
                 } else if (std::memcmp(chunkType, "XMP ", 4) == 0) {
                     const QByteArray xmp(reinterpret_cast<const char*>(raw + pos), static_cast<qsizetype>(chunkLen));
-                    parseXmpPayload(xmp, record);
+                    parseXmpPayload(xmp, record, work);
                 }
 
                 pos += static_cast<qint64>(chunkLen) + (chunkLen % 2); // WebP chunks are padded to 2-byte boundary
             }
         } else if ((raw[0] == 'I' && raw[1] == 'I') || (raw[0] == 'M' && raw[1] == 'M')) {
             // --- TIFF ---
-            parseTiffPayload(raw, rawSize, record);
+            parseTiffPayload(raw, rawSize, record, work);
         }
     }
 }
