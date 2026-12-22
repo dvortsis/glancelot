@@ -14,6 +14,44 @@ Three stacked PRs, because the packet came to about 3,400 changed lines and the 
 
 Part 1 needs no other part. Part 2 sits on part 1's exact tip, and part 3 on part 2's exact tip.
 
+## Round 5 review fixes (December 22, 2026)
+
+The findings of `docs/verification/B1-REVIEW-R5.md` (`55a4304` on `claude/review-b1-r5`). `main` was not merged again.
+
+**Base:** `c7be950`. **The fix range is `c7be950..2f3da62`**, one commit. Anything later is this handoff and its evidence.
+
+| Item | Result |
+| --- | --- |
+| B-1 | Fixed. The 17 labels in `AssetCompanions`, `RenameFlow`, `TransferFlow` and `UiRadioButton` are plain text. `DeleteFlow`'s labels already were. B1's components have no tooltips, and their accessible names are plain strings |
+| B-2 | Fixed. If the unfinished copy stays and the original is gone, the dialog says "It wasn't fully copied, and the original wasn't found. The unfinished copy couldn't be removed. Check “D:\Photos” for it." If the original can't be read, it says "couldn't be checked". Neither adds "Files that weren't transferred are still where they were." |
+| B-2, the UI test | `CopyLeft` now means that the original was read and is there, so its row still expects the line and is renamed to say so. The two uncertain cases have their own rows, which expect no line |
+| N-1 | Not fixed, because it isn't a few lines. **To settle before B2 offers Overwrite:** if the replace fails, the original can't be found and the copy can't be renamed to a free name, the copy keeps its temporary name, and the next Overwrite into that folder removes it. A name that the sweep doesn't match would do. Nothing sends Overwrite in 1.0 |
+| N-2 | Still untested: whether reading an online-only file changes its change time, so that the first move to another drive is refused |
+
+**The other results.** The line is hidden when a result starts with `Missing`, `Unreadable`, `Interrupted`, `PartialLeft` or `CopyUnconfirmed`. Checking the rest found two more cases, both fixed: a file that can't be opened and a folder that can't be listed were reported as if the original were there. The original is now checked again, and one that isn't proven there is `Unreadable`. A removed unfinished copy now also tells "wasn't found" from "couldn't be checked". An original that changed and then disappeared is no longer called "left in place".
+
+**Fail-before.** [fail-before-round5-fixes.txt](../verification/B1/fail-before-round5-fixes.txt): 7 mutations, each caught. The new tests are `aPartialCopyThatStaysNeverVouchesForItsSource`, `aSourceLostWhileItIsOpenedIsUnreadable`, `anOriginalThatIsGoneIsNotSaidToBeWhereItWas` and `namesWithTagsShowAsTyped`. The branch for a single file that can't be opened has no test of its own; the folder's has. Neither has the case of an original that changed and then disappeared.
+
+**Grant check.** `copy_move_service.cpp`, the four QML files above, the two `asset_group` test files, the catalog (776 messages, 3 new), this handoff and `docs/verification/B1/`.
+
+**ctest** on the code of `2f3da62`. Windows 11, MSVC 2022, Qt 6.8.3, offscreen, in a build slot, on the performance cores:
+
+```text
+1/6 Test #36: copy_move ........................   Passed    2.08 sec    27 passed, 1 skipped
+2/6 Test #37: copy_safety ......................   Passed    1.06 sec    11 passed, 1 skipped
+3/6 Test #48: translation_coverage_ui ..........   Passed   35.31 sec
+4/6 Test #54: asset_group ......................   Passed   23.30 sec    228 passed, 2 skipped
+5/6 Test #55: asset_group_ui ...................   Passed  139.32 sec    70 passed
+6/6 Test #66: literal_text_ui ..................   Passed   12.06 sec    79 passed
+```
+
+```text
+Windows, gate lock   input_ui 35 passed, 1 skipped (88.79 sec)
+Linux (WSL)          copy_move 23 passed, 5 skipped; copy_safety 10/2; asset_group 211/13
+```
+
+Not run: the full suite, `docker build`, `folder_grid` and the UI tests on Linux.
+
 ## Round 5 (December 22, 2026)
 
 A local Opus subagent fixed the findings of `B1-REVIEW-R4` (`c131c59`) and swept the whole service for the same mistake. Part 3 only.
@@ -49,13 +87,14 @@ A local Opus subagent fixed the findings of `B1-REVIEW-R4` (`c131c59`) and swept
 | Confirmed item against its plan (`compareToSnapshot`) | Runs | Left, "changed" | "No longer exists" | "It couldn't be read"; left | `aPlanSaysUnreadableNotGone` |
 | Planning (`buildTransferPlan`) | In the plan | - | Rejected, "missing" | Rejected, "can't be read" | The same |
 | State before the first read | Recorded | - | Not copied | Not copied, nothing made | `aSourceThatCannotBeReadIsNotCalledMissing` |
-| Folder listing | Listed | - | "It couldn't be read" | "It couldn't be read"; nothing made or removed | The same, and `aFolderThatCannotBeListedIsAFailure` |
+| Folder listing, and opening a file | Listed, opened, or "couldn't be read" while the original is there | - | "It couldn't be read", and nothing says that it is still there | The same; nothing made or removed | The same, `aFolderThatCannotBeListedIsAFailure` and `aSourceLostWhileItIsOpenedIsUnreadable` |
 | After the copy, before the delete (`removeIfUnchanged`) | Deleted, or "couldn't be removed" | Left; our copy taken back | Copy stays, clean | Both stay, warning | `aSourceThatCannotBeCheckedIsKept` |
 | The same, when source and copy can't be told apart | Both stay, warning | Both stay, warning | Copy stays, clean | Both stay, warning | The same, "sync" rows |
 | Folder after its files moved | `rmdir`, or "couldn't be removed" | Another folder there: left, warning | Clean | Left, warning | `aFolderThatCannotBeCheckedIsLeft`, `anotherFolderInItsPlaceIsNotRemoved` |
 | Overwrite, before the replace | Replaces | Stops, target untouched | Replaces: the copy may be the last | Replaces, then warns | `anOverwriteWithAnUnknownSourceKeepsTheNewCopy` |
 | Overwrite, the replace fails | Temporary removed | Temporary removed | Complete copy kept as "name (2)" | The same | The same |
-| Failed or cancelled copy (`takeBack`) | Our copy removed | Our copy removed | Complete: both stay. Partial: removed, and said | The same as gone | `aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere` |
+| Failed or cancelled copy (`takeBack`) | Our copy removed | Our copy removed | Complete: both stay. Partial: removed, and "the original wasn't found" | Complete: both stay. Partial: removed, and "the original couldn't be checked" | `aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere` |
+| The same, when a partial copy can't be removed | Copy named, "check the folder" | Copy named, with "it changed" if that stopped the copy | Copy named, and "the original wasn't found" | Copy named, and "the original couldn't be checked" | `aPartialCopyThatStaysNeverVouchesForItsSource` |
 | Shortcut test (`isShortcut`) | Copied as a file | - | See item starts | Read fails, so nothing is entered or made | `anUnreadableShortcutTakesNothingFromItsTarget` |
 
 **Targets, copies and folders on the way**
