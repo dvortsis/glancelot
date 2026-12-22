@@ -19,7 +19,7 @@ wait after the notch   this head       main's PhotoGrid.qml
 350, 600 ms            opened          opened
 ```
 
-It does nothing instead of opening a wrong file, so under the lead's rule for scroll findings it doesn't block. Suggested fix: keep the first click if the view hasn't moved since it, for example by comparing `contentY`. Removing the line fails no test (mutation `own4`), so add one with a real wheel event. The committed scroll cases call `movementStarted` themselves.
+It does nothing instead of opening a wrong file, so under the lead's rule for scroll findings it doesn't block. Suggested fix: keep the first click if the view hasn't moved since it, for example by comparing `contentY`. Removing the line fails none of the eight new test functions (mutation `own4`), so add one with a real wheel event. The committed scroll cases call `movementStarted` themselves.
 
 ### R6-N2. A cancelled press still counts as a click
 
@@ -28,7 +28,7 @@ It does nothing instead of opening a wrong file, so under the lead's rule for sc
 - **Touch:** press a file, then let the system cancel the touch. The file is selected. With `main`'s grid nothing is selected.
 - **Mouse:** hold the button on file X, open the rename dialog from the keyboard, then let go. X becomes the selection behind the dialog. With `main`'s grid the selection stays.
 
-Only the file that was pressed is affected. Reading the code, the rename, delete and export dialogs each keep the paths they opened with. Suggested fix: clear `pressedOn` when the MouseArea or the handler reports a cancel, and ignore the release while `inputEnabled` is false.
+Only the file that was pressed is affected. From reading the code, the rename, delete and export dialogs each keep the paths they opened with, and the export dialog also reports that the selection has changed. Suggested fix: clear `pressedOn` when the MouseArea or the handler reports a cancel, and ignore the release while `inputEnabled` is false.
 
 ### R6-N3. A layout change between two quick clicks opens the first file
 
@@ -41,8 +41,8 @@ Six of my mutations survived; see below. No wrong-file action appeared behind an
 ### Also on `main`, not caused by this PR
 
 - **The menu's Open ignores the file that was right-clicked.** Select `f00002` to `f00004` with a Shift click, right-click `f00003`, choose Open: `f00004` opens. `openGridMenu` (`ui/Main.qml:1417`) leaves the cursor where it is when the item is already selected, and Open uses the cursor. `main`'s grid gives the same result with no listing running.
-- **Rename takes the cursor's file, not the selection.** In the same selection, Rename offers `f00004`. `main` does the same.
-- The handoff says the menu acts on paths taken when it opens. That holds for its label only: `delete-selection` reads the selection again when it runs (`ui/DeleteFlow.qml:127`). The confirmation is built from that second reading. I found no case where the two differ.
+- **Rename takes the cursor's file, not the selection.** In the same selection, Rename offers `f00004`. `main` does the same. From reading the code, not run: Ctrl-click a file to deselect it, and the cursor stays on it (`directory_entry_model.cpp:661-673`), so Rename then targets a file that isn't selected. `main` has the same code.
+- The handoff says the menu acts on paths taken when it opens. That holds for its label only: `delete-selection` reads the selection again when it runs (`ui/DeleteFlow.qml:127`). The confirmation is built from that second reading, so the user sees what will be moved. The two could differ if a kept selection is still arriving while the menu is open. I did not manage to set that up, so it is untested.
 
 These need their own queue row.
 
@@ -71,7 +71,7 @@ details, corrected probe      Totals: 38 passed, 0 failed, 0 skipped, 0 blacklis
 | Touch: tap, long press, tap over the new order | Selects the pressed file. No menu opens |
 | Touch: double tap over the new order | Opens the file of the first tap |
 | Touch: drag | Selects nothing |
-| 12 random runs with ticks between events, 123 actions | 0 wrong, 0 lost |
+| 12 random runs with ticks between events, 123 actions | 0 wrong, 0 lost. Double-clicks on folders were left out, because the probe watches a signal that only photos send |
 
 Delete, move and copy take `deletionTargets()`, which is the selection shown, or the cursor's file if nothing is selected. Rename is described above.
 
@@ -88,7 +88,8 @@ Delete, move and copy take `deletionTargets()`, which is the selection shown, or
 An earlier reviewer's probe applied without changes: tiles and details; plain, combined, own window, resized, with a header, right-to-left and rows inserted; 300 and 3 items; mouse, Menu key and Shift+F10.
 
 ```text
-448 of 448 menus opened on the right row, at the right place
+336 of 336 mouse menus opened on the right row, at the pointer
+112 of 112 keyboard menus opened on the cursor's row
 Totals: 30 passed, 0 failed, 0 skipped, 0 blacklisted, 159618ms
 ```
 
@@ -148,6 +149,8 @@ Not repeated: the gate lock was held by a full gate. The figures (about 0.6 ms a
 ## Unverified
 
 - Cost per tick, above.
+- A double-click on a folder while rows move. It uses the same code as one on a photo (`doubleClickAt`, then `activate`).
+- The menu's label against Delete while a kept selection is arriving, above.
 - `folder_grid` and `command_handlers_ui` on this PC. Both passed in hosted CI on this head.
 - A real mouse, touch screen, touchpad, display or GPU.
 - The full Windows gate and `docker build`, which belong to the tester.
