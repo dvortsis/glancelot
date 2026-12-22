@@ -1525,7 +1525,7 @@ tasks:
     requirements: [SYS-05]
     owner: lead
     state: ready
-    state_note: "Waits for PR 31 to merge (EN-01), because it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately."
+    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately."
     depends: [EN-01]
     wave: 0
     outcome: "Audit F-108: scripts/build.ps1 -Test and both gate jobs set TEMP and TMP to a new folder per run, outside the checkout, and delete it afterwards; cmake/TestLabels.cmake gives every test its own GLANCELOT_CONFIG_DIR under the build directory, cleared at configure time. One-off: the user deletes the leaked test folders in the account's temporary folder and local application data. Audit F-110, the three partial fixes of PR 31: a self-test for tests/budget_assert.hpp; the cross-volume and real-trash variables are set where a second volume is configured, and the report lists required opt-in tests that skipped and fails the gate on them; a retried test keeps its first attempt's result file (run once, copy the results, then rerun the failures)."
@@ -1560,7 +1560,7 @@ tasks:
     requirements: [SYS-02]
     owner: lead
     state: ready
-    state_note: "Waits for SAFETY-01, which adds the fuzz target. A separate lead-owned change (workflow files)."
+    state_note: "Ready since SAFETY-01, which added the fuzz target, merged. A separate lead-owned change (workflow files)."
     depends: [SAFETY-01]
     wave: 1
     outcome: "Audit F-121: the five seeds and one regression input per fixed defect under tests/fuzz/corpus/; a hosted Ubuntu clang job, fuzz-smoke, of about two minutes on pull requests that touch the metadata parser or tests/fuzz/; the same job by manual dispatch with a longer budget and -max_len=262144; docs/RELEASING.md names the long run in the release checklist."
@@ -1572,7 +1572,7 @@ tasks:
     requirements: []  # build plumbing; no requirement row
     owner: lead
     state: ready
-    state_note: "After batch 1, whose four PRs all edit the include anchor. A code PR (root CMakeLists.txt), so it needs a gate: batch it with the next batch."
+    state_note: "Ready since batch 1 merged; its four PRs all edited the include anchor. A code PR (root CMakeLists.txt), so it needs a gate: batch it with the next batch."
     depends: [EN-01, EN-12, SAFETY-01, FOLDER-TREE-LOCAL]
     wave: 2
     outcome: "Audit F-107 (hot files): the root CMakeLists.txt gains one include(cmake/<Feature>Tests.cmake OPTIONAL) line, in alphabetical order, for every cmake/*Tests.cmake file named in these rows' granted_files; src/app/command_registry.cpp gains an empty marked block for VIEW-05-07, C2, C3, B8B and CLIPBOARD-FIX. Packets opened afterwards do not edit the root CMakeLists.txt."
