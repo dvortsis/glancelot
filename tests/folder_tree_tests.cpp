@@ -87,6 +87,9 @@ private slots:
     void destroyingTheModelCancelsAndDoesNotHang();
     void wedgedListingDoesNotFreezeTeardown();
     void listingTruncationFlagIsReported();
+    void currentFolderBeyondTheListingLimitIsRevealed();
+    void unusableFolderBeyondTheListingLimitIsNotAdded();
+    void supersededRevealBeyondTheListingLimitAddsNothing();
     void rootRaiseAvailabilityFollowsParent();
     void windowsPathsCompareCaseInsensitively();
     void openFolderOpensFirstImageInSubtree();
@@ -362,6 +365,86 @@ void FolderTreeTests::listingTruncationFlagIsReported() {
     model.sync(snapshot(dir.path(), dir.path()));
     QTRY_COMPARE_WITH_TIMEOUT(model.count(), 3, 10000);
     QCOMPARE(stateOf(model, 0), int(FolderTreeModel::Truncated));
+}
+
+// Lists `root` as a full, cut-off set of made-up folders m-10000..., as a folder with more than kMaxChildren
+// subfolders does; everything else is read from disk.
+FolderTreeModel::Lister cutOffLister(const QString& root) {
+    return [root = nativePath(root)](const fs::path& path, std::stop_token cancel) {
+        if (path != root) return glancelot::childFolders(path, cancel);
+        glancelot::FolderListing out;
+        for (int i = 0; i < FolderTreeModel::kMaxChildren; ++i) out.folders.push_back(path / ("m-" + std::to_string(10000 + i)));
+        out.truncated = true;
+        return out;
+    };
+}
+
+void FolderTreeTests::currentFolderBeyondTheListingLimitIsRevealed() {
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    make(dir, "Zeta Photos/Inner"); make(dir, "Alpha");
+    FolderTreeModel model;
+    model.setLister(cutOffLister(dir.path()));
+    const auto current = [&] { return model.pathAt(model.currentRow()); };
+    // The first listing of the parent stops before the folder on the way to the current one.
+    model.sync(snapshot(dir.path(), dir.filePath("Zeta Photos/Inner")));
+    QTRY_COMPARE_WITH_TIMEOUT(current(), QDir::toNativeSeparators(dir.filePath("Zeta Photos/Inner")), 10000);
+    QCOMPARE(model.pathAt(model.parentRow(model.currentRow())), QDir::toNativeSeparators(dir.filePath("Zeta Photos")));
+    QCOMPARE(model.count(), 1 + FolderTreeModel::kMaxChildren + 1); // the child limit holds; plus Inner
+    QCOMPARE(stateOf(model, 0), int(FolderTreeModel::Truncated));
+    // The parent is already open when the viewer moves to another folder that is not listed.
+    model.sync(snapshot(dir.path(), dir.filePath("Alpha")));
+    QTRY_COMPARE_WITH_TIMEOUT(current(), QDir::toNativeSeparators(dir.filePath("Alpha")), 10000);
+    QCOMPARE(model.currentRow(), 1);                 // natural order
+    QCOMPARE(model.count(), 1 + FolderTreeModel::kMaxChildren + 1);
+    QVERIFY(rowNamed(model, "Inner") >= 0);          // a collapsed folder made room, not the open one
+    // A closed, cut-off parent opens again for the next reveal.
+    model.collapse(0);
+    QCOMPARE(model.count(), 1);
+    model.sync(snapshot(dir.path(), dir.filePath("Zeta Photos")));
+    QTRY_COMPARE_WITH_TIMEOUT(current(), QDir::toNativeSeparators(dir.filePath("Zeta Photos")), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(model.pendingLoads(), 0, 10000);
+    QCOMPARE(model.count(), 1 + FolderTreeModel::kMaxChildren);
+}
+
+void FolderTreeTests::unusableFolderBeyondTheListingLimitIsNotAdded() {
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    make(dir, "real");
+    QFile file(dir.filePath("a file")); QVERIFY(file.open(QIODevice::WriteOnly)); file.close();
+    QStringList targets{"ghost", "ghost/deeper", "a file"};
+    std::error_code linked;
+    fs::create_directory_symlink(nativePath(dir.filePath("real")), nativePath(dir.filePath("link")), linked);
+    if (linked) qInfo() << "UNVERIFIED: directory link (cannot create one here)"; else targets << "link";
+    FolderTreeModel model;
+    model.setLister(cutOffLister(dir.path()));
+    for (const auto& target : targets) {
+        model.sync(snapshot(dir.path(), dir.filePath(target)));
+        QTRY_COMPARE_WITH_TIMEOUT(model.count(), 1 + FolderTreeModel::kMaxChildren, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(model.pendingLoads(), 0, 10000);
+        QVERIFY2(model.currentRow() == -1, qPrintable(target));
+        QVERIFY2(rowNamed(model, target.section('/', 0, 0)) < 0, qPrintable(target));
+    }
+}
+
+void FolderTreeTests::supersededRevealBeyondTheListingLimitAddsNothing() {
+    QTemporaryDir dir; QVERIFY(dir.isValid());
+    make(dir, "Zeta");
+    std::atomic<bool> release{false};
+    FolderTreeModel model;
+    model.setLister([&release, list = cutOffLister(dir.path()), root = nativePath(dir.path())](const fs::path& path, std::stop_token cancel) {
+        while (path != root && !release && !cancel.stop_requested()) QThread::msleep(5); // sleep-ok: holds a worker until released
+        return list(path, cancel);
+    });
+    model.sync(snapshot(dir.path(), dir.path()));
+    QTRY_COMPARE_WITH_TIMEOUT(model.count(), 1 + FolderTreeModel::kMaxChildren, 10000);
+    model.expand(1); model.expand(2);                // both workers are busy, so the check for Zeta has to wait
+    QCOMPARE(model.pendingLoads(), FolderTreeModel::kMaxConcurrentLoads);
+    model.sync(snapshot(dir.path(), dir.filePath("Zeta")));
+    model.sync(snapshot(dir.path(), dir.filePath("m-10005")));
+    QCOMPARE(model.currentRow(), rowNamed(model, "m-10005"));
+    release = true;
+    QTRY_COMPARE_WITH_TIMEOUT(model.pendingLoads(), 0, 10000);
+    QVERIFY(rowNamed(model, "Zeta") < 0);
+    QCOMPARE(model.pathAt(model.currentRow()), QDir::toNativeSeparators(dir.filePath("m-10005")));
 }
 
 void FolderTreeTests::rootRaiseAvailabilityFollowsParent() {

@@ -335,6 +335,8 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/AssetGroupTests.cmake) # B1; also adds src/app/asset_group.cpp to glancelot_platform
   include(cmake/ExportUiTests.cmake) # B3 (F070)
   include(cmake/StackConfirmTests.cmake)
+  include(cmake/SafetyTests.cmake) # SAFETY-01
+  include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   qt_generate_deploy_qml_app_script(TARGET glancelot OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)

@@ -1,0 +1,267 @@
+// EN-12: the decoder worker session shared by the viewer's decode and prefetch paths.
+// This executable is also the fake worker: `--fake-worker <scenario> <file>` scripts one session of the
+// worker protocol (src/worker/main.cpp) with generated pixels and no media IO.
+#include "decode_client.hpp"
+#include <QColorSpace>
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <optional>
+
+using glancelot::detail::DecodeClient;
+using glancelot::detail::DecodeFailure;
+using glancelot::IoScheduler;
+using glancelot::JobPriority;
+
+namespace {
+const QString kToken=QStringLiteral("r1:")+QString(64,QLatin1Char('a'));
+constexpr int kWidth=4,kHeight=3;
+
+bool send(const QByteArray& bytes) {
+    return std::fwrite(bytes.constData(),1,size_t(bytes.size()),stdout)==size_t(bytes.size())&&std::fflush(stdout)==0;
+}
+bool send(const QJsonObject& object) { return send(QJsonDocument(object).toJson(QJsonDocument::Compact)+'\n'); }
+QByteArray receive() {
+    char buffer[8194]{};
+    if(!std::fgets(buffer,sizeof(buffer),stdin))return {};
+    return QByteArray(buffer);
+}
+// Blocks until the parent closes stdin or kills this process; never returns data.
+int waitForParent() { while(!receive().isEmpty()){} return 0; }
+
+int fakeWorker(int argc,char** argv) {
+    QCoreApplication app(argc,argv);
+    const QString scenario=QString::fromLocal8Bit(argv[2]);
+    if(scenario=="malformed"){send(QByteArray("this is not json\n"));return waitForParent();}
+    if(scenario=="oversized"){send(QByteArray(int(DecodeClient::kMaxControlBytes)+1,'x')+'\n');return waitForParent();}
+    // argv: --fake-worker <scenario> [--source-revision] <file>, as DecodeClient::workerArguments() builds it.
+    const bool revisionMode=argc==5&&std::strcmp(argv[3],"--source-revision")==0;
+    if(scenario=="revision")return revisionMode&&send(QJsonObject{{"phase","revision"},{"sourceToken",kToken}})?0:3;
+    if(revisionMode||argc!=4)return 2;
+    // The decode scenarios: probe, then the admission key.
+    if(!send(QJsonObject{{"phase","probe"},{"width",kWidth},{"height",kHeight},{"bytes",kWidth*kHeight*4}}))return 3;
+    const auto key=QJsonDocument::fromJson(receive()).object().value("key").toString();
+    if(key.isEmpty())return 3;
+    if(scenario=="hang")return waitForParent();
+    if(scenario=="crash"){send(QByteArray("{\"phase\":\"deco"));std::_Exit(9);}
+    glancelot::detail::TransferSegment memory(key);
+    if(!memory.attach()||memory.size()<kWidth*kHeight*4)return 3;
+    const auto colour=scenario.section(':',1,1);
+    QImage image(kWidth,kHeight,QImage::Format_RGBA8888);image.fill(QColor(colour));
+    std::memcpy(memory.data(),image.constBits(),size_t(image.sizeInBytes()));
+    if(!send(QJsonObject{{"phase","decoded"},{"width",kWidth},{"height",kHeight},{"stride",kWidth*4},
+                         {"color",colour},{"sourceToken",kToken}}))return 3;
+    if(scenario.startsWith("noack:"))return 0;
+    return receive()=="ok\n"?0:4;
+}
+
+// What one session delivered to its handlers.
+struct Record {
+    std::optional<DecodeFailure> failure;
+    std::optional<QImage> pixels;
+    QString colour,token;
+    std::optional<int> exitCode;
+    std::optional<QProcess::ExitStatus> exitStatus;
+    bool timedOut{};
+    int calls{};
+};
+}
+
+class DecodeClientTests:public QObject {
+    Q_OBJECT
+    QTemporaryDir dir;
+    QString file() const { return dir.filePath("fixture.png"); }
+    DecodeClient::Request request(const QString& scenario,quint64 generation,JobPriority priority=JobPriority::Foreground) const {
+        DecodeClient::Request value{file(),generation,priority};
+        value.program=QCoreApplication::applicationFilePath();
+        value.leadingArguments={"--fake-worker",scenario};
+        return value;
+    }
+    // Handlers that record everything; failures, timeouts and crashes cancel the session as both callers do.
+    static DecodeClient::Handlers recording(DecodeClient& client,Record& record) {
+        DecodeClient::Handlers handlers;
+        handlers.failed=[&client,&record](DecodeFailure failure,const QString&){++record.calls;record.failure=failure;client.cancel();};
+        handlers.timedOut=[&client,&record]{++record.calls;record.timedOut=true;client.cancel();};
+        handlers.exited=[&record](int code,QProcess::ExitStatus status){++record.calls;record.exitCode=code;record.exitStatus=status;};
+        handlers.revision=[&client,&record](const QString& token){++record.calls;record.token=token;client.cancel();};
+        handlers.decoded=[&client,&record](DecodeClient::Result result) {
+            ++record.calls;record.pixels=result.pixels;record.token=result.sourceToken;
+            record.colour=result.message.value("color").toString();client.acknowledge();
+        };
+        return handlers;
+    }
+    static int activeJobs() { return IoScheduler::instance().activeJobCount(); }
+
+private slots:
+    void initTestCase() { QVERIFY(dir.isValid()); }
+    void cleanup() { QTRY_COMPARE_WITH_TIMEOUT(activeJobs(),0,10000); }
+
+    void decodesThroughTheTransferSegment() {
+        QObject owner;quint64 generation=1;int ioChanges=0;
+        DecodeClient client(&owner,[&]{return generation;},[&]{++ioChanges;});
+        Record record;
+        auto req=request("decode:red",1);req.admitBeforeStart=true;
+        client.start(req,recording(client,record));
+        QVERIFY(client.active());
+        QCOMPARE(activeJobs(),1);                       // the zero-byte lease taken before launch
+        QTRY_VERIFY_WITH_TIMEOUT(record.exitCode.has_value(),10000);
+        QVERIFY(!record.failure);
+        QVERIFY(record.pixels&&!record.pixels->isNull());
+        QCOMPARE(record.pixels->size(),QSize(kWidth,kHeight));
+        QCOMPARE(record.pixels->pixelColor(0,0),QColor("red"));
+        QCOMPARE(record.pixels->colorSpace(),QColorSpace(QColorSpace::SRgb));
+        QCOMPARE(record.token,kToken);
+        QCOMPARE(record.colour,QStringLiteral("red"));
+        QCOMPARE(*record.exitCode,0);                   // 0 only if the worker read the acknowledgement
+        QCOMPARE(ioChanges,2);                          // the launch lease, then the probe's
+        QVERIFY(!client.active());
+        QCOMPARE(activeJobs(),0);
+    }
+
+    void malformedLineIsRejected() {
+        QObject owner;quint64 generation=1;
+        DecodeClient client(&owner,[&]{return generation;});
+        Record record;
+        client.start(request("malformed",1),recording(client,record));
+        QTRY_VERIFY_WITH_TIMEOUT(record.failure.has_value(),10000);
+        QCOMPARE(*record.failure,DecodeFailure::InvalidResponse);
+        QCOMPARE(record.calls,1);
+        QVERIFY(!client.active());
+    }
+
+    void oversizedLineIsRejected() {
+        QObject owner;quint64 generation=1;
+        DecodeClient client(&owner,[&]{return generation;});
+        Record record;
+        client.start(request("oversized",1),recording(client,record));
+        QTRY_VERIFY_WITH_TIMEOUT(record.failure.has_value(),10000);
+        QCOMPARE(*record.failure,DecodeFailure::ControlLimit);
+        QCOMPARE(record.calls,1);
+        QVERIFY(!client.active());
+    }
+
+    void staleGenerationIsDropped() {
+        QObject owner;quint64 generation=1;
+        DecodeClient client(&owner,[&]{return generation;});
+        // Control: the current generation receives the revision reply.
+        Record current;
+        auto req=request("revision",1);req.revisionOnly=true;
+        client.start(req,recording(client,current));
+        QTRY_COMPARE_WITH_TIMEOUT(current.token,kToken,10000);
+        // A newer selection before the reply: nothing of the old session reaches a handler.
+        Record stale;
+        client.start(req,recording(client,stale));
+        const QPointer<QProcess> process=client.runningProcess();
+        QVERIFY(process);
+        QSignalSpy finished(process.data(),&QProcess::finished);
+        generation=2;
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(),1,10000);
+        QCOMPARE(stale.calls,0);
+        client.cancel();
+    }
+
+    void staleDecodedResultIsDropped() {
+        QObject owner;quint64 generation=1;
+        Record stale;
+        // The selection moves on while the probe is admitted: the decoded pixels that follow are never applied.
+        DecodeClient client(&owner,[&]{return generation;},[&]{generation=2;});
+        client.start(request("noack:red",1),recording(client,stale));
+        const QPointer<QProcess> process=client.runningProcess();
+        QSignalSpy finished(process.data(),&QProcess::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(),1,10000);
+        QCOMPARE(generation,quint64(2));
+        QCOMPARE(stale.calls,0);
+        QVERIFY(!stale.pixels);
+        client.cancel();
+    }
+
+    void crashMidResponse() {
+        QObject owner;quint64 generation=1;
+        DecodeClient client(&owner,[&]{return generation;});
+        Record record;
+        client.start(request("crash",1),recording(client,record));
+        QTRY_VERIFY_WITH_TIMEOUT(record.exitCode.has_value(),10000);
+        QCOMPARE(*record.exitCode,9);
+        QCOMPARE(record.calls,1);                       // the partial line is never parsed or delivered
+        QVERIFY(!record.failure&&!record.pixels);
+        QVERIFY(!client.active());
+        QCOMPARE(activeJobs(),0);                       // the probe's lease went with the process
+    }
+
+    void deadlineExpiry() {
+        QObject owner;quint64 generation=1;
+        DecodeClient client(&owner,[&]{return generation;});
+        client.setDeadline(250);
+        Record record;
+        client.start(request("hang",1),recording(client,record));
+        const QPointer<QProcess> process=client.runningProcess();
+        QTRY_VERIFY_WITH_TIMEOUT(record.timedOut,10000);
+        QCOMPARE(record.calls,1);
+        QVERIFY(!client.active());
+        QTRY_VERIFY_WITH_TIMEOUT(process.isNull(),10000); // killed, then released once it stopped
+        QCOMPARE(activeJobs(),0);
+    }
+
+    void decodeAndPrefetchDoNotCrossTalk() {
+        // As in ViewerController: two clients on one owner, each fenced by its own generation.
+        QObject owner;quint64 decodeGeneration=1,prefetchGeneration=1;
+        DecodeClient decode(&owner,[&]{return decodeGeneration;});
+        std::function<void()> prefetchLease;
+        DecodeClient prefetch(&owner,[&]{return prefetchGeneration;},[&]{if(prefetchLease)prefetchLease();});
+        // Concurrent sessions keep their own buffers, transfer segments and results. (IoScheduler refuses a
+        // Prefetch-priority probe while a foreground job runs, so the second session runs as Thumbnail here.)
+        Record red,blue;
+        decode.start(request("decode:red",1),recording(decode,red));
+        prefetch.start(request("decode:blue",1,JobPriority::Thumbnail),recording(prefetch,blue));
+        QTRY_VERIFY_WITH_TIMEOUT(red.exitCode&&blue.exitCode,10000);
+        QCOMPARE(red.pixels->pixelColor(0,0),QColor("red"));
+        QCOMPARE(blue.pixels->pixelColor(0,0),QColor("blue"));
+        QCOMPARE(*red.exitCode,0);QCOMPARE(*blue.exitCode,0);
+        // A prefetch generation that moves on once its probe is admitted drops only the prefetch result.
+        Record current,stale;
+        prefetchLease=[&]{prefetchGeneration=2;};
+        decode.start(request("noack:red",1),recording(decode,current));
+        prefetch.start(request("noack:blue",1,JobPriority::Thumbnail),recording(prefetch,stale));
+        QSignalSpy prefetchFinished(prefetch.runningProcess().data(),&QProcess::finished);
+        QTRY_VERIFY_WITH_TIMEOUT(current.exitCode.has_value(),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(prefetchFinished.count(),1,10000);
+        QCOMPARE(current.pixels->pixelColor(0,0),QColor("red"));
+        QCOMPARE(stale.calls,0);
+        QCOMPARE(prefetchGeneration,quint64(2));
+        prefetch.cancel();prefetchLease={};
+        // Cancelling the decode session leaves a running prefetch alone: the prefetch worker is still waiting for its
+        // acknowledgement when the decode session is retired, and exits 0 only if it then receives it.
+        Record hung,survivor;
+        decode.start(request("hang",1),recording(decode,hung));
+        auto holding=recording(prefetch,survivor);
+        holding.decoded=[&survivor](DecodeClient::Result result){++survivor.calls;survivor.pixels=result.pixels;};
+        prefetch.start(request("decode:blue",2,JobPriority::Thumbnail),std::move(holding));
+        QTRY_VERIFY_WITH_TIMEOUT(survivor.pixels.has_value(),10000);
+        const QPointer<QProcess> hungProcess=decode.runningProcess();
+        QVERIFY(hungProcess&&prefetch.active());
+        decode.cancel();
+        QTRY_VERIFY_WITH_TIMEOUT(hungProcess.isNull(),10000);
+        QVERIFY(prefetch.active());
+        prefetch.acknowledge();
+        QTRY_VERIFY_WITH_TIMEOUT(survivor.exitCode.has_value(),10000);
+        QCOMPARE(*survivor.exitCode,0);
+        QVERIFY(!survivor.failure&&!survivor.timedOut&&!hung.calls);
+        QCOMPARE(survivor.pixels->pixelColor(0,0),QColor("blue"));
+    }
+};
+
+int main(int argc,char** argv) {
+    if(argc>=4&&std::strcmp(argv[1],"--fake-worker")==0)return fakeWorker(argc,argv);
+    QCoreApplication app(argc,argv);
+    DecodeClientTests tests;
+    return QTest::qExec(&tests,argc,argv);
+}
+
+#include "decode_client_tests.moc"
