@@ -3,12 +3,12 @@
 #include "fs_monitor.hpp"
 #include <QPointer>
 #include "fs_source_token.hpp"
-#include "io_job_lease.hpp"
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QMimeData>
 #include "glancelot/viewer_controller.hpp"
 #include "decode_cache.hpp"
+#include "decode_client.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
 #include "recovery_session.hpp"
@@ -23,7 +23,6 @@
 #include "glancelot/metadata_model.hpp"
 #include "glancelot/metadata_parser.hpp"
 #include <QtConcurrent/QtConcurrentRun>
-#include <QColorSpace>
 #include <QDir>
 #include <QDateTime>
 #include <QFile>
@@ -52,7 +51,6 @@
 #endif
 #include <windows.h>
 #endif
-#include "transfer_segment.hpp"
 
 using namespace glancelot;
 namespace {
@@ -130,9 +128,8 @@ struct ViewerController::Private {
     QJsonObject confirmedBindings;
     // INPUT-02: explicit modifier -> action entries. "none" lives in `wheel`; an unset "alt" follows it.
     QJsonObject wheelModifiers{{"ctrl","zoom"},{"shift","pan-horizontal"}};
-    QProcess* worker{};
-    std::shared_ptr<glancelot::detail::IoJobLease> decodeLease,prefetchLease;
-    quint64 workerGeneration{};
+    // EN-12: the foreground decoder session; fenced against `generation`.
+    glancelot::detail::DecodeClient decodeClient{q,[this]{return generation;},[this]{notifyIoStatsChanged();}};
     qint64 perfQueued{-1}, perfDecoding{-1};
     quint64 perfGeneration{};
     bool perfFirstDecode{true},perfRevisionProbe{};
@@ -144,7 +141,7 @@ struct ViewerController::Private {
             perfDecoding >= 0 ? perfDecoding : perfQueued, std::uint8_t(perfFlags | flags), bytes);
         perfQueued = perfDecoding = -1;
     }
-    QTimer deadline,decodeStart;
+    QTimer decodeStart;
     bool decodeAwaitingBaseline{},decodeStartedWithoutBaseline{};
     bool quietDecode{}; // EN-11: a late-baseline refresh of a shown image keeps the newer status line.
     std::unique_ptr<fs_watch::Monitor> monitor;
@@ -154,9 +151,6 @@ struct ViewerController::Private {
     std::optional<fs_watch::ControllerTestHooks> testHooks=fs_watch::controllerTestHooks?
         std::optional{*fs_watch::controllerTestHooks}:std::nullopt;
 #endif
-    std::unique_ptr<glancelot::detail::TransferSegment> transfer;
-    qint64 admittedPixelBytes{};
-    QByteArray output;
     glancelot::detail::DecodeCache cache;
     bool cacheNotificationPending{},ioNotificationPending{};
     QString storageProfile{"auto"};
@@ -271,11 +265,8 @@ struct ViewerController::Private {
     std::stop_source lookaheadStop;
     quint64 lookaheadGeneration{};
     QString lookaheadCandidate;
-    QProcess* prefetchWorker{nullptr};
-    std::unique_ptr<glancelot::detail::TransferSegment> prefetchTransfer;
-    qint64 prefetchAdmittedBytes{};
-    QByteArray prefetchOutput;
-    QTimer prefetchDeadline;
+    // EN-12: the prefetch decoder session; fenced against `lookaheadGeneration`.
+    glancelot::detail::DecodeClient prefetchClient{q,[this]{return lookaheadGeneration;},[this]{notifyIoStatsChanged();}};
     struct LookaheadRequest { Navigator navigator; int direction{}; quint64 token{}; std::stop_token stop; };
     bool lookaheadBusy{};
     std::optional<LookaheadRequest> pendingLookahead;
@@ -377,20 +368,16 @@ struct ViewerController::Private {
             }
             if(!state.busy&&!positionDirty&&state.beginFinished)recoveryPoll.stop();
         });
-        deadline.setSingleShot(true); deadline.setInterval(15000);
-        QObject::connect(&deadline,&QTimer::timeout,q,[this]{ fail("Decoder timed out. You can open another image or retry."); });
-        prefetchDeadline.setSingleShot(true);prefetchDeadline.setInterval(15000);
 #ifdef GLANCELOT_FS_WATCH_TESTING
         if(testHooks) {
-            if(testHooks->foregroundDeadlineMs>0)deadline.setInterval(testHooks->foregroundDeadlineMs);
-            if(testHooks->prefetchDeadlineMs>0)prefetchDeadline.setInterval(testHooks->prefetchDeadlineMs);
+            if(testHooks->foregroundDeadlineMs>0)decodeClient.setDeadline(testHooks->foregroundDeadlineMs);
+            if(testHooks->prefetchDeadlineMs>0)prefetchClient.setDeadline(testHooks->prefetchDeadlineMs);
             if(testHooks->captureLookaheadRequest) {
                 QPointer<ViewerController> guard(q);
                 testHooks->captureLookaheadRequest([this,guard]{if(guard)scheduleLookahead();});
             }
         }
 #endif
-        QObject::connect(&prefetchDeadline,&QTimer::timeout,q,[this]{cancelLookahead();});
         // Normally decode starts after native registration/baseline, closing the
         // open-to-watch race. A blocked filesystem never delays explicit decoding
         // indefinitely: the 100ms fallback starts it and a late baseline validates
@@ -496,7 +483,7 @@ struct ViewerController::Private {
         // A killed worker's segment is released when it has stopped (retireIoProcess). The event loop that would see that is
         // ending, so wait a moment here: a segment nobody removes outlives every process. Windows needs no wait: closing the
         // last handle is enough, and the system does that for both processes.
-        const QPointer<QProcess> retiring[]{worker,prefetchWorker};
+        const QPointer<QProcess> retiring[]{decodeClient.runningProcess(),prefetchClient.runningProcess()};
         cancel();
         for(const auto& process:retiring)if(process)process->waitForFinished(1000);
 #else
@@ -565,13 +552,6 @@ struct ViewerController::Private {
     void notifyIoStatsChanged() {
         if(ioNotificationPending)return;ioNotificationPending=true;
         QMetaObject::invokeMethod(q,[this]{ioNotificationPending=false;emit q->ioStatsChanged();},Qt::QueuedConnection);
-    }
-    static std::optional<QString> responseSourceToken(const QJsonObject& message) {
-        const auto value=message.value("sourceToken");
-        if(!value.isString())return std::nullopt;
-        const auto token=value.toString();
-        if(!token.isEmpty()&&!fs_watch::validSourceToken(token))return std::nullopt;
-        return token;
     }
     void load() {
         QJsonObject object;
@@ -668,16 +648,9 @@ struct ViewerController::Private {
     }
     void cancelLookahead() {
         lookaheadStop.request_stop();
-        pendingLookahead.reset();prefetchDeadline.stop();
+        pendingLookahead.reset();
         lookaheadCandidate.clear();
-        if (prefetchWorker) {
-            glancelot::detail::retireIoProcess(std::exchange(prefetchWorker,nullptr),std::move(prefetchLease),q,[this]{notifyIoStatsChanged();},
-                std::shared_ptr<glancelot::detail::TransferSegment>(std::move(prefetchTransfer)));
-        }
-        else prefetchLease.reset();
-        prefetchTransfer.reset();
-        prefetchAdmittedBytes = 0;
-        prefetchOutput.clear();
+        prefetchClient.cancel([this]{notifyIoStatsChanged();});
         notifyIoStatsChanged();
     }
     void cancel(std::uint8_t traceFlags = glancelot::perf::Cancelled) {
@@ -685,119 +658,49 @@ struct ViewerController::Private {
         animationController.clear();
         cancelLookahead();
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
-        deadline.stop();
         decodeStart.stop();
         quietDecode=false;
-        if (worker) {
-            const auto retiredGeneration=workerGeneration;
-            glancelot::detail::retireIoProcess(std::exchange(worker,nullptr),std::move(decodeLease),q,[this,retiredGeneration]{
-                notifyIoStatsChanged();
-                if(retiredGeneration==generation&&!loading&&imageReady&&navigationReady)scheduleLookahead();
-            },std::shared_ptr<glancelot::detail::TransferSegment>(std::move(transfer)));
-        }
-        else decodeLease.reset();
-        transfer.reset(); admittedPixelBytes=0; output.clear();
+        const auto retiredGeneration=decodeClient.generation();
+        decodeClient.cancel([this,retiredGeneration]{
+            notifyIoStatsChanged();
+            if(retiredGeneration==generation&&!loading&&imageReady&&navigationReady)scheduleLookahead();
+        });
         notifyIoStatsChanged();
     }
 
     void startPrefetch(const QString& file, quint64 token) {
-        if (loading || worker || prefetchWorker) return;
+        if (loading || decodeClient.active() || prefetchClient.active()) return;
         if (!IoScheduler::instance().isPrefetchPermitted(file)) return;
-        QString program = QCoreApplication::applicationDirPath() + "/glancelot-decoder";
-#ifdef Q_OS_WIN
-        program += ".exe";
-#endif
         const auto key = cacheKey(file);
-        prefetchWorker = new QProcess(q);
-        prefetchWorker->setStandardErrorFile(QProcess::nullDevice());
-        auto* process = prefetchWorker;
-
-        QObject::connect(process, &QProcess::readyReadStandardOutput, q, [this, token, process, key, file] {
-            if (token != lookaheadGeneration || process != prefetchWorker) return;
-            prefetchOutput += process->readAllStandardOutput();
-            if (prefetchOutput.size() > 65536) { cancelLookahead(); return; }
-            while (prefetchOutput.contains('\n')) {
-                const auto newline = prefetchOutput.indexOf('\n');
-                const auto line = prefetchOutput.left(newline);
-                prefetchOutput.remove(0, newline + 1);
-                QJsonParseError parse;
-                const auto message = QJsonDocument::fromJson(line, &parse).object();
-                if (parse.error != QJsonParseError::NoError) { cancelLookahead(); return; }
-                const auto phase = message.value("phase").toString();
-                if (phase == "error") { cancelLookahead(); return; }
-                if (phase == "probe") {
-                    const qint64 width = message.value("width").toInteger();
-                    const qint64 height = message.value("height").toInteger();
-                    const qint64 bytes = message.value("bytes").toInteger();
-                    if (prefetchTransfer || width <= 0 || height <= 0 || width > 32768 || height > 32768 || bytes != width * height * 4 || bytes > 256LL * 1024 * 1024) {
-                        cancelLookahead(); return;
-                    }
-                    quint64 allowance = 1024ULL * 1024 * 1024;
-#ifdef Q_OS_WIN
-                    MEMORYSTATUSEX memory{}; memory.dwLength = sizeof(memory);
-                    if (GlobalMemoryStatusEx(&memory)) allowance = std::min(allowance, memory.ullAvailPhys * 4 / 10);
-#endif
-                    const quint64 admitted = quint64(bytes) * 4 + quint64(image.sizeInBytes()) + quint64(cache.bytes());
-                    if (admitted > allowance) { cancelLookahead(); return; }
-
-                    auto admission=glancelot::detail::admitIoJob(JobPriority::Prefetch,bytes,file);
-                    if(token!=lookaheadGeneration||process!=prefetchWorker)return;
-                    if (!admission) {
-                        cancelLookahead(); return;
-                    }
-                    prefetchLease=std::move(admission);notifyIoStatsChanged();
-                    prefetchTransfer = std::make_unique<glancelot::detail::TransferSegment>(glancelot::detail::newTransferKey());
-                    if (!prefetchTransfer->create(bytes)) { cancelLookahead(); return; }
-                    prefetchAdmittedBytes = bytes;
-                    process->write(QJsonDocument(QJsonObject{{"key", prefetchTransfer->key()}}).toJson(QJsonDocument::Compact) + '\n');
-                } else if (phase == "decoded") {
-                    const auto source=responseSourceToken(message);
-                    if(!source){cancelLookahead();return;}
-                    const int width = message.value("width").toInt();
-                    const int height = message.value("height").toInt();
-                    const int stride = message.value("stride").toInt();
-                    if (!prefetchTransfer || width <= 0 || height <= 0 || width > 32768 || height > 32768 || stride != width * 4 || qint64(stride) * height != prefetchAdmittedBytes || prefetchAdmittedBytes > prefetchTransfer->size()) {
-                        cancelLookahead(); return;
-                    }
-                    // The worker finished writing before it sent this message, so there is nothing to lock (see transfer_segment.hpp).
-                    QImage result(static_cast<const uchar*>(prefetchTransfer->constData()), width, height, stride, QImage::Format_RGBA8888);
-                    QImage owned = result.copy();
-                    if (!owned.isNull()) {
-                        owned.setColorSpace(QColorSpace::SRgb);
-                        if (cache.insert(key, std::move(owned), *source)) notifyCacheChanged();
-                    }
-                    process->write("ok\n");
-                    cancelLookahead();
-                    return;
-                } else {cancelLookahead();return;}
-            }
-        });
-
-        QObject::connect(process, &QProcess::errorOccurred, q, [this, token,process](QProcess::ProcessError) {
-            if (token == lookaheadGeneration&&process==prefetchWorker) cancelLookahead();
-        });
-        QObject::connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), q, [this, token,process](int, QProcess::ExitStatus) {
-            if (token == lookaheadGeneration&&process==prefetchWorker) cancelLookahead();
-        });
-
-        QStringList arguments{file};
+        glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Prefetch};
+        glancelot::detail::DecodeClient::Handlers handlers;
+        // Every failure, timeout, crash or exit simply drops the prefetch.
+        handlers.failed=[this](glancelot::detail::DecodeFailure,const QString&){cancelLookahead();};
+        handlers.timedOut=[this]{cancelLookahead();};
+        handlers.processError=[this](QProcess::ProcessError){cancelLookahead();};
+        handlers.exited=[this](int,QProcess::ExitStatus){cancelLookahead();};
+        handlers.fits=[this](qint64 bytes,quint64 allowance) {
+            return quint64(bytes) * 4 + quint64(image.sizeInBytes()) + quint64(cache.bytes()) <= allowance;
+        };
+        handlers.decoded=[this,key](glancelot::detail::DecodeClient::Result result) {
+            if (!result.pixels.isNull() && cache.insert(key, std::move(result.pixels), result.sourceToken)) notifyCacheChanged();
+            prefetchClient.acknowledge();
+            cancelLookahead();
+        };
 #ifdef GLANCELOT_FS_WATCH_TESTING
         if(testHooks) {
-            if(!testHooks->decoderProgram.isEmpty())program=testHooks->decoderProgram;
-            arguments=testHooks->decoderArguments+arguments;
-            QObject::connect(process,&QProcess::started,q,[this,token,process,file]{
-                if(token==lookaheadGeneration&&process==prefetchWorker&&testHooks->workerStarted)
-                    testHooks->workerStarted(process,"prefetch",file);
-            });
+            request.program=testHooks->decoderProgram;
+            request.leadingArguments=testHooks->decoderArguments;
+            handlers.started=[this,file](QProcess* process){if(testHooks->workerStarted)testHooks->workerStarted(process,"prefetch",file);};
         }
 #endif
-        prefetchDeadline.start();process->start(program,arguments);
+        prefetchClient.start(std::move(request),std::move(handlers));
     }
 
     void scheduleLookahead() {
         cancelLookahead();
         if (nav.snapshot().boundary != BoundaryMode::ContinueTree) return;
-        if (loading || worker) return;
+        if (loading || decodeClient.active()) return;
 
         const auto snapshot = nav.snapshot();
         const QString currentDir = q->directory().isEmpty() ? QDir::currentPath() : q->directory();
@@ -838,7 +741,7 @@ struct ViewerController::Private {
             futureWatcher->deleteLater();
             lookaheadBusy=false;
             notifyLookaheadState();
-            if(!cancelToken.stop_requested()&&token==lookaheadGeneration&&result&&!result->empty()&&!loading&&!worker) {
+            if(!cancelToken.stop_requested()&&token==lookaheadGeneration&&result&&!result->empty()&&!loading&&!decodeClient.active()) {
                 const QString targetPath=displayPath(*result);
                 lookaheadCandidate=targetPath;
                 if(!cache.contains(cacheKey(targetPath)))startPrefetch(targetPath,token);
@@ -957,132 +860,95 @@ struct ViewerController::Private {
 
         const bool revisionOnly=!fresh&&cacheReuseAllowed&&cache.contains(key);
         lastDecodeCacheHit = false;
-        QString program=QCoreApplication::applicationDirPath()+"/glancelot-decoder";
-#ifdef Q_OS_WIN
-        program+=".exe";
-#endif
         perfGeneration = token; perfQueued = glancelot::perf::detail::begin();
         perfRevisionProbe=revisionOnly;
         perfDecoding = -1; perfFlags = perfFirstDecode ? glancelot::perf::Cold : glancelot::perf::None;
         perfFirstDecode = false;
-        worker=new QProcess(q);
-        worker->setStandardErrorFile(QProcess::nullDevice()); // bound memory even if a codec floods diagnostics
-        auto* process=worker;
-        workerGeneration=token;
-        auto initialAdmission=glancelot::detail::admitIoJob(JobPriority::Foreground,0,file);
-        if(token!=generation||process!=worker)return;
-        if(!initialAdmission){fail("Storage admission limit exceeded.");return;}
-        decodeLease=std::move(initialAdmission);
-        notifyIoStatsChanged();
-        QObject::connect(process,&QProcess::started,q,[this,token,process,revisionOnly,file] {
-            if (token != generation || process != worker) return;
+        glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Foreground,revisionOnly,true};
+        glancelot::detail::DecodeClient::Handlers handlers;
+        handlers.outputReady=[]{trace("decode:message");};
+        handlers.started=[this,token,revisionOnly,file](QProcess* process) {
 #ifdef GLANCELOT_FS_WATCH_TESTING
             if(testHooks&&testHooks->workerStarted)testHooks->workerStarted(process,revisionOnly?"revision":"decode",file);
-            if(token!=generation||process!=worker)return;
+            if(token!=generation||!decodeClient.owns(process))return;
+#else
+            Q_UNUSED(process);Q_UNUSED(file);
 #endif
             if(revisionOnly){perfDecoding=perfQueued;perfQueued=-1;return;}
             glancelot::perf::detail::finish(glancelot::perf::Stage::DecodeQueue,token,perfQueued,perfFlags);
             perfQueued = -1; perfDecoding = glancelot::perf::detail::begin();
-        });
-        QObject::connect(process,&QProcess::readyReadStandardOutput,q,[this,token,process,key,file,revisionOnly]{
-            trace("decode:message");
-            if (token!=generation || process!=worker) return;
-            output+=process->readAllStandardOutput();
-            if (output.size()>65536) { fail("Decoder exceeded the control-message limit."); return; }
-            while (output.contains('\n')) {
-                const auto newline=output.indexOf('\n');
-                const auto line=output.left(newline); output.remove(0,newline+1);
-                QJsonParseError parse;
-                const auto message=QJsonDocument::fromJson(line,&parse).object();
-                if (parse.error!=QJsonParseError::NoError) { fail("Invalid decoder response."); return; }
-                const auto phase=message.value("phase").toString();
-                if (phase=="error") { fail(QCoreApplication::translate("Decoder",message.value("error").toString().toUtf8().constData())); return; } // the decoder process speaks English; the viewer translates its fixed messages
-                if(revisionOnly) {
-                    const auto source=responseSourceToken(message);
-                    if(phase!="revision"||!source){fail("Invalid source revision response.");return;}
-                    const QImage reused=cache.reuse(key,*source);
-                    finishDecodeTrace(glancelot::perf::None);
-                    cancel(); // Retire this process before callbacks can select another image.
-                    if(reused.isNull()) {
-                        if(cache.remove(key))notifyCacheChanged();
-                        if(token==generation)decode(file,token,true);
-                        return;
-                    }
-                    const auto hitStart=glancelot::perf::detail::begin();
-                    image=reused;lastDecodeCacheHit=true;loading=false;imageReady=true;
-                    status="Cached · display profile not yet managed";notePosition(path);
-                    glancelot::perf::detail::finish(glancelot::perf::Stage::Decode,token,hitStart,
-                        glancelot::perf::Flag::CacheHit,std::uint64_t(image.sizeInBytes()));
-                    displayManager.updateImage(path, image, generation);
-                    observe();notifyCacheChanged();emit q->imageChanged();emit q->stateChanged();
-                    if(token==generation)scheduleLookahead();
-                    if(token==generation)loadMetadata(path,token);
-                    return;
-                }
-                if (phase=="probe") {
-                    const qint64 width=message.value("width").toInteger(),height=message.value("height").toInteger();
-                    const qint64 bytes=message.value("bytes").toInteger();
-                    if (transfer || width<=0 || height<=0 || width>32768 || height>32768 || bytes!=width*height*4 || bytes>256LL*1024*1024) { fail("Decoder requested an invalid pixel allocation."); return; }
-                    quint64 allowance=1024ULL*1024*1024;
-#ifdef Q_OS_WIN
-                    MEMORYSTATUSEX memory{}; memory.dwLength=sizeof(memory);
-                    if (GlobalMemoryStatusEx(&memory)) allowance=std::min(allowance, memory.ullAvailPhys*4/10);
-#endif
-                    // Include decoder source/converted buffers, shared transfer and parent copy.
-                    const quint64 admitted=quint64(bytes)*4+quint64(image.sizeInBytes())+quint64(cache.bytes());
-                    if (admitted>allowance) { cache.clear();notifyCacheChanged(); if (quint64(bytes)*4+quint64(image.sizeInBytes())>allowance) { fail("Insufficient memory headroom for this image. Close other images or try a smaller file."); return; } }
-                    auto admission=glancelot::detail::admitIoJob(JobPriority::Foreground,bytes,file);
-                    if(token!=generation||process!=worker)return;
-                    if (!admission) {
-                        fail("Storage admission limit exceeded."); return;
-                    }
-                    decodeLease=std::move(admission);notifyIoStatsChanged();
-                    transfer=std::make_unique<glancelot::detail::TransferSegment>(glancelot::detail::newTransferKey());
-                    if (!transfer->create(bytes)) { fail("Cannot reserve the image transfer buffer: "+transfer->errorString()); return; }
-                    admittedPixelBytes=bytes;
-                    process->write(QJsonDocument(QJsonObject{{"key",transfer->key()}}).toJson(QJsonDocument::Compact)+'\n');
-                } else if (phase=="decoded") {
-                    const auto source=responseSourceToken(message);
-                    if(!source){fail("Invalid decoded source revision.");return;}
-                    const int width=message.value("width").toInt(),height=message.value("height").toInt(),stride=message.value("stride").toInt();
-                    if (!transfer || width<=0 || height<=0 || width>32768 || height>32768 || stride!=width*4 || qint64(stride)*height!=admittedPixelBytes || admittedPixelBytes>transfer->size()) { fail("Decoder returned invalid image geometry."); return; }
-                    // The worker finished writing before it sent this message, so there is nothing to lock (see transfer_segment.hpp).
-                    QImage result(static_cast<const uchar*>(transfer->constData()),width,height,stride,QImage::Format_RGBA8888);
-                    QImage owned=result.copy();
-                    if (owned.isNull()) { fail("Cannot allocate the current image."); return; }
-                    image=std::move(owned);
-                    image.setColorSpace(QColorSpace::SRgb);
-                    if (!cache.insert(key,image,*source))cache.remove(key);
-                    notifyCacheChanged();
-                    finishDecodeTrace(glancelot::perf::None,std::uint64_t(image.sizeInBytes()));
-                    loading=false; imageReady=true; deadline.stop();
-                    if(!std::exchange(quietDecode,false))status=message.value("color").toString()+" · display profile not yet managed";
-                    notePosition(path);
-                    process->write("ok\n");
-                    displayManager.updateImage(path, image, generation);
-                    observe(); emit q->imageChanged(); emit q->stateChanged();
-                    if(token==generation)scheduleLookahead();
-                    if(token==generation)loadMetadata(path,token);
-                    return;
-                } else { fail("Unknown decoder response."); return; }
+        };
+        handlers.failed=[this](glancelot::detail::DecodeFailure failure,const QString& detail) {
+            using glancelot::detail::DecodeFailure;
+            switch(failure) {
+            case DecodeFailure::ControlLimit: fail("Decoder exceeded the control-message limit."); return;
+            case DecodeFailure::InvalidResponse: fail("Invalid decoder response."); return;
+            // the decoder process speaks English; the viewer translates its fixed messages
+            case DecodeFailure::WorkerError: fail(QCoreApplication::translate("Decoder",detail.toUtf8().constData())); return;
+            case DecodeFailure::InvalidRevision: fail("Invalid source revision response."); return;
+            case DecodeFailure::InvalidAllocation: fail("Decoder requested an invalid pixel allocation."); return;
+            case DecodeFailure::Headroom: fail("Insufficient memory headroom for this image. Close other images or try a smaller file."); return;
+            case DecodeFailure::Admission: fail("Storage admission limit exceeded."); return;
+            case DecodeFailure::TransferBuffer: fail("Cannot reserve the image transfer buffer: "+detail); return;
+            case DecodeFailure::InvalidSourceToken: fail("Invalid decoded source revision."); return;
+            case DecodeFailure::InvalidGeometry: fail("Decoder returned invalid image geometry."); return;
+            case DecodeFailure::UnknownResponse: fail("Unknown decoder response."); return;
             }
-        });
-        QObject::connect(process,&QProcess::errorOccurred,q,[this,token,process](QProcess::ProcessError error){ if(token==generation&&process==worker&&loading) fail(error==QProcess::FailedToStart ? "Decoder is missing. Keep glancelot-decoder next to the viewer." : "Decoder process failed; try another image."); });
-        QObject::connect(process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),q,[this,process,token](int code,QProcess::ExitStatus exit){
-            if (token!=generation || process!=worker) return;
-            decodeLease.reset();notifyIoStatsChanged();
-            worker=nullptr; transfer.reset(); process->deleteLater();
-            if (loading) { finishDecodeTrace(glancelot::perf::Failed); deadline.stop(); loading=false; status=(exit==QProcess::CrashExit || code!=0) ? "Decoder failed; the previous valid image is preserved." : "Decoder returned no image."; emit q->stateChanged(); }
+        };
+        handlers.timedOut=[this]{ fail("Decoder timed out. You can open another image or retry."); };
+        handlers.processError=[this](QProcess::ProcessError error){ if(loading) fail(error==QProcess::FailedToStart ? "Decoder is missing. Keep glancelot-decoder next to the viewer." : "Decoder process failed; try another image."); };
+        handlers.exited=[this](int code,QProcess::ExitStatus exit) {
+            notifyIoStatsChanged();
+            if (loading) { finishDecodeTrace(glancelot::perf::Failed); decodeClient.stopDeadline(); loading=false; status=(exit==QProcess::CrashExit || code!=0) ? "Decoder failed; the previous valid image is preserved." : "Decoder returned no image."; emit q->stateChanged(); }
             else if (imageReady && navigationReady) { scheduleLookahead(); }
-        });
-        QStringList arguments=revisionOnly?QStringList{"--source-revision",file}:QStringList{file};
+        };
+        // Include decoder source/converted buffers, shared transfer and parent copy.
+        handlers.fits=[this](qint64 bytes,quint64 allowance) {
+            const quint64 admitted=quint64(bytes)*4+quint64(image.sizeInBytes())+quint64(cache.bytes());
+            if (admitted>allowance) { cache.clear();notifyCacheChanged(); if (quint64(bytes)*4+quint64(image.sizeInBytes())>allowance) return false; }
+            return true;
+        };
+        handlers.revision=[this,token,key,file](const QString& sourceToken) {
+            const QImage reused=cache.reuse(key,sourceToken);
+            finishDecodeTrace(glancelot::perf::None);
+            cancel(); // Retire this process before callbacks can select another image.
+            if(reused.isNull()) {
+                if(cache.remove(key))notifyCacheChanged();
+                if(token==generation)decode(file,token,true);
+                return;
+            }
+            const auto hitStart=glancelot::perf::detail::begin();
+            image=reused;lastDecodeCacheHit=true;loading=false;imageReady=true;
+            status="Cached · display profile not yet managed";notePosition(path);
+            glancelot::perf::detail::finish(glancelot::perf::Stage::Decode,token,hitStart,
+                glancelot::perf::Flag::CacheHit,std::uint64_t(image.sizeInBytes()));
+            displayManager.updateImage(path, image, generation);
+            observe();notifyCacheChanged();emit q->imageChanged();emit q->stateChanged();
+            if(token==generation)scheduleLookahead();
+            if(token==generation)loadMetadata(path,token);
+        };
+        handlers.decoded=[this,token,key](glancelot::detail::DecodeClient::Result result) {
+            if (result.pixels.isNull()) { fail("Cannot allocate the current image."); return; }
+            image=std::move(result.pixels);
+            if (!cache.insert(key,image,result.sourceToken))cache.remove(key);
+            notifyCacheChanged();
+            finishDecodeTrace(glancelot::perf::None,std::uint64_t(image.sizeInBytes()));
+            loading=false; imageReady=true; decodeClient.stopDeadline();
+            if(!std::exchange(quietDecode,false))status=result.message.value("color").toString()+" · display profile not yet managed";
+            notePosition(path);
+            decodeClient.acknowledge();
+            displayManager.updateImage(path, image, generation);
+            observe(); emit q->imageChanged(); emit q->stateChanged();
+            if(token==generation)scheduleLookahead();
+            if(token==generation)loadMetadata(path,token);
+        };
 #ifdef GLANCELOT_FS_WATCH_TESTING
         if(testHooks) {
-            if(!testHooks->decoderProgram.isEmpty())program=testHooks->decoderProgram;
-            arguments=testHooks->decoderArguments+arguments;
+            request.program=testHooks->decoderProgram;
+            request.leadingArguments=testHooks->decoderArguments;
         }
 #endif
-        deadline.start();process->start(program,arguments);
+        decodeClient.start(std::move(request),std::move(handlers));
         trace("decode:started");
     }
     void submitNavigation(NavigationJob job) {

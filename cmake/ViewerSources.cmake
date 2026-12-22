@@ -5,6 +5,8 @@ include_guard(GLOBAL)
 set(GLANCELOT_VIEWER_SOURCES
   src/app/viewer_controller.cpp include/glancelot/viewer_controller.hpp
   src/app/decode_cache.cpp src/app/decode_cache.hpp
+  # EN-12: the decoder worker session shared by the decode and prefetch paths.
+  src/app/decode_client.cpp src/app/decode_client.hpp
   src/app/settings_file.cpp include/glancelot/settings_file.hpp)
 # EN-04: the context services src/app/viewer_context.hpp installs beyond the controller.
 # Every target that loads the shipped ui/Main.qml through that helper compiles this list

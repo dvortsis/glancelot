@@ -23,7 +23,7 @@ import commit_lint  # noqa: E402
 
 QUEUE = "docs/WORK-QUEUE.yaml"
 LEGACY_TITLE_LAST_PR = 18
-STATES = {"ready", "implementing", "review", "integration", "done"}
+STATES = {"planned", "ready", "implementing", "review", "integration", "done"}
 LEAD_ONLY = (".github/workflows/", "scripts/ci/", "scripts/lead-")
 SHIPPED_DOCS = {"README.md", "THIRD_PARTY_NOTICES.md"}  # Dockerfile and scripts/build.ps1 copy these
 HOSTED_RUNNER = re.compile(r"^(ubuntu|windows|macos)-[\w.-]+$")

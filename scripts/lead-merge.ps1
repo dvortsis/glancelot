@@ -12,6 +12,7 @@
 param(
     [Parameter(Mandatory)][int]$Pr,
     [switch]$Auto,
+    [switch]$Check, # report the merge gate's verdict and stop, without merging
     [string]$Repo = 'dvortsis/glancelot'
 )
 $ErrorActionPreference = 'Stop'
@@ -52,11 +53,18 @@ $bookkeeping = $headRef -like 'lead/*' -and -not @($paths | Where-Object { -not 
 $needsGate = [bool]@($entries | Where-Object { -not (Test-DocsOnly $_.Path $_.Status) -and -not (Test-CiTooling $_.Path) })
 
 $problems = [System.Collections.Generic.List[string]]::new()
-if (-not $Auto -and (-not $ciOk -or $ciOk.conclusion -ne 'SUCCESS')) { $problems.Add("ci-ok is not green on $sha.") }
+if ((-not $Auto -or $Check) -and (-not $ciOk -or $ciOk.conclusion -ne 'SUCCESS')) { $problems.Add("ci-ok is not green on $sha.") }
 if (-not $bookkeeping -and -not (Test-Status 'fresh-review')) { $problems.Add("No fresh-review status on $sha.") }
 if ($needsGate) {
     if ($Auto) { $problems.Add('-Auto is for PRs without code: main could move while it waits, and the landed tree would not be the gated one.') }
     if (-not (Test-Status 'local-gate')) { $problems.Add("No local-gate status on $sha.") }
+    elseif (@($statuses.statuses) | Where-Object { $_.context -eq 'local-gate' -and ($_.description -notmatch 'docs/verification/|https://github\.com/\S+/actions/runs/\d+' -or $_.description -match '^\s*not applicable') }) {
+        # A waiver is the lead's note for PRs without code (AGENTS.md); on code it would skip the gate.
+        $problems.Add("local-gate on $sha names no evidence (docs/verification/... or a run URL), but the PR changes code: run the full gate.")
+    }
+    if (@($statuses.statuses) | Where-Object { $_.context -eq 'fresh-review' -and $_.description -match '^\s*(not applicable|n/a|waived)' }) {
+        $problems.Add("fresh-review on $sha is waived, but the PR changes code: get a review.")
+    }
     git fetch --quiet origin main $sha
     if ($LASTEXITCODE) { throw 'Could not fetch main and the head.' }
     $diff = @(git -c core.quotepath=off diff --name-status --no-renames "$sha...origin/main")
@@ -71,6 +79,7 @@ if ($headRef -like 'claude/*' -and @($pull.labels.name) -notcontains 'lead-grant
     @($paths | Where-Object { Test-LeadOnly $_ }) | ForEach-Object { $problems.Add("$_ is lead-owned and the PR has no lead-grant label.") }
 }
 if ($problems.Count) { $problems | ForEach-Object { Write-Host $_ }; throw "PR $Pr does not meet the merge gate." }
+if ($Check) { Write-Host "PR $Pr meets the merge gate at $sha. Nothing was merged."; return }
 
 if ($Auto) {
     gh pr merge $Pr --repo $Repo --merge --match-head-commit $sha --auto
