@@ -305,32 +305,54 @@ Rectangle {
     function goUp() { if (inputEnabled && parentPath.length) { noticeText = ""; viewer.navigateDirectory(parentPath) } }
     // Rows can move, and items can be given other files, while a button is down or between two clicks. The file that was
     // pressed is the one the user chose, so clicks act on its path and never on what is under the pointer by then.
-    property var pressedOn: null // {path, and the item's place in the view when it was pressed}
-    property var clickedOn: null // the same, for the last click: a double-click's first
-    function notePress(cell) {
+    property var pressedOn: null // {path, and the item's place in the view and the view's layout when it was pressed}
+    property var clickedOn: null // the same, for the last click: a double-click's first; `scrolled` if the user moved the view since
+    property var stoppedOn: null // the same, for a press the view kept to stop a movement: the item under it never gets one
+    readonly property string cellLayout: [grid.width, grid.cellWidth, grid.cellHeight].join()
+    function pressRecord(cell) {
         const at = cell.mapToItem(grid, 0, 0)
-        pressedOn = { path: cell.path, x: at.x, y: at.y, width: cell.width, height: cell.height }
+        return { path: cell.path, x: at.x, y: at.y, width: cell.width, height: cell.height, layout: cellLayout }
     }
-    // Whether the pointer, at (x, y) in the view, is still on the item that was pressed: at its place then, or on the file
-    // wherever it is now.
+    function notePress(cell) { pressedOn = pressRecord(cell); stoppedOn = null }
+    // Every press comes here first, before the view or an item takes it.
+    function beginPress(x, y) {
+        const cell = grid.itemAtIndex(grid.indexAt(x + grid.contentX, y + grid.contentY)), target = cell ? pressRecord(cell) : null
+        pressedOn = null
+        stoppedOn = target && inPlaceOf(target, x, y) ? target : null
+    }
+    // A click that only stopped the view selects nothing, but it can be the first of a double-click.
+    function endPress(x, y, modifiers) {
+        if (!stoppedOn) { releaseAt(x, y, modifiers); return }
+        const target = stoppedOn
+        target.cursor = selectedPath
+        clickedOn = fileAt(x, y) === target.path ? target : null; stoppedOn = null
+    }
+    // Whether (x, y) in the view is where the item was when it was pressed. A zoom or a resize leaves no such place.
+    function inPlaceOf(target, x, y) {
+        return target.layout === cellLayout && x >= target.x && x < target.x + target.width && y >= target.y && y < target.y + target.height
+    }
+    function fileAt(x, y) { return fileGrid.pathAt(grid.indexAt(x + grid.contentX, y + grid.contentY)) }
+    // Whether the pointer is still on the item that was pressed: at its place then, or on the file wherever it is now.
     function stillOn(target, x, y) {
-        return (x >= target.x && x < target.x + target.width && y >= target.y && y < target.y + target.height)
-            || fileGrid.pathAt(grid.indexAt(x + grid.contentX, y + grid.contentY)) === target.path
+        return inPlaceOf(target, x, y) || fileAt(x, y) === target.path
     }
     function releaseAt(x, y, modifiers) {
         const target = pressedOn
         if (!target) return // already handled, or the end of a double-click
         pressedOn = null; clickedOn = null
-        if (!stillOn(target, x, y)) return
+        if (!inputEnabled || !stillOn(target, x, y)) return // a dialog opened, or let go elsewhere
         const row = fileGrid.rowOf(target.path)
         if (row < 0) return // gone
+        target.cursor = target.path
         clickedOn = target
         clickRow(row, modifiers)
     }
-    // Comes with the second press. Left alone, that press's release makes a single click of it.
+    // Comes with the second press. Left alone, that press's release makes a single click of it. Two presses on one file are
+    // a double-click whatever the view did. On two files they are one only if the rows moved and the user didn't scroll.
     function doubleClickAt(x, y, modifiers) {
         const first = clickedOn, row = first ? fileGrid.rowOf(first.path) : -1
-        if (!first || !stillOn(first, x, y) || (row >= 0 && row !== fileGrid.cursorRow)) return
+        const sameFile = first && pressedOn && pressedOn.path === first.path
+        if (!first || (!sameFile && (first.scrolled || !inPlaceOf(first, x, y))) || (row >= 0 && first.cursor !== selectedPath)) return
         pressedOn = null; clickedOn = null
         if (row < 0 || (modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return
         select(row)
@@ -721,8 +743,7 @@ Rectangle {
         cacheBuffer: cellHeight // one extra row; requests disappear with delegates and the hidden model
         boundsBehavior: Flickable.StopAtBounds
         onCountChanged: panel.restoreAfterReset() // after a reset the view announces its count once it has regenerated
-        onMovementStarted: { panel.pressedOn = null; panel.clickedOn = null; panel.settleByUser() } // scrolled between two clicks: two files
-        onMovementEnded: panel.clickedOn = null
+        onMovementStarted: { panel.pressedOn = null; panel.stoppedOn = null; if (panel.clickedOn) panel.clickedOn.scrolled = true; panel.settleByUser() }
         keyNavigationEnabled: false
         activeFocusOnTab: true
         enabled: panel.inputEnabled
@@ -954,6 +975,7 @@ Rectangle {
                 acceptedButtons: Qt.LeftButton
                 onPressedChanged: panel.pressedCell = pressed ? cell : null // it may become a drag, from where the view is now
                 onPressed: panel.notePress(cell)
+                onCanceled: if (fileGrid.pathAt(cell.index) === cell.path) panel.pressedOn = null // not when the rows took the item away
                 // Not onClicked: a file that moved away gets none.
                 onReleased: mouse => { const at = mapToItem(grid, mouse.x, mouse.y); panel.releaseAt(at.x, at.y, mouse.modifiers) }
                 onDoubleClicked: mouse => { const at = mapToItem(grid, mouse.x, mouse.y); panel.doubleClickAt(at.x, at.y, mouse.modifiers) }
@@ -1278,9 +1300,9 @@ Rectangle {
         x: grid.x; y: grid.y; width: grid.width; height: grid.height
         PointHandler {
             onActiveChanged: {
-                if (active) { panel.pressedOn = null; return } // before the item under it notes its own
+                if (active) { panel.beginPress(point.position.x, point.position.y); return }
                 if (panel.pressedCell || (point.pressedButtons & Qt.LeftButton)) return
-                panel.releaseAt(point.position.x, point.position.y, point.modifiers)
+                panel.endPress(point.position.x, point.position.y, point.modifiers)
             }
         }
     }
