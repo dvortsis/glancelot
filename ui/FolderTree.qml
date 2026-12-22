@@ -810,14 +810,15 @@ Rectangle {
                 id: rowMenu
                 objectName: "folderRowMenu"
                 property string path: ""
-                readonly property string name: { const p = path.replace(/\\/g, "/").replace(/\/+$/, ""); const leaf = p.slice(p.lastIndexOf("/") + 1); return leaf.length > 30 ? leaf.slice(0, 18) + "…" + leaf.slice(-10) : leaf }
+                readonly property string name: { const p = path.replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
                 property int depth: 0
                 property bool handedOff: false // the confirmation dialog owns focus after a choice
+                margins: Theme.gapSm // stays inside a narrow window
                 padding: Theme.gapXs
                 onOpened: { handedOff = false; panel.focusedControls += 1 }
                 onClosed: { panel.focusedControls -= 1; if (!handedOff && panel.visible) list.forceActiveFocus(Qt.PopupFocusReason); handedOff = false }
                 background: Rectangle {
-                    implicitWidth: 232
+                    implicitWidth: 368 // as the canvas and grid menus: room for the destructive row's verb, destination and key
                     radius: Theme.radiusControl
                     color: Theme.surface
                     border.width: Theme.borderWidth
@@ -851,6 +852,7 @@ Rectangle {
                     background: Rectangle { radius: Theme.radiusSmall; color: favoriteItem.highlighted ? Theme.hover : "transparent" }
                 }
                 CommandMenuItem { host: panel.host; commandId: "tree-open-folder"; available: rowMenu.path.length > 0 }
+                CommandMenuItem.Rule {}
                 // The registered "delete-selection" command, like the Delete key: the host picks the target from the cursor
                 // row (this menu opens on it), so the menu and the key cannot disagree. Drives and other roots are never
                 // moved and a running operation blocks a second one; the row stays visible and explains itself.
@@ -859,9 +861,8 @@ Rectangle {
                     host: panel.host
                     commandId: "delete-selection"
                     iconName: "trash"; danger: true
-                    label: panel.host && panel.host.commandBlockedReason(commandId).length
-                           ? panel.host.commandBlockedReason(commandId)
-                           : "Move “" + rowMenu.name + "” to the " + panel.trashName
+                    label: panel.host ? panel.host.commandBlockedReason(commandId) : ""
+                    pattern: qsTr("Move “%1” to the %2"); targetName: rowMenu.name; destination: panel.trashName
                 }
                 Connections { // the confirmation dialog owns focus after a choice
                     target: trashItem

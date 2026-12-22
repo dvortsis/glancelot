@@ -1402,10 +1402,7 @@ ApplicationWindow {
             border.color: Theme.border
         }
     }
-    component MenuRule: MenuSeparator {
-        padding: 0; topPadding: Theme.gapXxs; bottomPadding: Theme.gapXxs
-        contentItem: Rectangle { implicitWidth: 120; implicitHeight: Theme.borderWidth; color: Theme.border }
-    }
+    component MenuRule: CommandMenuItem.Rule {}
     // A long file name keeps both ends so a destructive row stays on one line and still names its target.
     function menuName(name) { return name.length > 30 ? name.slice(0, 18) + "…" + name.slice(-10) : name }
     function openCanvasMenu(x, y) {
@@ -1440,7 +1437,8 @@ ApplicationWindow {
         MenuRule {}
         CommandMenuItem {
             host: app; commandId: "delete-current-file"; iconName: "trash"; danger: true
-            label: viewer.fileName.length ? app.fillText(qsTr("Move “%1” to the %2"), [app.menuName(viewer.fileName), deleteFlow.trashName]) : qsTr("Move the photo to the %1").arg(deleteFlow.trashName)
+            label: viewer.fileName.length ? "" : qsTr("Move the photo to the %1").arg(deleteFlow.trashName)
+            pattern: qsTr("Move “%1” to the %2"); targetName: viewer.fileName; destination: deleteFlow.trashName
         }
     }
     ContextMenu {
