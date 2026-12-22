@@ -241,6 +241,18 @@ struct Rig {
     }
     QString onlyRecord() const { return QDir(journalDir()).filePath(QDir(journalDir()).entryList({"op-*.gjl"}).value(0)); }
 };
+// A finished sidecar write whose item has no good result. The original is at the held name if `displaced`, otherwise the new file
+// took its place and the outcome could not be recorded.
+quint64 brokenWrite(OperationJournal& journal, const Rig& rig, bool displaced) {
+    auto operation = beginOne(journal, Kind::SidecarWrite);
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    if (operation->recordIntents({intent}).code != Code::Ok || operation->sealPreimage(0).code != Code::Ok) return 0;
+    if (!QFile::rename(intent.target, intent.backupPath)) return 0;
+    if (displaced) {
+        if (operation->recordOutcomes({{0, Outcome::OriginalDisplaced, {}, {}, {}, 0, "error 1177"}}).code != Code::Ok) return 0;
+    } else if (!writeBytes(intent.target, kNew) || !QFile::remove(intent.backupPath)) return 0;
+    return operation->setState(State::Failed).code == Code::Ok ? operation->id().value : 0;
+}
 // The recorded result of item 0 of the only operation.
 ItemOutcome resultOf(OperationJournal& journal) {
     const auto all = journal.list();
@@ -415,8 +427,7 @@ void OperationJournalTests::damageInTheMiddleIsNeverActedOn() {
     QCOMPARE(journal->items(all[0].id, 0, 5, &status).size(), 0u);                // the good prefix is the header
     QCOMPARE(status.code, Code::Corrupt);
     QCOMPARE(journal->dismiss(all[0].id).code, Code::Corrupt);
-    const quint64 finished = complete(*journal);
-    QVERIFY(complete(*journal) && !lists(*journal, finished));                    // pruning ran, and not on this one
+    QVERIFY(prunedPast(*journal, all[0].id.value));
     QCOMPARE(bytesOf(QDir(rig.journalDir()).filePath("op-" + detail::hex(all[0].id.value) + ".gjl")), bytes);
     QVERIFY(QFile::exists(rig.file(".~gl0000000a.tmp")));
 }
@@ -865,15 +876,8 @@ void OperationJournalTests::partialIsKeptWhenItsSourceIsGone() {
 void OperationJournalTests::displacedOriginalIsPutBackNextStart() {
     Rig rig;
     const auto journal = rig.open();
-    auto operation = beginOne(*journal, Kind::SidecarWrite);
-    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
-    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
-    QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
-    QVERIFY(QFile::rename(intent.target, intent.backupPath));
-    QCOMPARE(operation->recordOutcomes({{0, Outcome::OriginalDisplaced, {}, {}, {}, 0, "error 1177"}}).code, Code::Ok);
-    QCOMPARE(operation->setState(State::Failed).code, Code::Ok);
-    const auto id = operation->id();
-    operation.reset();
+    const OperationId id{brokenWrite(*journal, rig, true)};
+    QVERIFY(id.value);
     auto summary = journal->list().at(0);
     QCOMPARE(summary.displaced, 1u);
     QCOMPARE(summary.heldBackups, 1u);
@@ -964,9 +968,7 @@ void OperationJournalTests::failedMoveBackIsReportedNotRetried() {
     QCOMPARE(first.backups[0].backupPath, held);
     QVERIFY(first.backups[0].message.contains("access denied"));
     detail::setHookForTesting({});                                                // the cause is gone
-    detail::limits().retained = 0;
-    const quint64 finished = complete(*journal);
-    QVERIFY(complete(*journal) && !lists(*journal, finished));
+    QVERIFY(prunedPast(*journal, first.backups[0].operation.value));
     const auto second = rig.open()->reconcile();
     QCOMPARE(second.backups.size(), 1u);
     QCOMPARE(second.backups[0].state, BackupState::RestoreFailed);
@@ -1193,20 +1195,6 @@ void OperationJournalTests::nameTakenDuringTheMoveBackIsKept() {
     QCOMPARE(bytesOf(rig.file(".tmp_rename_0a")), photo);
 }
 
-namespace {
-// A finished sidecar write whose item has no good result. The original is at the held name if `displaced`, otherwise the new file
-// took its place and the outcome could not be recorded.
-quint64 brokenWrite(OperationJournal& journal, const Rig& rig, bool displaced) {
-    auto operation = beginOne(journal, Kind::SidecarWrite);
-    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
-    if (operation->recordIntents({intent}).code != Code::Ok || operation->sealPreimage(0).code != Code::Ok) return 0;
-    if (!QFile::rename(intent.target, intent.backupPath)) return 0;
-    if (displaced) {
-        if (operation->recordOutcomes({{0, Outcome::OriginalDisplaced, {}, {}, {}, 0, "error 1177"}}).code != Code::Ok) return 0;
-    } else if (!writeBytes(intent.target, kNew) || !QFile::remove(intent.backupPath)) return 0;
-    return operation->setState(State::Failed).code == Code::Ok ? operation->id().value : 0;
-}
-}
 void OperationJournalTests::neededPreimageIsNeverDeleted_data() {
     QTest::addColumn<QString>("what");
     for (const char* what : {"file gone, outcome lost", "held file gone", "held file gone, name taken", "stranger held, put back", "stranger held, trashed",
