@@ -14,6 +14,65 @@ Three stacked PRs, because the packet came to about 3,400 changed lines and the 
 
 Part 1 needs no other part. Part 2 sits on part 1's exact tip, and part 3 on part 2's exact tip.
 
+## Round 4 (December 22, 2026)
+
+A local Opus subagent fixed the findings of `B1-REVIEW-R3` and the lead's rule for linked folders. Part 3 only.
+
+**Bases:** round 3's tip `7fd7739`. `origin/main` at `c26891d` was merged first, as `d44bec8`, without conflicts. **Code tip:** `f6d36ce`. Review with `git diff d44bec8..<tip>`.
+
+| Item | Result |
+| --- | --- |
+| B-1 | Fixed. The source's identity, size and modified time are recorded before the first read and compared right before the delete. If they differ, or can't be read, the source stays, our copy is removed and the item is reported. See "The delete" |
+| B-2 | Fixed. The listing reports errors, also partway, and runs before the destination folder is created. Nothing is created or removed for a folder that can't be listed, and it counts as a failure. A dangling junction is reported as a broken link |
+| N-1 | Fixed. A `.lnk` is copied and moved as the file it is, whether it points to a file, a folder or nothing. Its own size is compared |
+| N-2, the lead's rule | Done. A move doesn't enter a junction or link to a folder. The link stays and is listed, and the folder around it is a success with the "couldn't be removed" warning. The same goes for a link moved by itself. A rename still carries the link along, and copies still follow live junctions |
+| N-3 | Tests added for M1, M5 and M6. `FaultPoint::Identify` makes an identity unknown |
+| N-4 | Recorded, not fixed: see open question 7 |
+| N-5 | Fixed as asked: `mkdir`, then `rename(2)`, then `rmdir` if the rename fails. For folders only; a file still copies |
+
+**The delete (B-1)**
+- On Windows, the check and the delete go through one handle that lets no other program write, so nothing can change in between. If a program already has the file open for writing, the delete is refused: both files stay, with the usual warning. Links, and volumes that refuse a delete through a handle, are checked and then deleted by name, with a very short gap in between.
+- If the source's identity can't be read at all, both files stay with a warning, as before this round. Our copy is removed only when the source is known to have changed, or can't be read at the very last check.
+- On Linux there is no such lock. A write between the `stat` and the `unlink` would still be lost.
+- An edit that keeps the size **and** puts the old modified time back, in the same file, isn't noticed. The plan's own check has the same limit.
+- Under Overwrite the check also runs before the target is replaced. After that, an edited source stays, but the older copy stays too, because the old target is already gone. The UI doesn't offer Overwrite yet.
+
+**One change from the brief.** If the source is gone by the time of the delete, the copy is kept and the move succeeds. Removing it could remove the only copy left.
+
+**A test changed its setup.** Listing before creating means a folder copied into itself past the check no longer sees the folder it is making. `aFolderCopiedIntoItselfPastTheCheckStillEnds` now copies into a subfolder, which still reaches that guard.
+
+### Round 4 checklist
+
+**1. Fail-before.** [fail-before-round4.txt](../verification/B1/fail-before-round4.txt): 20 Windows service, 4 UI and 7 Linux mutations. Each one fails at least one test. One of them, `n2-link-counted-through`, survived the first run; a new assertion now catches it. Round 3's record still describes `0a9375a`; it wasn't rerun.
+
+N-5 was also run without a fault point, on `/mnt/c` in WSL, which refuses the no-replace rename. The folder is renamed with its link, and the test fails with the fix removed.
+
+**2. Grant check.** `git diff --name-only d44bec8..<tip>`: `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `ui/TransferFlow.qml`, the two `asset_group` test files, `translations/glancelot_en_XA.ts` (747 messages, 1 new), this handoff and `docs/verification/B1/`.
+
+**3. ctest** at `f6d36ce`. Windows 11, MSVC 2022, Qt 6.8.3, offscreen, in a build slot:
+
+```text
+ctest -R '^(asset_group|copy_move|copy_safety|asset_group_ui)$'
+1/4 Test #36: copy_move ........................   Passed    1.37 sec    27 passed, 1 skipped
+2/4 Test #37: copy_safety ......................   Passed    0.70 sec    11 passed, 1 skipped
+3/4 Test #54: asset_group ......................   Passed   24.74 sec   170 passed, 2 skipped
+4/4 Test #55: asset_group_ui ...................   Passed  243.86 sec    60 passed
+```
+
+Linux (WSL Ubuntu, GCC, Qt 6.8.3), service tests only:
+
+```text
+1/3 Test #36: copy_move ........................   Passed    0.96 sec
+2/3 Test #37: copy_safety ......................   Passed    0.46 sec
+3/3 Test #53: asset_group ......................   Passed    8.17 sec   160 passed, 11 skipped
+```
+
+New skips: the shortcut rows and `aSourceOpenForWritingIsKept` run only on Windows, `aFolderRenameWithoutNoReplaceNeverReplaces` only on Linux. Both sides were run this round.
+
+**4. Decisions and open questions.** Decisions 41 to 44 and question 7, below. Open question 6 is closed by the lead's rule, and question 5 by B-2.
+
+**For the queue.** FILE-SAFETY-02 part (a) overlaps this round: links in moves and `.lnk` files are done here. What it still has is copies, which follow live junctions, and Overwrite's checks, which still look through a shortcut to its target.
+
 ## Round 3 (December 21, 2026)
 
 A local Opus subagent fixed the findings of `B1-REVIEW-R2` (`68aac09`) and two file-safety items the lead added during the round. Part 3 only.
@@ -474,6 +533,10 @@ See below.
 | 38 | 100 folders deep at most, only when files are copied one by one. A rename moves any depth | An explicit work list instead of recursion: a larger rewrite of this function | Practically never |
 | 39 | A move that copies syncs every file before deleting its source. A plain copy doesn't sync | One sync per batch, then the deletes: faster, but it changes when sources disappear and what Cancel leaves | Slower moves across volumes |
 | 40 | A failed folder sync on Linux doesn't stop the move, as in `replaceFileAtomically`, because some filesystems refuse it | Keep the source: moves to those filesystems would never finish | No |
+| 41 | **Round 4.** An edited source is compared by identity, size and modified time, not by change time as well | Change time catches an edit that puts the modified time back, but indexers and backup tools change it too, so moves would fail for no reason the user can see | Yes |
+| 42 | A folder that can't be fully listed isn't transferred at all | Transfer what was listed and call it incomplete: more arrives, but nobody can say what is missing | Yes |
+| 43 | A link left behind is listed as "Not moved", and its folder as "Done, check it". The title counts both | Call the folder incomplete: the lead asked for a warning | Yes |
+| 44 | A dangling junction inside a moved folder gets the linked-folder message, not the broken-link one | Test the target first: one more read for a message that changes nothing | Yes |
 
 ## Open questions for the lead
 
@@ -483,8 +546,14 @@ See below.
 4. **Folders don't keep their modified time** when copied file by file; only files do. Follow-up?
 5. **A source folder that can't be listed copies as an empty folder and counts as a success.** From reading, and it predates B1. A move keeps such a folder and now warns, but a copy says nothing. I left it out to keep the diff to the findings; I suggest B2.
 6. **A link inside a moved folder that points outside it is followed when files are moved one by one.** The files are then taken out of that outside folder. They arrive in the destination, so none is lost, but the user didn't choose that folder. A move by rename keeps the link as it is. From reading, and it predates this round. I suggest B2 decides whether links are recreated, copied through or refused.
+7. **A read-only source moved to another drive ends up in both places** (B1-REVIEW-R3, N-4). The copy loses the read-only attribute, and the original can't be deleted, so the user gets the "now in both folders" warning. Goes to B2-SLIM-B.
 
 ## Unverified
+
+- **Round 4:** the full suite, `docker build` and the UI tests on Linux were not run. Targeted suites only, as asked.
+- **Round 4:** a folder refused by permissions, and a share that drops partway through a listing, were simulated with a fault point. The dangling junction is a real listing error.
+- **Round 4:** no move between two real Windows volumes or on a network share. The delete through a handle was run on local NTFS only.
+- **Round 4:** `application-interface-design` was read. `move-results-link` was checked by eye at 560 px.
 
 - **Round 3:** the full suite, `docker build`, and the UI tests on Linux were not run. The hosted Ubuntu job builds no viewer targets, so the gate's `docker build` is the next Linux compile of this code.
 - **Round 3:** no test cuts the power. The tests prove the order (sync, then delete) and that a failed sync keeps the source.
