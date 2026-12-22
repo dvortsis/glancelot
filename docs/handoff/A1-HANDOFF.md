@@ -545,7 +545,7 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Fail-before evidence
 
-- **Fourth review's fixes:** `docs/verification/A1/mutations-review4.txt`. 27 mutations, 26 caught by their named tests. `r3b1-reset-layout-not-forced` survives: its `forceLayout` now has work only after ticks during a flick, drag or press. The six press and scroll-bar mutations ran on the code tip, the others just before its scroll-bar release handler was added.
+- **Fourth review's fixes:** `docs/verification/A1/mutations-review4.txt`. 28 mutations, 27 caught by their named tests. `r3b1-reset-layout-not-forced` survives: its `forceLayout` now has work only after ticks during a flick, drag or press. The six press and scroll-bar mutations ran on the code tip, the others just before its scroll-bar release handler was added.
 
 - **Third review's fixes:** `docs/verification/A1/mutations-review3.txt`. Each new or changed assertion fails with its fix removed:
   - R3-B1: the kind and text filter rows fail at 397 lines with the restore deferred, and again with a direct restore in `onModelReset`. The unfiltered row passes, so the test measures the reset path. The new folders-and-filter row fails when the reset skips `forceLayout`.
