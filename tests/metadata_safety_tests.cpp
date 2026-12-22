@@ -103,6 +103,10 @@ private slots:
     void xmpMarkupIsCountedAsTheParserReadsIt_data();
     void xmpMarkupIsCountedAsTheParserReadsIt();
     void xmpLimitsCountTheWholeFile();
+    void xmpNamespacesCountTheWholeFile();
+    void xmpListEntries_data();
+    void xmpListEntries();
+    void xmpIsReadAsTheDecodedText();
     void xmpNamespaceLookups_data();
     void xmpNamespaceLookups();
     void xmpSkippedKeepsOtherMetadata();
@@ -372,7 +376,7 @@ void MetadataSafetyTests::entryCapCountsTheWholeFile() {
 void MetadataSafetyTests::itemCap_data() {
     QTest::addColumn<QString>("source");
     QTest::addColumn<int>("items");
-    for (const char* source : {"tiff", "png text", "iptc", "xmp"})
+    for (const char* source : {"tiff", "png text", "iptc", "xmp elements", "xmp attributes"})
         for (const int items : {kMaxMetadataItems - 1, kMaxMetadataItems, kMaxMetadataItems + 1})
             QTest::addRow("%s %d", source, items) << QString::fromLatin1(source) << items;
 }
@@ -397,9 +401,14 @@ void MetadataSafetyTests::itemCap() {
         bytes = QByteArray("\x89PNG\r\n\x1a\n", 8);
         const QByteArray text = be32(3) + "tEXt" + QByteArray("k\0v", 3) + be32(0);
         if (source == QLatin1String("png text")) bytes += text.repeated(items);
-        else { // empty titles stay unset, so each one adds a row; XMP is read from a WebP chunk
-            const QByteArray xmp = "<x>" + QByteArray("<title/>").repeated(items) + "</x>";
-            bytes = "RIFF" + le32(quint32(xmp.size() + 12)) + "WEBPXMP " + le32(quint32(xmp.size())) + xmp;
+        else { // a WebP file with all rows but two from EXIF, then two from XMP
+            TiffBytes t;
+            t.header(8).u16(quint16(items - 2));
+            for (int i = 0; i < items - 2; ++i) t.entry(kIso, kShort, 1, 100);
+            t.u32(0);
+            const QByteArray xmp = source == QLatin1String("xmp elements") ? "<x><title>a</title><creator>b</creator></x>" : "<x><Description title=\"a\" creator=\"b\"/></x>";
+            const QByteArray chunks = "EXIF" + le32(quint32(t.bytes.size())) + t.bytes + "XMP " + le32(quint32(xmp.size())) + xmp + QByteArray(xmp.size() % 2, '\0');
+            bytes = "RIFF" + le32(quint32(chunks.size() + 4)) + "WEBP" + chunks;
         }
     }
     QCOMPARE(parseHeader(bytes).items.size(), std::min(items, kMaxMetadataItems));
@@ -472,6 +481,7 @@ void MetadataSafetyTests::xmpMarkupIsCountedAsTheParserReadsIt_data() {
     const char* const start = "<x><e t='\" >'";
     QTest::newRow("tag end in a value, at the limit") << start + attributes(kMaxXmpElementAttributes - 1) + "/>" + kTitle << true;
     QTest::newRow("tag end in a value, over the limit") << start + attributes(kMaxXmpElementAttributes) + "/>" + kTitle << false;
+    QTest::newRow("no space between attributes") << "<x a=\"\"b=\"\">" + kTitle << false; // not well-formed: the parser stops here
     const auto utf16 = [](const QByteArray& xmp) {
         QStringEncoder encode(QStringConverter::Utf16LE, QStringConverter::Flag::WriteBom);
         const QByteArray bytes = encode(QString::fromUtf8(xmp));
@@ -496,6 +506,49 @@ void MetadataSafetyTests::xmpLimitsCountTheWholeFile() {
     };
     QCOMPARE(both(half + kTitle), QStringLiteral("Kept"));
     QCOMPARE(both(half + "<e a=\"\"/>" + kTitle), QString());
+}
+
+void MetadataSafetyTests::xmpNamespacesCountTheWholeFile() {
+    const auto declarations = [](int count) {
+        QByteArray all = "<x>";
+        for (int left = count; left > 0; left -= 100) all += "<e" + attributes(std::min(left, 100), " xmlns:n%1=\"u\"") + "/>";
+        return all;
+    };
+    const auto both = [&](int second) {
+        return parseHeader(webp(webpChunk("XMP ", declarations(kMaxXmpNamespaces / 2) + "</x>") + webpChunk("XMP ", declarations(second) + kTitle))).iptcTitle;
+    };
+    QCOMPARE(both(kMaxXmpNamespaces / 2), QStringLiteral("Kept"));
+    QCOMPARE(both(kMaxXmpNamespaces / 2 + 1), QString());
+
+    // A declaration right after a quoted value counts too, although the parser stops at it.
+    const auto afterUnspaced = [&](int second) {
+        const QByteArray first = "<x a=\"\"" + attributes(100, "xmlns:n%1=\"u\"") + "/>";
+        return parseHeader(webp(webpChunk("XMP ", first) + webpChunk("XMP ", declarations(second) + kTitle))).iptcTitle;
+    };
+    QCOMPARE(afterUnspaced(kMaxXmpNamespaces - 100), QStringLiteral("Kept"));
+    QCOMPARE(afterUnspaced(kMaxXmpNamespaces - 100 + 1), QString());
+}
+
+void MetadataSafetyTests::xmpListEntries_data() {
+    QTest::addColumn<int>("entries");
+    QTest::newRow("below") << kMaxMetadataItems - 1;
+    QTest::newRow("at") << kMaxMetadataItems;
+    QTest::newRow("above") << kMaxMetadataItems + 1;
+}
+
+// What follows a long list is still read.
+void MetadataSafetyTests::xmpListEntries() {
+    QFETCH(int, entries);
+    const auto record = parseHeader(webp(webpChunk("XMP ", "<x><subject><Bag>" + QByteArray("<li>k</li>").repeated(entries) + "</Bag></subject>" + kTitle)));
+    QCOMPARE(record.iptcKeywords.size(), std::min(entries, kMaxMetadataItems));
+    QCOMPARE(record.iptcTitle, QStringLiteral("Kept"));
+    QCOMPARE(record.items.size(), 2);
+}
+
+// The bytes are UTF-8, whatever the declaration says.
+void MetadataSafetyTests::xmpIsReadAsTheDecodedText() {
+    const QByteArray xmp = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><x><title>Caf\xC3\xA9</title></x>";
+    QCOMPARE(parseHeader(webp(webpChunk("XMP ", xmp))).iptcTitle, QString::fromUtf8("Caf\xC3\xA9"));
 }
 
 void MetadataSafetyTests::xmpNamespaceLookups_data() {
