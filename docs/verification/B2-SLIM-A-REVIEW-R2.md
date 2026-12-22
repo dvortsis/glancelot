@@ -166,7 +166,7 @@ Targeted tests on the pinned head:
 
 The nearly full journal stayed under its limit (3,417,249 of 4,191,728 bytes), and the refusals were `LimitExceeded`.
 
-The cost no longer grows with every item, so the round 1 finding is fixed. The handoff's description of the nearly full case is right too. Each measurement is a pause, though: up to 1.7 s with only 60 other operations. When the journal is full, every refused item costs about two of them. That is acceptable on a worker thread, but part B should stop sealing after the first refusal that can't be helped.
+The cost no longer grows with every item, so the round 1 finding is fixed. The handoff's description of the nearly full case is right too. Each measurement is a pause, though: up to 1.7 s with only 60 other operations. When the journal is full, every refused item costs about two of them. That is acceptable on a worker thread, but part B should expect it.
 
 ### Mutations
 
