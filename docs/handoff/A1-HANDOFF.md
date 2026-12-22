@@ -3,8 +3,8 @@
 PR 1 of 2 for A1 (PERF-ENUM + F016). The continuation beyond the 100k cap ("Show more") is the stacked PR 2, as the lead approved. It has its own section in this file on its branch.
 
 - **Branch:** `claude/a1-perf-enum`
-- **Code tip:** `86ffe14`, after the fourth review's fixes. The commit after it changes only this file and `docs/verification/A1/`. The fourth review was against `7fbee60`.
-- **Exact base:** `c26891d`, the `main` commit merged in `2df3733` at the lead's request, with no conflict. Before that it was `15a8fe8`, merged in `56f4a02`. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
+- **Code tip:** `569daf9`, after the fifth review's fix. Commits after it change only this file and `docs/verification/A1/`. The fifth review was against `5530197`, the fourth against `7fbee60`.
+- **Exact base:** `c46cd04`, the `main` commit merged in `7e4ecca` at the lead's request (batch 3, with PR 48). One conflict, resolved by hand; see the fifth review. Before that it was `c26891d`, merged in `2df3733`, and `15a8fe8`, merged in `56f4a02`. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
 - **PR:** https://github.com/dvortsis/glancelot/pull/7
 
 ## What a user sees
@@ -43,6 +43,46 @@ The "after" lines are in `docs/verification/A1/traces-after.txt` (`902a765`, gat
 - 10k "done" varies with the machine: 512 to 562 ms in my run, 460 to 512 in the reviewer's, and 919 and 920 in the reviewer's busier targeted run. It is almost all identity probes.
 - At 100k the identity baseline is over its byte budget, so no probes run and "done" follows the definitive order closely.
 - Closing during arrival took 13 ms against 29 ms before. The worker stopped at 1279 entries with a 1024-row queue.
+
+## Fifth review: CHANGES REQUIRED, and what changed
+
+`docs/verification/A1-REVIEW-R5.md` on `claude/review-a1-r5` (`3d85349`), against `5530197`. One blocking finding. Fail-before evidence is in `docs/verification/A1/mutations-review5.txt`.
+
+**R5-B1.** During a listing, rows move under a still pointer. A double-click could open a neighbour, and a press and release could select another file, because the handlers used `cell.index` when they ran.
+
+**The rule now** (`ui/PhotoGrid.qml`: `notePress`, `releaseAt`, `doubleClickAt`):
+
+- A press remembers the file's path and the item's place on screen. The release, and the second click of a double-click, act on that path.
+- The pointer counts as still on the item if it is at the place where the item was pressed, or on the same file wherever it is now. A release anywhere else does nothing.
+- The definitive order can destroy the pressed item (a filter's reset, or a view that moves). Qt then gives the release to nothing. A passive handler over the grid sees it, so the click still counts.
+- A press that becomes a drag is not a click.
+- If the file has gone, nothing happens. The trial patch's fallback to the first row was not taken.
+- Two quick clicks are a double-click only if nothing chose another file or scrolled in between. Otherwise each is a single click.
+
+**Every place in the grid that acts by row:**
+
+| Place | Finding |
+| --- | --- |
+| Click, with or without Ctrl, Shift or both | Fixed. Selection anchors were already kept by path in the model |
+| Double-click | Fixed |
+| Right-click menu | Fixed for a file that moves between the press and the release. The menu acts on paths taken when it opens |
+| Enter, the Open button and the Open command | Safe. They open the cursor, which the model keeps by path, in one call |
+| Arrow, Page, Home and End keys, with Shift | Safe. They read the cursor's row and use it in the same call. Now tested over ticks |
+| Ctrl+Space, type-ahead, F3, Backspace and Escape | Safe. The row is found and used in one call, and Escape returns to a remembered path |
+| Menu key and Shift+F10 | Safe, in one call from the cursor |
+| Select all, Clear, Invert | No row involved |
+| A screen reader's press | Uses the row it has when it runs, in one call. It has no earlier press to compare with, so a file that changed just before it is not detected |
+| Preview that follows the cursor | Safe. It reads the cursor's path when its timer fires |
+| Placement, details mode and position restores | They use rows or paths only to position the view, or a path to place the cursor |
+| Drag start, disclosure | The grid has neither |
+
+**Merge of `main`, `7e4ecca`.** One conflict, in `ui/PhotoGrid.qml`'s right-click handler. PR 48's lookup by scene position is kept whole, moved into `rowUnder` so that the press can use it, and the rule above goes on top. To check it: `git show --remerge-diff 7e4ecca`.
+
+**For A1-DRIFT-FIX, not fixed here** (the reviewer's figures):
+
+- **R5-N1, scroll bar held as the listing ends.** The view stays within 1.3 lines until the button is released, then jumps 467 lines (pressed at row 60), 116 (row 600) or 80 the other way (row 900). It is the same with 0, 1, 5 or 20 ticks under the press. `arrivalAnchor` is cleared when the listing ends, so the release handler has nothing to return to.
+- **R5-N2, dragging the grid during a listing.** With ticks of 10 folders, a 180 px drag moved the row +231 px, against -150 px with no ticks. Mouse and touch were the same. If the listing ends during a drag, the next movement throws the view about 224 lines.
+- **R5-N3, test gaps.** Ten of the reviewer's 15 mutations survived. The most useful tests to add are a drag, and clicking an item and then checking that later ticks still keep the row (`m12`).
 
 ## Fourth review: CHANGES REQUIRED, and what changed
 
@@ -181,6 +221,8 @@ The totals now come from the selected keys, once, and are kept until the rows or
 
 ## Files changed
 
+**Fifth round.** This round's own commits, `729e127` and `b0e7385`, change `tests/perf_enum_ui_tests.cpp` and `ui/PhotoGrid.qml`, both in the PR's grant. `git diff --name-only 5530197..569daf9` also lists everything the merge of `main` brought in.
+
 **Fourth round.** This round's own changes, from `7fbee60` to `86ffe14`:
 
 ```text
@@ -246,6 +288,61 @@ Everything is in the brief's grant except these, which it allows or the lead gra
 `src/core/*` is untouched. `pr_guard` reports 0 errors and the notice `2757 changed lines; aim for about 1500`. Most of the growth since the last round is tests. I did not split further because the arrival code and its tests only make sense together.
 
 ## Tests
+
+**Fifth round, on the user's Windows PC** (MSVC, Qt 6.8.3, offscreen, performance cores through `scripts/performance-cores.ps1`). At `b0e7385`, in a build slot:
+
+```text
+ 1/10 Test  #4: directory_listing ................   Passed   18.94 sec
+ 2/10 Test  #7: viewer_acceptance ................   Passed   11.07 sec
+ 3/10 Test #16: directory_model ..................   Passed   27.45 sec
+ 4/10 Test #20: grid_search ......................   Passed    0.25 sec
+ 5/10 Test #21: grid_density .....................   Passed    0.18 sec
+ 6/10 Test #26: fs_watch_ui ......................   Passed    5.93 sec
+ 7/10 Test #30: filter ...........................   Passed    3.75 sec
+ 8/10 Test #48: translation_coverage_ui ..........   Passed   30.80 sec
+ 9/10 Test #51: command_handlers_ui ..............   Passed   73.84 sec
+10/10 Test #53: perf_enum_ui .....................   Passed  231.85 sec
+100% tests passed out of 10
+Total Test time (real) = 404.52 sec
+```
+
+Under the gate lock. `input_ui` includes PR 48's `gridMenuTargetsTheItemUnderThePointerWhenScrolled` (tiles, details):
+
+```text
+1/3 Test #12: folder_grid ......................   Passed  223.45 sec    (74 passed, 4 skipped)
+2/3 Test #13: input_ui .........................   Passed   82.48 sec    (35 passed, 1 skipped)
+3/3 Test #52: perf_enum ........................   Passed   44.34 sec    (35 passed)
+100% tests passed out of 3
+```
+
+At `569daf9`, which adds one assertion to a test, in a build slot with other builds running:
+
+```text
+1/1 Test #53: perf_enum_ui .....................   Passed  393.24 sec
+Totals: 101 passed, 0 failed, 2 skipped, 0 blacklisted, 393117ms    (both skips are opt-in traces)
+```
+
+Hosted CI at `b0e7385`: `linux-viewer`, `viewer`, both `core` jobs and `guard` passed. At `729e127` `linux-viewer` failed five cases: the click was lost when the definitive order destroyed the pressed item. `b0e7385` fixes that.
+
+**Cost per tick, for the reviewer to check.** `GLANCELOT_PERF_ENUM_ANCHOR=1`, `traceArrivalAnchorCost`, under the gate lock, on the performance cores, at `b0e7385`, two runs. Raw output:
+
+```text
+rows=5120 idle runs=41 median_us=6 p90_us=10 worst_us=116
+rows=5120 tick runs=41 median_us=786 p90_us=1051 worst_us=5762
+rows=49984 idle runs=41 median_us=5 p90_us=5 worst_us=142
+rows=49984 tick runs=41 median_us=600 p90_us=859 worst_us=4928
+rows=94976 idle runs=41 median_us=5 p90_us=5 worst_us=126
+rows=94976 tick runs=41 median_us=604 p90_us=836 worst_us=4245
+rows=5120 idle runs=41 median_us=5 p90_us=6 worst_us=84
+rows=5120 tick runs=41 median_us=584 p90_us=874 worst_us=5610
+rows=49984 idle runs=41 median_us=4 p90_us=5 worst_us=140
+rows=49984 tick runs=41 median_us=628 p90_us=960 worst_us=4630
+rows=94976 idle runs=41 median_us=5 p90_us=5 worst_us=131
+rows=94976 tick runs=41 median_us=624 p90_us=909 worst_us=4403
+```
+
+A tick costs about 0.6 to 0.8 ms (median) from 5,000 to 95,000 rows, and 5.8 ms at worst. The step between 5,000 and 50,000 rows in the fourth round's table does not appear here. Those runs were not held to the performance cores.
+
 
 **Fourth round, on the user's Windows PC** (MSVC, Qt 6.8.3, offscreen, `build-claude-a1-perf-enum`). At `2df3733`, the merge with `main`, in a build slot. `bf9ee3b`, the next commit, changes only the opt-in trace and a test timeout.
 
@@ -545,6 +642,8 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Fail-before evidence
 
+- **Fifth review's fix:** `docs/verification/A1/mutations-review5.txt`. On the reviewed grid with `main` merged in, 31 of the new cases fail. The other new cases are guards that pass there. All 15 mutations of the new code are caught; `r5-right-gone-opens-menu` survived its first run, until the test checked whether the menu opened. The fourth review's 28 mutations were run again on this round's code: 27 caught, with the same survivor, `r3b1-reset-layout-not-forced`.
+
 - **Fourth review's fixes:** `docs/verification/A1/mutations-review4.txt`. 28 mutations, 27 caught by their named tests. `r3b1-reset-layout-not-forced` survives: its `forceLayout` now has work only after ticks during a flick, drag or press. The six press and scroll-bar mutations ran on the code tip, the others just before its scroll-bar release handler was added.
 
 - **Third review's fixes:** `docs/verification/A1/mutations-review3.txt`. Each new or changed assertion fails with its fix removed:
@@ -579,6 +678,9 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Decisions taken
 
+- **Fifth round: the release is handled in `onReleased`, not `onClicked`.** The reviewer's trial patch kept `onClicked`. Qt gives none if the item has moved away from the pointer and the mouse moves by even a pixel, or if the item was destroyed, so the click was lost.
+- **Fifth round: "the same item" is judged by its place on screen at the press.** Comparing files alone cannot tell a row that moved from a pointer that did.
+- **Fifth round: the second click acts only while the first click's file still has the cursor.** A key pressed in between chose something else.
 - **Third round: the settle for menu selections moved into EN-07's chain.** EN-07 moved the grid's command handling into its own `Connections { target: viewer }`. The settle now sits in the four selection branches, beside the call it guards, rather than in a separate check before the chain. A command the grid does not own still settles nothing.
 - **Third round: the restore after a reset waits for `countChanged`.** Qt 6.8.3's delegate model connects a one-shot reset handler at about-to-reset time, so any `onModelReset` of ours runs before the view regenerates and is undone by it. The view's `countChanged` is emitted at the end of that same regeneration, before any frame, so the restore goes there. I considered connecting late (after the delegate model) and a `Qt.callLater` with a forced frame skip. The first depends on connection order Qt does not promise, and the second is the bug. `Qt.callLater` stays only as a fallback if the view did not take the reset.
 - **Fourth round: the third round's decision on drift is reversed.** It fixed R3-I1 in the test and accepted "one line per tick" of drift. That was wrong: the ticks add up, to 24 lines over 29 ticks. The grid now repositions on a tick when GridView's shift was off, before a frame can show it.
@@ -617,6 +719,7 @@ The lead answered the second review's two product questions: Select all stays on
 
 ## Not verified
 
+- **Fifth round:** a real mouse or touch screen, and how often rows really move between two clicks. All events were synthetic, with their own clock.
 - **Fourth round:** a real wheel, touchpad, touch screen or display. Wheel, press and key events were synthetic, and the flick was started through `flick()`. Dragging the grid by touch, and a listing that ends while the scroll bar is held, were not tested. Touchpads that send pixel deltas (macOS, Wayland) were not tested. If the definitive order lands during a flick or drag, the view is restored as in earlier rounds, which ends a flick: that is once per listing, not per tick, and I did not test it.
 
 - A slow or dead network share. The patience, floor and flush paths are covered through the seam only.
