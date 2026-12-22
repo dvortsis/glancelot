@@ -1,0 +1,15 @@
+********* Start testing of IoSchedulerTests *********
+PASS   : IoSchedulerTests::initTestCase()
+PASS   : IoSchedulerTests::testDetectStorageTypeWithOverrides()
+PASS   : IoSchedulerTests::testManualProfileOverride()
+PASS   : IoSchedulerTests::testConcurrencyLimitsAndDeadlinesByProfile()
+PASS   : IoSchedulerTests::testPriorityAdmissionAndPreemption()
+PASS   : IoSchedulerTests::testRotationalSerialization()
+PASS   : IoSchedulerTests::testMemoryBudgetCeiling()
+PASS   : IoSchedulerTests::testHelperStringConversions()
+PASS   : IoSchedulerTests::testThumbnailServiceIntegration()
+PASS   : IoSchedulerTests::testViewerControllerIntegration()
+PASS   : IoSchedulerTests::testLookaheadStorageGating()
+PASS   : IoSchedulerTests::cleanupTestCase()
+Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 140ms
+********* Finished testing of IoSchedulerTests *********

@@ -1,0 +1,3 @@
+# Fuzzer inputs keep their exact bytes on every platform.
+seeds/** binary
+regressions/** binary

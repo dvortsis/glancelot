@@ -91,6 +91,7 @@ Rectangle {
             color: prevHover.hovered ? Theme.hover : "transparent"
 
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: "◀"
                 color: Theme.text
@@ -115,6 +116,7 @@ Rectangle {
             color: nextHover.hovered ? Theme.hover : "transparent"
 
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: "▶"
                 color: Theme.text
@@ -130,6 +132,7 @@ Rectangle {
 
         // Frame / Page Label
         Text {
+            textFormat: Text.PlainText
             id: labelText
             text: root.label
             color: Theme.text
@@ -199,6 +202,7 @@ Rectangle {
             color: speedHover.hovered ? Theme.hover : "transparent"
 
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: root.speedText
                 color: Theme.text
@@ -241,6 +245,7 @@ Rectangle {
             border.width: 1
 
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: "🔁"
                 font.pixelSize: Theme.textCaption

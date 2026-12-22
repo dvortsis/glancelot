@@ -28,6 +28,8 @@ Effort uses the same relative points (S=1, M=2, L=3, XL=5), not dates. Points ar
 
 **Added after the draft (Dec 21, visual audit):** FAILED-OPEN-CLEAR, then INFO-PANE-FIX, in Wave 1 after SAFETY-02. FAILED-OPEN-CLEAR must land before C2: today a file that cannot be read can leave the previous photo on screen under the new file's name.
 
+**Added on Dec 22 (visual audit, complete):** eight 1.0 rows. TAB-FILE-NAME joins Wave 1, DIALOG-FRAME Wave 2, and GRID-HEADER-STATES, COMMAND-LIST-ENTER, FOLDER-PANEL-OVERLAY, SETTINGS-SEARCH-FEEDBACK, CONTRAST-AFTER-E6 and CHEATSHEET-LABELS join Wave 4 and its exit. Nine polish rows are 1.1. All of them repair features already in the app. Their edges are in the queue's `depends`, which is authoritative where the list under "Critical path" is older. The "Order with the visual rows" table replaces the hot-file order for the files it names.
+
 **Still open with the lead:** four small riders (lookahead on its own thread pool in E1B; a deadline for a stalled metadata read in META-01-FULL; the empty-folder state in E4; the rename dialog's file-or-folder guess in B1-FOLLOWUP); a Dependabot configuration for actions and the single-identity question (F-122); whether TAB-LIST-EXTRACT is 1.0: PR 27's review advises, and adding it to 1.0 needs the user's approval.
 
 ## Decision gate 0: user decisions
@@ -77,7 +79,7 @@ Done since December 17: the checkout and Qt are back; branch protection requires
 
 SAFETY-02 lands before the other UI packets of Wave 4. Each of them then merges `main` and must pass its window-wide test, which is how a later packet that adds an unprotected element is caught. Until it merges, its brief, PR text and commits stay at the level of the row.
 
-**Exit.** `SAFETY-01`, `SAFETY-02`, `FUZZ-SMOKE`, `FAILED-OPEN-CLEAR` and `INFO-PANE-FIX` `done`. Evidence: the gate summaries under `docs/verification/`, and the two `fuzz-smoke` run URLs (red on the reverted branch, green on `main`).
+**Exit.** `SAFETY-01`, `SAFETY-02`, `FUZZ-SMOKE`, `FAILED-OPEN-CLEAR`, `INFO-PANE-FIX` and `TAB-FILE-NAME` `done`. Evidence: the gate summaries under `docs/verification/`, and the two `fuzz-smoke` run URLs (red on the reverted branch, green on `main`).
 
 ## Wave 2: land the work that survived (about 9 points, plus about 2 for B1-FOLLOWUP, estimate)
 
@@ -96,7 +98,7 @@ Integration order: batches by file overlap, two to four PRs per gate.
 - **B1-FOLLOWUP** (F-113, F-114, F-116) starts when PR 16 merges. **FILE-SAFETY-02** (F-117, F-118, F-125, F-127) is queued behind it, with one small `.lnk` behaviour test first; it is counted in Wave 4's exit.
 - Keep batches at two or three PRs until two consecutive gates are green on this PC.
 
-**Exit.** No open PR from before the pause (PR 12 merged, or moved by a U-3 decision file). Rows `A1`, `B1`, `E1` (part a), `E6` (part 1), `F3`, `B9`, `REL-01`, `LEAD-ANCHORS` and `B1-FOLLOWUP` are `done`, each with a gate summary under `docs/verification/` and its `local-gate` status on the merged head.
+**Exit.** No open PR from before the pause (PR 12 merged, or moved by a U-3 decision file). Rows `A1`, `B1`, `E1` (part a), `E6` (part 1), `F3`, `B9`, `REL-01`, `LEAD-ANCHORS`, `B1-FOLLOWUP` and `DIALOG-FRAME` are `done`, each with a gate summary under `docs/verification/` and its `local-gate` status on the merged head.
 
 ## Wave 3: restart the lost foundations (about 12 points; starts now, beside Wave 2)
 
@@ -140,9 +142,23 @@ The order is for the edit to the file. A packet starts on its own files and take
 | `app/main.cpp` | SAFETY-02 (engine set-up) → DIAG (two lines) → B8A (owner for the rest of the wave) | — |
 | `ui/SettingsDialog.qml`, `ui/MetadataHud.qml` | One registration line each for D2, B8B, E5-REQ; HUD rows: D2, then F3's action row, then META-01-FULL's entry point | — |
 
+### Order with the visual rows (December 22)
+
+| File | Order |
+| --- | --- |
+| `ui/Main.qml` | SAFETY-02 → FAILED-OPEN-CLEAR (now also the status pill and the notice call) → INFO-PANE-FIX (now also the Info button and the docked pane's anchor) → TAB-FILE-NAME (title and tab strip) → B1 (PR 16) → B1-FOLLOWUP (now also the destructive rows of the canvas and grid menus) → OPEN-FILTER-STRINGS → E4. FOLDER-PANEL-OVERLAY (the panel's dock rule) and COMMAND-LIST-ENTER (the match helper) edit regions no other row holds and take any free slot. E6-PART2 adds the view switch's focus policy with its other layout edits. |
+| `ui/PhotoGrid.qml` | A1 (PR 7, then 12) → E6 (PR 25) → B1-FOLLOWUP (the right-click target, one handler) → B3-FOLLOWUPS and OPEN-FILTER-STRINGS (two strings) → A1-DRIFT-FIX if it exists → GRID-HEADER-STATES (header and folder states) → CONTRAST-AFTER-E6 (the filter pin, one line) → RATING-BADGE → CLIPBOARD-FIX |
+| `ui/UiDialog.qml and the dialog files (DeleteFlow, RenameFlow, TransferFlow, ExportDialog, MonitorSettings, the alias dialog in FolderTree)` | SAFETY-02 → E6 (PR 25, UiDialog.qml only) → B1 (PR 16: DeleteFlow, RenameFlow, TransferFlow) → B1-FOLLOWUP → DIALOG-FRAME → SETTINGS-SEARCH-FEEDBACK (button variants in dialog bodies) → C2, E4 and B8A build their dialogs on the frame |
+| `ui/SettingsDialog.qml` | SAFETY-02 → E6 (PR 25) and F3 (PR 24) → COMMAND-LIST-ENTER (the command list) → DIALOG-FRAME (reset-all confirmation and the five reset buttons) → SETTINGS-SEARCH-FEEDBACK (search, section list, variants) → E5-REQ (reset handlers). One registration line each for D2, B8B and E5-REQ, the existing control for A7A and the Early alpha section for OPEN-FILTER-STRINGS, at any time |
+| `ui/FolderTree.qml` | SAFETY-02 → B1-FOLLOWUP (the folder-row menu) → DIALOG-FRAME (the alias dialog) |
+| `ui/UiButton.qml` | SAFETY-02 → E6 (PR 25) → CONTRAST-AFTER-E6 (the focus ring) |
+| `ui/Theme.qml` | E6 (PR 25) → CONTRAST-AFTER-E6 (only if a token is needed) |
+| `ui/Filmstrip.qml, ui/MetadataHud.qml, ui/ShortcutCheatSheet.qml, ui/CommandMenuItem.qml` | Each after SAFETY-02. Filmstrip: E6 (PR 25) → E6-PART2. MetadataHud: INFO-PANE-FIX's wrap mode is one property and takes any slot beside D2, F3 (PR 24) and META-01-FULL. ShortcutCheatSheet: CHEATSHEET-LABELS. CommandMenuItem: B1-FOLLOWUP |
+| `CMakeLists.txt` | LEAD-ANCHORS's optional includes gain: TabFileNameTests, DialogFrameTests, GridHeaderTests, CommandListTests, FolderPanelTests, SettingsSearchTests, ContrastUiTests; and for after 1.0: ContextMenuTests, ViewStatusTests, SettingsPagesTests |
+
 **Option A** and **Option C** of December 17 are unchanged and stay for the record only.
 
-**Exit.** These rows are `done`, each with a gate summary and its handoff: `A2`, `RATING-BADGE`, `A7A`, `B2-SLIM-A`, `B2-SLIM-B`, `C1A`, `C1B`, `C2`, `C3`, `D4`, `VIEW-05-07`, `D3`, `B8A`, `B8B`, `E4`, `E6-PART2`, `E5-REQ`, `META-01-FULL`, `CLIPBOARD-FIX`, `B3-FOLLOWUPS`, `OPEN-FILTER-STRINGS`, `FMT-ICO`, `FILE-SAFETY-02`; `A1-DRIFT-FIX` if the stop rule was used; `TAB-LIST-EXTRACT` if PR 27's review made it 1.0. A row blocked on a user decision leaves the exit only by a decision file that moves it to 1.x.
+**Exit.** These rows are `done`, each with a gate summary and its handoff: `A2`, `RATING-BADGE`, `A7A`, `B2-SLIM-A`, `B2-SLIM-B`, `C1A`, `C1B`, `C2`, `C3`, `D4`, `VIEW-05-07`, `D3`, `B8A`, `B8B`, `E4`, `E6-PART2`, `E5-REQ`, `META-01-FULL`, `CLIPBOARD-FIX`, `B3-FOLLOWUPS`, `OPEN-FILTER-STRINGS`, `FMT-ICO`, `FILE-SAFETY-02`, `GRID-HEADER-STATES`, `COMMAND-LIST-ENTER`, `FOLDER-PANEL-OVERLAY`, `SETTINGS-SEARCH-FEEDBACK`, `CONTRAST-AFTER-E6`, `CHEATSHEET-LABELS`; `A1-DRIFT-FIX` if the stop rule was used; `TAB-LIST-EXTRACT` if PR 27's review made it 1.0. A row blocked on a user decision leaves the exit only by a decision file that moves it to 1.x.
 
 ## Wave 5: release hardening and qualification (about 11 points; F5A and MILESTONES start now)
 
@@ -225,6 +241,7 @@ Release
 These are exactly the `depends` entries of the new rows and row corrections that point at a row not yet `done` (checked by script). Not listed: dependencies on rows already done (EN-05, EN-07, PHASE2-CONTRACTS). No unmet dependency: LEAD-TOOLING, FOLDER-TREE-LOCAL, B2-SLIM-A, VIEW-05-07, F5A, MILESTONES, DEP-01-DECISION, COLOUR-SPACE-DECISION, OPEN-FILTER-STRINGS, FMT-ICO, FMT-FIXTURES, DIAG, LOCALE, E5-REQ. B2-UNDO is 1.1; TAB-LIST-EXTRACT is 1.1 unless PR 27's review says otherwise. After F7 come the release gate and 1.0.
 
 - **There are two long chains of similar length, not one.** Decode: EN-12 2 + D1 5 + D2 2 + D4 3 = 12 points, then F5B 3 and the user's time for the runbooks. Data: B1 2 + B1-FOLLOWUP about 2 + B2-SLIM-B about 2 + C1B about 2 + C2 3 = about 11, with B2-SLIM-A (about 2) and C1A (about 3) beside it. Both start now.
+- **DEP-01 decision, then C1.** C1 is now C1A, then C1B. The decision is recorded in [`2026-12-22-xmp-engine-and-qt-line.md`](../../decisions/2026-12-22-xmp-engine-and-qt-line.md). DEP-16 does not gate it.
 - **C2 has two parents.** It waits for C1B and for A1 → A2. A1 has failed four reviews, which is why its stop rule matters to the critical path.
 - **D1A is on both chains:** C1B needs it for the worker.
 - **What limits the plan** is review rounds on A1 and B1, the user's decisions and runbook time, and gates that fail for reasons of this PC (F-102, F-108). At two to four packets a gate, the serial gate is 12 to 20 runs.

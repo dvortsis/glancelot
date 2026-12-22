@@ -1,0 +1,9 @@
+********* Start testing of ShortcutsHelpTests *********
+PASS   : ShortcutsHelpTests::initTestCase()
+PASS   : ShortcutsHelpTests::commandIsRegisteredAndDefaultIsF1()
+PASS   : ShortcutsHelpTests::bindingLookupAndDynamicReflection()
+PASS   : ShortcutsHelpTests::categoryCoverageOfCoreCommands()
+PASS   : ShortcutsHelpTests::shortcutConflictDetectionPreservesF1()
+PASS   : ShortcutsHelpTests::cleanupTestCase()
+Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 591ms
+********* Finished testing of ShortcutsHelpTests *********

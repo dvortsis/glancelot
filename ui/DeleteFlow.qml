@@ -190,6 +190,7 @@ Item {
     }
 
     component Caption: Label {
+        textFormat: Text.PlainText
         color: Theme.muted
         font.pixelSize: Theme.textSmall
         wrapMode: Text.Wrap
@@ -229,7 +230,7 @@ Item {
                         visible: flow.phase === "planning"
                         spacing: Theme.gapSm
                         UiIcon { name: "spinner"; color: Theme.muted }
-                        Label { text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
                     }
                     Rectangle { // the named items: up to five (three in short windows), then "and N more"
                         objectName: "deleteTargets"
@@ -253,6 +254,7 @@ Item {
                                     spacing: Theme.gapSm
                                     UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
                                     Label {
+                                        textFormat: Text.PlainText
                                         text: modelData.name
                                         elide: Text.ElideMiddle
                                         color: Theme.text
@@ -260,10 +262,11 @@ Item {
                                         Layout.fillWidth: true
                                         Accessible.name: modelData.name + (modelData.kind === "folder" ? ", folder" : ", file") + (modelData.link ? ", link" : "")
                                     }
-                                    Label { visible: modelData.link; text: qsTr("link only"); color: Theme.muted; font.pixelSize: Theme.textCaption }
+                                    Label { textFormat: Text.PlainText; visible: modelData.link; text: qsTr("link only"); color: Theme.muted; font.pixelSize: Theme.textCaption }
                                 }
                             }
                             Label {
+                                textFormat: Text.PlainText
                                 objectName: "deleteMore"
                                 visible: flow.targets.length > flow.shownNames
                                 height: Theme.rowHeight
@@ -276,6 +279,7 @@ Item {
                         }
                     }
                     Label {
+                        textFormat: Text.PlainText
                         objectName: "deleteScope"
                         visible: flow.phase === "confirm" && flow.targets.length > 0
                         text: flow.scopeText(flow.summary)
@@ -291,6 +295,7 @@ Item {
                         spacing: Theme.gapXs
                         Layout.fillWidth: true
                         Label {
+                            textFormat: Text.PlainText
                             text: flow.targets.length === 0 ? (flow.rejected.length === 1 ? "This item can't be moved:" : "These items can't be moved:")
                                                             : "Not included (" + flow.rejected.length + "):"
                             color: Theme.text
@@ -303,7 +308,7 @@ Item {
                                 required property var modelData
                                 spacing: 0
                                 Layout.fillWidth: true
-                                Label { text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                                Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
                                 Caption { text: flow.rejectionText(modelData.reason) }
                             }
                         }
@@ -333,6 +338,7 @@ Item {
                             }
                         }
                         Label {
+                            textFormat: Text.PlainText
                             text: flow.stopping ? "Stopping after the current item…" : "Processed " + flow.done.toLocaleString(Qt.locale(), "f", 0) + " of " + flow.total.toLocaleString(Qt.locale(), "f", 0)
                             color: Theme.text
                             font.pixelSize: Theme.textBody
@@ -385,6 +391,7 @@ Item {
             anchors.fill: parent
             spacing: Theme.gapMd
             Label {
+                textFormat: Text.PlainText
                 text: flow.failures.length === 1 ? qsTr("This item was left in place:") : qsTr("These %1 items were left in place:").arg(flow.failures.length)
                 color: Theme.text
                 font.pixelSize: Theme.textBody
@@ -409,7 +416,7 @@ Item {
                         spacing: Theme.gapSm
                         Layout.fillWidth: true
                         UiIcon { name: "alert"; color: Theme.danger }
-                        Label { text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
+                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
                     }
                     Caption {
                         objectName: "deleteFailureReason"
@@ -418,6 +425,7 @@ Item {
                         Layout.leftMargin: Theme.iconSize + Theme.gapSm
                     }
                     Label {
+                        textFormat: Text.PlainText
                         text: modelData.path
                         elide: Text.ElideMiddle
                         color: Theme.muted
@@ -460,6 +468,7 @@ Item {
             spacing: Theme.gapSm
             UiIcon { name: "check"; color: Theme.primary }
             Label {
+                textFormat: Text.PlainText
                 text: flow.noticeText
                 color: Theme.text
                 font.pixelSize: Theme.textSmall

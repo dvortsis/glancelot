@@ -38,7 +38,10 @@ else { $configureArgs += @('-DGLANCELOT_BUILD_VIEWER=ON', "-DCMAKE_PREFIX_PATH=$
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 & cmake --build $BuildDir --parallel 4
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
-if ($Test) { & ctest --test-dir $BuildDir --output-on-failure @CtestArgs; if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' } }
+if ($Test) {
+    & (Join-Path $PSScriptRoot 'performance-cores.ps1') -Run { & ctest --test-dir $BuildDir --output-on-failure @CtestArgs }
+    if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+}
 if ($Package) {
     & cmake --install $BuildDir --prefix (Join-Path $repoRoot 'dist\Glancelot')
     if ($LASTEXITCODE -ne 0) { throw 'Deploy failed.' }
