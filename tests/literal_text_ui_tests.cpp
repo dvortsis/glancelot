@@ -5,12 +5,14 @@
 // message says how to fix it. The other cases check the shipped Main.qml and the engine barrier.
 #include "ui_test_support.hpp"
 #include "offline_engine.hpp"
+#include <QBuffer>
 #include <QDirIterator>
 #include <QFontMetricsF>
 #include <QQmlComponent>
 #include <QQmlExpression>
 #include <QSet>
 #include <QTcpServer>
+#include <QtEndian>
 
 namespace {
 // ---- The source check
@@ -137,6 +139,20 @@ QList<QObject*> textsShowing(QObject* root, const QString& text) {
     return found;
 }
 
+// A PNG text field written as an uncompressed tEXt chunk after the header; QImage compresses longer values, which the
+// inspector does not read.
+QByteArray withTextField(const QByteArray& png, const QByteArray& keyword, const QByteArray& value) {
+    const auto number = [](quint32 n) { QByteArray b(4, '\0'); qToBigEndian(n, b.data()); return b; };
+    const QByteArray body = "tEXt" + keyword + '\0' + value;
+    quint32 crc = 0xffffffffu;
+    for (const char c : body) {
+        crc ^= quint8(c);
+        for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
+    }
+    constexpr int afterHeader = 8 + 25; // signature and IHDR
+    return png.left(afterHeader) + number(quint32(body.size() - 4)) + body + number(~crc) + png.mid(afterHeader);
+}
+
 // A page that asks for one remote resource in each way an element can. (Not a raw string: moc stops finding this file's class after one.)
 QByteArray remotePage(quint16 port) {
     return QStringLiteral(
@@ -231,10 +247,14 @@ private slots:
         image.fill(Qt::darkCyan);
         const QString keyword = QStringLiteral("<b>key</b>");
         const QString title = QStringLiteral("<b>bold</b> <i>italic</i> <font color=\"red\">red</font>");
-        image.setText(keyword, tagged);
-        image.setText(QStringLiteral("Title"), title);
         const QString path = folder.filePath(QStringLiteral("photo.png"));
-        QVERIFY(image.save(path));
+        QByteArray png;
+        QBuffer buffer(&png);
+        QVERIFY(buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG"));
+        png = withTextField(withTextField(png, keyword.toUtf8(), tagged.toUtf8()), "Title", title.toUtf8());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(png) == png.size());
+        file.close();
         Harness h;
         QVERIFY(h.window);
         h.window->resize(1400, 900);
@@ -313,6 +333,8 @@ private slots:
             if (object->property("textFormat").toInt() == plainText) continue;
             if (object->inherits("QQuickMnemonicLabel") && fixedRows.contains(text)) continue;
             const auto* context = qmlContext(object);
+            // Controls builds its own title for every Dialog before UiDialog's literal header replaces and hides it.
+            if (context && context->baseUrl().fileName() == QLatin1String("Dialog.qml") && !object->property("visible").toBool()) continue;
             problems << QStringLiteral("%1 \"%2\" (%3)").arg(QLatin1String(object->metaObject()->className()), text, context ? context->baseUrl().fileName() : QString());
         }
         QVERIFY2(checked > 100, qPrintable(QString::number(checked)));

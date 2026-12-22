@@ -62,9 +62,8 @@ private:
 };
 
 // True for a file URL that names another computer, in any spelling Qt turns into a \\host\share path.
-inline bool isNetworkFile(const QUrl& url) {
-    return QDir::fromNativeSeparators(url.toLocalFile()).startsWith(QLatin1String("//"));
-}
+inline QString slashPath(const QUrl& url) { return url.toLocalFile().replace(QLatin1Char('\\'), QLatin1Char('/')); }
+inline bool isNetworkFile(const QUrl& url) { return slashPath(url).startsWith(QLatin1String("//")); }
 
 inline bool engineMayLoad(const QUrl& url, const QStringList& ownFolders) {
     const QString scheme = url.scheme().toLower();
@@ -72,7 +71,7 @@ inline bool engineMayLoad(const QUrl& url, const QStringList& ownFolders) {
     if (scheme == QLatin1String("qrc") || scheme == QLatin1String("image")) return true;
     if (scheme != QLatin1String("file")) return false;
     if (!isNetworkFile(url)) return true;
-    const QString path = QDir::cleanPath(QDir::fromNativeSeparators(url.toLocalFile()));
+    const QString path = QDir::cleanPath(slashPath(url));
     for (const QString& folder : ownFolders)
         if (path.startsWith(QDir::cleanPath(folder) + QLatin1Char('/'), Qt::CaseInsensitive)) return true;
     return false;
