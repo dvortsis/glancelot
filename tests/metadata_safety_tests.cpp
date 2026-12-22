@@ -456,7 +456,7 @@ void MetadataSafetyTests::xmpMarkupIsCountedAsTheParserReadsIt_data() {
     const QList<std::pair<const char*, QByteArray>> prefixes{
         {"comment with quotes and tags", "<!-- \" ' <a b=\"> -->"}, {"comment that looks closed", "<!--> <e ' -->"},
         {"CDATA with a comment start", "<![CDATA[ <!-- \" ]] > ]]>"}, {"instruction with quotes", "<?p \" ' <!-- ?>"},
-        {"value with markup", "<v a=\"> <!-- ' /> ]]>\" b='\" >'/>"}, {"quotes in text", "\" ' > = &quot; &#60;!--"},
+        {"value with markup", "<v a=\"> --> ' /> ]]> ?>\" b='\" >'/>"}, {"quotes in text", "\" ' > = &quot; &#60;!--"},
         {"entity in a value", "<v a=\"&quot; &gt; &lt;!--\"/>"}, {"end tag with a space", "<v></v >"},
         {"spaces round the equals sign", "<v a = \"x\" b\n=\t'y'/>"}};
     for (const auto& [name, prefix] : prefixes) {
@@ -468,6 +468,10 @@ void MetadataSafetyTests::xmpMarkupIsCountedAsTheParserReadsIt_data() {
         << "<x a=\"" + equals + "\"><!--" + equals + "--><![CDATA[" + equals + "]]><?p " + equals + "?>" + equals + kTitle << true;
     QTest::newRow("XML declaration, at the limit") << "<?xml version=\"1.0\" encoding='UTF-8'?><x>" + most + kTitle << true;
     QTest::newRow("XML declaration, over the limit") << "<?xml version=\"1.0\" encoding='UTF-8'?><x>" + tooMany + kTitle << false;
+    // The value before them ends no tag, so the attributes after it still count.
+    const char* const start = "<x><e t='\" >'";
+    QTest::newRow("tag end in a value, at the limit") << start + attributes(kMaxXmpElementAttributes - 1) + "/>" + kTitle << true;
+    QTest::newRow("tag end in a value, over the limit") << start + attributes(kMaxXmpElementAttributes) + "/>" + kTitle << false;
     const auto utf16 = [](const QByteArray& xmp) {
         QStringEncoder encode(QStringConverter::Utf16LE, QStringConverter::Flag::WriteBom);
         const QByteArray bytes = encode(QString::fromUtf8(xmp));
@@ -495,20 +499,25 @@ void MetadataSafetyTests::xmpLimitsCountTheWholeFile() {
 }
 
 void MetadataSafetyTests::xmpNamespaceLookups_data() {
-    QTest::addColumn<int>("extra");
+    QTest::addColumn<QByteArray>("xmp");
     QTest::addColumn<bool>("read");
-    QTest::newRow("below") << -1 << true;
-    QTest::newRow("at") << 0 << true;
-    QTest::newRow("above") << 1 << false;
+    const char* const declaration = " xmlns:n%1=\"u\"";
+    // 128 declarations on the root, so every name after them counts 128. The root itself is 129 names.
+    constexpr int each = kMaxXmpElementNamespaces;
+    constexpr int names = glancelot::detail::kMaxXmpNamespaceLookups / each - (1 + each) - 1; // and the title
+    for (const int step : {-1, 0, 1})
+        QTest::newRow(step < 0 ? "below" : step == 0 ? "at" : "above")
+            << "<x" + attributes(each, declaration) + ">" + QByteArray("<e/>").repeated(names + step) << (step <= 0);
+    // Attribute names count too: all the declarations, then elements with 100 attributes each.
+    const QByteArray all = "<x>" + ("<e" + attributes(each, declaration) + "/>").repeated(kMaxXmpNamespaces / each);
+    const QByteArray element = "<e" + attributes(100) + "/>";
+    QTest::newRow("few attributes") << all + element.repeated(30) << true;
+    QTest::newRow("many attributes") << all + element.repeated(40) << false;
 }
 
 void MetadataSafetyTests::xmpNamespaceLookups() {
-    QFETCH(int, extra);
+    QFETCH(QByteArray, xmp);
     QFETCH(bool, read);
-    // 128 declarations on the root, so every name after them counts 128. The root itself is 129 names.
-    constexpr int each = kMaxXmpElementNamespaces;
-    const int names = glancelot::detail::kMaxXmpNamespaceLookups / each - (1 + each) - 1 /* title */ + extra;
-    const QByteArray xmp = "<x" + attributes(each, " xmlns:n%1=\"u\"") + ">" + QByteArray("<e a=\"\"/>").repeated(names / 2) + QByteArray("<e/>").repeated(names % 2);
     QCOMPARE(titleIsRead(xmp + kTitle), read);
 }
 
