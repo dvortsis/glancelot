@@ -3,7 +3,7 @@
 PR 1 of 2 for A1 (PERF-ENUM + F016). The continuation beyond the 100k cap ("Show more") is the stacked PR 2, as the lead approved. It has its own section in this file on its branch.
 
 - **Branch:** `claude/a1-perf-enum`
-- **Code tip:** `bf9ee3b`, after the fourth review's fixes. The commit after it changes only this file and `docs/verification/A1/`. The fourth review was against `7fbee60`.
+- **Code tip:** `86ffe14`, after the fourth review's fixes. The commit after it changes only this file and `docs/verification/A1/`. The fourth review was against `7fbee60`.
 - **Exact base:** `c26891d`, the `main` commit merged in `2df3733` at the lead's request, with no conflict. Before that it was `15a8fe8`, merged in `56f4a02`. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
 - **PR:** https://github.com/dvortsis/glancelot/pull/7
 
@@ -66,7 +66,7 @@ The "after" lines are in `docs/verification/A1/traces-after.txt` (`902a765`, gat
 | 13 | 4 | 0 | 1 |
 | 15 | 14 | 0 | 1 |
 
-The one line in the last column is a row changing column, and so line, beside the row that is kept. It happens once in all and does not add up. The kept row also stays put through the definitive order.
+The one line in the last column is a row changing column, and so line, beside the row that is kept. It happens once in all and does not add up. With no cursor showing, the kept row also stays put through the definitive order. With a cursor showing, the definitive order keeps the cursor in view, as before, but not at the same height.
 
 **Which row is kept.** The cursor's row if it is showing, otherwise the first row of the top line. It stays the same row, at wherever the user scrolls it to, until it leaves the view, or the cursor, the column count or the cell size changes. Choosing afresh after every scroll loses the remainder again on each tick, which the mutation `b1-chosen-afresh-after-every-scroll` shows.
 
@@ -75,8 +75,9 @@ The one line in the last column is a row changing column, and so line, beside th
 | Input | What a tick does | Evidence |
 | --- | --- | --- |
 | Flick | Nothing. Writing `contentY` would stop it. GridView's own shift remains while it runs | 10 ticks during one flick, still running after each |
-| Scroll bar or item held down, or a drag | Nothing. A drag starts from the position at the press | `contentY` not written over 4 ticks |
-| Wheel | Keeps the row, and may cut the last part of a notch short. A notch moves for about 300 ms, so leaving it alone would throw the view back by lines | Per notch, px, with ticks in every notch, line 190.5 px. Up: before 50, -138, 50, 438, -147, -140; after 52, 57, 54, 56, 52, 59. Down: before -130, 251, -130; after -60, -58, -59 |
+| Drag | Nothing, as for a flick. A moved scroll-bar thumb stays where it was let go | `aThumbDraggedWhileFoldersArriveScrolls`. Dragging the grid itself was not tested |
+| Scroll bar or item held down, not moved | Writes nothing, because a drag starts from the position at the press, but remembers the row and returns to it afterwards | 10 ticks under a press: `contentY` not written (checked over the first 4) and the row within one line after it. Without the fix an item press lost 5 lines, and letting go of the scroll bar moved the view 43.6 |
+| Wheel | Keeps the row, and may cut a notch short. A notch moves for about 300 ms, so leaving it alone would throw the view back by lines | Per notch, px, with ticks in every notch, line 190.5 px. Up: before 50, -138, 50, 438, -147, -140; after 52, 57, 54, 56, 52, 59. Down: before -130, 251, -130; after -60, -58, -59. Two later runs gave -21, -54, -55 and -54, -7, -58: a notch can lose most of its travel (open question 4) |
 | Keyboard | Keeps the cursor's row where the key put it | 6 Page Downs, 4 ticks after each, within 1 px |
 
 **Cost per tick**, median of 41 ticks (worst) in microseconds, in the shipped QML under the gate lock, 64 rows a tick of which 10 are folders. The time runs from the model's last insert to a view laid out over the new rows. "Before" is the same test on `7fbee60`'s QML, where that layout happens in the next frame. Three rounds, alternating:
@@ -180,7 +181,7 @@ The totals now come from the selected keys, once, and are kept until the rows or
 
 ## Files changed
 
-**Fourth round.** This round's own changes, from `7fbee60` to `bf9ee3b`:
+**Fourth round.** This round's own changes, from `7fbee60` to `86ffe14`:
 
 ```text
 tests/perf_enum_test_support.hpp
@@ -246,7 +247,7 @@ Everything is in the brief's grant except these, which it allows or the lead gra
 
 ## Tests
 
-**Fourth round, on the user's Windows PC** (MSVC, Qt 6.8.3, offscreen, `build-claude-a1-perf-enum`). At `2df3733`, the merge with `main`, in a build slot. `bf9ee3b` after it changes only the opt-in trace and a test timeout.
+**Fourth round, on the user's Windows PC** (MSVC, Qt 6.8.3, offscreen, `build-claude-a1-perf-enum`). At `2df3733`, the merge with `main`, in a build slot. `bf9ee3b`, the next commit, changes only the opt-in trace and a test timeout.
 
 ```text
  1/10 Test  #4: directory_listing ................   Passed   31.32 sec
@@ -274,6 +275,14 @@ rerun, once:
 ```
 
 `perf_enum_ui --repeat until-fail:3` with the code of `bf9ee3b`, in a build slot with other builds running: 3 of 3 (323.03, 189.91 and 236.28 sec). The hosted Windows `viewer` job passed at `2df3733`. `folder_grid`, `input_ui` and the full suite were not run here, as instructed.
+
+At `86ffe14`, whose only changes after that are the press and scroll-bar handling in `ui/PhotoGrid.qml` and its tests, in a build slot. The other suites and the cost trace were not repeated.
+
+```text
+perf_enum_ui Totals: 63 passed, 0 failed, 2 skipped, 0 blacklisted, 245249ms    (both skips are opt-in traces)
+fs_watch_ui, viewer_acceptance, command_handlers_ui: 100% tests passed out of 3
+Total Test time (real) =  94.59 sec
+```
 
 
 **Third round, in a Linux cloud session** (Ubuntu, Qt 6.8.3 `gcc_64`, Release, offscreen), built with `scripts/linux-bootstrap.sh`. There is no gate lock here: the budget suites ran with nothing else running, and the full suite ran alone at `-j1`.
@@ -536,7 +545,7 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Fail-before evidence
 
-- **Fourth review's fixes:** `docs/verification/A1/mutations-review4.txt`. 24 mutations. 22 are caught by their named tests, the 20 that remove this round's code or guards among them. Two that rerun older tests survive: `b1-no-hold-older-tests`, because those tests release all rows at once and lose a line only on some runs, and `r3b1-reset-layout-not-forced`, whose `forceLayout` now has work only after ticks during a flick or press.
+- **Fourth review's fixes:** `docs/verification/A1/mutations-review4.txt`. 27 mutations, 26 caught by their named tests. `r3b1-reset-layout-not-forced` survives: its `forceLayout` now has work only after ticks during a flick, drag or press. The six press and scroll-bar mutations ran on the code tip, the others just before its scroll-bar release handler was added.
 
 - **Third review's fixes:** `docs/verification/A1/mutations-review3.txt`. Each new or changed assertion fails with its fix removed:
   - R3-B1: the kind and text filter rows fail at 397 lines with the restore deferred, and again with a direct restore in `onModelReset`. The unfiltered row passes, so the test measures the reset path. The new folders-and-filter row fails when the reset skips `forceLayout`.
@@ -574,6 +583,8 @@ Budget and listing tests from that run, oracles unchanged:
 - **Third round: the restore after a reset waits for `countChanged`.** Qt 6.8.3's delegate model connects a one-shot reset handler at about-to-reset time, so any `onModelReset` of ours runs before the view regenerates and is undone by it. The view's `countChanged` is emitted at the end of that same regeneration, before any frame, so the restore goes there. I considered connecting late (after the delegate model) and a `Qt.callLater` with a forced frame skip. The first depends on connection order Qt does not promise, and the second is the bug. `Qt.callLater` stays only as a fallback if the view did not take the reset.
 - **Fourth round: the third round's decision on drift is reversed.** It fixed R3-I1 in the test and accepted "one line per tick" of drift. That was wrong: the ticks add up, to 24 lines over 29 ticks. The grid now repositions on a tick when GridView's shift was off, before a frame can show it.
 - **Fourth round: a flick or a drag runs on untouched, a wheel notch does not.** The alternatives were to correct after a flick ends, which is a visible jump, or to correct and restart the flick, which needs Qt's private deceleration. A flick moves many lines in that time, so a line of shift inside it does not lose the user's place. The row is chosen when it stops.
+- **Fourth round: a press that does not move is not a scroll.** My first version dropped the kept row under any press, and its item test failed once the pressed item had drifted out of view. I had moved the press and cut the ticks to make it pass, which hid the drift. The row is now remembered through the press. If the pressed item leaves the view, its delegate goes and ticks resume keeping the row at once. GridView moves the rows by `originY` and leaves `contentY`, so an unchanged `contentY` means the user has not scrolled.
+- **Fourth round: letting go of an unmoved scroll-bar thumb returns to the row.** Qt applies the thumb's place to a list that has grown since the press. "Unmoved" is within 2 px of the thumb's drawn position, and only when a tick came during the press. If the listing ends during the press nothing is remembered any more, and letting go still jumps.
 - **Fourth round: a cursor showing at the very top is kept in view too,** as the definitive order already does. With no cursor showing, the top stays the top.
 - **Third round: the provisional index ends inside each change.** Found while chasing R3-I1, and fixed in the model rather than the grid, so any reader of the about-to signals gets true rows.
 - **Third round: R3-I2 fixed, not deferred.** It cost one flag per tick and one hash lookup per arriving row while a selection is kept.
@@ -600,13 +611,13 @@ Budget and listing tests from that run, oracles unchanged:
 2. **Answered: footer number format.** Grouped everywhere, granted for the two settled branches (R4-N2).
 3. **The text beside that count is still ungrouped.** `selectedSummary()` in `src/app/directory_entry_model.cpp` gives "Selected: 1024 items". It is the same number in the same footer, but the finding and the grant were for the count expression only. Should PR 2 take it? It is one `QLocale().toString(count)`.
 
-4. **`guard` fails on size.** The PR is over 3,000 changed lines (3,300 or so, mostly tests), so its body needs a `Large PR: <reason>` line. I did not edit the PR's description.
+4. **A wheel notch can be cut short by a tick.** Usually by nothing or a few pixels; the worst notch seen moved 7 px of about 57. The view never goes backwards. The alternative, leaving the wheel alone as a flick is, throws the view back by a line or more (mutation `b1-wheel-exempt-too`). Is that the right trade?
 
 The lead answered the second review's two product questions: Select all stays on the rows that have arrived, and the footer says so.
 
 ## Not verified
 
-- **Fourth round:** a real wheel, touchpad, touch screen or display. Wheel, press and key events were synthetic, and the flick was started through `flick()`. Touchpads that send pixel deltas (macOS, Wayland) were not tested. If the definitive order lands during a flick or drag, the view is restored as in earlier rounds, which ends a flick: that is once per listing, not per tick, and I did not test it.
+- **Fourth round:** a real wheel, touchpad, touch screen or display. Wheel, press and key events were synthetic, and the flick was started through `flick()`. Dragging the grid by touch, and a listing that ends while the scroll bar is held, were not tested. Touchpads that send pixel deltas (macOS, Wayland) were not tested. If the definitive order lands during a flick or drag, the view is restored as in earlier rounds, which ends a flick: that is once per listing, not per tick, and I did not test it.
 
 - A slow or dead network share. The patience, floor and flush paths are covered through the seam only.
 - Physical hardware and a real display. All UI evidence is offscreen with the software backend. The first-frame check reads the view at the definitive order itself, but how a threaded render loop schedules that frame is not verified.
