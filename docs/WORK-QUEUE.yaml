@@ -2033,8 +2033,9 @@ tasks:
     title: Milestone records (December 17 F-021)
     requirements: []  # covers every row; F-021 names 'all'
     owner: lead
-    state: ready
-    state_note: "Docs-only: M2.1 and M3 can be written now from the December 17 requirement table. M4 and the 1.0 record follow at their exits."
+    state: implementing
+    branch: lead/milestones
+    state_note: "M2.1 and M3 are written and in review, with the check script. M4 and the 1.0 record follow at their exits, so this row stays open until then. Until the 1.0 record exists, the script prints nothing only with --through and the last record written."
     depends: []
     wave: 5
     outcome: "docs/milestones/MILESTONE-M2.1.md and MILESTONE-M3.md now; MILESTONE-M4.md and MILESTONE-1.0.md later. Each lists every requirement row of the milestone as verified (with the evidence path), partial or unverified. MILESTONE-1.0.md also names the platforms that count for 1.0."
