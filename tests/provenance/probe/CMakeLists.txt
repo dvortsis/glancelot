@@ -5,3 +5,4 @@ project(ProvenanceProbe VERSION 1.2.3 LANGUAGES NONE)
 include("${GLANCELOT_REPO}/cmake/Provenance.cmake")
 glancelot_provenance_target(probe_refresh OUTPUT "${CMAKE_BINARY_DIR}/build_info_values.cpp"
   TEMPLATE "${GLANCELOT_REPO}/src/app/build_info_values.cpp.in")
+glancelot_provenance_windows_rc(probe_rc) # only generated; no compiler here

@@ -19,7 +19,7 @@ BEGIN
             VALUE "FileVersion", "@GLANCELOT_VERSION_FULL@\0"
             VALUE "InternalName", "glancelot\0"
             VALUE "OriginalFilename", "glancelot.exe\0"
-            VALUE "PrivateBuild", "@GLANCELOT_BUILD_KIND_RESOLVED@ build\0"
+            @GLANCELOT_RC_PRIVATE_BUILD@
             VALUE "ProductName", "Glancelot\0"
             VALUE "ProductVersion", "@GLANCELOT_VERSION_FULL@\0"
         END

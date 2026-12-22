@@ -40,10 +40,17 @@ function(glancelot_provenance_resolve_kind out_var suffix kind)
   set(${out_var} "${kind}" PARENT_SCOPE)
 endfunction()
 
-# The full commit SHA (lowercase SHA-1 or SHA-256 hex), or "unknown". An explicit GLANCELOT_GIT_SHA wins (source archives and
-# the Docker build, whose context has no .git). Otherwise Git is asked, and only about this source tree: a tree vendored inside
-# another repository has no SHA of its own, rather than its host's. release and rc builds fail without one, and fail when
-# tracked files differ from HEAD, because the SHA would not describe what is built; a dev build warns about that.
+# The files a build reads, as Git pathspecs: an untracked file there can ship. The folders are whole, because a tracked
+# source can include or list a file nobody added; translations/ counts only what the CMakeLists.txt glob compiles, since
+# notes and scripts live beside the catalogs. scripts/docker_build_args.py has the same list, and its test compares them.
+set(GLANCELOT_PROVENANCE_SHIPPED_PATHS app assets cmake include src ui ":(glob,icase)translations/glancelot_*.ts")
+
+# The full commit SHA (lowercase SHA-1 or SHA-256 hex), or "unknown". Git is asked, and only about this source tree: a tree
+# vendored inside another repository has no SHA of its own, rather than its host's. An explicit GLANCELOT_GIT_SHA is taken as
+# given where Git can't answer (source archives and the Docker build, whose context has no .git). It stays in CMakeCache.txt,
+# so in a work tree of its own it is compared with HEAD: release and rc builds fail when they differ, others use HEAD and
+# warn. release and rc builds also fail without a SHA, and when the tree differs from HEAD, because the SHA would not
+# describe what is built; a dev build warns about that.
 function(glancelot_provenance_resolve_sha out_var kind override git source_dir)
   set(sha "")
   set(reason "")
@@ -52,8 +59,9 @@ function(glancelot_provenance_resolve_sha out_var kind override git source_dir)
     if(NOT override_ok)
       message(FATAL_ERROR "GLANCELOT_GIT_SHA is \"${override}\"; it must be a full 40- or 64-character hexadecimal commit SHA.")
     endif()
-    string(TOLOWER "${override}" sha)
-  elseif(git STREQUAL "" OR git MATCHES "-NOTFOUND$")
+    string(TOLOWER "${override}" override)
+  endif()
+  if(git STREQUAL "" OR git MATCHES "-NOTFOUND$")
     set(reason "Git was not found")
   else()
     execute_process(COMMAND "${git}" -C "${source_dir}" rev-parse --show-toplevel
@@ -78,6 +86,14 @@ function(glancelot_provenance_resolve_sha out_var kind override git source_dir)
         glancelot_provenance_is_full_sha(head_ok "${head}")
         if(head_result STREQUAL "0" AND head_ok)
           set(sha "${head}")
+          if(NOT override STREQUAL "" AND NOT override STREQUAL head)
+            set(stale "GLANCELOT_GIT_SHA is ${override}, but HEAD of this source tree is ${head}.")
+            if(kind MATCHES "^(release|rc)$")
+              message(FATAL_ERROR "This ${kind} build would record the wrong commit: ${stale} "
+                "The value may be left over in CMakeCache.txt; clear it with -UGLANCELOT_GIT_SHA.")
+            endif()
+            message(WARNING "${stale} This ${kind} build records HEAD. Clear the old value with -UGLANCELOT_GIT_SHA.")
+          endif()
           if(NOT kind STREQUAL "local")
             glancelot_provenance_check_clean("${kind}" "${git}" "${source_dir}")
           endif()
@@ -86,6 +102,13 @@ function(glancelot_provenance_resolve_sha out_var kind override git source_dir)
         endif()
       endif()
     endif()
+  endif()
+  if(sha STREQUAL "" AND NOT override STREQUAL "")
+    # A checkout whose Git refuses to answer (another owner, no commit yet) can't show the value is still right.
+    if(kind MATCHES "^(release|rc)$" AND EXISTS "${source_dir}/.git" AND NOT reason STREQUAL "Git was not found")
+      message(FATAL_ERROR "This ${kind} build can't compare GLANCELOT_GIT_SHA with HEAD: ${reason}.")
+    endif()
+    set(sha "${override}")
   endif()
   if(sha STREQUAL "")
     if(kind MATCHES "^(release|rc)$")
@@ -97,22 +120,32 @@ function(glancelot_provenance_resolve_sha out_var kind override git source_dir)
   set(${out_var} "${sha}" PARENT_SCOPE)
 endfunction()
 
-# Tracked files only, as `git describe --dirty`: build trees and notes beside the sources don't count. No optional locks, so
-# a build never touches the index of a checkout that another Git command is using.
+# Tracked files, and untracked files under GLANCELOT_PROVENANCE_SHIPPED_PATHS. Build trees, tests and notes beside the
+# sources don't count. Ignored files do, since a CMake glob doesn't know .gitignore. No optional locks, so a build never
+# touches the index of a checkout that another Git command is using.
 function(glancelot_provenance_check_clean kind git source_dir)
   execute_process(COMMAND "${git}" --no-optional-locks -C "${source_dir}" status --porcelain --untracked-files=no
     RESULT_VARIABLE status_result OUTPUT_VARIABLE changes ERROR_VARIABLE status_error
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE)
-  if(status_result STREQUAL "0" AND changes STREQUAL "")
+  execute_process(COMMAND "${git}" -C "${source_dir}" ls-files --others -- ${GLANCELOT_PROVENANCE_SHIPPED_PATHS}
+    RESULT_VARIABLE others_result OUTPUT_VARIABLE others ERROR_VARIABLE others_error
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE)
+  set(problem "")
+  if(NOT status_result STREQUAL "0")
+    string(APPEND problem "git status failed (${status_result}: ${status_error}), so the tree can't be shown to match HEAD. ")
+  elseif(NOT changes STREQUAL "")
+    string(APPEND problem "tracked files differ from HEAD, so its SHA does not describe what is built:\n${changes}\n")
+  endif()
+  if(NOT others_result STREQUAL "0")
+    string(APPEND problem "git ls-files failed (${others_result}: ${others_error}), so untracked files can't be ruled out. ")
+  elseif(NOT others STREQUAL "")
+    string(APPEND problem "untracked files that can end up in the build are not in HEAD:\n${others}\n")
+  endif()
+  if(problem STREQUAL "")
     return()
   endif()
-  if(status_result STREQUAL "0")
-    set(problem "tracked files differ from HEAD, so its SHA does not describe what is built:\n${changes}\n")
-  else()
-    set(problem "git status failed (${status_result}: ${status_error}), so the tree can't be shown to match HEAD. ")
-  endif()
   if(kind MATCHES "^(release|rc)$")
-    message(FATAL_ERROR "This ${kind} build needs a clean tree: ${problem}Commit or restore them, then build again.")
+    message(FATAL_ERROR "This ${kind} build needs a clean tree: ${problem}Commit, restore or remove them, then build again.")
   endif()
   message(WARNING "This ${kind} build should have a clean tree: ${problem}")
 endfunction()

@@ -35,7 +35,7 @@ if(BUILD_TESTING)
   if(Python3_Interpreter_FOUND)
     add_test(NAME docker_build_args COMMAND "${Python3_EXECUTABLE}" -I
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/provenance/docker_build_args_test.py" "${CMAKE_CURRENT_SOURCE_DIR}")
-    set_tests_properties(docker_build_args PROPERTIES TIMEOUT 60)
+    set_tests_properties(docker_build_args PROPERTIES TIMEOUT 180)
     glancelot_test_labels(docker_build_args LABELS process)
   endif()
 endif()

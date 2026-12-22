@@ -3,7 +3,8 @@
 # Cache variables:
 #   GLANCELOT_VERSION_SUFFIX  empty, -rc.N or -dev.N; appended to project(VERSION), never edited into it
 #   GLANCELOT_BUILD_KIND      release, rc, dev or local; empty infers it from the suffix (a release is never inferred)
-#   GLANCELOT_GIT_SHA         the full commit SHA, for a build without .git (source archive, Docker); empty asks Git
+#   GLANCELOT_GIT_SHA         the full commit SHA, for a build without .git (source archive, Docker); empty asks Git.
+#                             In a Git checkout it must equal HEAD: release and rc fail otherwise, dev and local use HEAD
 # release and rc builds fail here, at configure time, when the SHA can't be determined. Other builds record "unknown".
 #
 # After include():
@@ -84,12 +85,14 @@ endfunction()
 # reconfigures, and About and --version carry it).
 function(glancelot_provenance_windows_rc out_var)
   set(GLANCELOT_RC_FILEFLAGS "0x0L")
+  set(GLANCELOT_RC_PRIVATE_BUILD "") # the string belongs only with the private-build flag
   if(GLANCELOT_BUILD_KIND_RESOLVED MATCHES "^(rc|dev)$")
     set(GLANCELOT_RC_FILEFLAGS "VS_FF_PRERELEASE")
   elseif(GLANCELOT_BUILD_KIND_RESOLVED STREQUAL "local")
     set(GLANCELOT_RC_FILEFLAGS "VS_FF_PRIVATEBUILD")
+    set(GLANCELOT_RC_PRIVATE_BUILD "VALUE \"PrivateBuild\", \"local build\\0\"")
   endif()
   set(rc "${CMAKE_CURRENT_BINARY_DIR}/provenance/glancelot_version.rc")
-  configure_file("${PROJECT_SOURCE_DIR}/app/glancelot_version.rc.in" "${rc}" @ONLY NEWLINE_STYLE CRLF)
+  configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../app/glancelot_version.rc.in" "${rc}" @ONLY NEWLINE_STYLE CRLF)
   set(${out_var} "${rc}" PARENT_SCOPE)
 endfunction()
