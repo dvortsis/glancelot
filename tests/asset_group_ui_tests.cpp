@@ -20,12 +20,18 @@ using namespace glancelot;
 namespace {
 constexpr int kWait = 10000;
 fs::path nativeOf(const QString& path) { return assets::detail::nativePath(path); }
+struct AskedNames { // written by the worker, read by the test
+    mutable std::mutex mutex;
+    QStringList list;
+    void add(const QString& name) { std::lock_guard lock(mutex); list << name; }
+    QStringList names() const { std::lock_guard lock(mutex); return list; }
+};
 struct FakeTrash final : TrashBackend {
     fs::path bin;
-    std::shared_ptr<QStringList> asked = std::make_shared<QStringList>();
+    std::shared_ptr<AskedNames> asked = std::make_shared<AskedNames>();
     explicit FakeTrash(fs::path folder) : bin(std::move(folder)) {}
     DeleteResult moveToTrash(const MutationTarget& target) override {
-        *asked << assets::detail::displayPath(target.path.filename());
+        asked->add(assets::detail::displayPath(target.path.filename()));
         std::error_code error;
         fs::rename(target.path, bin / target.path.filename(), error);
         return {target.path, error ? DeleteOutcome::Failed : DeleteOutcome::Trashed, error ? error.message() : std::string{}};
@@ -193,7 +199,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "deleteCancel")->hasActiveFocus(), kWait); // the choice never takes default focus
         capture(h, "delete-file-only");
         click(h, item(h, "deleteConfirm"));
-        QTRY_COMPARE_WITH_TIMEOUT(*asked, QStringList{"IMG.CR2"}, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(asked->names(), QStringList{"IMG.CR2"}, kWait);
         QVERIFY(QFile::exists(scene.media.filePath("IMG.jpg")) && QFile::exists(scene.media.filePath("IMG.xmp")));
     }
     void choosingAssetTrashesWhatItShowsAndIsNotRemembered() {
@@ -221,7 +227,7 @@ private slots:
         QCOMPARE(item(h, "deleteScope")->property("text").toString(), QString("3 files"));
         capture(h, "delete-asset");
         click(h, item(h, "deleteConfirm"));
-        QTRY_COMPARE_WITH_TIMEOUT(asked->size(), 3, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(asked->names().size(), 3, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(cr2) && !QFile::exists(jpg) && !QFile::exists(xmp) && QFile::exists(tif), kWait); // the fake notes a file before it moves it
         // The next delete starts file-only again.
         const QString other = scene.touch("next.jpg");
@@ -250,7 +256,7 @@ private slots:
         QVERIFY(flow->property("replanning").toBool());
         QVERIFY(!item(h, "deleteConfirm")->isEnabled());
         QVERIFY(QMetaObject::invokeMethod(flow, "confirmPlan")); // even a direct call is refused
-        QVERIFY(asked->isEmpty());
+        QVERIFY(asked->names().isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "deleteConfirmation"), kWait);
         gate.release();
         QTRY_VERIFY_WITH_TIMEOUT(!flow->property("replanning").toBool(), kWait);
