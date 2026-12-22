@@ -7,8 +7,8 @@ The engine of `docs/contracts/OPERATION-JOURNAL.md`, limited to what `docs/decis
 | Branch, PR | `claude/b2-slim-a`, PR 38 |
 | Original base | `af4b1a3` |
 | `main` merged in at | `c26891d` |
-| Code tip | `dbba34c` (review diff: `git diff c26891d dbba34c`; the handoff is the only other change). Production code is unchanged since `548624e` |
-| Size | 10 files, 2,672 lines added and 1 removed, 1,187 of them tests, without this handoff |
+| Code tip | `d5db06a` (review diff: `git diff c26891d d5db06a`; the handoff is the only other change). Production code is unchanged since `548624e` |
+| Size | 10 files, 2,677 lines added and 1 removed, 1,192 of them tests, without this handoff |
 
 ## What is there
 
@@ -44,15 +44,15 @@ A failed sync makes that log refuse further writes. A failed write is cut off ag
 
 ## Test output
 
-Windows 11, MSVC, Release, at `dbba34c`:
+Windows 11, MSVC, Release, at `d5db06a`:
 
 ```text
 $ ctest -R '^(operation_journal|copy_safety)$'
-1/2 Test #37: copy_safety ......................   Passed    0.91 sec
-2/2 Test #38: operation_journal ................   Passed   22.39 sec
+1/2 Test #37: copy_safety ......................   Passed    0.70 sec
+2/2 Test #38: operation_journal ................   Passed   19.67 sec
 100% tests passed out of 2
 
-operation_journal: Totals: 69 passed, 0 failed, 1 skipped, 0 blacklisted, 22209ms
+operation_journal: Totals: 69 passed, 0 failed, 1 skipped, 0 blacklisted, 19606ms
 SKIP : crashBetweenLinkAndUnlink() Windows moves the file back in one step (MoveFileExW); the link and unlink pair exists only on POSIX.
 ```
 
@@ -87,7 +87,7 @@ Hosted CI on `548624e` is green: `guard`, `core` on Ubuntu and Windows, `viewer`
 | 9 Reported, not retried | `failedMoveBackIsReportedNotRetried`, `occupiedNameIsReported`, `heldFileGoesToTheGivenTrash` |
 | 10 Preimages | `killPoints` (sidecar, new-sidecar), `damagedPreimageStaysUnknown`, `changedFileIsNotSealed`, `preimageOutlivesACrashInReconcile`, `volumeWithoutFileIndex`, `sizeLimitHolds` |
 | 11 In-place replace | `killPoints` (sidecar, away), `windowsReplaceKeepsTheRecordedFileAsBackup`, `crashBetweenLinkAndUnlink` (POSIX) |
-| 12 Bounds | `pruningKeepsWhatIsNeeded`, `sizeLimitHolds` |
+| 12 Bounds | `pruningKeepsWhatIsNeeded`, `sizeLimitHolds`, `displacedOriginalIsPutBackNextStart` (finished, holds a file), `failedMoveBackIsReportedNotRetried` (reconciled, interrupted) |
 | 13 Refusal | `refusedWithoutAJournal` |
 
 The crash cases start a child process that ends itself with `TerminateProcess` or `SIGKILL` at a named step. The parent checks that it really was killed there.
@@ -136,20 +136,26 @@ The engine is new, so the evidence is the reverse: one protection is removed at 
 | `begin` needs the journal lock | 1 | `refusedWithoutAJournal` |
 | A finished state is final | 1 | `recordsRoundTrip` |
 | Only recorded names are removed (mutation: every `.~gl*` beside the target) | 1 | `unrecordedHeldFileIsNeverTouched` |
+| Pruning skips interrupted operations, reconciled ones too | 1 | `failedMoveBackIsReportedNotRetried` |
 | A file can match its record at all | 41 | `recordsRoundTrip`, `tornLastLineIsCutOffByReconcileOnly`, `failedWriteNeverDamagesTheRecord`, `killPoints`, `everythingIsSyncedBeforeTheCallerGoesOn` and 17 more functions |
 
-All 39 make at least one case fail: 38 on Windows, and the hard-link one on Linux, since that code is POSIX-only. The Linux failure:
+All 40 make at least one case fail: 39 on Windows, and the hard-link one on Linux, since that code is POSIX-only. The Linux failure:
 
 ```text
 FAIL!  : crashBetweenLinkAndUnlink() 'report.backups.empty()' returned FALSE. ()
 Totals: 68 passed, 1 failed, 1 skipped, 0 blacklisted, 4752ms
 ```
 
-The first round found a gap: with the second look at a file being sealed removed, all tests still passed. `dbba34c` adds that case, and the row above is from the rerun. The rows for the last two mutations are also from that rerun; the others ran at `548624e`.
+Two gaps came up on the way, and both are closed:
+
+- With the second look at a file being sealed removed, all tests still passed. `dbba34c` adds that case.
+- No test pruned past a finished operation that still holds a file, or past a reconciled interrupted one. `d5db06a` adds both, in `displacedOriginalIsPutBackNextStart` and `failedMoveBackIsReportedNotRetried`.
+
+The mutations these cases concern, and the two about recorded names and matching, were run with the new cases. The others ran at `548624e`. Production code is the same in all of them.
 
 ## Grant check
 
-`git diff --name-only c26891d dbba34c` lists the ten files above and this handoff, nothing else. All are in the packet's grant. The queue row is not touched. There is no new third-party library, no network use and no UI, so the UI design skills did not apply.
+`git diff --name-only c26891d d5db06a` lists the ten files above and this handoff, nothing else. All are in the packet's grant. The queue row is not touched. There is no new third-party library, no network use and no UI, so the UI design skills did not apply.
 
 ## Decisions taken
 
@@ -191,4 +197,4 @@ The first round found a gap: with the second look at a file being sealed removed
 - A copy to a POSIX mount point that is not mounted at the next start. The destination's volume is not recorded, so the target can read as absent.
 - Speed with 100,000 items.
 - Reconcile reads an operation's record only after it takes that operation's lock. `twoProcessesResolveOnce` covers the outcome, but no mutation isolates that order.
-- The case added in `dbba34c` has run on Windows only. On Linux it is covered by hosted `linux-viewer`, for the whole test program.
+- The cases added in `dbba34c` and `d5db06a` were run on Windows. The Linux container run is from before them, so their Linux result is hosted `linux-viewer` on this PR's head, pending when this was written.
