@@ -1299,11 +1299,11 @@ tasks:
   - id: REL-01
     title: Build provenance for releases
     owner: lead
-    state: review
+    state: "done"
     pr: 28
     outcome: "Version from project() plus GLANCELOT_VERSION_SUFFIX, full and short Git SHA, UTC build time and build kind injected at configure or build time; shown in About and printed by --version; Windows file version; Docker image OCI version, revision and created labels and a sha-<full SHA> tag; a release build fails without a SHA"
     acceptance: "docs/RELEASING.md 'Build provenance'; no hand-written SHA in source; fresh review and full gate"
-    state_note: "In review from 2026-12-17 (PR 28); implemented from 2026-11-12 in a cloud session"
+    state_note: "In review from 2026-12-17 (PR 28); implemented from 2026-11-12 in a cloud session Merged December 22, 2026 in PR 40 (98a32a5) after the full gate on f996a2d (docs/verification/INTEGRATE-2/README.md)."
     branch: claude/rel-01-provenance
     handoff: docs/handoff/REL-01-HANDOFF.md
   - id: D1
@@ -1319,7 +1319,7 @@ tasks:
   - id: E1
     title: "RESOURCE-LEDGER part a (ledger, display_manager and texture admission), PR 26"
     owner: lead
-    state: "implementing"
+    state: "review"
     pr: 26
     depends: [PHASE2-CONTRACTS]
     branch: claude/e1-resource-ledger
@@ -1364,14 +1364,14 @@ tasks:
   - id: E6
     title: High contrast and theme contrast (E6 first part)
     owner: lead
-    state: review
+    state: "done"
     pr: 25
     depends: [EN-07]
     branch: claude/e6-contrast
     cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
     outcome: "F052 and F053 native high-contrast detection; light-theme border and placeholder contrast from the UX audit; --window-size clamp. Plural forms, the 540x360 layout and the NVDA and Orca RUNBOOK stay for Phase 4."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E6-HANDOFF.md with the pre-handoff checklist"
-    state_note: "The second part is row E6-PART2."
+    state_note: "The second part is row E6-PART2. Merged December 22, 2026 in PR 40 (98a32a5) after the full gate on f996a2d (docs/verification/INTEGRATE-2/README.md)."
   - id: F3
     title: F072 GPS handoff
     owner: lead
@@ -1386,7 +1386,7 @@ tasks:
   - id: A1
     title: Incremental, cancellable folder listing (PERF-ENUM) and load-more
     owner: lead
-    state: implementing
+    state: "review"
     depends: [PHASE2-CONTRACTS]
     branch: claude/a1-perf-enum
     pr: 7
@@ -1396,7 +1396,7 @@ tasks:
   - id: B1
     title: ASSET-GROUP in copy, move, rename and delete
     owner: lead
-    state: implementing
+    state: "review"
     depends: [PHASE2-CONTRACTS, COPY-SAFETY-01]
     branch: claude/b1-asset-ui
     pr: 16
@@ -1526,7 +1526,7 @@ tasks:
     requirements: [SYS-05]
     owner: lead
     state: ready
-    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately."
+    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately. The second cause of the runner failures, tests kept on efficiency cores, is fixed by scripts/performance-cores.ps1 (PR 40). Take the four non-blocking notes of docs/verification/INTEGRATE-2-REVIEW.md here."
     depends: [EN-01]
     wave: 0
     outcome: "Audit F-108: scripts/build.ps1 -Test and both gate jobs set TEMP and TMP to a new folder per run, outside the checkout, and delete it afterwards; cmake/TestLabels.cmake gives every test its own GLANCELOT_CONFIG_DIR under the build directory, cleared at configure time. One-off: the user deletes the leaked test folders in the account's temporary folder and local application data. Audit F-110, the three partial fixes of PR 31: a self-test for tests/budget_assert.hpp; the cross-volume and real-trash variables are set where a second volume is configured, and the report lists required opt-in tests that skipped and fails the gate on them; a retried test keeps its first attempt's result file (run once, copy the results, then rerun the failures)."
@@ -1547,7 +1547,7 @@ tasks:
     title: Plain-text rendering, no network from the QML engine, full paths for helper programs
     requirements: [SYS-01, SYS-02]
     owner: lead
-    state: implementing
+    state: "review"
     state_note: "In progress on claude/safety-02 (on origin, December 21), stacked on e89400e, the batch 1 head that holds SAFETY-01. It merges after batch 1. Until it merges, briefs, PR text and commit messages stay at this level of detail."
     branch: claude/safety-02
     priority: 1
@@ -1560,7 +1560,7 @@ tasks:
     title: Committed fuzz corpus and a hosted fuzz-smoke job
     requirements: [SYS-02]
     owner: lead
-    state: ready
+    state: "implementing"
     state_note: "Ready since SAFETY-01, which added the fuzz target, merged. A separate lead-owned change (workflow files)."
     depends: [SAFETY-01]
     wave: 1
@@ -1568,6 +1568,7 @@ tasks:
     acceptance: "On a throwaway branch that reverts the bounds check to main's form, fuzz-smoke fails inside its budget from the committed corpus (run URL in the PR); on the fix it passes; docs/RELEASING.md names the long run and its length"
     granted_files: [.github/workflows/build.yml, tests/fuzz/corpus/*, cmake/SafetyTests.cmake, docs/RELEASING.md]
   # ---------------------------------------------------------------- Wave 2
+    branch: "lead/fuzz-smoke"
   - id: LEAD-ANCHORS
     title: One-time lead PR for optional test includes and empty command blocks
     requirements: []  # build plumbing; no requirement row
@@ -1856,12 +1857,13 @@ tasks:
     title: Accessibility and strings, second part (plural forms, 540x360, large text)
     requirements: [UX-11, UX-06]
     owner: lead
-    state: planned
+    state: ready
     depends: [E6]
     wave: 4
     outcome: "December 17 F-024: plural forms and the remaining strings; the 540x360 layout with large targets; fixes found by the screen-reader and text-scale runbooks that F5A writes. From the visual audit (V1-10, reports not yet published): the filmstrip is one Tab stop with Left and Right inside it and keeps the focused tile in view; the Photo, Grid and Both switch is one Tab stop; a focus ring is visible after every Tab press."
     acceptance: "tests/a11y_layout_ui_tests.cpp: at 540x360 and at 200 percent text scale no control in the main window, Settings or the delete dialog is clipped or overlaps another (bounding-box check); a count of 1 and a count of 2 give different, correct strings in the delete dialog; in a 36-photo folder, Tab from the top toolbar reaches the status bar in at most four presses, and after each press one item reports visual focus and its rectangle is inside the window (fails on the base); Right on the focused filmstrip moves to the next tile and keeps it in view; translations/glancelot_en_XA.ts regenerated. The F5A screen-reader and text-scale runbooks have been run by the user on this packet's build, and each failure is fixed or filed. Fresh review and a full gate; docs/handoff/E6-PART2-HANDOFF.md"
     granted_files: ["ui/*.qml (strings and layout constraints)", "ui/Filmstrip.qml (focus policy and keys; after PR 25 merges)", "ui/Main.qml (the view switch's focus policy)", "translations/glancelot_en_XA.ts", "tests/a11y_layout_ui_tests.cpp", "cmake/A11yLayoutTests.cmake", "CMakeLists.txt (one include line)"]
+    state_note: "Also take the non-blocking findings of docs/verification/E6-REVIEW-R2.md."
   - id: E5-REQ
     title: IME and keyboard layouts, and the shortcut conflict view (IN-01, IN-06)
     requirements: [IN-01, IN-06]
@@ -2128,7 +2130,7 @@ tasks:
     title: "The three contrast failures PR 25 leaves (focus ring on filled buttons, the changed-setting dot, the filter pin's on-state)"
     requirements: ["UX-11", "UX-18"]
     owner: "lead"
-    state: "planned"
+    state: ready
     state_note: "Visual audit VIS-10: V2-06, V2-09 (the colour), and the filter pin (reports not yet published). Measured against PR 25 (claude/e6-contrast @ a37c08a), which fixes control borders in all 80 palettes and the fixed hover colour (V1-28): only what it leaves is here. It brings the selection and hover fills to within 1.10:1 of each other, so every selected state now rests on its primary ring or bar. Waits for E6 (PR 25) to merge. The dot's position and the rows that never show it are in SETTINGS-PAGES-POLISH."
     depends: ["E6"]
     wave: 4
@@ -2245,6 +2247,17 @@ tasks:
     outcome: "At 540x360 the filmstrip goes compact, so the photo gets at least half the window height; a compact tile's placeholder text does not run under its badges; in the Both view the grid's Open button is separated from the photo's size label."
     acceptance: "tests/a11y_layout_ui_tests.cpp, shown to fail on the base: at 540x360 the photo area is at least 180 px high; in a compact tile the placeholder text's rectangle does not intersect a badge's; at 800x600 in the Both view there are at least 16 px between Open and the size label. Fresh review and a full gate"
     granted_files: ["ui/Main.qml (the filmstrip's compact state and the status bar's group spacing)", "ui/PhotoGrid.qml (compact tiles)", "tests/a11y_layout_ui_tests.cpp"]
+  - id: DECODER-QOS
+    title: "Photos decode at full speed on hybrid processors"
+    state: "ready"
+    wave: 1
+    owner: "track"
+    depends: []
+    requirements: ["SYS-05"]
+    state_note: "Found on December 22: Windows kept windowless test programs on the efficiency cores of a hybrid laptop, about five times slower. The decoder is a windowless helper process, so it may be slowed in the same way. Not yet measured in the app."
+    outcome: "Measure first, on a hybrid PC with the real app window in front: decode time of generated 24 MP and 64 MP images with the decoder as it is and with execution-speed throttling turned off for it. If throttling costs more than 10 percent, the viewer turns it off (SetProcessInformation, ProcessPowerThrottling) for the decoder that serves the photo on screen, and leaves background thumbnail work to Windows. If not, record the figures and close the row."
+    acceptance: "docs/verification/DECODER-QOS/README.md holds both sets of figures, five runs each, medians and spread. If the change is made: a Windows test reads the state of the decoder that serves the photo on screen and fails with the call removed; other systems are unchanged; a failed call is ignored without a message. Fresh review and a full gate."
+    granted_files: ["src/app/decode_client.cpp", "src/app/decode_client.hpp", "tests/decode_client_tests.cpp", "docs/verification/DECODER-QOS/*", "docs/handoff/DECODER-QOS-HANDOFF.md"]
 next_milestone: "1.0; milestone records are row MILESTONES, order is in docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 # History: priority_order to priority_amendment are the October 2026 order. The current order is current_cycle.
 priority_order: [PATH-BAR-01, PANES-01, GRID-PREVIEW-01, FILE-GRID-01, DELETE-01, DELETE-KEYS-01, GRID-SEARCH-01, GRID-DENSITY-01, UI-SETTINGS-01, TOPBAR-THEME-01, PLATFORM-01, CACHE-01, IO-01, FAVORITES-01, FILTER-01, META-HUD-01, ANIM-01, RENAME-01, COPY-MOVE-01, INPUT-02, FORMAT-02, MONITOR-OUTPUT-01]
