@@ -858,8 +858,8 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     if (raw) {
         record.fileFormat = info.suffix().toUpper();
     } else {
-        QImageReader reader(&source);
-        if (detail::selectListedFormat(reader)) {
+        QImageReader reader;
+        if (detail::selectFormat(reader, source)) {
             record.fileFormat = QString::fromLatin1(reader.format()).toUpper();
             size = reader.size();
             transform = reader.transformation();

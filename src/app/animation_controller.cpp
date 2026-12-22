@@ -204,8 +204,8 @@ void AnimationController::jumpToFrame(int frame) {
             // Lazy load frame on demand if not cached
             QFile source;
             detail::openSharedRead(source, d->filePath); // never blocks delete or rename-away (EN-11)
-            QImageReader reader(&source);
-            if (!detail::isRawFile(d->filePath) && detail::selectListedFormat(reader) && reader.jumpToImage(frame)) {
+            QImageReader reader;
+            if (!detail::isRawFile(d->filePath) && detail::selectFormat(reader, source) && reader.jumpToImage(frame)) {
                 QImage img = reader.read();
                 if (!img.isNull()) {
                     if (frame < d->frameCache.size()) {
@@ -291,8 +291,8 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
         QFile source;
         const bool raw = detail::isRawFile(filePath);
         if (!raw) detail::openSharedRead(source, filePath);
-        QImageReader reader(&source);
-        const bool readable = !raw && detail::selectListedFormat(reader);
+        QImageReader reader;
+        const bool readable = !raw && detail::selectFormat(reader, source);
         const QString fmt = readable ? QString::fromLatin1(reader.format()).toLower() : QString();
         const int count = readable ? reader.imageCount() : 0;
 
