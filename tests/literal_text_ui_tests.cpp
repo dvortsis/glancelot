@@ -224,12 +224,15 @@ private slots:
         QVERIFY2(found.size() == problems, qPrintable(found.join('\n')));
     }
 
+    // File text is shown as plain text in the metadata inspector: values, and the keyword a PNG names its field with.
     void metadataAppearsLiterally() {
         QTemporaryDir folder;
         QImage image(64, 48, QImage::Format_RGB32);
         image.fill(Qt::darkCyan);
         const QString keyword = QStringLiteral("<b>key</b>");
+        const QString title = QStringLiteral("<b>bold</b> <i>italic</i> <font color=\"red\">red</font>");
         image.setText(keyword, tagged);
+        image.setText(QStringLiteral("Title"), title);
         const QString path = folder.filePath(QStringLiteral("photo.png"));
         QVERIFY(image.save(path));
         Harness h;
@@ -237,8 +240,9 @@ private slots:
         h.window->resize(1400, 900);
         h.viewer.setMetadataVisible(true);
         h.viewer.open(path);
-        QTRY_VERIFY_WITH_TIMEOUT(!textsShowing(h.window, tagged).isEmpty() && !textsShowing(h.window, keyword).isEmpty(), 15000);
-        for (const QString& text : {tagged, keyword})
+        QTRY_VERIFY_WITH_TIMEOUT(!textsShowing(h.window, tagged).isEmpty() && !textsShowing(h.window, keyword).isEmpty()
+                                 && !textsShowing(h.window, title).isEmpty(), 15000);
+        for (const QString& text : {tagged, keyword, title})
             for (QObject* item : textsShowing(h.window, text)) QVERIFY2(drawnLiterally(item, text), item->metaObject()->className());
     }
     void fileNamesAppearLiterally() {
