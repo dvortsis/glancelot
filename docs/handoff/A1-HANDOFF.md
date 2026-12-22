@@ -3,7 +3,7 @@
 PR 1 of 2 for A1 (PERF-ENUM + F016). The continuation beyond the 100k cap ("Show more") is the stacked PR 2, as the lead approved. It has its own section in this file on its branch.
 
 - **Branch:** `claude/a1-perf-enum`
-- **Code tip:** `569daf9`, after the fifth review's fix. Commits after it change only this file and `docs/verification/A1/`. The fifth review was against `5530197`, the fourth against `7fbee60`.
+- **Code tip:** `9c60dd1`, after the sixth review's notes. Commits after it change only this file and `docs/verification/A1/`. The sixth review was against `bbfbcb4`, the fifth against `5530197`, the fourth against `7fbee60`.
 - **Exact base:** `c46cd04`, the `main` commit merged in `7e4ecca` at the lead's request (batch 3, with PR 48). One conflict, resolved by hand; see the fifth review. Before that it was `c26891d`, merged in `2df3733`, and `15a8fe8`, merged in `56f4a02`. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
 - **PR:** https://github.com/dvortsis/glancelot/pull/7
 
@@ -43,6 +43,46 @@ The "after" lines are in `docs/verification/A1/traces-after.txt` (`902a765`, gat
 - 10k "done" varies with the machine: 512 to 562 ms in my run, 460 to 512 in the reviewer's, and 919 and 920 in the reviewer's busier targeted run. It is almost all identity probes.
 - At 100k the identity baseline is over its byte budget, so no probes run and "done" follows the definitive order closely.
 - Closing during arrival took 13 ms against 29 ms before. The worker stopped at 1279 entries with a 1024-row queue.
+
+## Sixth review: APPROVED with notes, and what changed
+
+`docs/verification/A1-REVIEW-R6.md` on `claude/review-a1-r6` (`de48446`), against `bbfbcb4`. No blocking finding. The lead asked for its notes R6-N1, N2 and N3 before the merge. Fail-before evidence is in `docs/verification/A1/mutations-review6.txt`.
+
+**R6-N1.** A double-click within about 0.3 s of a wheel notch selected the photo and didn't open it.
+
+The review suggested `onMovementEnded`, which cleared the first click. That line is gone, but it wasn't the cause: with it removed, the new test still failed. This is what happens to the two presses, logged from the test:
+
+1. While a wheel notch moves the view, `GridView.moving` is true. A press then only stops the view. The view keeps the press and its release, so the item under the pointer gets neither, and nothing is selected. This is Qt's behaviour, on `main` too.
+2. The second press reaches the item, and Qt reports it as a double-click, because it comes soon after the first.
+3. `main` opens whatever is under the second press. This branch asks for the first click's file, had none, and made a single click of the second press.
+
+The passive handler over the grid sees every press, whoever keeps it. It now notes the file under each press (`beginPress`). If an item gets the press, the item's own record replaces that note. If not, the note becomes the first click when the button is let go (`endPress`), without selecting anything.
+
+The rule for the second press:
+
+| Between the two presses | Result |
+| --- | --- |
+| Both on the same file, whatever the view did | It opens |
+| Rows moved by the listing, pointer still at the first item's place | The first click's file opens, as before |
+| The user scrolled, and the second press is on another file | Nothing opens. The second press is a click of its own |
+| The second press is on another photo after one that only stopped the view | Nothing opens. That photo is selected |
+
+**R6-N2.** A cancelled touch, and a release after a dialog opened, now select nothing. A cancel is told from an item that the rows took away by whether the file is still in the item's row.
+
+**R6-N3.** After a zoom or a resize, the first item's old place no longer counts. Only the same file under the pointer does.
+
+**Checks,** Windows, offscreen, performance cores, in a build slot:
+
+```text
+perf_enum_ui     111 passed, 0 failed, 2 skipped, 311 s of the 800 s limit
+literal_text_ui   79 passed, 0 failed
+new cases         15 passed, 0 failed (two of them were added after the full run above; same ui/PhotoGrid.qml)
+input_ui         not run yet: the full gate holds the lock
+```
+
+- Without the fix, 7 of the 13 cases in the three test functions fail. The other 6 are guards.
+- 23 of 25 mutations are caught. The two survivors each remove a guard that a cancelled press now also covers: `r6-release-behind-a-dialog`, and `r5-drag-is-a-click`, which was caught before this round. Both guards stay for a press whose item the rows took away, because such an item gets no cancel that counts. That combination isn't tested.
+- A double-click with Ctrl or Shift, the review's `own5`, is still untested.
 
 ## Fifth review: CHANGES REQUIRED, and what changed
 
@@ -221,7 +261,7 @@ The totals now come from the selected keys, once, and are kept until the rows or
 
 ## Files changed
 
-**Fifth round.** This round's own commits, `729e127` and `b0e7385`, change `tests/perf_enum_ui_tests.cpp` and `ui/PhotoGrid.qml`, both in the PR's grant. `git diff --name-only 5530197..569daf9` also lists everything the merge of `main` brought in.
+**Fifth round.** This round's own commits, `729e127` and `b0e7385`, change `tests/perf_enum_ui_tests.cpp` and `ui/PhotoGrid.qml`, both in the PR's grant, as do `569daf9` (the test only) and the sixth round's `9c60dd1`. `git diff --name-only 5530197..569daf9` also lists everything the merge of `main` brought in.
 
 **Fourth round.** This round's own changes, from `7fbee60` to `86ffe14`:
 
