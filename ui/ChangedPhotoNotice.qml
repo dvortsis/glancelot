@@ -23,22 +23,21 @@ Rectangle {
     Flickable {
         id: scroller
         objectName: "changedPhotoScroller"
-        anchors { fill: parent; leftMargin: Theme.gapLg; rightMargin: Theme.gapLg; topMargin: notice.verticalPadding; bottomMargin: notice.verticalPadding }
+        anchors { fill: parent; leftMargin: Theme.gapLg; rightMargin: Theme.gapXxs; topMargin: notice.verticalPadding; bottomMargin: notice.verticalPadding }
         contentWidth: width
         contentHeight: row.implicitHeight
         clip: true
         interactive: notice.overflows
         boundsBehavior: Flickable.StopAtBounds
         activeFocusOnTab: notice.overflows
-        ScrollBar.vertical: UiScrollBar { parent: notice; anchors { top: scroller.top; bottom: scroller.bottom; right: notice.right }
-                                          policy: notice.overflows ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+        ScrollBar.vertical: UiScrollBar { policy: notice.overflows ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff } // in the text's right margin
         function scrollBy(step) { contentY = Math.max(0, Math.min(contentHeight - height, contentY + step)) }
         Keys.onShortcutOverride: event => event.accepted = notice.overflows && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)
         Keys.onUpPressed: scrollBy(-Theme.textSmall * 2)
         Keys.onDownPressed: scrollBy(Theme.textSmall * 2)
         RowLayout {
             id: row
-            width: scroller.width
+            width: scroller.width - (Theme.gapLg - Theme.gapXxs)
             spacing: Theme.gapSm
             UiIcon { name: "alert"; color: Theme.danger; Layout.alignment: notice.overflows ? Qt.AlignTop : Qt.AlignVCenter }
             Label {

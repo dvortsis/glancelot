@@ -130,6 +130,7 @@ struct Worker {
     QElapsedTimer clock;
     Worker() {
         clock.start(); set("{}");
+        hooks.baselineDeadlineMs = 60000; // decode after the watcher's first look, so a change made once the photo shows is seen as one
         hooks.decoderProgram = QCoreApplication::applicationDirPath() + "/fs_watch_decoder_fixture";
 #ifdef Q_OS_WIN
         hooks.decoderProgram += ".exe";
@@ -480,6 +481,7 @@ private slots:
     void aBackgroundCheckThatFailsKeepsThePhoto() { // the watcher's first look is late, and the decoder trips on the check
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker;
         auto release = std::make_shared<std::atomic_bool>(false); const QString held = QDir::cleanPath(folder.dir.path());
+        worker.hooks.baselineDeadlineMs = 0; // the shipped fallback: decode after 100 ms without that look
         worker.hooks.options.read = [release, held](const QString& path, std::stop_token stop) {
             while (QDir::cleanPath(path) == held && !release->load() && !stop.stop_requested()) QThread::msleep(2); // sleep-ok: test gate on the watcher's thread
             return fs_watch::snapshot(path, stop);
