@@ -5,6 +5,8 @@ Reads <build>/Testing/Temporary/LastTest.log, which records every attempt of eve
 only the last one), and the QTest result files (*-results.txt) that the test commands write. Reports:
 
 - failing tests, with the QTest functions that failed (FAIL! lines), as ::error:: annotations;
+- tests ctest could not start, which appear only in LastTestsFailed.log;
+- timing budgets missed under GLANCELOT_BUDGET_ADVISORY=1 (tests/budget_assert.hpp), as ::warning:: annotations;
 - tests that passed only on a retry (--repeat until-pass), as ::warning:: annotations, so a flake is visible
   instead of hidden by the retry.
 
@@ -19,6 +21,7 @@ from pathlib import Path
 
 ATTEMPT = re.compile(r"^\d+/\d+ Testing: (?P<name>\S+)\s*$")
 OUTCOME = re.compile(r"^Test (?P<result>Passed|Failed)\.\s*$")
+BUDGET = re.compile(r"BUDGET-ADVISORY (?P<detail>.+)$")
 QTEST_FAIL = re.compile(r"^FAIL!\s*:\s*(?P<function>\S+)")
 
 
@@ -52,6 +55,28 @@ def failed_functions(build_dir):
     return found
 
 
+def missed_budgets(build_dir):
+    """(result-file stem, detail) for every advisory budget miss."""
+    found = []
+    for path in sorted(Path(build_dir).rglob("*-results.txt")):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        found += [(path.name[: -len("-results.txt")], m.group("detail").strip())
+                  for m in map(BUDGET.search, text.splitlines()) if m]
+    return found
+
+
+def not_started(build_dir, runs):
+    """Failed tests with no attempt in LastTest.log, such as a missing executable. Lines are '<number>:<name>'."""
+    path = Path(build_dir) / "Testing" / "Temporary" / "LastTestsFailed.log"
+    if not path.exists():
+        return []
+    names = {line.partition(":")[2].strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines()}
+    return sorted(name for name in names if name and name not in runs)
+
+
 def functions_for(test, functions):
     # Result files are named after the test, with '_' or '-' between words.
     key = test.replace("_", "-")
@@ -63,6 +88,7 @@ def report(build_dir, title):
     if not log.exists():
         return [f"## {title}", "", f"No `{log.as_posix()}`: ctest did not run."], []
     runs = attempts(log.read_text(encoding="utf-8", errors="replace"))
+    runs.update({name: [] for name in not_started(build_dir, runs)})
     functions = failed_functions(build_dir)
     failed = sorted(name for name, outcomes in runs.items() if not outcomes or outcomes[-1] != "Passed")
     retried = sorted(name for name, outcomes in runs.items()
@@ -82,6 +108,13 @@ def report(build_dir, title):
         for name in retried:
             lines.append(f"- `{name}`: {' then '.join(runs[name])}")
             annotations.append(f"::warning title=Passed on retry::{name} ({' then '.join(runs[name])})")
+        lines.append("")
+    budgets = missed_budgets(build_dir)
+    if budgets:
+        lines += ["### Timing budgets missed (advisory on this runner)", ""]
+        for name, detail in budgets:
+            lines.append(f"- `{name}`: {detail}")
+            annotations.append(f"::warning title=Timing budget missed::{name}: {detail}")
         lines.append("")
     return lines, annotations
 

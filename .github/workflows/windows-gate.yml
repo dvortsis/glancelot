@@ -106,27 +106,31 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:RUNNER_TOOL_CACHE 'glancelot-qt'
           $qt = Join-Path $root '6.8.3\msvc2022_64'
-          $proof = @('lib\cmake\Qt6Quick\Qt6QuickConfig.cmake', 'lib\cmake\Qt6ShaderTools\Qt6ShaderToolsConfig.cmake',
+          # Written only after aqt exits 0, so an interrupted or failed install is never reused.
+          $marker = Join-Path $qt 'glancelot-install-complete'
+          $proof = @('lib\cmake\Qt6\Qt6Config.cmake', 'bin\Qt6Core.dll', 'lib\cmake\Qt6Quick\Qt6QuickConfig.cmake', 'lib\cmake\Qt6ShaderTools\Qt6ShaderToolsConfig.cmake',
                      'plugins\imageformats\qwebp.dll', 'plugins\imageformats\qtiff.dll')
           $complete = { -not @($proof | Where-Object { -not (Test-Path -LiteralPath (Join-Path $qt $_)) }) }
-          if (-not (& $complete)) {
+          if (-not ((Test-Path -LiteralPath $marker) -and (& $complete))) {
               $venv = Join-Path $env:RUNNER_TOOL_CACHE 'glancelot-aqt-3.3.0'
-              if (-not (Test-Path -LiteralPath (Join-Path $venv 'Scripts\python.exe'))) {
-                  python -m venv $venv; if ($LASTEXITCODE) { throw 'venv failed' }
-                  & (Join-Path $venv 'Scripts\python.exe') -m pip install --disable-pip-version-check aqtinstall==3.3.0
+              $py = Join-Path $venv 'Scripts\python.exe'
+              $aqt = if (Test-Path -LiteralPath $py) { & $py -c "import importlib.metadata as m; print(m.version('aqtinstall'))" 2>$null }
+              if ("$aqt".Trim() -ne '3.3.0') {
+                  python -m venv --clear $venv; if ($LASTEXITCODE) { throw 'venv failed' }
+                  & $py -m pip install --disable-pip-version-check aqtinstall==3.3.0
                   if ($LASTEXITCODE) { throw 'aqtinstall install failed' }
               }
-              $py = Join-Path $venv 'Scripts\python.exe'
+              $installed = $false
               # download.qt.io has served a corrupted qtbase archive to this machine; aqt checks every hash, so a
               # mirror is only a fallback for availability, never for trust.
               foreach ($base in @('', 'https://qt.mirror.constant.com/')) {
                   if (Test-Path -LiteralPath $qt) { Remove-Item -Recurse -Force -LiteralPath $qt }
                   $baseArgs = if ($base) { @('--base', $base) } else { @() }
                   & $py -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O $root @baseArgs -m qtshadertools qtimageformats --archives qtbase qtdeclarative qtshadertools qtimageformats
-                  if ($LASTEXITCODE -eq 0 -and (& $complete)) { break }
+                  if ($LASTEXITCODE -eq 0 -and (& $complete)) { Set-Content -LiteralPath $marker '6.8.3 aqt 3.3.0'; $installed = $true; break }
                   Write-Warning "Qt install from '$(if ($base) { $base } else { 'download.qt.io' })' failed"
               }
-              if (-not (& $complete)) { throw "Qt install in $qt is incomplete" }
+              if (-not $installed) { throw "Qt install in $qt failed from every source" }
           }
           "GATE_QT=$qt" >> $env:GITHUB_ENV
       - name: Full gates under the machine gate lock
@@ -159,7 +163,7 @@ jobs:
           $summary = @("## Gate for ``$env:GATE_REF`` at ``$env:GATE_SHA``", '',
               "- Windows ``scripts/build.ps1 -Test``: $(if ($result.windows) {'PASS'} else {'FAIL'}) ($($result.windowsSeconds)s)")
           if ($env:RUN_DOCKER -eq 'true') { $summary += "- Docker build gate: $(if ($null -eq $result.docker) {'not run'} elseif ($result.docker) {'PASS'} else {'FAIL'}) ($($result.dockerSeconds)s)" }
-          $summary += "- Opt-in suites: Recycle Bin smoke on; cross-volume $(if ($env:GLANCELOT_CROSS_VOLUME_DIR) {'on'} else {'off (no GLANCELOT_CROSS_VOLUME_DIR variable)'})"
+          $summary += "- Opt-in suites: Recycle Bin smoke requested; cross-volume $(if ($env:GLANCELOT_CROSS_VOLUME_DIR) {'requested (copy_move-results.txt shows whether it ran or skipped)'} else {'off (no GLANCELOT_CROSS_VOLUME_DIR variable)'})"
           $summary += '', '```'
           $summary += Select-String -Path (Join-Path $logs 'windows-gate.log') -Pattern 'tests passed|tests failed|\*\*\*Failed|\*\*\*Timeout|Test +#\d+: .*(Failed|Timeout)' | ForEach-Object { $_.Line.Trim() }
           $summary += '```', ''

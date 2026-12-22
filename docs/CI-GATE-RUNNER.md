@@ -33,7 +33,8 @@ A failure seen only on the hosted job is triaged against the authoritative **lea
 Every job that runs the viewer suite (the two `build.yml` viewer jobs, Windows and Linux, and both gate jobs) ends with `scripts/ci/ctest_report.py`. It reads every attempt from `Testing/Temporary/LastTest.log` and the QTest result files, and writes to the run summary:
 
 - each failed test, with the QTest functions that failed (also an `::error::` annotation);
-- each test that passed only on a retry (`--repeat until-pass:2` in `build.yml`), as a `::warning::` annotation, so a flake is visible instead of hidden by the retry.
+- each test that passed only on a retry (`--repeat until-pass:2` in `build.yml`), as a `::warning::` annotation, so a flake is visible instead of hidden by the retry. The retry overwrites the QTest result file, so the function that failed first is not named;
+- each timing budget missed on a hosted runner, as a `::warning::` annotation.
 
 The JUnit XML (`ctest-junit.xml`), `LastTest.log` and the `*-results.txt` files are uploaded as run artifacts. Evidence in the repository links the run instead of copying raw logs.
 
@@ -42,7 +43,7 @@ The JUnit XML (`ctest-junit.xml`), `LastTest.log` and the `*-results.txt` files 
 The repository is public, so these steps are done by hand.
 
 1. **Lock down fork workflows.** In GitHub, open the repository's *Settings → Actions → General*. Under *Approval for running fork pull request workflows from contributors*, choose **Require approval for all external contributors**. Never add a `pull_request` trigger to `windows-gate.yml`: pull-request workflows would run untrusted code on this PC.
-2. **Install the runner.**
+2. **Install the runner.** Python 3 must be on the PATH as `python`, and the runner must run under the same Windows account as local builds: another account cannot remove this account's stale lock files.
    1. Open *Settings → Actions → Runners → New self-hosted runner → Windows x64*.
    2. In a new empty folder, `C:\actions-runner-glancelot`, run the download, hash-check and extract commands that page shows.
    3. Configure:

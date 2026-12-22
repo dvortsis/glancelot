@@ -268,7 +268,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(),5000);
         QElapsedTimer close;close.start();viewer.reset();
         const auto elapsed=close.elapsed();qInfo()<<"blocked discovery controller close ms"<<elapsed;
-        QVERIFY2(elapsed<2000,"Controller shutdown must remain bounded while discovery is blocked");
+        GLANCELOT_BUDGET_VERIFY2(elapsed<2000,"Controller shutdown must remain bounded while discovery is blocked");
         QVERIFY(!gate->finished.load());gate->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(gate->finished.load(),3000);
     }
