@@ -1,0 +1,15 @@
+********* Start testing of CopySafetyTests *********
+PASS   : CopySafetyTests::initTestCase()
+PASS   : CopySafetyTests::aliasFolderSameFileIsRefused()
+PASS   : CopySafetyTests::substDriveSameFileIsRefused()
+PASS   : CopySafetyTests::substDriveFolderMoveIntoItselfKeepsEverything()
+PASS   : CopySafetyTests::aliasFolderMoveIntoItselfKeepsEmptySubfolder()
+PASS   : CopySafetyTests::hardLinkIsTheSameFile()
+SKIP   : CopySafetyTests::fileSymlinkToTargetIsRefused() This account cannot create symbolic links (Windows without Developer Mode).
+PASS   : CopySafetyTests::replaceKeepsAttributesPermissionsAndStreams()
+PASS   : CopySafetyTests::replaceKeepsRestrictivePermissions()
+PASS   : CopySafetyTests::overwriteLongPath()
+PASS   : CopySafetyTests::overwriteLongFileName()
+PASS   : CopySafetyTests::cleanupTestCase()
+Totals: 11 passed, 0 failed, 1 skipped, 0 blacklisted, 451ms
+********* Finished testing of CopySafetyTests *********

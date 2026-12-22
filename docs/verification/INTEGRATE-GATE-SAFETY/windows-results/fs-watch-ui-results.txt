@@ -1,0 +1,6 @@
+********* Start testing of FSWatchUiTests *********
+PASS   : FSWatchUiTests::initTestCase()
+PASS   : FSWatchUiTests::workspaceRefreshAndTextModalPrecedence()
+PASS   : FSWatchUiTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 3269ms
+********* Finished testing of FSWatchUiTests *********

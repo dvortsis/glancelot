@@ -1,0 +1,17 @@
+********* Start testing of MonitorCustomizationUiTests *********
+PASS   : MonitorCustomizationUiTests::initTestCase()
+PASS   : MonitorCustomizationUiTests::everyRealPaneMigratesAndReturnsWithoutDuplication()
+PASS   : MonitorCustomizationUiTests::nativeHostCloseAndEscapePreserveController()
+PASS   : MonitorCustomizationUiTests::detachedCanvasPopupAndFrozenCloseHaveVisibleFeedback()
+PASS   : MonitorCustomizationUiTests::selectionAndDecodedCanvasSurviveRepeatedMigration()
+SKIP   : MonitorCustomizationUiTests::nativeUiEvidence() Native screenshots are an explicit separate run.
+PASS   : MonitorCustomizationUiTests::recoveryKeyPointerAndPaletteShareLockedRouting()
+PASS   : MonitorCustomizationUiTests::realGridRetainsFocusScrollAndContentAcrossMigration()
+PASS   : MonitorCustomizationUiTests::busyDragFailureRestoresTheSavedHostGeometry()
+PASS   : MonitorCustomizationUiTests::settingsWorkspaceEntryOpensMonitorDialog()
+PASS   : MonitorCustomizationUiTests::parameterizedDetachConfirmsTheDestinationBeforeMoving()
+PASS   : MonitorCustomizationUiTests::actualImportAndResetReloadCoordinatorPreferences()
+PASS   : MonitorCustomizationUiTests::registryRouteAndLockedPredicateRemainShared()
+PASS   : MonitorCustomizationUiTests::cleanupTestCase()
+Totals: 13 passed, 0 failed, 1 skipped, 0 blacklisted, 24383ms
+********* Finished testing of MonitorCustomizationUiTests *********

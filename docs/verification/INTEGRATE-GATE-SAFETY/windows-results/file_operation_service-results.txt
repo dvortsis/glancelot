@@ -1,0 +1,15 @@
+********* Start testing of FileOperationServiceTests *********
+PASS   : FileOperationServiceTests::initTestCase()
+PASS   : FileOperationServiceTests::signalsAndResultMaps()
+PASS   : FileOperationServiceTests::supersededPlanCannotBeConfirmed()
+PASS   : FileOperationServiceTests::confirmAfterCancelReturnsFalse()
+PASS   : FileOperationServiceTests::busyRejectsNewWorkAndCancelStopsBeforeNextItem()
+PASS   : FileOperationServiceTests::changedBetweenPlanAndConfirmIsReported()
+PASS   : FileOperationServiceTests::windowsRefusesPermanentDeletion()
+PASS   : FileOperationServiceTests::realTrashSmoke()
+SKIP   : FileOperationServiceTests::realTrashOtherMount() POSIX only (Windows volumes have their own Recycle Bin; see substDriveRefusesWithoutDeleting)
+PASS   : FileOperationServiceTests::realTrashLockedFileStays()
+PASS   : FileOperationServiceTests::substDriveRefusesWithoutDeleting()
+PASS   : FileOperationServiceTests::cleanupTestCase()
+Totals: 11 passed, 0 failed, 1 skipped, 0 blacklisted, 2503ms
+********* Finished testing of FileOperationServiceTests *********

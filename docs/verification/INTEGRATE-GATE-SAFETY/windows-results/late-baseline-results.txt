@@ -1,0 +1,9 @@
+********* Start testing of LateBaselineTests *********
+PASS   : LateBaselineTests::initTestCase()
+PASS   : LateBaselineTests::lateBaselineKeepsInFlightFolderOpen()
+PASS   : LateBaselineTests::lateBaselineRefreshKeepsNewerMessage()
+PASS   : LateBaselineTests::lateBaselineDuringDecodeRestartsOnce()
+PASS   : LateBaselineTests::sharedReaderAllowsRenameAndDelete()
+PASS   : LateBaselineTests::cleanupTestCase()
+Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 1938ms
+********* Finished testing of LateBaselineTests *********

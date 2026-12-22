@@ -1,0 +1,12 @@
+********* Start testing of GridDensityTests *********
+PASS   : GridDensityTests::initTestCase()
+PASS   : GridDensityTests::initialBucketsAndSelection()
+PASS   : GridDensityTests::selectAllAndClearSelection()
+PASS   : GridDensityTests::invertSelectionAcrossStates()
+PASS   : GridDensityTests::selectedBytesAndFormatting()
+PASS   : GridDensityTests::emptyDirectoryHandling()
+PASS   : GridDensityTests::selectionWithFoldersAndZeroBytes()
+PASS   : GridDensityTests::sizeBucketClampingAndStepping()
+PASS   : GridDensityTests::cleanupTestCase()
+Totals: 9 passed, 0 failed, 0 skipped, 0 blacklisted, 158ms
+********* Finished testing of GridDensityTests *********
