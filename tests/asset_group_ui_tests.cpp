@@ -458,6 +458,33 @@ private slots:
         QCOMPARE(h.object("transferFlow")->property("failures").toList().size(), 2); // p1.bin and Album; Sub isn't repeated
         capture(h, "copy-results-cancelled");
     }
+    // Items that Cancel left unstarted count as not copied, in the title as in the line below it.
+    void aCancelCountsWhatNeverStarted_data() {
+        QTest::addColumn<bool>("warningOnly");
+        QTest::newRow("cancelled within the second file") << false;
+        QTest::newRow("cancelled after a kept original") << true;
+    }
+    void aCancelCountsWhatNeverStarted() {
+        QFETCH(bool, warningOnly);
+        Scene scene;
+        const QStringList paths{scene.touch("a.bin"), scene.touch("b.bin"), scene.touch("c.bin")};
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        auto* service = h.viewer.copyMoveService();
+        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
+        copy_safety::setFaultHookForTesting([service, warningOnly](copy_safety::FaultPoint point, const QString& path, qint64) {
+            using copy_safety::FaultPoint;
+            if (point == (warningOnly ? FaultPoint::RemoveSource : FaultPoint::AfterChunk) && path.endsWith(warningOnly ? "a.bin" : "b.bin"))
+                QMetaObject::invokeMethod(service, [service] { service->cancel(); }, Qt::BlockingQueuedConnection);
+            return point == FaultPoint::BeforeRename || point == FaultPoint::RemoveSource;
+        });
+        startPaste(h, paths, scene.target.path(), warningOnly ? "markCut" : "markCopy");
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
+        const QString shown = textIn(h.window->contentItem());
+        QVERIFY2(shown.contains(warningOnly ? "2 items weren't moved" : "2 items weren't copied"), qPrintable(shown));
+        QVERIFY2(shown.contains(warningOnly ? "1 of 3 items were moved." : "1 of 3 items were copied."), qPrintable(shown));
+        QVERIFY(shown.contains("still where they were"));
+    }
     // Skip runs only what doesn't collide, and only that is counted.
     void skippedItemsAreNotCounted() {
         Scene scene;

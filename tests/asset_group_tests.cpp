@@ -1657,6 +1657,37 @@ private slots:
         QCOMPARE(failuresOf(finished).size(), 2); // the inner folder, and the one that is therefore incomplete
         QVERIFY(failuresOf(finished)[0].startsWith("A: InsideItself"));
     }
+    // A link in the source that leads back to a folder around it. Windows enters junctions, so without a check it goes round.
+    void aLinkBackUpTheSourceIsNotFollowed_data() {
+        QTest::addColumn<bool>("move");
+        QTest::newRow("copy") << false;
+        QTest::newRow("move, file by file") << true;
+    }
+    void aLinkBackUpTheSourceIsNotFollowed() {
+        QFETCH(bool, move);
+        QTemporaryDir source, target;
+        const QString album = source.filePath("Album"), loop = album + "/loop";
+        QVERIFY(QDir().mkpath(album));
+        touch(source, "Album/a.txt", "before");
+        touch(source, "Album/z.txt", "after");
+        QVERIFY(cstest::makeFolderAlias(album, loop));
+        const auto removeLoop = qScopeGuard([&] { cstest::removeFolderAlias(loop); });
+        FaultHookScope hook([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::BeforeRename; });
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({album}, target.path(), move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(cstest::entriesIn(target.filePath("Album")), (QStringList{"a.txt", "z.txt"})); // each file once, where it belongs
+        QCOMPARE(contents(target.filePath("Album/z.txt")), QByteArray("after"));
+#ifdef Q_OS_WIN
+        const QString why = "loop: Loop: this link leads back to a folder it is in.";
+#else
+        const QString why = "loop: Cannot open source file."; // a symbolic link to a folder is never entered
+#endif
+        QCOMPARE(failuresOf(finished), (QStringList{why, "Album: Incomplete: not everything in this folder was transferred."}));
+        QCOMPARE(service.totalItems(), 4);
+        QVERIFY(QFileInfo::exists(album));
+    }
     void aDeepTreeIsCopiedAndABottomlessOneIsReported_data() {
         QTest::addColumn<int>("levels");
         QTest::addColumn<bool>("copied");

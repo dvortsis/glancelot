@@ -2993,6 +2993,10 @@
         <source>The copy couldn&apos;t be saved to the disk, so it was removed. The original is unchanged.</source>
         <translation>[Thé çõpý çõûldñ&apos;t bé sàvéd tõ thé dîsk, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
     </message>
+    <message>
+        <source>It leads back to a folder it&apos;s in, so it was skipped.</source>
+        <translation>[Ît léàds bàçk tõ à fõldér ît&apos;s îñ, sõ ît wàs skîppéd.]</translation>
+    </message>
 </context>
 <context>
     <name>TransferHud</name>

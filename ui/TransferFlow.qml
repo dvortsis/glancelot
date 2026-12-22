@@ -33,7 +33,8 @@ Item {
     property var batchItems: ({})
     property int batchTotal: 0
     property int transferredCount: 0
-    property int untransferredCount: 0
+    // Items Cancel left unstarted report nothing, so this comes from the total, not from what reported.
+    readonly property int untransferredCount: batchTotal - transferredCount
     property bool someIncomplete: false // a folder of which only part was copied or moved
     property bool awaitingBatch: false
     property bool resultIsMove: false
@@ -122,7 +123,6 @@ Item {
         batchItems = running
         batchTotal = total
         transferredCount = 0
-        untransferredCount = 0
         someIncomplete = false
         resultIsMove = wasMove
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
@@ -150,6 +150,7 @@ Item {
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")
         if (error.startsWith("BrokenLink")) return qsTr("It's a link to something that no longer exists, so it was skipped.")
+        if (error.startsWith("Loop")) return qsTr("It leads back to a folder it's in, so it was skipped.")
         if (error.startsWith("TooDeep")) return qsTr("Its folders are nested too deeply.")
         if (error.startsWith("Cancelled")) return qsTr("Stopped before it finished. The original is unchanged.")
         if (error.startsWith("Incomplete")) return resultIsMove ? qsTr("Not everything in this folder was moved.") : qsTr("Not everything in this folder was copied.")
@@ -217,7 +218,6 @@ Item {
             const incomplete = error.startsWith("Incomplete")
             if (pasted) {
                 if (success) ++flow.transferredCount
-                else ++flow.untransferredCount
                 if (incomplete) flow.someIncomplete = true
             } else if (incomplete || error.startsWith("SourceKept: the original folder")) return // the pasted folder around it says so
             const row = { name: flow.leaf(source), path: source, error: error, warning: success, incomplete: incomplete }
@@ -493,7 +493,7 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 Caption {
-                    text: flow.failures.length > 0 && !flow.failures.some(f => f.error.startsWith("Missing")) ? qsTr("Files that weren't transferred are still where they were.") : ""
+                    text: flow.untransferredCount > 0 && !flow.failures.some(f => f.error.startsWith("Missing")) ? qsTr("Files that weren't transferred are still where they were.") : ""
                     Layout.alignment: Qt.AlignVCenter
                 }
                 UiButton { id: closeResults; objectName: "transferResultsClose"; variant: "primary"; text: qsTr("Close"); onClicked: resultsDialog.close() }

@@ -141,23 +141,6 @@ bool entersFolder(const QFileInfo& info) { return info.isDir() && !info.isSymbol
 // so each is reported instead of left out without a word (B1-REVIEW-R2, N-5).
 constexpr QDir::Filters kFolderEntries = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
 
-void collectStats(const QString& path, int& itemCount, qint64& byteCount, int depth = 0) {
-    QFileInfo info(path);
-    if (!info.exists() || depth > kMaxFolderDepth) return;
-
-    if (entersFolder(info)) {
-        ++itemCount;
-        QDir dir(path);
-        const QFileInfoList entries = dir.entryInfoList(kFolderEntries);
-        for (const auto& entry : entries) {
-            collectStats(entry.absoluteFilePath(), itemCount, byteCount, depth + 1);
-        }
-    } else {
-        ++itemCount;
-        byteCount += info.size();
-    }
-}
-
 } // namespace
 
 namespace copy_safety {
@@ -672,6 +655,33 @@ void setFaultHookForTesting(FaultHook hook) {
 
 } // namespace copy_safety
 
+namespace {
+// Whether `id` is one of the folders already entered on the way here. A junction can lead back to a folder around it, and
+// following it would go through the same files again and again.
+bool alreadyEntered(const std::vector<copy_safety::FileIdentity>& entered, const copy_safety::FileIdentity& id) {
+    return std::any_of(entered.begin(), entered.end(), [&](const copy_safety::FileIdentity& folder) {
+        return copy_safety::compareIdentities(id, folder) == copy_safety::FileIdentityMatch::Same;
+    });
+}
+
+void collectStats(const QString& path, int& itemCount, qint64& byteCount, std::vector<copy_safety::FileIdentity>& entered) {
+    QFileInfo info(path);
+    if (!info.exists() || entered.size() > std::size_t(kMaxFolderDepth)) return;
+
+    ++itemCount;
+    if (!entersFolder(info)) {
+        byteCount += info.size();
+        return;
+    }
+    const auto id = copy_safety::identify(path);
+    if (alreadyEntered(entered, id)) return;
+    entered.push_back(id);
+    const QFileInfoList entries = QDir(path).entryInfoList(kFolderEntries);
+    for (const auto& entry : entries) collectStats(entry.absoluteFilePath(), itemCount, byteCount, entered);
+    entered.pop_back();
+}
+} // namespace
+
 struct TransferTask {
     quint64 batchId{0};
     QStringList sourcePaths;
@@ -1093,7 +1103,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         int totalItemsCount = 0;
         qint64 totalBytesCount = 0;
         for (const auto& item : items) {
-            collectStats(item.source, totalItemsCount, totalBytesCount);
+            std::vector<copy_safety::FileIdentity> entered;
+            collectStats(item.source, totalItemsCount, totalBytesCount, entered);
         }
 
         self->d->resetProgress(totalItemsCount, totalBytesCount);
@@ -1108,7 +1119,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         QSet<QString> sweptDirectories; // target folders already cleared of crash leftovers (COPY-SAFETY-01)
         QString plannedName; // the confirmed name of the top-level item about to start
         const QString insideItself = QStringLiteral("InsideItself: a folder can't be copied or moved into itself.");
-        int depth = 0; // folders entered so far on the way to the current item
+        std::vector<copy_safety::FileIdentity> entered; // the source folders on the way to the current item, outermost first
         std::optional<copy_safety::FileIdentity> createdRoot; // the folder the current top-level folder is copied into
         constexpr qint64 ChunkSize = 64 * 1024;
         const auto buffer = std::make_unique<char[]>(ChunkSize); // not on the stack, which processItem's recursion shares
@@ -1166,8 +1177,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             if (entersFolder(srcInfo)) {
                 // The check before the item started refuses this. If an alias it can't see got past it, never go into the
                 // folder being made, or the copy would copy itself without end.
-                if (depth == 0) createdRoot.reset();
-                else if (createdRoot && copy_safety::compareIdentities(copy_safety::identify(src), *createdRoot) == copy_safety::FileIdentityMatch::Same) {
+                const auto sourceId = copy_safety::identify(src);
+                if (entered.empty()) createdRoot.reset();
+                else if (createdRoot && copy_safety::compareIdentities(sourceId, *createdRoot) == copy_safety::FileIdentityMatch::Same) {
                     return fail(insideItself);
                 }
                 // An existing destination folder that is the source folder through an alias (subst letter,
@@ -1201,11 +1213,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     }
                 }
 
-                if (depth >= kMaxFolderDepth) return fail(QStringLiteral("TooDeep: its folders are nested too deeply."));
+                if (alreadyEntered(entered, sourceId)) return fail(QStringLiteral("Loop: this link leads back to a folder it is in."));
+                if (entered.size() >= std::size_t(kMaxFolderDepth)) return fail(QStringLiteral("TooDeep: its folders are nested too deeply."));
 
                 // Create the destination folder. Like a file, it is created new or not at all, so a folder that took the
                 // name since the check above is never merged into; only Overwrite merges.
-                if (depth == 0) QDir().mkpath(dstDir);
+                if (entered.empty()) QDir().mkpath(dstDir);
                 bool folderReady = false;
                 for (int attempt = 0; attempt < 3; ++attempt) {
                     folderReady = copy_safety::createNewFolder(destPath);
@@ -1219,20 +1232,20 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     destPath = next;
                 }
                 if (!folderReady) return fail(QStringLiteral("Could not create destination folder."));
-                if (depth == 0) createdRoot = copy_safety::identify(destPath);
+                if (entered.empty()) createdRoot = copy_safety::identify(destPath);
                 // Files are removed from the source once they are safe in here, so the folder itself must be safe first.
                 if (mode == TransferMode::Move) copy_safety::syncFolder(QFileInfo(destPath).absolutePath());
 
                 QDir srcDir(src);
                 const QFileInfoList entries = srcDir.entryInfoList(kFolderEntries);
                 bool allChildrenOk = true;
-                ++depth;
+                entered.push_back(sourceId);
                 for (const auto& entry : entries) {
                     if (!processItem(entry.absoluteFilePath(), destPath)) {
                         allChildrenOk = false;
                     }
                 }
-                --depth;
+                entered.pop_back();
 
                 if (mode == TransferMode::Move && allChildrenOk) {
                     // Remove source directory after verified move
