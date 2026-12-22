@@ -9,8 +9,12 @@ Docs and one CI script. Branch `lead/milestones`, base `abf09e9`. The tip is the
 | Record | Verified | Partial | Unverified |
 | --- | --- | --- | --- |
 | M2.1 | 0 | 0 | 2 |
-| M3, its own requirements | 3 | 32 | 8 |
+| M3, its own requirements | 1 | 35 | 7 |
 | M3, earlier milestones (M0 to M2) | 3 | 6 | 6 |
+
+## Requirements that no open queue row names
+
+NAV-03, NAV-04, NAV-05, NAV-07, UX-07, UX-12 and COLOR-04 are open here, and no unfinished row lists them under `requirements`. For NAV-05, C2 must include tags that survive a folder crossing. VIEW-03 is listed only by CANVAS-UI, which does not cover its open part. Outside these records, UX-09, VIEW-02 and META-03 are not listed either; F3 (PR 24) covers META-03 in its text.
 
 ## Clauses with no queue row
 
@@ -37,10 +41,10 @@ Already known as U-2 and still without a confirmed row: IN-06, UX-17, PERF-05, F
 
 The December 17 requirement table (`docs/audit/2026-12-17/specialists/A-product-ux-completion.md`) is an audit record and is unchanged. It rates these as verified, and the record does not:
 
-- **Something is missing in the code:** UX-02, UX-05, VIEW-03, NAV-04. NAV-05 waits for tags. PERF-03 has no quality label.
-- **A named check is missing:** NAV-03, NAV-07, IN-04, UX-03, UX-12, UX-13, UX-14, UX-18.
+- **Something is missing or wrong in the code:** UX-02, UX-05, VIEW-03, NAV-04, UX-15 and FS-02 (B1-FOLLOWUP), UX-16 (PR 48), SYS-03 (FILE-SAFETY-02). NAV-05 waits for tags. PERF-03 has no quality label.
+- **A named check is missing:** NAV-03, NAV-07, IN-04, UX-03, UX-12, UX-13, UX-14, UX-18, META-04, FMT-01.
 
-`docs/verification/CACHE-01.md` says that lookahead cancellation is verified, but its two tests assert nothing about it. `docs/verification/META-HUD-01.md` passes UX-05 without pixel coordinates. UX-09 in `docs/REQUIREMENTS.md` keeps an always-on-top window "as built"; no code sets one.
+`docs/verification/CACHE-01.md` says that lookahead cancellation is verified, but its two tests assert nothing about it. `docs/verification/META-HUD-01.md` passes UX-05 without pixel coordinates. UX-09 in `docs/REQUIREMENTS.md` keeps an always-on-top window "as built"; no code sets one. `docs/verification/UI-SETTINGS-01.md` claims full accordance with UX-06 and UX-07, which have no edge delay and no saved background. `docs/SUPPORTED-CAPABILITIES.md` still lists COPY-SAFETY-01 as open.
 
 ## Script
 

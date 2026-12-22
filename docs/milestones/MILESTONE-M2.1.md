@@ -12,7 +12,7 @@ Written December 22, 2026. The M3 parts of the same requirements are in [MILESTO
 
 In doubt, a row is unverified or partial. A skipped test is not evidence.
 
-**Evidence base.** The gate on `f996a2d` (PR 40, merged as `98a32a5` on December 22, 2026): Windows 63 of 63 tests, Docker 62 of 62. `main` has had only documents since. The record is `docs/verification/INTEGRATE-2/README.md`. Suites without a file under `windows-results/` are shown by their line in `ctest-windows.txt` and `ctest-docker.txt`. No physical check by the user is recorded yet.
+**Evidence base.** The gate on `f996a2d` (PR 40, merged as `98a32a5` on December 22, 2026): Windows 63 of 63 tests, Docker 62 of 62. `main` has had only documents since. The record is `docs/verification/INTEGRATE-2/README.md`. Suites without a file under `windows-results/` are shown by their line in `ctest-windows.txt` and `ctest-docker.txt`; the functions named for `tests/navigation_tests.cpp` run inside that one test. No physical check by the user is recorded yet.
 
 ## Requirements
 
@@ -20,3 +20,7 @@ In doubt, a row is unverified or partial. A skipped test is not evidence.
 | --- | --- | --- | --- |
 | UX-03 | Core folder tree | unverified | `tests/folder_tree_tests.cpp` with `docs/verification/INTEGRATE-2/windows-results/folder_tree-results.txt` shows lazy one-level listing, cancellation, reveal of the current folder only, no eager scan, and that visibility, pin and shortcut persist. `treeRowClickEnterAndChevron` in `tests/grid_ui_tests.cpp` with `docs/verification/INTEGRATE-2/windows-results/folder_grid-results.txt` shows click, Enter and the chevron. `docs/verification/TREE-01.md` records the theme and narrow-width review. **Missing check:** no committed test moves through the tree with Up, Down, Left and Right; that report covers those keys by reading and with a harness. No row |
 | UX-12 | Last folder and image per window slot | unverified | `tests/window_slot_tests.cpp` with `docs/verification/INTEGRATE-2/windows-results/window_slots-results.txt` shows stable slots, reverse close order, simultaneous launches, restore, missing image and folder, an unreadable folder (Windows), explicit open first, a killed writer, and that other settings survive. `docs/verification/WINDOW-SESSIONS.md` records two real processes across a full restart. **Missing check:** no test changes the sort between closing and restoring. `restoreOpensSavedImageOrFirstImageOfSavedFolder` only adds files that sort earlier. No row |
+
+## Check
+
+`python scripts/ci/milestone_check.py --through M2.1` printed nothing (exit code 0) on December 22, 2026.
