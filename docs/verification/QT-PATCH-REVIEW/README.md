@@ -9,14 +9,14 @@ This was a reading exercise. Advisories, upstream source and our own code were r
 
 ## Result
 
-161 entries were checked:
+186 entries were checked:
 
 | Result | Entries |
 | --- | --- |
-| Not affected | 148 |
-| Mitigated | 6 |
+| Not affected | 164 |
+| Mitigated | 7 |
 | **Needs a fix** | 2 |
-| **Unknown** | 5 |
+| **Unknown** | 13 |
 
 **1.0 can't ship until the rows that need a fix are closed and the unknown rows are settled.** They are:
 
@@ -24,7 +24,7 @@ This was a reading exercise. Advisories, upstream source and our own code were r
 | --- | --- | --- |
 | **Needs a fix** | libtiff #753 | libtiff, in the TIFF plugin of qtimageformats |
 | **Needs a fix** | CVE-2025-5683 | ICNS plugin of qtimageformats |
-| **Unknown** | libtiff #663, #698, #777, #792, #854 | libtiff, in the TIFF plugin of qtimageformats |
+| **Unknown** | libtiff #79, #663, #670, #698, #755, #777, #789, #792, #854, #897, commit 2878ab05, and the `DumpModeSeek` and `_TIFFCheckRealloc` fixes | libtiff, in the TIFF plugin of qtimageformats |
 
 This repository is public, so these rows give only the identifier and the module. The lead has the details and the fix plan.
 
@@ -123,16 +123,41 @@ Neither the `Dockerfile` nor `BUILDING.md` installs these modules.
 
 ### libtiff 4.7.0 (in the qtiff plugin)
 
-For the rows that need a fix or are unknown, this table gives only the identifier and the module. The lead has the rest.
+For the rows that need a fix or are unknown, this table gives only the identifier and the module. The lead has the rest. Items without an issue number link to the commit or the release notes. Leak, build and wrong-output fixes with no memory error are left out, except #798.
 
 | Identifier | Module | Severity | First fixed | Result | Why |
 | --- | --- | --- | --- | --- | --- |
 | [libtiff #753](https://gitlab.com/libtiff/libtiff/-/issues/753) | libtiff (qtimageformats) |  |  | **Needs a fix** |  |
+| [libtiff #79](https://gitlab.com/libtiff/libtiff/-/issues/79) | libtiff (qtimageformats) |  |  | **Unknown** |  |
 | [libtiff #663](https://gitlab.com/libtiff/libtiff/-/issues/663) | libtiff (qtimageformats) |  |  | **Unknown** |  |
+| [libtiff #670](https://gitlab.com/libtiff/libtiff/-/issues/670) | libtiff (qtimageformats) |  |  | **Unknown** |  |
 | [libtiff #698](https://gitlab.com/libtiff/libtiff/-/issues/698) | libtiff (qtimageformats) |  |  | **Unknown** |  |
+| [libtiff #755](https://gitlab.com/libtiff/libtiff/-/issues/755) | libtiff (qtimageformats) |  |  | **Unknown** |  |
 | [libtiff #777](https://gitlab.com/libtiff/libtiff/-/issues/777) | libtiff (qtimageformats) |  |  | **Unknown** |  |
+| [libtiff #789](https://gitlab.com/libtiff/libtiff/-/issues/789) | libtiff (qtimageformats) |  |  | **Unknown** |  |
 | [libtiff #792](https://gitlab.com/libtiff/libtiff/-/issues/792) | libtiff (qtimageformats) |  |  | **Unknown** |  |
 | [libtiff #854](https://gitlab.com/libtiff/libtiff/-/issues/854) | libtiff (qtimageformats) |  |  | **Unknown** |  |
+| [libtiff #897](https://gitlab.com/libtiff/libtiff/-/issues/897) | libtiff (qtimageformats) |  |  | **Unknown** |  |
+| [Commit 2878ab05](https://gitlab.com/libtiff/libtiff/-/commit/2878ab05) | libtiff (qtimageformats) |  |  | **Unknown** |  |
+| [`DumpModeSeek`](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) | libtiff (qtimageformats) |  |  | **Unknown** |  |
+| [`_TIFFCheckRealloc`](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) | libtiff (qtimageformats) |  |  | **Unknown** |  |
+| [Commit 47d2f81e](https://gitlab.com/libtiff/libtiff/-/commit/47d2f81e) | libtiff | None given | 4.7.2 | Not affected | Only for files opened in libtiff's `O` mode. Qt opens with `rh`: [`qtiffhandler.cpp:293,1155`](https://github.com/qt/qtimageformats/blob/v6.8.3/src/plugins/imageformats/tiff/qtiffhandler.cpp) |
+| [Commit 9b97b2ac](https://gitlab.com/libtiff/libtiff/-/commit/9b97b2ac) | libtiff | None given | 4.7.2 | Not affected | Only for files opened in libtiff's `O` mode. Qt opens with `rh`: [`qtiffhandler.cpp:293,1155`](https://github.com/qt/qtimageformats/blob/v6.8.3/src/plugins/imageformats/tiff/qtiffhandler.cpp) |
+| [libtiff #764](https://gitlab.com/libtiff/libtiff/-/issues/764) | libtiff | None given | Not in a release | Not affected | Upstream marks the fix as for its development branch only |
+| [`ChopUpSingleUncompressedStrip`](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) | libtiff | None given | 4.7.2 | Mitigated | The allocation limit caps the memory |
+| [`_TIFFPartialReadStripArray`](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html), [`TIFFAdvanceDirectory`](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) | libtiff | None given | 4.7.2 | Not affected | 32-bit builds only. We ship 64-bit builds |
+| [libtiff #699](https://gitlab.com/libtiff/libtiff/-/issues/699) | libtiff | None given | 4.7.1 | Not affected | Only for builds without `HAVE_IEEEFP`, which Qt's build defines |
+| [PixarLog ABGR checks](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) | libtiff | None given | 4.7.2 | Not affected | Same pixel format as #824 |
+| [libtiff #5](https://gitlab.com/libtiff/libtiff/-/issues/5) | libtiff, writing | None given | 4.7.1 | Not affected | The app writes no TIFF |
+| [libtiff #26](https://gitlab.com/libtiff/libtiff/-/issues/26) | libtiff, writing | None given | 4.7.1 | Not affected | The app writes no TIFF |
+| [libtiff #648](https://gitlab.com/libtiff/libtiff/-/issues/648) | libtiff, writing | None given | 4.7.1 | Not affected | The app writes no TIFF |
+| [libtiff #711](https://gitlab.com/libtiff/libtiff/-/issues/711) | libtiff, writing | None given | 4.7.1 | Not affected | The app writes no TIFF |
+| [libtiff #749](https://gitlab.com/libtiff/libtiff/-/issues/749) | libtiff, writing | None given | 4.7.2 | Not affected | The app writes no TIFF |
+| [`TIFFAppendToStrip`](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html), [`TIFFGrowStrips`](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html), [`_TIFFReserveLargeEnoughWriteBuffer`](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html), [`tif_dirwrite.c`](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) | libtiff, writing | None given | 4.7.2 | Not affected | The app writes no TIFF |
+| [libtiff #714](https://gitlab.com/libtiff/libtiff/-/issues/714) | libtiff, JPEG writing | None given | 4.7.1 | Not affected | Not compiled into the plugin |
+| [libtiff #717](https://gitlab.com/libtiff/libtiff/-/issues/717) | libtiff, JPEG | None given | 4.7.1 | Not affected | Not compiled into the plugin |
+| [tif_jpeg precision check](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html), [OJPEG endless loop](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) | libtiff, JPEG and OJPEG | None given | 4.7.2 | Not affected | Not compiled into the plugin |
+| Other fixes to tools in the [4.7.1](https://libtiff.gitlab.io/libtiff/releases/v4.7.1.html) and [4.7.2](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) notes | libtiff, tools | None given | 4.7.1, 4.7.2 | Not affected | Command-line tool, not shipped |
 | [CVE-2026-4775](https://www.cve.org/CVERecord?id=CVE-2026-4775), [libtiff #787](https://gitlab.com/libtiff/libtiff/-/issues/787) | libtiff | 7.8 High | 4.7.2 | Not affected | Needs an image far larger than the 256 MiB allocation limit lets through |
 | [libtiff #830](https://gitlab.com/libtiff/libtiff/-/issues/830) | libtiff | None given | 4.7.2 | Not affected | As above |
 | [libtiff #808](https://gitlab.com/libtiff/libtiff/-/issues/808) | libtiff | None given | 4.7.2 | Not affected | As above |

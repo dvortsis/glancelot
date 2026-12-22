@@ -13,7 +13,7 @@ Docs only. Branch `lead/qt-patch-review`, base `c434979656a5ef4e9ede7553284e20a0
 | --- | --- |
 | Each patch is listed with its source, module and result | Yes. For the rows that need a fix or are unknown, the review gives only the identifier and the module, because the repository is public |
 | An advisory source for ICU | Yes, in the new section of `docs/RELEASING.md` |
-| No row is open when F6 finishes | **Not yet.** Two rows need a fix and five are unknown |
+| No row is open when F6 finishes | **Not yet.** Two rows need a fix and thirteen are unknown |
 
 ## Decisions taken
 
