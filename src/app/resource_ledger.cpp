@@ -1,4 +1,5 @@
 #include "glancelot/resource_ledger.hpp"
+#include "resource_ledger_clock.hpp"
 
 #include <QCoreApplication>
 #include <QHash>
@@ -11,6 +12,7 @@
 #include <chrono>
 #include <limits>
 #include <map>
+#include <vector>
 
 // E1 (RESOURCE-LEDGER, docs/contracts/RESOURCE-LEDGER.md). One mutex guards every counter. Handles keep the core
 // alive through a shared_ptr, so a Reservation may outlive its ResourceLedger (static services, render threads).
@@ -35,7 +37,19 @@ bool validLedger(Ledger ledger) { return quint8(ledger) < kLedgerCount; }
 bool addOverflows(qint64 a, qint64 b) { return b > 0 && a > std::numeric_limits<qint64>::max() - b; }
 thread_local int t_reclaimerDepth = 0;   // a reclaimer that reserves is rejected
 using Clock = std::chrono::steady_clock;
+std::shared_ptr<CooldownClock>& currentClock() {
+    static std::shared_ptr<CooldownClock> clock = std::make_shared<CooldownClock>();
+    return clock;
+}
 } // namespace
+
+Clock::time_point CooldownClock::now() const { return Clock::now(); }
+void CooldownClock::singleShot(int waitMs, QObject* context, std::function<void()> fire) {
+    QTimer::singleShot(waitMs, context, std::move(fire));
+}
+void setCooldownClockForTests(std::shared_ptr<CooldownClock> clock) {
+    currentClock() = clock ? std::move(clock) : std::make_shared<CooldownClock>();
+}
 
 qint64 effectiveLimit(const LimitSources& sources) noexcept {
     qint64 base = kUnknown;
@@ -67,7 +81,7 @@ struct ReservationState {
     Refusal refusal{Refusal::None};
 };
 
-struct Core {
+struct Core : std::enable_shared_from_this<Core> {
     struct OwnerKey { int count{}; qint64 bytes{}; };
     struct Owner {
         QString name;
@@ -88,7 +102,8 @@ struct Core {
         quint64 refusals{}, wouldRefuse{};
         bool member{true};
     };
-    struct ReclaimerEntry { ResourceLedger::ReclaimTier tier; quint32 owner; ResourceLedger::Reclaimer fn; };
+    // Shared, so a call can hold the closure without copying it under the lock.
+    struct ReclaimerEntry { ResourceLedger::ReclaimTier tier; quint32 owner; std::shared_ptr<const ResourceLedger::Reclaimer> fn; };
 
     mutable QMutex mutex;
     ResourceLedger* q{};                       // cleared under the lock by ~ResourceLedger
@@ -104,14 +119,17 @@ struct Core {
     qint64 headroomCap{kUnknown};
     qint64 headroom{};
     qint64 highWater{};
+    qint64 lastAggregate{};                    // at the last noteChangeLocked()
     Thresholds thresholds;
     Pressure level{Pressure::Normal};
     Pressure external{Pressure::Normal};
+    const std::shared_ptr<CooldownClock> clock = currentClock();
     Clock::time_point lastRise{};
     Clock::time_point recheckAt{Clock::time_point::max()};   // the earliest queued cooldown recheck
     bool reclaimQueued{};
     quint64 revision{};
     quint8 capacityPending{};                  // one bit per ledger, coalesced
+    quint8 aggregateRefused{};                 // one bit per ledger refused with AggregateLimit since its last wake
     std::map<quint64, ReclaimerEntry> reclaimers;
     quint64 nextReclaimer{1};
 
@@ -135,6 +153,12 @@ struct Core {
         const auto aggregate = aggregateLocked();
         highWater = std::max(highWater, aggregate);
         for (auto& data : ledgers) data.highWater = std::max(data.highWater, data.charged);
+        if (std::exchange(lastAggregate, aggregate) > aggregate) wakeAggregateWaitersLocked();
+    }
+    // The aggregate limit is shared, so room freed in one ledger is capacity for every ledger it refused.
+    void wakeAggregateWaitersLocked() {
+        const auto refused = std::exchange(aggregateRefused, quint8(0));
+        for (int i = 0; i < kLedgerCount; ++i) if (refused & (1u << i)) queueCapacityLocked(ledgerOf(i));
     }
     static Ledger ledgerOf(int i) { return Ledger(quint8(i)); }
 
@@ -220,7 +244,14 @@ struct Core {
         if (std::exchange(reclaimQueued, true)) return;
         postLocked([core = this](ResourceLedger*) { runReclaim(core); });
     }
-    static void runReclaim(Core* core);   // on the ledger thread, from a call posted to it
+    static void runReclaim(Core* raw);   // on the ledger thread, from a call posted to it
+    qint64 reclaimTargetLocked() const {
+        qint64 bytes = 0;
+        if (level != Pressure::Normal) bytes = aggregateLocked() - qint64(thresholds.recoverAt * double(limit));
+        for (const auto& data : ledgers)
+            if (data.ceiling >= 0) bytes = std::max(bytes, data.charged - data.ceiling);
+        return bytes;
+    }
 
     // Hysteresis. Rises at once; falls only below recoverAt and only after cooldownMs since the last rise.
     void evaluatePressureLocked() {
@@ -232,7 +263,7 @@ struct Core {
         target = std::max(target, external);
         if (target > level) {
             level = target;
-            lastRise = Clock::now();
+            lastRise = clock->now();
             ++revision;
             postLocked([level = target](ResourceLedger* ledgerObject) { emit ledgerObject->pressureChanged(level); });
             queueReclaimLocked();
@@ -242,16 +273,18 @@ struct Core {
         // target < level. The level drops only below recoverAt; above it, it holds whatever it reached.
         const Pressure fallTo = ratio < thresholds.recoverAt ? external : level;
         if (fallTo >= level) return;
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - lastRise).count();
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(clock->now() - lastRise).count();
         if (elapsed < thresholds.cooldownMs) {
             const auto deadline = lastRise + std::chrono::milliseconds(thresholds.cooldownMs);
             if (deadline < recheckAt) {   // a shorter cooldown replaces a later recheck
                 recheckAt = deadline;
                 const int wait = int(std::max<qint64>(1, thresholds.cooldownMs - elapsed));
                 postLocked([wait, core = this](ResourceLedger* ledgerObject) {
-                    QTimer::singleShot(wait, ledgerObject, [core] {
+                    core->clock->singleShot(wait, ledgerObject, [core] {
                         QMutexLocker locker(&core->mutex);
-                        if (Clock::now() >= core->recheckAt) core->recheckAt = Clock::time_point::max();
+                        // Always cleared: Qt timers can fire early, and a stale recheckAt would block every later
+                        // recheck. Still inside the cooldown, the evaluation queues the remainder (at least 1 ms).
+                        core->recheckAt = Clock::time_point::max();
                         core->evaluatePressureLocked();
                     });
                 });
@@ -283,29 +316,32 @@ struct Core {
     }
 };
 
-void Core::runReclaim(Core* core) {
-    std::vector<std::pair<ResourceLedger::ReclaimTier, ResourceLedger::Reclaimer>> ordered;
+// Every reclaimer is looked up again right before its call: an earlier one may have closed the pane, service or ledger
+// that a later one captured. Removal on the ledger's thread therefore guarantees that no later call happens. Removal
+// from another thread can't stop a call that has already started, so an owner removes its reclaimers on that thread.
+void Core::runReclaim(Core* raw) {
+    const auto core = raw->shared_from_this();   // a reclaimer may destroy the ledger
+    std::vector<std::pair<ResourceLedger::ReclaimTier, quint64>> ordered;
     {
         QMutexLocker locker(&core->mutex);
         core->reclaimQueued = false;
-        for (const auto& [token, entry] : core->reclaimers) ordered.emplace_back(entry.tier, entry.fn);
+        for (const auto& [token, entry] : core->reclaimers) ordered.emplace_back(entry.tier, token);
     }
     std::stable_sort(ordered.begin(), ordered.end(),
                      [](const auto& a, const auto& b) { return quint8(a.first) < quint8(b.first); });
-    const auto need = [&core] {
-        QMutexLocker locker(&core->mutex);
-        qint64 bytes = 0;
-        if (core->level != Pressure::Normal)
-            bytes = core->aggregateLocked() - qint64(core->thresholds.recoverAt * double(core->limit));
-        for (const auto& data : core->ledgers)
-            if (data.ceiling >= 0) bytes = std::max(bytes, data.charged - data.ceiling);
-        return bytes;
-    };
-    for (auto& [tier, fn] : ordered) {
-        const qint64 target = need();
-        if (target <= 0) break;
+    for (const auto& [tier, token] : ordered) {
+        std::shared_ptr<const ResourceLedger::Reclaimer> fn;
+        qint64 target = 0;
+        {
+            QMutexLocker locker(&core->mutex);
+            const auto it = core->reclaimers.find(token);
+            if (it == core->reclaimers.end()) continue;
+            target = core->reclaimTargetLocked();
+            if (target <= 0) break;
+            fn = it->second.fn;
+        }
         ++t_reclaimerDepth;
-        fn(target);   // outside the lock, on the ledger's thread
+        (*fn)(target);   // outside the lock, on the ledger's thread
         --t_reclaimerDepth;
     }
 }
@@ -405,9 +441,10 @@ ResourceLedger::ResourceLedger() : d(std::make_unique<Private>()) {
     d->core->q = this;
 }
 ResourceLedger::~ResourceLedger() {
+    decltype(Core::reclaimers) dropped;   // destroyed after the lock: a closure may own a Reservation
     QMutexLocker locker(&d->core->mutex);
     d->core->q = nullptr;   // handles may outlive the object; they keep the core
-    d->core->reclaimers.clear();
+    dropped.swap(d->core->reclaimers);
 }
 
 ResourceLedger& ResourceLedger::instance() {
@@ -433,9 +470,15 @@ OwnerId ResourceLedger::registerOwner(const QString& diagnosticName) {
 }
 void ResourceLedger::unregisterOwner(OwnerId owner) {
     auto& core = *d->core;
+    decltype(Core::reclaimers) dropped;   // destroyed after the lock
     QMutexLocker locker(&core.mutex);
     auto it = core.owners.find(owner.value);
     if (it == core.owners.end()) return;
+    for (auto entry = core.reclaimers.begin(); entry != core.reclaimers.end();) {   // a retired owner is never asked
+        const auto next = std::next(entry);
+        if (entry->second.owner == owner.value) dropped.insert(core.reclaimers.extract(entry));
+        entry = next;
+    }
     if (it->handles == 0) core.owners.erase(it);
     else it->retired = true;
 }
@@ -471,8 +514,10 @@ void ResourceLedger::setAggregateMember(Ledger ledger, bool counts) {
 void ResourceLedger::setForegroundHeadroom(qint64 bytes) {
     auto& core = *d->core;
     QMutexLocker locker(&core.mutex);
+    const auto previous = core.headroom;
     core.headroomCap = bytes < 0 ? kUnknown : bytes;
     core.recomputeHeadroom();
+    if (core.headroom < previous) core.wakeAggregateWaitersLocked();
     ++core.revision;
 }
 void ResourceLedger::setLimitSources(const LimitSources& sources) {
@@ -561,6 +606,7 @@ Reservation ResourceLedger::tryReserve(const Request& request) {
         if (core->enforcement == Enforcement::Enforce) {
             ++data.refusals;
             ++core->revision;
+            if (wouldRefuse == Refusal::AggregateLimit) core->aggregateRefused |= quint8(1u << index(request.ledger));
             return refuse(wouldRefuse);
         }
         ++data.wouldRefuse;   // Shadow: admit, count what would have been refused
@@ -619,16 +665,18 @@ qint64 ResourceLedger::ownerBytes(OwnerId owner, Ledger ledger) const {
 
 quint64 ResourceLedger::addReclaimer(ReclaimTier tier, OwnerId owner, Reclaimer reclaimer) {
     if (!reclaimer) return 0;
+    auto shared = std::make_shared<const Reclaimer>(std::move(reclaimer));
     auto& core = *d->core;
     QMutexLocker locker(&core.mutex);
     const auto token = core.nextReclaimer++;
-    core.reclaimers.emplace(token, Core::ReclaimerEntry{tier, owner.value, std::move(reclaimer)});
+    core.reclaimers.emplace(token, Core::ReclaimerEntry{tier, owner.value, std::move(shared)});
     return token;
 }
 void ResourceLedger::removeReclaimer(quint64 token) {
     auto& core = *d->core;
+    decltype(Core::reclaimers)::node_type dropped;   // destroyed after the lock
     QMutexLocker locker(&core.mutex);
-    core.reclaimers.erase(token);
+    dropped = core.reclaimers.extract(token);
 }
 void ResourceLedger::shutdown() {
     auto& core = *d->core;

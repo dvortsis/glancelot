@@ -3,12 +3,17 @@
 // instance, as production does, and compare against a baseline snapshot taken at the start of each test.
 #include "glancelot/resource_ledger.hpp"
 #include "glancelot/display_manager.hpp"
+#include "glancelot/thumbnail_service.hpp"
 #include "canvas_texture_admission.hpp"
+#include "decode_cache.hpp"
+#include "resource_ledger_clock.hpp"
+#include "resource_ledger_setup.hpp"
 
 #include <QSignalSpy>
 #include <QtTest>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <vector>
 
 using namespace glancelot::resource;
@@ -40,6 +45,59 @@ struct BudgetScope {
     qint64 saved = glancelot::DisplayManager::imageBudgetBytes();
     explicit BudgetScope(qint64 bytes) { glancelot::DisplayManager::setImageBudgetBytes(bytes); }
     ~BudgetScope() { glancelot::DisplayManager::setImageBudgetBytes(saved); }
+};
+// Runs what the ledger queued to itself (signals, reclaim passes, timer arming), and nothing else.
+void flush(ResourceLedger& ledger) { QCoreApplication::sendPostedEvents(&ledger); }
+// Time moves and timers fire only when the test says so.
+struct ManualClock : CooldownClock {
+    std::chrono::steady_clock::time_point time{std::chrono::hours(1)};
+    struct Armed { int waitMs; std::function<void()> fire; };
+    std::vector<Armed> armed;
+    std::chrono::steady_clock::time_point now() const override { return time; }
+    void singleShot(int waitMs, QObject*, std::function<void()> fire) override { armed.push_back({waitMs, std::move(fire)}); }
+    void fireAfter(std::chrono::microseconds elapsed) {   // fires the only armed timer
+        time += elapsed;
+        const auto timer = std::exchange(armed, {});
+        QCOMPARE(timer.size(), std::size_t(1));
+        timer.front().fire();
+    }
+};
+struct ClockScope {
+    std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
+    ClockScope() { setCooldownClockForTests(clock); }
+    ~ClockScope() { setCooldownClockForTests({}); }
+};
+struct FakeOutput : glancelot::IPresentationWindow {
+    void setScreen(QScreen*) override {}
+    void setGeometry(const QRect&) override {}
+    void show() override {}
+    void hide() override {}
+    void deleteLater() override {}
+    void setComparisonMode(bool) override {}
+    void setPrimaryImage(const QImage&) override {}
+    void setSecondaryImage(const QImage&) override {}
+    void setFitMode(const QString&) override {}
+    QVariantMap viewportState() const override { return {}; }
+    void restoreViewport(const QVariantMap&) override {}
+    void viewportCommand(const QString&) override {}
+    QString outputColorStatus() const override { return {}; }
+    qint64 colorResourceBytes() const override { return 16 * MiB; }
+    QQuickWindow* quickWindow() override { return nullptr; }
+};
+struct OutputFactoryScope {
+    OutputFactoryScope() {
+        glancelot::DisplayManager::setPresentationWindowFactory([](glancelot::DisplayManager*) { return std::make_unique<FakeOutput>(); });
+    }
+    ~OutputFactoryScope() { glancelot::DisplayManager::setPresentationWindowFactory(nullptr); }
+};
+// A pane or service that captured `this` in its reclaimer. The call count outlives it.
+struct ReclaimingService {
+    ResourceLedger& ledger;
+    OwnerId owner;
+    quint64 token;
+    ReclaimingService(ResourceLedger& l, ResourceLedger::ReclaimTier tier, int& calls)
+        : ledger(l), owner(l.registerOwner("service")), token(l.addReclaimer(tier, owner, [&calls](qint64) { ++calls; return qint64(0); })) {}
+    ~ReclaimingService() { ledger.removeReclaimer(token); ledger.unregisterOwner(owner); }
 };
 } // namespace
 
@@ -321,6 +379,35 @@ private slots:
         ledger.notifyExternalPressure(Pressure::Normal);
         QTRY_COMPARE_WITH_TIMEOUT(ledger.snapshot().pressure, Pressure::Normal, 10000);
     }
+    void aTimerThatFiresEarlyIsArmedAgain() {
+        using namespace std::chrono_literals;
+        ClockScope scope;
+        auto& clock = *scope.clock;
+        ResourceLedger ledger;   // the default 2000 ms cooldown
+        QSignalSpy spy(&ledger, &ResourceLedger::pressureChanged);
+        for (int cycle = 1; cycle <= 2; ++cycle) {   // the second cycle: an early fire leaves nothing behind
+            ledger.notifyExternalPressure(Pressure::Critical);
+            ledger.notifyExternalPressure(Pressure::Normal);
+            flush(ledger);
+            QCOMPARE(clock.armed.size(), std::size_t(1));
+            QCOMPARE(clock.armed.front().waitMs, 2000);
+            clock.fireAfter(1995ms);                 // 5 ms early
+            QCOMPARE(ledger.snapshot().pressure, Pressure::Critical);
+            flush(ledger);
+            QCOMPARE(clock.armed.size(), std::size_t(1));   // one timer, for the remainder
+            QCOMPARE(clock.armed.front().waitMs, 5);
+            clock.fireAfter(4700us);                 // 0.3 ms early
+            flush(ledger);
+            QCOMPARE(clock.armed.size(), std::size_t(1));
+            QCOMPARE(clock.armed.front().waitMs, 1);        // never 0: it can't spin
+            QCOMPARE(ledger.snapshot().pressure, Pressure::Critical);
+            clock.fireAfter(300us);
+            QCOMPARE(ledger.snapshot().pressure, Pressure::Normal);
+            flush(ledger);
+            QVERIFY(clock.armed.empty());
+            QCOMPARE(spy.count(), 2 * cycle);
+        }
+    }
     void pressureShedsByPriority() {
         ResourceLedger ledger;
         ledger.setLimitSources(userCap(1000));
@@ -370,6 +457,101 @@ private slots:
         QCOMPARE(order.at(1), QStringLiteral("hidden"));
         QCOMPARE(fromReclaimer, Refusal::InvalidRequest);   // a reclaimer that reserves is rejected
         QVERIFY(current);            // the current image is never reclaimed
+    }
+    // Nothing below frees memory, so every pass has a target and reaches the last tier.
+    void aReclaimerRemovedDuringAPassIsNotCalled() {
+        ResourceLedger ledger;
+        ledger.setLimitSources(userCap(1000));
+        const auto owner = ledger.registerOwner("owner");
+        using Tier = ResourceLedger::ReclaimTier;
+        int serviceCalls = 0, removedCalls = 0, selfCalls = 0, unregisteredCalls = 0, lastCalls = 0;
+        auto service = std::make_unique<ReclaimingService>(ledger, Tier::Hidden, serviceCalls);
+        const auto removed = ledger.addReclaimer(Tier::Hidden, owner, [&](qint64) { ++removedCalls; return qint64(0); });
+        const auto other = ledger.registerOwner("other");
+        ledger.addReclaimer(Tier::Hidden, other, [&](qint64) { ++unregisteredCalls; return qint64(0); });
+        quint64 self = 0;
+        self = ledger.addReclaimer(Tier::Speculative, owner, [&](qint64) {
+            ++selfCalls;
+            ledger.removeReclaimer(self);      // itself, while it runs
+            ledger.removeReclaimer(removed);   // a later one
+            service.reset();                   // a later one's owner is destroyed
+            ledger.unregisterOwner(other);     // retiring an owner drops its reclaimers
+            return qint64(0);
+        });
+        ledger.addReclaimer(Tier::Quality, owner, [&](qint64) { ++lastCalls; return qint64(0); });
+        auto held = ledger.tryReserve(req(owner, Ledger::CpuPixels, 850, Priority::Foreground));   // Elevated
+        flush(ledger);
+        QCOMPARE(lastCalls, 1);   // the pass went on past the removed ones
+        QCOMPARE(selfCalls, 1);
+        QCOMPARE(removedCalls, 0);
+        QCOMPARE(serviceCalls, 0);
+        QCOMPARE(unregisteredCalls, 0);
+        ledger.notifyExternalPressure(Pressure::Critical);   // the next rise
+        flush(ledger);
+        QCOMPARE(lastCalls, 2);
+        QCOMPARE(selfCalls, 1);
+    }
+    void aReclaimerMayDestroyTheLedger() {
+        auto ledger = std::make_unique<ResourceLedger>();
+        ledger->setLimitSources(userCap(1000));
+        const auto owner = ledger->registerOwner("owner");
+        int calls = 0, later = 0;
+        auto held = ledger->tryReserve(req(owner, Ledger::CpuPixels, 850, Priority::Foreground));
+        ledger->addReclaimer(ResourceLedger::ReclaimTier::Speculative, owner, [&](qint64) { ++calls; ledger.reset(); return qint64(0); });
+        ledger->addReclaimer(ResourceLedger::ReclaimTier::Hidden, owner, [&](qint64) { ++later; return qint64(0); });
+        QTRY_COMPARE_WITH_TIMEOUT(calls, 1, 10000);
+        QVERIFY(!ledger);
+        QCOMPARE(later, 0);
+        QVERIFY(held);   // the handle still outlives it
+    }
+    void aRemovedReclaimerIsDestroyedOutsideTheLock() {
+        ResourceLedger ledger;
+        const auto owner = ledger.registerOwner("owner"), other = ledger.registerOwner("other");
+        const auto add = [&](OwnerId by) {   // the closure's destructor releases a reservation: deadlocks under the lock
+            auto held = std::make_shared<Reservation>(ledger.tryReserve(req(owner, Ledger::CpuPixels, 10)));
+            return ledger.addReclaimer(ResourceLedger::ReclaimTier::Speculative, by, [held](qint64) { return qint64(0); });
+        };
+        const auto token = add(owner);
+        add(other);
+        QCOMPARE(charged(ledger, Ledger::CpuPixels), 20);
+        ledger.removeReclaimer(token);
+        QCOMPARE(charged(ledger, Ledger::CpuPixels), 10);
+        ledger.unregisterOwner(other);
+        QCOMPARE(charged(ledger, Ledger::CpuPixels), 0);
+    }
+    void aggregateRoomWakesEveryLedgerItRefused() {
+        ResourceLedger ledger;
+        ledger.setLimitSources(userCap(1000));
+        ledger.setForegroundHeadroom(0);
+        const auto owner = ledger.registerOwner("owner");
+        QSignalSpy spy(&ledger, &ResourceLedger::capacityAvailable);
+        const auto woken = [&] {   // the ledgers signalled since the last call
+            flush(ledger);
+            QList<Ledger> result;
+            for (const auto& call : std::exchange(static_cast<QList<QList<QVariant>>&>(spy), {})) result << call.at(0).value<Ledger>();
+            return result;
+        };
+        const auto refuse = [&] { return ledger.tryReserve(req(owner, Ledger::Thumbnails, 500, Priority::Visible)).refusal(); };
+        auto cached = ledger.tryReserve(req(owner, Ledger::RetainedCache, 300, Priority::Foreground, 3));
+        auto current = ledger.tryReserve(req(owner, Ledger::CpuPixels, 300, Priority::Foreground, 3));
+        auto transfer = ledger.tryReserve(req(owner, Ledger::Transfer, 400, Priority::Foreground));
+        QCOMPARE(refuse(), Refusal::AggregateLimit);
+        QCOMPARE(woken(), QList<Ledger>{});
+        current.release();    // only moves the charge: no room, so no wake for the refused ledger
+        QCOMPARE(woken(), QList<Ledger>{Ledger::CpuPixels});
+        transfer.release();   // room that Thumbnails was refused
+        QCOMPARE(woken(), (QList<Ledger>{Ledger::Transfer, Ledger::Thumbnails}));
+        transfer = ledger.tryReserve(req(owner, Ledger::Transfer, 400, Priority::Foreground));
+        transfer.release();   // nobody was refused since the last wake
+        QCOMPARE(woken(), QList<Ledger>{Ledger::Transfer});
+        transfer = ledger.tryReserve(req(owner, Ledger::Transfer, 400, Priority::Foreground));
+        QCOMPARE(refuse(), Refusal::AggregateLimit);
+        QVERIFY(transfer.commit(100));   // a commit that shrinks frees room too
+        QCOMPARE(woken(), (QList<Ledger>{Ledger::Transfer, Ledger::Thumbnails}));
+        ledger.setForegroundHeadroom(500);
+        QCOMPARE(refuse(), Refusal::AggregateLimit);
+        ledger.setForegroundHeadroom(0);
+        QCOMPARE(woken(), QList<Ledger>{Ledger::Thumbnails});
     }
     void shadowAdmitsAndCountsWhatWouldBeRefused() {
         ResourceLedger ledger;
@@ -485,6 +667,71 @@ private slots:
         }
         QCOMPARE(charged(ledger, Ledger::CpuPixels), baseline);
     }
+    void retainedBytesAreCurrentInsideSignalHandlers() {
+        const auto p1 = frame(64, 64, 0xff010203), p2 = frame(64, 64, 0xff040506), p3 = frame(64, 65, 0xff070809);
+        BudgetScope budget(2 * p1.sizeInBytes());
+        glancelot::DisplayManager dm;
+        QList<qint64> seen;
+        const auto record = [&] { seen << dm.retainedImageBytes(); };
+        dm.updateImage("p1", p1, 1);
+        connect(&dm, &glancelot::DisplayManager::referenceShed, &dm, record);
+        connect(&dm, &glancelot::DisplayManager::referenceChanged, &dm, record);
+        connect(&dm, &glancelot::DisplayManager::imageRouted, &dm, record);
+        QVERIFY(dm.setReferenceImage("p2", p2, 1));
+        QCOMPARE(std::exchange(seen, {}), QList<qint64>{2 * p1.sizeInBytes()});
+        dm.updateImage("p3", p3, 2);   // sheds the reference: referenceShed, referenceChanged, imageRouted
+        QCOMPARE(std::exchange(seen, {}), QList<qint64>(3, p3.sizeInBytes()));
+        dm.updateImage("p1", p1, 3);
+        QCOMPARE(std::exchange(seen, {}), QList<qint64>{p1.sizeInBytes()});
+        QVERIFY(dm.setReferenceImage("p2", p2, 3));
+        seen.clear();
+        dm.clearReferenceImage();
+        QCOMPARE(seen, QList<qint64>{p1.sizeInBytes()});
+    }
+    void theOutputHoldsItsColourReservation() {
+        auto& ledger = ResourceLedger::instance();
+        const auto baseline = ledger.snapshot();
+        const auto held = [&] { return charged(ledger, Ledger::GpuTextures) - baseline.ledgers[int(Ledger::GpuTextures)].charged; };
+        OutputFactoryScope factory;
+        {
+            glancelot::DisplayManager dm;
+            QVERIFY(dm.openPresentation());
+            QCOMPARE(held(), 16 * MiB);
+            QVERIFY(dm.openPresentation());   // the same window: charged once
+            QCOMPARE(held(), 16 * MiB);
+            QCOMPARE(dm.retainedImageBytes(), 0);   // reported apart from decoded pixels, as before
+            QCOMPARE(ledger.snapshot().aggregate, baseline.aggregate);
+            dm.closePresentation();
+            QCOMPARE(held(), 0);
+            QVERIFY(dm.openPresentation());
+            QCOMPARE(held(), 16 * MiB);
+        }
+        QCOMPARE(held(), 0);
+        QCOMPARE(live(ledger), std::accumulate(baseline.ledgers.begin(), baseline.ledgers.end(), 0, [](int n, const auto& l) { return n + l.live; }));
+    }
+    void processLedgerEnforcesTodaysCeilings() {
+        auto& ledger = ResourceLedger::instance();
+        ledger.setEnforcement(Enforcement::Shadow);   // configureProcessLedger() must set each of these itself
+        ledger.setAggregateMember(Ledger::GpuTextures, true);
+        for (int pass = 0; pass < 2; ++pass) {        // idempotent
+            QCOMPARE(&configureProcessLedger(), &ledger);
+            const auto snap = ledger.snapshot();
+            QCOMPARE(snap.ledgers[int(Ledger::RetainedCache)].ceiling, qint64(glancelot::detail::DecodeCache::capacityKiB) * 1024);
+            QCOMPARE(snap.ledgers[int(Ledger::Thumbnails)].ceiling, ThumbnailService::kCacheBytes);
+        }
+        const auto owner = ledger.registerOwner("ceilings");
+        const auto refusal = [&](Ledger which, qint64 bytes) { return ledger.tryReserve(req(owner, which, bytes)).refusal(); };
+        QCOMPARE(refusal(Ledger::RetainedCache, 128 * MiB), Refusal::None);
+        QCOMPARE(refusal(Ledger::RetainedCache, 128 * MiB + 1), Refusal::LedgerCeiling);
+        QCOMPARE(refusal(Ledger::Thumbnails, 64 * MiB), Refusal::None);
+        QCOMPARE(refusal(Ledger::Thumbnails, 64 * MiB + 1), Refusal::LedgerCeiling);
+        const auto aggregate = ledger.snapshot().aggregate;
+        auto texture = ledger.tryReserve(req(owner, Ledger::GpuTextures, 10));
+        QVERIFY(texture);
+        QCOMPARE(ledger.snapshot().aggregate, aggregate);
+        texture.release();
+        ledger.unregisterOwner(owner);
+    }
     void textureAdmissionKeepsItsArithmeticAndHoldsReservations() {
         auto& ledger = ResourceLedger::instance();
         const auto baseline = charged(ledger, Ledger::GpuTextures);
@@ -496,6 +743,13 @@ private slots:
         QCOMPARE(charged(ledger, Ledger::GpuTextures) - baseline, 60);
         QCOMPARE(ledger.ownerBytes(admission.ledgerOwner(), Ledger::GpuTextures), 60);
         QVERIFY(!admission.reserve(41, 100));   // the same limit as before
+        {   // The ledger holds the group to the same budget by itself, and its refusal reaches the caller.
+            auto outside = ledger.tryReserve(req(admission.ledgerOwner(), Ledger::GpuTextures, 40));
+            QVERIFY(outside);
+            QCOMPARE(ledger.tryReserve(req(admission.ledgerOwner(), Ledger::GpuTextures, 1)).refusal(), Refusal::OwnerQuota);
+            QVERIFY(!admission.reserve(1, 100));   // 61 of 100 locally
+            QCOMPARE(admission.bytes(), 60);
+        }
         QVERIFY(admission.reserve(101, 1000));   // a larger group budget admits more
         admission.release(101);
         QVERIFY(admission.reserve(40, 100));
@@ -525,15 +779,20 @@ private slots:
             auto dm = std::make_unique<glancelot::DisplayManager>();
             dm->updateImage("same", source, 1);
             QVERIFY(dm->setReferenceImage("same", source, 1));
-            // Main canvas, F040 reference canvas and presentation window: one GPU owner per canvas group.
+            // Main canvas, F040 reference canvas and presentation window: one GPU owner per canvas group. The groups
+            // stand in for the windows; the canvases' own use of them is covered by the viewport and output tests.
             std::array<std::unique_ptr<CanvasTextureAdmission>, 3> groups;
             for (auto& group : groups) { group = std::make_unique<CanvasTextureAdmission>(); QVERIFY(group->reserve(bytes, 256 * MiB)); }
             QCOMPARE(charged(ledger, Ledger::CpuPixels) - baseline.ledgers[int(Ledger::CpuPixels)].charged, bytes);
             QCOMPARE(charged(ledger, Ledger::GpuTextures) - baseline.ledgers[int(Ledger::GpuTextures)].charged, 3 * bytes);
+            qint64 open = 3;
             for (const int index : closeOrder) {
                 groups[index]->release(bytes);
                 groups[index].reset();
-                if (index == 2) dm->clearReferenceImage();
+                if (index == 1) dm->clearReferenceImage();   // the reference window
+                QCOMPARE(dm->referenceImage().isNull(), !groups[1]);   // closing another window keeps the reference
+                QCOMPARE(charged(ledger, Ledger::GpuTextures) - baseline.ledgers[int(Ledger::GpuTextures)].charged, --open * bytes);
+                QCOMPARE(charged(ledger, Ledger::CpuPixels) - baseline.ledgers[int(Ledger::CpuPixels)].charged, bytes);
             }
             QCOMPARE(charged(ledger, Ledger::GpuTextures), baseline.ledgers[int(Ledger::GpuTextures)].charged);
             QCOMPARE(charged(ledger, Ledger::CpuPixels) - baseline.ledgers[int(Ledger::CpuPixels)].charged, bytes);

@@ -140,11 +140,24 @@ struct DisplayManager::Private {
     resource::OwnerId ledgerOwner;
     std::array<LedgerSlot, 6> ledgerSlots;
     qint64 unaccountedBytes{};   // slots the ledger refused (only a lone current frame above a lowered budget)
+    // The output's fixed colour reservation (CPU atlas, two GPU atlases, uploads), held while its window exists. It is
+    // charged here and not to the window's canvas group, whose owner quota is its whole texture budget.
+    resource::Reservation colorHeld;
+    void syncColorReservation(resource::ResourceLedger& ledger) {
+        const qint64 bytes = presentationWindow ? presentationWindow->colorResourceBytes() : 0;
+        if (colorHeld.bytes() == bytes) return;
+        colorHeld.release();
+        if (bytes <= 0) return;
+        colorHeld = ledger.tryReserve({resource::Ledger::GpuTextures, resource::Priority::Visible, ledgerOwner, bytes, 0,
+                                       currentGeneration, "presentation-color"});
+        colorHeld.commit(bytes);
+    }
     void syncLedger() {
         auto& ledger = resource::ResourceLedger::instance();
         if (!ledgerOwner) ledgerOwner = ledger.registerOwner(QStringLiteral("presentation"));
         if (!ledgerOwner) return;   // kMaxOwners reached: retainedImageBytes() falls back to the local count
         ledger.setOwnerQuota(ledgerOwner, resource::Ledger::CpuPixels, s_imageBudgetBytes);
+        syncColorReservation(ledger);
         // Most essential first. The current frame, the output pin and the reference are never refused for pressure.
         const std::array<std::pair<const QImage*, resource::Priority>, 6> images{{
             {&currentImage, resource::Priority::Foreground}, {&pinnedImage, resource::Priority::Foreground},
@@ -384,6 +397,7 @@ DisplayManager::DisplayManager(QObject* parent)
 DisplayManager::~DisplayManager() {
     closePresentation();
     for (auto& slot : d->ledgerSlots) slot.held.release();
+    d->colorHeld.release();
     if (d->ledgerOwner) resource::ResourceLedger::instance().unregisterOwner(d->ledgerOwner);
 }
 
@@ -876,6 +890,7 @@ qint64 DisplayManager::outputColorResourceBytes() const {
 // M1: a read-only view over the ledger's owner bytes (deduplicated by buffer), equal to the local count.
 qint64 DisplayManager::retainedImageBytes() const {
     if (!d->ledgerOwner) return d->retainedBytes();
+    d->syncLedger();   // a signal handler runs before the change's LedgerSync, so reconcile first (GUI thread only)
     return resource::ResourceLedger::instance().ownerBytes(d->ledgerOwner, resource::Ledger::CpuPixels) + d->unaccountedBytes;
 }
 
