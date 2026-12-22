@@ -1,6 +1,8 @@
 # B1-REVIEW-R5: round 5 of PR 16
 
-**Verdict: CHANGES REQUIRED.** Two blocking findings. Both are small, and neither is in the code that deletes files.
+**Verdict now: APPROVED** at `d9a904d9cf2bb69a4fd0ce4349bb6e5bc646666b`; see "Fix confirmed" at the end. What follows is the review of `c7be950`.
+
+**Verdict at `c7be950`: CHANGES REQUIRED.** Two blocking findings. Both are small, and neither is in the code that deletes files.
 
 - **B-1:** the merged head fails `literal_text_ui`. `main` now requires every text element to show text literally, and B1's new dialogs don't.
 - **B-2:** the results dialog can say that a file is "still where it was" when the file is gone.
@@ -107,3 +109,38 @@ literal_text_ui_tests   Totals: 77 passed, 2 failed, 0 skipped, 0 blacklisted, 9
 - Linux: read only. I ran nothing there.
 - FAT, exFAT, a real memory card and a network share. If their times or file numbers are not steady, a move would refuse or warn, not delete.
 - `translation_coverage_ui`, `input_ui`, the full suite and the gate.
+
+## Fix confirmed
+
+**APPROVED** at `d9a904d9cf2bb69a4fd0ce4349bb6e5bc646666b`. I reviewed only `git diff c7be950 d9a904d`: `2f3da62` is the fix, and `d9a904d` changes the handoff and the evidence.
+
+**May the same reviewer confirm it?** I think so. B-1 is one line on each label. B-2 is the change this review asked for, and the two added cases use the same check. The fix changes only which sentence is chosen: what is removed, and under which conditions, is the same as before.
+
+| Question | Answer |
+| --- | --- |
+| B-1, every label | Fixed. `literal_text_ui` passes, and it reads every file in `ui/`. A new test puts tags in names in both dialogs |
+| B-2, a partial copy that stays | Fixed. Original gone: "the original wasn't found". Original unreadable: "couldn't be checked". Neither adds "still where they were". A test goes from the service to the dialog |
+| A partial copy that was removed | Now also tells "wasn't found" from "couldn't be checked". That was a harmless difference in my table |
+| A file that can't be opened, a folder that can't be listed | The original is looked at again. Only one that is there keeps the old result, and with it the line "still where they were". Otherwise it is "It couldn't be read", without the line. All true |
+| `CopyLeft` has a new meaning: the original was read and is there | Only `ui/TransferFlow.qml` reads it. `PartialLeft` and `Interrupted` are tested after their longer forms, so no code is taken for another |
+| The 3 new strings | All in the catalog, each with its `%1` where it has one |
+
+**The two cases without a test don't matter here:**
+
+- *A single file that can't be opened.* One line, with the same check and the same two results as the folder, which has a test. It only chooses a sentence.
+- *An original that changed and then disappeared.* `takeBack` is called with "it changed" only after a complete copy was verified. For a complete copy whose original isn't there, it returns "the copy couldn't be confirmed" one line earlier and removes nothing. So the new condition for this case can't be reached. It does no harm, and the result was already right.
+
+N-1 (Overwrite) and N-2 (online-only files) stay open, as the handoff says. N-1 has to be settled before B2 offers Overwrite.
+
+Windows, at `d9a904d`, in a build slot:
+
+```text
+literal_text_ui_tests   Totals: 79 passed, 0 failed, 0 skipped, 0 blacklisted, 14796ms
+asset_group_ui_tests    Totals: 70 passed, 0 failed, 0 skipped, 0 blacklisted, 117718ms
+copy_move_tests         Totals: 27 passed, 0 failed, 1 skipped, 0 blacklisted, 1926ms
+asset_group_tests       Totals: 228 passed, 0 failed, 2 skipped, 0 blacklisted, 18400ms
+```
+
+I read the record of the 7 new mutations and didn't rerun it.
+
+**Not verified:** Linux, the hosted `viewer`, `linux-viewer` and `core` jobs on this head, which hadn't finished, and the full gate.
