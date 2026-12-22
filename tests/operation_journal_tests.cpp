@@ -1038,6 +1038,19 @@ void OperationJournalTests::changedFileIsNotSealed() {
     QVERIFY(writeBytes(intent.target, kOld + "edited meanwhile"));
     QCOMPARE(operation->sealPreimage(0).code, Code::Conflict);
     QVERIFY(!QFile::exists(intent.preimagePath));
+    // Changed while it is copied: the second look at the file, after the copy, is the one that sees it.
+    QVERIFY(writeBytes(intent.target, kOld));
+    operation = journal->begin(header, nullptr);
+    const ItemIntent second = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({second}).code, Code::Ok);
+    int looks = 0;
+    detail::setHookForTesting([&](Point p, const QString& path) {
+        if (p == Point::Look && path == second.target && ++looks == 2) writeBytes(second.target, kOld + "edited meanwhile");
+        return false;
+    });
+    QCOMPARE(operation->sealPreimage(0).code, Code::Conflict);
+    QCOMPARE(looks, 2);
+    QVERIFY(!QFile::exists(second.preimagePath));
 }
 
 void OperationJournalTests::preimageOutlivesACrashInReconcile() {
