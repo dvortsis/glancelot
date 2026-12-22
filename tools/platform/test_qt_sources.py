@@ -65,6 +65,9 @@ class FetchTests(unittest.TestCase):
                 redirect(allowed, url)
 
 
+ZLIB_IN_QT = "DocumentRef-qtbase:SPDXRef-Package-qtbase-qt-bundled-3rdparty-module-ZlibPrivate"
+
+
 def generated_sbom():
     """The parts of Qt's document that the correction depends on."""
     def package(key, version="6.8.3"):
@@ -80,6 +83,7 @@ def generated_sbom():
                       "checksums": [{"algorithm": "SHA1", "checksumValue": hashlib.sha1(name.encode()).hexdigest()}]})
         relationships += [{"spdxElementId": prefix, "relationshipType": "CONTAINS", "relatedSpdxElement": f"{prefix}-qt-plugin-{plugin}"},
                           {"spdxElementId": f"{prefix}-qt-plugin-{plugin}", "relationshipType": "CONTAINS", "relatedSpdxElement": key}]
+    relationships.append({"spdxElementId": qt_sbom.PLUGIN, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": ZLIB_IN_QT})
     return {"name": "qtimageformats", "documentNamespace": "https://qt.io/spdxdocs/qtimageformats-6.8.3",
             "creationInfo": {"creators": ["Organization: TheQtCompany"], "comment": ""},
             "packages": packages, "files": files, "relationships": relationships}
@@ -87,7 +91,7 @@ def generated_sbom():
 
 class SbomTests(unittest.TestCase):
     SOURCES = {"qtimageformats": {"version": "6.8.3", "url": "https://q.test/q.tar.xz", "sha256": "1" * 64},
-               "libtiff": {"version": "9.9.9", "url": "https://t.test/t.tar.gz", "sha256": "2" * 64}}
+               "libtiff": {"version": "9.9.9", "url": "https://t.test/t.tar.gz", "sha256": "2" * 64}, "zlib": "qt"}
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="glancelot-sbom-test-")
@@ -118,12 +122,20 @@ class SbomTests(unittest.TestCase):
         self.assertEqual(sorted(files), ["./plugins/imageformats/qtga.dll", "./plugins/imageformats/qtiff.dll"])
         digests = {c["algorithm"]: c["checksumValue"] for c in files["./plugins/imageformats/qtiff.dll"]["checksums"]}
         self.assertEqual(digests, {"SHA1": hashlib.sha1(b"rebuilt plugin").hexdigest(), "SHA256": hashlib.sha256(b"rebuilt plugin").hexdigest()})
-        known = set(packages) | {f["SPDXID"] for f in document["files"]}
+        known = {ZLIB_IN_QT} | set(packages) | {f["SPDXID"] for f in document["files"]}
         for relationship in document["relationships"]:
             self.assertLessEqual({relationship["spdxElementId"], relationship["relatedSpdxElement"]}, known)
         self.assertNotEqual(document["documentNamespace"], generated_sbom()["documentNamespace"])
 
+    def test_zlib_is_the_one_the_plugin_links_to(self):
+        for origin, expected in (("qt", ZLIB_IN_QT), ("system", qt_sbom.SYSTEM_ZLIB)):
+            with self.subTest(origin):
+                document = qt_sbom.correct(generated_sbom(), self.plugin, {**self.SOURCES, "zlib": origin})
+                self.assertEqual([r["relatedSpdxElement"] for r in document["relationships"] if r["relationshipType"] == "DEPENDS_ON"], [expected])
+                self.assertEqual(sum(p["name"] == "zlib" for p in document["packages"]), int(origin == "system"))
+
     def test_refusals(self):
+        with self.assertRaises(ValueError): qt_sbom.correct(generated_sbom(), self.plugin, {**self.SOURCES, "zlib": "other"})
         (self.root / "exists").mkdir()
         with self.assertRaises(ValueError): qt_sbom.write(self.qt, self.plugin, self.SOURCES, self.root / "exists")
         (self.qt / "qtimageformats-6.8.3.spdx.json").write_text('{"packages": [], "files": []}', encoding="utf-8")

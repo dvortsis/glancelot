@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 ARG QT_IMAGE=glancelot-qt:codex-perf-measure
 FROM ${QT_IMAGE} AS build
+# For the TIFF plugin. Does nothing when the image comes from the current Dockerfile's qt stage.
+RUN apt-get update && apt-get install -y --no-install-recommends zlib1g-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY CMakeLists.txt ./
 COPY cmake cmake

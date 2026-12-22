@@ -31,6 +31,8 @@ Every viewer build, on every platform, compiles its own TIFF plugin: the one of 
 
 The cache folder is `GLANCELOT_SOURCE_CACHE` (a CMake variable or an environment variable). Without it, `scripts/build.ps1` uses `.tools/sources` in the main checkout, `scripts/linux-bootstrap.sh` uses `~/.cache/glancelot/sources`, and plain CMake uses `.tools/sources` if the checkout has a `.tools` folder, else `_sources` in the build folder. To build without network access, put both files there with their names unchanged, or fill a folder on another machine with `cmake -DGLANCELOT_SOURCE_CACHE=<folder> -P cmake/TiffSources.cmake` (needs Python 3).
 
+The plugin uses the zlib that Qt itself was built with. On Windows that is the copy inside Qt. Qt's Linux binaries use the system's, so a Linux build needs Ubuntu's `zlib1g-dev` (`scripts/linux-bootstrap.sh` and the Dockerfile install it), and running the app needs only `libz.so.1` (package `zlib1g`).
+
 The installed Qt is never changed. The build folder holds a copy of Qt's plugin folder with the new plugin (`qt-plugins`) and a `qt.conf` beside the executables that points to it, so the app and the tests run on the plugin that ships. Packages get the plugin file, not that `qt.conf`.
 
 Core-only validation: `./scripts/build.ps1 -BuildDir build-core -CoreOnly -Test`.

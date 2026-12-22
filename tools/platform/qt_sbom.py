@@ -14,6 +14,7 @@ from pathlib import Path
 MODULE = "qtimageformats-6.8.3"
 PLUGIN = "SPDXRef-Package-qtimageformats-qt-plugin-QTiffPlugin"
 LIBTIFF = "SPDXRef-Package-qtimageformats-qt-3rdparty-sources-QTiffPlugin-Attribution-libtiff"
+SYSTEM_ZLIB = "SPDXRef-Package-glancelot-system-zlib"
 
 
 def require(condition, message):
@@ -28,7 +29,7 @@ def verification_code(files):
 
 
 def correct(document, plugin, sources):
-    """The module's document for the shipped plugin file. sources: {"qtimageformats"|"libtiff": {version, url, sha256}}."""
+    """The module's document for the shipped plugin file. sources: {"qtimageformats"|"libtiff": {version, url, sha256}, "zlib": "qt"|"system"}."""
     packages = {package["SPDXID"]: package for package in document["packages"]}
     require({PLUGIN, LIBTIFF, "SPDXRef-Package-qtimageformats"} <= set(packages), "unexpected Qt Image Formats SBOM")
     data = plugin.read_bytes()
@@ -55,6 +56,14 @@ def correct(document, plugin, sources):
     packages[LIBTIFF]["externalRefs"] = [
         {"referenceCategory": "SECURITY", "referenceType": "cpe23Type",
          "referenceLocator": f"cpe:2.3:a:libtiff:libtiff:{sources['libtiff']['version']}:*:*:*:*:*:*:*"}]
+    require(sources["zlib"] in ("qt", "system"), "unknown origin of zlib")
+    if sources["zlib"] == "system":  # Qt's Linux binaries: not in the package, so no version can be stated
+        document["relationships"] = [r for r in document["relationships"]
+                                     if not (r["spdxElementId"] == PLUGIN and "zlib" in r["relatedSpdxElement"].lower())]
+        document["packages"].append({"SPDXID": SYSTEM_ZLIB, "name": "zlib", "downloadLocation": "NOASSERTION", "filesAnalyzed": False,
+            "supplier": "NOASSERTION", "copyrightText": "NOASSERTION", "licenseConcluded": "Zlib", "licenseDeclared": "Zlib",
+            "comment": "The system's libz.so.1, loaded at run time. The Linux distribution supplies and updates it."})
+        document["relationships"].append({"spdxElementId": PLUGIN, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": SYSTEM_ZLIB})
     packages[PLUGIN]["packageVerificationCode"] = verification_code([shipped])
     packages["SPDXRef-Package-qtimageformats"]["packageVerificationCode"] = verification_code(document["files"])
     document["name"] = f"{MODULE}-glancelot"

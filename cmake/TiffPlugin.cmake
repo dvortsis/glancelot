@@ -12,11 +12,13 @@ enable_language(C)
 find_package(Qt6 6.8.3 EXACT REQUIRED COMPONENTS Gui OPTIONAL_COMPONENTS ZlibPrivate) # the plugin's source and the installed Qt must be one version
 if(TARGET Qt6::ZlibPrivate)
   set(tiff_zlib Qt6::ZlibPrivate)
+  set(tiff_zlib_origin qt)
 elseif(WIN32)
   message(FATAL_ERROR "The installed Qt has no ZlibPrivate module, which the TIFF plugin needs.")
 else() # Qt's Linux binaries use the system's zlib and carry no headers for it
   find_package(ZLIB REQUIRED)
   set(tiff_zlib ZLIB::ZLIB)
+  set(tiff_zlib_origin system)
 endif()
 
 set(GLANCELOT_SOURCE_CACHE "" CACHE PATH "Folder for the verified source archives (cmake/TiffSources.cmake)")
@@ -94,6 +96,7 @@ set(sources_json "{}")
 foreach(name IN LISTS GLANCELOT_TIFF_SOURCES)
   string(JSON sources_json SET "${sources_json}" ${name} "{\"version\": \"${GLANCELOT_${name}_VERSION}\", \"url\": \"${GLANCELOT_${name}_URL}\", \"sha256\": \"${GLANCELOT_${name}_SHA256}\"}")
 endforeach()
+string(JSON sources_json SET "${sources_json}" zlib "\"${tiff_zlib_origin}\"")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/tiff-sources.json" "${sources_json}\n")
 
 if(BUILD_TESTING)

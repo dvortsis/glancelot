@@ -20,6 +20,7 @@ APT_PACKAGES=(
   libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libfontconfig1 libdbus-1-3
   libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0
   libxcb-image0 libxcb-render-util0 libxkbcommon-x11-0 libegl1 libglib2.0-0t64 xvfb
+  zlib1g-dev
 )
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
