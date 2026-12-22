@@ -53,7 +53,8 @@ if(GLANCELOT_FUZZ)
   endif()
   # The parser is compiled into the target so libFuzzer's coverage instrumentation covers it.
   qt_add_executable(metadata_fuzz tests/fuzz/metadata_fuzz.cpp
-    src/app/metadata_parser.cpp src/app/metadata_payload.hpp include/glancelot/metadata_parser.hpp)
+    src/app/metadata_parser.cpp src/app/metadata_payload.hpp include/glancelot/metadata_parser.hpp
+    src/app/raw_preview.cpp include/glancelot/raw_preview.hpp)
   target_include_directories(metadata_fuzz PRIVATE include src/app)
   target_link_libraries(metadata_fuzz PRIVATE Qt6::Core Qt6::Gui)
   set(glancelot_fuzz_flags -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)

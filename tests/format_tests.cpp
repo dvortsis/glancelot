@@ -6,6 +6,7 @@
 #include <QImageReader>
 #include "glancelot/navigation.hpp"
 #include "glancelot/raw_preview.hpp"
+#include "image_formats.hpp"
 
 class FormatTests final : public QObject {
     Q_OBJECT
@@ -20,6 +21,8 @@ private slots:
     void testRawPreviewFallbackScan();
     void testRawAbsentPreview();
     void testMalformedRawInputs();
+    void testListedFormats();
+    void testListedFormatByContent();
 
 private:
     std::unique_ptr<QTemporaryDir> m_tempDir;
@@ -285,6 +288,32 @@ void FormatTests::testMalformedRawInputs() {
     }
     const auto res3 = glancelot::RawPreviewExtractor::extractPreview(noiseFile);
     QVERIFY(!res3.success);
+}
+
+void FormatTests::testListedFormats() {
+    for (const char* name : {"jpeg", "jpg", "png", "gif", "webp", "tiff", "tif", "bmp", "tga", "wbmp", "ico", "JPEG"})
+        QVERIFY2(glancelot::detail::isListedFormat(name), name);
+    for (const char* name : {"", "icns", "cur", "ppm", "xpm", "svg", "pdf", "heic", "jpe", "png "})
+        QVERIFY2(!glancelot::detail::isListedFormat(name), name);
+}
+
+void FormatTests::testListedFormatByContent() {
+    QImage picture(20, 10, QImage::Format_RGB32);
+    picture.fill(Qt::red);
+    for (const auto& [format, listed] : {std::pair{"PNG", true}, std::pair{"BMP", true}, std::pair{"PPM", false}}) {
+        const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("content.jpg")); // the name says nothing
+        QVERIFY(picture.save(path, format));
+        QImageReader reader(path);
+        QCOMPARE(glancelot::detail::selectListedFormat(reader), listed);
+        // The decoder process gives the same answer.
+        QProcess decoder;
+        decoder.start(QStringLiteral(GLANCELOT_DECODER_PATH), {path});
+        QVERIFY(decoder.waitForStarted(10000));
+        QVERIFY(decoder.waitForReadyRead(10000));
+        QCOMPARE(decoder.readLine().contains("\"probe\""), listed);
+        decoder.closeWriteChannel();
+        QVERIFY(decoder.waitForFinished(10000));
+    }
 }
 
 QTEST_MAIN(FormatTests)

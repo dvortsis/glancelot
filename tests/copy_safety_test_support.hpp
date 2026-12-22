@@ -149,11 +149,13 @@ public:
             break;
         }
     }
-    ~SubstDrive() {
+    ~SubstDrive() { remove(); }
+    void remove() { // the folder stays, and can no longer be reached through the drive
         if (m_drive.isEmpty()) return;
         QProcess process;
         process.start(QStringLiteral("subst"), {m_drive, QStringLiteral("/d")});
         process.waitForFinished(15000);
+        m_drive.clear();
     }
     SubstDrive(const SubstDrive&) = delete;
     SubstDrive& operator=(const SubstDrive&) = delete;

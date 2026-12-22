@@ -1,10 +1,12 @@
 #include "glancelot/metadata_parser.hpp"
 #include "metadata_payload.hpp"
 #include "glancelot/io_scheduler.hpp"
+#include "image_formats.hpp"
 #include "shared_file_read.hpp"
 #include <QFileInfo>
 #include <QImageReader>
 #include <QFile>
+#include <QLocale>
 #include <QDateTime>
 #include <QSet>
 #include <QStringConverter>
@@ -129,6 +131,9 @@ struct ParseWork {
     int xmpAttributes = 0;
     int xmpNamespaces = 0;
     qint64 xmpNamespaceLookups = 0;
+    int xmpEntries = 0;        // list entries read, limited like the rows
+    bool xmpKeywords = false;  // the record's keywords came from XMP
+    QStringList languages;     // names of the interface language, best first; filled when first needed
 };
 
 bool itemsFull(const MetadataRecord& record) { return record.items.size() >= detail::kMaxMetadataItems; }
@@ -425,6 +430,70 @@ void parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record, Pa
     parseTiffIFD(tiff, firstIfd, record, work, 0);
 }
 
+// The size of the photo in a TIFF-based RAW file, or an invalid size if the header doesn't give it. The first directory
+// often describes a small preview, so a directory marked as reduced doesn't count. In order: the crop a DNG asks for,
+// the size in the Exif directory, the largest full image.
+QSize rawPhotoSize(const QByteArray& header) {
+    TiffReader tiff;
+    tiff.data = reinterpret_cast<const uchar*>(header.constData());
+    tiff.size = header.size();
+    if (header.startsWith(QByteArrayView("II*\0", 4))) tiff.isLittleEndian = true;
+    else if (header.startsWith(QByteArrayView("MM\0*", 4))) tiff.isLittleEndian = false;
+    else return {};
+
+    struct Directory { qint64 offset; bool exif; };
+    QList<Directory> pending{{tiff.u32(4), false}};
+    QSet<qint64> visited;
+    QSize crop, exif, largest;
+    int entries = 0;
+    while (!pending.isEmpty() && visited.size() < 32) {
+        const Directory directory = pending.takeFirst();
+        if (directory.offset <= 0 || !tiff.canRead(directory.offset, 2) || visited.contains(directory.offset)) continue;
+        visited.insert(directory.offset);
+        QSize image, defaultCrop, pixels;
+        bool reduced = false;
+        qint64 at = directory.offset + 2;
+        for (int left = tiff.u16(directory.offset); left > 0 && tiff.canRead(at, 12) && entries < 4096; --left, ++entries, at += 12) {
+            const quint16 type = tiff.u16(at + 2);
+            const quint32 count = tiff.u32(at + 4);
+            const auto number = [&](qint64 from, int index) -> double {
+                if (type == 3) return tiff.u16(from + index * 2);
+                if (type == 4) return tiff.u32(from + index * 4);
+                return type == 5 ? tiff.rational(from + index * 8) : 0.0;
+            };
+            // Larger values are no image size, and would not fit an int.
+            const auto side = [](double value) { return value >= 1.0 && value <= 1000000.0 ? int(value) : 0; };
+            const int value = type == 5 ? 0 : side(number(at + 8, 0));
+            switch (tiff.u16(at)) {
+            case 0x00FE: reduced = (tiff.u32(at + 8) & 1) != 0; break; // NewSubfileType
+            case 0x0100: image.setWidth(value); break;
+            case 0x0101: image.setHeight(value); break;
+            case 0xA002: pixels.setWidth(value); break;                // PixelXDimension
+            case 0xA003: pixels.setHeight(value); break;
+            case 0xC620: {                                             // DefaultCropSize
+                const qint64 from = type == 3 ? at + 8 : tiff.u32(at + 8);
+                if (count == 2 && tiff.canRead(from, type == 3 ? 4 : type == 4 ? 8 : 16)) defaultCrop = {side(number(from, 0)), side(number(from, 1))};
+                break;
+            }
+            case 0x8769: pending.append({tiff.u32(at + 8), true}); break;
+            case 0x014A: // SubIFDs: one offset is stored in the entry, more elsewhere
+                for (quint32 i = 0; i < std::min<quint32>(count, 16); ++i)
+                    pending.append({tiff.u32((count == 1 ? at + 8 : qint64(tiff.u32(at + 8))) + i * 4), false});
+                break;
+            }
+        }
+        if (directory.exif) {
+            if (!pixels.isEmpty()) exif = pixels;
+            continue;
+        }
+        pending.append({tiff.u32(at), false}); // the next directory in the chain
+        if (reduced) continue;
+        if (!defaultCrop.isEmpty()) crop = defaultCrop;
+        if (qint64(image.width()) * image.height() > qint64(largest.width()) * largest.height()) largest = image;
+    }
+    return !crop.isEmpty() ? crop : !exif.isEmpty() ? exif : largest;
+}
+
 // One pass over the text the XML parser would get. It splits markup as the parser does, up to the parser's first
 // error, so it never counts less than the parser would read. False: over a limit, or a DTD, which XMP doesn't allow.
 bool xmpWithinLimits(QStringView xmp, ParseWork& work) {
@@ -466,6 +535,131 @@ bool xmpWithinLimits(QStringView xmp, ParseWork& work) {
     return true;
 }
 
+// The properties the pane shows. Keywords are the one list in the record, so their row has no text member.
+struct XmpField {
+    QLatin1StringView name;
+    QLatin1StringView key;
+    QLatin1StringView label;
+    QString MetadataRecord::*text;
+};
+constexpr XmpField kXmpFields[] = {
+    {QLatin1StringView("title"), QLatin1StringView("XMP.dc.title"), QLatin1StringView("Title"), &MetadataRecord::iptcTitle},
+    {QLatin1StringView("creator"), QLatin1StringView("XMP.dc.creator"), QLatin1StringView("Creator"), &MetadataRecord::iptcCreator},
+    {QLatin1StringView("description"), QLatin1StringView("XMP.dc.description"), QLatin1StringView("Description"), &MetadataRecord::iptcDescription},
+    {QLatin1StringView("rights"), QLatin1StringView("XMP.dc.rights"), QLatin1StringView("Copyright"), &MetadataRecord::iptcCopyright},
+    {QLatin1StringView("subject"), QLatin1StringView("XMP.dc.subject"), QLatin1StringView("Keywords"), nullptr},
+};
+
+// The field a Dublin Core name fills, or null: another name, or a field that already has a value.
+const XmpField* openXmpField(QStringView nameSpace, QStringView name, const MetadataRecord& record) {
+    if (!nameSpace.isEmpty() && !nameSpace.startsWith(QLatin1StringView("http://purl.org/dc/"))) return nullptr;
+    for (const XmpField& field : kXmpFields) {
+        if (name != field.name) continue;
+        return (field.text ? (record.*field.text).isEmpty() : record.iptcKeywords.isEmpty()) ? &field : nullptr;
+    }
+    return nullptr;
+}
+
+// Several values share one row. A property without a value adds none.
+void addXmpRow(const XmpField& field, const QStringList& values, MetadataRecord& record, ParseWork& work) {
+    if (values.isEmpty() || itemsFull(record)) return;
+    const QString text = values.join(QStringLiteral(", "));
+    if (field.text) {
+        record.*field.text = text;
+    } else {
+        record.iptcKeywords = values;
+        work.xmpKeywords = true;
+    }
+    record.items.append(MetadataItem{field.key, field.label, text, text, QStringLiteral("IPTC")});
+}
+
+// How well a language alternative suits the reader, lower is better: the interface language, another region of that
+// language, the default entry, any other. The interface language is chosen as app/main.cpp chooses the translation.
+qsizetype xmpLanguageRank(QStringView language, ParseWork& work) {
+    if (work.languages.isEmpty()) {
+        const QString requested = qEnvironmentVariable("GLANCELOT_LANGUAGE");
+        const QStringList all = (requested.isEmpty() ? QLocale() : QLocale(requested)).uiLanguages();
+        // The names of the first language only: a second language of the system does not outrank the default entry.
+        for (const QString& name : all)
+            if (name.section(u'-', 0, 0) == all.first().section(u'-', 0, 0)) work.languages.append(name);
+        if (work.languages.isEmpty()) work.languages.append(QStringLiteral("en"));
+        // An entry for the language as a whole comes before one for another region.
+        const QString whole = work.languages.first().section(u'-', 0, 0);
+        if (!work.languages.contains(whole)) work.languages.append(whole);
+    }
+    const QString name = language.toString().replace(u'_', u'-');
+    const qsizetype count = work.languages.size();
+    for (qsizetype i = 0; i < count; ++i)
+        if (name.compare(work.languages[i], Qt::CaseInsensitive) == 0) return i;
+    if (name.section(u'-', 0, 0).compare(work.languages.first().section(u'-', 0, 0), Qt::CaseInsensitive) == 0) return count;
+    return name.compare(QLatin1StringView("x-default"), Qt::CaseInsensitive) == 0 ? count + 1 : count + 2;
+}
+
+// The values of the property the reader is at: the best entry of an rdf:Alt, all entries of an rdf:Seq or rdf:Bag, or
+// its plain text. Reads to the end of the property and skips elements it doesn't know. If the packet ends first, the
+// complete entries count and a value that was cut off does not.
+QStringList readXmpValues(QXmlStreamReader& xml, ParseWork& work) {
+    QStringList list;
+    QString text, best;
+    qsizetype bestRank = 0;
+    for (;;) {
+        const auto token = xml.readNext();
+        if (token == QXmlStreamReader::EndElement) break;
+        if (token == QXmlStreamReader::Invalid || token == QXmlStreamReader::EndDocument) {
+            text.clear();
+            break;
+        }
+        if (token == QXmlStreamReader::Characters) text += xml.text();
+        if (token != QXmlStreamReader::StartElement) continue;
+        const bool alternatives = xml.name() == QLatin1StringView("Alt");
+        if (!alternatives && xml.name() != QLatin1StringView("Seq") && xml.name() != QLatin1StringView("Bag")) {
+            xml.skipCurrentElement();
+            continue;
+        }
+        while (xml.readNextStartElement()) {
+            if (xml.name() != QLatin1StringView("li") || work.xmpEntries >= detail::kMaxMetadataItems) {
+                xml.skipCurrentElement();
+                continue;
+            }
+            const QString language = xml.attributes().value(QLatin1StringView("xml:lang")).toString();
+            const QString value = xml.readElementText(QXmlStreamReader::SkipChildElements).trimmed();
+            if (xml.hasError() || value.isEmpty()) continue;
+            ++work.xmpEntries;
+            if (!alternatives) {
+                list.append(value);
+            } else if (const qsizetype rank = xmpLanguageRank(language, work); best.isEmpty() || rank < bestRank) {
+                best = value;
+                bestRank = rank;
+            }
+        }
+    }
+    if (!best.isEmpty()) return {best};
+    text = text.trimmed();
+    if (list.isEmpty() && !text.isEmpty()) list.append(text);
+    return list;
+}
+
+// At a start element. False, and nothing read, if it is no property the pane still needs.
+bool readXmpProperty(QXmlStreamReader& xml, MetadataRecord& record, ParseWork& work) {
+    const XmpField* field = openXmpField(xml.namespaceUri(), xml.name(), record);
+    if (!field) return false;
+    addXmpRow(*field, readXmpValues(xml, work), record, work);
+    return true;
+}
+
+// One rdf:Description: simple properties can be attributes, the others are child elements. Anything else is skipped
+// whole, because it can hold the title of another image, such as one placed in this one.
+void readXmpDescription(QXmlStreamReader& xml, MetadataRecord& record, ParseWork& work) {
+    const QXmlStreamAttributes attributes = xml.attributes();
+    for (const QXmlStreamAttribute& attribute : attributes) {
+        const QString value = attribute.value().trimmed().toString();
+        const XmpField* field = value.isEmpty() ? nullptr : openXmpField(attribute.namespaceUri(), attribute.name(), record);
+        if (field) addXmpRow(*field, {value}, record, work);
+    }
+    while (!itemsFull(record) && xml.readNextStartElement())
+        if (!readXmpProperty(xml, record, work)) xml.skipCurrentElement();
+}
+
 void parseXmpPayload(const QByteArray& xmpData, MetadataRecord& record, ParseWork& work) {
     if (xmpData.isEmpty()) return;
     // XMP is Unicode. Decoding it here makes the check and the parser read the same characters, whatever it declares.
@@ -474,28 +668,14 @@ void parseXmpPayload(const QByteArray& xmpData, MetadataRecord& record, ParseWor
     if (!xmpWithinLimits(text, work)) return;
     QXmlStreamReader xml(text);
 
-    while (!xml.atEnd() && !xml.hasError() && !itemsFull(record)) {
-        xml.readNext();
-        if (xml.isStartElement()) {
-            const QString name = xml.name().toString();
-            if (name == QStringLiteral("title") && record.iptcTitle.isEmpty()) {
-                record.iptcTitle = xml.readElementText().trimmed();
-                record.items.append(MetadataItem{QStringLiteral("XMP.dc.title"), QStringLiteral("Title"), record.iptcTitle, record.iptcTitle, QStringLiteral("IPTC")});
-            } else if (name == QStringLiteral("creator") && record.iptcCreator.isEmpty()) {
-                record.iptcCreator = xml.readElementText().trimmed();
-                record.items.append(MetadataItem{QStringLiteral("XMP.dc.creator"), QStringLiteral("Creator"), record.iptcCreator, record.iptcCreator, QStringLiteral("IPTC")});
-            } else if (name == QStringLiteral("description") && record.iptcDescription.isEmpty()) {
-                record.iptcDescription = xml.readElementText().trimmed();
-                record.items.append(MetadataItem{QStringLiteral("XMP.dc.description"), QStringLiteral("Description"), record.iptcDescription, record.iptcDescription, QStringLiteral("IPTC")});
-            } else if (name == QStringLiteral("rights") && record.iptcCopyright.isEmpty()) {
-                record.iptcCopyright = xml.readElementText().trimmed();
-                record.items.append(MetadataItem{QStringLiteral("XMP.dc.rights"), QStringLiteral("Copyright"), record.iptcCopyright, record.iptcCopyright, QStringLiteral("IPTC")});
-            }
-        }
+    while (!xml.atEnd() && !itemsFull(record)) {
+        if (xml.readNext() != QXmlStreamReader::StartElement) continue;
+        if (xml.name() == QLatin1StringView("Description")) readXmpDescription(xml, record, work);
+        else readXmpProperty(xml, record, work);
     }
 }
 
-void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record) {
+void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record, const ParseWork& work) {
     qint64 i = 0;
     while (size - i >= 5 && !itemsFull(record)) {
         if (data[i] == 0x1C) { // IPTC tag marker
@@ -513,7 +693,7 @@ void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record) {
                     record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.ObjectName"), QStringLiteral("Title"), val, val, QStringLiteral("IPTC")});
                     break;
                 case 25: // Keywords
-                    record.iptcKeywords.append(val);
+                    if (!work.xmpKeywords) record.iptcKeywords.append(val); // the first source keeps the field
                     record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.Keywords"), QStringLiteral("Keyword"), val, val, QStringLiteral("IPTC")});
                     break;
                 case 80: // By-line
@@ -575,7 +755,7 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
                     }
                 } else if (marker == 0xED) { // APP13 (Photoshop 3.0 / IPTC)
                     if (payloadLen >= 14 && std::memcmp(payload, "Photoshop 3.0\0", 14) == 0) {
-                        parseIptcPayload(payload + 14, payloadLen - 14, record);
+                        parseIptcPayload(payload + 14, payloadLen - 14, record, work);
                     }
                 } else if (marker == 0xE2) { // APP2 (ICC Profile)
                     if (payloadLen >= 12 && std::memcmp(payload, "ICC_PROFILE\0", 12) == 0) {
@@ -671,16 +851,23 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     QFile source;
     detail::openSharedRead(source, filePath);
 
-    // Query basic metadata with QImageReader without decoding full pixels
-    QImageReader reader(&source);
-    const QByteArray format = reader.format();
-    record.fileFormat = QString::fromLatin1(format).toUpper();
-
-    const QSize size = reader.size();
+    // Query basic metadata with QImageReader without decoding full pixels. A RAW file's come from its header, below.
+    const bool raw = detail::isRawFile(filePath);
+    QSize size;
+    QImageIOHandler::Transformations transform = QImageIOHandler::TransformationNone;
+    if (raw) {
+        record.fileFormat = info.suffix().toUpper();
+    } else {
+        QImageReader reader(&source);
+        if (detail::selectListedFormat(reader)) {
+            record.fileFormat = QString::fromLatin1(reader.format()).toUpper();
+            size = reader.size();
+            transform = reader.transformation();
+        }
+    }
     record.storedWidth = size.width();
     record.storedHeight = size.height();
 
-    const auto transform = reader.transformation();
     if (transform == QImageIOHandler::TransformationRotate90 ||
         transform == QImageIOHandler::TransformationRotate270 ||
         transform == QImageIOHandler::TransformationFlipAndRotate90) {
@@ -737,6 +924,12 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     source.close();
 
     detail::parseMetadataHeader(headerBytes, record);
+    if (raw) {
+        const QSize photo = rawPhotoSize(headerBytes);
+        record.storedWidth = record.displayWidth = photo.width();
+        record.storedHeight = record.displayHeight = photo.height();
+        setRecordOrientation(record, record.orientationCode); // turns the display size
+    }
 
     // Append primary summary tags if not already present
     record.items.prepend(MetadataItem{

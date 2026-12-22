@@ -68,6 +68,7 @@ The tests move and none is weakened: every existing assertion on target bytes, a
 - **Locks:** `journal/journal.lock` (`FileLock`, `src/app/file_lock.hpp`) serializes create, prune and index writes across processes. Each running operation holds `op-<id>.lock` for its lifetime. The OS releases it on crash, so "lock free and state not terminal" reliably means **interrupted**. There is no pid guessing.
 - **IDs:** 64-bit, random high 32 bits plus a monotonic counter. They are never reused while a file with that id exists.
 - **Bounds:** the `k*` constants. `begin` estimates the file from `itemCount` and `totalPathBytes`, and refuses before any mutation (`LimitExceeded`) when it can't fit. `kMaxJournalBytes` includes preimages. A preimage that does not fit after pruning refuses that item through `sealPreimage`. At 1 GiB, D7 can hold about 100 rotations of 10 MB JPEGs in one operation before it refuses; D7's brief carries the wording.
+- **What may be deleted (lead decision, December 22, 2026).** A preimage or backup is deleted only when the journal can prove that its content exists elsewhere, or that the user no longer needs it because the operation finished or was undone. So pruning takes only finished operations in which every item has a known result and no file is held. `dismiss` returns `Conflict` while an Unknown item has a preimage. When nothing may be pruned and the size limit is reached, the new operation is refused with the reason.
 - **Reading:** `list` gives summaries; `items` pages an operation's intents and outcomes. Undo, **Retry remaining**, B4's restart recovery and the operation center's detail view all read through `items`. Nothing outside the class parses a `.gjl` file.
 - **Privacy:** paths stay local in the user's profile and are never exported. The F058 diagnostics export (E2) redacts them.
 
@@ -173,11 +174,12 @@ Runs on a worker after window claim, never blocking the UI, once per process sta
 | Folder absent | Not started |
 | Folder present | Done, undo `None`; a folder's identity can't prove who made it |
 
-*SidecarWrite, LosslessTransform (`source == target`).* This is decided by content, because the seal records a checksum and a same-size write is ordinary here: a rating going from 3 to 4 keeps its size. Sealed means a `preimage` record exists and the file's checksum matches it. Any partial is removed in the first five rows.
+*SidecarWrite, LosslessTransform (`source == target`).* This is decided by content, because the seal records a checksum and a same-size write is ordinary here: a rating going from 3 to 4 keeps its size. Sealed means a `preimage` record exists and the file's checksum matches it. A partial is removed when the result is not started. A write that is known not to have landed (`OriginalDisplaced`, or an original that was just moved back) is never Done: content that differs is Unknown, and the preimage stays.
 
 | Evidence | Result |
 | --- | --- |
 | Preimage sealed, and the target's checksum equals it | Not started; the preimage is removed |
+| Target present and differs, and the partial is still there: something else wrote it before the replace landed | Unknown; the partial and the preimage stay |
 | Preimage sealed, and the target differs | Done, undo `RestorePreimage` |
 | Preimage path recorded but not sealed, and the target matches `source` on size and modified, and on identity where the volume has one | Not started, since the protocol seals before it mutates; the unsealed file is removed |
 | No preimage recorded (a new sidecar), target absent | Not started |
@@ -201,7 +203,7 @@ For each item whose `backupPath` or `replacedPath` still exists, the recorded or
 | Occupied | A different file, and the operation recorded a `TrashFailed` | The target is never touched | `TrashFailed`: "The older copy of <name> couldn't go to the <trashName>. It is still in this folder as <file>." |
 | Occupied | A different file | The target is never touched | `TargetOccupied`: "An older copy of <name> is still in this folder as <backup>." |
 
-The operation center lists each non-restored finding with **Show in folder**, **Put back** (`restoreBackup`, only when the original name is free; otherwise `Code::Conflict`) and **Move to Trash** (`trashBackup`). Neither can delete permanently. `dismiss` returns `Code::Conflict` while a finding's backup still exists, and pruning never drops such an operation, because its record is the only pointer to the original.
+The operation center lists each non-restored finding with **Show in folder**, **Put back** (`restoreBackup`, only when the original name is free and the file there is the recorded original; otherwise `Code::Conflict`, and nothing is changed) and **Move to Trash** (`trashBackup`). Neither can delete permanently. `dismiss` returns `Code::Conflict` while a finding's backup still exists, and pruning never drops such an operation, because its record is the only pointer to the original.
 
 **Backups the journal can't know.** A `.~gb` file from before B2 ships, or from an Overwrite run while the journal was unavailable, has no record. Reconcile does not scan disks for them: that would wake sleeping drives and stall on network shares, and the random name does not say which file it belonged to. They stay safe where they are, because nothing sweeps them, and an unrecoverable 1177 already named the file in its message. A7's hidden-files toggle makes them visible.
 

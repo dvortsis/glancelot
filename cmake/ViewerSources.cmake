@@ -15,3 +15,9 @@ set(GLANCELOT_VIEWER_SOURCES
 set(GLANCELOT_VIEWER_CONTEXT_SOURCES
   src/app/favorites_model.cpp include/glancelot/favorites_model.hpp
   src/app/folder_history.cpp include/glancelot/folder_history.hpp)
+# B2-SLIM: the operation journal. A target that compiles this list also needs src/app/file_operation_service.cpp, for
+# platform_trash::make(). No service uses the journal before B2-SLIM-B, so the app target doesn't list it yet.
+set(GLANCELOT_JOURNAL_SOURCES
+  src/app/operation_journal.cpp include/glancelot/operation_journal.hpp
+  src/app/operation_journal_format.cpp src/app/operation_journal_internal.hpp
+  src/app/operation_journal_reconcile.cpp)
