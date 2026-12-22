@@ -34,5 +34,5 @@ def f(v): v=[x for x in v if x is not None]; return f'{st.median(v):.0f} ({min(v
 print('| File | Setting | Runs | Request to image, ms | Open to frame, ms | Decoder CPU, ms | On performance cores |\n| --- | --- | --- | --- | --- | --- | --- |')
 for (l,a),v in sorted(g.items()):
     fs=[r['fast_share'] for r in v if r['fast_share'] is not None]
-    print(f"| {l} | {a} | {len(v)} | {f([r['request_to_image_ms'] for r in v])} | {f([r['open_to_frame_ms'] for r in v])} | {f([r['decoder_cpu_ms'] for r in v])} | {100*st.mean(fs) if fs else 0:.0f} % |")
+    print(f"| {l} | {a} | {sum(r['request_to_image_ms'] is not None for r in v)} | {f([r['request_to_image_ms'] for r in v])} | {f([r['open_to_frame_ms'] for r in v])} | {f([r['decoder_cpu_ms'] for r in v])} | {100*st.mean(fs) if fs else 0:.0f} % |")
 print('foreground',sum(r['foreground'] for r in rows),'of',len(rows),'; idle s',round(min(r['idle_s'] for r in rows)),'-',round(max(r['idle_s'] for r in rows)),'; errors',collections.Counter((r['label'],r['arm'],r['error']) for r in rows if r['error']))
