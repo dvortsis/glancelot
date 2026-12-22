@@ -1104,6 +1104,64 @@ private slots:
         QTRY_COMPARE(h.fileGrid.selectedCount(), 4);
     }
 
+    // The menu offers "Move to the Recycle Bin", so in a scrolled grid it must still act on the item under the pointer.
+    void gridMenuTargetsTheItemUnderThePointerWhenScrolled_data() {
+        QTest::addColumn<bool>("details");
+        QTest::newRow("tiles") << false;
+        QTest::newRow("details") << true;
+    }
+    void gridMenuTargetsTheItemUnderThePointerWhenScrolled() {
+        QFETCH(bool, details);
+        Media media(1);
+        for (int i = 0; i < 300; ++i) QVERIFY(QDir(media.dir.path()).mkdir(QString("dir%1").arg(i, 3, 10, QChar('0'))));
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
+        QVERIFY(openFolder(h, media)); QVERIFY(activate(h));
+        h.viewer.trigger("grid"); QTRY_VERIFY(flag(h, "gridMode"));
+        QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.count(), 301, 15000);
+        // Opening the grid selects the open photo, which sorts after the folders, and scrolls to it. Wait for that first.
+        QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.selectedPaths(), QStringList{h.fileGrid.pathAt(300)}, 10000);
+        if (details) h.viewer.trigger("view-details");
+        auto* view = named(h.window, "photoGridView"); QVERIFY(view);
+        auto* menu = h.object("gridContextMenu"); QVERIFY(menu);
+        const auto cellHeight = [&] { return view->property("cellHeight").toReal(); };
+        const auto viewRect = [&] { return QRectF(view->mapToScene(QPointF(0, 0)), QSizeF(view->width(), view->height())); };
+        if (details) QTRY_VERIFY(cellHeight() < 80);
+        // Not scrolled, one and a half lines down, and far enough that the old lookup ran past the last item.
+        const qreal top = view->property("originY").toReal(), end = top + view->property("contentHeight").toReal() - view->height();
+        for (const qreal offset : {top, top + 1.5 * cellHeight(), end}) {
+            view->setProperty("contentY", offset);
+            // The view's centre can fall in the gap between two cells, so take the cell nearest to it.
+            const auto nearestCell = [&]() -> QQuickItem* {
+                QQuickItem* best = nullptr; qreal bestDistance = 0;
+                for (auto* cell : namedAll(h.window, "photoGridCell")) {
+                    if (!cell->isVisible() || !viewRect().contains(sceneCenter(cell))) continue;
+                    const qreal distance = QLineF(sceneCenter(cell), viewRect().center()).length();
+                    if (!best || distance < bestDistance) { best = cell; bestDistance = distance; }
+                }
+                return best;
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(nearestCell(), 10000);
+            auto* cell = nearestCell();
+            const int index = cell->property("index").toInt();
+            const QString name = cell->property("name").toString();
+            const QPoint at = sceneCenter(cell);
+            QTest::mouseClick(h.window, Qt::RightButton, {}, at);
+            QTRY_VERIFY(menuOpen(menu));
+            QCOMPARE(menu->property("row").toInt(), index);
+            QCOMPARE(h.fileGrid.selectedPaths().size(), 1);
+            QCOMPARE(QFileInfo(h.fileGrid.selectedPaths().first()).fileName(), name);
+            auto* trash = menu->findChild<QQuickItem*>("menuItem-delete-selection"); QVERIFY(trash);
+            QVERIFY2(trash->property("text").toString().contains(name), qPrintable(trash->property("text").toString()));
+            // The menu opens at the pointer: its place in the grid pane doesn't move with the scroll offset.
+            auto* pane = qobject_cast<QQuickItem*>(menu->property("parent").value<QObject*>()); QVERIFY(pane);
+            const QPointF corner = pane->mapToScene(QPointF(menu->property("x").toReal(), menu->property("y").toReal()));
+            QVERIFY2(qAbs(corner.x() - at.x()) <= 2, qPrintable(QString("menu x %1, pointer %2").arg(corner.x()).arg(at.x())));
+            QVERIFY2(corner.y() <= at.y() + 2 && corner.y() + menu->property("height").toReal() >= at.y() - 2,
+                     qPrintable(QString("menu y %1, pointer %2").arg(corner.y()).arg(at.y())));
+            closeMenu(menu); QTRY_VERIFY(!menuOpen(menu));
+        }
+    }
+
     void treeRowAndPathBarMenusOpenAndMatch() {
         Media media(2); Harness h; QVERIFY(h.window); h.window->resize(1180, 780);
         QVERIFY(openFolder(h, media)); QVERIFY(activate(h));

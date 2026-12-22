@@ -8,6 +8,19 @@ namespace glancelot::detail {
 // file's leading bytes into record. MetadataParser::parse calls it after its bounded read;
 // tests and the fuzz target call it directly. Safe for any input bytes: every offset and
 // length taken from the data is checked in 64-bit arithmetic before it is used (SAFETY-01).
+//
+// Work per file is capped too (SAFETY-02), well above ordinary files: the parser reads the main, Exif
+// and GPS directories and a short page chain. At a cap it keeps what it has read and stops.
+inline constexpr int kMaxTiffDirectories = 256;
+inline constexpr int kMaxTiffEntries = 16384;
+inline constexpr int kMaxMetadataItems = 4096;
+// XMP is counted before it is parsed, and a packet that passes a limit is skipped whole. Camera Raw writes some
+// hundred attributes on one element. The per-file limits count all packets of a file together.
+inline constexpr int kMaxXmpElementAttributes = 1024;
+inline constexpr int kMaxXmpAttributes = 16384;
+inline constexpr int kMaxXmpElementNamespaces = 128;
+inline constexpr int kMaxXmpNamespaces = 1024;
+inline constexpr int kMaxXmpNamespaceLookups = 1 << 22; // names, each times the declarations before it
 void parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record);
 
 } // namespace glancelot::detail

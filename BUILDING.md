@@ -32,7 +32,7 @@ scripts/linux-bootstrap.sh
 
 The script is idempotent; rerun it after pulling. It:
 
-1. Prints whether a Docker daemon is reachable. Without one, only offscreen CTest runs locally and the Docker build happens in the authoritative gate (`lead-windows-gate`, docs/CI-GATE-RUNNER.md).
+1. Prints whether a Docker daemon is reachable. Without one, only offscreen CTest runs locally and the Docker build happens in the authoritative gate when the change needs it (`lead-windows-gate`, docs/CI-GATE-RUNNER.md).
 2. Installs the apt packages it is missing, through `sudo` when not root: build-essential, CMake, Ninja, Python3 (with venv), Xvfb, Mesa GL/EGL and the XCB/xkbcommon/fontconfig/D-Bus/GLib runtime libraries. `cmake/RecoveryTests.cmake` requires Python3 and Xvfb. Nothing else needs root.
 3. Installs Qt 6.8.3 `linux_gcc_64` with aqtinstall 3.3.0 into `~/Qt/6.8.3/gcc_64`, unless it is already there: modules `qtshadertools qtimageformats`, archives `qtbase qtdeclarative qtshadertools qtimageformats`, then `icu`. aqt needs HTTPS access to download.qt.io (or a mirror given with `--qt-base`).
 4. Configures and builds `build/` (Release, `BUILD_TESTING=ON`) with Ninja.
@@ -56,6 +56,8 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMA
 cmake --build build --parallel 4
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
+
+Release, release-candidate and development builds set `GLANCELOT_BUILD_KIND` and `GLANCELOT_VERSION_SUFFIX` (and `GLANCELOT_GIT_SHA` without `.git`); see [docs/RELEASING.md](docs/RELEASING.md), "Build provenance". A default build is `local`: About and `--version` show the commit when the tree is a Git checkout, otherwise "unknown".
 
 Core-only CI needs no Qt: pass `-DGLANCELOT_BUILD_VIEWER=OFF`. Native Wayland/X11, HDR and physical-monitor accuracy require real desktop hardware and are not validated by a headless build.
 

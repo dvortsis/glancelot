@@ -12,6 +12,7 @@
 #include "glancelot/pane_layout.hpp"
 #include "glancelot/theme_manager.hpp"
 #include "glancelot/viewer_controller.hpp"
+#include "offline_engine.hpp"
 #include <QQmlContext>
 
 struct ViewerContext {
@@ -28,6 +29,7 @@ struct ViewerContext {
 };
 
 inline void installViewerContext(QQmlContext& context, const ViewerContext& services) {
+    if (QQmlEngine* engine = context.engine()) glancelot::detail::installOfflineEngine(*engine); // SAFETY-02
     context.setContextProperty(QStringLiteral("viewer"), &services.viewer);
     context.setContextProperty(QStringLiteral("paneLayout"), &services.paneLayout);
     context.setContextProperty(QStringLiteral("monitorCustomization"), &services.monitorCustomization);

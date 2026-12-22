@@ -55,12 +55,12 @@ UiDialog {
                     id: tab
                     required property string modelData
                     text: modelData; font.pixelSize: Theme.textBody; implicitHeight: Theme.controlHeight
-                    contentItem: Label { text: tab.text; font: tab.font; color: tab.checked ? Theme.textOnPrimary : Theme.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                    contentItem: Label { textFormat: Text.PlainText; text: tab.text; font: tab.font; color: tab.checked ? Theme.textOnPrimary : Theme.text; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                     background: Rectangle { color: tab.checked ? Theme.primary : (tab.hovered ? Theme.hover : "transparent"); radius: Theme.radiusControl; border.width: tab.visualFocus ? Theme.focusWidth : 0; border.color: Theme.focusRing }
                 }
             }
         }
-        Label { Layout.fillWidth: true; text: customization.feedback; visible: text.length > 0; wrapMode: Text.Wrap; color: Theme.text; Accessible.role: Accessible.AlertMessage }
+        Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: customization.feedback; visible: text.length > 0; wrapMode: Text.Wrap; color: Theme.text; Accessible.role: Accessible.AlertMessage }
         StackLayout {
             currentIndex: pages.currentIndex
             Layout.fillWidth: true
@@ -74,9 +74,10 @@ UiDialog {
                 ColumnLayout {
                     width: parent.width
                     spacing: Theme.gapMd
-                    Label { text: qsTr("Presentation display"); color: Theme.text; font.pixelSize: Theme.textTitle }
+                    Label { textFormat: Text.PlainText; text: qsTr("Presentation display"); color: Theme.text; font.pixelSize: Theme.textTitle }
                     UiComboBox { id: displayChoice; objectName: "monitorDisplayChoice"; Layout.fillWidth: true; model: dialog.manager.displays; textRole: "label"; valueRole: "id"; Accessible.name: qsTr("Presentation display") }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted
                         readonly property var info: dialog.manager.displays[displayChoice.currentIndex] || ({})
                         text: info.name ? qsTr("%1 × %2 · %3× scale · %4 Hz").arg(info.width).arg(info.height).arg(info.devicePixelRatio).arg(Math.round(info.refreshRate)) + "\n"
@@ -84,11 +85,11 @@ UiDialog {
                                           + "\n" + qsTr("Connection type unavailable · Color: %1").arg(info.colorSpace)
                                         : qsTr("No display is available.")
                     }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: dialog.manager.presentationActive; text: qsTr("Output active on %1").arg(dialog.manager.activeDisplayName); color: Theme.text }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: customization.outputOptions.displayId.length>0 && !dialog.manager.displays.some(display => display.id===customization.outputOptions.displayId); text: qsTr("The saved presentation display is unavailable. Choose a connected display to enable output."); color: Theme.muted }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: dialog.manager.displays.some(display => !display.canPosition); text: qsTr("This compositor chooses window positions. Use your window manager to move windows; choosing a destination display here is unavailable."); color: Theme.muted }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: dialog.manager.outputColorStatus; color: Theme.muted }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: customization.outputRoutingStatus; color: Theme.muted }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; visible: dialog.manager.presentationActive; text: qsTr("Output active on %1").arg(dialog.manager.activeDisplayName); color: Theme.text }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; visible: customization.outputOptions.displayId.length>0 && !dialog.manager.displays.some(display => display.id===customization.outputOptions.displayId); text: qsTr("The saved presentation display is unavailable. Choose a connected display to enable output."); color: Theme.muted }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; visible: dialog.manager.displays.some(display => !display.canPosition); text: qsTr("This compositor chooses window positions. Use your window manager to move windows; choosing a destination display here is unavailable."); color: Theme.muted }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; text: dialog.manager.outputColorStatus; color: Theme.muted }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; text: customization.outputRoutingStatus; color: Theme.muted }
                     Flow {
                         Layout.fillWidth: true; spacing: Theme.gapSm
                         UiButton { text: qsTr("Identify"); onClicked: host.invoke("monitor-identify") }
@@ -97,7 +98,7 @@ UiDialog {
                         UiButton { text: qsTr("Swap with controller"); enabled: dialog.manager.presentationActive && displayChoice.currentIndex >= 0 && dialog.manager.displays[displayChoice.currentIndex].canPosition; onClicked: host.invoke("monitor-swap") }
                         UiButton { text: qsTr("Disable output"); enabled: dialog.manager.presentationActive; onClicked: host.invoke("monitor-disable") }
                     }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Reconnecting a display never enables presentation automatically. Physical color, HDR and refresh accuracy require separate qualification."); color: Theme.muted }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Reconnecting a display never enables presentation automatically. Physical color, HDR and refresh accuracy require separate qualification."); color: Theme.muted }
                 }
             }
             ScrollView {
@@ -121,7 +122,7 @@ UiDialog {
                         ColumnLayout {
                             required property var modelData
                             Layout.fillWidth: true
-                            Label { text: modelData.label; color: Theme.text }
+                            Label { textFormat: Text.PlainText; text: modelData.label; color: Theme.text }
                             UiComboBox { Layout.fillWidth: true; model: modelData.choices.map(value => ({value:value,label:dialog.choiceLabel(modelData.key,value)})); textRole: "label"; valueRole: "value"; enabled: !(dialog.manager.isPinned && ["viewportLink","folderChange","slideshowTiming"].indexOf(modelData.key)>=0); currentIndex: modelData.choices.indexOf(customization.outputOptions[modelData.key]); Accessible.name: modelData.label; onActivated: dialog.option(modelData.key, currentValue) }
                         }
                     }
@@ -130,14 +131,14 @@ UiDialog {
                         UiButton { text: qsTr("Zoom in"); enabled: dialog.manager.presentationActive; onClicked: host.invoke("presentation-view-zoom-in") }
                         UiButton { text: qsTr("Zoom out"); enabled: dialog.manager.presentationActive; onClicked: host.invoke("presentation-view-zoom-out") }
                     }
-                    Label { text: qsTr("Solid/checker background color (#RRGGBB)"); color: Theme.text }
+                    Label { textFormat: Text.PlainText; text: qsTr("Solid/checker background color (#RRGGBB)"); color: Theme.text }
                     UiTextField { Layout.fillWidth: true; text: customization.outputOptions.backgroundColor; Accessible.name: qsTr("Background color"); onEditingFinished: dialog.option("backgroundColor",text) }
                     Repeater {
                         model: [{key:"guides",label:qsTr("Show composition guides")},{key:"imageInfo",label:qsTr("Show image information")},{key:"followSelection",label:qsTr("Follow controller selection")}]
                         UiSwitch { Layout.fillWidth: true; required property var modelData; text: modelData.label; enabled: !dialog.manager.isPinned || modelData.key !== "followSelection"; checked: customization.outputOptions[modelData.key]; onClicked: dialog.option(modelData.key,checked) }
                     }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: dialog.manager.isPinned; color: Theme.muted; text: qsTr("Pinned output keeps its reference image. Follow, folder-change and timing controls apply after leaving pinned mode.") }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; text: qsTr("Linked views require both windows to show the same photo and follow selection. Pinned output keeps its reference. Some compositors prevent window positioning. Actual size shows one image pixel per display pixel. Independent timing presents the latest selection every 3 seconds.") }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; visible: dialog.manager.isPinned; color: Theme.muted; text: qsTr("Pinned output keeps its reference image. Follow, folder-change and timing controls apply after leaving pinned mode.") }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; text: qsTr("Linked views require both windows to show the same photo and follow selection. Pinned output keeps its reference. Some compositors prevent window positioning. Actual size shows one image pixel per display pixel. Independent timing presents the latest selection every 3 seconds.") }
                 }
             }
             ScrollView {
@@ -150,8 +151,8 @@ UiDialog {
                 ColumnLayout {
                     width: parent.width; spacing: Theme.gapLg
                     UiSwitch { objectName: "monitorLayoutLock"; Layout.fillWidth: true; enabled: !customization.saving; text: qsTr("Lock workspace layout"); checked: customization.layoutLocked; onClicked: customization.layoutLocked = checked }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Choose a destination on this page, then detach a pane. Frozen panes remain interactive. Recovery is always available."); color: Theme.muted }
-                    Label { objectName: "monitorPaneDestinationLabel"; text: dialog.paneDestinations[dialog.targetPane] || qsTr("Pane destination"); color: Theme.text }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Choose a destination on this page, then detach a pane. Frozen panes remain interactive. Recovery is always available."); color: Theme.muted }
+                    Label { textFormat: Text.PlainText; objectName: "monitorPaneDestinationLabel"; text: dialog.paneDestinations[dialog.targetPane] || qsTr("Pane destination"); color: Theme.text }
                     UiComboBox { id: paneDisplayChoice; objectName: "monitorPaneDestination"; Layout.fillWidth: true; model: dialog.manager.displays; textRole: "label"; valueRole: "id"; Accessible.name: qsTr("Pane destination display"); onActivated: { if(dialog.targetPane.length)Qt.callLater(dialog.focusRequestedPane) } }
                     Repeater {
                         id: paneCards
@@ -161,19 +162,19 @@ UiDialog {
                             readonly property var route: customization.paneRoutes[modelData] || ({})
                             property alias detachAction: paneDetachButton
                             Layout.fillWidth: true; spacing: Theme.gapSm
-                            Label { text: (route.detached ? qsTr("%1 — detached") : qsTr("%1 — controller")).arg(dialog.paneTitles[modelData]); color: Theme.text; font.pixelSize: Theme.textTitle }
+                            Label { textFormat: Text.PlainText; text: (route.detached ? qsTr("%1 — detached") : qsTr("%1 — controller")).arg(dialog.paneTitles[modelData]); color: Theme.text; font.pixelSize: Theme.textTitle }
                             Flow {
                                 Layout.fillWidth: true; spacing: Theme.gapSm
                                 UiButton { id: paneDetachButton; objectName: "paneDetach-"+modelData; text: qsTr("Detach to selected display"); enabled: !customization.saving && !customization.layoutLocked && !route.frozen && paneDisplayChoice.currentIndex >= 0 && dialog.manager.displays[paneDisplayChoice.currentIndex].canPosition; onClicked: host.invokeTarget("pane-detach-"+modelData,paneDisplayChoice.currentValue) }
                                 UiButton { text: qsTr("Re-dock"); enabled: !customization.saving && route.detached && !customization.layoutLocked && !route.frozen; onClicked: host.invoke("pane-redock-"+modelData) }
                                 UiButton { text: route.frozen ? qsTr("Unfreeze") : qsTr("Freeze"); enabled: !customization.saving && !customization.layoutLocked; onClicked: host.invoke("pane-freeze-"+modelData) }
                             }
-                            Label { visible: route.recovered === true; text: qsTr("Preferred display unavailable; controls recovered onscreen."); color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                            Label { textFormat: Text.PlainText; visible: route.recovered === true; text: qsTr("Preferred display unavailable; controls recovered onscreen."); color: Theme.muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
                             RowLayout {
                                 Layout.fillWidth: true
-                                Label { text: qsTr("Width"); color: Theme.text }
+                                Label { textFormat: Text.PlainText; text: qsTr("Width"); color: Theme.text }
                                 UiTextField { Layout.fillWidth: true; text: route.geometry ? route.geometry.width : "800"; Accessible.name: qsTr("%1 pane width").arg(dialog.paneTitles[modelData]); enabled: !customization.saving && !customization.layoutLocked && !route.frozen; onEditingFinished: {const r=Object.assign({},route.geometry);r.width=Number(text);customization.updatePaneGeometry(modelData,r)} }
-                                Label { text: qsTr("Height"); color: Theme.text }
+                                Label { textFormat: Text.PlainText; text: qsTr("Height"); color: Theme.text }
                                 UiTextField { Layout.fillWidth: true; text: route.geometry ? route.geometry.height : "600"; Accessible.name: qsTr("%1 pane height").arg(dialog.paneTitles[modelData]); enabled: !customization.saving && !customization.layoutLocked && !route.frozen; onEditingFinished: {const r=Object.assign({},route.geometry);r.height=Number(text);customization.updatePaneGeometry(modelData,r)} }
                             }
                         }
@@ -188,12 +189,12 @@ UiDialog {
                 ScrollBar.vertical: UiScrollBar {}
                 ColumnLayout {
                     width: parent.width; spacing: Theme.gapMd
-                    Label { objectName: "monitorPresetHeading"; text: qsTr("Display workspace presets for this window"); color: Theme.text; font.pixelSize: Theme.textTitle }
-                    Label { text: qsTr("Saved preset"); color: Theme.text }
+                    Label { textFormat: Text.PlainText; objectName: "monitorPresetHeading"; text: qsTr("Display workspace presets for this window"); color: Theme.text; font.pixelSize: Theme.textTitle }
+                    Label { textFormat: Text.PlainText; text: qsTr("Saved preset"); color: Theme.text }
                     UiComboBox { id: presetChoice; Layout.fillWidth: true; model: customization.presets; displayText: count > 0 ? currentText : qsTr("No saved presets"); textRole: "name"; valueRole: "id"; Accessible.name: qsTr("Saved preset"); onActivated: { const saved=customization.presets[currentIndex]; if(saved) {presetName.text=saved.name;presetKind.currentIndex=saved.kind === "workspace" ? 1 : 0} } }
-                    Label { text: qsTr("Preset name"); color: Theme.text }
+                    Label { textFormat: Text.PlainText; text: qsTr("Preset name"); color: Theme.text }
                     UiTextField { id: presetName; Layout.fillWidth: true; placeholderText: qsTr("Preset name"); Accessible.name: qsTr("Preset name"); maximumLength: 160 }
-                    Label { text: qsTr("Preset type"); color: Theme.text }
+                    Label { textFormat: Text.PlainText; text: qsTr("Preset type"); color: Theme.text }
                     UiComboBox { id: presetKind; model: [{value:"presentation",label:qsTr("Presentation")},{value:"workspace",label:qsTr("Workspace")}]; textRole: "label"; valueRole: "value"; Accessible.name: qsTr("Preset type") }
                     Flow {
                         Layout.fillWidth: true; spacing: Theme.gapSm
@@ -203,7 +204,7 @@ UiDialog {
                         UiButton { text: qsTr("Apply"); enabled: presetChoice.currentIndex >= 0; onClicked: customization.applyPreset(presetChoice.currentValue) }
                         UiButton { text: qsTr("Delete preset"); enabled: presetChoice.currentIndex >= 0; onClicked: customization.deletePreset(presetChoice.currentValue) }
                     }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; objectName: "monitorPresetScope"; text: qsTr("Saved for this window only. Workspace presets include pane placement and lock state; pane layout presets in Settings are saved for every window. Images are never stored in presets. Applying a preset does not automatically enable output."); color: Theme.muted }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; objectName: "monitorPresetScope"; text: qsTr("Saved for this window only. Workspace presets include pane placement and lock state; pane layout presets in Settings are saved for every window. Images are never stored in presets. Applying a preset does not automatically enable output."); color: Theme.muted }
                     UiButton { text: qsTr("Reset monitor preferences…"); onClicked: resetConfirm.open() }
                 }
             }
@@ -214,7 +215,7 @@ UiDialog {
         id: resetConfirm; title: qsTr("Reset monitor preferences?"); anchors.centerIn: parent
         width: Math.min(440,dialog.width-Theme.gapLg)
         contentItem: ColumnLayout {
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("This removes this slot’s monitor presets, re-docks panes and clears their layout locks. Original images and other slots are unchanged."); color: Theme.text }
+            Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("This removes this slot’s monitor presets, re-docks panes and clears their layout locks. Original images and other slots are unchanged."); color: Theme.text }
             UiButton { text: qsTr("Reset preferences"); onClicked: { customization.resetPreferences(); resetConfirm.close() } }
             UiButton { text: qsTr("Cancel"); onClicked: resetConfirm.close() }
         }

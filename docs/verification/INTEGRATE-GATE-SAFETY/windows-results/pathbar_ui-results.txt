@@ -1,0 +1,7 @@
+********* Start testing of PathBarUiTests *********
+PASS   : PathBarUiTests::initTestCase()
+PASS   : PathBarUiTests::breadcrumbsJumpToAncestors()
+PASS   : PathBarUiTests::completionListsTypedScopeAndTabAccepts()
+PASS   : PathBarUiTests::cleanupTestCase()
+Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 4127ms
+********* Finished testing of PathBarUiTests *********

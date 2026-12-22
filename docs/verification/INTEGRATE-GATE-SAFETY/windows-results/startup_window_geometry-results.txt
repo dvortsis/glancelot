@@ -1,0 +1,21 @@
+********* Start testing of StartupWindowGeometryTests *********
+PASS   : StartupWindowGeometryTests::initTestCase()
+PASS   : StartupWindowGeometryTests::placement(real-failure-zero-margin)
+PASS   : StartupWindowGeometryTests::placement(real-failure-decorated)
+PASS   : StartupWindowGeometryTests::placement(partially-visible)
+PASS   : StartupWindowGeometryTests::placement(one-pixel-visible)
+PASS   : StartupWindowGeometryTests::placement(touch-left)
+PASS   : StartupWindowGeometryTests::placement(touch-bottom)
+PASS   : StartupWindowGeometryTests::placement(negative-origin)
+PASS   : StartupWindowGeometryTests::placement(small-work-area)
+PASS   : StartupWindowGeometryTests::placement(minimum-sized)
+PASS   : StartupWindowGeometryTests::placement(invalid-current)
+PASS   : StartupWindowGeometryTests::placement(invalid-minimum)
+PASS   : StartupWindowGeometryTests::placement(integer-upper-edge)
+PASS   : StartupWindowGeometryTests::placement(integer-lower-edge)
+PASS   : StartupWindowGeometryTests::placement(integer-minimum-larger-than-area)
+PASS   : StartupWindowGeometryTests::topologyAndPreference()
+PASS   : StartupWindowGeometryTests::unavailableOrExcessiveScreens()
+PASS   : StartupWindowGeometryTests::cleanupTestCase()
+Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 3ms
+********* Finished testing of StartupWindowGeometryTests *********

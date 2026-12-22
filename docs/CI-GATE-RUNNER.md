@@ -8,7 +8,7 @@ Cloud sessions cannot run `scripts/build.ps1 -Test` themselves. To get a real Wi
 
 1. It checks out the pushed commit in the runner's own work folder. Nothing depends on where any other checkout of the repository lives.
 2. It installs Qt 6.8.3 (`win64_msvc2022_64`, the Dockerfile's modules and archives) once into the runner's tool cache, `<runner>\_work\_tool\glancelot-qt`. It tries `download.qt.io` first and a mirror second. aqt checks every archive's hash either way.
-3. Under the machine gate lock, it runs the full Windows gate and then the Docker gate.
+3. Under the machine gate lock, it runs the full Windows gate, and then the Docker gate if the change needs it. `scripts/ci/gate_scope.py` decides, and the run's summary gives its reasons. For a release, start the workflow by hand with `-f docker=always`. If the Docker part passed, write "Docker passed" in the `local-gate` description, because `scripts/lead-merge.ps1` looks for it ([decision](decisions/2026-12-22-docker-gate-scope.md)).
 4. It writes a pass/fail summary and a test report, and uploads the logs, the CTest JUnit XML and the QTest result files.
 
 The gate also runs two opt-in suites that ordinary builds skip:
@@ -60,14 +60,17 @@ The repository is public, so these steps are done by hand.
    ```powershell
    $action  = New-ScheduledTaskAction -Execute 'C:\actions-runner-glancelot\run.cmd' -WorkingDirectory 'C:\actions-runner-glancelot'
    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-   Register-ScheduledTask -TaskName 'Glancelot gate runner' -Action $action -Trigger $trigger -RunLevel Limited
+   $settings = New-ScheduledTaskSettingsSet -Priority 5 -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+   Register-ScheduledTask -TaskName 'Glancelot gate runner' -Action $action -Trigger $trigger -Settings $settings -RunLevel Limited -Force
    ```
 
-4. **Keep Docker Desktop running** if gates should include the Linux Docker build.
+   Without `-Priority 5`, Task Scheduler starts the runner with low CPU, disk and memory priority, and stops it after three days. The gate job sets its own priority back to normal, but it can't lift the three-day limit, which can stop a gate partway. `-Force` replaces an older task: run these lines again when no gate is running.
+
+4. **Keep Docker Desktop running.** A gate that needs the Linux Docker build fails without it.
 5. **Smoke test:**
 
    ```powershell
-   gh workflow run windows-gate.yml --repo dvortsis/glancelot --ref main -f docker=false
+   gh workflow run windows-gate.yml --repo dvortsis/glancelot --ref main -f docker=never
    ```
 
    It should appear as a run, take the gate lock (check it with `scripts/gate-lock.ps1 -Status`) and finish with a summary.

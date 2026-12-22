@@ -22,6 +22,7 @@ RowLayout {
         RowLayout {
             spacing: Theme.gapSm
             Label {
+                textFormat: Text.PlainText
                 text: row.label
                 color: Theme.text
                 font.pixelSize: Theme.textBody
@@ -40,6 +41,7 @@ RowLayout {
             }
         }
         Label {
+            textFormat: Text.PlainText
             visible: row.description.length > 0
             text: row.description
             color: Theme.muted
