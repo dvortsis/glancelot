@@ -94,6 +94,37 @@ Publishing is outward, so only the lead prepares a release, and only after the u
 6. Build once from that tag with provenance injected, and ship the same artifacts under every name. Docker images get both `X.Y.Z` and `sha-<full SHA>` tags, plus the OCI `version`, `revision` and `created` labels. `latest`, if used at all, is only a convenience alias.
 7. Check the built app's About and `--version` show the version and short SHA, and record the artifacts' digests as the rollback target.
 
+Before step 5, finish the [dependency security review](#dependency-security-review) for the commit to be tagged. A row that is unknown or needs a fix stops the release.
+
+## Dependency security review
+
+Before each release, check every security issue published for the libraries we ship. The first review is [`docs/verification/QT-PATCH-REVIEW/README.md`](verification/QT-PATCH-REVIEW/README.md).
+
+1. **List what ships.** Take the versions from the Qt component lists (`qt-sbom` in the Windows package, `/opt/Qt/sbom` in the image). List the plugin files in the finished package and in the image. Read ICU's version from the `libicu*.so.*` files, because the Qt lists may not have it.
+2. **Read each source** below, from the last review's date on.
+3. **Give every entry a row** with its identifier, link, module, severity, first fixed version and result. The result is one of these:
+   - *Not affected*: the module isn't shipped, or our code never does what the issue needs. Name the file and line.
+   - *Mitigated*: say what limits it.
+   - *Needs a fix*: our code meets the issue's conditions and nothing limits it.
+   - *Unknown*: the sources don't settle it. Never guess an identifier, a version or a severity.
+4. **Keep open rows short in public.** A row that needs a fix or is unknown gets only the identifier, the module and the result, until the fix ships or the question is settled. Send the lead everything else privately, suspicions included. The same goes for commit messages, the pull request, its comments and the handoff: text that is removed later stays in the history.
+5. **Check the old reasons again.** A new format, a network feature, rich text, a user-supplied font or a user-written search pattern can turn "not affected" into "affected".
+6. **Rebuild the Linux image without the build cache,** so that it takes in Ubuntu's own fixes.
+
+| Component | Where to look |
+| --- | --- |
+| Qt | [Security advisories](https://www.qt.io/security-advisories), and the patches at <https://download.qt.io/archive/qt/6.8/>. Compare the two, because a patch can be there without an advisory. Severity is in the [CVE record](https://www.cve.org/) |
+| ICU (Linux image) | [ICU releases](https://github.com/unicode-org/icu/releases), [ICU advisories](https://github.com/unicode-org/icu/security/advisories) and [Debian: icu](https://security-tracker.debian.org/tracker/source-package/icu) |
+| libtiff | [Release notes](https://libtiff.gitlab.io/libtiff/releases/) and [Debian: tiff](https://security-tracker.debian.org/tracker/source-package/tiff). Many fixes have only an issue number |
+| libwebp | [Release notes](https://github.com/webmproject/libwebp/blob/main/NEWS) and [Debian: libwebp](https://security-tracker.debian.org/tracker/source-package/libwebp) |
+| libpng | [Advisories](https://github.com/pnggroup/libpng/security/advisories) |
+| libjpeg-turbo | [Change log](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/ChangeLog.md) and [Debian: libjpeg-turbo](https://security-tracker.debian.org/tracker/source-package/libjpeg-turbo) |
+| zlib | [Change log](https://github.com/madler/zlib/blob/develop/ChangeLog) and [Debian: zlib](https://security-tracker.debian.org/tracker/source-package/zlib) |
+| FreeType | [Changes](https://github.com/freetype/freetype/blob/master/docs/CHANGES) and [Debian: freetype](https://security-tracker.debian.org/tracker/source-package/freetype) |
+| HarfBuzz | [Advisories](https://github.com/harfbuzz/harfbuzz/security/advisories) and [Debian: harfbuzz](https://security-tracker.debian.org/tracker/source-package/harfbuzz) |
+| PCRE2 | [Advisories](https://github.com/PCRE2Project/pcre2/security/advisories) (more than one page) |
+| SQLite | [CVE list](https://www.sqlite.org/cves.html), while the image still has Qt's SQL plugin |
+
 ## Build provenance
 
 Every distributable build carries the semantic version, the full Git SHA (with the short SHA for display), a UTC ISO 8601 build time taken once per build, and the build kind (`release`, `rc`, `dev` or `local`). The app shows them in About and prints them for `--version`. No network is involved: the viewer sends nothing anywhere (AGENTS.md). A release build fails if it can't determine the SHA.
