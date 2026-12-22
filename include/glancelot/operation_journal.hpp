@@ -144,10 +144,11 @@ public:
         quint32 backupsNotListed{};
     };
     ReconcileReport reconcile(std::stop_token cancel = {});
-    // Explicit user actions on a finding. Restore never replaces an existing file; trash goes through TrashBackend.
+    // Explicit user actions on a finding. Restore never replaces an existing file, and moves only the recorded original: Conflict,
+    // with nothing changed, for a taken name or any other file. Trash goes through TrashBackend.
     Status restoreBackup(OperationId operation, quint32 index);
     Status trashBackup(OperationId operation, quint32 index);
-    Status dismiss(OperationId operation);    // terminal or reconciled only; Conflict while a backup is held; pruning skips those too
+    Status dismiss(OperationId operation);    // terminal or reconciled only; Conflict while a backup is held or an Unknown item has a preimage; pruning also skips any Unknown item
 private:
     OperationJournal();
     struct Private;

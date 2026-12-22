@@ -90,21 +90,23 @@ QByteArray headerLine(quint64 id, const OperationHeader& header, qint64 now) {
     o["v"] = kSchemaVersion; o["type"] = "header"; o["id"] = hex(id); o["t"] = now;
     return sealLine(o);
 }
-QByteArray intentLine(const ItemIntent& intent) {
+QByteArray intentLine(const ItemIntent& intent, quint64 folderVolume) {
     QJsonObject o{{"type", "intent"}, {"i", qint64(intent.index)}, {"kind", int(intent.kind)}, {"source", snapshotJson(intent.source)}};
     put(o, "target", intent.target); put(o, "partial", intent.partialPath); put(o, "backup", intent.backupPath);
     put(o, "replaced", intent.replacedPath); put(o, "preimage", intent.preimagePath); put(o, "requestedBy", intent.requestedBy);
     if (intent.overwritten) o["overwritten"] = snapshotJson(*intent.overwritten);
+    if (folderVolume) o["folderVol"] = hex(folderVolume);
     return sealLine(o);
 }
 QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes) {
     return sealLine({{"type", "preimage"}, {"i", qint64(index)}, {"sha256", QString::fromLatin1(sha256)}, {"bytes", bytes}});
 }
-QByteArray outcomeLine(const ItemOutcome& outcome, std::optional<BackupState> held, qint64 now) {
+QByteArray outcomeLine(const ItemOutcome& outcome, std::optional<BackupState> held, qint64 now, bool final) {
     QJsonObject o{{"type", "outcome"}, {"i", qint64(outcome.index)}, {"outcome", int(outcome.outcome)}, {"undo", qint64(outcome.undo)},
                   {"result", identityJson(outcome.resultIdentity)}, {"t", now}};
     put(o, "trashToken", outcome.trashToken); put(o, "overwrittenTrashToken", outcome.overwrittenTrashToken); put(o, "message", outcome.message);
     if (held) o["held"] = int(*held);
+    if (final) o["final"] = true;
     return sealLine(o);
 }
 QByteArray stateLine(std::optional<State> state, bool reconciled, qint64 now) {
@@ -113,6 +115,7 @@ QByteArray stateLine(std::optional<State> state, bool reconciled, qint64 now) {
     if (reconciled) o["reconciled"] = true;
     return sealLine(o);
 }
+QByteArray reserveLine(qint64 bytes, qint64 now) { return sealLine({{"type", "state"}, {"t", now}, {"reserve", bytes}}); }
 bool readHeader(const QJsonObject& o, OperationHeader* h) {
     const qint64 items = o.value("items").toInteger(-1);
     if (items < 0 || items > qint64(kMaxItemsPerOperation) || !readEnum(o, "kind", Kind::BatchRename, &h->kind)) return false;
@@ -123,12 +126,13 @@ bool readHeader(const QJsonObject& o, OperationHeader* h) {
     if (o.contains("undoOf")) h->undoOf = OperationId{text(o, "undoOf").toULongLong(nullptr, 16)};
     return true;
 }
-bool readIntent(const QJsonObject& o, ItemIntent* intent) {
+bool readIntent(const QJsonObject& o, ItemIntent* intent, quint64* folderVolume) {
     if (!readIndex(o, &intent->index) || !readEnum(o, "kind", Kind::BatchRename, &intent->kind)
         || !readSnapshot(o.value("source").toObject(), &intent->source)) return false;
     intent->target = text(o, "target"); intent->partialPath = text(o, "partial"); intent->backupPath = text(o, "backup");
     intent->replacedPath = text(o, "replaced"); intent->preimagePath = text(o, "preimage"); intent->requestedBy = text(o, "requestedBy");
     if (o.contains("overwritten") && !readSnapshot(o.value("overwritten").toObject(), &intent->overwritten.emplace())) return false;
+    if (folderVolume) *folderVolume = text(o, "folderVol").toULongLong(nullptr, 16);
     return true;
 }
 bool readOutcome(const QJsonObject& o, ItemOutcome* outcome, std::optional<BackupState>* held) {
@@ -151,6 +155,7 @@ bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, 
     if (type == QLatin1String("state")) {
         if (record.contains("state") && !readEnum(record, "state", State::Failed, &scan.state)) return false;
         scan.reconciled |= record.value("reconciled").toBool();
+        scan.reserve = std::max(scan.reserve, record.value("reserve").toInteger());
     } else {
         quint32 index{};
         if (!readIndex(record, &index) || index >= scan.header.itemCount) return false;
@@ -170,7 +175,7 @@ bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, 
             ItemState& item = scan.items[slot];
             ItemOutcome outcome;
             if (!readOutcome(record, &outcome, &item.held)) return false;
-            item.outcomeAt = at; item.outcome = outcome.outcome; item.undo = outcome.undo;
+            item.outcomeAt = at; item.outcome = outcome.outcome; item.undo = outcome.undo; item.final = record.value("final").toBool();
         } else {
             return false;
         }

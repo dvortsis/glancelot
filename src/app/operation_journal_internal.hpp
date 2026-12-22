@@ -27,6 +27,7 @@ enum class Point {
     MoveBack,        // before a held original is moved back; true makes the move fail
     MoveBackLinked,  // POSIX: the original name exists again, the held name is not unlinked yet
     OutcomeDurable,  // reconcile has recorded outcomes and has not removed the preimages it no longer needs
+    MakeRoom,        // the whole journal is about to be measured
 };
 using Hook = std::function<bool(Point point, const QString& path)>;
 void setHookForTesting(Hook hook);
@@ -38,15 +39,19 @@ Limits& limits();   // tests lower these before opening a journal
 QByteArray sealLine(const QJsonObject& record);                     // compact JSON, crc and '\n'
 bool openLine(QByteArrayView line, QJsonObject* record);            // false when the crc or the JSON is wrong
 QByteArray headerLine(quint64 id, const OperationHeader& header, qint64 now);
-QByteArray intentLine(const ItemIntent& intent);
+// `folderVolume` is the volume of the folder the item changes, 0 when unknown. It is extra to the contract's fields: a target that
+// doesn't exist yet has no identity to recognise its volume by, and another card may be at the same path later.
+QByteArray intentLine(const ItemIntent& intent, quint64 folderVolume = 0);
 QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes);
 // `held` is the BackupState of an original still at backupPath or replacedPath. It is extra to the contract's fields, so that
 // list() and pruning know about held files without touching the user's drives.
-QByteArray outcomeLine(const ItemOutcome& outcome, std::optional<BackupState> held, qint64 now);
+// `final` marks an Unknown that no later start may judge again: what is on the disk by then proves nothing about the original.
+QByteArray outcomeLine(const ItemOutcome& outcome, std::optional<BackupState> held, qint64 now, bool final = false);
 QByteArray stateLine(std::optional<State> state, bool reconciled, qint64 now);
+QByteArray reserveLine(qint64 bytes, qint64 now);   // what a running operation may use for preimages; others count it as used
 QJsonObject headerJson(const OperationHeader& header);
 bool readHeader(const QJsonObject& record, OperationHeader* header);
-bool readIntent(const QJsonObject& record, ItemIntent* intent);
+bool readIntent(const QJsonObject& record, ItemIntent* intent, quint64* folderVolume = nullptr);
 bool readOutcome(const QJsonObject& record, ItemOutcome* outcome, std::optional<BackupState>* held);
 
 struct ItemState {                  // one item without its strings; the records are read again at these offsets
@@ -55,6 +60,7 @@ struct ItemState {                  // one item without its strings; the records
     Outcome outcome{Outcome::Unknown};   // Unknown until an outcome is recorded
     std::uint32_t undo{};
     std::optional<BackupState> held;
+    bool final{};
     bool holdsOriginal() const { return held || outcome == Outcome::OriginalDisplaced; }
 };
 enum class Health {
@@ -71,6 +77,7 @@ struct Scan {
     bool reconciled{};
     qint64 createdMs{}, updatedMs{}, goodBytes{}, fileBytes{};
     quint64 revision{};             // the number of good records
+    qint64 reserve{};
     std::vector<ItemState> items;   // by index
     quint32 unresolved() const;     // items with an intent and no known result
 };
@@ -109,11 +116,16 @@ public:
     // Every operation lock is taken while journal.lock is held, so a free lock always means "no owner".
     bool lockJournal(FileLock& lock, int timeoutMs, Status* status) const;
     bool ownerGone(quint64 id) const;                   // needs journal.lock
-    struct Entry { OperationSummary summary; Health health{Health::Good}; quint32 unresolved{}; qint64 fileBytes{}, stamp{}; };
+    bool hasPreimages(quint64 id) const;
+    struct Entry { OperationSummary summary; Health health{Health::Good}; quint32 unresolved{}; qint64 fileBytes{}, stamp{}, reserve{}; };
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
-    // Prunes the oldest completed operations until at most `retained` are left and `need` more bytes fit. Needs journal.lock.
-    bool makeRoom(qint64 need);
-    bool remove(quint64 id);                            // needs journal.lock and a free operation lock
+    // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit. False when they don't fit
+    // without deleting something that is still needed. `spare` is what is free beyond `need`. Needs journal.lock.
+    bool makeRoom(qint64 need, qint64* spare = nullptr);
+    // The only place that deletes a record. It decides from the operation file itself. Needs journal.lock and a free operation lock.
+    enum class Why { Prune, Dismiss };
+    bool remove(quint64 id, Why why);
+    bool mayRemove(quint64 id, const Scan& scan, Why why) const;
     void saveIndex();
     static qint64 estimate(const OperationHeader& header);
     static OperationSummary summarize(quint64 id, const Scan& scan);
@@ -144,6 +156,8 @@ struct Look { Seen seen{Seen::Unreachable}; MutationTarget now; };
 // What is at `path`, links not followed. Absent needs proof: a folder above it opened, on the volume the snapshot recorded
 // (`volume`, 0 when unknown). Anything else is Unreachable, because an unplugged drive also answers "not found".
 Look look(const QString& path, quint64 volume = 0);
+// The volume a folder's entries live on, links followed.
+Seen folderVolume(const QString& path, quint64* volume);
 // Same item: the file index where the volume has one, otherwise size and modified. A folder with no index proves nothing,
 // unless `folderByKind`.
 bool matches(const TargetSnapshot& recorded, const MutationTarget& now, bool folderByKind = false);
