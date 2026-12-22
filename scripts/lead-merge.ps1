@@ -12,6 +12,7 @@
 param(
     [Parameter(Mandatory)][int]$Pr,
     [switch]$Auto,
+    [switch]$Check, # report the merge gate's verdict and stop, without merging
     [string]$Repo = 'dvortsis/glancelot'
 )
 $ErrorActionPreference = 'Stop'
@@ -57,6 +58,10 @@ if (-not $bookkeeping -and -not (Test-Status 'fresh-review')) { $problems.Add("N
 if ($needsGate) {
     if ($Auto) { $problems.Add('-Auto is for PRs without code: main could move while it waits, and the landed tree would not be the gated one.') }
     if (-not (Test-Status 'local-gate')) { $problems.Add("No local-gate status on $sha.") }
+    elseif (@($statuses.statuses) | Where-Object { $_.context -eq 'local-gate' -and $_.description -like 'not applicable*' }) {
+        # "not applicable" is the lead's note for PRs without code (AGENTS.md); on code it would skip the gate.
+        $problems.Add("local-gate on $sha says 'not applicable', but the PR changes code: run the full gate.")
+    }
     git fetch --quiet origin main $sha
     if ($LASTEXITCODE) { throw 'Could not fetch main and the head.' }
     $diff = @(git -c core.quotepath=off diff --name-status --no-renames "$sha...origin/main")
@@ -71,6 +76,7 @@ if ($headRef -like 'claude/*' -and @($pull.labels.name) -notcontains 'lead-grant
     @($paths | Where-Object { Test-LeadOnly $_ }) | ForEach-Object { $problems.Add("$_ is lead-owned and the PR has no lead-grant label.") }
 }
 if ($problems.Count) { $problems | ForEach-Object { Write-Host $_ }; throw "PR $Pr does not meet the merge gate." }
+if ($Check) { Write-Host "PR $Pr meets the merge gate at $sha. Nothing was merged."; return }
 
 if ($Auto) {
     gh pr merge $Pr --repo $Repo --merge --match-head-commit $sha --auto
