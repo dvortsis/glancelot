@@ -1,6 +1,7 @@
 # SAFETY-01 review (PR 32)
 
-- **Verdict: CHANGES REQUIRED.** One blocking finding (B1), a small fix in the PowerShell fallback.
+- **Current verdict: APPROVED** at `81de078c7dbe2de57c15434b0d6a11c4eefdb250` (see [Round 2](#round-2)).
+- **Round 1 verdict: CHANGES REQUIRED.** One blocking finding (B1), a small fix in the PowerShell fallback.
 - **Reviewed:** `git diff 15a8fe838ef0697fc3b33ceaf24c2a9b9508939c da91975538ed0cef0b6fbf99f0a3c2d8243e031b`
 - **Reviewer:** fresh context, did not implement the packet. Windows 11, MSVC 2022, Qt 6.8.3, Release.
 
@@ -111,3 +112,38 @@ The hosted `guard`, `core`, `viewer` and `ci-ok` checks are green on this head.
 ## Re-review
 
 The B1 fix is mechanical if it follows the suggestion, so the same reviewer may confirm the fix diff from `da91975`.
+
+## Round 2
+
+- **Verdict: APPROVED** at `81de078c7dbe2de57c15434b0d6a11c4eefdb250`. No blocking findings remain.
+- **Scope:** the fix diff only, `git diff da91975 81de078` (one commit, four files). The same reviewer confirmed it, because the fix is mechanical and follows the round 1 suggestion.
+
+### B1 is resolved
+
+- The PowerShell fallback in `src/app/terminal_launch.hpp` now uses the suggested constant command and keeps the working directory. No argument contains any part of the path, so F-025 stays fixed.
+- `tests/terminal_launch_tests.cpp` skips the `-Command` ban only when the whole argument list equals the constant one. The checks that no argument contains the folder or its name still run first.
+- The new Windows test `powershellOpensInTheFolder` starts the real `powershell.exe` from the plan and checks where a marker file lands. It has no fixed sleeps.
+
+I compiled the test file from `81de078` with MSVC against each version of the header and ran it on this PC:
+
+| Header | `plain` | `brackets` | `typographic quote` |
+|---|---|---|---|
+| `da91975` | Pass | **Fail** (PowerShell was in its `System32` install folder) | Pass |
+| `81de078` | Pass | Pass | Pass |
+
+The whole test file against the fixed header:
+
+```
+Totals: 45 passed, 0 failed, 0 skipped, 0 blacklisted, 4927ms
+```
+
+This was a standalone build, not `ctest`. I did not rerun `platform_integration`; the implementer reports `ctest -R 'platform_terminal_launch|platform_integration'` passing 2 of 2. The hosted `viewer` job was still running on this head when this was written.
+
+### Round 1 notes
+
+- **N1 and N3** are recorded in the handoff as known limits.
+- **N2** is kept by the lead as a follow-up. **N4** is not addressed. Neither blocks.
+
+### New non-blocking note
+
+- **N5. The test's own deadlines exceed its `ctest` timeout.** The new test waits up to 30 s for PowerShell to start and 60 s for it to finish, but `cmake/SafetyTests.cmake` gives `platform_terminal_launch` a 30 s `TIMEOUT`. It took about 5 s here. On a slow machine `ctest` would stop it before its own messages appear. Raise the `TIMEOUT` if it ever flakes.
