@@ -56,7 +56,7 @@ Journal calls randomly die at any hook, get a stop request, find files opened ex
 
 So the model does find both old faults. In the four runs of the new code no file at an ordinary name was overwritten or removed, and no original was lost while the journal had evidence against it.
 
-Earlier runs on the new code reported four violations, seeds 5456, 7237 (twice) and 300100. I followed each one. All were errors in my model: it had missed that the user overwrote a file through its second name, had counted another operation's record, or had not marked a known look-alike. I corrected the model and ran it again in full. The table shows only the corrected runs. The old-code rows are from just before the last two corrections, and those don't touch the R2-1 and R2-2 checks.
+The first drafts of the model raised false alarms, which I used to correct it. The last long runs before the final version still reported four on the new code: seeds 5456, 7237 (twice) and 300100. I followed each one. All were errors in my model: it had missed that the user overwrote a file through its second name, had counted another operation's record, or had not marked a known look-alike. I corrected the model and ran it again in full. The table shows only the corrected runs. The old-code rows come from slightly earlier versions of the model; the later corrections don't touch the checks that found R2-1 and R2-2.
 
 Two things the model counts but does not call violations, because the disk gives the journal nothing to tell them by:
 
@@ -110,7 +110,7 @@ Nothing is lost, and nothing uses the engine yet, so this doesn't block part A. 
 ### Smaller
 
 5. **"Displaced" can be out of date for one start.** When the original was put back but could not be hashed, the summary says `displaced=1 held=1` although the file is at its name. The header says such a file is still held. Put back, Move to Trash and Dismiss all refuse, and the next start resolves it. The report shouldn't claim that a file is hidden without looking.
-6. **A record damaged in the middle still lists its missing items as "not started"** (`operation_journal.cpp:334`, the `open()` test skips `Corrupt`). A cut record now says unknown. Both should say the same.
+6. **A record damaged in the middle still lists its missing items as "not started"** (`operation_journal.cpp:337`, the `open()` test skips `Corrupt`). A cut record now says unknown. Both should say the same.
 7. **One protection has no test of its own** (M11 below). My probe covers it, and a test like it is worth adding.
 8. The contract's Copy and Move row about partials is still out of date, as round 2 noted. The handoff lists it for part B.
 
