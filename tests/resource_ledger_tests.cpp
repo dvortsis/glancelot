@@ -379,6 +379,22 @@ private slots:
         ledger.notifyExternalPressure(Pressure::Normal);
         QTRY_COMPARE_WITH_TIMEOUT(ledger.snapshot().pressure, Pressure::Normal, 10000);
     }
+    void pressureHoldsAboveRecoverWithNoCooldownLeft() {
+        ResourceLedger ledger;
+        ledger.setLimitSources(userCap(1000));
+        ledger.setForegroundHeadroom(0);
+        Thresholds t; t.cooldownMs = 0;   // so only recoverAt can hold the level
+        ledger.setThresholds(t);
+        const auto owner = ledger.registerOwner("owner");
+        auto base = ledger.tryReserve(req(owner, Ledger::Transfer, 600, Priority::Foreground));
+        auto middle = ledger.tryReserve(req(owner, Ledger::Transfer, 100, Priority::Foreground));
+        auto top = ledger.tryReserve(req(owner, Ledger::Transfer, 150, Priority::Foreground));   // 85 %
+        QCOMPARE(ledger.snapshot().pressure, Pressure::Elevated);
+        top.release();      // 70 %: below reclaimAt, above recoverAt
+        QCOMPARE(ledger.snapshot().pressure, Pressure::Elevated);
+        middle.release();   // 60 %
+        QCOMPARE(ledger.snapshot().pressure, Pressure::Normal);
+    }
     void aTimerThatFiresEarlyIsArmedAgain() {
         using namespace std::chrono_literals;
         ClockScope scope;
