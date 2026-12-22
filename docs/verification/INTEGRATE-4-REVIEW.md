@@ -44,3 +44,14 @@ The fuzz target calls `parseMetadataHeader`, so it doesn't reach `rawPhotoSize`,
 
 - `viewer` and `linux-viewer` were still queued. After the approval, `guard`, both `core` jobs and `fuzz-smoke` passed on this head.
 - Any build or test of the combined tree. That is the full gate's part, Docker included.
+
+## Test fix `0f3b988` confirmed
+
+**APPROVED** at `0f3b9880161688a22657d58189ef455187e929ee`. I read `git diff 0f6a6e7 0f3b988`: one line in `tests/asset_group_ui_tests.cpp`. Nothing was built.
+
+- **The reading is right.** `FakeTrash::moveToTrash` adds the name to `asked` first and renames the file after that, on another thread. So `asked->size() == 3` can be true while the third file is still in its place, and the old check looked only once.
+- **The new check can still fail.** It waits up to 10 seconds (`kWait`) for all four conditions to hold together. A file that is never moved keeps it false, and so does an `IMG.tif` that has been moved, so the test fails after the wait.
+- **One limit, the same as before.** The check stops at the first moment it is true. It wouldn't see an `IMG.tif` that is moved later, as a fourth file.
+- The other test that checks files after a delete (`QFile::exists` on `IMG.jpg` and `IMG.xmp`) looks for files that stay, so it doesn't have this problem.
+
+Gate run 51122775430, on `0f6a6e7`, also failed two `tabs_recovery` cases (lines 710 and 761, "dirty" instead of "clean"). The batch doesn't change `tests/tabs_recovery_tests.cpp`, but that program is built with sources the batch does change. I didn't look for the cause. The rerun decides, and both results will be recorded.
