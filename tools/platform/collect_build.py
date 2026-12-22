@@ -30,6 +30,11 @@ def check_image_plugins(repo, build, folder):
                    check=True, timeout=60)
 
 
+def tiff_sources(build):
+    """The pinned sources of the TIFF plugin that this build made (cmake/TiffPlugin.cmake)."""
+    return json.loads(read_limited(Path(build) / "tiff-sources.json", 65536))
+
+
 def collect(repo, build, qt, target):
     repo, build, qt = Path(repo).resolve(), Path(build).resolve(), Path(qt).resolve()
     cache = cache_values(build / "CMakeCache.txt")

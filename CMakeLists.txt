@@ -350,14 +350,22 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
+    include(cmake/TiffPlugin.cmake)
+  endif()
   if(WIN32)
-    set(deploy_options DEPLOY_TOOL_OPTIONS --exclude-plugins qicns)
+    set(deploy_options DEPLOY_TOOL_OPTIONS --exclude-plugins qicns,qtiff) # qtiff is installed below, from this build
   endif()
   qt_generate_deploy_qml_app_script(TARGET glancelot OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR ${deploy_options})
   install(SCRIPT ${deploy_script})
-  if(WIN32) # the package holds exactly the listed image-format plugins
+  if(WIN32 AND TARGET glancelot_qtiff) # the package holds exactly the listed image-format plugins
+    install(FILES "$<TARGET_FILE:glancelot_qtiff>" DESTINATION plugins/imageformats)
     install(CODE "include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/ImagePlugins.cmake\")
-      glancelot_check_image_plugins(\"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/plugins/imageformats\" \"$<$<CONFIG:Debug>:d>\")")
+      glancelot_check_image_plugins(\"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/plugins/imageformats\" \"$<$<CONFIG:Debug>:d>\")
+      file(STRINGS \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/qt.conf\" build_paths REGEX \"^(Plugins|Prefix) *= *[^. ]\")
+      if(build_paths)
+        message(FATAL_ERROR \"The package's qt.conf points outside the package: \${build_paths}\")
+      endif()")
   endif()
   if(BUILD_TESTING)
     add_test(NAME image_plugin_list COMMAND "${CMAKE_COMMAND}" "-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/cmake/ImagePlugins.cmake"

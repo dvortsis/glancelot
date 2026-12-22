@@ -6,10 +6,11 @@ RUN python3 -m venv /opt/aqt && /opt/aqt/bin/pip install --no-cache-dir aqtinsta
 ENV PATH=/opt/Qt/6.8.3/gcc_64/bin:$PATH CMAKE_PREFIX_PATH=/opt/Qt/6.8.3/gcc_64
 RUN /opt/aqt/bin/aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O /opt/Qt --archives icu
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0t64 && rm -rf /var/lib/apt/lists/*
-# What the runtime image takes from Qt. The unused plugin goes here, before the copy, so no layer of the image holds it.
-FROM qt AS qt-runtime
-COPY cmake/ImagePlugins.cmake /tmp/ImagePlugins.cmake
-RUN rm /opt/Qt/6.8.3/gcc_64/plugins/imageformats/libqicns.so && cmake -DGLANCELOT_PLUGIN_DIR=/opt/Qt/6.8.3/gcc_64/plugins/imageformats -P /tmp/ImagePlugins.cmake
+# The pinned sources of the TIFF plugin, in a stage of their own so that only a new pin downloads them again.
+FROM qt AS sources
+COPY cmake/TiffSources.cmake /fetch/cmake/
+COPY tools/platform/fetch_source.py /fetch/tools/platform/
+RUN cmake -DGLANCELOT_SOURCE_CACHE=/sources -P /fetch/cmake/TiffSources.cmake
 FROM qt AS build
 RUN apt-get update && apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
@@ -23,6 +24,9 @@ COPY ui ui
 COPY tests tests
 COPY translations translations
 COPY scripts scripts
+COPY tools tools
+COPY --from=sources /sources /sources
+ENV GLANCELOT_SOURCE_CACHE=/sources
 # REL-01 provenance (docs/RELEASING.md). The context has no .git, so the commit comes in as a build arg;
 # scripts/docker_build_args.py prints all of them for a checkout. Without them the image is a local build ("unknown").
 ARG GLANCELOT_VERSION_SUFFIX=
@@ -38,6 +42,15 @@ RUN set -eu; v="$(/build/glancelot --version)"; printf '%s\n' "$v"; field() { pr
     if [ -n "$GLANCELOT_REVISION" ] && [ "$(field commit)" != "$(printf '%s' "$GLANCELOT_REVISION" | tr 'A-F' 'a-f')" ]; then echo "GLANCELOT_REVISION does not match the build" >&2; exit 1; fi; \
     if [ -n "$GLANCELOT_CREATED" ] && [ "$(field built)" != "$GLANCELOT_CREATED" ]; then echo "GLANCELOT_CREATED=$GLANCELOT_CREATED does not match the build time $(field built); pass SOURCE_DATE_EPOCH for the same instant" >&2; exit 1; fi
 RUN QT_QPA_PLATFORM=offscreen ctest --test-dir /build --output-on-failure
+
+# What the runtime image takes from Qt: without the unused plugin, and with the TIFF plugin of this build and its SBOM.
+# All of it happens here, before the copy, so no layer of the image holds the replaced files.
+FROM qt AS qt-runtime
+COPY cmake/ImagePlugins.cmake tools/platform/qt_sbom.py /tmp/
+COPY --from=build /build/tiff-sources.json /tmp/
+RUN rm /opt/Qt/6.8.3/gcc_64/plugins/imageformats/libqicns.so
+COPY --from=build /build/qt-plugins/imageformats/libqtiff.so /opt/Qt/6.8.3/gcc_64/plugins/imageformats/libqtiff.so
+RUN cd /opt/Qt/6.8.3/gcc_64 && cmake -DGLANCELOT_PLUGIN_DIR=$PWD/plugins/imageformats -P /tmp/ImagePlugins.cmake && python3 /tmp/qt_sbom.py --qt-sbom sbom --plugin plugins/imageformats/libqtiff.so --sources /tmp/tiff-sources.json --output /tmp/sbom && rm -r sbom && mv /tmp/sbom sbom
 
 FROM ubuntu:24.04 AS runtime
 ENV DEBIAN_FRONTEND=noninteractive

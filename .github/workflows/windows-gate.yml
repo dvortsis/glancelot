@@ -50,7 +50,14 @@ jobs:
           python -m pip install --disable-pip-version-check aqtinstall==3.3.0
           python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O C:\Qt -m qtshadertools qtimageformats --archives qtbase qtdeclarative qtshadertools qtimageformats
           if ($LASTEXITCODE) { throw 'Qt install failed' }
+      - name: Cache the TIFF plugin's source archives
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: C:\glancelot-sources
+          key: tiff-sources-gate-${{ hashFiles('cmake/TiffSources.cmake') }}
       - name: Build and test
+        env:
+          GLANCELOT_SOURCE_CACHE: C:\glancelot-sources
         run: |
           $ErrorActionPreference = 'Stop'
           $logs = Join-Path $env:RUNNER_TEMP 'gate-logs'; New-Item -ItemType Directory -Force $logs | Out-Null
@@ -133,6 +140,8 @@ jobs:
               if (-not $installed) { throw "Qt install in $qt failed from every source" }
           }
           "GATE_QT=$qt" >> $env:GITHUB_ENV
+          # The TIFF plugin's source archives, kept outside the checkout, which is cleaned for every run.
+          "GLANCELOT_SOURCE_CACHE=$(Join-Path $env:RUNNER_TOOL_CACHE 'glancelot-sources')" >> $env:GITHUB_ENV
       - name: Full gates under the machine gate lock
         run: |
           $ErrorActionPreference = 'Stop'

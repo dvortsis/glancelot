@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 from artifacts import MARKER, archive, encoded, require, seal, verify_tree
-from collect_build import check_image_plugins, collect
+from collect_build import check_image_plugins, collect, tiff_sources
+import qt_sbom
 
 
 def elf(path):
@@ -86,10 +87,12 @@ exec "$here/bin/glancelot" "$@"
         shutil.copy2(qt / "plugins/platforms" / name, root / "qt/plugins/platforms" / name)
     for folder in ("imageformats", "xcbglintegrations"):
         shutil.copytree(qt / "plugins" / folder, root / "qt/plugins" / folder, ignore=shutil.ignore_patterns("libqicns.so"))
+    # The TIFF plugin comes from this build.
+    shutil.copy2(build / "qt-plugins/imageformats/libqtiff.so", root / "qt/plugins/imageformats/libqtiff.so")
     check_image_plugins(repo, build, root / "qt/plugins/imageformats")
     qml_imports = copy_qml(repo, qt, root / "qt/qml")
     (root / "QML-IMPORTS.json").write_bytes(encoded({"schema": 1, **qml_imports}))
-    shutil.copytree(qt / "sbom", root / "qt-sbom", symlinks=False)
+    qt_sbom.write(qt / "sbom", root / "qt/plugins/imageformats/libqtiff.so", tiff_sources(build), root / "qt-sbom")
     require(any((root / "qt-sbom").glob("*.spdx.json")), "Qt SPDX inventory absent")
     for name in ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(repo / name, root / name)
