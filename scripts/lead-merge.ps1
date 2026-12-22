@@ -2,7 +2,8 @@
 # Merges with a merge commit, pinned to the head that was checked, so a later push cannot slip in.
 #   ci-ok              required by branch protection; checked here too
 #   fresh-review       commit status on the head: a fresh Opus reviewer found nothing blocking
-#   local-gate         commit status on the head: full Windows plus Docker gate passed on this commit
+#   local-gate         commit status on the head: full Windows gate, plus Docker where scripts/ci/gate_scope.py asks for it
+#   linux-viewer       green on the head, unless the local-gate description says "Docker passed"
 # Needs local-gate unless the PR is only docs or CI tooling, and then main must hold no code the head lacks, so the
 # tree that lands is the tree that was gated. Lead bookkeeping (a lead/ branch that only touches the queue, handoffs,
 # decisions or evidence) needs ci-ok only. -Auto hands the wait for ci-ok to GitHub auto-merge; refused when the PR
@@ -49,6 +50,9 @@ function Test-Status([string]$Context) { [bool](@($statuses.statuses) | Where-Ob
 $checks = gh pr view $Pr --repo $Repo --json statusCheckRollup | ConvertFrom-Json
 $ciOk = @($checks.statusCheckRollup) | Where-Object { $_.name -eq 'ci-ok' } | Sort-Object { [datetime]$_.completedAt } -Descending | Select-Object -First 1
 
+# A queued rerun has no real start time yet, so an unfinished run counts before any date does.
+$linux = @($checks.statusCheckRollup) | Where-Object { $_.name -eq 'linux-viewer' } | Sort-Object { $_.status -eq 'COMPLETED' }, { -([datetime]$_.startedAt).Ticks } | Select-Object -First 1
+
 $bookkeeping = $headRef -like 'lead/*' -and -not @($paths | Where-Object { -not (Test-Bookkeeping $_) })
 $needsGate = [bool]@($entries | Where-Object { -not (Test-DocsOnly $_.Path $_.Status) -and -not (Test-CiTooling $_.Path) })
 
@@ -64,6 +68,12 @@ if ($needsGate) {
     }
     if (@($statuses.statuses) | Where-Object { $_.context -eq 'fresh-review' -and $_.description -match '^\s*(not applicable|n/a|waived)' }) {
         $problems.Add("fresh-review on $sha is waived, but the PR changes code: get a review.")
+    }
+    # The hosted Linux run stands in for Docker, so the ci-known-red label can't excuse it
+    # (docs/decisions/2026-12-22-docker-gate-scope.md).
+    $dockerPassed = [bool](@($statuses.statuses) | Where-Object { $_.context -eq 'local-gate' -and $_.state -eq 'success' -and $_.description -match '\bDocker passed\b' })
+    if (-not $dockerPassed -and (-not $linux -or $linux.conclusion -ne 'SUCCESS')) {
+        $problems.Add("linux-viewer is not green on $sha, and local-gate doesn't say that Docker passed.")
     }
     git fetch --quiet origin main $sha
     if ($LASTEXITCODE) { throw 'Could not fetch main and the head.' }
