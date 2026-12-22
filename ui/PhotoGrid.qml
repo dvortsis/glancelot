@@ -196,7 +196,9 @@ Rectangle {
         const offset = Math.max(0, grid.contentY - grid.originY)
         const first = Math.min(fileGrid.count - 1, Math.floor(offset / grid.cellHeight) * columns)
         const cursorTop = Math.floor(fileGrid.cursorRow / columns) * grid.cellHeight
-        resetViewport = { directory: folderPath, path: fileGrid.pathAt(first), offset: offset % grid.cellHeight,
+        // The row kept while rows arrived is the user's place; the first of its line may have come from outside the view.
+        const kept = fileGrid.arriving && followArrivalAnchor(offset) ? arrivalAnchor : null
+        resetViewport = { directory: folderPath, path: kept ? kept.path : fileGrid.pathAt(first), offset: kept ? kept.offset : offset % grid.cellHeight,
                           scroll: offset, cursorVisible: fileGrid.cursorRow >= 0 && cursorTop < offset + grid.height
                           && cursorTop + grid.cellHeight > offset }
     }
@@ -219,7 +221,56 @@ Rectangle {
         const pending = viewportAfterReset
         if (!pending) return
         viewportAfterReset = null
-        restoreViewport(pending.saved)
+        const saved = pending.saved
+        if (pending.arriving && saved && saved.scroll <= 0 && !saved.cursorVisible) return // at the top stays at the top, as in onLayoutChanged
+        restoreViewport(saved)
+    }
+    // Rows arriving above the view: GridView makes room for them in whole lines, so the remainder of every tick would add
+    // up. One row keeps its place on screen instead, for as long as it shows and the cursor and layout stay the same.
+    // Choosing afresh whenever the view moves would lose the remainder again on every tick of a slow scroll.
+    // The work depends on the rows in view, not on the rows in the folder.
+    property var arrivalAnchor: null
+    property bool holdingAnchor: false // between a tick's first insert and its countChanged
+    property Item pressedCell: null
+    // Writing contentY would stop a flick and make a drag jump, so those run on untouched. A wheel notch is over in a
+    // moment, and being thrown back a line is worse than losing the end of it.
+    readonly property bool scrollIsHeld: grid.flicking || grid.dragging || gridScrollBar.pressed || pressedCell !== null
+    // Whether the row kept so far is still the user's place with the view at y, taking up where the user scrolled it to.
+    function followArrivalAnchor(y) {
+        const anchor = arrivalAnchor
+        if (!anchor || anchor.cursor !== selectedPath || anchor.columns !== columns || anchor.cellHeight !== grid.cellHeight) return false
+        if (Math.abs(anchor.y - y) < 0.5) return true
+        if (y < 0.5 && anchor.path !== selectedPath) return false // scrolled to the top
+        const row = fileGrid.rowOf(anchor.path), top = Math.floor(row / columns) * grid.cellHeight
+        if (row < 0 || top >= y + grid.height || top + grid.cellHeight <= y) return false
+        anchor.offset = y - top; anchor.y = y
+        return true
+    }
+    function holdArrivalAnchor() {
+        if (holdingAnchor) return // the same tick's second insert
+        if (!visible || !fileGrid.arriving || placeCursor || fileGrid.count === 0 || scrollIsHeld) { arrivalAnchor = null; return }
+        holdingAnchor = true
+        grid.forceLayout() // rows an earlier tick left to the next frame, when nothing was held
+        const y = grid.contentY - grid.originY
+        if (followArrivalAnchor(y)) return
+        // selectedIndex, not fileGrid.cursorRow: the model's index already counts the rows about to be inserted.
+        const cursorTop = Math.floor(selectedIndex / columns) * grid.cellHeight
+        const onCursor = selectedIndex >= 0 && cursorTop < y + grid.height && cursorTop + grid.cellHeight > y
+        if (y < 0.5 && !onCursor) { arrivalAnchor = null; return } // at the top stays at the top
+        const row = onCursor ? selectedIndex : Math.min(fileGrid.count - 1, Math.floor((y + 0.5) / grid.cellHeight) * columns)
+        arrivalAnchor = { path: fileGrid.pathAt(row), offset: y - Math.floor(row / columns) * grid.cellHeight, y: y,
+                          cursor: selectedPath, columns: columns, cellHeight: grid.cellHeight }
+    }
+    function keepArrivalAnchor() {
+        if (!holdingAnchor) return
+        holdingAnchor = false
+        const row = arrivalAnchor ? fileGrid.rowOf(arrivalAnchor.path) : -1
+        if (row < 0) { arrivalAnchor = null; return }
+        grid.forceLayout()
+        const wanted = Math.floor(row / columns) * grid.cellHeight + arrivalAnchor.offset
+        const y = Math.max(0, Math.min(wanted, grid.contentHeight - grid.height))
+        if (Math.abs(grid.contentY - grid.originY - y) > 0.5) grid.contentY = grid.originY + y
+        arrivalAnchor.y = grid.contentY - grid.originY // where the view is, so that only the user can make it differ
     }
     // Failing again leaves no rows to return to, so the position waits for the next try.
     function settleRecovery(saved) {
@@ -302,6 +353,7 @@ Rectangle {
         target: fileGrid
         function onLoadingChanged() { if (panel.visible && !fileGrid.loading) Qt.callLater(panel.reveal) }
         function onArrivingChanged() {
+            panel.arrivalAnchor = null
             if (!panel.visible) return
             if (fileGrid.arriving) {
                 const saved = panel.resetViewport
@@ -313,13 +365,18 @@ Rectangle {
             panel.recoveryViewport = null
             if (recovery) Qt.callLater(panel.settleRecovery, recovery) // with or without a layout change
         }
-        function onCountChanged() { if (panel.visible && fileGrid.arriving && panel.placeCursor && panel.revealPath.length) Qt.callLater(panel.reveal) }
+        function onRowsAboutToBeInserted() { panel.holdArrivalAnchor() }
+        function onCountChanged() {
+            panel.keepArrivalAnchor()
+            if (panel.visible && fileGrid.arriving && panel.placeCursor && panel.revealPath.length) Qt.callLater(panel.reveal)
+        }
         // A reset (a filtered listing's definitive order, a refresh): the view only takes it after this handler, in the
         // delegate model's own one-shot modelReset connection, where it regenerates at the top and then announces its
         // count. The restore waits for that announcement, so it lands before any frame, as onLayoutChanged's does.
         function onModelAboutToBeReset() { grid.forceLayout(); panel.rememberViewport() }
         function onModelReset() {
-            panel.viewportAfterReset = { saved: panel.resetViewport }
+            panel.arrivalAnchor = null
+            panel.viewportAfterReset = { saved: panel.resetViewport, arriving: fileGrid.arriving }
             Qt.callLater(panel.restoreAfterReset) // in case the view did not take the reset
         }
         // The definitive order of a listing that arrived: same rows, same delegates, same visible item.
@@ -626,7 +683,7 @@ Rectangle {
         Accessible.role: Accessible.List
         Accessible.name: "Items in " + panel.folderPath
         Accessible.description: qsTr("Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.")
-        ScrollBar.vertical: UiScrollBar { onPressedChanged: if (pressed) panel.settleByUser() }
+        ScrollBar.vertical: UiScrollBar { id: gridScrollBar; onPressedChanged: if (pressed) panel.settleByUser() }
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
             onWheel: event => {
@@ -825,6 +882,7 @@ Rectangle {
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton
+                onPressedChanged: panel.pressedCell = pressed ? cell : null // it may become a drag, from where the view is now
                 onClicked: mouse => panel.clickRow(cell.index, mouse.modifiers)
                 onDoubleClicked: mouse => { if (!(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) { panel.select(cell.index); panel.activate() } }
             }

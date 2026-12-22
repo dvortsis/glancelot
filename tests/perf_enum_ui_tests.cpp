@@ -12,12 +12,12 @@ struct ArrivalFixture {
     Media media{1, QSize(64, 48)};
     FakeFolder folder;
     int photoAt{2500}; // arrival position of the real photo's row
-    int heldAfter{kHeldAfter}, batchRows{64};
+    int heldAfter{kHeldAfter}, batchRows{64}, total{kRows};
     std::function<QString(int)> customName;
     std::unique_ptr<SeamScope> seam;
     std::unique_ptr<Harness> h;
     bool start() {
-        folder.total = kRows; folder.heldAfter = heldAfter;
+        folder.total = total; folder.heldAfter = folder.steps ? -1 : heldAfter;
         folder.name = [photo = photoAt](int i) { return i == photo ? QString("p1.png") : QString("f%1.txt").arg(kRows - i, 5, 10, QChar('0')); };
         if (customName) folder.name = customName;
         seam = std::make_unique<SeamScope>(&folder, batchRows);
@@ -30,6 +30,33 @@ struct ArrivalFixture {
         h->window->requestActivate();
         return QTest::qWaitFor([&] { return h->viewer.imageReady() && h->fileGrid.count() == heldAfter && h->fileGrid.loading() && view() && view()->property("count").toInt() == heldAfter; }, 15000);
     }
+    // Rows then arrive only as step() lets them. Each step of 64 brings `foldersPerStep` folders, which go above every file.
+    bool startStepped(int foldersPerStep, int photo = 2999) {
+        photoAt = photo;
+        customName = [foldersPerStep, photo](int i) {
+            return i == photo ? QString("p1.png") : i >= kHeldAfter && i % 64 < foldersPerStep ? QString("dir%1").arg(kRows - i, 5, 10, QChar('0')) : QString("f%1.txt").arg(kRows - i, 5, 10, QChar('0'));
+        };
+        folder.steps = std::make_shared<std::atomic_int>(heldAfter);
+        return start();
+    }
+    bool step(int rows) {
+        folder.steps->store(rows);
+        const bool arrived = QTest::qWaitFor([&] { return h->fileGrid.count() == rows && view()->property("count").toInt() == rows; }, 10000);
+        layOut();
+        return arrived;
+    }
+    bool finish() {
+        folder.steps->store(kRows);
+        const bool done = QTest::qWaitFor([&] { return settled() && !h->fileGrid.arriving(); }, 10000);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        layOut();
+        return done;
+    }
+    void layOut() const { QMetaObject::invokeMethod(view(), "forceLayout"); }
+    qreal scrolled() const { return contentY() - view()->property("originY").toReal(); }
+    // Where a file is on screen: pixels from the top of the view to the top of its line.
+    qreal onScreen(const QString& path) const { return h->fileGrid.rowOf(path) / columns() * view()->property("cellHeight").toReal() - scrolled(); }
+    void userScrollsTo(int row) { QMetaObject::invokeMethod(view(), "movementStarted"); scrollDown(row); layOut(); }
     QQuickItem* view() const { return h->window->findChild<QQuickItem*>("photoGridView"); }
     qreal contentY() const { return view()->property("contentY").toReal(); }
     int rowAtViewTop() const {
@@ -49,9 +76,8 @@ struct ArrivalFixture {
 // Runs the placements waiting behind the last signal, which Qt.callLater has queued.
 void runPlacements() { QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall); }
 // Scrolls an arriving listing, releases it, and checks the view at the definitive order, which comes before any
-// frame, and at every frame after it. The anchor is the row at the top of the view as the definitive order begins,
-// read from the view itself: ticks before it that insert folders above the view move the rows under it, and the
-// view keeps whole lines, so a row chosen earlier can end a line away through no fault of the definitive order.
+// frame, and at every frame after it. The anchor is the row at the top of the view when the user stopped scrolling:
+// neither folders inserted above it on the way nor the definitive order may move it.
 void checkTheDefinitiveOrderKeepsTheView(ArrivalFixture& f) {
     QObject scope; // the connections below end when the check does
     QMetaObject::invokeMethod(f.view(), "movementStarted");
@@ -60,18 +86,14 @@ void checkTheDefinitiveOrderKeepsTheView(ArrivalFixture& f) {
     const int columns = f.columns();
     const qreal cell = f.view()->property("cellHeight").toReal();
     const auto line = [&] { return (f.contentY() - f.view()->property("originY").toReal()) / cell; };
-    QString anchor; int rowBefore = -1;
-    const auto takeAnchor = [&] {
-        if (!f.h->fileGrid.arriving() || !anchor.isEmpty()) return;
-        QMetaObject::invokeMethod(f.view(), "forceLayout"); // the last tick's rows may not be laid out yet
-        rowBefore = f.rowAtViewTop();
-        anchor = f.h->fileGrid.pathAt(rowBefore);
-    };
-    QObject::connect(&f.h->fileGrid, &QAbstractItemModel::layoutAboutToBeChanged, &scope, takeAnchor);
-    QObject::connect(&f.h->fileGrid, &QAbstractItemModel::modelAboutToBeReset, &scope, takeAnchor);
+    const QString anchor = f.h->fileGrid.pathAt(f.rowAtViewTop());
+    int rowBefore = -1;
+    const auto noteRow = [&] { if (f.h->fileGrid.arriving() && rowBefore < 0) rowBefore = f.h->fileGrid.rowOf(anchor); };
+    QObject::connect(&f.h->fileGrid, &QAbstractItemModel::layoutAboutToBeChanged, &scope, noteRow);
+    QObject::connect(&f.h->fileGrid, &QAbstractItemModel::modelAboutToBeReset, &scope, noteRow);
     qreal linesOff = -1; int rowsMoved = 0;
     QObject::connect(&f.h->fileGrid, &DirectoryEntryModel::arrivingChanged, &scope, [&] {
-        if (f.h->fileGrid.arriving() || anchor.isEmpty()) return;
+        if (f.h->fileGrid.arriving() || rowBefore < 0) return;
         rowsMoved = std::abs(f.h->fileGrid.rowOf(anchor) - rowBefore);
         linesOff = std::abs(line() - f.h->fileGrid.rowOf(anchor) / columns);
     });
@@ -82,7 +104,7 @@ void checkTheDefinitiveOrderKeepsTheView(ArrivalFixture& f) {
     }, Qt::DirectConnection);
     f.folder.release();
     QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && !f.h->fileGrid.arriving(), 10000);
-    QVERIFY2(!anchor.isEmpty() && rowBefore > 0, "the definitive order did not move the rows, or this proves nothing");
+    QVERIFY2(rowBefore > 0, "the definitive order did not move the rows, or this proves nothing");
     QVERIFY(linesOff >= 0);
     QVERIFY(rowsMoved > 100 * columns); // the order did move rows, or this proves nothing
     QVERIFY2(linesOff < 1, qPrintable(QString("%1 lines from the anchor at the definitive order").arg(linesOff)));
@@ -295,10 +317,7 @@ private slots:
         QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall); // the placement waiting behind the definitive order
         f.h->window->show();
         QCOMPARE(resets.count() > 0, filteredWithFolders); // the path this row is meant to take
-        // Folders inserted above move the rows under the view by whole lines plus a few columns, so the row chosen before
-        // the release can end one line away (see checkTheDefinitiveOrderKeepsTheView). Unlaid-out folders leave it tens of lines away.
-        const int slack = filteredWithFolders ? 1 : 0;
-        const auto anchored = [&] { const int top = f.rowAtViewTop(), row = f.h->fileGrid.rowOf(anchor); return top >= 0 && std::abs(row / columns - top / columns) <= slack; };
+        const auto anchored = [&] { const int top = f.rowAtViewTop(), row = f.h->fileGrid.rowOf(anchor); return top >= 0 && row / columns == top / columns; };
         QTRY_VERIFY_WITH_TIMEOUT(anchored(), 10000);
     }
     void keyboardDuringArrivalIsNotReplaced() {
@@ -468,6 +487,268 @@ private slots:
         if (QTest::currentTestFailed()) return;
         QCOMPARE(resets.count() > 0, !filter.isEmpty()); // the path this row is meant to take
     }
+    // R4-B1: folders arriving above a scrolled view, tick after tick. The view makes room in whole lines, so unless the
+    // folders fill lines exactly each tick used to lose the remainder, up to a line a tick, and it added up to screens.
+    void aScrolledViewKeepsItsRowOverManyTicks_data() {
+        QTest::addColumn<int>("foldersPerStep");
+        for (const int n : {9, 10, 11, 12, 13, 15}) QTest::newRow(qPrintable(QString("%1 folders a tick").arg(n))) << n;
+    }
+    void aScrolledViewKeepsItsRowOverManyTicks() {
+        QFETCH(int, foldersPerStep);
+        ArrivalFixture f; QVERIFY(f.startStepped(foldersPerStep));
+        f.userScrollsTo(600);
+        const int columns = f.columns(), top = f.rowAtViewTop();
+        QVERIFY(top > 0);
+        QCOMPARE(columns, 6); // 12 folders is the control that fills its lines; the others must not
+        QStringList shown;
+        for (int row = top; f.onScreen(f.h->fileGrid.pathAt(row)) < f.view()->height(); ++row) shown << f.h->fileGrid.pathAt(row);
+        QVERIFY(shown.size() >= 3 * columns);
+        const qreal cell = f.view()->property("cellHeight").toReal();
+        QList<qreal> before;
+        for (const QString& path : std::as_const(shown)) before << f.onScreen(path);
+        QStringList lines; qreal worstTop = 0, worstShown = 0;
+        const auto measure = [&] {
+            for (int i = 0; i < shown.size(); ++i) {
+                const qreal moved = (f.onScreen(shown[i]) - before[i]) / cell;
+                if (i == 0) { lines << QString::number(moved, 'f', 1); worstTop = std::max(worstTop, std::abs(moved)); }
+                worstShown = std::max(worstShown, std::abs(moved));
+            }
+        };
+        for (int rows = kHeldAfter + 64; rows < 2900; rows += 64) { QVERIFY(f.step(rows)); measure(); }
+        QCOMPARE(lines.size(), 29);
+        qInfo().noquote() << "DRIFT folders/tick" << foldersPerStep << "top row, lines:" << lines.join(' ') << "worst of the rows shown:" << worstShown;
+        QVERIFY2(worstTop < 0.01, qPrintable("the row at the top moved, in lines: " + lines.join(' ')));
+        QVERIFY2(worstShown < 1.01, qPrintable(QString("a row that was showing moved %1 lines").arg(worstShown))); // its column changed, once in all
+        QVERIFY(f.finish());
+        QVERIFY2(std::abs(f.onScreen(shown.first()) - before.first()) < 1, "the definitive order moved the row");
+    }
+    // The row is kept until the user scrolls, and then the row they scrolled to is.
+    void scrollingAgainBetweenTicksChoosesTheNewRow() {
+        ArrivalFixture f; QVERIFY(f.startStepped(10));
+        f.userScrollsTo(600);
+        QVERIFY(f.step(kHeldAfter + 64)); QVERIFY(f.step(kHeldAfter + 128));
+        f.userScrollsTo(300);
+        const QString chosen = f.h->fileGrid.pathAt(f.rowAtViewTop());
+        const qreal at = f.onScreen(chosen);
+        for (int rows = kHeldAfter + 192; rows < 2000; rows += 64) {
+            QVERIFY(f.step(rows));
+            QVERIFY2(std::abs(f.onScreen(chosen) - at) < 1, qPrintable(QString("%1 px at %2 rows").arg(f.onScreen(chosen) - at).arg(rows)));
+        }
+        QVERIFY(f.finish());
+        QVERIFY(std::abs(f.onScreen(chosen) - at) < 1);
+    }
+    // Moving the cursor without scrolling makes the cursor the user's place.
+    void theCursorKeepsItsPlaceWhileFoldersArrive_data() {
+        QTest::addColumn<int>("scrollTo");
+        QTest::newRow("scrolled") << 600;
+        QTest::newRow("at the top") << 0;
+    }
+    void theCursorKeepsItsPlaceWhileFoldersArrive() {
+        QFETCH(int, scrollTo);
+        ArrivalFixture f; QVERIFY(f.startStepped(10));
+        f.userScrollsTo(scrollTo);
+        QVERIFY(f.step(kHeldAfter + 64)); // the row at the top is the one kept so far
+        const qreal y = f.scrolled();
+        const int row = (int(y / f.view()->property("cellHeight").toReal()) + 2) * f.columns() + 1; // not in the column of the row kept so far
+        QVERIFY(QMetaObject::invokeMethod(f.photoGrid(), "select", Q_ARG(QVariant, row), Q_ARG(QVariant, 0)));
+        QVERIFY(std::abs(f.scrolled() - y) < 1);
+        const QString cursor = f.h->fileGrid.pathAt(row);
+        const qreal at = f.onScreen(cursor);
+        for (int rows = kHeldAfter + 128; rows < 2900; rows += 64) {
+            QVERIFY(f.step(rows));
+            QVERIFY2(std::abs(f.onScreen(cursor) - at) < 1, qPrintable(QString("the cursor moved %1 px at %2 rows").arg(f.onScreen(cursor) - at).arg(rows)));
+        }
+        QVERIFY(f.finish());
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{cursor});
+        QTRY_VERIFY_WITH_TIMEOUT(cellForRow(f.view(), f.h->fileGrid.cursorRow()) != nullptr, 10000);
+    }
+    // At the end only folders arrive: the cursor's line can move down when the number of lines does not.
+    void aViewAtTheEndStaysInsideTheRows() {
+        ArrivalFixture f; QVERIFY(f.startStepped(64));
+        const int columns = f.columns(), row = (kHeldAfter / columns) * columns - 1; // last column of the last full line
+        QVERIFY(kHeldAfter % columns != 0);
+        f.userScrollsTo(0);
+        QVERIFY(QMetaObject::invokeMethod(f.photoGrid(), "select", Q_ARG(QVariant, row), Q_ARG(QVariant, 0)));
+        QMetaObject::invokeMethod(f.view(), "positionViewAtEnd"); f.layOut();
+        const QString cursor = f.h->fileGrid.pathAt(row);
+        const qreal cell = f.view()->property("cellHeight").toReal(), at = f.onScreen(cursor);
+        for (int rows = kHeldAfter + 64; rows < 2900; rows += 64) {
+            QVERIFY(f.step(rows));
+            const qreal end = f.view()->property("contentHeight").toReal() - f.view()->height();
+            QVERIFY2(f.scrolled() <= end + 1, qPrintable(QString("%1 px past the end at %2 rows").arg(f.scrolled() - end).arg(rows)));
+            QVERIFY2(std::abs(f.onScreen(cursor) - at) < cell + 1, qPrintable(QString("the cursor moved %1 px").arg(f.onScreen(cursor) - at)));
+        }
+    }
+    // A new thumbnail size is a new layout: the old place must not be brought back over it.
+    void aNewLayoutBetweenTicksChoosesTheRowAgain() {
+        ArrivalFixture f; QVERIFY(f.startStepped(10));
+        f.userScrollsTo(600);
+        QVERIFY(f.step(kHeldAfter + 64));
+        const int columns = f.columns();
+        f.photoGrid()->setProperty("bucketIndex", 1);
+        runPlacements(); f.layOut();
+        QTRY_VERIFY_WITH_TIMEOUT(f.columns() != columns, 10000);
+        const QString chosen = f.h->fileGrid.pathAt(f.rowAtViewTop());
+        const qreal at = f.onScreen(chosen);
+        for (int rows = kHeldAfter + 128; rows < 2000; rows += 64) {
+            QVERIFY(f.step(rows));
+            QVERIFY2(std::abs(f.onScreen(chosen) - at) < 1, qPrintable(QString("%1 px at %2 rows").arg(f.onScreen(chosen) - at).arg(rows)));
+        }
+    }
+    // Rows arriving during a flick leave it running.
+    void ticksDuringAFlickDoNotStopIt() {
+        ArrivalFixture f; QVERIFY(f.startStepped(10));
+        f.userScrollsTo(60);
+        f.view()->setProperty("flickDeceleration", 100.0); // long enough for the ticks on a busy machine
+        QMetaObject::invokeMethod(f.view(), "flick", Q_ARG(qreal, 0), Q_ARG(qreal, -1500));
+        for (int rows = kHeldAfter + 64; rows <= kHeldAfter + 10 * 64; rows += 64) {
+            QVERIFY(f.view()->property("flicking").toBool());
+            const qreal y = f.contentY();
+            QVERIFY(f.step(rows));
+            QVERIFY2(f.view()->property("flicking").toBool(), qPrintable(QString("the tick to %1 rows stopped the flick").arg(rows)));
+            QTRY_VERIFY_WITH_TIMEOUT(f.contentY() > y, 10000);
+        }
+        QMetaObject::invokeMethod(f.view(), "cancelFlick");
+        const QString chosen = f.h->fileGrid.pathAt(f.rowAtViewTop()); // where it stopped is the place to keep
+        const qreal at = f.onScreen(chosen);
+        for (int rows = kHeldAfter + 11 * 64; rows < 2900; rows += 64) { QVERIFY(f.step(rows)); QVERIFY(std::abs(f.onScreen(chosen) - at) < 1); }
+    }
+    // Real input between ticks. A notch moves the rows its own way and no further: a tick in the middle of it neither
+    // throws the view back a line nor carries it on by one.
+    void ticksDoNotUndoWheelScrolling_data() {
+        QTest::addColumn<int>("angle"); QTest::addColumn<int>("notches");
+        QTest::newRow("up") << 120 << 6; // while the row the user started on still shows
+        QTest::newRow("down") << -120 << 3;
+    }
+    void ticksDoNotUndoWheelScrolling() {
+        QFETCH(int, angle); QFETCH(int, notches);
+        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(300);
+        const QString mark = f.h->fileGrid.pathAt(f.rowAtViewTop());
+        const qreal cell = f.view()->property("cellHeight").toReal();
+        int rows = kHeldAfter, whileMoving = 0;
+        QVERIFY(f.step(rows += 64));
+        QList<qreal> at{f.onScreen(mark)};
+        QStringList trail;
+        for (int notch = 0; notch < notches; ++notch) {
+            const qreal before = f.contentY();
+            QTest::wheelEvent(f.h->window, f.view()->mapToScene(QPointF(f.view()->width() / 2, f.view()->height() / 2)), QPoint(0, angle));
+            QTRY_VERIFY_WITH_TIMEOUT(f.contentY() != before, 10000);
+            whileMoving += f.view()->property("moving").toBool();
+            QVERIFY(f.step(rows += 64)); QVERIFY(f.step(rows += 64));
+            QTRY_VERIFY_WITH_TIMEOUT(!f.view()->property("moving").toBool(), 10000);
+            at << f.onScreen(mark);
+            trail << QString::number(at.last() - at[at.size() - 2], 'f', 0);
+        }
+        qInfo().noquote() << "WHEEL px per notch:" << trail.join(' ') << "ticks in a notch:" << whileMoving << "line:" << cell;
+        QVERIFY(whileMoving > 0);
+        for (int i = 1; i < at.size(); ++i) {
+            const qreal moved = (at[i] - at[i - 1]) * (angle > 0 ? 1 : -1);
+            QVERIFY2(moved > 0 && moved < cell / 2, qPrintable("a notch moved the row by, px: " + trail.join(' ')));
+        }
+    }
+    void ticksDoNotUndoPageDown() {
+        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput());
+        f.view()->forceActiveFocus();
+        f.userScrollsTo(300);
+        QVERIFY(QMetaObject::invokeMethod(f.photoGrid(), "select", Q_ARG(QVariant, f.rowAtViewTop() + 2 * f.columns()), Q_ARG(QVariant, 0)));
+        int rows = kHeldAfter;
+        QVERIFY(f.step(rows += 64));
+        for (int i = 0; i < 6; ++i) {
+            const int before = f.h->fileGrid.cursorRow();
+            QTest::keyClick(f.h->window, Qt::Key_PageDown);
+            QVERIFY(f.h->fileGrid.cursorRow() > before);
+            f.layOut();
+            const QString cursor = f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow());
+            const qreal at = f.onScreen(cursor);
+            QVERIFY(at >= -1 && at < f.view()->height());
+            for (int tick = 0; tick < 4; ++tick) {
+                QVERIFY(f.step(rows += 64));
+                QVERIFY2(std::abs(f.onScreen(cursor) - at) < 1, qPrintable(QString("the cursor moved %1 px").arg(f.onScreen(cursor) - at)));
+            }
+        }
+    }
+    // Rows arriving under a press must not move what a drag starts from: contentY is only written with no button down.
+    void ticksUnderAPressDoNotMoveTheView_data() {
+        QTest::addColumn<bool>("scrollBar");
+        QTest::newRow("scroll bar") << true;
+        QTest::newRow("item") << false;
+    }
+    void ticksUnderAPressDoNotMoveTheView() {
+        QFETCH(bool, scrollBar);
+        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(600);
+        QVERIFY(f.step(kHeldAfter + 64));
+        const QPoint at = f.view()->mapToScene(scrollBar ? QPointF(f.view()->width() - 3, f.view()->height() * 0.5) : QPointF(60, f.view()->height() * 0.2)).toPoint();
+        QTest::mousePress(f.h->window, Qt::LeftButton, Qt::NoModifier, at);
+        const auto release = qScopeGuard([&] { QTest::mouseRelease(f.h->window, Qt::LeftButton, Qt::NoModifier, at); });
+        QSignalSpy moved(f.view(), SIGNAL(contentYChanged()));
+        QStringList trail{QString::number(f.contentY())};
+        for (int rows = kHeldAfter + 128; rows <= kHeldAfter + 5 * 64; rows += 64) { QVERIFY(f.step(rows)); trail << QString::number(f.contentY()); }
+        qInfo().noquote() << "PRESS contentY" << trail.join(' ');
+        QVERIFY2(moved.isEmpty(), qPrintable("contentY went " + trail.join(' ')));
+    }
+    // R4-I1: at the very top with no cursor in view, neither the ticks nor the definitive order move the view, whether
+    // that order comes as a layout change or, with a filter on, as a reset.
+    void aViewAtTheTopStaysThere_data() {
+        QTest::addColumn<bool>("filtered");
+        QTest::newRow("layout change") << false;
+        QTest::newRow("filter, a reset") << true;
+    }
+    void aViewAtTheTopStaysThere() {
+        QFETCH(bool, filtered);
+        ArrivalFixture f; QVERIFY(f.startStepped(10));
+        if (filtered) f.h->fileGrid.setFilter("0", true); // every name but the photo's, which comes last
+        runPlacements();
+        QTRY_VERIFY_WITH_TIMEOUT(f.view()->property("count").toInt() == kHeldAfter, 10000);
+        f.userScrollsTo(0);
+        QVERIFY(f.step(kHeldAfter + 64)); // the first folders, above the file that was first
+        QVERIFY(std::abs(f.scrolled()) < 1);
+        f.userScrollsTo(2 * f.columns()); // past those folders, so the row there moves down
+        QVERIFY(f.step(kHeldAfter + 128));
+        QVERIFY(f.scrolled() > 1);
+        f.userScrollsTo(0); // back up, with the row kept until now still showing
+        QCOMPARE(f.h->fileGrid.cursorRow(), -1);
+        for (int rows = kHeldAfter + 192; rows < 2900; rows += 64) { QVERIFY(f.step(rows)); QVERIFY(std::abs(f.scrolled()) < 1); }
+        const QString top = f.h->fileGrid.pathAt(0);
+        QSignalSpy resets(&f.h->fileGrid, &QAbstractItemModel::modelReset);
+        f.folder.steps->store(kRows);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && !f.h->fileGrid.arriving(), 10000);
+        runPlacements(); f.layOut();
+        QCOMPARE(resets.count() > 0, filtered); // the path this row is meant to take
+        QVERIFY(f.h->fileGrid.rowOf(top) > 100); // the order did move the row that was there
+        QVERIFY2(std::abs(f.scrolled()) < 1, qPrintable(QString("thrown to row %1").arg(f.rowAtViewTop())));
+    }
+    // Opt-in: what keeping the place costs on each tick, with few and with many rows already there. `idle` calls the two
+    // handlers alone; `tick` runs from the model's last insert to the end of countChanged, which is where the work is.
+    void traceArrivalAnchorCost() {
+        if (qEnvironmentVariableIsEmpty("GLANCELOT_PERF_ENUM_ANCHOR")) QSKIP("set GLANCELOT_PERF_ENUM_ANCHOR to measure");
+        for (const int start : {5120, 94976}) {
+            ArrivalFixture f; f.heldAfter = start; f.photoAt = 99999;
+            f.total = 100000; // with the photo last
+            f.customName = [](int i) { return i == 99999 ? QString("p1.png") : i % 64 < 10 ? QString("dir%1").arg(100000 - i, 6, 10, QChar('0')) : QString("f%1.txt").arg(100000 - i, 6, 10, QChar('0')); };
+            f.folder.steps = std::make_shared<std::atomic_int>(start);
+            QVERIFY(f.start());
+            f.userScrollsTo(start / 2);
+            const auto report = [&](const char* what, std::vector<qint64> times) {
+                std::sort(times.begin(), times.end());
+                qInfo().noquote() << QString("PERF_ENUM_ANCHOR rows=%1 %2 runs=%3 median_us=%4 worst_us=%5").arg(start).arg(what).arg(times.size()).arg(times[times.size() / 2] / 1000).arg(times.back() / 1000);
+            };
+            QVERIFY(f.step(start + 64));
+            std::vector<qint64> idle, tick;
+            QElapsedTimer clock;
+            for (int i = 0; i < 41; ++i) {
+                clock.start();
+                QMetaObject::invokeMethod(f.photoGrid(), "holdArrivalAnchor"); QMetaObject::invokeMethod(f.photoGrid(), "keepArrivalAnchor");
+                idle.push_back(clock.nsecsElapsed());
+            }
+            QObject scope;
+            QObject::connect(&f.h->fileGrid, &QAbstractItemModel::rowsInserted, &scope, [&] { clock.start(); });
+            QObject::connect(&f.h->fileGrid, &DirectoryEntryModel::countChanged, &scope, [&] { tick.push_back(clock.nsecsElapsed()); });
+            for (int i = 2; i <= 42; ++i) QVERIFY(f.step(start + i * 64));
+            report("idle", idle); report("tick", tick);
+        }
+    }
     void escapeFromTypeAheadReturnsToTheSameFile() {
         ArrivalFixture f; QVERIFY(f.start()); QVERIFY(f.readyForInput());
         f.view()->forceActiveFocus();
@@ -489,7 +770,8 @@ private slots:
     void theFooterSaysSoFarWhileRowsArrive() {
         const auto footerShows = [](QQuickWindow* window, const QString& text) {
             const auto items = window->findChildren<QQuickItem*>();
-            return std::any_of(items.cbegin(), items.cend(), [&](QQuickItem* item) { return item->isVisible() && item->property("text").toString() == text; });
+            const auto* grid = window->findChild<QQuickItem*>("photoGrid"); // its header says "1,024 selected" too
+            return std::any_of(items.cbegin(), items.cend(), [&](QQuickItem* item) { return item->isVisible() && !grid->isAncestorOf(item) && item->property("text").toString() == text; });
         };
         ArrivalFixture f; QVERIFY(f.start()); QVERIFY(f.readyForInput());
         const QString arrived = QLocale().toString(kHeldAfter);
@@ -503,9 +785,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(footerShows(f.h->window, QString("%1 selected of %2 so far").arg(arrived, arrived)), 10000);
         f.folder.release();
         QTRY_VERIFY_WITH_TIMEOUT(f.settled(), 10000);
-        QTRY_VERIFY_WITH_TIMEOUT(footerShows(f.h->window, QString("%1 selected").arg(kHeldAfter)), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(footerShows(f.h->window, QString("%1 selected").arg(arrived)), 10000);
         f.h->fileGrid.select(4);
-        QTRY_VERIFY_WITH_TIMEOUT(footerShows(f.h->window, QString("5 of %1").arg(kRows)), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(footerShows(f.h->window, QString("5 of %1").arg(QLocale().toString(kRows))), 10000);
+        f.h->fileGrid.select(1999);
+        QTRY_VERIFY_WITH_TIMEOUT(footerShows(f.h->window, QString("%1 of %2").arg(QLocale().toString(2000), QLocale().toString(kRows))), 10000);
     }
     // Opt-in measure of what one selectionChanged costs in a settled 100k grid, against the 6 ms drain budget.
     void traceSelectionChangedCost() {
