@@ -858,6 +858,10 @@ void OperationJournalTests::displacedOriginalIsPutBackNextStart() {
     auto summary = journal->list().at(0);
     QCOMPARE(summary.displaced, 1u);
     QCOMPARE(summary.heldBackups, 1u);
+    detail::limits().retained = 0;                                                // finished, but its record is the only pointer to the original
+    const quint64 finished = complete(*journal), last = complete(*journal);
+    QVERIFY(last && !lists(*journal, finished) && lists(*journal, id.value));
+    QCOMPARE(journal->dismiss({last}).code, Code::Ok);
     QCOMPARE(journal->dismiss(id).code, Code::Conflict);
     const auto report = rig.open()->reconcile();
     QCOMPARE(report.backups.size(), 1u);
@@ -960,6 +964,7 @@ void OperationJournalTests::failedMoveBackIsReportedNotRetried() {
     QCOMPARE(journal->items(id, 0, 1, nullptr).at(0).outcome->outcome, Outcome::Pending);
     QCOMPARE(journal->restoreBackup(id, 0).code, Code::Conflict);
     QVERIFY(rig.open()->reconcile().backups.empty());
+    QVERIFY(complete(*journal) && lists(*journal, id.value));                     // resolved, but interrupted ones are never pruned
     QCOMPARE(journal->dismiss(id).code, Code::Ok);
 }
 
