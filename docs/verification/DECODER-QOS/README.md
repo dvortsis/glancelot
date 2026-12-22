@@ -28,7 +28,7 @@ Decoder CPU time, in ms:
 
 The decoder as it is did 97 to 100 percent of its file reads on performance cores. The efficiency-core column shows what slowing would cost: 47 to 74 percent.
 
-**Two sessions are pooled.** In the first, of 5 runs, the app refused ten 64 MP photos with "Insufficient memory headroom for this image", which left 3 or 4 valid runs for as it is and throttling off. A second session of 8 runs for those two settings was added. In the first session alone, with throttling off the 24 MP PNG was 7 percent faster and the 64 MP JPEG 14 percent slower; the second session reversed both, so differences of that size are noise.
+**Two sessions are pooled.** In the first, of 5 runs, the app refused ten 64 MP photos with "Insufficient memory headroom for this image", which left 3 or 4 valid runs for as it is and throttling off. A second session of 8 runs for those two settings was added. In the first session alone, with throttling off the 24 MP PNG was 7 percent faster and the 64 MP JPEG 17 percent slower; the second session reversed both, so differences of that size are noise.
 
 Thumbnail batches with two decoders, in ms:
 
