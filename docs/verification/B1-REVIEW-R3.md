@@ -45,6 +45,7 @@ Both also exist on `main`. They block because they are a path to data loss and a
 - *What the user sees after a copy:* nothing. `TransferFlow.qml` opens the summary only when something was reported, so a clean batch is silent. Someone who then clears the memory card or deletes the original loses those photos.
 - *What the user sees after a move of a real folder:* "1 of 1 items were moved", with a note that the original folder couldn't be removed and should be checked. Nothing in it was moved. The photos are safe, because Windows won't remove a folder that isn't empty, but the count is wrong.
 - *Can a move delete the photos?* Not in any case I ran. Only a link was removed; the folder it pointed to was intact.
+- *Linux:* the same. An unlistable `Sub` copies as an empty folder with clean successes, and a move to another volume keeps it with a warning.
 - *Fix:* list with a call that reports errors, both when opening and at each step, so a share that drops halfway is caught too. `std::filesystem::directory_iterator` with an `error_code` does, with the long-path prefix. List before creating the destination folder. On an error, report the folder as a failure ("It couldn't be read"), and don't call `rmdir`. That also fixes both junction rows.
 - *Test:* the five rows above. A fault point at the listing makes them run without `icacls`.
 
@@ -57,13 +58,19 @@ Both also exist on `main`. They block because they are a path to data loss and a
 - *Effect:* nothing is lost, but the user is told "The copy didn't match the original", which is untrue. A folder with one shortcut in it can never be fully copied, or moved to another drive.
 - *Fix:* compare with the size from the open source file (`srcFile.size()`), and check the destination's size through its own handle as well.
 
-**N-2. Links inside a moved folder (for B1-FOLLOWUP, as the lead decided).** Not worse than on `main`, and not easier to trigger on Windows. See "Links" below.
+**N-2. Links inside a moved folder (for B1-FOLLOWUP, as the lead decided).** Not worse than on `main`, and not easier to trigger on Windows. On Linux, links to folders are never entered. See question 4 below, and N-5.
 
 **N-3. Three safeguards have no test that fails without them.** From the mutations below:
 - `entered.pop_back()` (`:1248`). Without it, every folder already finished counts towards the 100-level limit, so an album with more than 100 subfolders would fail. Add a test with about 101 sibling folders.
 - The source is kept when its identity is unknown (`:1474`), and a folder merge is refused when it is unknown (`:1190`). Both predate this round. The injected-identity seam planned for B2-SLIM-A makes them testable.
 
 **N-4. A read-only source.** The queue row asks for a read-only source to stay read-only, if that is small, or else for the item to move to B2-SLIM-B. A move to another drive copies the file without the attribute, and then can't delete the original, so it ends up in both folders with a warning (probe R1; `main` also keeps the source). The handoff doesn't mention it. Record it for B2-SLIM-B.
+
+**N-5 (a regression from this round, Linux only). Moving a folder loses its links where the filesystem has no no-replace rename.**
+- *Where:* `copy_safety::renameNoReplace`, and the folder branch that falls back to copying.
+- *Evidence:* the probe on `/mnt/c` in WSL, where `renameat2` with `RENAME_NOREPLACE` returns `EINVAL`. `main` renames the folder there and keeps its links. This head copies file by file: a link to a file becomes a copy of that file, and a link to a folder fails and stays behind, so the folder is reported as incomplete. On ext4 both versions rename.
+- *Effect:* nothing is lost, and nothing is taken out of the linked folder. The handoff mentions the slower move, but not the links.
+- *Fix:* for a folder, create the target with `mkdir`, then call plain `rename(2)`. It replaces an empty folder and fails on one that isn't empty, so it can't overwrite anything. This could go in B1-FOLLOWUP with the other link work.
 
 ## The review questions
 
@@ -116,7 +123,13 @@ asset_group_ui ...   Passed  133.62 sec    57 passed
 
 The skips are the pipe test (Linux only), the cross-volume Overwrite (needs a second volume) and the file symbolic link (needs Developer Mode).
 
-Linux (WSL): the service tests are queued behind a full gate; this section will be filled in.
+Linux (WSL Ubuntu, GCC, Qt 6.8.3), the same source, service tests only: 3 of 3 passed.
+
+```text
+asset_group   134 passed, 4 skipped
+copy_move      23 passed, 5 skipped
+copy_safety    10 passed, 2 skipped
+```
 
 **Hosted CI on this head:** `viewer` and both `core` jobs pass. In the `viewer` log, `folder_grid` (191 s) and `input_ui` (73 s) passed. `guard` is red from a run made before the lead retargeted the PR to `main` and added the `Large PR:` line. The branch merges with `main` at `c326602` without conflicts.
 
