@@ -98,7 +98,7 @@ Item {
                 }
                 width: Math.min(parent.width,164);height: Theme.controlHeight
                 color: Theme.surface;z: 3
-                Label { anchors.centerIn: parent; width: parent.width-2*Theme.gapXs; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                Label { textFormat: Text.PlainText; anchors.centerIn: parent; width: parent.width-2*Theme.gapXs; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                     text: arrangement.names[frame.modelData] + " · " + frame.stateLabel;color: Theme.text;font.pixelSize: Theme.textSmall }
                 MouseArea {
                     id: mover
@@ -165,6 +165,7 @@ Item {
     }
     // Inside the content area, below the center grip, so neither covers toolbar controls.
     Label {
+        textFormat: Text.PlainText
         id: arrangementNote
         objectName: "arrangementNote"
         readonly property var content: arrangement.host.workspace._content

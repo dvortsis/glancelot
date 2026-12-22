@@ -39,6 +39,7 @@ Rectangle {
             spacing: Theme.gapSm
 
             Label {
+                textFormat: Text.PlainText
                 text: root.service ? root.service.statusMessage : ""
                 color: Theme.text
                 font.family: Theme.fontFamily
@@ -96,6 +97,7 @@ Rectangle {
 
         // Details label: X of Y items (A MB / B MB)
         Label {
+            textFormat: Text.PlainText
             text: {
                 if (!root.service) return ""
                 const s = root.service

@@ -37,7 +37,7 @@ inline bool samePath(const QString& a,const QString& b) {
 }
 std::optional<QJsonObject> captureArguments(const QStringList& arguments,const QString& directory);
 struct Process {static bool startDetached(const QString& program,const QStringList& arguments,const QString& directory=QString());};
-struct Paths {static QString findExecutable(const QString& name);};
+struct Paths {static QString findExecutable(const QString& name,const QStringList& folders);};
 HRESULT WINAPI captureSelection(PCIDLIST_ABSOLUTE folder,UINT count,PCUITEMID_CHILD_ARRAY children,DWORD flags);
 }
 #endif

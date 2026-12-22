@@ -56,6 +56,7 @@ Button {
             Layout.alignment: Qt.AlignVCenter
         }
         Label {
+            textFormat: Text.PlainText
             visible: !control.iconOnly && control.text.length > 0
             text: control.text
             font: control.font
@@ -73,7 +74,7 @@ Button {
                : control.dangerFilled ? Theme.danger
                : (control.down ? Theme.pressed : (control.isOn ? Theme.selection : (control.hovered ? Theme.hover : "transparent")))
         border.width: control.visualFocus ? Theme.focusWidth : (control.variant === "outline" ? Theme.borderWidth : 0)
-        border.color: control.visualFocus ? Theme.focusRing : Theme.border
+        border.color: control.visualFocus ? Theme.focusRing : Theme.controlBorder
         // The danger fill switches together with its glyph (background role), as a native caption button does;
         // fading it in would leave the glyph nearly invisible on a transparent fill for the transition.
         Behavior on color { enabled: control.variant !== "danger" && control.variant !== "danger-quiet"; ColorAnimation { duration: Theme.durationFast } }

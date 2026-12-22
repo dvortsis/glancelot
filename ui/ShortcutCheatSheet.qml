@@ -199,6 +199,7 @@ UiDialog {
                             }
 
                             Label {
+                                textFormat: Text.PlainText
                                 text: "No shortcuts match \"" + searchField.text + "\""
                                 color: Theme.text
                                 font.pixelSize: Theme.textTitle
@@ -207,6 +208,7 @@ UiDialog {
                             }
 
                             Label {
+                                textFormat: Text.PlainText
                                 text: "Try searching for an action like 'zoom', 'folder', or a key like 'Ctrl'."
                                 color: Theme.muted
                                 font.pixelSize: Theme.textBody
@@ -271,6 +273,7 @@ UiDialog {
                                         }
 
                                         Label {
+                                            textFormat: Text.PlainText
                                             text: modelData.name
                                             color: Theme.text
                                             font.pixelSize: Theme.textTitle
@@ -279,6 +282,7 @@ UiDialog {
                                         }
 
                                         Label {
+                                            textFormat: Text.PlainText
                                             visible: dialog.filterText.length > 0
                                             text: matches + " match" + (matches === 1 ? "" : "es")
                                             color: Theme.muted
@@ -307,6 +311,7 @@ UiDialog {
                                             implicitHeight: Theme.rowHeight
 
                                             Label {
+                                                textFormat: Text.PlainText
                                                 text: modelData.label
                                                 color: Theme.text
                                                 font.pixelSize: Theme.textBody
@@ -341,6 +346,7 @@ UiDialog {
                                                             border.color: Theme.border
 
                                                             Label {
+                                                                textFormat: Text.PlainText
                                                                 id: keyLabel
                                                                 anchors.centerIn: parent
                                                                 text: modelData
@@ -352,6 +358,7 @@ UiDialog {
                                                         }
 
                                                         Label {
+                                                            textFormat: Text.PlainText
                                                             visible: index < keyBadges.keys.length - 1
                                                             text: "+"
                                                             color: Theme.muted
@@ -383,6 +390,7 @@ UiDialog {
             }
 
             Label {
+                textFormat: Text.PlainText
                 text: "Press ? or F1 anytime to open • Esc to close"
                 color: Theme.muted
                 font.pixelSize: Theme.textCaption

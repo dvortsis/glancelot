@@ -1,0 +1,15 @@
+********* Start testing of FolderHistoryTests *********
+PASS   : FolderHistoryTests::initTestCase()
+PASS   : FolderHistoryTests::initialState()
+PASS   : FolderHistoryTests::distinctFolderVisits()
+PASS   : FolderHistoryTests::intraFolderStepsDoNotDuplicate()
+PASS   : FolderHistoryTests::goBackAndForward()
+PASS   : FolderHistoryTests::branchingNavigationClearsForward()
+PASS   : FolderHistoryTests::capacityBounds()
+PASS   : FolderHistoryTests::duplicateVisitSuppression()
+PASS   : FolderHistoryTests::missingDirectoryRecovery()
+PASS   : FolderHistoryTests::windowsCaseInsensitivity()
+PASS   : FolderHistoryTests::clearHistory()
+PASS   : FolderHistoryTests::cleanupTestCase()
+Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 5ms
+********* Finished testing of FolderHistoryTests *********

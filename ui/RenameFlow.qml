@@ -198,6 +198,7 @@ Item {
             width: parent.width
 
             Label {
+                textFormat: Text.PlainText
                 text: root.renameIsFolder ? qsTr("Enter a new name for this folder:") : qsTr("Enter a new name for this file:")
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
@@ -230,6 +231,7 @@ Item {
             }
 
             Label {
+                textFormat: Text.PlainText
                 id: renameErrorLabel
                 visible: !root.renameValidation.valid && root.renameValidation.error.length > 0
                 text: root.renameValidation.error
@@ -308,6 +310,7 @@ Item {
             width: parent.width
 
             Label {
+                textFormat: Text.PlainText
                 text: qsTr("Enter a name for the new folder:")
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
@@ -339,6 +342,7 @@ Item {
             }
 
             Label {
+                textFormat: Text.PlainText
                 id: newFolderErrorLabel
                 visible: !root.newFolderValidation.valid && root.newFolderValidation.error.length > 0
                 text: root.newFolderValidation.error

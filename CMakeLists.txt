@@ -48,7 +48,9 @@ if(GLANCELOT_BUILD_VIEWER)
     src/app/raw_preview.cpp include/glancelot/raw_preview.hpp
     src/app/display_manager.cpp include/glancelot/display_manager.hpp
     src/app/asset_group.cpp include/glancelot/asset_group.hpp src/app/asset_group_internal.hpp # B1
-    src/app/numbered_name.cpp src/app/numbered_name.hpp) # B1
+    src/app/numbered_name.cpp src/app/numbered_name.hpp # B1
+    # E1: RESOURCE-LEDGER
+    src/app/resource_ledger.cpp include/glancelot/resource_ledger.hpp src/app/resource_ledger_setup.hpp)
   target_include_directories(glancelot_platform PUBLIC include)
   target_link_libraries(glancelot_platform PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent)
   target_link_libraries(glancelot_platform PUBLIC glancelot_core) # B1: asset grouping uses snapshotTarget
@@ -85,6 +87,17 @@ if(GLANCELOT_BUILD_VIEWER)
   if(WIN32)
     enable_language(RC)
     target_sources(glancelot PRIVATE app/glancelot.rc)
+  endif()
+  # REL-01: build provenance (docs/RELEASING.md "Build provenance"). The version is project() plus GLANCELOT_VERSION_SUFFIX;
+  # the Git SHA, one UTC build time and the build kind live in one generated translation unit (src/app/build_info.*), so a
+  # new commit rebuilds that file only. A release or rc build without a SHA fails here, at configure time.
+  include(cmake/Provenance.cmake)
+  glancelot_add_build_info(glancelot_build_info)
+  target_link_libraries(glancelot PRIVATE glancelot_build_info)
+  qt_target_qml_sources(glancelot QML_FILES ui/AboutBuildInfo.qml)
+  if(WIN32)
+    glancelot_provenance_windows_rc(glancelot_version_rc)
+    target_sources(glancelot PRIVATE "${glancelot_version_rc}")
   endif()
   file(GLOB glancelot_ts "${CMAKE_CURRENT_SOURCE_DIR}/translations/glancelot_*.ts")
   if(GLANCELOT_LRELEASE AND glancelot_ts)
@@ -334,7 +347,10 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ReferencePinTests.cmake)
   include(cmake/AssetGroupTests.cmake) # B1; also adds src/app/asset_group.cpp to glancelot_platform
   include(cmake/ExportUiTests.cmake) # B3 (F070)
+  include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
+  include(cmake/ProvenanceTests.cmake) # REL-01
+  include(cmake/ResourceLedgerTests.cmake) # E1
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   glancelot_attach_recovery_consumers()

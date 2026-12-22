@@ -1140,11 +1140,12 @@ tasks:
   - id: EN-01
     title: "Portable gate and blocking budget tests (PR 31)"
     owner: lead
-    state: "integration"
+    state: "done"
     outcome: Authoritative and advisory Windows gate jobs that keep failure evidence, run once per gate push and match Docker's Qt modules
     acceptance: "PR 31 merged on the local tester's gate. The clause 'one recorded lead-windows-gate run on main' moves to WAVE0-EXIT check 1. The other earlier clauses stay: one recorded hosted-windows run; gate/* pushes start only the gate workflow; QTest results files uploaded; ci images pruned."
     progress: "First hosted-windows run 39870526245 (c4e0829) PASS 43/43 672.09s; authoritative job on the same commit FAIL 40/43 (folder_tree, folder_grid, fs_watch) with no code diff from green ec05e42 and no QTest detail kept; f033070 adds per-test results files and uploads them; triage run 39874250713 (Docker skipped, triage only); hosted job installs qtimageformats with a new cache key (cycle1-b); build.yml skips gate/** pushes and ci images are removed (dd9dd7b)"
     pr: 31
+    state_note: "Merged December 21, 2026 in PR 34 (c326602) after the full gate on af4b1a3: Windows 58 of 58, Docker 57 of 57 (docs/verification/INTEGRATE-GATE-SAFETY/)."
   - id: EN-02
     title: Linux bootstrap and qtimageformats parity
     owner: lead
@@ -1298,12 +1299,13 @@ tasks:
   - id: REL-01
     title: Build provenance for releases
     owner: lead
-    state: review
+    state: "done"
     pr: 28
     outcome: "Version from project() plus GLANCELOT_VERSION_SUFFIX, full and short Git SHA, UTC build time and build kind injected at configure or build time; shown in About and printed by --version; Windows file version; Docker image OCI version, revision and created labels and a sha-<full SHA> tag; a release build fails without a SHA"
     acceptance: "docs/RELEASING.md 'Build provenance'; no hand-written SHA in source; fresh review and full gate"
-    state_note: "In review from 2026-12-17 (PR 28); implemented from 2026-11-12 in a cloud session"
+    state_note: "In review from 2026-12-17 (PR 28); implemented from 2026-11-12 in a cloud session Merged December 22, 2026 in PR 40 (98a32a5) after the full gate on f996a2d (docs/verification/INTEGRATE-2/README.md)."
     branch: claude/rel-01-provenance
+    handoff: docs/handoff/REL-01-HANDOFF.md
   - id: D1
     title: DECODE-TIER + PERF-DECODE + F033
     owner: lead
@@ -1317,14 +1319,14 @@ tasks:
   - id: E1
     title: "RESOURCE-LEDGER part a (ledger, display_manager and texture admission), PR 26"
     owner: lead
-    state: "implementing"
+    state: "done"
     pr: 26
     depends: [PHASE2-CONTRACTS]
     branch: claude/e1-resource-ledger
     cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
     outcome: "docs/contracts/RESOURCE-LEDGER.md: one ledger behind the display_manager aggregate, canvas texture admission and IoScheduler budgets; effective limit = min(user cap, OS headroom, cgroup limit); pressure response with hysteresis; tests for crash after reserve, cancel during transfer, late completion and two windows on one source; closes the CACHE-01 and IO-01 follow-ups. Two stacked PRs."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E1-HANDOFF.md with the pre-handoff checklist A test on an injected clock where the recheck fires 1 ms early still reaches Normal; ctest -R resource_ledger --repeat until-fail:200 is green on hosted Windows, with the output in the re-review; a reclaimer removed by an earlier one is not called."
-    state_note: "CHANGES REQUIRED (docs/verification/E1-REVIEW.md on claude/review-e1). The reviewer reproduced the stuck pressure level of audit F-124: 6 of 10 ledgers stayed raised at the default cooldown. The fix round covers that finding, the missing handoff, and N1 of the same review (a removed reclaimer can still be called). The second PR is row E1B."
+    state_note: "Merged December 22, 2026 in PR 44 (45f7142) after the full gate on 24d698e: Windows 65 of 65, Docker 64 of 64 (docs/verification/INTEGRATE-3/). Reviewed in docs/verification/E1-REVIEW-R2.md."
   - id: B8
     title: F066 tool slots + F068 shell and single instance + F069 CLI
     owner: lead
@@ -1362,14 +1364,14 @@ tasks:
   - id: E6
     title: High contrast and theme contrast (E6 first part)
     owner: lead
-    state: review
+    state: "done"
     pr: 25
     depends: [EN-07]
     branch: claude/e6-contrast
     cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
     outcome: "F052 and F053 native high-contrast detection; light-theme border and placeholder contrast from the UX audit; --window-size clamp. Plural forms, the 540x360 layout and the NVDA and Orca RUNBOOK stay for Phase 4."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E6-HANDOFF.md with the pre-handoff checklist"
-    state_note: "The second part is row E6-PART2."
+    state_note: "The second part is row E6-PART2. Merged December 22, 2026 in PR 40 (98a32a5) after the full gate on f996a2d (docs/verification/INTEGRATE-2/README.md)."
   - id: F3
     title: F072 GPS handoff
     owner: lead
@@ -1384,28 +1386,28 @@ tasks:
   - id: A1
     title: Incremental, cancellable folder listing (PERF-ENUM) and load-more
     owner: lead
-    state: implementing
+    state: "review"
     depends: [PHASE2-CONTRACTS]
     branch: claude/a1-perf-enum
     pr: 7
     stacked: "PR 12 on claude/a1-load-more"
-    state_note: "Row added December 17, 2026 (audit F-022). Round 3 CHANGES REQUIRED (A1-REVIEW-R3.md on claude/review-a1): R3-B1 model-reset anchor, R3-I1 flake; a cloud fix session took the branches over on resume. Round 4 CHANGES REQUIRED (R4-B1, R4-I1). Stop rule, decided by the lead on December 21: if round 5 does not approve, PR 7 lands with the remaining defect as a recorded limit, and row A1-DRIFT-FIX carries the fix as 1.0 work that must be done before release. PR 12 (load-more) to 1.1 is blocked on user decision: PR 12 to 1.1."
+    state_note: "Row added December 17, 2026 (audit F-022). Round 3 CHANGES REQUIRED (A1-REVIEW-R3.md on claude/review-a1): R3-B1 model-reset anchor, R3-I1 flake; a cloud fix session took the branches over on resume. Round 4 CHANGES REQUIRED (R4-B1, R4-I1). Stop rule, decided by the lead on December 21: if round 5 does not approve, PR 7 lands with the remaining defect as a recorded limit, and row A1-DRIFT-FIX carries the fix as 1.0 work that must be done before release. PR 12 (load-more) to 1.1 is blocked on user decision: PR 12 to 1.1. Round 5 CHANGES REQUIRED (R5-B1: a click during a listing could act on a neighbouring file); the fix round is on the branch."
     acceptance: "Fresh re-review of the fix diff and a full Windows and Docker gate on the integrated commit"
   - id: B1
     title: ASSET-GROUP in copy, move, rename and delete
     owner: lead
-    state: implementing
+    state: "review"
     depends: [PHASE2-CONTRACTS, COPY-SAFETY-01]
     branch: claude/b1-asset-ui
     pr: 16
     stacked: "PR 16 on PR 14 on PR 13"
-    state_note: "Row added December 17, 2026 (audit F-022). Round 2 fixes (25 local commits on 0324e94) were lost with the local folder; redone in a cloud session from 0324e94: merge main, R1-R10 of docs/audit/2026-12-17/specialists/B-architecture-data.md plus F-007 and F-008. At integration the lead retargets PR 16 to main with a 'Large PR:' line in its body and closes PRs 13 and 14 as merged by ancestry (decided December 21)."
+    state_note: "Row added December 17, 2026 (audit F-022). Round 2 fixes (25 local commits on 0324e94) were lost with the local folder; redone in a cloud session from 0324e94: merge main, R1-R10 of docs/audit/2026-12-17/specialists/B-architecture-data.md plus F-007 and F-008. At integration the lead retargets PR 16 to main with a 'Large PR:' line in its body and closes PRs 13 and 14 as merged by ancestry (decided December 21). Round 4 CHANGES REQUIRED (docs/verification/B1-REVIEW-R4.md on claude/review-b1-r4): an unreadable source was read as changed or gone. Round 5 gives every state read four outcomes, with unknown removing nothing."
     acceptance: "Fresh re-review of the redo diff and a full Windows and Docker gate on the integrated commit Required in the current round (audit F-111): on a cross-volume move the destination is synced before the source is removed; with the Sync fault point on a Move the item fails, the source is intact and the destination file is removed. If small (F-112): a copy and a cross-volume move keep the modified time to the filesystem's resolution and keep a read-only source read-only; otherwise it moves to B2-SLIM-B."
   - id: SAFETY-01
     title: Bounds-safe metadata parsing and terminal launch
     owner: lead
-    state: "integration"
-    state_note: "Approved in round 2; in batch 1 (PR 34) with PRs 31, 33 and 35."
+    state: "done"
+    state_note: "Merged December 21, 2026 in PR 34 (c326602) after the full gate on af4b1a3: Windows 58 of 58, Docker 57 of 57 (docs/verification/INTEGRATE-GATE-SAFETY/)."
     priority: 1
     branch: claude/safety-01
     outcome: "Audit F-004: overflow-safe TIFF/EXIF bounds checks, 64-bit size math, regression tests and a libFuzzer target; audit F-025: Open terminal here passes the folder as the working directory, never inside a command string"
@@ -1415,8 +1417,8 @@ tasks:
   - id: EN-12
     title: One decoder-worker client for decode and prefetch
     owner: lead
-    state: "integration"
-    state_note: "Approved; in batch 1 (PR 34) with PRs 31, 32 and 35."
+    state: "done"
+    state_note: "Merged December 21, 2026 in PR 34 (c326602) after the full gate on af4b1a3: Windows 58 of 58, Docker 57 of 57 (docs/verification/INTEGRATE-GATE-SAFETY/)."
     depends: [EN-05]
     branch: claude/en-12-decode-client
     outcome: "src/app/decode_client.{hpp,cpp} owns the worker session, protocol, transfer segment, deadline, crash handling and generation fencing; ViewerController's decode and prefetch paths use it; no behaviour change"
@@ -1500,8 +1502,8 @@ tasks:
     title: guard accepts the state planned; the merge script refuses a waived local-gate on a code PR
     requirements: [SYS-05]
     owner: lead
-    state: "review"
-    state_note: "A CI-tooling PR (scripts/ci/*, scripts/lead-*), so it needs no local-gate. It lands in PR 37, together with the December 21 rows."
+    state: "done"
+    state_note: "Merged December 21, 2026 in PR 37 (c26891d). Review: docs/verification/LEAD-TOOLING-REVIEW.md."
     depends: []
     wave: 0
     outcome: "scripts/ci/pr_guard.py accepts `planned` as a queue state. Audit F-122: scripts/lead-merge.ps1 refuses a PR that changes code when its fresh-review is waived or its local-gate names no evidence; -Check reports the verdict without merging. The lead still posts the 'not applicable' statuses by hand."
@@ -1511,19 +1513,20 @@ tasks:
     title: Folder tree reveals the current folder beyond the listing limit
     requirements: [UX-03, SYS-05]
     owner: lead
-    state: "integration"
+    state: "done"
     pr: 35
     branch: claude/fix-folder-tree-local
     depends: []
     wave: 0
     outcome: "Audit F-102: the tree shows and selects the current folder when its parent has more than 2,000 subfolders, so the gate passes on a PC whose temporary folder is that large. Part of batch 1 with PRs 31, 32 and 33."
     acceptance: "The three injected-lister tests fail on the base and pass on the tip (fail-before output in docs/handoff/FOLDER-TREE-LOCAL-HANDOFF.md, which holds real output and no placeholder); the batch 1 gate on this PC, with more than 2,000 folders in the account's temporary folder, passes folder_grid and input_ui; fresh review. The review names the unexplained treeRowClickEnterAndChevron failure and the silent eviction of a sibling as closed or carried"
+    state_note: "Merged December 21, 2026 in PR 34 (c326602) after the full gate on af4b1a3: Windows 58 of 58, Docker 57 of 57 (docs/verification/INTEGRATE-GATE-SAFETY/)."
   - id: GATE-HERMETIC
     title: The gate does not depend on earlier runs on this PC, and reports what it skipped or retried
     requirements: [SYS-05]
     owner: lead
-    state: planned
-    state_note: "Waits for PR 31 to merge (EN-01), because it edits the same scripts. Lead-owned files, so the lead makes the change."
+    state: ready
+    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately. The second cause of the runner failures, tests kept on efficiency cores, is fixed by scripts/performance-cores.ps1 (PR 40). Take the four non-blocking notes of docs/verification/INTEGRATE-2-REVIEW.md here."
     depends: [EN-01]
     wave: 0
     outcome: "Audit F-108: scripts/build.ps1 -Test and both gate jobs set TEMP and TMP to a new folder per run, outside the checkout, and delete it afterwards; cmake/TestLabels.cmake gives every test its own GLANCELOT_CONFIG_DIR under the build directory, cleared at configure time. One-off: the user deletes the leaked test folders in the account's temporary folder and local application data. Audit F-110, the three partial fixes of PR 31: a self-test for tests/budget_assert.hpp; the cross-volume and real-trash variables are set where a second volume is configured, and the report lists required opt-in tests that skipped and fails the gate on them; a retried test keeps its first attempt's result file (run once, copy the results, then rerun the failures)."
@@ -1544,8 +1547,8 @@ tasks:
     title: Plain-text rendering, no network from the QML engine, full paths for helper programs
     requirements: [SYS-01, SYS-02]
     owner: lead
-    state: implementing
-    state_note: "In progress on claude/safety-02 (on origin, December 21), stacked on e89400e, the batch 1 head that holds SAFETY-01. It merges after batch 1. Until it merges, briefs, PR text and commit messages stay at this level of detail."
+    state: "done"
+    state_note: "Merged December 22, 2026 in PR 44 (45f7142) after the full gate on 24d698e: Windows 65 of 65, Docker 64 of 64 (docs/verification/INTEGRATE-3/). Reviewed in docs/verification/SAFETY-02-REVIEW.md. Its test gaps N3 and N4 are in XMP-NESTED-TEXT."
     branch: claude/safety-02
     priority: 1
     depends: [SAFETY-01]
@@ -1553,24 +1556,27 @@ tasks:
     outcome: "Audit F-101, F-119 and the caps part of F-120 (detail withheld until SAFETY-02 merges): every element that shows file-derived or user-derived text renders it as plain text; a second barrier so the QML engine cannot load anything from the network; helper programs are started by their full system path; item and string caps in the metadata parser if they stay small, otherwise named as a follow-up."
     acceptance: "tests/safety_02_ui_tests.cpp walks the text elements of the main window and every dialog and fails if one that shows file-derived or user-derived text is missed, with a fail-before run on the base; a test that a network load requested through the QML engine is refused; the launch-plan test asserts every Windows helper program path is absolute and exists; if the caps are in, a parser test at, below and above each cap. Fresh review and a full gate"
     granted_files: ["ui/*.qml (plain-text rendering only)", "ui/Main.qml (plain-text rendering only)", "app/main.cpp (engine set-up lines)", src/app/platform_integration.cpp, src/app/terminal_launch.hpp, "src/app/metadata_parser.cpp (caps only)", tests/*, cmake/Safety02Tests.cmake, "CMakeLists.txt (one include line)"]
+    pr: 36
   - id: FUZZ-SMOKE
     title: Committed fuzz corpus and a hosted fuzz-smoke job
     requirements: [SYS-02]
     owner: lead
-    state: planned
-    state_note: "Waits for SAFETY-01, which adds the fuzz target. A separate lead-owned change (workflow files)."
+    state: "done"
+    state_note: "Merged December 22, 2026 in PR 44 (45f7142) after the full gate on 24d698e: Windows 65 of 65, Docker 64 of 64 (docs/verification/INTEGRATE-3/). Reviewed in docs/verification/FUZZ-SMOKE-REVIEW.md. The filter paths in the handoff are older than the workflow, which is right. The long run is FUZZ-LONG."
     depends: [SAFETY-01]
     wave: 1
     outcome: "Audit F-121: the five seeds and one regression input per fixed defect under tests/fuzz/corpus/; a hosted Ubuntu clang job, fuzz-smoke, of about two minutes on pull requests that touch the metadata parser or tests/fuzz/; the same job by manual dispatch with a longer budget and -max_len=262144; docs/RELEASING.md names the long run in the release checklist."
     acceptance: "On a throwaway branch that reverts the bounds check to main's form, fuzz-smoke fails inside its budget from the committed corpus (run URL in the PR); on the fix it passes; docs/RELEASING.md names the long run and its length"
     granted_files: [.github/workflows/build.yml, tests/fuzz/corpus/*, cmake/SafetyTests.cmake, docs/RELEASING.md]
+    pr: 43
   # ---------------------------------------------------------------- Wave 2
+    branch: "lead/fuzz-smoke"
   - id: LEAD-ANCHORS
     title: One-time lead PR for optional test includes and empty command blocks
     requirements: []  # build plumbing; no requirement row
     owner: lead
-    state: planned
-    state_note: "After batch 1, whose four PRs all edit the include anchor. A code PR (root CMakeLists.txt), so it needs a gate: batch it with the next batch."
+    state: ready
+    state_note: "Ready since batch 1 merged; its four PRs all edited the include anchor. A code PR (root CMakeLists.txt), so it needs a gate: batch it with the next batch."
     depends: [EN-01, EN-12, SAFETY-01, FOLDER-TREE-LOCAL]
     wave: 2
     outcome: "Audit F-107 (hot files): the root CMakeLists.txt gains one include(cmake/<Feature>Tests.cmake OPTIONAL) line, in alphabetical order, for every cmake/*Tests.cmake file named in these rows' granted_files; src/app/command_registry.cpp gains an empty marked block for VIEW-05-07, C2, C3, B8B and CLIPBOARD-FIX. Packets opened afterwards do not edit the root CMakeLists.txt."
@@ -1581,12 +1587,12 @@ tasks:
     requirements: [UX-15, FS-02, META-07, SYS-06]
     owner: lead
     state: planned
-    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines."
+    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines. From the visual audit (VIS-5, reports not yet published): V1-08, and the observation that a right-click on empty grid space offers the destructive row for the current selection. The rest of VIS-5 is MENU-COMPONENT. Leaving linked folders alone in a move went into B1 round 4 (lead, December 22)."
     depends: [B1]
     wave: 2
-    outcome: "Audit F-113: one shared action-target rule for delete, rename, cut and copy, so that in the combined view with the preview focused the target is the opened photo. F-114: closing the window during a copy, move or Recycle Bin batch asks first, and the service waits for its worker. F-116: rename uses the no-replace primitive B1 adds, reports the real error, and says where the file is if a case-only rename cannot be finished or rolled back."
-    acceptance: "tests/b1_followup_ui_tests.cpp, each failing on B1's tip before the change: combined view, cursor on row 0, focus the preview, step to row 2, trigger delete-selection, and the plan's single target is row 2's path; the same for rename and cut-selection; a held transfer, close(), and the window is still open with the question shown. Service tests: destroying the service mid-copy leaves no partial file at the destination; a fault hook that takes the target name after the check leaves both files intact; a failed second rename step with a failed rollback gives a message containing the temporary name. Fresh review and a full gate"
-    granted_files: [ui/DeleteFlow.qml, ui/RenameFlow.qml, ui/TransferFlow.qml, ui/TransferHud.qml, "ui/Main.qml (onClosing and one action-target helper)", "src/app/copy_move_service.cpp (destructor and worker lifetime)", src/app/mutation_service.cpp, tests/b1_followup_ui_tests.cpp, cmake/B1FollowupTests.cmake, "CMakeLists.txt (one include line)"]
+    outcome: "Audit F-113: one shared action-target rule for delete, rename, cut and copy, so that in the combined view with the preview focused the target is the opened photo. A context menu follows the same rule: it acts on the item under the pointer, and a right-click on empty grid space offers no row that acts on the selection. Every destructive menu row shows its verb and destination in full at the menu's width, eliding only the name, and follows a separator, in the canvas, grid and folder-row menus. F-114: closing the window during a copy, move or Recycle Bin batch asks first, and the service waits for its worker. F-116: rename uses the no-replace primitive B1 adds, reports the real error, and says where the file is if a case-only rename cannot be finished or rolled back."
+    acceptance: "tests/b1_followup_ui_tests.cpp, each failing on B1's tip before the change: combined view, cursor on row 0, focus the preview, step to row 2, trigger delete-selection, and the plan's single target is row 2's path; the same for rename and cut-selection; with three tiles selected, a right-click on empty grid space opens a menu with no destructive row, and a right-click on a selected tile opens one whose destructive row names three items; for a file with a 60-character name and for a folder with a five-letter name, the destructive row of the canvas, grid and folder-row menus shows 'Recycle Bin' in full and the row before it is a separator; a held transfer, close(), and the window is still open with the question shown. Service tests: destroying the service mid-copy leaves no partial file at the destination; a fault hook that takes the target name after the check leaves both files intact; a failed second rename step with a failed rollback gives a message containing the temporary name. Fresh review and a full gate"
+    granted_files: ["ui/DeleteFlow.qml", "ui/RenameFlow.qml", "ui/TransferFlow.qml", "ui/TransferHud.qml", "ui/Main.qml (onClosing, one action-target helper, and the destructive rows of the canvas and grid menus)", "ui/CommandMenuItem.qml", "ui/FolderTree.qml (the folder-row menu)", "ui/PhotoGrid.qml (the right-click target, if the handler is there; after PR 7 merges)", "src/app/copy_move_service.cpp (destructor and worker lifetime)", "src/app/mutation_service.cpp", "tests/b1_followup_ui_tests.cpp", "cmake/B1FollowupTests.cmake", "CMakeLists.txt (one include line)"]
   - id: FILE-SAFETY-02
     title: Links and shortcuts in transfers, long and odd Windows paths, delete planning, settings import
     requirements: [FS-01, META-07, NAV-08, SYS-03, SYS-06]
@@ -1603,7 +1609,8 @@ tasks:
     title: Record the XMP engine decision and the Qt line for 1.0
     requirements: [META-05]
     owner: lead
-    state: ready
+    state: review
+    branch: lead/dep-01-decision
     depends: []
     wave: 3
     outcome: "Audit F-107 and December 17 F-014: a file under docs/decisions/ recording DEP-01 (own engine on Qt, preservation at infoset level, read and rewrite in a worker mode) and the Qt line for 1.0 (6.8.3, with the security-patch posture). It also records the lead's decision of December 21: DEP-16 is deferred to the first 1.x codec packet, and the libjpeg-turbo experiment moves to 1.1 planning. Docs-only; needs no gate."
@@ -1663,6 +1670,7 @@ tasks:
     outcome: "Second of the two E1 PRs: IoScheduler budgets behind the ledger; effective limit = min(user cap, OS headroom, cgroup limit); closes the CACHE-01 and IO-01 follow-ups. Rider, proposed and not yet decided by the lead (audit F-123): lookahead discovery on its own single-thread pool."
     acceptance: "The contract's 'Acceptance tests E1 must pass' groups Probe (fake /proc and cgroup trees), the effectiveLimit and foreground-headroom unit cases, Shutdown with active I/O and Parity (M0), in tests/resource_ledger_tests.cpp and tests/io_scheduler_tests.cpp. If the rider is taken: with the discover hook blocked, a user step completes within the normal deadline. Fresh review and a full gate; docs/handoff/E1B-HANDOFF.md"
     granted_files: [src/app/io_scheduler.*, src/app/resource_ledger.*, src/app/display_manager.*, "src/app/viewer_controller.{cpp,hpp} (budget construction; admission only)", tests/*]
+    state_note: "Take findings R1 to R6 of docs/verification/E1-REVIEW-R2.md (lost wake-ups across ledgers, late reclaimers, the external pressure floor test)."
   # ---------------------------------------------------------------- Wave 4: browse
   - id: A7A
     title: Hidden-items toggle wired to the listing
@@ -1689,7 +1697,7 @@ tasks:
     requirements: [UX-16, UX-02]
     owner: lead
     state: planned
-    state_note: "Conditional. The lead's stop rule for A1 (December 21): if review round 5 does not approve, PR 7 lands with its remaining defect recorded as a known limit, on three conditions: the round-5 reviewer confirms it cannot select or act on the wrong file; the limit is on the capability page; and this row, a 1.0 row, is done before release. The rule moves the fix; it does not waive it. If round 5 approves PR 7 with the defect fixed, delete this row and remove it from F7's depends."
+    state_note: "Conditional. The lead's stop rule for A1 (December 21): if review round 5 does not approve, PR 7 lands with its remaining defect recorded as a known limit, on three conditions: the round-5 reviewer confirms it cannot select or act on the wrong file; the limit is on the capability page; and this row, a 1.0 row, is done before release. The rule moves the fix; it does not waive it. If round 5 approves PR 7 with the defect fixed, delete this row and remove it from F7's depends. Round 5 (December 22) found the row kept to 0.5 px, and two faults for this row: a scroll bar held as the listing ends jumps 80 to 467 lines, and dragging the grid during a listing slips about two lines or throws the view about 224 lines at the end. Neither acted on a wrong file."
     depends: [A1]
     wave: 4
     outcome: "Whatever round 5 leaves open of A1-REVIEW-R4.md (on claude/review-a1): R4-B1, a scrolled view drifting further with every arrival tick, and R4-I1, a view at the top thrown to the far end under a filter. The limit's line on docs/SUPPORTED-CAPABILITIES.md is removed."
@@ -1700,13 +1708,15 @@ tasks:
     title: Operation journal engine (class, format, reconcile tables)
     requirements: [META-07, SYS-06]
     owner: lead
-    state: ready
-    state_note: "Decided December 21 (docs/decisions/2026-12-21-b2-slim.md). Touches no hot file and needs nothing from B1. It does not wait for the user's confirmation of the two 1.1 lines (Overwrite, asset-scope rename)."
+    state: "review"
+    state_note: "Decided December 21 (docs/decisions/2026-12-21-b2-slim.md). Touches no hot file and needs nothing from B1. It does not wait for the user's confirmation of the two 1.1 lines (Overwrite, asset-scope rename). Round 1 CHANGES REQUIRED (docs/verification/B2-SLIM-A-REVIEW.md on claude/review-b2-slim-a). The lead amended the contract: dismiss and Put back refuse with Conflict where a stored copy or the original would be at risk."
     depends: [PHASE2-CONTRACTS]
     wave: 4
     outcome: "docs/contracts/OPERATION-JOURNAL.md as read by the B2-slim decision, the lines marked A: the journal class behind the frozen header; the durable format, locks, bounds and pruning; reconcile for Trash, Copy, Move, Rename, CreateFolder and SidecarWrite, with the backup table; restoreBackup, trashBackup and dismiss; an injected-identity seam in copy_safety. Tested against fakes; no service calls it yet."
     acceptance: "Tests 1 to 13 of the B2-slim decision ('The 1.0 acceptance tests') in tests/operation_journal_tests.cpp, including R3-N4, R3-N6 and R3-N7 from docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md; every kill-hook test has fail-before output in the handoff. Fresh review and a full gate; docs/handoff/B2-SLIM-A-HANDOFF.md"
     granted_files: [src/app/operation_journal.cpp, "src/app/copy_safety.hpp (the injected-identity seam)", "include/glancelot/operation_journal.hpp (the R3-N8 comment fix, applied by the lead)", tests/operation_journal_tests.cpp, cmake/OperationJournalTests.cmake, "cmake/ViewerSources.cmake (B2-SLIM block)", "CMakeLists.txt (one include line)"]
+    branch: "claude/b2-slim-a"
+    pr: 38
   - id: B2-SLIM-B
     title: Journal adopted by the mutation services, and the restart report
     requirements: [META-07, SYS-06]
@@ -1718,6 +1728,7 @@ tasks:
     outcome: "The lines of the B2-slim decision marked B: the protocol in FileOperationService, CopyMoveService and MutationService; ordinary copies written to a partial and renamed into place; the sweep change; the trash token and recorded capabilities; the notice when the journal cannot record; one restart report with Show in folder, Put back and Move to Trash. No undo, retry, Overwrite, asset-scope rename or history list."
     acceptance: "Tests 14 to 28 of the B2-slim decision in tests/operation_journal_service_tests.cpp and tests/operation_journal_ui_tests.cpp, including the error 1177 check (test 17) recorded in the handoff, the exact notice sentence and its once-per-session rule (test 23), and a string search that finds no promise of undo or history in the UI. Fresh review and a full gate; docs/handoff/B2-SLIM-B-HANDOFF.md"
     granted_files: ["include/glancelot/file_operations.hpp (the frozen diff)", "src/app/copy_safety.hpp (the frozen diff for the backup name)", "src/app/copy_move_service.cpp (after B1-FOLLOWUP merges)", src/app/mutation_service.cpp, src/app/file_operation_service.cpp, ui/RestartReport.qml, src/app/restart_report.*, "ui/Main.qml (one Loader)", "src/app/viewer_controller.{cpp,hpp} (one member and one construction line)", tests/operation_journal_service_tests.cpp, tests/operation_journal_ui_tests.cpp, "cmake/ViewerSources.cmake (B2-SLIM block)"]
+    state_note: "From the reviews of December 22: prune reconciled operations that hold no file and have nothing unknown; report an item on a drive that never returns once per operation; find the leftover backup beside a finished operation; list() must not drop old Corrupt operations; a read-only source moved across drives."
   - id: B2-UNDO
     title: Undo, operation center, Overwrite and asset-scope rename (F017, F062; the rest of OPERATION-JOURNAL)
     requirements: []  # F017 and F062 are feature proposals with no requirement row; 1.1 by the scope decision
@@ -1763,7 +1774,7 @@ tasks:
     requirements: [META-05, META-06, META-07]
     owner: lead
     state: planned
-    depends: [C1B, A2, FAILED-OPEN-CLEAR]
+    depends: ["C1B", "A2", "FAILED-OPEN-CLEAR", "TAB-FILE-NAME", "DIALOG-FRAME"]
     wave: 4
     blocked_on_user: "blocked on user decision: default keys for ratings and picks (1 to 5 and Space already have canvas bindings); and the A-02 clauses 1 and 2 (tagged-only filter; tagged batch copy, move, delete, path copy)"
     outcome: "Pick or reject, stars and colour labels with keyboard advance, in the grid and on the canvas; ephemeral marks distinct from saved metadata; culling progress and next-unreviewed; installs the sidecar rating overlay and invalidates rows after a write. If the user keeps the A-02 clauses in 1.0: a session tag command, a filter by tag, pick, reject or rating, and 'act on the filtered set' for delete, copy, move and path copy."
@@ -1821,7 +1832,7 @@ tasks:
     owner: lead
     state: planned
     state_note: "After SAFETY-02 (audit F-119, detail withheld until SAFETY-02 merges, is to be fixed before B8A). Owns app/main.cpp among the Wave 4 packets."
-    depends: [EN-07, SAFETY-02]
+    depends: ["EN-07", "SAFETY-02", "DIALOG-FRAME"]
     wave: 4
     outcome: "Instance routing over a local endpoint that honours window slots; shell associations and open-folder, registered and removable per user. The F069 command-line entry points move to 1.1."
     acceptance: "tests/single_instance_tests.cpp, one test per line (December 17 F-032): the endpoint is reachable by the same user only; a message over the size cap is dropped; a second instance can pass file paths and nothing else (any other field is ignored); two instances started at once produce one window with both files routed; a recipient that died is detected and the sender opens its own window; per-window state and shared settings writes survive. A test registers and removes the associations in a per-user scratch registry root or reports UNVERIFIED with the reason. Fresh review and a full gate; docs/handoff/B8A-HANDOFF.md"
@@ -1843,7 +1854,7 @@ tasks:
     owner: lead
     state: planned
     state_note: "Rider, proposed and not yet decided by the lead (audit F-128): a photo-less folder in photo view shows the folder's name and two actions in place of the first-run welcome."
-    depends: [D2]
+    depends: ["D2", "DIALOG-FRAME"]
     wave: 4
     outcome: "Retry, skip and open-folder for unavailable shares, corrupt images and missing codecs; a lasting error state after a failed open; the UNC start-up stall moved off the UI path."
     acceptance: "tests/recovery_ux_ui_tests.cpp: a failed open leaves an error state that is still there after 5 seconds and offers Retry, Skip and Open folder, each of which acts; with an injected slow stat on the start-up path the GUI thread's longest gap stays under 50 ms; a share that disappears while browsing gives the unavailable state, and Retry recovers when it returns; a file the capability model reports as unsupported names the format. If the rider is taken: an empty folder in photo view shows its name. Fresh review and a full gate; docs/handoff/E4-HANDOFF.md"
@@ -1852,12 +1863,13 @@ tasks:
     title: Accessibility and strings, second part (plural forms, 540x360, large text)
     requirements: [UX-11, UX-06]
     owner: lead
-    state: planned
+    state: ready
     depends: [E6]
     wave: 4
-    outcome: "December 17 F-024: plural forms and the remaining strings; the 540x360 layout with large targets; fixes found by the screen-reader and text-scale runbooks that F5A writes."
-    acceptance: "tests/a11y_layout_ui_tests.cpp: at 540x360 and at 200 percent text scale no control in the main window, Settings or the delete dialog is clipped or overlaps another (bounding-box check); a count of 1 and a count of 2 give different, correct strings in the delete dialog; translations/glancelot_en_XA.ts regenerated. The F5A screen-reader and text-scale runbooks have been run by the user on this packet's build, and each failure is fixed or filed. Fresh review and a full gate; docs/handoff/E6-PART2-HANDOFF.md"
-    granted_files: ["ui/*.qml (strings and layout constraints)", translations/glancelot_en_XA.ts, tests/a11y_layout_ui_tests.cpp, cmake/A11yLayoutTests.cmake, "CMakeLists.txt (one include line)"]
+    outcome: "December 17 F-024: plural forms and the remaining strings; the 540x360 layout with large targets; fixes found by the screen-reader and text-scale runbooks that F5A writes. From the visual audit (V1-10, reports not yet published): the filmstrip is one Tab stop with Left and Right inside it and keeps the focused tile in view; the Photo, Grid and Both switch is one Tab stop; a focus ring is visible after every Tab press."
+    acceptance: "tests/a11y_layout_ui_tests.cpp: at 540x360 and at 200 percent text scale no control in the main window, Settings or the delete dialog is clipped or overlaps another (bounding-box check); a count of 1 and a count of 2 give different, correct strings in the delete dialog; in a 36-photo folder, Tab from the top toolbar reaches the status bar in at most four presses, and after each press one item reports visual focus and its rectangle is inside the window (fails on the base); Right on the focused filmstrip moves to the next tile and keeps it in view; translations/glancelot_en_XA.ts regenerated. The F5A screen-reader and text-scale runbooks have been run by the user on this packet's build, and each failure is fixed or filed. Fresh review and a full gate; docs/handoff/E6-PART2-HANDOFF.md"
+    granted_files: ["ui/*.qml (strings and layout constraints)", "ui/Filmstrip.qml (focus policy and keys; after PR 25 merges)", "ui/Main.qml (the view switch's focus policy)", "translations/glancelot_en_XA.ts", "tests/a11y_layout_ui_tests.cpp", "cmake/A11yLayoutTests.cmake", "CMakeLists.txt (one include line)"]
+    state_note: "Also take the non-blocking findings of docs/verification/E6-REVIEW-R2.md."
   - id: E5-REQ
     title: IME and keyboard layouts, and the shortcut conflict view (IN-01, IN-06)
     requirements: [IN-01, IN-06]
@@ -2006,7 +2018,7 @@ tasks:
     requirements: [SYS-04, SYS-01, SYS-03]
     owner: lead
     state: planned
-    state_note: "The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133)."
+    state_note: "The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133). Also: the untested git ls-files branch and assume-unchanged files (REL-01-REVIEW-R2, notes 2 and 3)."
     depends: [REL-01, B8A]
     wave: 5
     blocked_on_user: "blocked on user decision: code signing; F-023 (artwork licence); F-028 (Docker LAN exposure); and the A-02 clauses 7 and 8 (SYS-01 'no background outbound requests' as a runbook step; SYS-04 'upgrade' and the Linux package)"
@@ -2018,7 +2030,7 @@ tasks:
     requirements: [UX-06, UX-11]
     owner: lead
     state: planned
-    depends: [C2, C3, D4, E4, E6-PART2, B8B, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, F5B, F6, INFO-PANE-FIX]
+    depends: ["C2", "C3", "D4", "E4", "E6-PART2", "B8B", "META-01-FULL", "CLIPBOARD-FIX", "A1-DRIFT-FIX", "F5B", "F6", "INFO-PANE-FIX", "GRID-HEADER-STATES", "COMMAND-LIST-ENTER", "FOLDER-PANEL-OVERLAY", "SETTINGS-SEARCH-FEEDBACK", "CONTRAST-AFTER-E6", "CHEATSHEET-LABELS"]
     wave: 5
     outcome: "docs/runbooks/F7-UX-RETEST.md: the five workflows of docs/FEATURE-OPPORTUNITIES.md (find, inspect, compare and cull, organise or hand off, recover), each as numbered tasks with a pass rule, run keyboard-only, at 200 percent text scale, and through the Docker browser."
     acceptance: "The runbook's result table is complete for the release candidate's SHA; every task is pass or carries a finding ID with a severity; no P1 or P2 among them is open"
@@ -2026,8 +2038,9 @@ tasks:
     title: Milestone records (December 17 F-021)
     requirements: []  # covers every row; F-021 names 'all'
     owner: lead
-    state: ready
-    state_note: "Docs-only: M2.1 and M3 can be written now from the December 17 requirement table. M4 and the 1.0 record follow at their exits."
+    state: implementing
+    branch: lead/milestones
+    state_note: "M2.1 and M3 are written and in review, with the check script. M4 and the 1.0 record follow at their exits, so this row stays open until then. Until the 1.0 record exists, the script prints nothing only with --through and the last record written."
     depends: []
     wave: 5
     outcome: "docs/milestones/MILESTONE-M2.1.md and MILESTONE-M3.md now; MILESTONE-M4.md and MILESTONE-1.0.md later. Each lists every requirement row of the milestone as verified (with the evidence path), partial or unverified. MILESTONE-1.0.md also names the platforms that count for 1.0."
@@ -2037,23 +2050,277 @@ tasks:
     requirements: [SYS-05]
     owner: lead
     state: planned
-    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording."
+    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Extended by the visual addendum, VIS-1: V1-02, V1-06, V1-40 (reports not yet published). Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording; the worker's own message stays D1B's."
     depends: [EN-12, SAFETY-02]
     wave: 1
-    outcome: "Every failed open clears the canvas and the size label, disables zoom, fit and rotate, and shows an error on the canvas that names the file and does not hide with the bars."
-    acceptance: "UI test, shown to fail on the base: step from a good photo to a zero-byte file and to a truncated file, with the bars shown and hidden; the previous picture is gone, the size label is empty, the controls are disabled and the message names the file; stepping on to a good photo recovers. Fresh review and a full gate"
-    granted_files: ["src/app/viewer_controller.cpp (fail() and its callers)", "ui/Main.qml (error state and view controls)", "tests/failed_open_ui_tests.cpp", "cmake/FailedOpenTests.cmake", "CMakeLists.txt (one include line)"]
+    outcome: "Every failed open, whether the file is empty, cut short or has dimensions the decoder refuses, clears the canvas and the size label, disables zoom, fit and rotate, and shows an error state on the canvas that names the file and gives the reason, in the design the Both view already has. The error state does not hide with the bars; the status pill is kept for passing notes. For a file whose extension is supported, the error never repeats the worker's 'This alpha supports...' sentence. A notice that refuses an action carries an information or alert icon, never the success check mark."
+    acceptance: "tests/failed_open_ui_tests.cpp, shown to fail on the base: step from a good photo to a zero-byte PNG, to a truncated file and to a JPEG with invalid dimensions, with the bars shown and after the bars' hide timer has fired; the previous picture is gone, the size label is empty, the controls are disabled, the message on the canvas names the file, is still shown and does not contain 'alpha'; stepping on to a good photo recovers. Asking to pin a reference with no photo open shows a notice whose icon is not the check mark. Fresh review and a full gate"
+    granted_files: ["src/app/viewer_controller.cpp (fail() and its callers)", "ui/Main.qml (error state, view controls, the status pill and the notice call)", "ui/DeleteFlow.qml (the notice's icon, one line; handed to the B1 session if PR 16 has not merged)", "tests/failed_open_ui_tests.cpp", "cmake/FailedOpenTests.cmake", "CMakeLists.txt (one include line)"]
   - id: INFO-PANE-FIX
     title: Info and the I key show the metadata inspector on a new profile
     requirements: [UX-03]
     owner: lead
     state: planned
-    state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Same slot as FAILED-OPEN-CLEAR."
+    state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Extended by the visual addendum, VIS-2: V1-15, V1-22 and the wrap part of V1-23 (reports not yet published). Same slot as FAILED-OPEN-CLEAR."
     depends: [FAILED-OPEN-CLEAR]
     wave: 1
-    outcome: "The Info button, the I key and the pane's close button show and hide the inspector on any profile, and the button state always matches what is shown."
-    acceptance: "UI test on a fresh profile, shown to fail on the base: Info opens the inspector and I closes it; the button state always matches; a saved layout is respected after a restart. Fresh review and a full gate"
-    granted_files: ["ui/Main.qml (metadata pane lines)", "src/app/viewer_controller.cpp (toggle-metadata)", "tests/info_pane_ui_tests.cpp", "cmake/InfoPaneTests.cmake", "CMakeLists.txt (one include line)"]
+    outcome: "The Info button, the I key and the pane's close button show and hide the inspector on any profile, and the button state always matches what is shown. Info shown as on uses the selected treatment that Folders uses, not the primary button style. A docked inspector does not move when the bars hide or show. A long value wraps at word boundaries."
+    acceptance: "tests/info_pane_ui_tests.cpp on a fresh profile, shown to fail on the base: Info opens the inspector and I closes it; the button state always matches; a saved layout is respected after a restart; with the inspector on, the Info button reports the selected state and not the primary variant; the y position of the inspector's header is the same before and after the bars hide; a 60-character value made of short words has no line that ends inside a word. Fresh review and a full gate"
+    granted_files: ["ui/Main.qml (metadata pane lines, the Info button and the docked pane's top anchor)", "ui/MetadataHud.qml (the value's wrap mode; after SAFETY-02 merges)", "src/app/viewer_controller.cpp (toggle-metadata)", "tests/info_pane_ui_tests.cpp", "cmake/InfoPaneTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: TAB-FILE-NAME
+    title: "The current file's name stays visible when two or more tabs are open"
+    requirements: ["FS-02", "UX-05"]
+    owner: "lead"
+    state: "planned"
+    state_note: "Visual audit V1-36 (VIS-7; reports not yet published), observed on c326602: with two or more tabs the tab strip replaces the title, so in photo view no bar shows the file name, and a frameless or full-screen window shows it nowhere. Same priority as FAILED-OPEN-CLEAR and required before C2, because the user must always see which file Delete, rename or a rating acts on. Waits for SAFETY-02, which edits the same labels."
+    depends: ["SAFETY-02"]
+    wave: 1
+    outcome: "Whenever a photo is open, the bars show its file name, elided in the middle with the extension kept, whatever the number of tabs and whether the window is framed, frameless or full screen."
+    acceptance: "tests/tab_file_name_ui_tests.cpp, shown to fail on the base: with three tabs open in photo view, one visible label in the bars has the current file's name as its text, and it changes when the user steps to the next photo; the same with the window frameless and in full screen; with one tab the name appears once. Fresh review and a full gate"
+    granted_files: ["ui/Main.qml (the title label and tab strip of the top toolbar)", "tests/tab_file_name_ui_tests.cpp", "cmake/TabFileNameTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: DIALOG-FRAME
+    title: "One rule for every dialog (placement, first focus, footer order, Escape)"
+    requirements: ["UX-11", "SYS-06"]
+    owner: "lead"
+    state: "planned"
+    state_note: "Visual audit VIS-8: V2-04, V2-07, V2-15, V2-16, V2-22 (the extension-only name), V2-23, V2-25 (reports not yet published). V2-06 is in CONTRAST-AFTER-E6. Lands before C2, E4 and B8A, which add dialogs. Waits for SAFETY-02 and for B1 (PR 16), which rewrites the delete, rename and transfer dialogs. PR 25 also edits ui/UiDialog.qml; whichever lands second merges main. V2-15 and V2-25 were seen with posted input and need one check with a real keyboard. The five one-click resets ask first here; an Undo after a reset is E5-REQ's clause, which is with the user."
+    depends: ["SAFETY-02", "B1"]
+    wave: 2
+    outcome: "Each dialog follows one rule, held in ui/UiDialog.qml where it can be: centred on the window; first focus on the safe action, with its ring drawn every time the dialog opens; footer order Cancel then the action, a destructive action styled as danger and never first in tab order; Escape cancels from any focused control, the header's Close button included. Applied to the delete confirmation, rename and new folder, export and its Replace question, the reset-all and monitor-reset confirmations and the favourite alias dialog. The five page resets in Settings ask before they act. Rename refuses a name that is only an extension."
+    acceptance: "tests/dialog_frame_ui_tests.cpp, one data row per dialog, each shown to fail on the base where the finding names it: the dialog's centre is within 1 px of the window's at 1280x800 and at 540x360; on the first and on the second opening the safe action has focus and reports visual focus; the destructive action has the danger variant and comes after the safe one in tab order; Escape closes the dialog from every focusable control and no action runs (fake services record zero calls; the export target's bytes are unchanged). Each of the five page resets opens a confirmation, and Cancel leaves the settings file unchanged. With only '.jpg' left in the rename field, Rename is disabled and a reason is shown. After 'Set alias', typed characters appear in the alias field. Fresh review and a full gate"
+    granted_files: ["ui/UiDialog.qml", "ui/SettingsDialog.qml (the reset-all confirmation and the five reset buttons)", "ui/MonitorSettings.qml (the reset confirmation)", "ui/ExportDialog.qml (Escape handling and the Replace question's footer)", "ui/RenameFlow.qml (validation and footer; after B1-FOLLOWUP merges)", "ui/DeleteFlow.qml (first focus on reopening; after B1-FOLLOWUP merges)", "ui/FolderTree.qml (the alias dialog)", "tests/dialog_frame_ui_tests.cpp", "cmake/DialogFrameTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: GRID-HEADER-STATES
+    title: "Grid header that tells the truth and holds still (no-match state, fixed control positions, fit in the Both view)"
+    requirements: ["UX-16", "UX-02"]
+    owner: "lead"
+    state: "planned"
+    state_note: "Visual audit VIS-3, the 1.0 part: V1-03, V1-07, V1-13, V1-37 (reports not yet published). Waits for A1 (PR 7) and E6 (PR 25), which both rewrite ui/PhotoGrid.qml. The rest of VIS-3 is GRID-HEADER-POLISH."
+    depends: ["A1", "E6"]
+    wave: 4
+    outcome: "A filter or type chip that matches nothing shows a no-results state that names the query and offers Clear filter, not 'This folder is empty'. No header control changes its horizontal position when the selection, a chip or the filter changes. The Invert selection button has an icon, and an icon name that is not defined is reported. In the Both view, side by side, the header fits its pane: nothing crosses into the preview and the folder name stays readable."
+    acceptance: "tests/grid_header_ui_tests.cpp, shown to fail on the base: in a 40-item folder the filter 'zzz' gives a state whose text contains the query and one Clear filter button that brings the 40 items back, and the text 'This folder is empty' is absent; with none, one and several items selected, each chip toggled and the filter opened, the x position of every header control is unchanged; with two items selected the Invert selection button draws a defined icon, and a test over ui/ finds no icon name that ui/UiIcon.qml does not define; in the Both view at 1280 and at 1000 px wide every header control's right edge is inside the grid pane and the folder name is at least 120 px wide. Fresh review and a full gate"
+    granted_files: ["ui/PhotoGrid.qml (the header and the folder states; after PR 7 and PR 25 merge)", "ui/UiIcon.qml", "tests/grid_header_ui_tests.cpp", "cmake/GridHeaderTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: COMMAND-LIST-ENTER
+    title: "The command list shows which command Enter runs"
+    requirements: ["IN-04"]
+    owner: "lead"
+    state: "ready"
+    state_note: "Visual audit VIS-4: V1-04 (reports not yet published). Enter runs the first loose match in registry order with no row marked, so typing 'tab' and Enter switches the split orientation. Small. Its layout notes (V1-30) are in SETTINGS-PAGES-POLISH. SAFETY-02 edits the same files; this row merges main after it."
+    depends: []
+    wave: 4
+    outcome: "Exact and prefix matches rank above substring matches, and those above letter-subsequence matches; the first row is highlighted; Up and Down move the highlight from the field; Enter runs the highlighted row."
+    acceptance: "tests/command_list_ui_tests.cpp, shown to fail on the base: type 'tab' and the first row is 'New tab' and reports the selected state; Enter adds a tab and leaves the split orientation unchanged; Down then Enter runs the second row; for a query with an exact, a prefix and a subsequence match, the rows come in that order. Fresh review and a full gate"
+    granted_files: ["ui/SettingsDialog.qml (the command list: ranking, highlight and Enter)", "ui/Main.qml (the match helper)", "tests/command_list_ui_tests.cpp", "cmake/CommandListTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: FOLDER-PANEL-OVERLAY
+    title: "An unpinned folder panel does not cover the grid"
+    requirements: ["UX-03", "UX-14"]
+    owner: "lead"
+    state: "ready"
+    state_note: "Visual audit VIS-6, the 1.0 part: V1-09 (reports not yet published), observed on c326602. In grid view the bars do not hide, so an unpinned panel stays over the grid's up button, folder name and first column. The finding that the tree does not expand to the current folder is withdrawn. The rest of VIS-6 is FOLDER-PANEL-POLISH."
+    depends: []
+    wave: 4
+    outcome: "In the grid and Both views, in a window 720 px wide or wider, an open folder panel reserves its space whether or not it is pinned. In photo view and in narrower windows it stays an overlay."
+    acceptance: "tests/folder_panel_ui_tests.cpp, shown to fail on the base: grid view at 1280x800 with the panel open and not pinned: the left edge of the grid's up button, folder name and first tile is at or beyond the panel's right edge; the same in the Both view; in photo view, and at 540x360, the panel overlays and the canvas does not move. Fresh review and a full gate"
+    granted_files: ["ui/Main.qml (the folder panel's dock or overlay rule)", "tests/folder_panel_ui_tests.cpp", "cmake/FolderPanelTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: SETTINGS-SEARCH-FEEDBACK
+    title: "Settings search lands on the right row; a refused shortcut says why; buttons look like buttons"
+    requirements: ["UX-17", "IN-01"]
+    owner: "lead"
+    state: "planned"
+    state_note: "Visual audit VIS-9, the 1.0 part: V2-01, V2-02, V2-03 (reports not yet published). Waits for COMMAND-LIST-ENTER, which reworks the same match helper. The rest of VIS-9 is SETTINGS-PAGES-POLISH."
+    depends: ["COMMAND-LIST-ENTER"]
+    wave: 4
+    outcome: "Settings search matches a setting's label and description, opens the first section that has a match, lists sections with no gaps, and has a nothing-found state. The reason a shortcut was refused is shown beside the recorder that refused it, and the rows do not move. Action buttons inside a Settings page or a dialog body use the outline variant, with at most one primary button per block."
+    acceptance: "tests/settings_search_ui_tests.cpp, shown to fail on the base: 'wheel' opens Viewing with the Mouse wheel row shown; 'zz' shows a message that contains the query, and the section list's content height equals the sum of its visible rows; 'reset' lists every page that has a reset button; on the last row of Controls, recording a key that is taken shows the reason inside the visible area, next to that recorder, with every row's y position unchanged; a walk of the Settings pages and the Displays dialog finds no button with the quiet variant in a page or dialog body. Fresh review and a full gate"
+    granted_files: ["ui/SettingsDialog.qml (search, the section list, the Controls note and button variants; after DIALOG-FRAME merges)", "ui/ShortcutRecorder.qml", "ui/MonitorSettings.qml (button variants only)", "tests/settings_search_ui_tests.cpp", "cmake/SettingsSearchTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: CONTRAST-AFTER-E6
+    title: "The three contrast failures PR 25 leaves (focus ring on filled buttons, the changed-setting dot, the filter pin's on-state)"
+    requirements: ["UX-11", "UX-18"]
+    owner: "lead"
+    state: ready
+    state_note: "Visual audit VIS-10: V2-06, V2-09 (the colour), and the filter pin (reports not yet published). Measured against PR 25 (claude/e6-contrast @ a37c08a), which fixes control borders in all 80 palettes and the fixed hover colour (V1-28): only what it leaves is here. It brings the selection and hover fills to within 1.10:1 of each other, so every selected state now rests on its primary ring or bar. Waits for E6 (PR 25) to merge. The dot's position and the rows that never show it are in SETTINGS-PAGES-POLISH."
+    depends: ["E6"]
+    wave: 4
+    outcome: "The keyboard focus ring on a primary or danger button is drawn outside the fill, where it is at least 3:1 against what surrounds it in every palette. The changed-from-default dot is at least 3:1 against the surface in every light palette. The filter pin shows a primary marker when it is on. A test keeps every selected state marked by a primary ring or bar."
+    acceptance: "tests/theme_tests.cpp, over all 80 palettes: the focus ring colour is at least 3:1 against surface and against background, and the dot's colour is at least 3:1 against surface in the 40 light palettes (fails on PR 25's head). tests/contrast_ui_tests.cpp, shown to fail on PR 25's head: the focus ring's rectangle on a focused primary and a focused danger button extends beyond the button's; the pinned filter button has a visible primary-coloured marker; the selected grid cell, current folder row, selected button, chip and filter pin each have a visible primary-coloured ring or bar. The handoff shows the delete confirmation with the danger button focused in three theme families, with the measured ratio. Fresh review and a full gate"
+    granted_files: ["ui/UiButton.qml (the focus ring)", "ui/SettingRow.qml (the dot's colour)", "ui/UiSwitch.qml (the dot's colour)", "ui/PhotoGrid.qml (the filter pin's on-state; after GRID-HEADER-STATES merges)", "ui/Theme.qml (only if a ring or marker token is needed)", "tests/theme_tests.cpp", "tests/contrast_ui_tests.cpp", "cmake/ContrastUiTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: CHEATSHEET-LABELS
+    title: "The shortcut sheet shows the plus key and uses the commands' own names"
+    requirements: ["IN-01"]
+    owner: "lead"
+    state: "ready"
+    state_note: "Visual audit VIS-13, the 1.0 part: V2-24 (reports not yet published). The sheet draws the '+' key as two empty key caps and labels the three Recycle Bin commands 'Delete'. SAFETY-02 edits the same file; this row merges main after it. The rest of VIS-13 is GLOSSARY-PASS."
+    depends: []
+    wave: 4
+    outcome: "A binding is split into keys only where '+' separates keys, so the plus key is one cap. The sheet takes each label from the command registry, so a command that moves an item to the Recycle Bin says so."
+    acceptance: "tests/shortcuts_help_tests.cpp, shown to fail on the base: the Zoom in row has exactly one key cap, whose text is '+'; every label in the sheet equals the registry label of its command; no label of a command whose registry label names the Recycle Bin contains 'Delete'. Fresh review and a full gate"
+    granted_files: ["ui/ShortcutCheatSheet.qml", "tests/shortcuts_help_tests.cpp"]
+  - id: MENU-COMPONENT
+    title: "One context-menu component for the five menus"
+    requirements: ["UX-11"]
+    owner: "lead"
+    state: "planned"
+    state_note: "1.1. Visual audit VIS-5, the rest: V1-12, V1-26, V1-42 (reports not yet published). V1-08 and the menu's target are in B1-FOLLOWUP."
+    depends: ["B1-FOLLOWUP"]
+    wave: "1.1"
+    outcome: "The canvas, grid, folder-row, path and favourite menus use one component: one width rule, one icon column, right-aligned shortcut hints, no blank row for a hidden item, disabled rows that look disabled. A file group (Rename, Copy, Cut, Paste, Reveal) in the canvas and grid menus; Open disabled for a multi-selection; a tab menu with Close and Close others."
+    acceptance: "tests/context_menu_ui_tests.cpp, shown to fail on the base: the five menus have the same label x position and no zero-content row; Rename from the grid menu opens the rename dialog; Open is disabled with two items selected; right-click on a tab offers Close. Fresh review and a full gate"
+    granted_files: ["ui/ContextMenu.qml", "ui/CommandMenuItem.qml", "ui/Main.qml (the canvas and grid menus and the tab strip)", "ui/FolderTree.qml (the three menus)", "tests/context_menu_ui_tests.cpp", "cmake/ContextMenuTests.cmake"]
+  - id: GRID-HEADER-POLISH
+    title: "Grid selection, status and badge polish"
+    requirements: ["UX-16"]
+    owner: "lead"
+    state: "planned"
+    state_note: "1.1. Visual audit VIS-3, the rest: V1-18, V1-27, V1-34, V1-38, V1-43 (reports not yet published)."
+    depends: ["GRID-HEADER-STATES"]
+    wave: "1.1"
+    outcome: "The status bar states a selection once and does not show a photo's decode note in grid view; a selected tile keeps its primary ring when it is also the cursor, with the focus ring outside it; equal outer margins; the Viewing and No preview badges do not overlap; the type-to-search chip does not cover a tile."
+    acceptance: "tests/grid_header_ui_tests.cpp, shown to fail on the base: with four items selected the status bar contains the count once; Ctrl+click on the cursor tile adds and removes an inner primary ring while the focus ring stays; on a tile that is both viewed and unreadable the two badges' rectangles do not intersect. Fresh review and a full gate"
+    granted_files: ["ui/PhotoGrid.qml (tile ring, badges, margins and the search chip)", "ui/Main.qml (the status bar's selection text)", "tests/grid_header_ui_tests.cpp"]
+  - id: FOLDER-PANEL-POLISH
+    title: "Location and path-bar polish in the folder panel"
+    requirements: ["UX-03", "UX-13"]
+    owner: "lead"
+    state: "planned"
+    state_note: "1.1. Visual audit VIS-6, the rest: V1-11 (grid header and favourite names only; the tree part is withdrawn), V1-21, V1-41 (reports not yet published)."
+    depends: ["FOLDER-PANEL-OVERLAY"]
+    wave: "1.1"
+    outcome: "The grid header and a favourite show enough of the parent path to tell two folders of the same name apart; the path field has its own row and its suggestions open in a popup with the first one highlighted; a deeply nested row keeps its name readable."
+    acceptance: "tests/folder_panel_ui_tests.cpp, shown to fail on the base: with '2023/01 January' and '2024/01 January' the grid header's text differs between the two; typing a partial path does not change the y position of the first tree row; a row eleven levels deep shows at least 20 characters of its name. Fresh review and a full gate"
+    granted_files: ["ui/FolderTree.qml (path row, suggestions, indent)", "ui/PhotoGrid.qml (the folder title)", "tests/folder_panel_ui_tests.cpp"]
+  - id: VIEW-STATUS-POLISH
+    title: "View controls, status notes and discoverability"
+    requirements: ["UX-05", "UX-02"]
+    owner: "lead"
+    state: "planned"
+    state_note: "1.1. Visual audit VIS-7, the rest: V1-14, V1-16, V1-24, V1-25, V1-31, V1-33, V1-35, V1-39; from VIS-1: V1-19, V1-32; from VIS-2: the rest of V1-23, unless META-01-FULL replaces that panel; from VIS-12: V1-29; and V2-27 (reports not yet published)."
+    depends: ["TAB-FILE-NAME", "INFO-PANE-FIX"]
+    wave: "1.1"
+    outcome: "Column headers that sort in the details view and a sort menu with a direction item; a zoom navigator that shows the photo; a photo that still fits stays centred under keyboard zoom; a pointer route to New tab, details view, slideshow, focus mode, the navigator and Arrange panes, with a visible way out of each mode; the colour note moves from the status pill to the metadata panel; a short notice on crossing into the next folder; a divider between the grid's and the photo's controls in the Both view; arrangement chips and grips that do not cover controls; a middle-elided single line for an unreadable filmstrip tile."
+    acceptance: "tests/view_status_ui_tests.cpp, shown to fail on the base: clicking the Size header reorders the rows and moves the sort arrow; each of the six features can be started and stopped by clicking; moving the pointer over a loaded photo shows the bars and no status pill; zooming a portrait photo with the keyboard keeps equal left and right margins while it is narrower than the canvas. Fresh review and a full gate"
+    granted_files: ["ui/Main.qml (sort button, navigator, tab strip, status toolbar and pill)", "ui/PhotoGrid.qml (details rows)", "ui/PaneArrangement.qml", "ui/Filmstrip.qml (the unreadable tile's label)", "ui/MetadataHud.qml (the colour row and the panel's details)", "tests/view_status_ui_tests.cpp", "cmake/ViewStatusTests.cmake"]
+  - id: SETTINGS-PAGES-POLISH
+    title: "Settings pages, command list and dialog layout polish"
+    requirements: ["UX-17"]
+    owner: "lead"
+    state: "planned"
+    state_note: "1.1. Visual audit VIS-9, the rest: V2-08, V2-10, V2-11, V2-12, V2-31; from VIS-4: V1-30; from VIS-10: the position and coverage of the changed-setting dot (V2-09); from VIS-8: the rename dialog's error line (V2-22) (reports not yet published)."
+    depends: ["SETTINGS-SEARCH-FEEDBACK", "DIALOG-FRAME"]
+    wave: "1.1"
+    outcome: "Browsing opens with the everyday settings; text size scales controls as well as text; a page that scrolls shows an edge and a thumb; the no-match note in Controls and in the command list sits under the field, and a fixed-key command does not read 'Unassigned'; safe mode is stated somewhere that stays on screen; the changed-setting dot sits beside its label on every row that has a default; the rename dialog's error line is reserved, so the dialog does not move while typing."
+    acceptance: "tests/settings_pages_ui_tests.cpp, shown to fail on the base: the first screen of Browsing shows File order and Show filmstrip without scrolling; typing an invalid character in the rename field changes no y position in the dialog; a row changed from its default shows the dot within 12 px of its label's right edge. Fresh review and a full gate"
+    granted_files: ["ui/SettingsDialog.qml (page order, notes and the command list rows)", "ui/SettingRow.qml", "ui/UiSwitch.qml", "ui/UiScrollBar.qml", "ui/RenameFlow.qml (the error line)", "ui/Theme.qml (text-size scaling)", "tests/settings_pages_ui_tests.cpp", "cmake/SettingsPagesTests.cmake"]
+  - id: THEME-POLISH
+    title: "Theme catalogue polish (muted and danger per family, popup elevation, picker swatches)"
+    requirements: ["UX-18"]
+    owner: "lead"
+    state: "planned"
+    state_note: "1.1. Visual audit VIS-10b: V2-14 and the per-family muted and danger colours (reports not yet published). Decorative by measurement: every text and icon pair passes in all 80 palettes."
+    depends: ["CONTRAST-AFTER-E6"]
+    wave: "1.1"
+    outcome: "The danger colour is distinguishable from the primary colour in the red and pink families; captions take a muted colour mixed from the family; a combo box popup separates from the dialog under it."
+    acceptance: "tests/theme_tests.cpp, shown to fail on the base: in every family the danger and primary colours differ by at least a stated colour distance, recorded in the test; the popup's fill differs from the dialog surface in every palette. Fresh review and a full gate"
+    granted_files: ["scripts/generate-themes.py", "assets/themes/catalog.json", "ui/UiComboBox.qml (the popup)", "ui/ThemePicker.qml (swatches)", "tests/theme_tests.cpp"]
+  - id: MONITOR-DIALOG-REBUILD
+    title: "Displays and workspaces built on the Settings components"
+    requirements: ["UX-10"]
+    owner: "lead"
+    state: "planned"
+    state_note: "1.1, unless presentation output is promoted for 1.0; then the wording of disabled states and the raw device names move into a 1.0 row. Visual audit VIS-11: V2-05, V2-17, V2-19, V2-20 (reports not yet published). Its reset confirmation is in DIALOG-FRAME and its button variants in SETTINGS-SEARCH-FEEDBACK."
+    depends: ["DIALOG-FRAME", "SETTINGS-SEARCH-FEEDBACK"]
+    wave: "1.1"
+    outcome: "The dialog uses the Settings row, heading and note components; drop-downs sized to their options; display names a person recognises; a reason on every disabled action; opening it from Settings returns to Settings on close."
+    acceptance: "tests/monitor_customization_ui_tests.cpp, shown to fail on the base: no visible text in the dialog starts with a device path; every disabled button has a visible reason; closing the dialog opened from Settings shows Settings again. Fresh review and a full gate"
+    granted_files: ["ui/MonitorSettings.qml", "tests/monitor_customization_ui_tests.cpp"]
+  - id: GLOSSARY-PASS
+    title: "One glossary pass over names, units and capitalisation"
+    requirements: ["UX-11"]
+    owner: "lead"
+    state: "planned"
+    state_note: "1.1. Visual audit VIS-13, the rest: V1-17, V1-20, V2-13, V2-18, V2-21, V2-26 (reports not yet published). It follows LOCALE and OPEN-FILTER-STRINGS, so it is the last string change before strings freeze: LOCALE gives file sizes one formatter, which may already close V1-17, and OPEN-FILTER-STRINGS fixes the format sentences. CHEATSHEET-LABELS makes the sheet follow the registry, so this pass changes it for free."
+    depends: ["LOCALE", "OPEN-FILTER-STRINGS", "CHEATSHEET-LABELS"]
+    wave: "1.1"
+    outcome: "docs/GLOSSARY.md: one noun for a picture, one for a display, one name per fit mode and pane, one file-size notation, sentence case, one ellipsis character, one way to write a path. Menu and button labels of their own, with no 'Toggle' or 'Cycle'. translations/glancelot_en_XA.ts regenerated."
+    acceptance: "A test added to tests/translation_coverage_ui_tests.cpp, shown to fail on the base: no user-visible string contains a term the glossary lists as retired; the same file shows the same size text in the status bar, the details row and the metadata panel. Fresh review and a full gate"
+    granted_files: ["docs/GLOSSARY.md", "ui/*.qml (strings only)", "src/app/command_registry.cpp (labels only)", "translations/glancelot_en_XA.ts", "tests/translation_coverage_ui_tests.cpp"]
+  - id: SMALL-WINDOW-LAYOUT
+    title: "Cosmetic layout at the minimum window size"
+    requirements: ["UX-11"]
+    owner: "lead"
+    state: "planned"
+    state_note: "1.1. Visual audit VIS-14: V2-28, V2-29, V2-30 (reports not yet published). Nothing blocks use at 540x360. Follows E6-PART2, which owns the 540x360 layout for 1.0."
+    depends: ["E6-PART2"]
+    wave: "1.1"
+    outcome: "At 540x360 the filmstrip goes compact, so the photo gets at least half the window height; a compact tile's placeholder text does not run under its badges; in the Both view the grid's Open button is separated from the photo's size label."
+    acceptance: "tests/a11y_layout_ui_tests.cpp, shown to fail on the base: at 540x360 the photo area is at least 180 px high; in a compact tile the placeholder text's rectangle does not intersect a badge's; at 800x600 in the Both view there are at least 16 px between Open and the size label. Fresh review and a full gate"
+    granted_files: ["ui/Main.qml (the filmstrip's compact state and the status bar's group spacing)", "ui/PhotoGrid.qml (compact tiles)", "tests/a11y_layout_ui_tests.cpp"]
+  - id: DECODER-QOS
+    title: "Photos decode at full speed on hybrid processors"
+    state: "implementing"
+    wave: 1
+    owner: "track"
+    depends: []
+    requirements: ["SYS-05"]
+    state_note: "Found on December 22: Windows kept windowless test programs on the efficiency cores of a hybrid laptop, about five times slower. The decoder is a windowless helper process, so it may be slowed in the same way. Not yet measured in the app."
+    outcome: "Measure first, on a hybrid PC with the real app window in front: decode time of generated 24 MP and 64 MP images with the decoder as it is and with execution-speed throttling turned off for it. If throttling costs more than 10 percent, the viewer turns it off (SetProcessInformation, ProcessPowerThrottling) for the decoder that serves the photo on screen, and leaves background thumbnail work to Windows. If not, record the figures and close the row."
+    acceptance: "docs/verification/DECODER-QOS/README.md holds both sets of figures, five runs each, medians and spread. If the change is made: a Windows test reads the state of the decoder that serves the photo on screen and fails with the call removed; other systems are unchanged; a failed call is ignored without a message. Fresh review and a full gate."
+    granted_files: ["src/app/decode_client.cpp", "src/app/decode_client.hpp", "tests/decode_client_tests.cpp", "docs/verification/DECODER-QOS/*", "docs/handoff/DECODER-QOS-HANDOFF.md"]
+    branch: "claude/decoder-qos"
+    pr: 45
+  - id: XMP-NESTED-TEXT
+    title: "Read titles, creators and keywords in the standard XMP list forms"
+    state: "implementing"
+    wave: 1
+    owner: "track"
+    branch: "claude/xmp-nested-text"
+    pr: 49
+    depends: ["SAFETY-02"]
+    requirements: ["META-01"]
+    state_note: "Found on December 22 in the review of SAFETY-02, and confirmed on main: a title in rdf:Alt/rdf:li, the form Lightroom and others write, shows as empty, and reading stops there."
+    outcome: "Alt, Seq and Bag values, plain text and attributes are read for every property the pane shows; an unknown structure is skipped without losing what follows; no empty rows; the limits of SAFETY-02 still hold. Also the test gaps N3 and N4 of SAFETY-02-REVIEW.md."
+    acceptance: "Synthetic packets in the shape each common program writes show their values in tests/metadata_tests.cpp and fail without the fix. Fresh review and a full gate; docs/handoff/XMP-NESTED-TEXT-HANDOFF.md"
+    granted_files: ["src/app/metadata_parser.cpp", "src/app/metadata_payload.hpp", "tests/metadata_tests.cpp", "tests/metadata_safety_tests.cpp"]
+  - id: QT-PATCH-REVIEW
+    title: "Which published Qt 6.8 security patches affect Glancelot"
+    state: "ready"
+    wave: 5
+    owner: "lead"
+    depends: ["DEP-01-DECISION"]
+    requirements: ["SYS-02"]
+    outcome: "The review that docs/decisions/2026-12-22-xmp-engine-and-qt-line.md requires before a release: every published patch for the Qt modules we ship, qtimageformats included, marked as not affecting us (with the reason), mitigated or fixed; an advisory source for ICU in the Linux image."
+    acceptance: "docs/verification/QT-PATCH-REVIEW/README.md lists each patch with its source, module and result; F6 does not finish while a row is open. Repeated for each release."
+    granted_files: ["docs/verification/QT-PATCH-REVIEW/*", "docs/RELEASING.md"]
+  - id: FUZZ-LONG
+    title: "Long private fuzz run of the metadata parser with large inputs"
+    state: "ready"
+    wave: 1
+    owner: "lead"
+    depends: ["SAFETY-02", "FUZZ-SMOKE", "XMP-NESTED-TEXT"]
+    requirements: ["SYS-02"]
+    outcome: "The smoke job's inputs stay small. Run the fuzzer locally for at least an hour with inputs up to 262144 bytes from the start (-len_control=0), before the first public long run."
+    acceptance: "The run's length, count and result are recorded without inputs; a finding is fixed before it is described"
+    granted_files: ["docs/verification/FUZZ-LONG/*"]
+  - id: MILESTONE-CHECK-FIX
+    title: "Two blind spots of the milestone check, and its self-test in CI"
+    state: "ready"
+    wave: 5
+    owner: "lead"
+    depends: []
+    requirements: []
+    outcome: "docs/verification/MILESTONES-REVIEW.md: a requirement ID listed twice and a phase range such as M2.1-M4 are handled; build.yml runs scripts/ci/test_milestone_check.py. Before the M4 record."
+    acceptance: "The self-tests cover both cases and fail on the present script; the guard job runs them"
+    granted_files: ["scripts/ci/milestone_check.py", "scripts/ci/test_milestone_check.py", ".github/workflows/build.yml"]
+  - id: UNOWNED-CLAUSES
+    title: "Requirement clauses for 1.0 that no row covers"
+    state: "planned"
+    wave: 4
+    owner: "lead"
+    depends: ["MILESTONES"]
+    requirements: ["IN-01", "UX-01", "UX-02", "UX-05", "UX-06", "UX-07", "VIEW-03", "NAV-04"]
+    blocked_on_user: "blocked on user decision: which of these stay in 1.0 and which move to 1.1"
+    outcome: "Not built and not planned (docs/handoff/MILESTONES-HANDOFF.md): mouse-button remapping, pinch and touch gestures; an image-sized window; filter controls in the photo view; pixel coordinates and a scanning state; per-edge triggers and delay; a saved custom background; loupe levels other than 100 percent; showing skipped folders."
+    acceptance: "Each clause has a row, or REQUIREMENTS.md records the user's decision to move it"
+    granted_files: ["docs/WORK-QUEUE.yaml", "docs/REQUIREMENTS.md"]
 next_milestone: "1.0; milestone records are row MILESTONES, order is in docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 # History: priority_order to priority_amendment are the October 2026 order. The current order is current_cycle.
 priority_order: [PATH-BAR-01, PANES-01, GRID-PREVIEW-01, FILE-GRID-01, DELETE-01, DELETE-KEYS-01, GRID-SEARCH-01, GRID-DENSITY-01, UI-SETTINGS-01, TOPBAR-THEME-01, PLATFORM-01, CACHE-01, IO-01, FAVORITES-01, FILTER-01, META-HUD-01, ANIM-01, RENAME-01, COPY-MOVE-01, INPUT-02, FORMAT-02, MONITOR-OUTPUT-01]

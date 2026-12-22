@@ -36,9 +36,10 @@ bool Process::startDetached(const QString& program,const QStringList& arguments,
     const auto record=captureArguments(arguments,directory);
     if(!record)return false;capture.nativeRecords.append(*record);return true;
 }
-QString Paths::findExecutable(const QString& name) {
+QString Paths::findExecutable(const QString& name,const QStringList& folders) {
     auto& capture=state();++capture.lookupCalls;
     if(name!="wt.exe"){capture.error="Unexpected adapter lookup.";return {};}
+    for(const auto& folder:folders)if(!QDir::isAbsolutePath(folder)){capture.error="Relative search folder.";return {};}
     return capture.terminalExecutable;
 }
 HRESULT WINAPI captureSelection(PCIDLIST_ABSOLUTE folder,UINT count,PCUITEMID_CHILD_ARRAY children,DWORD flags) {

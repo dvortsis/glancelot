@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Writes the committed inputs for tests/fuzz/metadata_fuzz.cpp. Every byte is synthetic; see README.md.
+
+    python tests/fuzz/corpus/generate.py           # write seeds/ and regressions/
+    python tests/fuzz/corpus/generate.py --check   # fail if the committed files differ from this script
+"""
+import struct
+import sys
+from pathlib import Path
+
+ASCII, SHORT, LONG, RATIONAL, SRATIONAL = 2, 3, 4, 5, 10
+MAKE, MODEL, EXIF_IFD, GPS_IFD = 0x010F, 0x0110, 0x8769, 0x8825
+EXPOSURE_TIME, FNUMBER = 0x829A, 0x829D
+UINT32_MAX = 0xFFFFFFFF
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+class Tiff:
+    """Lays out IFDs one after another, with each IFD's out-of-line values right behind it."""
+
+    def __init__(self, order="<"):
+        self.order = order
+
+    def pack(self, fmt, *values):
+        return struct.pack(self.order + fmt, *values)
+
+    def header(self, first_ifd=8):
+        return (b"II" if self.order == "<" else b"MM") + self.pack("HI", 42, first_ifd)
+
+    def entry(self, tag, kind, count, value):
+        """One entry; value is the four inline bytes, or an int written as a 32-bit offset or value."""
+        raw = value.ljust(4, b"\0") if isinstance(value, bytes) else self.pack("I", value)
+        return self.pack("HHI", tag, kind, count) + raw
+
+    def ifd(self, offset, fields, next_ifd=0):
+        """fields: (tag, type, count, data bytes, or an int for a 32-bit value)."""
+        values_at = offset + 2 + 12 * len(fields) + 4
+        entries, values = b"", b""
+        for tag, kind, count, data in fields:
+            if isinstance(data, bytes) and len(data) > 4:
+                entries += self.entry(tag, kind, count, values_at + len(values))
+                values += data + b"\0" * (len(data) % 2)
+            else:
+                entries += self.entry(tag, kind, count, data)
+        return self.pack("H", len(fields)) + entries + self.pack("I", next_ifd) + values
+
+
+def valid_tiff(order):
+    """IFD0 with an Exif and a GPS sub-IFD, reaching each value type the parser formats."""
+    t = Tiff(order)
+
+    def text(tag, value):
+        data = value.encode() + b"\0"
+        return (tag, ASCII, len(data), data)
+
+    exif_fields = [
+        (EXPOSURE_TIME, RATIONAL, 1, t.pack("II", 1, 250)), (FNUMBER, RATIONAL, 1, t.pack("II", 28, 10)),
+        (0x8822, SHORT, 1, t.pack("H", 3)), (0x8827, SHORT, 1, t.pack("H", 100)),
+        text(0x9003, "2000:01:01 00:00:00"), (0x9204, SRATIONAL, 1, t.pack("ii", -1, 3)),
+        (0x9207, SHORT, 1, t.pack("H", 5)), (0x9209, SHORT, 1, t.pack("H", 1)),
+        (0x920A, RATIONAL, 1, t.pack("II", 50, 1)), (0xA001, SHORT, 1, t.pack("H", 1)),
+        (0xA405, SHORT, 1, t.pack("H", 75)), text(0xA434, "Example Lens"),
+    ]
+    gps_fields = [
+        text(1, "N"), (2, RATIONAL, 3, t.pack("6I", 1, 1, 2, 1, 3, 1)),
+        text(3, "W"), (4, RATIONAL, 3, t.pack("6I", 4, 1, 5, 1, 6, 1)), (6, RATIONAL, 1, t.pack("II", 7, 1)),
+    ]
+
+    def ifd0(exif_at, gps_at):
+        return t.ifd(8, [
+            text(MAKE, "Example"), text(MODEL, "Synthetic"), (0x0112, SHORT, 1, t.pack("H", 6)),
+            text(0x0131, "generate.py"), text(0x013B, "Nobody"), text(0x8298, "None"),
+            (EXIF_IFD, LONG, 1, exif_at), (GPS_IFD, LONG, 1, gps_at)])
+
+    exif_at = 8 + len(ifd0(0, 0))
+    exif = t.ifd(exif_at, exif_fields)
+    gps_at = exif_at + len(exif)
+    return t.header() + ifd0(exif_at, gps_at) + exif + t.ifd(gps_at, gps_fields)
+
+
+def xmp():
+    return (b'<x:xmpmeta xmlns:x="adobe:ns:meta/" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+            b"<dc:title>Title</dc:title><dc:creator>Nobody</dc:creator>"
+            b"<dc:description>Text</dc:description><dc:rights>None</dc:rights></x:xmpmeta>")
+
+
+def jpeg(*segments):
+    body = b"".join(b"\xff" + bytes([marker]) + struct.pack(">H", len(data) + 2) + data for marker, data in segments)
+    return b"\xff\xd8" + body + b"\xff\xd9"
+
+
+def png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + b"\0" * 4  # the parser skips the CRC
+
+
+def webp_chunk(kind, data):
+    return kind + struct.pack("<I", len(data)) + data + b"\0" * (len(data) % 2)
+
+
+def webp(body):
+    return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
+
+
+def seeds():
+    little, big = valid_tiff("<"), valid_tiff(">")
+    iptc = b"".join(b"\x1c\x02" + bytes([dataset]) + struct.pack(">H", len(value)) + value for dataset, value in
+                    [(5, b"Title"), (25, b"keyword"), (80, b"Nobody"), (116, b"None"), (120, b"Caption")])
+    return {
+        "tiff-little-endian.bin": little,
+        "tiff-big-endian.bin": big,
+        "jpeg.bin": jpeg((0xE1, b"Exif\0\0" + little), (0xE1, b"http://ns.adobe.com/xap/1.0/\0" + xmp()),
+                         (0xED, b"Photoshop 3.0\0" + iptc), (0xE2, b"ICC_PROFILE\0\x01\x01")),
+        "png.bin": PNG_SIGNATURE + png_chunk(b"tEXt", b"Title\0Hello") + png_chunk(b"iTXt", b"Author\0Nobody")
+        + png_chunk(b"eXIf", big) + png_chunk(b"IEND", b""),
+        "webp.bin": webp(webp_chunk(b"EXIF", b"Exif\0\0" + little) + webp_chunk(b"XMP ", xmp())),
+    }
+
+
+def regressions():
+    """The payloads of tests/metadata_safety_tests.cpp, one per defect fixed by SAFETY-01."""
+    t = Tiff()
+
+    def hostile_entry(tag, kind, count, value):
+        return (t.header() + t.pack("H", 2) + t.entry(MODEL, ASCII, 4, b"Cam\0") + t.entry(tag, kind, count, value)
+                + t.pack("I", 0) + b"x" * 64)
+
+    gps_ifd = (t.pack("H", 2) + t.entry(1, ASCII, 2, b"N\0") + t.entry(2, RATIONAL, 3, 56) + t.pack("I", 0)
+               + t.pack("6I", UINT32_MAX, 1, UINT32_MAX, 1, 0, 1))
+    return {
+        "first-ifd-offset-int-max.bin": t.header(0x7FFFFFFF) + b"x" * 32,
+        "sub-ifd-pointer-int-max.bin": hostile_entry(EXIF_IFD, LONG, 1, 0x7FFFFFFF),
+        "ascii-value-offset-near-int-max.bin": hostile_entry(MAKE, ASCII, 0x200, 0x7FFFFF00),
+        "count-times-size-wrap.bin": t.header() + t.pack("H", 2) + t.entry(MODEL, ASCII, 4, b"Cam\0")
+        + t.entry(FNUMBER, RATIONAL, 0x20000001, 38) + t.pack("III", 0, 28, 10) + b"\0" * 32,
+        "png-chunk-length-wrap.bin": PNG_SIGNATURE + png_chunk(b"tEXt", b"Title\0Hello")
+        + struct.pack(">I", 0xFFFFFFF4) + b"zzZz" + b"\0" * 16,
+        "webp-xmp-length-wrap.bin": webp(b"XMP " + struct.pack("<I", 0xFFFFFFF8) + b"\0" * 16),
+        "webp-chunk-length-wrap.bin": webp(b"JUNK" + struct.pack("<I", 0xFFFFFFF8) + b"\0" * 16),
+        "exposure-time-beyond-int.bin": t.header() + t.pack("H", 1) + t.entry(EXPOSURE_TIME, RATIONAL, 1, 26)
+        + t.pack("I", 0) + t.pack("II", 1, UINT32_MAX),
+        "gps-degrees-beyond-int.bin": t.header() + t.pack("H", 1) + t.entry(GPS_IFD, LONG, 1, 26) + t.pack("I", 0)
+        + gps_ifd,
+    }
+
+
+def main():
+    root = Path(__file__).resolve().parent
+    check = "--check" in sys.argv[1:]
+    errors = []
+    for folder, files in (("seeds", seeds()), ("regressions", regressions())):
+        directory = root / folder
+        if not check:
+            directory.mkdir(exist_ok=True)
+            for name, data in files.items():
+                (directory / name).write_bytes(data)
+        errors += [f"{folder}/{name} differs from generate.py" for name, data in files.items()
+                   if not (directory / name).is_file() or (directory / name).read_bytes() != data]
+        errors += [f"{folder}/{path.name} is not made by generate.py" for path in sorted(directory.iterdir())
+                   if path.name not in files]
+    for error in errors:
+        print(error, file=sys.stderr)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

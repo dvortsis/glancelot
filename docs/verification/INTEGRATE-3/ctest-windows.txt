@@ -1,0 +1,68 @@
+Performance cores: affinity 0xFFF of 0xFFFFF.
+ 1/65 Test  #1: selection_export .................   Passed    0.35 sec
+ 2/65 Test  #2: perf_trace .......................   Passed    0.08 sec
+ 3/65 Test  #3: navigation .......................   Passed    2.06 sec
+ 4/65 Test  #4: directory_listing ................   Passed    8.58 sec
+ 5/65 Test  #5: file_operations ..................   Passed    0.16 sec
+ 6/65 Test  #6: startup_window_geometry ..........   Passed    0.08 sec
+ 7/65 Test  #7: viewer_acceptance ................   Passed    9.76 sec
+ 8/65 Test  #8: thumbnails .......................   Passed    5.62 sec
+ 9/65 Test  #9: folder_tree ......................   Passed    9.97 sec
+10/65 Test #10: pane_layout ......................   Passed    1.54 sec
+11/65 Test #11: window_slots .....................   Passed   27.60 sec
+12/65 Test #12: folder_grid ......................   Passed  177.75 sec
+13/65 Test #13: input_ui .........................   Passed   70.90 sec
+14/65 Test #14: pathbar_ui .......................   Passed    3.74 sec
+15/65 Test #15: file_operation_service ...........   Passed    2.59 sec
+16/65 Test #16: directory_model ..................   Passed   16.17 sec
+17/65 Test #17: viewport .........................   Passed    0.13 sec
+18/65 Test #18: themes ...........................   Passed    0.56 sec
+19/65 Test #19: platform_integration .............   Passed    0.63 sec
+20/65 Test #20: grid_search ......................   Passed    0.36 sec
+21/65 Test #21: grid_density .....................   Passed    0.23 sec
+22/65 Test #22: ui_settings ......................   Passed    1.38 sec
+23/65 Test #23: fs_watch .........................   Passed   95.43 sec
+24/65 Test #24: fs_watch_budget ..................   Passed   70.41 sec
+25/65 Test #25: late_baseline ....................   Passed    1.88 sec
+26/65 Test #26: fs_watch_ui ......................   Passed    3.17 sec
+27/65 Test #27: favorites ........................   Passed    0.32 sec
+28/65 Test #28: folder_history ...................   Passed    0.11 sec
+29/65 Test #29: shortcuts_help ...................   Passed    0.70 sec
+30/65 Test #30: filter ...........................   Passed    3.10 sec
+31/65 Test #31: cache ............................   Passed    6.62 sec
+32/65 Test #32: io_scheduler .....................   Passed    0.27 sec
+33/65 Test #33: metadata .........................   Passed    0.14 sec
+34/65 Test #34: animation ........................   Passed    0.48 sec
+35/65 Test #35: mutation .........................   Passed    0.21 sec
+36/65 Test #36: copy_move ........................   Passed    1.23 sec
+37/65 Test #37: copy_safety ......................   Passed    0.66 sec
+38/65 Test #38: format ...........................   Passed    0.12 sec
+39/65 Test #39: monitor_output ...................   Passed    2.49 sec
+40/65 Test #40: recovery .........................   Passed   13.17 sec
+41/65 Test #41: recovery_startup .................   Passed    0.54 sec
+42/65 Test #42: recovery_controller ..............   Passed   15.07 sec
+43/65 Test #43: recovery_process .................   Passed   28.16 sec
+44/65 Test #44: tabs_recovery ....................   Passed   66.53 sec
+45/65 Test #45: contract_headers .................   Passed    0.10 sec
+46/65 Test #46: monitor_customization ............   Passed    8.47 sec
+47/65 Test #47: monitor_customization_ui .........   Passed   19.89 sec
+48/65 Test #48: translation_coverage_ui ..........   Passed   21.58 sec
+49/65 Test #49: layout_presets_ui ................   Passed   26.57 sec
+50/65 Test #50: command_routing ..................   Passed    7.27 sec
+51/65 Test #51: command_handlers_ui ..............   Passed   34.00 sec
+52/65 Test #52: reference_pin ....................   Passed   26.67 sec
+53/65 Test #53: reference_pin_native .............   Passed   27.32 sec
+54/65 Test #54: export_ui ........................   Passed   29.28 sec
+55/65 Test #55: theme_contrast ...................   Passed    4.90 sec
+56/65 Test #56: high_contrast_ui .................   Passed    4.68 sec
+57/65 Test #57: stack_confirm_ui .................   Passed  139.53 sec
+58/65 Test #58: build_info .......................   Passed    0.26 sec
+59/65 Test #59: provenance_configure .............   Passed   14.80 sec
+60/65 Test #60: docker_build_args ................   Passed   15.72 sec
+61/65 Test #61: resource_ledger ..................   Passed    0.32 sec
+62/65 Test #62: metadata_safety ..................   Passed    0.43 sec
+63/65 Test #63: platform_terminal_launch .........   Passed    3.80 sec
+64/65 Test #64: literal_text_ui ..................   Passed    8.36 sec
+65/65 Test #65: decode_client ....................   Passed    1.57 sec
+100% tests passed, 0 tests failed out of 65
+Total Test time (real) = 1046.65 sec

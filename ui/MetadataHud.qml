@@ -47,6 +47,7 @@ Rectangle {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: qsTr("Metadata")
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.textTitle
@@ -98,6 +99,7 @@ Rectangle {
                 spacing: Theme.gapXs
 
                 Text {
+                    textFormat: Text.PlainText
                     text: root.model ? root.model.cameraSummary : ""
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.textBody
@@ -109,6 +111,7 @@ Rectangle {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     text: root.model ? root.model.exposureSummary : ""
                     font.family: Theme.monoFamily
                     font.pixelSize: Theme.textSmall
@@ -119,6 +122,7 @@ Rectangle {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     text: root.model ? root.model.dimensionsSummary : ""
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.textSmall
@@ -140,6 +144,7 @@ Rectangle {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         text: root.model ? root.model.locationSummary : ""
                         font.family: Theme.monoFamily
                         font.pixelSize: Theme.textCaption
@@ -192,6 +197,7 @@ Rectangle {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         id: pillText
                         anchors.centerIn: parent
                         text: pill.label
@@ -220,6 +226,7 @@ Rectangle {
             visible: root.model && root.model.count > 0
 
             Text {
+                textFormat: Text.PlainText
                 text: qsTr("%1 tags").arg(root.model ? root.model.count : 0)
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.textCaption
@@ -228,6 +235,7 @@ Rectangle {
             }
 
             Text {
+                textFormat: Text.PlainText
                 visible: searchField.text.length > 0
                 text: qsTr("filtered")
                 font.family: Theme.fontFamily
@@ -276,6 +284,7 @@ Rectangle {
                             spacing: Theme.gapXs
 
                             Text {
+                                textFormat: Text.PlainText
                                 text: model.label || model.key || ""
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.textSmall
@@ -294,6 +303,7 @@ Rectangle {
                                 visible: (model.category || "").length > 0
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     id: catText
                                     anchors.centerIn: parent
                                     text: model.category || ""
@@ -305,6 +315,7 @@ Rectangle {
                         }
 
                         Text {
+                            textFormat: Text.PlainText
                             text: model.value || model.rawValue || ""
                             font.family: Theme.monoFamily
                             font.pixelSize: Theme.textSmall
@@ -348,6 +359,7 @@ Rectangle {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     text: searchField.text.length > 0 ? qsTr("No tags match filter") : qsTr("No metadata available")
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.textBody
@@ -381,6 +393,7 @@ Rectangle {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     text: qsTr("Reading metadata...")
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.textSmall

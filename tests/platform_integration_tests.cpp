@@ -26,6 +26,12 @@ class PlatformIntegrationTests : public QObject {
         QVERIFY(platform_fixture::samePath(capture.nativeRecords.first().value("cwd").toString(),
                                            workingDirectory.isEmpty()?directory:workingDirectory));
     }
+    // SAFETY-02: system programs are started by the full path Windows reports, never by name.
+    static QString systemProgram(UINT(WINAPI* folder)(LPWSTR,UINT),const QString& relative) {
+        wchar_t buffer[MAX_PATH+1]{};folder(buffer,MAX_PATH+1);return QString::fromWCharArray(buffer)+relative;
+    }
+    static QString explorer(){return systemProgram(&GetSystemWindowsDirectoryW,"\\explorer.exe");}
+    static QString powershell(){return systemProgram(&GetSystemDirectoryW,"\\WindowsPowerShell\\v1.0\\powershell.exe");}
     void verifyShell() {
         const auto& capture=platform_fixture::state().shell;
         QCOMPARE(capture.calls,1);QCOMPARE(capture.count,UINT(1));QCOMPARE(capture.flags,DWORD(0));
@@ -61,7 +67,7 @@ private slots:
         QVERIFY(platform_fixture::state().launches.isEmpty());QCOMPARE(platform_fixture::state().shell.calls,0);
     }
     void revealDirectoryNativeArgumentRoundtrip() {
-        QVERIFY(glancelot::PlatformIntegration::revealInFileManager(directory));verify("explorer.exe",{native(directory)});
+        QVERIFY(glancelot::PlatformIntegration::revealInFileManager(directory));verify(explorer(),{native(directory)});
         QCOMPARE(platform_fixture::state().shell.calls,0);
     }
     void revealFileNativeSuccessBalancesNewSta() {
@@ -82,7 +88,7 @@ private slots:
     void revealFileNativeFailureFallsBackToCapturedExplorer() {
         platform_fixture::state().shell.result=E_FAIL;
         QVERIFY(glancelot::PlatformIntegration::revealInFileManager(photo));verifyShell();
-        verify("explorer.exe",{"/select,",native(photo)});verifyApartmentUninitialized();
+        verify(explorer(),{"/select,",native(photo)});verifyApartmentUninitialized();
     }
     void terminalDirectoryAndFileParentRoundtrip_data() {
         QTest::addColumn<bool>("file");QTest::newRow("directory")<<false;QTest::newRow("file")<<true;
@@ -114,7 +120,7 @@ private slots:
             QCOMPARE(capture.launches.first().workingDirectory,native(directory));
         }
         // SAFETY-01: PowerShell's only command is constant; the folder is just its working directory.
-        QCOMPARE(capture.launches.last().program,QString("powershell.exe"));
+        QCOMPARE(capture.launches.last().program,powershell());
         QCOMPARE(capture.launches.last().arguments,QStringList({"-NoExit","-Command","Set-Location -LiteralPath ([Environment]::CurrentDirectory)"}));
         QCOMPARE(capture.launches.last().workingDirectory,native(directory));
         QCOMPARE(capture.nativeRecords.size(),psSucceeds?1:0);QVERIFY2(capture.error.isEmpty(),qPrintable(capture.error));
