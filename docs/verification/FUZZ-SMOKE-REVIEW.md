@@ -42,6 +42,8 @@ None.
 
 **Forks and reruns (read).** The job needs no secret and only read access, so forks get the same result. Rerunning failed jobs keeps `guard`'s outputs and runs `ci-ok` again.
 
+**Results from before this lands (read).** Branch protection doesn't require a branch to be up to date, so an open pull request keeps a green `ci-ok` that never ran `fuzz-smoke`. `scripts/lead-merge.ps1` closes this for code: it refuses a head that lacks non-docs changes from `main`, and `build.yml` counts as one. Merging `main` in then runs the new workflow. A merge made without the script would skip that check.
+
 ## Security (read)
 
 - `actions/checkout` and `actions/cache` are pinned by commit, and both commits match their named tags (checked through the API).
@@ -53,7 +55,7 @@ None.
 
 - `generate.py --check` exits 0. Files written by a copy of the script in an empty folder are identical to the 14 committed ones.
 - All text in the script is made up: "Example", "Synthetic", "Nobody", the date 2000-01-01 and simple GPS numbers.
-- Each of the nine regressions matches a payload in `tests/metadata_safety_tests.cpp`, which merged with its fix in PR 34.
+- Read against `tests/metadata_safety_tests.cpp`, which merged with the fixes in PR 34: all nine regressions use the hostile values of a case there. The exposure and GPS inputs split one test payload in two, and the two WebP inputs carry a real RIFF size where the test writes 0.
 
 ## Fail-before proof (read)
 
