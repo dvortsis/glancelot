@@ -6,9 +6,17 @@ When the lead runs locally on this PC, its local tester runs the full gates dire
 
 Cloud sessions cannot run `scripts/build.ps1 -Test` themselves. To get a real Windows gate, the lead pushes a branch named `gate/<name>`. The `windows-gate` workflow (`.github/workflows/windows-gate.yml`) then runs on this machine as a self-hosted runner:
 
-1. It creates a temporary worktree of `C:\src\Github\Glancelot` at the pushed commit.
-2. Under the machine gate lock, it runs the full Windows gate and then the Docker gate.
-3. It writes a pass/fail summary, uploads the logs, and removes the worktree.
+1. It checks out the pushed commit in the runner's own work folder. Nothing depends on where any other checkout of the repository lives.
+2. It installs Qt 6.8.3 (`win64_msvc2022_64`, the Dockerfile's modules and archives) once into the runner's tool cache, `<runner>\_work\_tool\glancelot-qt`. It tries `download.qt.io` first and a mirror second. aqt checks every archive's hash either way.
+3. Under the machine gate lock, it runs the full Windows gate and then the Docker gate.
+4. It writes a pass/fail summary and a test report, and uploads the logs, the CTest JUnit XML and the QTest result files.
+
+The gate also runs two opt-in suites that ordinary builds skip:
+
+| Variable | Set by | Effect |
+|---|---|---|
+| `GLANCELOT_TRASH_SMOKE=1` | the workflow | The Recycle Bin smoke tests in `file_operation_service` trash a few generated, GUID-named files. They are printed by name and can be emptied from the Recycle Bin. |
+| `GLANCELOT_CROSS_VOLUME_DIR` | the repository variable of the same name (*Settings → Secrets and variables → Actions → Variables*) | The cross-volume overwrite-move test in `copy_move` runs in a folder on another local volume. Unset, the test skips, and the gate summary says so. |
 
 The workflow refuses any commit that does not contain merge `334065e` (the Windows native fixture hold).
 
@@ -17,17 +25,25 @@ The same push also starts the **hosted-windows (advisory)** job on a GitHub-host
 The hosted job only catches MSVC compile errors and most test failures early. It never qualifies a packet:
 
 - it has no GPU (it renders with the WARP software rasterizer);
-- its timing is noisy on 4 shared vCPUs, so the budget tests flake there;
+- its timing is noisy on 4 shared vCPUs. The `build.yml` viewer jobs therefore set `GLANCELOT_BUDGET_ADVISORY=1`: a missed timing budget (`tests/budget_assert.hpp`) is a warning there, while every functional assertion in the budget suites still fails the run. The gate leaves the variable unset, so budgets are strict;
 - its native desktop session is not guaranteed.
 
 A failure seen only on the hosted job is triaged against the authoritative **lead-windows-gate** job before anyone acts on it.
+
+Every job that runs the viewer suite (the two `build.yml` viewer jobs, Windows and Linux, and both gate jobs) ends with `scripts/ci/ctest_report.py`. It reads every attempt from `Testing/Temporary/LastTest.log` and the QTest result files, and writes to the run summary:
+
+- each failed test, with the QTest functions that failed (also an `::error::` annotation);
+- each test that passed only on a retry (`--repeat until-pass:2` in `build.yml`), as a `::warning::` annotation, so a flake is visible instead of hidden by the retry. The retry overwrites the QTest result file, so the function that failed first is not named;
+- each timing budget missed on a hosted runner, as a `::warning::` annotation.
+
+The JUnit XML (`ctest-junit.xml`), `LastTest.log` and the `*-results.txt` files are uploaded as run artifacts. Evidence in the repository links the run instead of copying raw logs.
 
 ## One-time setup (owner, on this machine)
 
 The repository is public, so these steps are done by hand.
 
 1. **Lock down fork workflows.** In GitHub, open the repository's *Settings → Actions → General*. Under *Approval for running fork pull request workflows from contributors*, choose **Require approval for all external contributors**. Never add a `pull_request` trigger to `windows-gate.yml`: pull-request workflows would run untrusted code on this PC.
-2. **Install the runner.**
+2. **Install the runner.** Python 3 must be on the PATH as `python`, and the runner must run under the same Windows account as local builds: another account cannot remove this account's stale lock files.
    1. Open *Settings → Actions → Runners → New self-hosted runner → Windows x64*.
    2. In a new empty folder, `C:\actions-runner-glancelot`, run the download, hash-check and extract commands that page shows.
    3. Configure:
@@ -55,6 +71,7 @@ The repository is public, so these steps are done by hand.
    ```
 
    It should appear as a run, take the gate lock (check it with `scripts/gate-lock.ps1 -Status`) and finish with a summary.
+6. **Optional: a second volume.** To run the cross-volume test, create an empty folder on another local drive and set the repository variable `GLANCELOT_CROSS_VOLUME_DIR` to it.
 
 While a gate runs, avoid starting other full gates or heavy builds on this machine. Several tests have wall-clock budgets.
 
@@ -89,16 +106,16 @@ gh api -X DELETE repos/dvortsis/glancelot/branches/main/protection
 
 ## Local capacity and inbox (lead)
 
-Two read-mostly helpers for the lead on this PC, both run from the main checkout in one PowerShell 7 process.
+Two read-mostly helpers for the lead on this PC, run from any checkout of the repository in one PowerShell 7 process.
 
 **Build slots.** `scripts/build-slot.ps1` caps local builds at three at once and keeps builds and full gates apart.
 
 ```powershell
-& C:\src\Github\Glancelot\scripts\build-slot.ps1 -Branch claude/x -Run { cmake --build build-claude-x }
-& C:\src\Github\Glancelot\scripts\build-slot.ps1 -Status
+& <repo>\scripts\build-slot.ps1 -Branch claude/x -Run { cmake --build build-claude-x }
+& <repo>\scripts\build-slot.ps1 -Status
 ```
 
-- Each slot is a file `glancelot-build-slot-<n>.json` in the git common dir of the current directory's repository (`git rev-parse --git-common-dir`). It records pid, host, branch, cwd and start time. Run the scripts from inside the Glancelot checkout or one of its worktrees, or they use another repository's lock area.
+- Each slot is a file `glancelot-build-slot-<n>.json` in the machine-wide lock directory: `$env:GLANCELOT_LOCK_DIR` when set, otherwise `%ProgramData%\Glancelot\locks` on Windows and `/tmp/glancelot-locks` elsewhere. Every checkout, worktree and the gate runner on the machine share it. It is never under `%APPDATA%` or `%LOCALAPPDATA%`, which some desktop apps redirect per app. Each file records pid, host, branch, cwd and start time.
 - Every claim (slot, gate ticket, gate `owner.json`) is an exclusive file create (`FileMode.CreateNew`). The holder keeps the file open until it releases, so exactly one process wins a claim and, on Windows, a live holder's file cannot be deleted. On release the holder empties the file through its handle, closes it and deletes it, retrying while another reader has it open.
 - `-Run` waits for a free slot, up to `-TimeoutMinutes` (default 120). A claim is stale when its holder process is dead, its PID now belongs to a later process, or nobody holds the claim file open any more (a leftover from a release); a live build keeps its slot however long it runs. `-StaleHours` (default 6) applies only to records from another host. A stale file is removed only if a re-read still shows the record judged stale. The scripts never kill processes.
 - A full gate and a build never overlap, in either direction:
@@ -116,7 +133,7 @@ Two read-mostly helpers for the lead on this PC, both run from the main checkout
 - Nested calls in the same process, or in a child of the slot holder, reuse the slot (`GLANCELOT_BUILD_SLOT_HELD`).
 - Use one slot count for every caller: `-Slots` (default 3) or `$env:GLANCELOT_BUILD_SLOTS`. A caller only looks at slots 1 to N.
 - `gate-lock.ps1 -Status` and `build-slot.ps1 -Status` both show the gate lock, queued gate tickets and every slot; stale files are listed but not counted. The shared lock code is `scripts/lock-common.ps1`.
-- A gate run through an older checkout's `gate-lock.ps1` does not know about slots. Run gates through the main checkout's script.
+- A gate run through a `gate-lock.ps1` older than the machine-wide lock directory uses its repository's git directory instead and does not see these locks. Run gates through a current checkout's script.
 
 **Inbox.** `scripts/lead-inbox.ps1` fetches with `--prune` and prints one row per `origin/claude/*` packet branch. It is read-only.
 

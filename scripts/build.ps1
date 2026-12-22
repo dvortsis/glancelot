@@ -1,4 +1,5 @@
-param([string]$BuildDir = 'build', [string]$QtRoot = '', [switch]$Test, [switch]$CoreOnly, [switch]$Package)
+param([string]$BuildDir = 'build', [string]$QtRoot = '', [switch]$Test, [switch]$CoreOnly, [switch]$Package,
+      [string[]]$CtestArgs = @())  # extra ctest arguments, e.g. --output-junit for CI evidence
 $ErrorActionPreference = 'Stop'
 # Full test gates are serialized machine-wide (AGENTS.md gate lock); scripts/gate-lock.ps1 is re-entrant.
 if ($Test -and $env:GLANCELOT_GATE_LOCK_HELD -ne "$PID") {
@@ -37,7 +38,7 @@ else { $configureArgs += @('-DGLANCELOT_BUILD_VIEWER=ON', "-DCMAKE_PREFIX_PATH=$
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 & cmake --build $BuildDir --parallel 4
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
-if ($Test) { & ctest --test-dir $BuildDir --output-on-failure; if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' } }
+if ($Test) { & ctest --test-dir $BuildDir --output-on-failure @CtestArgs; if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' } }
 if ($Package) {
     & cmake --install $BuildDir --prefix (Join-Path $repoRoot 'dist\Glancelot')
     if ($LASTEXITCODE -ne 0) { throw 'Deploy failed.' }

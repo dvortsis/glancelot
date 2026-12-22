@@ -17,11 +17,12 @@ jobs:
     outputs:
       code: ${{ steps.check.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - run: python3 -m pip install --disable-pip-version-check pyyaml==6.0.2
       - run: python3 scripts/ci/test_pr_guard.py
+      - run: python3 scripts/ci/test_ctest_report.py
       - id: check
         env:
           PR: ${{ github.event.pull_request.number }}
@@ -45,7 +46,7 @@ jobs:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: cmake -S . -B build -DGLANCELOT_BUILD_VIEWER=OFF -DBUILD_TESTING=ON
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
@@ -53,9 +54,13 @@ jobs:
     needs: guard
     if: ${{ !cancelled() && needs.guard.outputs.code == 'true' }}
     runs-on: windows-2022
+    env:
+      # Shared 4-vCPU runner without a GPU: timing budgets warn instead of failing (tests/budget_assert.hpp), while
+      # every functional assertion in the budget suites blocks. The authoritative gate keeps the budgets strict.
+      GLANCELOT_BUDGET_ADVISORY: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: jurplel/install-qt-action@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
@@ -63,13 +68,55 @@ jobs:
           cache: true
       - run: cmake -S . -B build -DBUILD_TESTING=ON
       - run: cmake --build build --config Release --parallel 4
-      # Shared 4-vCPU runner: one retry for timing noise. Budget tests are advisory here; the local full gate enforces them.
-      - run: ctest --test-dir build -C Release --output-on-failure -LE budget --repeat until-pass:2
-      - name: Budget tests (advisory on hosted runners)
-        continue-on-error: true
-        run: ctest --test-dir build -C Release --output-on-failure -L budget
+      # One run for the whole suite, budget tests included, with one retry for timing noise. Retried passes are
+      # listed by the report step, so a flake stays visible.
+      - name: Tests
+        run: ctest --test-dir build -C Release --output-on-failure --repeat until-pass:2 --output-junit ctest-junit.xml
+      - name: Test report
+        if: ${{ !cancelled() }}
+        run: python scripts/ci/ctest_report.py --build-dir build --title "Windows viewer tests"
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: viewer-windows-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/ctest-junit.xml
+            build/*-results.txt
+            build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+  linux-viewer:
+    needs: guard
+    if: ${{ !cancelled() && needs.guard.outputs.code == 'true' }}
+    runs-on: ubuntu-24.04
+    env:
+      GLANCELOT_BUDGET_ADVISORY: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # scripts/linux-bootstrap.sh installs Qt into ~/Qt unless it is already complete there.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Qt
+          key: qt-6.8.3-linux_gcc_64-qtbase-qtdeclarative-qtshadertools-qtimageformats-icu-aqt3.3.0
+      - name: Packages, Qt and build
+        run: scripts/linux-bootstrap.sh --no-tests --jobs 4
+      - name: Tests (offscreen)
+        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure --repeat until-pass:2 --output-junit ctest-junit.xml
+      - name: Test report
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/ctest_report.py --build-dir build --title "Linux viewer tests"
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: viewer-linux-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/ctest-junit.xml
+            build/*-results.txt
+            build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
   ci-ok:
-    needs: [guard, core, viewer]
+    needs: [guard, core, viewer, linux-viewer]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -78,24 +125,25 @@ jobs:
           GUARD: ${{ needs.guard.result }}
           CORE: ${{ needs.core.result }}
           VIEWER: ${{ needs.viewer.result }}
+          LINUX: ${{ needs.linux-viewer.result }}
           CODE: ${{ needs.guard.outputs.code }}
           PR: ${{ github.event.pull_request.number }}
           ATTEMPT: ${{ github.run_attempt }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          echo "guard=$GUARD core=$CORE viewer=$VIEWER code=$CODE"
+          echo "guard=$GUARD core=$CORE viewer=$VIEWER linux-viewer=$LINUX code=$CODE"
           if [ "$GUARD" != success ]; then echo "::error::guard did not pass"; exit 1; fi
-          if [ "$CODE" != true ] && [ "$CORE" = skipped ] && [ "$VIEWER" = skipped ]; then exit 0; fi
-          if [ "$CORE" = success ] && [ "$VIEWER" = success ]; then exit 0; fi
+          if [ "$CODE" != true ] && [ "$CORE" = skipped ] && [ "$VIEWER" = skipped ] && [ "$LINUX" = skipped ]; then exit 0; fi
+          if [ "$CORE" = success ] && [ "$VIEWER" = success ] && [ "$LINUX" = success ]; then exit 0; fi
           # A failure the lead has shown is also red on main, or a known flake with a fix PR open, in code this
           # pull request does not touch. The lead labels the PR, says so in a comment and reruns the failed jobs,
           # so the label counts only on a rerun: a new push has to fail again and be looked at again. A cancelled
           # build is never accepted. Labels are read here, not from the event, because a rerun replays the old event.
-          case "$CORE $VIEWER" in *cancelled*|*skipped*) echo "::error::core=$CORE viewer=$VIEWER"; exit 1;; esac
+          case "$CORE $VIEWER $LINUX" in *cancelled*|*skipped*) echo "::error::core=$CORE viewer=$VIEWER linux-viewer=$LINUX"; exit 1;; esac
           if [ -n "$PR" ] && [ "$ATTEMPT" -gt 1 ] && gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx ci-known-red; then
             echo "::warning::build failure accepted by the ci-known-red label; see the PR comment"
             exit 0
           fi
-          echo "::error::core=$CORE viewer=$VIEWER"
+          echo "::error::core=$CORE viewer=$VIEWER linux-viewer=$LINUX"
           exit 1

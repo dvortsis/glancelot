@@ -1,5 +1,8 @@
 # Shared helpers for gate-lock.ps1 and build-slot.ps1 (dot-sourced; not run directly). All lock files are
-# machine-local, in the git common dir of the current directory's repository, so every worktree sees them:
+# machine-local, in one machine-wide lock directory, so every checkout, worktree and the self-hosted gate runner on
+# this machine see the same locks:
+#   $env:GLANCELOT_LOCK_DIR when set, otherwise %ProgramData%\Glancelot\locks on Windows (never %APPDATA% or
+#   %LOCALAPPDATA%, which some desktop apps virtualise per app) and /tmp/glancelot-locks elsewhere.
 #   glancelot-gate-lock\owner.json      the full-gate lock (the directory is kept for older gate-lock.ps1 copies)
 #   glancelot-build-slot-<n>.json       one file per held build slot
 #   glancelot-gate-pending-<ticket>.json  a gate request waiting to start (FIFO ticket); new build slots wait while one exists
@@ -7,10 +10,12 @@
 # exactly one process wins and, on Windows, a live holder's file cannot be deleted. A record on this host is stale
 # only when its PID is dead or now belongs to a later process; -StaleHours applies only to records from another
 # host. Stale files are removed only after a re-read shows the same record. Nothing here kills processes.
-$commonDir = git rev-parse --path-format=absolute --git-common-dir 2>$null
-if ($LASTEXITCODE -ne 0 -or -not $commonDir) { $commonDir = Join-Path (Split-Path $PSScriptRoot -Parent) '.git' }
+$lockDir = if ($env:GLANCELOT_LOCK_DIR) { $env:GLANCELOT_LOCK_DIR }
+           elseif ($env:OS -eq 'Windows_NT') { Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Glancelot\locks' }
+           else { '/tmp/glancelot-locks' }
+[void][IO.Directory]::CreateDirectory($lockDir)
 $machine = [Environment]::MachineName
-$gateLock = Join-Path $commonDir 'glancelot-gate-lock'
+$gateLock = Join-Path $lockDir 'glancelot-gate-lock'
 $gateOwnerFile = Join-Path $gateLock 'owner.json'
 $slotPrefix = 'glancelot-build-slot-'
 $pendingPrefix = 'glancelot-gate-pending-'
@@ -103,7 +108,7 @@ function Remove-StaleLockFile([string]$path, $judged) {
 function Get-LiveLocks([string]$prefix, [double]$staleHours, $ignoreIds) {
     # Live slot or pending files, minus those whose holder PID is in $ignoreIds on this host. A stale file is
     # skipped only once it is actually removed; one that cannot be removed (a live holder) still counts.
-    foreach ($f in Get-ChildItem -LiteralPath $commonDir -Filter "$prefix*.json" -File -ErrorAction SilentlyContinue) {
+    foreach ($f in Get-ChildItem -LiteralPath $lockDir -Filter "$prefix*.json" -File -ErrorAction SilentlyContinue) {
         $o = Read-LockJson $f.FullName
         if ((Test-LockStale $o $f.FullName $staleHours) -and (Remove-StaleLockFile $f.FullName $o)) { continue }
         if ($o -and $null -ne $ignoreIds -and $o.host -eq $machine -and $ignoreIds.Contains([int]$o.pid)) { continue }
@@ -139,7 +144,7 @@ function Show-LockStatus([double]$staleHours, [int]$slots) {
     "gate lock: $(switch ($g.state) { 'free' { 'free' } 'stale' { 'stale (the next gate-lock.ps1 request removes it)' }
         default { "held by $($g.owner.holder) on $($g.owner.branch) (pid $($g.owner.pid)) since $($g.owner.started)" } })"
     $rows = foreach ($prefix in $pendingPrefix, $slotPrefix) {
-        foreach ($f in Get-ChildItem -LiteralPath $commonDir -Filter "$prefix*.json" -File -ErrorAction SilentlyContinue | Sort-Object Name) {
+        foreach ($f in Get-ChildItem -LiteralPath $lockDir -Filter "$prefix*.json" -File -ErrorAction SilentlyContinue | Sort-Object Name) {
             $o = Read-LockJson $f.FullName
             [pscustomobject]@{ kind = $(if ($prefix -eq $slotPrefix) { "slot $($f.BaseName.Substring($prefix.Length))" } else { "gate ticket $(Get-TicketNumber $f.Name)" })
                 state = $(if (Test-LockStale $o $f.FullName $staleHours) { 'stale' } else { 'live' })
@@ -150,7 +155,7 @@ function Show-LockStatus([double]$staleHours, [int]$slots) {
     $held = @($live | Where-Object { $_.kind -like 'slot*' }).Count
     $queued = @($live | Where-Object { $_.kind -like 'gate ticket*' }).Count
     $stale = @($rows).Count - $live.Count
-    "build slots: $held held of $slots; gate requests queued: $queued; stale files: $stale (the next request removes them) (files in $commonDir)"
+    "build slots: $held held of $slots; gate requests queued: $queued; stale files: $stale (the next request removes them) (files in $lockDir)"
     if ($rows) { $rows | Format-Table -AutoSize | Out-String -Width 200 }
 }
 
@@ -168,12 +173,12 @@ function New-GateTicket($record, [double]$staleHours) {
         foreach ($r in Get-LiveLocks $pendingPrefix $staleHours $null) {
             $n = Get-TicketNumber $r.file; if ($null -ne $n -and $n -gt $max) { $max = $n }
         }
-        if ($max + 1 + $try -gt 99999999) { throw "Gate ticket numbers exhausted in $commonDir; remove stale gate-pending files" }
+        if ($max + 1 + $try -gt 99999999) { throw "Gate ticket numbers exhausted in $lockDir; remove stale gate-pending files" }
         $ticket = $max + 1 + $try
-        $path = Join-Path $commonDir ('{0}{1:D8}.json' -f $pendingPrefix, $ticket)
+        $path = Join-Path $lockDir ('{0}{1:D8}.json' -f $pendingPrefix, $ticket)
         $record['ticket'] = $ticket
         $stream = Open-LockFile $path $record
         if ($stream) { return [pscustomobject]@{ ticket = $ticket; path = $path; stream = $stream } }
     }
-    throw "Cannot take a gate ticket in $commonDir"
+    throw "Cannot take a gate ticket in $lockDir"
 }

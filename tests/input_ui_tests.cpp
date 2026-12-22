@@ -31,6 +31,7 @@
 #include <QWheelEvent>
 #include <QWindow>
 #include <QtTest>
+#include "budget_assert.hpp"
 
 #include "ui_test_support.hpp"
 #include <QAccessible>
@@ -191,7 +192,8 @@ private slots:
         QElapsedTimer elapsed; elapsed.start();
         QTest::keyClick(h.window, Qt::Key_K); QTRY_VERIFY(pending());
         QTRY_VERIFY_WITH_TIMEOUT(!pending(), 4000);
-        QVERIFY2(elapsed.elapsed() >= 1300 && elapsed.elapsed() < 3500, qPrintable(QString::number(elapsed.elapsed())));
+        QVERIFY2(elapsed.elapsed() >= 1300, qPrintable(QString::number(elapsed.elapsed())));
+        GLANCELOT_BUDGET_VERIFY2(elapsed.elapsed() < 3500, qPrintable(QString::number(elapsed.elapsed())));
         const int rotation = canvas->rotation();
         QCOMPARE(rotation, 180); // the first key alone did nothing
         // Escape abandons it without doing anything else.
