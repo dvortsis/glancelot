@@ -1,0 +1,135 @@
+# FAILED-OPEN-CLEAR handoff
+
+Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code (Opus) subagent. It did not review this packet.
+
+| | |
+| --- | --- |
+| Branch / PR | `claude/failed-open-clear`, PR 55 |
+| Base | `2eb79604e17dd156d4c83b06ec3031d0cbc85c71` (`origin/main`), not stacked |
+| Code tip | `bb6bc0dce44f38317619f5eea8e88c6c1d621214` (the commit after it only adds this file) |
+
+The ui-design-skills were read before the QML edits (application-interface-design, layout-spacing, typography-ui, iconography-ui, component-geometry, motion-ui; responsive-layout and design-review in part).
+
+## What the person sees
+
+**A photo that cannot be opened.** The canvas and the size label clear. Zoom, Fit and Rotate are disabled, as buttons and as commands. The canvas shows the file's name and one reason, in the Both view's design, and it stays when the bars hide.
+
+| Case | Reason |
+| --- | --- |
+| Empty file | This file is empty (0 bytes). Copy or download it again. |
+| Cut short | This photo is damaged or incomplete. Try another copy of the file. If even the size can't be read: This photo is damaged or incomplete, or it is more than 32,768 pixels on one side. Try another copy of the file. **Exception:** a JPEG cut in its pixel data still opens, with the part that arrived (see the open question). |
+| One side over 32,768 pixels | The same sentence, because the worker reports both cases with one message. |
+| Too many pixels | This photo is too large. Glancelot opens photos of up to about 67 megapixels. |
+| File gone | This file is no longer there. It may have been moved, renamed or deleted. |
+| No permission, or in use | Glancelot can't read this file. Check that you have permission to open it and that no other program is using it. |
+| Extension not supported | Glancelot can't open this type of file. Choose a photo, such as a JPEG or PNG. |
+| Supported extension, other content | This file isn't a photo Glancelot can read. It may be damaged, or its name may have the wrong extension. |
+| Not enough memory | There isn't enough free memory to open this photo. Close other programs, then open it again. |
+| Timeout, decoder stopped or missing, malformed reply | One plain sentence each; the worker's raw text goes to the trace only. |
+
+**The photo on screen changes on disk and can't be read again.** The picture stays, and zoom, Fit and Rotate keep working. If it still can't be read once it settles, a message stays at the top of the canvas: "This photo changed on disk, and the new version can't be shown." plus the reason. It goes when the photo can be read again or another one opens.
+
+**Notices.** A success keeps the check mark, a refusal has the information icon, and a failure has the alert icon.
+
+## How it works
+
+- `ViewerController::fail()` is the only place that clears. It announces a failed open through the existing `viewCommand` signal (`"open-failed"`; `"reload-failed"` for the other case), so no shared header changed. `Main.qml` keeps the reason, because any later note replaces `viewer.status`.
+- **Open or reload.** An automatic re-read of the path whose pixels are on screen is a reload. Everything else is an open: another photo, a first load, F5, or opening the same file again.
+- **Settled rule for a reload.** Each failed re-read restarts one 3-second timer, and any `open()` stops it. When it fires, the message shows only if the path is still the one shown, nothing is loading and the photo isn't ready. Three seconds covers the watcher's longest debounce (500 ms) plus its poll (2 s).
+- `imageReady` stays false for a kept picture, so commands that act on the file follow the rules they had.
+
+## Decisions taken
+
+1. Reused the Both view's state panel. Alternative: a second component with the same design.
+2. The error stays while the same bad file is read again automatically, so it doesn't blink.
+3. When the error is too tall for the space between the bars (200% text in a 540x360 window), it drops the glyph and is drawn smaller, never below half. Alternative: clipping, or a scroll area that would take the wheel from navigation.
+4. A locked zoom survives a bad file in between.
+5. The next photo loads over the interface background after an error, not over black.
+6. The zoom button shows "–" with no picture.
+7. The reason depends on the watcher's first look at the file. If the decoder finishes first (over 100 ms late), an empty file can briefly show the general reason, until the late baseline's existing second read corrects it. Alternative: checking the file on the UI thread, which could block on a network drive.
+
+## `tests/fs_watch_tests.cpp`
+
+`malformedRevisionReply` and the deadline row of `revisionWorkerSupersededOrTimedOut` call `previous()` from b.png to a.png. Both therefore model a failed open of a photo that isn't on screen, not a reload. They now expect the cleared canvas, and the first also expects the plain reason. The reload case has its own tests, `savedInTwoHalvesNeverShowsTheError` and `aChangeThatStaysUnreadableKeepsThePicture`.
+
+## Grant check
+
+`git diff --name-only 2eb7960..HEAD`: `CMakeLists.txt` (one include, one QML line), `cmake/FailedOpenTests.cmake`, `docs/handoff/FAILED-OPEN-CLEAR-HANDOFF.md`, `src/app/viewer_controller.cpp`, `tests/failed_open_ui_tests.cpp`, `tests/fs_watch_tests.cpp`, `translations/glancelot_en_XA.ts`, `ui/ChangedPhotoNotice.qml` (new), `ui/DeleteFlow.qml`, `ui/Main.qml`. All are granted; `fs_watch_tests.cpp` and `DeleteFlow.qml` by the lead during the task, for the two tests and the notice only. `git merge-tree` reports no conflict with `claude/b1-asset-ui`.
+
+All refusals in `DeleteFlow.qml` pass a kind; none is left over. The catalog lines were added by script in lupdate's format, because no `lupdate` was found on this PC.
+
+## Fail-before evidence
+
+**On the base** (`viewer_controller.cpp`, `Main.qml` and `DeleteFlow.qml` from `2eb7960`, tests from this branch). The ctest run stopped at its 600 s limit, because failing waits are long, so the remaining functions were run directly. Of the theme and size rows, two were run on the base.
+
+```
+stepOntoABadFile, all 7 rows            FAIL (the previous picture is still there)
+failsWhileTheBarsAreHidden, aLaterNoteDoesNotReplaceTheReason, deletedAfterTheListing, notAllowedToRead,
+notEnoughMemory, openedByDialogAndDrop, moveOnByWheelAndFilmstrip
+                                        FAIL (the previous picture is still there)
+unlistedExtensionAsTheFirstOpen         FAIL (no error state on the canvas; status: This alpha supports JPEG, ...)
+failedBeforeTheWindowLoaded             FAIL (previewState not visible)
+bothViewKeepsItsError                   FAIL (This alpha supports JPEG, PNG, ...)
+aChangeThatStaysUnreadableKeepsThePicture  FAIL (changedPhotoNotice not shown)
+theOutputDropsThePreviousPhotoToo       FAIL (p2.png never routed)
+fitsEveryThemeAndSize light-100-1180    FAIL (previewState not visible)
+fitsEveryThemeAndSize light-200-540-both FAIL (the error leaves its pane)
+fs_watch: malformedRevisionReply, all 6 rows, and revisionWorkerSupersededOrTimedOut(deadline)
+                                        FAIL ('viewer.image().isNull()' returned FALSE); Totals: 75 passed, 7 failed
+```
+
+**With one part of the fix taken out,** for tests that pass on the base or fail there only because an object has no name:
+
+```
+fail() clears on a failed reload too    savedInTwoHalvesNeverShowsTheError  FAIL (canvas 0x0, expected 64x48)
+the locked zoom is not saved            zoomLockSurvivesABadFile            FAIL (zoom 1, expected 2.5)
+the notice icon is always "check"       refusalsNeverCarryTheCheckMark      FAIL (reference-pin: check)
+```
+
+**Regression guards, not fail-before.** `aJpegCutInItsPixelsNeverShowsThePreviousPhoto` passes on the base, because the reader accepts the file. In `aLateFailureNeverReplacesANewerPhoto`, the checks that the newer photo stays also hold on the base, where `open()` already cancels the older decode; only the last check, the error for the same file when it is waited for, fails there.
+
+## Test results on this PC
+
+Windows, offscreen, on performance cores, no baseline failures. QTest totals:
+
+```
+On the code tip:
+failed_open_ui            58 passed, 0 failed, 0 skipped
+On 5f39b5c (same product code; only failed_open_ui_tests.cpp changed after it):
+fs_watch                  82 passed, 0 failed, 0 skipped
+command_handlers_ui       34 passed, 0 failed, 0 skipped
+late_baseline, fs_watch_ui, monitor_customization_ui, layout_presets_ui   ctest: Passed
+On 490220f (before open() took the reload flag first):
+input_ui                  35 passed, 0 failed, 1 skipped
+literal_text_ui           79 passed, 0 failed, 0 skipped
+translation_coverage_ui   10 passed, 0 failed, 0 skipped
+stack_confirm_ui          30 passed, 0 failed, 1 skipped
+high_contrast_ui          11 passed, 0 failed, 0 skipped
+export_ui                 55 passed, 0 failed, 0 skipped
+reference_pin             19 passed, 0 failed, 2 skipped
+monitor_output            40 passed, 0 failed, 2 skipped
+command_routing            7 passed, 0 failed, 0 skipped
+cache                     10 passed, 0 failed, 0 skipped
+```
+
+Hosted CI on `5f39b5c` failed in `failed_open_ui` only, on Windows and Linux; everything else passed, the folder-grid tests included. Both causes were in the test. `fitsEveryThemeAndSize` measured the error before its first layout pass; local runs had passed because taking a screenshot forces that pass. It now waits for the layout, and the text fits in all 32 combinations. On Linux, the odd file name contained a slash.
+
+`viewer_acceptance` and `folder_grid` were not run here. `grid_ui_tests.cpp` has tests of the failed preview (`failedAndInaccessiblePreviewStates`, `auditFailedCurrentPhotoCanBeRetriedFromGrid`), so the hosted jobs are their only run; they passed on `5f39b5c`.
+
+`fuzz-smoke` failed on an earlier push, because the new test needed a target that exists only with `BUILD_TESTING`. Its CMake file is now inside `if(BUILD_TESTING)`, and a Windows configure with `-DBUILD_TESTING=OFF` succeeds.
+
+## Screenshots
+
+Offscreen, not committed: 32 theme, contrast, text size, window size and view combinations, plus single cases. The implementer looked at eleven, including the tightest ones, and found nothing clipped in the error state. In a 540x360 window at 200% text, the top bar's file name runs under Settings; this packet doesn't touch the top bar.
+
+## Unverified
+
+- On a real GPU: the software renderer can't draw the canvas, so the kept picture is checked by its pixels, not by eye.
+- Network drives, a real screen reader, and physical displays.
+- "No permission" was tested with a file another handle keeps locked, not with an access rule.
+
+## Open questions for the lead
+
+1. **A JPEG cut in its pixel data opens with the part that arrived.** Qt's reader accepts it, so no error is shown. The same can happen for a moment when another program saves a JPEG in two halves. Refusing it needs a check in the worker, which this packet doesn't own. Should D1B, or a follow-up, take it?
+2. The worker uses one message for "size unreadable" and "over 32,768 pixels". Two messages would allow two exact reasons.
+
