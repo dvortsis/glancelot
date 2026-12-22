@@ -4,7 +4,7 @@ Docs only. Branch `lead/qt-patch-review`, base `c434979656a5ef4e9ede7553284e20a0
 
 **Changed:**
 - `docs/verification/QT-PATCH-REVIEW/README.md` (new): the review
-- `docs/RELEASING.md`: a "Dependency security review" section, and a link to it in step 1 of the release checklist
+- `docs/RELEASING.md`: a "Dependency security review" section, and a line under the release checklist that links to it
 - this file, which the queue row doesn't list; the task asked for it
 
 ## Acceptance

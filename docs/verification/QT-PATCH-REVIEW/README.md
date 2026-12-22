@@ -160,9 +160,9 @@ For the rows that need a fix or are unknown, this table gives only the identifie
 | [tif_jpeg precision check](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html), [OJPEG endless loop](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) | libtiff, JPEG and OJPEG | None given | 4.7.2 | Not affected | Not compiled into the plugin |
 | Other fixes to tools in the [4.7.1](https://libtiff.gitlab.io/libtiff/releases/v4.7.1.html) and [4.7.2](https://libtiff.gitlab.io/libtiff/releases/v4.7.2.html) notes | libtiff, tools | None given | 4.7.1, 4.7.2 | Not affected | Command-line tool, not shipped |
 | [CVE-2026-4775](https://www.cve.org/CVERecord?id=CVE-2026-4775), [libtiff #787](https://gitlab.com/libtiff/libtiff/-/issues/787) | libtiff | 7.8 High | 4.7.2 | Not affected | Needs an image far larger than the 256 MiB allocation limit lets through |
-| [libtiff #830](https://gitlab.com/libtiff/libtiff/-/issues/830) | libtiff | None given | 4.7.2 | Not affected | As above |
-| [libtiff #808](https://gitlab.com/libtiff/libtiff/-/issues/808) | libtiff | None given | 4.7.2 | Not affected | As above |
-| [libtiff #797](https://gitlab.com/libtiff/libtiff/-/issues/797) | libtiff | None given | 4.7.2 | Not affected | As above |
+| [libtiff #830](https://gitlab.com/libtiff/libtiff/-/issues/830) | libtiff | None given | 4.7.2 | Not affected | Needs an image or a tile so wide that the allocation limit refuses the image or the tile's buffer |
+| [libtiff #808](https://gitlab.com/libtiff/libtiff/-/issues/808) | libtiff | None given | 4.7.2 | Not affected | As for #830 |
+| [libtiff #797](https://gitlab.com/libtiff/libtiff/-/issues/797) | libtiff | None given | 4.7.2 | Not affected | Needs a working buffer that the allocation limit refuses |
 | [CVE-2026-12912](https://www.cve.org/CVERecord?id=CVE-2026-12912), [libtiff #824](https://gitlab.com/libtiff/libtiff/-/issues/824) | libtiff | 7.3 High | 4.7.2 | Not affected | The program has to choose a pixel format that Qt never chooses |
 | [CVE-2025-9900](https://www.cve.org/CVERecord?id=CVE-2025-9900), [libtiff #704](https://gitlab.com/libtiff/libtiff/-/issues/704) | libtiff | 8.8 High | 4.7.1 | Not affected | Needs an output height that differs from the file's. Qt passes the file's own size |
 | [Commit 68169402](https://gitlab.com/libtiff/libtiff/-/commit/68169402) | libtiff | None given | 4.7.1 | Not affected | Needs offsets or an output size that Qt never passes |

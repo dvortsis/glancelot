@@ -86,13 +86,15 @@ build(docker): pin the Qt archive checksum
 
 Publishing is outward, so only the lead prepares a release, and only after the user approves that release. Checklist:
 
-1. Start from `main` on a commit that passed the full Windows and Docker gate, with a clean tree, `git fetch --tags`, and the current version read from `CMakeLists.txt`. The [dependency security review](#dependency-security-review) must be done for that commit: a row that is unknown or needs a fix stops the release.
+1. Start from `main` on a commit that passed the full Windows and Docker gate, with a clean tree, `git fetch --tags`, and the current version read from `CMakeLists.txt`.
 2. List commits since the previous tag (`git log --no-merges vPREV..HEAD --format=%s`), check each one's type against its diff, and choose the version from the table above.
 3. Raise the version in `CMakeLists.txt` in a `chore(release): X.Y.Z` PR through the normal merge gate, with the release notes, grouped by `feat`, `fix` and `perf` and naming every breaking change, in `docs/releases/X.Y.Z.md`.
 4. Fuzz the metadata parser for 60 minutes on the merged commit: `gh workflow run build.yml --ref main -f minutes=60`. This is the `fuzz-smoke` job with `-max_len=262144`. It must pass, and the run's head SHA must be the commit you tag. The public log withholds the details of a failure: reproduce it as `tests/fuzz/corpus/README.md` says, keep the input private, and don't tag until it is fixed.
 5. Tag the merged commit `vX.Y.Z` (annotated). Tags are immutable: never move or delete a published tag, and fix a bad release with a new patch.
 6. Build once from that tag with provenance injected, and ship the same artifacts under every name. Docker images get both `X.Y.Z` and `sha-<full SHA>` tags, plus the OCI `version`, `revision` and `created` labels. `latest`, if used at all, is only a convenience alias.
 7. Check the built app's About and `--version` show the version and short SHA, and record the artifacts' digests as the rollback target.
+
+Before step 5, finish the [dependency security review](#dependency-security-review) for the commit to be tagged. A row that is unknown or needs a fix stops the release.
 
 ## Dependency security review
 
@@ -103,10 +105,11 @@ Before each release, check every security issue published for the libraries we s
 3. **Give every entry a row** with its identifier, link, module, severity, first fixed version and result. The result is one of these:
    - *Not affected*: the module isn't shipped, or our code never does what the issue needs. Name the file and line.
    - *Mitigated*: say what limits it.
-   - *Needs a fix*: tell the lead privately first. The public row has only the identifier and the module until the fix ships.
-   - *Unknown*: say so when the sources don't settle it. Never guess an identifier, a version or a severity.
-4. **Check the old reasons again.** A new format, a network feature, rich text, a user-supplied font or a user-written search pattern can turn "not affected" into "affected".
-5. **Rebuild the Linux image without the build cache,** so that it takes in Ubuntu's own fixes.
+   - *Needs a fix*: our code meets the issue's conditions and nothing limits it.
+   - *Unknown*: the sources don't settle it. Never guess an identifier, a version or a severity.
+4. **Keep open rows short in public.** A row that needs a fix or is unknown gets only the identifier, the module and the result, until the fix ships or the question is settled. Send the lead everything else privately, suspicions included. The same goes for commit messages, the pull request, its comments and the handoff: text that is removed later stays in the history.
+5. **Check the old reasons again.** A new format, a network feature, rich text, a user-supplied font or a user-written search pattern can turn "not affected" into "affected".
+6. **Rebuild the Linux image without the build cache,** so that it takes in Ubuntu's own fixes.
 
 | Component | Where to look |
 | --- | --- |
