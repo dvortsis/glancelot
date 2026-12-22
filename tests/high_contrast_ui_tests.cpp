@@ -48,7 +48,8 @@ Window {
 
 // The shared controls whose boundary identifies them (WCAG 1.4.11), plus two preview tiles. `filmstrip` stands in for the
 // FilmstripModel context property: Filmstrip.qml resolves it through this document's context. Its thumbnail URLs name no
-// registered provider, so every tile stays on its loading placeholder.
+// registered provider, so every tile stays on its loading placeholder. The URL is assembled because a quoted "image:" plus a
+// slash pair inside this raw string makes moc 6.8.3 drop the whole file ("No relevant classes found").
 const char* const controlsWindow=R"(
 import QtQuick
 import QtQuick.Window
@@ -60,7 +61,7 @@ Window {
         id: filmstrip
         property int currentRow: 0
         property int epoch: 1
-        function thumbnailSource(path, edge, epoch) { return "image://e6-no-provider/" + path }
+        function thumbnailSource(path, edge, epoch) { return "image:" + "/".repeat(2) + "e6-no-provider/" + path }
         ListElement { name: "a.jpg"; path: "e6/a.jpg"; isCurrent: true }
         ListElement { name: "b.jpg"; path: "e6/b.jpg"; isCurrent: false }
     }
@@ -320,15 +321,20 @@ private slots:
         for(bool dark:{false, true}) {
             h.theme.setFamily("slate-ice"); h.theme.setMode(dark ? "dark" : "light"); QCoreApplication::processEvents();
             QVERIFY(h.token("placeholder")!=h.token("hover"));
-            QTRY_VERIFY_WITH_TIMEOUT([&] {
-                int tiles=0;
-                for(auto* rectangle:strip->findChildren<QQuickItem*>()) {
-                    if(qstrcmp(rectangle->metaObject()->className(), "QQuickRectangle")!=0 || !rectangle->isVisible()) continue;
-                    if(rectangle->property("color").value<QColor>()==h.token("hover")) return false;
-                    if(rectangle->property("color").value<QColor>()==h.token("placeholder")) ++tiles;
+            // Delegates are parented as items, not as QObject children, so walk the item tree.
+            const auto tiles=[&](const QColor& fill) {
+                int found=0;
+                QList<QQuickItem*> pending{strip};
+                while(!pending.isEmpty()) {
+                    auto* item=pending.takeLast();
+                    pending.append(item->childItems());
+                    if(item!=strip && item->isVisible() && qstrcmp(item->metaObject()->className(), "QQuickRectangle")==0
+                       && item->property("color").value<QColor>()==fill) ++found;
                 }
-                return tiles==2;
-            }(), 10000);
+                return found;
+            };
+            QTRY_COMPARE_WITH_TIMEOUT(tiles(h.token("placeholder")), 2, 10000);
+            QCOMPARE(tiles(h.token("hover")), 0);
             QVERIFY(contrastRatio(h.token("muted"), h.token("placeholder"))>=4.5);
         }
     }
