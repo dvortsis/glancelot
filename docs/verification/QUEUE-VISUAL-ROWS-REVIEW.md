@@ -1,6 +1,6 @@
 # Visual audit rows review (PR 41)
 
-- **Verdict: APPROVED**, with non-blocking notes. Apply note 1 before anyone plans from the new table
+- **Verdict: APPROVED** at `0b75e92f91596e3ecd884973ed3f106ec4e8f40b` (see [Fix confirmation](#fix-confirmation)). The text below reviews `73b230b`
 - **Reviewed:** `73b230b6be6ad984fc293efc891aca6740aa882b`, against `main` at `c26891d656d2731828bc25d07269e19f58b8d69d`
 - **Reviewer:** fresh context, wrote none of it
 
@@ -51,3 +51,10 @@ One more note went to the lead directly.
 
 - Whether each visual finding is real. The reports are not published, and this review compared the rows only with the draft.
 - The per-test times and the image ID in the gate README, beyond the totals above.
+
+## Fix confirmation
+
+- **Verdict: APPROVED** at `0b75e92f91596e3ecd884973ed3f106ec4e8f40b`. Only `git diff 73b230b 0b75e92` was read (three files). The same reviewer confirmed it, because the fix is mechanical.
+- **Notes 1 to 4 are fixed.** The PhotoGrid row has the order suggested above, all eight 1.0 rows are in their wave's exit, the three state notes are current, and the PR body names B2-SLIM-A.
+- `SAFETY-01-REVIEW.md` is left out for now, and the PR body says so. The other copied evidence is unchanged.
+- The queue checks above were run again on this head with the same clean result: 169 rows, 17 existing rows changed, no missing or unmet dependency, no cycle.
