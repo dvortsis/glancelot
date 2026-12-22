@@ -1,5 +1,6 @@
 # The package check in cmake/ImagePlugins.cmake, on disposable folders of empty files.
 #   cmake -DCHECK=<cmake/ImagePlugins.cmake> -DWORK=<scratch folder> -P image_plugins_test.cmake
+cmake_policy(VERSION 3.24)
 set(shipped qgif qico qjpeg qtga qtiff qwbmp qwebp) # written out on purpose: a change of the list must be a decision
 
 function(run_case name expected suffix pattern)

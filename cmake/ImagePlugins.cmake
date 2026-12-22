@@ -6,6 +6,7 @@
 #
 # The suffix is for a Windows Debug install, whose plugins end in "d". Qt's own ICNS plugin is left out, because
 # Glancelot doesn't read that format.
+cmake_policy(VERSION 3.24) # `cmake -P` and install scripts start without the policies of the project
 set(GLANCELOT_IMAGE_PLUGINS qgif qico qjpeg qtga qtiff qwbmp qwebp)
 
 function(glancelot_check_image_plugins folder suffix)

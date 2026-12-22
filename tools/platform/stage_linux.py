@@ -88,7 +88,7 @@ exec "$here/bin/glancelot" "$@"
     for folder in ("imageformats", "xcbglintegrations"):
         shutil.copytree(qt / "plugins" / folder, root / "qt/plugins" / folder, ignore=shutil.ignore_patterns("libqicns.so"))
     # The TIFF plugin comes from this build.
-    shutil.copy2(build / "qt-plugins/imageformats/libqtiff.so", root / "qt/plugins/imageformats/libqtiff.so")
+    shutil.copy2(build / "qt/plugins/imageformats/libqtiff.so", root / "qt/plugins/imageformats/libqtiff.so")
     check_image_plugins(repo, build, root / "qt/plugins/imageformats")
     qml_imports = copy_qml(repo, qt, root / "qt/qml")
     (root / "QML-IMPORTS.json").write_bytes(encoded({"schema": 1, **qml_imports}))

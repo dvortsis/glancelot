@@ -14,10 +14,11 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 **The TIFF plugin.** Every viewer build compiles the `qtiff` plugin of Qt Image Formats 6.8.3 with libtiff 4.7.2.
 
 - `cmake/TiffSources.cmake` holds the two pins (address, size, SHA-256). Every configure checks both archives. `tools/platform/fetch_source.py` downloads a missing one: HTTPS only, four attempts, a time limit, no file kept unless it matches. Only the Qt archive may follow a redirect, because download.qt.io hands every request to a mirror.
-- `cmake/TiffPlugin.cmake` unpacks what is compiled into the build folder, builds the plugin, and puts it in `<build>/qt-plugins`, a copy of Qt's plugin folder without Qt's own `qtiff`. A `qt.conf` beside the executables points there. The app, the decoder and the tests therefore run on the file that ships, and there is no silent fallback to Qt's. The installed Qt is not changed.
+- `cmake/TiffPlugin.cmake` unpacks what is compiled into the build folder, builds the plugin, and puts it in `<build>/qt/plugins`, a copy of Qt's plugin folder without Qt's own `qtiff`. On Linux `<build>/qt/lib` links to the installed Qt, because Qt's plugins look for its libraries there. A `qt.conf` beside the executables points there. The app, the decoder and the tests therefore run on the file that ships, and there is no silent fallback to Qt's. The installed Qt is not changed.
 - Neither source is edited. The build uses Qt's libtiff configuration headers.
 - `cmake --install`, `build.ps1 -Package`, `stage_windows.py`, `stage_linux.py` and the Dockerfile take the plugin from the build. The install step fails if the package's `qt.conf` points outside the package.
 - `tools/platform/qt_sbom.py` writes a corrected Qt Image Formats SBOM for the package. The other Qt SBOMs are copied unchanged.
+- The Qt install action in the hosted Windows job sets `QT_PLUGIN_PATH` to Qt's own plugins, and Qt searches that before `qt.conf`. The job's Tests step clears it, so that the tests run on the plugin that ships. `pluginComesFromTheBuild` fails if this goes wrong anywhere.
 - Hosted CI and the gate runner cache the archives. Core-only and fuzz builds need neither.
 
 **The plugin list.** Packages hold exactly the plugins in `cmake/ImagePlugins.cmake`; `qicns` is left out. The build folder keeps it, because the packages are what the list describes.

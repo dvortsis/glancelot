@@ -2,7 +2,7 @@
 # binary package. The plugin's own source is unchanged, and so is libtiff's (cmake/TiffSources.cmake).
 #
 # Every build makes its own, so the tests run on the plugin that ships:
-#   * <build>/qt-plugins is a copy of Qt's plugin folder with this one in place of Qt's qtiff. A qt.conf beside the
+#   * <build>/qt/plugins is a copy of Qt's plugin folder with this one in place of Qt's qtiff. A qt.conf beside the
 #     executables points Qt there. The installed Qt is never changed.
 #   * Packages take the file from there (cmake/ImagePlugins.cmake lists what they hold).
 # zlib is the one that the installed Qt was built with: its bundled copy on Windows, the system's on Linux.
@@ -83,8 +83,11 @@ set_target_properties(glancelot_qtiff PROPERTIES UNITY_BUILD OFF C_VISIBILITY_PR
 
 # The plugin folder of the build tree, and the qt.conf that names it. A Debug build on Windows loads qtiffd.dll.
 get_filename_component(qt_prefix "${Qt6_DIR}/../../.." ABSOLUTE)
-set(GLANCELOT_PLUGIN_ROOT "${CMAKE_CURRENT_BINARY_DIR}/qt-plugins")
+set(GLANCELOT_PLUGIN_ROOT "${CMAKE_CURRENT_BINARY_DIR}/qt/plugins")
 file(COPY "${qt_prefix}/plugins/" DESTINATION "${GLANCELOT_PLUGIN_ROOT}" PATTERN "*qtiff*" EXCLUDE PATTERN "*.pdb" EXCLUDE)
+if(NOT WIN32) # Qt's plugins look for Qt's libraries in ../../lib
+  file(CREATE_LINK "${qt_prefix}/lib" "${CMAKE_CURRENT_BINARY_DIR}/qt/lib" SYMBOLIC)
+endif()
 if(WIN32)
   set_target_properties(glancelot_qtiff PROPERTIES DEBUG_POSTFIX d)
 else() # the run path of Qt's own plugins, so that a package holds no path of the build machine

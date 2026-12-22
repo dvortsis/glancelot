@@ -9,6 +9,7 @@
 #
 # An archive counts only when its size and SHA-256 match, on every configure. One that doesn't match is replaced once,
 # then the build stops.
+cmake_policy(VERSION 3.24) # `cmake -P` and install scripts start without the policies of the project
 set(GLANCELOT_TIFF_SOURCES qtimageformats libtiff)
 set(GLANCELOT_qtimageformats_VERSION 6.8.3)
 set(GLANCELOT_qtimageformats_URL https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtimageformats-everywhere-src-6.8.3.tar.xz)
