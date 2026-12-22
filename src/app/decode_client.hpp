@@ -1,0 +1,121 @@
+#pragma once
+// EN-12: one decoder worker session (glancelot-decoder), shared by the viewer's decode and prefetch paths.
+// Internal to src/app; not a shared contract. The wire protocol is the worker's (src/worker/main.cpp):
+// argv [path] or [--source-revision, path], then newline-delimited JSON with phase probe -> {"key"} ->
+// decoded -> "ok", or revision, or error. This class owns the process, the 64 KiB control-message cap,
+// the TransferSegment, the I/O admission lease, the hard deadline, crash handling and the generation
+// fence. What a result means (cache, status, display) stays with the caller's handlers.
+#include "glancelot/io_scheduler.hpp"
+#include "io_job_lease.hpp"
+#include "transfer_segment.hpp"
+#include <QImage>
+#include <QJsonObject>
+#include <QPointer>
+#include <QProcess>
+#include <QStringList>
+#include <QTimer>
+#include <functional>
+#include <memory>
+#include <optional>
+
+namespace glancelot::detail {
+
+// Why a session ended before a result. Callers map these to their own text (the decode path) or drop the
+// request silently (prefetch).
+enum class DecodeFailure {
+    ControlLimit,       // more than kMaxControlBytes of unterminated or buffered control output
+    InvalidResponse,    // a line that is not a JSON object
+    WorkerError,        // phase "error"; detail is the worker's fixed English message
+    InvalidRevision,    // revision mode: not a "revision" reply with a valid token
+    InvalidAllocation,  // probe geometry or byte count out of bounds, or a second probe
+    Headroom,           // the caller's memory check refused the probe
+    Admission,          // IoScheduler refused the lease
+    TransferBuffer,     // the shared transfer segment could not be created; detail is its error
+    InvalidSourceToken, // decoded without a valid sourceToken
+    InvalidGeometry,    // decoded geometry does not match the admitted buffer
+    UnknownResponse,    // any other phase
+};
+
+class DecodeClient {
+public:
+    static constexpr qsizetype kMaxControlBytes=65536;
+    static constexpr qint64 kMaxEdge=32768;
+    static constexpr qint64 kMaxPixelBytes=256LL*1024*1024;
+    static constexpr int kDefaultDeadlineMs=15000;
+
+    // One worker launch. D1 extends this with the tier fields of docs/contracts/DECODE-TIER.md (tier, edge,
+    // refresh); workerArguments() is the one place that maps a request to argv.
+    struct Request {
+        QString file;
+        quint64 generation{};                 // fenced against the client's generation source
+        JobPriority priority{JobPriority::Foreground};
+        bool revisionOnly{};                  // --source-revision: reply with the source token only
+        bool admitBeforeStart{};              // reserve a zero-byte lease before launch; refusal fails the request
+        QString program;                      // empty: glancelot-decoder next to the application
+        QStringList leadingArguments;         // test seams, placed before the worker's own arguments
+    };
+    struct Result {
+        QImage pixels;        // an owned sRGB copy of the transfer segment; null if that copy failed
+        QString sourceToken;  // validated; may be empty (an unproven revision)
+        QJsonObject message;  // the worker's decoded message (e.g. "color")
+    };
+    // Every handler runs only for the current request: same generation, same process. After a handler that
+    // can end the session (failed, timedOut, revision, decoded, processError, exited) the client touches
+    // nothing more of that session, so a handler may cancel() or start() again.
+    struct Handlers {
+        std::function<void()> outputReady;                          // every readyRead, before the fence
+        std::function<void(QProcess*)> started;
+        std::function<bool(qint64 bytes,quint64 allowance)> fits;   // memory headroom for a probe; false fails it
+        std::function<void(DecodeFailure,const QString& detail)> failed;
+        std::function<void()> timedOut;
+        std::function<void(QProcess::ProcessError)> processError;
+        std::function<void(int code,QProcess::ExitStatus)> exited;  // the process has been released already
+        std::function<void(const QString& sourceToken)> revision;
+        std::function<void(Result)> decoded;                        // call acknowledge() to release the worker
+    };
+
+    // owner parents the process and is the context of every connection; retireIoProcess() disconnects it.
+    // generation reads the caller's current generation for the fence.
+    DecodeClient(QObject* owner,std::function<quint64()> generation,std::function<void()> ioChanged={});
+    DecodeClient(const DecodeClient&)=delete;
+    DecodeClient& operator=(const DecodeClient&)=delete;
+
+    void setDeadline(int milliseconds) { deadline.setInterval(milliseconds); }
+    void start(Request request,Handlers handlers);
+    // Retires the process (kill; the lease and transfer segment are held until it has stopped, then released
+    // runs on the owner's thread) and clears this session's buffers. No-op for the process when none runs.
+    void cancel(std::function<void()> released={});
+    void stopDeadline() { deadline.stop(); }
+    void acknowledge();
+
+    bool active() const { return process!=nullptr; }
+    bool owns(const QProcess* candidate) const { return candidate&&candidate==process; }
+    QPointer<QProcess> runningProcess() const { return process; }
+    quint64 generation() const { return request.generation; }
+
+    static QString defaultProgram();
+    static QStringList workerArguments(const Request& request);
+    static quint64 memoryAllowance();
+    static std::optional<QString> responseSourceToken(const QJsonObject& message);
+
+private:
+    bool current(const QProcess* candidate) const { return owns(candidate)&&request.generation==currentGeneration(); }
+    void fail(DecodeFailure failure,const QString& detail={});
+    void readOutput(QProcess* candidate);
+    bool probe(QProcess* candidate,const QJsonObject& message);
+
+    QObject* owner;
+    std::function<quint64()> currentGeneration;
+    std::function<void()> ioChanged;
+    Request request;
+    // Shared so a handler that starts the next request never destroys the handler that is running.
+    std::shared_ptr<const Handlers> handlers=std::make_shared<Handlers>();
+    QProcess* process{};
+    std::shared_ptr<IoJobLease> lease;
+    std::unique_ptr<TransferSegment> transfer;
+    qint64 admittedBytes{};
+    QByteArray output;
+    QTimer deadline;
+};
+
+}
