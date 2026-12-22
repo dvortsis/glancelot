@@ -1108,11 +1108,25 @@ ApplicationWindow {
             Accessible.role: stateName === "failed" ? Accessible.AlertMessage : Accessible.StaticText
             Accessible.name: stateDetail.text.length ? app.fillText(qsTr("%1. %2"), [stateTitle.text, stateDetail.text]) : stateTitle.text
             MouseArea { anchors.fill: parent; enabled: app.combinedMode; acceptedButtons: Qt.LeftButton; onPressed: app.focusPane("preview") } // photo view: the canvas below takes the pointer
+            // An error keeps clear of the bars: in the middle of the pane if it fits there, else in the middle of what they leave.
+            readonly property bool failedState: stateName === "failed"
+            readonly property var room: {
+                const clear = failedState && !app.combinedMode && !app.isDetached("preview") ? app.workspace._clear : null
+                return clear ? Qt.rect(clear.x - x, clear.y - y, clear.width, clear.height) : Qt.rect(0, 0, width, height)
+            }
+            readonly property bool tight: failedState && room.height < 140 * Theme.textScale
             ColumnLayout {
-                anchors.centerIn: parent
-                width: Math.max(0, Math.min(360, parent.width - 2 * Theme.gapXl))
+                id: stateColumn
+                readonly property real drawnHeight: implicitHeight * scale
+                x: previewStatePanel.room.x + (previewStatePanel.room.width - width) / 2
+                y: Math.max(previewStatePanel.room.y + Theme.gapXs, Math.min((previewStatePanel.height - drawnHeight) / 2, previewStatePanel.room.y + previewStatePanel.room.height - Theme.gapXs - drawnHeight))
+                width: Math.max(0, Math.min(360 * (previewStatePanel.failedState ? Theme.textScale : 1), previewStatePanel.room.width - 2 * (previewStatePanel.tight ? Theme.gapMd : Theme.gapXl)))
                 spacing: Theme.gapSm
+                // Large text in a small window: the whole message, drawn smaller, rather than its middle.
+                transformOrigin: Item.Top
+                scale: previewStatePanel.failedState && implicitHeight > 0 ? Math.min(1, Math.max(0.5, (previewStatePanel.room.height - 2 * Theme.gapXs) / implicitHeight)) : 1
                 Column {
+                    visible: !previewStatePanel.tight
                     Layout.alignment: Qt.AlignHCenter
                     spacing: Theme.gapXs
                     UiIcon {
@@ -1159,7 +1173,7 @@ ApplicationWindow {
                     visible: text.length > 0
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    lineHeight: 1.4
+                    lineHeight: previewStatePanel.tight ? 1.15 : 1.4
                     text: ({ folder: qsTr("Folder"), unsupported: qsTr("Glancelot can't preview this file type"),
                              failed: app.openFailed ? app.failureReason : qsTr("This photo could not be shown."),
                              none: qsTr("Select a photo in the grid to preview it here."), empty: qsTr("This folder is empty."),
