@@ -1,6 +1,7 @@
 #include "glancelot/metadata_parser.hpp"
 #include "metadata_payload.hpp"
 #include "glancelot/io_scheduler.hpp"
+#include "image_formats.hpp"
 #include "shared_file_read.hpp"
 #include <QFileInfo>
 #include <QImageReader>
@@ -429,6 +430,70 @@ void parseTiffPayload(const uchar* data, qint64 size, MetadataRecord& record, Pa
     parseTiffIFD(tiff, firstIfd, record, work, 0);
 }
 
+// The size of the photo in a TIFF-based RAW file, or an invalid size if the header doesn't give it. The first directory
+// often describes a small preview, so a directory marked as reduced doesn't count. In order: the crop a DNG asks for,
+// the size in the Exif directory, the largest full image.
+QSize rawPhotoSize(const QByteArray& header) {
+    TiffReader tiff;
+    tiff.data = reinterpret_cast<const uchar*>(header.constData());
+    tiff.size = header.size();
+    if (header.startsWith(QByteArrayView("II*\0", 4))) tiff.isLittleEndian = true;
+    else if (header.startsWith(QByteArrayView("MM\0*", 4))) tiff.isLittleEndian = false;
+    else return {};
+
+    struct Directory { qint64 offset; bool exif; };
+    QList<Directory> pending{{tiff.u32(4), false}};
+    QSet<qint64> visited;
+    QSize crop, exif, largest;
+    int entries = 0;
+    while (!pending.isEmpty() && visited.size() < 32) {
+        const Directory directory = pending.takeFirst();
+        if (directory.offset <= 0 || !tiff.canRead(directory.offset, 2) || visited.contains(directory.offset)) continue;
+        visited.insert(directory.offset);
+        QSize image, defaultCrop, pixels;
+        bool reduced = false;
+        qint64 at = directory.offset + 2;
+        for (int left = tiff.u16(directory.offset); left > 0 && tiff.canRead(at, 12) && entries < 4096; --left, ++entries, at += 12) {
+            const quint16 type = tiff.u16(at + 2);
+            const quint32 count = tiff.u32(at + 4);
+            const auto number = [&](qint64 from, int index) -> double {
+                if (type == 3) return tiff.u16(from + index * 2);
+                if (type == 4) return tiff.u32(from + index * 4);
+                return type == 5 ? tiff.rational(from + index * 8) : 0.0;
+            };
+            // Larger values are no image size, and would not fit an int.
+            const auto side = [](double value) { return value >= 1.0 && value <= 1000000.0 ? int(value) : 0; };
+            const int value = type == 5 ? 0 : side(number(at + 8, 0));
+            switch (tiff.u16(at)) {
+            case 0x00FE: reduced = (tiff.u32(at + 8) & 1) != 0; break; // NewSubfileType
+            case 0x0100: image.setWidth(value); break;
+            case 0x0101: image.setHeight(value); break;
+            case 0xA002: pixels.setWidth(value); break;                // PixelXDimension
+            case 0xA003: pixels.setHeight(value); break;
+            case 0xC620: {                                             // DefaultCropSize
+                const qint64 from = type == 3 ? at + 8 : tiff.u32(at + 8);
+                if (count == 2 && tiff.canRead(from, type == 3 ? 4 : type == 4 ? 8 : 16)) defaultCrop = {side(number(from, 0)), side(number(from, 1))};
+                break;
+            }
+            case 0x8769: pending.append({tiff.u32(at + 8), true}); break;
+            case 0x014A: // SubIFDs: one offset is stored in the entry, more elsewhere
+                for (quint32 i = 0; i < std::min<quint32>(count, 16); ++i)
+                    pending.append({tiff.u32((count == 1 ? at + 8 : qint64(tiff.u32(at + 8))) + i * 4), false});
+                break;
+            }
+        }
+        if (directory.exif) {
+            if (!pixels.isEmpty()) exif = pixels;
+            continue;
+        }
+        pending.append({tiff.u32(at), false}); // the next directory in the chain
+        if (reduced) continue;
+        if (!defaultCrop.isEmpty()) crop = defaultCrop;
+        if (qint64(image.width()) * image.height() > qint64(largest.width()) * largest.height()) largest = image;
+    }
+    return !crop.isEmpty() ? crop : !exif.isEmpty() ? exif : largest;
+}
+
 // One pass over the text the XML parser would get. It splits markup as the parser does, up to the parser's first
 // error, so it never counts less than the parser would read. False: over a limit, or a DTD, which XMP doesn't allow.
 bool xmpWithinLimits(QStringView xmp, ParseWork& work) {
@@ -786,16 +851,23 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     QFile source;
     detail::openSharedRead(source, filePath);
 
-    // Query basic metadata with QImageReader without decoding full pixels
-    QImageReader reader(&source);
-    const QByteArray format = reader.format();
-    record.fileFormat = QString::fromLatin1(format).toUpper();
-
-    const QSize size = reader.size();
+    // Query basic metadata with QImageReader without decoding full pixels. A RAW file's come from its header, below.
+    const bool raw = detail::isRawFile(filePath);
+    QSize size;
+    QImageIOHandler::Transformations transform = QImageIOHandler::TransformationNone;
+    if (raw) {
+        record.fileFormat = info.suffix().toUpper();
+    } else {
+        QImageReader reader(&source);
+        if (detail::selectListedFormat(reader)) {
+            record.fileFormat = QString::fromLatin1(reader.format()).toUpper();
+            size = reader.size();
+            transform = reader.transformation();
+        }
+    }
     record.storedWidth = size.width();
     record.storedHeight = size.height();
 
-    const auto transform = reader.transformation();
     if (transform == QImageIOHandler::TransformationRotate90 ||
         transform == QImageIOHandler::TransformationRotate270 ||
         transform == QImageIOHandler::TransformationFlipAndRotate90) {
@@ -852,6 +924,12 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     source.close();
 
     detail::parseMetadataHeader(headerBytes, record);
+    if (raw) {
+        const QSize photo = rawPhotoSize(headerBytes);
+        record.storedWidth = record.displayWidth = photo.width();
+        record.storedHeight = record.displayHeight = photo.height();
+        setRecordOrientation(record, record.orientationCode); // turns the display size
+    }
 
     // Append primary summary tags if not already present
     record.items.prepend(MetadataItem{

@@ -33,6 +33,10 @@ private slots:
     void xmpLanguage();
     void xmpPrecedence();
     void xmpRowsInTheModel();
+    void rawFiles_data();
+    void rawFiles();
+    void formatsByContent_data();
+    void formatsByContent();
 
 private:
     std::unique_ptr<QTemporaryDir> tempDir_;
@@ -750,6 +754,163 @@ void MetadataTests::xmpRowsInTheModel() {
     QCOMPARE(model.count(), 2);
     QCOMPARE(model.get(0).value("value").toString(), QStringLiteral("Kept"));
     QCOMPARE(model.copyTag(QStringLiteral("XMP.dc.subject")), QStringLiteral("a, b"));
+}
+
+// READER-FORMATS: RAW-shaped files, built in the directory layout each camera maker uses. No camera wrote them.
+namespace {
+struct TiffEntry {
+    quint16 tag, type;
+    quint32 count, value;
+    int directory = -1;  // the value is the offset of this directory
+    QByteArray data = {}; // the value is these bytes, or their offset if there are more than four
+};
+using TiffDirectory = QList<TiffEntry>;
+
+// The directories follow each other; next[i] is the directory chained to directory i, or -1. Values are LONG or SHORT.
+QByteArray tiffFile(const QList<TiffDirectory>& directories, const QList<int>& next, const char* order = "II") {
+    const bool little = order[0] == 'I';
+    QByteArray out, data;
+    const auto put = [&](QByteArray& to, quint32 v, int size) {
+        for (int i = 0; i < size; ++i) to += char(v >> (little ? i * 8 : (size - 1 - i) * 8));
+    };
+    QList<quint32> offsets;
+    quint32 end = 8;
+    for (const auto& d : directories) { offsets << end; end += quint32(2 + d.size() * 12 + 4); }
+    out += order;
+    put(out, 42, 2);
+    put(out, 8, 4);
+    for (qsizetype i = 0; i < directories.size(); ++i) {
+        put(out, quint32(directories[i].size()), 2);
+        for (const TiffEntry& e : directories[i]) {
+            put(out, e.tag, 2);
+            put(out, e.type, 2);
+            put(out, e.count, 4);
+            if (e.directory >= 0) put(out, offsets[e.directory], 4);
+            else if (!e.data.isEmpty() && e.data.size() <= 4) out += e.data + QByteArray(4 - e.data.size(), '\0');
+            else if (!e.data.isEmpty()) { put(out, end + quint32(data.size()), 4); data += e.data + QByteArray(e.data.size() % 2, '\0'); }
+            else if (e.type == 3 && e.count == 1) { put(out, e.value, 2); put(out, 0, 2); }
+            else put(out, e.value, 4);
+        }
+        put(out, next[i] < 0 ? 0 : offsets[next[i]], 4);
+    }
+    return out + data + QByteArray(65536, '\0'); // stands in for the pixels
+}
+TiffEntry text(quint16 tag, const QByteArray& value) { return {tag, 2, quint32(value.size() + 1), 0, -1, value + '\0'}; }
+TiffEntry number(quint16 tag, quint32 value) { return {tag, 4, 1, value}; }
+TiffEntry small(quint16 tag, quint16 value) { return {tag, 3, 1, value}; }
+TiffEntry directory(quint16 tag, int index) { return {tag, 4, 1, 0, index}; }
+QByteArray le32s(std::initializer_list<quint32> values) {
+    QByteArray out;
+    for (const quint32 v : values) for (int i = 0; i < 4; ++i) out += char(v >> (i * 8));
+    return out;
+}
+// An uncompressed image of 8-bit grey or RGB pixels.
+TiffDirectory image(quint32 width, quint32 height, quint16 samples) {
+    return {number(0x0100, width), number(0x0101, height), small(0x0102, 8), small(0x0103, 1), small(0x0106, samples == 3 ? 2 : 1),
+            number(0x0111, 4096), small(0x0115, samples), number(0x0116, height), number(0x0117, width * height * samples)};
+}
+} // namespace
+
+void MetadataTests::rawFiles_data() {
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QByteArray>("bytes");
+    QTest::addColumn<QString>("camera");
+    QTest::addColumn<QSize>("stored");
+    QTest::addColumn<QSize>("display");
+    QTest::addColumn<int>("orientation");
+    const QSize none(-1, -1);
+
+    // A small RGB image first, then a JPEG preview and the photo below it. The camera was turned.
+    const auto nikon = [](const char* order) {
+        QByteArray offsets(8, '\0'); // filled in below: the two directories below the first
+        TiffDirectory first = TiffDirectory{number(0x00FE, 1)} + image(160, 120, 3) + TiffDirectory{text(0x010F, "NIKON CORPORATION"), text(0x0110, "NIKON Z 8"), small(0x0112, 6)};
+        first << TiffEntry{0x014A, 4, 2, 0, -1, offsets} << directory(0x8769, 3);
+        const QList<TiffDirectory> all{first, {number(0x00FE, 1), number(0x0201, 4096), number(0x0202, 2048)}, TiffDirectory{number(0x00FE, 0)} + image(8280, 5520, 1), {small(0x8827, 400)}};
+        quint32 at = 8;
+        QList<quint32> starts;
+        for (const auto& d : all) { starts << at; at += quint32(2 + d.size() * 12 + 4); }
+        const bool little = order[0] == 'I';
+        for (int i = 0; i < 2; ++i) for (int b = 0; b < 4; ++b) offsets[i * 4 + b] = char(starts[1 + i] >> (little ? b * 8 : 24 - b * 8));
+        QList<TiffDirectory> filled = all;
+        for (TiffEntry& e : filled[0]) if (e.tag == 0x014A) e.data = offsets;
+        return tiffFile(filled, {-1, -1, -1, -1}, order);
+    };
+    QTest::newRow("NEF") << "a.nef" << nikon("II") << "NIKON CORPORATION NIKON Z 8 400" << QSize(8280, 5520) << QSize(5520, 8280) << 6;
+    QTest::newRow("NEF, big-endian") << "b.NEF" << nikon("MM") << "NIKON CORPORATION NIKON Z 8 400" << QSize(8280, 5520) << QSize(5520, 8280) << 6;
+    // The first directory is the full-size preview, a thumbnail follows, and Exif has the size.
+    QTest::newRow("CR2") << "a.cr2" << tiffFile({image(5472, 3648, 3) + TiffDirectory{text(0x010F, "Canon"), text(0x0110, "Canon EOS 6D"), small(0x0112, 1), directory(0x8769, 2)},
+                                                 {number(0x0201, 4096), number(0x0202, 2048)}, {small(0x8827, 200), number(0xA002, 5472), number(0xA003, 3648)}}, {1, -1, -1})
+                         << "Canon Canon EOS 6D 200" << QSize(5472, 3648) << QSize(5472, 3648) << 1;
+    // The recorded image has a border; Exif has the size without it.
+    QTest::newRow("ARW") << "a.arw" << tiffFile({TiffDirectory{number(0x00FE, 1)} + image(1616, 1080, 3) + TiffDirectory{text(0x010F, "SONY"), text(0x0110, "ILCE-7M4"), small(0x0112, 8), directory(0x014A, 1), directory(0x8769, 2)},
+                                                 TiffDirectory{number(0x00FE, 0)} + image(7040, 4688, 1), {small(0x8827, 100), number(0xA002, 7008), number(0xA003, 4672)}}, {-1, -1, -1})
+                         << "SONY ILCE-7M4 100" << QSize(7008, 4672) << QSize(4672, 7008) << 8;
+    QTest::newRow("DNG") << "a.dng" << tiffFile({TiffDirectory{number(0x00FE, 1)} + image(256, 171, 3) + TiffDirectory{text(0x010F, "Leica"), text(0x0110, "Q3"), small(0x0112, 1), directory(0x014A, 1)},
+                                                 TiffDirectory{number(0x00FE, 0)} + image(9536, 6336, 1) + TiffDirectory{{0xC620, 5, 2, 0, -1, le32s({9520, 1, 6336, 1})}}}, {-1, -1})
+                         << "Leica Q3 " << QSize(9520, 6336) << QSize(9520, 6336) << 1;
+    QTest::newRow("PEF") << "a.pef" << tiffFile({image(7424, 4960, 1) + TiffDirectory{text(0x010F, "PENTAX"), text(0x0110, "K-1"), small(0x0112, 1)}}, {-1}, "MM")
+                         << "PENTAX K-1 " << QSize(7424, 4960) << QSize(7424, 4960) << 1;
+    // Only a preview's size is known, so no size is shown.
+    QTest::newRow("only a preview") << "p.nef" << tiffFile({TiffDirectory{number(0x00FE, 1)} + image(160, 120, 3) + TiffDirectory{text(0x0110, "Cam")}}, {-1}) << " Cam " << none << none << 1;
+
+    // Not TIFF, or with a signature of their own: the header reader knows none of these, as before.
+    const QByteArray rest(65536, '\0');
+    QTest::newRow("ORF") << "a.orf" << QByteArray("IIRO\x08\0\0\0", 8) + rest << "  " << none << none << 1;
+    QTest::newRow("RW2") << "a.rw2" << QByteArray("IIU\0\x18\0\0\0", 8) + rest << "  " << none << none << 1;
+    QTest::newRow("RAF") << "a.raf" << "FUJIFILMCCD-RAW 0201" + rest << "  " << none << none << 1;
+    QTest::newRow("CR3") << "a.cr3" << QByteArray("\0\0\0\x18" "ftypcrx ", 12) + rest << "  " << none << none << 1;
+}
+
+void MetadataTests::rawFiles() {
+    QFETCH(QString, name);
+    QFETCH(QByteArray, bytes);
+    QFETCH(QString, camera);
+    QFETCH(QSize, stored);
+    QFETCH(QSize, display);
+    QFETCH(int, orientation);
+    const QString path = tempDir_->filePath(name);
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(bytes);
+    f.close();
+    const auto record = glancelot::MetadataParser::parse(path, 30);
+    const auto sizeText = [](int w, int h) { return QStringLiteral("%1x%2").arg(w).arg(h); };
+    const QString all = QStringLiteral("%1 | %2 | stored %3 | display %4 | orientation %5");
+    QCOMPARE(all.arg(record.fileFormat, record.cameraMake + ' ' + record.cameraModel + ' ' + record.isoRating, sizeText(record.storedWidth, record.storedHeight),
+                     sizeText(record.displayWidth, record.displayHeight)).arg(record.orientationCode),
+             all.arg(name.section('.', -1).toUpper(), camera, sizeText(stored.width(), stored.height()), sizeText(display.width(), display.height())).arg(orientation));
+    const bool row = std::any_of(record.items.cbegin(), record.items.cend(), [](const auto& item) { return item.key == QStringLiteral("Image.Dimensions"); });
+    QCOMPARE(row, stored.isValid());
+}
+
+void MetadataTests::formatsByContent_data() {
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QByteArray>("format"); // what the file holds
+    QTest::addColumn<QString>("shown");
+    QTest::addColumn<QSize>("size");
+    QTest::newRow("PNG") << "c1.png" << QByteArray("PNG") << "PNG" << QSize(40, 30);
+    QTest::newRow("JPEG named PNG") << "c2.png" << QByteArray("JPG") << "JPEG" << QSize(40, 30);
+    QTest::newRow("BMP") << "c3.bmp" << QByteArray("BMP") << "BMP" << QSize(40, 30);
+    QTest::newRow("TIFF") << "c4.tif" << QByteArray("TIFF") << "TIFF" << QSize(40, 30);
+    QTest::newRow("unlisted format named PNG") << "c5.png" << QByteArray("PPM") << "" << QSize(-1, -1);
+    QTest::newRow("PNG named NEF") << "c6.nef" << QByteArray("PNG") << "NEF" << QSize(-1, -1);
+    QTest::newRow("JPEG named DNG") << "c7.dng" << QByteArray("JPG") << "DNG" << QSize(-1, -1);
+}
+
+void MetadataTests::formatsByContent() {
+    QFETCH(QString, name);
+    QFETCH(QByteArray, format);
+    QFETCH(QString, shown);
+    QFETCH(QSize, size);
+    const QString path = tempDir_->filePath(name);
+    QImage picture(40, 30, QImage::Format_RGB32);
+    picture.fill(Qt::darkCyan);
+    QVERIFY(picture.save(path, format.constData()));
+    const auto record = glancelot::MetadataParser::parse(path, 31);
+    QVERIFY(record.valid);
+    QCOMPARE(record.fileFormat, shown);
+    QCOMPARE(QSize(record.storedWidth, record.storedHeight), size);
+    QCOMPARE(record.items.first().key, QStringLiteral("File.Name"));
 }
 
 QTEST_MAIN(MetadataTests)
