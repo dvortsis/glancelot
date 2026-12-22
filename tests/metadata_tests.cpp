@@ -897,6 +897,7 @@ void MetadataTests::rawSizeFromLinkedDirectories_data() {
     const QSize found(6000, 4000), none(-1, -1);
     // Each directory is read once.
     QTest::newRow("one directory") << QList<TiffDirectory>{photo} << QList<int>{0} << found;
+    QTest::newRow("an empty directory last") << QList<TiffDirectory>{photo, {}} << QList<int>{1, 1} << found;
     QTest::newRow("two directories") << QList<TiffDirectory>{preview, photo} << QList<int>{1, 0} << found;
     QTest::newRow("a sub-directory") << QList<TiffDirectory>{preview + TiffDirectory{directory(0x014A, 1)}, photo + TiffDirectory{directory(0x014A, 0)}} << QList<int>{-1, 0} << found;
     // The photo is the last of a chain. The first 32 directories count.
