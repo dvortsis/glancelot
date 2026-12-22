@@ -2,9 +2,11 @@
 
 Slice E6 (first part), Phase 3 cycle 1 (`docs/handoff/PHASE3-CYCLE1-2026-11-12.md`). Branch `claude/e6-contrast`, one PR.
 
-- **Base:** BASE_PLACEHOLDER
+- **Base:** `bdef861e4c33f90d9e5de6496ea49ac088236506` (round 1, November 12, 2026). Round 2 merged `origin/main` at `aba84eb3d82b094ea78ea6cea0f52b8b4cfd68b7` in `14f7f5c` (no conflicts), so the merge base is now `aba84eb`. Not stacked.
+- **Reviewed head:** `ed6eb4e` (`docs/verification/E6-REVIEW.md` on `claude/review-e6`, CHANGES REQUIRED). Round 2 is the fix diff `git diff 14f7f5c <tip>`.
 - **Tip:** the PR head (this document is in the tip commit; the reviewer pins the SHA from the PR).
-- **ui-design-skills:** available and applied: application-interface-design (hierarchy, one choice per decision area, status not by colour alone, keyboard and screen-reader names), plus component-geometry and layout-spacing for the new row (existing `SettingRow`, `UiButton` segment and spacing tokens, no new geometry). Reviewed against the offscreen screenshots below at 1180x820 and 540x360.
+- **Round 2 (December 21, 2026)** was done by a local takeover session on the user's Windows PC (MSVC 2022, Qt 6.8.3 `msvc2022_64`), because the cloud session that wrote round 1 has ended.
+- **ui-design-skills:** available. Round 2 loaded component-geometry (one 1 px border from one shared token), application-interface-design (state not by colour alone, semantics for assistive technology) and design-review (screenshots below). Round 1 applied: application-interface-design (hierarchy, one choice per decision area, status not by colour alone, keyboard and screen-reader names), plus component-geometry and layout-spacing for the new row (existing `SettingRow`, `UiButton` segment and spacing tokens, no new geometry). Reviewed against the offscreen screenshots below at 1180x820 and 540x360.
 
 ## What changed
 
@@ -30,6 +32,26 @@ The palette cards and their swatches draw `controlBorder`.
 
 **`--window-size` (`app/main.cpp:296` only).** The value is validated, clamped to the window's screen `availableGeometry()` and the 540x360 minimum, and a clamp is reported on stderr (`Glancelot: --window-size 99999x99999 is outside the 540x360 minimum or the 800x800 screen area; using 800x800`). Malformed values never reach that line: B8's early parser (`app/startup_intent.cpp`) already refuses them with exit 2 and its `ArgumentError` record. The line keeps a backstop that prints to stderr and leaves the size alone. 99999x99999 now starts and quits in 1.4 s offscreen, where the audit measured more than 25 s.
 
+## Round 2: review fixes
+
+`docs/verification/E6-REVIEW.md` found two blocking items; the lead asked for four of the non-blocking ones in the same round and granted the files for exactly those edits.
+
+- **B2, the high-contrast choice is exposed to screen readers (`ui/ThemePicker.qml`).** Both buttons are `Accessible.RadioButton`, `checkable`, with `Accessible.checked` bound to `selected`. Their row is an `Accessible.Grouping` named "High contrast". Narrator and Orca can now say which choice is selected. The existing "High contrast" source string is reused, so no new translatable string.
+- **N1, control boundaries at 3:1 app-wide (audit finding 18).** One token per line, `Theme.border` to `Theme.controlBorder`:
+  - `ui/UiTextField.qml` (rest state; hover keeps `Theme.muted`, focus keeps the focus ring);
+  - `ui/UiComboBox.qml`, the field and its popup;
+  - `ui/UiButton.qml`, the outline variant (the only variant that draws a border);
+  - `ui/UiDialog.qml`;
+  - the grid's filter field, `ui/PhotoGrid.qml:378` (an active filter keeps `Theme.primary`).
+
+  Dark families change too, because their catalog border is 1.53–2.01:1, below 3:1. In high contrast `controlBorder` is `border`, so nothing changes there. Decorative separators keep `Theme.border`.
+- **N2, `Theme.placeholder` is drawn.** The grid tile (`ui/PhotoGrid.qml:784`, also the folder and file tile) and the filmstrip tile (`ui/Filmstrip.qml:123`) draw `Theme.placeholder` instead of `Theme.hover`. A hovered grid or filmstrip cell and its loading tile no longer share one colour, and the muted "Loading preview…", "Preview unavailable" and extension labels keep 4.5:1 on it (guaranteed by `tintedFill`).
+- **N3, Settings search finds the control (`ui/SettingsDialog.qml`).** The appearance matcher gains `rowMatches("High contrast", "Follow system Always on desktop")`, and the Palette heading and `ThemePicker` are shown for either match. Searching "contrast", "high contrast" or "follow system" now shows the control.
+- **N5 (`docs/STARTUP-WINDOW-01-PLAN.md:25`).** The plan now states the clamp's actual behaviour and leaves two documented limitations:
+  - several monitors: the clamp uses the window's screen at creation, normally the primary one;
+  - frame size: the client size is clamped, not the outer frame.
+- **Not changed:** N4 (muted on `pressed`; no muted text is drawn there), N6 (native message entry points), N7 and N8. See the open questions.
+
 ## Measured contrast, before and after (all 40 families)
 
 From `theme_contrast_tests::derivedRolesMeetContrastInEveryVariant` (qInfo in the results file); minimum over the families unless a range is given.
@@ -42,7 +64,16 @@ From `theme_contrast_tests::derivedRolesMeetContrastInEveryVariant` (qInfo in th
 | Muted label on placeholder tile ("Loading preview") | 5.44 | 4.51 | 5.56 | 4.69 |
 | Text on hover / placeholder | ≥10.2 | ≥4.5 asserted | ≥8.8 | ≥4.5 asserted |
 
-SAMPLES_PLACEHOLDER
+Samples, computed from `assets/themes/catalog.json` with the same arithmetic as `theme_contrast.hpp` (8-bit sRGB mix in 1% steps, WCAG 2.2 luminance). Ratios are against the surface unless two are given (background / surface):
+
+| Variant | `border` (separators) | `controlBorder` (fields, buttons, dialogs, cards) | `familyHover` (hover) | `placeholder` (preview tile) |
+| --- | --- | --- | --- | --- |
+| slate-ice light | `#DFE5ED` 1.27 | `#858F9D` 3.05 / 3.27 | `#E2E4E7` 1.27 | `#D7DADE` 1.40, muted 4.58 |
+| slate-ice dark | `#33465A` 1.53 | `#637384` 3.64 / 3.04 | `#364350` 1.46 | `#404D5A` 1.71, muted 4.69 |
+| graphite light | `#DEDEDE` 1.35 | `#8E8E8E` 3.03 / 3.28 | `#E5E5E5` 1.26 | `#D8D8D8` 1.43, muted 4.51 |
+| graphite dark | `#474747` 1.75 | `#6A6A6A` 3.44 / 3.01 | `#3B3B3B` 1.45 | `#484848` 1.78, muted 4.95 |
+
+All 80 variants are asserted by `theme_contrast_tests::derivedRolesMeetContrastInEveryVariant` (tokens) and by `high_contrast_ui_tests::sharedControlBordersReachThreeToOne` (borders as drawn).
 
 In light themes, the placeholder can't be stronger than about 1.23–1.43:1 without taking the shared muted text below 4.5:1, because `muted` is one fixed colour across the catalog. The tile is identified by its label, so 1.4.11 doesn't require 3:1 for the fill.
 

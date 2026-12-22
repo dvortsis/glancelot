@@ -1,9 +1,11 @@
 // E6 (F052/F053): the Theme singleton follows the desktop's high-contrast setting, the theme picker overrides it, and the
-// derived contrast tokens reach the interface. Loads the shipped ui/Theme.qml and ui/ThemePicker.qml.
+// derived contrast tokens reach the interface. Loads the shipped ui/Theme.qml, ui/ThemePicker.qml, the shared Ui* controls,
+// ui/Filmstrip.qml and ui/SettingsDialog.qml from source.
 #include "glancelot/theme_manager.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "system_contrast.hpp"
 #include "theme_contrast.hpp"
+#include <QAccessible>
 #include <QDir>
 #include <QFile>
 #include <QFontDatabase>
@@ -43,6 +45,60 @@ Window {
         ThemePicker { id: picker; objectName: "picker"; width: parent.width }
     }
 })";
+
+// The shared controls whose boundary identifies them (WCAG 1.4.11), plus two preview tiles. `filmstrip` stands in for the
+// FilmstripModel context property: Filmstrip.qml resolves it through this document's context. Its thumbnail URLs name no
+// registered provider, so every tile stays on its loading placeholder.
+const char* const controlsWindow=R"(
+import QtQuick
+import QtQuick.Window
+import Glancelot
+Window {
+    width: 640; height: 480; visible: true
+    color: Theme.surface
+    ListModel {
+        id: filmstrip
+        property int currentRow: 0
+        property int epoch: 1
+        function thumbnailSource(path, edge, epoch) { return "image://e6-no-provider/" + path }
+        ListElement { name: "a.jpg"; path: "e6/a.jpg"; isCurrent: true }
+        ListElement { name: "b.jpg"; path: "e6/b.jpg"; isCurrent: false }
+    }
+    Column {
+        spacing: Theme.gapMd
+        UiTextField { objectName: "field"; width: 240 }
+        UiComboBox { objectName: "combo"; model: ["One", "Two"] }
+        UiButton { objectName: "outlineButton"; variant: "outline"; text: "Outline" }
+        Filmstrip { objectName: "strip"; width: 600 }
+    }
+    UiDialog { objectName: "dialog"; title: "Dialog" }
+})";
+
+// Settings with the window's helpers it calls. `paneLayout` and `monitor` are not under test here.
+const char* const settingsWindow=R"(
+import QtQuick
+import QtQuick.Window
+import Glancelot
+Window {
+    id: host
+    width: 1180; height: 820; visible: true
+    color: Theme.background
+    property bool gridMode: false
+    property bool frameless: false
+    property bool layoutEditing: false
+    function fuzzyMatch(text, query) {
+        text = text.toLowerCase(); query = query.toLowerCase()
+        let offset = 0
+        for (let i = 0; i < query.length; ++i) { offset = text.indexOf(query[i], offset); if (offset < 0) return false; ++offset }
+        return true
+    }
+    function routeAllows(id) { return true }
+    function routeBlockedReason(id) { return "" }
+    function invoke(id) {}
+    QtObject { id: paneLayout }
+    property var monitor: null
+    SettingsDialog { objectName: "settings"; host: host; photoCanvas: null }
+})";
 }
 
 class HighContrastUiTests final : public QObject {
@@ -54,12 +110,12 @@ class HighContrastUiTests final : public QObject {
         QQmlApplicationEngine engine;
         std::unique_ptr<QQuickWindow> window;
         QObject* tokens=nullptr;
-        Harness() {
+        explicit Harness(const char* document=pickerWindow) {
             auto imports=engine.importPathList(); imports.removeAll(QCoreApplication::applicationDirPath()); engine.setImportPathList(imports);
             engine.rootContext()->setContextProperty("viewer", &viewer);
             engine.rootContext()->setContextProperty("theme", &theme);
             QQmlComponent component(&engine);
-            component.setData(pickerWindow, QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/E6PickerHarness.qml")));
+            component.setData(document, QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/E6PickerHarness.qml")));
             window.reset(qobject_cast<QQuickWindow*>(component.create()));
             if(!window) qWarning().noquote()<<component.errorString();
             tokens=engine.singletonInstance<QObject*>("Glancelot", "Theme");
@@ -77,6 +133,19 @@ class HighContrastUiTests final : public QObject {
     }
     static void click(Harness& h, QQuickItem* item) {
         QTest::mouseClick(h.window.get(), Qt::LeftButton, {}, item->mapToScene(QPointF(item->width()/2, item->height()/2)).toPoint());
+    }
+    static QColor borderOf(QObject* item) {
+        auto* background=item ? item->property("background").value<QObject*>() : nullptr;
+        auto* border=background ? background->property("border").value<QObject*>() : nullptr;
+        return border ? border->property("color").value<QColor>() : QColor();
+    }
+    static QAccessible::State accessibleState(QQuickItem* item) {
+        auto* iface=QAccessible::queryAccessibleInterface(item);
+        return iface ? iface->state() : QAccessible::State();
+    }
+    static QAccessible::Role accessibleRole(QQuickItem* item) {
+        auto* iface=QAccessible::queryAccessibleInterface(item);
+        return iface ? iface->role() : QAccessible::NoRole;
     }
     static void checkHighContrastPairs(Harness& h, const QString& context) {
         const struct { const char* a; const char* b; double min; } pairs[]={
@@ -173,6 +242,111 @@ private slots:
         fake.set({true, std::nullopt, "test"});
         QTRY_VERIFY_WITH_TIMEOUT(h.tokens->property("highContrast").toBool(), 10000);
         QVERIFY(follow->property("selected").toBool());
+    }
+
+    // B2: "Follow system" and "Always on" are one choice of two. A screen reader hears radio buttons in a "High contrast"
+    // group and which one is selected, not only the visual fill and underline.
+    void highContrastChoiceExposesItsSelectedState() {
+        FakeContrast fake;
+        QAccessible::setActive(true);
+        Harness h; QVERIFY(h.window);
+        h.window->requestActivate(); QTRY_VERIFY_WITH_TIMEOUT(h.window->isExposed(), 10000);
+        auto* group=h.named("highContrastChoice"); auto* follow=h.named("highContrastFollowSystem"); auto* always=h.named("highContrastAlwaysOn");
+        QVERIFY(group && follow && always);
+        QCOMPARE(accessibleRole(group), QAccessible::Grouping);
+        auto* groupInterface=QAccessible::queryAccessibleInterface(group); QVERIFY(groupInterface);
+        QCOMPARE(groupInterface->text(QAccessible::Name), QString("High contrast"));
+        for(auto* button:{follow, always}) {
+            QCOMPARE(accessibleRole(button), QAccessible::RadioButton);
+            QVERIFY(accessibleState(button).checkable);
+        }
+        QVERIFY(accessibleState(follow).checked); QVERIFY(!accessibleState(always).checked);
+        click(h, always);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.highContrast(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(accessibleState(always).checked, 10000);
+        QVERIFY(!accessibleState(follow).checked);
+        follow->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(h.window.get(), Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.highContrast(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(accessibleState(follow).checked, 10000);
+        QVERIFY(!accessibleState(always).checked);
+        QAccessible::setActive(false);
+    }
+
+    // N1 (UX audit finding 18): text fields, combo boxes and their popups, outline buttons and dialogs draw the 3:1 control
+    // boundary in every family and mode, and the high-contrast one when it is on.
+    void sharedControlBordersReachThreeToOne() {
+        Harness h(controlsWindow); QVERIFY(h.window); QVERIFY(h.tokens);
+        auto* combo=h.named("combo"); QVERIFY(combo);
+        auto* popup=combo->property("popup").value<QObject*>(); QVERIFY(popup);
+        auto* dialog=h.window->findChild<QObject*>("dialog"); QVERIFY(dialog);
+        const QList<QPair<QString, QObject*>> controls{{"text field", h.named("field")}, {"combo box", combo}, {"combo popup", popup},
+                                                       {"outline button", h.named("outlineButton")}, {"dialog", dialog}};
+        for(const auto& control:controls) QVERIFY2(control.second, qPrintable(control.first));
+        const auto check=[&](const QString& context, double minimum) {
+            for(const auto& control:controls) {
+                const auto where=context+" "+control.first;
+                const QColor border=borderOf(control.second);
+                QVERIFY2(border==h.token("controlBorder"), qPrintable(where+" draws "+border.name()+", not controlBorder "+h.token("controlBorder").name()));
+                QVERIFY2(contrastRatio(border, h.token("surface"))>=minimum, qPrintable(where+" vs surface"));
+                QVERIFY2(contrastRatio(border, h.token("background"))>=minimum, qPrintable(where+" vs background"));
+            }
+        };
+        int variants=0;
+        for(const auto& entry:h.theme.families()) {
+            const auto id=entry.toMap().value("id").toString();
+            for(bool dark:{false, true}) {
+                h.theme.setFamily(id); h.theme.setMode(dark ? "dark" : "light"); QCoreApplication::processEvents();
+                check(id+(dark ? " dark" : " light"), 3.0);
+                if(QTest::currentTestFailed()) return;
+                ++variants;
+            }
+        }
+        QCOMPARE(variants, 80);
+        h.viewer.setHighContrast(true);
+        QTRY_VERIFY_WITH_TIMEOUT(h.tokens->property("highContrast").toBool(), 10000);
+        for(const QString mode:{QString("light"), QString("dark")}) {
+            h.theme.setMode(mode); QCoreApplication::processEvents();
+            check("high contrast "+mode, 7.0);
+        }
+        h.viewer.setHighContrast(false);
+    }
+
+    // N2: a tile still loading (or without a preview) draws the placeholder fill, so it no longer shares one colour with
+    // a hovered cell, and its muted label keeps 4.5:1 on it.
+    void previewTilesDrawThePlaceholderFill() {
+        Harness h(controlsWindow); QVERIFY(h.window);
+        auto* strip=h.named("strip"); QVERIFY(strip);
+        for(bool dark:{false, true}) {
+            h.theme.setFamily("slate-ice"); h.theme.setMode(dark ? "dark" : "light"); QCoreApplication::processEvents();
+            QVERIFY(h.token("placeholder")!=h.token("hover"));
+            QTRY_VERIFY_WITH_TIMEOUT([&] {
+                int tiles=0;
+                for(auto* rectangle:strip->findChildren<QQuickItem*>()) {
+                    if(qstrcmp(rectangle->metaObject()->className(), "QQuickRectangle")!=0 || !rectangle->isVisible()) continue;
+                    if(rectangle->property("color").value<QColor>()==h.token("hover")) return false;
+                    if(rectangle->property("color").value<QColor>()==h.token("placeholder")) ++tiles;
+                }
+                return tiles==2;
+            }(), 10000);
+            QVERIFY(contrastRatio(h.token("muted"), h.token("placeholder"))>=4.5);
+        }
+    }
+
+    // N3: searching Settings for the control's name finds it.
+    void settingsSearchFindsHighContrast() {
+        Harness h(settingsWindow); QVERIFY(h.window);
+        auto* settings=h.window->findChild<QObject*>("settings"); QVERIFY(settings);
+        QMetaObject::invokeMethod(settings, "open");
+        QTRY_VERIFY_WITH_TIMEOUT(settings->property("opened").toBool(), 10000);
+        auto* search=h.window->findChild<QQuickItem*>("settingsSearch"); QVERIFY(search);
+        auto* choice=h.window->findChild<QQuickItem*>("highContrastChoice"); QVERIFY(choice);
+        for(const QString query:{QString("contrast"), QString("High contrast"), QString("follow system")}) {
+            search->setProperty("text", query);
+            QTRY_VERIFY2_WITH_TIMEOUT(choice->isVisible(), qPrintable(query), 10000);
+        }
+        search->setProperty("text", QString("zzzz-no-such-setting"));
+        QTRY_VERIFY_WITH_TIMEOUT(!choice->isVisible(), 10000);
     }
 
     // The contrast tokens as the interface draws them, in every family and mode: brand separators unchanged,

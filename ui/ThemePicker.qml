@@ -41,12 +41,18 @@ ColumnLayout {
             objectName: "highContrastChoice"
             spacing: Theme.gapXs
             enabled: picker.viewerAvailable
+            // One choice of two: screen readers hear a group of radio buttons and which one is selected (WCAG 4.1.2).
+            Accessible.role: Accessible.Grouping
+            Accessible.name: qsTr("High contrast")
             readonly property bool always: picker.viewerAvailable && viewer.highContrast
             UiButton {
                 objectName: "highContrastFollowSystem"
                 text: qsTr("Follow system")
                 selected: !contrastChoice.always
                 onClicked: viewer.highContrast = false
+                Accessible.role: Accessible.RadioButton
+                Accessible.checkable: true
+                Accessible.checked: selected
                 Accessible.name: qsTr("High contrast: follow system")
                 Accessible.description: Theme.systemHighContrast ? qsTr("Your desktop's high-contrast setting is on") : qsTr("Your desktop's high-contrast setting is off")
             }
@@ -55,6 +61,9 @@ ColumnLayout {
                 text: qsTr("Always on")
                 selected: contrastChoice.always
                 onClicked: viewer.highContrast = true
+                Accessible.role: Accessible.RadioButton
+                Accessible.checkable: true
+                Accessible.checked: selected
                 Accessible.name: qsTr("High contrast: always on")
             }
         }
