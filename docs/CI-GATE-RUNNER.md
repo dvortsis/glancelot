@@ -61,10 +61,10 @@ The repository is public, so these steps are done by hand.
    $action  = New-ScheduledTaskAction -Execute 'C:\actions-runner-glancelot\run.cmd' -WorkingDirectory 'C:\actions-runner-glancelot'
    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
    $settings = New-ScheduledTaskSettingsSet -Priority 5 -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-   Register-ScheduledTask -TaskName 'Glancelot gate runner' -Action $action -Trigger $trigger -Settings $settings -RunLevel Limited
+   Register-ScheduledTask -TaskName 'Glancelot gate runner' -Action $action -Trigger $trigger -Settings $settings -RunLevel Limited -Force
    ```
 
-   Without `-Priority 5`, Task Scheduler starts the runner with low CPU, disk and memory priority, and stops it after three days. The gate job sets its own priority back to normal, so an older task still gives valid results.
+   Without `-Priority 5`, Task Scheduler starts the runner with low CPU, disk and memory priority, and stops it after three days. The gate job sets its own priority back to normal, but it can't lift the three-day limit, which can stop a gate partway. `-Force` replaces an older task: run these lines again when no gate is running.
 
 4. **Keep Docker Desktop running** if gates should include the Linux Docker build.
 5. **Smoke test:**

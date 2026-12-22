@@ -155,8 +155,9 @@ build_args=$(python3 scripts/docker_build_args.py --kind release --image glancel
 In PowerShell:
 
 ```powershell
+$buildArgs = $null
 $buildArgs = @(python scripts/docker_build_args.py --kind release --image glancelot-browser)
-if ($LASTEXITCODE -eq 0) { docker build @buildArgs . } else { throw 'docker_build_args.py refused; nothing was built' }
+if ($buildArgs -and $LASTEXITCODE -eq 0) { docker build @buildArgs . } else { throw 'docker_build_args.py refused; nothing was built' }
 ```
 
 For a release candidate, replace `--kind release` with `--suffix=-rc.N`, with the `=`.
