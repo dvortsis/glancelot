@@ -3,6 +3,7 @@
 #include <QAccessibleActionInterface>
 #include <QSignalSpy>
 #include <QTest>
+#include <qpa/qwindowsysteminterface.h>
 
 // A1 F016 in the shipped ui/Main.qml. The folder holds one real photo so the viewer can open it; the seam supplies the
 // grid's rows, arriving backwards so the definitive order really moves every row.
@@ -192,6 +193,55 @@ QQuickItem* cellForRow(QQuickItem* view, int row) {
     QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, row));
     return item;
 }
+// Mouse events with their own clock: QTest's keeps any two presses too far apart to be a double-click.
+struct Mouse {
+    ArrivalFixture& f;
+    static inline ulong clock = 100000;
+    explicit Mouse(ArrivalFixture& fixture) : f(fixture) { clock += 5000; }
+    void send(QPoint at, Qt::MouseButtons down, Qt::MouseButton button, QEvent::Type type, Qt::KeyboardModifiers mods) {
+        QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(f.h->window, clock += 20, QPointF(at), QPointF(f.h->window->mapToGlobal(at)), down, button, type, mods);
+    }
+    void press(QPoint at, Qt::MouseButton b = Qt::LeftButton, Qt::KeyboardModifiers mods = {}) { send(at, b, b, QEvent::MouseButtonPress, mods); }
+    void move(QPoint at) { send(at, Qt::LeftButton, Qt::NoButton, QEvent::MouseMove, {}); }
+    void release(QPoint at, Qt::MouseButton b = Qt::LeftButton, Qt::KeyboardModifiers mods = {}) { send(at, Qt::NoButton, b, QEvent::MouseButtonRelease, mods); }
+    void click(QPoint at) { press(at); release(at); }
+    QPoint inView(qreal x, qreal y) const { return f.view()->mapToScene(QPointF(f.view()->width() * x, f.view()->height() * y)).toPoint(); }
+    // The file on screen there.
+    QString fileAt(QPoint at) const {
+        const QPointF p = f.view()->mapFromScene(QPointF(at));
+        int row = -1;
+        QMetaObject::invokeMethod(f.view(), "indexAt", Q_RETURN_ARG(int, row), Q_ARG(qreal, p.x() + f.view()->property("contentX").toReal()), Q_ARG(qreal, p.y() + f.contentY()));
+        return f.h->fileGrid.pathAt(row);
+    }
+};
+// What happens to the rows while a button is down, or between two clicks.
+struct RowsMove {
+    int folders; // that one tick brings, or 0 for the definitive order
+    int scroll;
+    bool filter;
+    static void rows() {
+        QTest::addColumn<int>("folders"); QTest::addColumn<int>("scroll"); QTest::addColumn<bool>("filter");
+        for (const int scroll : {0, 600}) {
+            for (const int n : {1, 3, 6, 10}) QTest::addRow("tick of %d folders, row %d", n, scroll) << n << scroll << false;
+            for (const bool filter : {false, true}) QTest::addRow("definitive order, row %d%s", scroll, filter ? ", filter" : "") << 0 << scroll << filter;
+        }
+    }
+    bool prepare(ArrivalFixture& f) const {
+        if (!f.startStepped(folders) || !f.readyForInput()) return false;
+        if (filter) f.h->fileGrid.setFilter("0", true); // every name but the photo's
+        runPlacements();
+        if (!QTest::qWaitFor([&] { return f.view()->property("count").toInt() == kHeldAfter; }, 10000)) return false;
+        f.userScrollsTo(scroll);
+        return true;
+    }
+    bool happens(ArrivalFixture& f) const {
+        if (folders) return f.step(kHeldAfter + 64);
+        f.folder.steps->store(kRows);
+        const bool done = QTest::qWaitFor([&] { return !f.h->fileGrid.loading() && !f.h->fileGrid.arriving(); }, 10000);
+        runPlacements(); f.layOut();
+        return done;
+    }
+};
 }
 
 class PerfEnumUiTests : public QObject {
@@ -1059,6 +1109,181 @@ private slots:
         QVERIFY(h.fileGrid.loading());
         probes.released->store(true);
         QTRY_VERIFY_WITH_TIMEOUT(!h.fileGrid.loading(), 10000);
+    }
+    // R5-B1: rows that move under a still pointer must not change which file a click acts on.
+    void aClickSelectsTheFileThatWasPressed_data() { RowsMove::rows(); }
+    void aClickSelectsTheFileThatWasPressed() {
+        QFETCH(int, folders); QFETCH(int, scroll); QFETCH(bool, filter);
+        const RowsMove rows{folders, scroll, filter};
+        ArrivalFixture f; QVERIFY(rows.prepare(f));
+        Mouse mouse(f);
+        const QPoint at = mouse.inView(0.42, 0.45);
+        const QString pressed = mouse.fileAt(at); QVERIFY(!pressed.isEmpty());
+        mouse.press(at);
+        QVERIFY(rows.happens(f));
+        if (folders != 6) QVERIFY(mouse.fileAt(at) != pressed); // or this proves nothing; six fill a line, so nothing moves
+        mouse.move(at + QPoint(1, 0)); // a hand is never quite still
+        mouse.release(at + QPoint(1, 0));
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{pressed});
+        QCOMPARE(f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow()), pressed);
+    }
+    void aDoubleClickOpensTheFileOfItsFirstClick_data() { RowsMove::rows(); }
+    void aDoubleClickOpensTheFileOfItsFirstClick() {
+        QFETCH(int, folders); QFETCH(int, scroll); QFETCH(bool, filter);
+        const RowsMove rows{folders, scroll, filter};
+        ArrivalFixture f; QVERIFY(rows.prepare(f));
+        Mouse mouse(f);
+        QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
+        const QPoint at = mouse.inView(0.42, 0.45);
+        const QString clicked = mouse.fileAt(at); QVERIFY(!clicked.isEmpty());
+        mouse.click(at);
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{clicked});
+        QVERIFY(rows.happens(f));
+        if (folders != 6) QVERIFY(mouse.fileAt(at) != clicked);
+        mouse.click(at);
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().first().toString(), clicked);
+    }
+    // Ctrl adds the pressed file, and Shift reaches from the anchor to it.
+    void modifiersApplyToTheFileThatWasPressed_data() {
+        QTest::addColumn<bool>("range");
+        QTest::newRow("Ctrl") << false;
+        QTest::newRow("Shift") << true;
+    }
+    void modifiersApplyToTheFileThatWasPressed() {
+        QFETCH(bool, range);
+        const RowsMove rows{0, 0, false}; // the definitive order
+        ArrivalFixture f; QVERIFY(rows.prepare(f));
+        Mouse mouse(f);
+        const QPoint first = mouse.inView(0.08, 0.1), second = mouse.inView(0.42, 0.45);
+        const QString anchor = mouse.fileAt(first), pressed = mouse.fileAt(second);
+        QVERIFY(!anchor.isEmpty() && !pressed.isEmpty() && anchor != pressed);
+        mouse.click(first);
+        const auto mods = range ? Qt::ShiftModifier : Qt::ControlModifier;
+        mouse.press(second, Qt::LeftButton, mods);
+        QVERIFY(rows.happens(f));
+        QVERIFY(mouse.fileAt(second) != pressed);
+        mouse.release(second, Qt::LeftButton, mods);
+        const auto& grid = f.h->fileGrid;
+        const int from = grid.rowOf(anchor), to = grid.rowOf(pressed);
+        QStringList expected;
+        for (int row = std::min(from, to); row <= std::max(from, to); ++row) if (range || row == from || row == to) expected << grid.pathAt(row);
+        QCOMPARE(grid.selectedPaths(), expected);
+    }
+    // The pressed or clicked file can leave the listing meanwhile. Another one now has its place, and must be left alone.
+    void aFileThatHasGoneIsNotReplacedByAnother_data() {
+        QTest::addColumn<bool>("twoClicks");
+        QTest::newRow("press and release") << false;
+        QTest::newRow("double-click") << true;
+    }
+    void aFileThatHasGoneIsNotReplacedByAnother() {
+        QFETCH(bool, twoClicks);
+        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(0);
+        Mouse mouse(f);
+        QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
+        const QPoint at = mouse.inView(0.42, 0.45);
+        const QString pressed = mouse.fileAt(at); QVERIFY(pressed.contains("f029"));
+        if (twoClicks) mouse.click(at); else mouse.press(at);
+        f.h->fileGrid.setFilter("f028", true);
+        QCOMPARE(f.h->fileGrid.rowOf(pressed), -1);
+        QTRY_COMPARE_WITH_TIMEOUT(f.view()->property("count").toInt(), f.h->fileGrid.count(), 10000);
+        f.layOut();
+        QTRY_VERIFY_WITH_TIMEOUT(mouse.fileAt(at).contains("f028"), 10000);
+        const QString cursor = f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow());
+        const QStringList selected = f.h->fileGrid.selectedPaths();
+        if (twoClicks) mouse.click(at); else mouse.release(at);
+        QCOMPARE(opened.size(), 0);
+        QCOMPARE(f.h->fileGrid.selectedPaths(), selected);
+        QCOMPARE(f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow()), cursor);
+    }
+    // Two quick clicks at one place are a double-click only on one file. Otherwise each is a click of its own.
+    void twoClicksOnTwoFilesOpenNothing_data() {
+        QTest::addColumn<QString>("between");
+        QTest::newRow("scrolled") << "scroll";
+        QTest::newRow("Page Down") << "key";
+        QTest::newRow("pressed between the items") << "gap";
+    }
+    void twoClicksOnTwoFilesOpenNothing() {
+        QFETCH(QString, between);
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(0);
+        Mouse mouse(f);
+        QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
+        // Just inside the right edge of an item in the second line, so that the gap after it is within a double-click's reach.
+        QQuickItem* cell = cellForRow(f.view(), f.columns() + 2); QVERIFY(cell);
+        const QPoint at = cell->mapToScene(QPointF(cell->width() - 2, cell->height() / 2)).toPoint();
+        const QString first = mouse.fileAt(at);
+        mouse.click(at);
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{first});
+        if (between == "scroll") f.userScrollsTo(60);
+        else if (between == "key") { QTest::keyClick(f.h->window, Qt::Key_PageDown); QTest::keyClick(f.h->window, Qt::Key_PageDown); f.layOut(); }
+        else {
+            QVERIFY(f.step(kHeldAfter + 64)); // one folder: every file moves one place on
+            mouse.clock += 5000; // a press long after that click, then a quick one on the item
+            mouse.click(at + QPoint(4, 0));
+        }
+        const QString second = mouse.fileAt(at);
+        QVERIFY(!second.isEmpty() && second != first);
+        mouse.click(at);
+        QCOMPARE(opened.size(), 0);
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{second});
+    }
+    // A press let go on another item chooses neither.
+    void aReleaseOnAnotherItemSelectsNothing() {
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(0);
+        Mouse mouse(f);
+        const QPoint at = mouse.inView(0.42, 0.45);
+        mouse.press(at);
+        QVERIFY(f.step(kHeldAfter + 64));
+        mouse.release(mouse.inView(0.08, 0.45));
+        QVERIFY(f.h->fileGrid.selectedPaths().isEmpty());
+    }
+    // At the top only: in a scrolled grid the right button's position is wrong for another reason (PR 48).
+    void aRightClickActsOnTheFileThatWasPressed_data() {
+        QTest::addColumn<bool>("gone");
+        QTest::newRow("definitive order") << false;
+        QTest::newRow("the file has gone") << true;
+    }
+    void aRightClickActsOnTheFileThatWasPressed() {
+        QFETCH(bool, gone);
+        const RowsMove rows{0, 0, false};
+        ArrivalFixture f; QVERIFY(rows.prepare(f));
+        Mouse mouse(f);
+        const QPoint at = mouse.inView(0.42, 0.45);
+        const QString pressed = mouse.fileAt(at); QVERIFY(pressed.contains("f029"));
+        QObject* menu = f.h->object("gridContextMenu"); QVERIFY(menu);
+        mouse.press(at, Qt::RightButton);
+        if (gone) { f.h->fileGrid.setFilter("f028", true); f.layOut(); QTRY_VERIFY_WITH_TIMEOUT(mouse.fileAt(at).contains("f028"), 10000); }
+        else { QVERIFY(rows.happens(f)); QVERIFY(mouse.fileAt(at) != pressed); }
+        mouse.release(at, Qt::RightButton);
+        const QVariant targets = menu->property("targets");
+        const QStringList named = targets.canConvert<QJSValue>() ? targets.value<QJSValue>().toVariant().toStringList() : targets.toStringList();
+        QCOMPARE(f.h->fileGrid.selectedPaths(), gone ? QStringList() : QStringList{pressed});
+        QCOMPARE(named, gone ? QStringList() : QStringList{pressed});
+    }
+    // Keys act from the cursor's file, whatever has arrived since the last one.
+    void keysActFromTheCursorsFile() {
+        ArrivalFixture f; QVERIFY(f.startStepped(7)); QVERIFY(f.readyForInput());
+        f.view()->forceActiveFocus(); f.userScrollsTo(600);
+        QVERIFY(QMetaObject::invokeMethod(f.photoGrid(), "select", Q_ARG(QVariant, f.rowAtViewTop() + 8), Q_ARG(QVariant, 0)));
+        const auto& grid = f.h->fileGrid;
+        int rows = kHeldAfter;
+        for (const auto& [key, by] : {std::pair{Qt::Key_Right, 1}, {Qt::Key_Down, f.columns()}, {Qt::Key_Left, -1}, {Qt::Key_Up, -f.columns()}}) {
+            const QString from = grid.pathAt(grid.cursorRow());
+            QVERIFY(f.step(rows += 64));
+            QCOMPARE(grid.pathAt(grid.cursorRow()), from);
+            const QString expected = grid.pathAt(grid.rowOf(from) + by);
+            QTest::keyClick(f.h->window, key);
+            QCOMPARE(grid.pathAt(grid.cursorRow()), expected);
+        }
+        const QString chosen = grid.pathAt(grid.cursorRow());
+        QVERIFY(f.finish());
+        QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
+        QTest::keyClick(f.h->window, Qt::Key_Return);
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().first().toString(), chosen);
     }
     void oneItemSoFarReadsInTheSingular() {
         ArrivalFixture f; f.heldAfter = 1; f.batchRows = 1; QVERIFY(f.start());

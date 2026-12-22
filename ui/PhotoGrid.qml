@@ -303,6 +303,38 @@ Rectangle {
         contextRequested(Math.max(grid.x, Math.min(x, grid.x + grid.width - 1)), Math.max(grid.y, Math.min(y, grid.y + grid.height - 1)), row)
     }
     function goUp() { if (inputEnabled && parentPath.length) { noticeText = ""; viewer.navigateDirectory(parentPath) } }
+    // Rows can move, and items can be given other files, while a button is down or between two clicks. The file that was
+    // pressed is the one the user chose, so clicks act on its path and never on what is under the pointer by then.
+    property var pressedOn: null // {path, and the item's place in the view when it was pressed}
+    property var clickedOn: null // the same, for the last click: a double-click's first
+    function notePress(cell) {
+        const at = cell.mapToItem(grid, 0, 0)
+        pressedOn = { path: cell.path, x: at.x, y: at.y, width: cell.width, height: cell.height }
+    }
+    // Whether the pointer is still on the item that was pressed: at its place then, or on the file wherever it is now.
+    function stillOn(target, cell, mouse) {
+        const at = cell.mapToItem(grid, mouse.x, mouse.y)
+        return (at.x >= target.x && at.x < target.x + target.width && at.y >= target.y && at.y < target.y + target.height)
+            || (cell.path === target.path && cell.contains(Qt.point(mouse.x, mouse.y)))
+    }
+    function releaseOn(cell, mouse) {
+        const target = pressedOn
+        pressedOn = null; clickedOn = null
+        if (!target || !stillOn(target, cell, mouse)) return
+        const row = fileGrid.rowOf(target.path)
+        if (row < 0) return // gone
+        clickedOn = target
+        clickRow(row, mouse.modifiers)
+    }
+    // Comes with the second press. Left alone, that press's release makes a single click of it.
+    function doubleClickOn(cell, mouse) {
+        const first = clickedOn, row = first ? fileGrid.rowOf(first.path) : -1
+        if (!first || !stillOn(first, cell, mouse) || (row >= 0 && row !== fileGrid.cursorRow)) return
+        pressedOn = null; clickedOn = null
+        if (row < 0 || (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return
+        select(row)
+        activate()
+    }
     function clickRow(row, modifiers) {
         settleByUser()
         const ctrl = (modifiers & Qt.ControlModifier) !== 0, shift = (modifiers & Qt.ShiftModifier) !== 0
@@ -683,7 +715,8 @@ Rectangle {
         cacheBuffer: cellHeight // one extra row; requests disappear with delegates and the hidden model
         boundsBehavior: Flickable.StopAtBounds
         onCountChanged: panel.restoreAfterReset() // after a reset the view announces its count once it has regenerated
-        onMovementStarted: panel.settleByUser()
+        onMovementStarted: { panel.clickedOn = null; panel.settleByUser() } // scrolled between two clicks: two files
+        onMovementEnded: panel.clickedOn = null
         keyNavigationEnabled: false
         activeFocusOnTab: true
         enabled: panel.inputEnabled
@@ -852,13 +885,19 @@ Rectangle {
         // Right click: the item under the pointer, or the empty area. Left clicks stay with the delegates.
         TapHandler {
             acceptedButtons: Qt.RightButton
+            property string pressedPath: "" // "" for the empty area
+            function rowUnder(point) { return grid.indexAt(point.position.x + grid.contentX, point.position.y + grid.contentY) }
+            onPressedChanged: if (pressed) pressedPath = fileGrid.pathAt(rowUnder(point))
             onTapped: point => {
                 panel.settleByUser()
-                const row = grid.indexAt(point.position.x + grid.contentX, point.position.y + grid.contentY)
+                const row = pressedPath.length ? fileGrid.rowOf(pressedPath) : -1
+                if (pressedPath.length && row < 0) return // gone
                 const at = grid.mapToItem(panel, point.position.x, point.position.y)
                 panel.contextRequested(at.x, at.y, row)
             }
         }
+        // A press between the items, which take their own: the next one is not the second click on the last file.
+        PointHandler { onActiveChanged: if (active) panel.clickedOn = null }
         Keys.onBacktabPressed: event => { panel.foldersRequested(); event.accepted = true }
         Keys.onTabPressed: event => { if (panel.tabHandler) panel.tabHandler(); event.accepted = panel.tabHandler !== null }
         delegate: ItemDelegate {
@@ -902,8 +941,9 @@ Rectangle {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton
                 onPressedChanged: panel.pressedCell = pressed ? cell : null // it may become a drag, from where the view is now
-                onClicked: mouse => panel.clickRow(cell.index, mouse.modifiers)
-                onDoubleClicked: mouse => { if (!(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) { panel.select(cell.index); panel.activate() } }
+                onPressed: panel.notePress(cell)
+                onReleased: mouse => panel.releaseOn(cell, mouse) // not onClicked: a file that moved away gets none
+                onDoubleClicked: mouse => panel.doubleClickOn(cell, mouse)
             }
             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
             background: Rectangle {
