@@ -1638,7 +1638,7 @@ void ViewerController::open(const QString& value){
     trace("open:begin");
     // Consume the caller's intent once: decode may wait for registration, while
     // a nested explicit open must not inherit the navigation-only cache policy.
-    const bool fromNavigation=std::exchange(d->navigationOpen,false);
+    const bool fromNavigation=std::exchange(d->navigationOpen,false),reload=std::exchange(d->reloadOpen,false);
     if(!fromNavigation){d->explicitPositionIntent=true;d->restorePending=false;d->noteUserMove();}
     d->directoryPending=false;d->directoryError.clear();
     const QUrl url(value);const QString path=QFileInfo(url.isLocalFile()?url.toLocalFile():value).absoluteFilePath();
@@ -1655,7 +1655,7 @@ void ViewerController::open(const QString& value){
         }
     }
     d->removedPaths.clear();
-    d->reloading=std::exchange(d->reloadOpen,false);d->retryRequested=false;d->reloadSettle.stop();
+    d->reloading=reload;d->retryRequested=false;d->reloadSettle.stop();
     d->observedFile.reset();d->observedGone=false;
     if(d->reloading)d->shownPath=path; // a renamed photo keeps its picture
     ++d->generation; d->cancel(); ++d->openSerial; // F015: a tab switch settles only on an image opened after it began

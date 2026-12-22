@@ -282,7 +282,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT((QMetaObject::invokeMethod(strip, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, cell), Q_ARG(int, 0)), cell && cell->isVisible() && cell->width() > 0), 10000);
         QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(cell));
         QVERIFY(ready(h, folder.good(1)));
-        // Three quick keys go through the bad file without waiting for it.
+        QVERIFY(QMetaObject::invokeMethod(strip, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, cell), Q_ARG(int, 1)) && cell);
+        QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(cell));
+        VERIFY_ERROR(h, folder.bad, "This file is empty"); // opened from the filmstrip
+        h.viewer.previous(); QVERIFY(ready(h, folder.good(1)));
+        // Two quick keys go through the bad file without waiting for it.
         focusCanvas(h); QTest::keyClick(h.window, Qt::Key_Right); QTest::keyClick(h.window, Qt::Key_Right);
         QVERIFY(ready(h, folder.good(3))); QVERIFY(!shown(h, "previewState"));
     }
