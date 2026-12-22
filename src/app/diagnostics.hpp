@@ -32,19 +32,20 @@ public:
     Session& operator=(const Session&) = delete;
 };
 
-// The privacy rule. Folders and names are removed from any path or photo name in the text; only a known photo extension
-// stays. When it is unclear where a path ends, the rest of the line goes too. Files of the app itself keep their place.
-QString reducePaths(const QString& text, const QString& appDirectory);
-QString forLog(const QString& path); // "<path .jpg>"
+// The privacy rule: in doubt, too much is removed. The text ends at the first path, address or file name in it, and nothing
+// is left where it is unclear how that starts. Files built into the program (qrc:/...) stay.
+QString reducePaths(const QString& text);
+QString forLog(const QString& path); // "<path jpg>", with the type only for photos the app opens
 
-// The log: glancelot.log, then glancelot.1.log and glancelot.2.log. Any number of processes may write to it.
+// A log: <name>.log, then <name>.1.log. Any number of processes may write to it. The app writes "glancelot", the decoder
+// "decoder", with less room.
 struct LogLimits {
     qint64 fileBytes = 1024 * 1024;
-    int files = 3;
+    int files = 2;
 };
 class LogFile {
 public:
-    explicit LogFile(const QString& directory, LogLimits limits = {});
+    explicit LogFile(const QString& directory, LogLimits limits = {}, const QString& name = QStringLiteral("glancelot"));
     virtual ~LogFile() = default;
     // Blocks, so only the log's own thread calls it. False when the lines could not be written.
     bool append(const QList<QByteArray>& lines);
@@ -53,7 +54,7 @@ protected:
 private:
     bool rotate();
     QString filePath(int index) const;
-    QString directory;
+    QString directory, name;
     LogLimits limits;
 };
 

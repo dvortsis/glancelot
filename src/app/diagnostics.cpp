@@ -1,11 +1,13 @@
 #include "diagnostics.hpp"
 #include "file_lock.hpp"
+#include "glancelot/navigation.hpp"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QCoreApplication>
 #include <QSysInfo>
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -48,6 +50,9 @@ namespace {
 constexpr char kFolderVariable[] = "GLANCELOT_DIAGNOSTICS_DIR", kVersionVariable[] = "GLANCELOT_DIAGNOSTICS_VERSION"; // app to decoder
 constexpr char kCrashVariable[] = "GLANCELOT_TEST_CRASH";       // tests only: "<app|decoder>:<kind>"
 constexpr int kMaxQueued = 1000, kMaxMessageChars = 4000, kMaxLoggedChars = 1000;
+// Per process: a burst, then a steady rate. The same message again within the time counts as left out.
+constexpr double kLineBurst = 100, kLinesPerSecond = 10;
+constexpr std::chrono::seconds kRepeatTime{10};
 constexpr int kMaxFailures = 5;           // then this process stops logging
 constexpr qint64 kCrashReserve = 1024;    // room that ordinary lines leave for the crash line
 constexpr int kCrashFlushMs = 250, kCrashFileMs = 5000;
@@ -163,6 +168,8 @@ struct CrashSetup {
     size_t folderLength{};
     char process[16]{};
     char version[64]{};
+    char log[24]{};
+    std::int64_t logBytes{};
     int files{};
 };
 CrashSetup crashSetup;
@@ -181,14 +188,14 @@ struct CrashPath {
     }
 };
 struct CrashName : Text<40> {
-    explicit CrashName(int index) {
+    explicit CrashName(int index, bool temporary = false) {
         add(crashSetup.process);
         add("-crash-");
         number(std::uint64_t(index) + 1);
 #ifdef Q_OS_WIN
-        add(".dmp");
+        add(temporary ? ".tmp" : ".dmp");
 #else
-        add(".txt");
+        add(temporary ? ".tmp" : ".txt");
 #endif
         add('\0');
     }
@@ -203,13 +210,20 @@ template <size_t N> void addCrashPrefix(Text<N>& line) {
     line.add(" F glancelot.crash: ");
 }
 
-// `file` is null when no crash file could be opened.
-template <size_t N> void finishCrashLine(Text<N>& line, const char* file) {
+// Written before the crash file, which may fail or take too long.
+template <size_t N> void writeCrashLine(Text<N>& line) {
     if (crashSetup.version[0]) { line.add(", version "); line.add(crashSetup.version); }
-    line.add(file ? "; details in " : "; no crash file");
+    line.add('\n');
+    appendBytes(CrashPath(crashSetup.log).data, line.data, line.size, crashSetup.logBytes);
+}
+// And after it. `file` is null when there is none.
+void writeCrashFileLine(const char* file) {
+    Text<256> line;
+    addCrashPrefix(line);
+    line.add(file ? "details in " : "no crash file");
     if (file) line.add(file);
     line.add('\n');
-    appendBytes(CrashPath("glancelot.log").data, line.data, line.size, LogLimits{}.fileBytes);
+    appendBytes(CrashPath(crashSetup.log).data, line.data, line.size, crashSetup.logBytes);
 }
 
 #ifdef Q_OS_WIN
@@ -226,14 +240,22 @@ std::atomic<DWORD> crashedThread{};
 std::atomic<bool> crashFinished{};
 LPTOP_LEVEL_EXCEPTION_FILTER previousFilter{};
 
-HANDLE openCrashFile(Text<40>& chosen) {
-    constexpr DWORD access = GENERIC_WRITE | DELETE;
+// The file under construction. Another process may be writing one as well, so there is a name for each slot.
+HANDLE openTemporaryFile(CrashName& chosen) {
     for (int i = 0; i < crashSetup.files; ++i) {
-        const CrashName name(i);
-        const HANDLE file = CreateFileW(CrashPath(name.data).data, access, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE) { chosen = name; return file; }
+        chosen = CrashName(i, true);
+        const HANDLE file = CreateFileW(CrashPath(chosen.data).data, GENERIC_WRITE | DELETE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) return file;
     }
-    // All are taken: replace the oldest, or the next oldest if another process is writing that one.
+    return INVALID_HANDLE_VALUE;
+}
+
+// Gives the finished file its name: a free one, or that of the oldest file, which it replaces in one step.
+bool publishCrashFile(const CrashPath& temporary, CrashName& chosen) {
+    for (int i = 0; i < crashSetup.files; ++i) {
+        chosen = CrashName(i);
+        if (MoveFileExW(temporary.data, CrashPath(chosen.data).data, 0)) return true;
+    }
     unsigned tried = 0;
     for (int attempt = 0; attempt < crashSetup.files; ++attempt) {
         int oldest = -1;
@@ -246,11 +268,11 @@ HANDLE openCrashFile(Text<40>& chosen) {
         }
         if (oldest < 0) break;
         tried |= 1u << oldest;
-        const CrashName name(oldest);
-        const HANDLE file = CreateFileW(CrashPath(name.data).data, access, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE) { chosen = name; return file; }
+        chosen = CrashName(oldest);
+        if (MoveFileExW(temporary.data, CrashPath(chosen.data).data, MOVEFILE_REPLACE_EXISTING)) return true;
     }
-    return INVALID_HANDLE_VALUE;
+    DeleteFileW(temporary.data);
+    return false;
 }
 
 const char* crashReason(DWORD code) {
@@ -399,7 +421,10 @@ bool copyWithoutPrivateValues(const DumpBuffer& dump, DumpBuffer& out) {
         } else if (directory[i].StreamType == ExceptionStream) {
             auto* stream = out.at<UNALIGNED MINIDUMP_EXCEPTION_STREAM>(location.Rva);
             if (!stream || !copyContext(stream->ThreadContext)) return false;
-            for (ULONG64 UNALIGNED& value : stream->ExceptionRecord.ExceptionInformation) value = allowed(value);
+            auto& record = stream->ExceptionRecord;
+            if (!inModule(record.ExceptionAddress)) record.ExceptionAddress = 0; // a jump to a damaged address
+            record.ExceptionRecord = 0;
+            for (ULONG64 UNALIGNED& value : record.ExceptionInformation) value = allowed(value);
             exceptionFound = true;
         }
     }
@@ -438,8 +463,8 @@ bool writeMinidump(HANDLE file) {
 void writeCrash() {
     for (int waited = 0; pendingLines.load() > 0 && waited < kCrashFlushMs; waited += 5) Sleep(5); // sleep-ok: the log thread is still running
     makeFolders(crashSetup.folder);
-    Text<40> name;
-    const HANDLE file = openCrashFile(name);
+    CrashName name(0, true);
+    const HANDLE file = openTemporaryFile(name);
     if (file != INVALID_HANDLE_VALUE) {
         // Deleted when the handle closes, until the dump is complete: a decoder that is stopped meanwhile leaves no half file.
         FILE_DISPOSITION_INFO remove{TRUE};
@@ -462,14 +487,17 @@ void writeCrash() {
         line.add('+');
         line.hex(std::uint64_t(static_cast<const char*>(record->ExceptionAddress) - static_cast<const char*>(memory.AllocationBase)));
     }
-    finishCrashLine(line, file == INVALID_HANDLE_VALUE ? nullptr : name.data);
+    writeCrashLine(line);
     if (const auto replaced = testWriter.load()) replaced();
-    if (file == INVALID_HANDLE_VALUE) return;
-    if (writeMinidump(file)) {
+    bool complete = false;
+    if (file != INVALID_HANDLE_VALUE) {
         FILE_DISPOSITION_INFO keep{FALSE};
-        SetFileInformationByHandle(file, FileDispositionInfo, &keep, sizeof(keep));
+        complete = writeMinidump(file) && SetFileInformationByHandle(file, FileDispositionInfo, &keep, sizeof(keep));
+        CloseHandle(file);
+        const CrashPath temporary(name.data);
+        complete = complete && publishCrashFile(temporary, name);
     }
-    CloseHandle(file);
+    writeCrashFileLine(complete ? name.data : nullptr);
 }
 
 DWORD WINAPI crashThread(void*) {
@@ -545,9 +573,12 @@ struct Report {
     int file;
     Text<1024> text{};
     std::int64_t total{};
+    bool failed{};
     void flush() {
-        if (file >= 0 && text.size && total + std::int64_t(text.size) <= kMaxCrashFileBytes && ::write(file, text.data, text.size) > 0)
+        if (total + std::int64_t(text.size) <= kMaxCrashFileBytes) {
+            if (::write(file, text.data, text.size) != ssize_t(text.size)) failed = true;
             total += std::int64_t(text.size);
+        }
         text.size = 0;
     }
     void endLine() {
@@ -564,9 +595,10 @@ std::uintptr_t readModules(std::uintptr_t& stack) {
     std::uintptr_t stackEnd = 0;
     char chunk[4096], line[512];
     size_t length = 0;
+    bool tooLong = false;
     for (ssize_t got; (got = read(file, chunk, sizeof(chunk))) > 0;) {
         for (ssize_t i = 0; i < got; ++i) {
-            if (chunk[i] != '\n') { if (length + 1 < sizeof(line)) line[length++] = chunk[i]; continue; }
+            if (chunk[i] != '\n') { if (length + 1 < sizeof(line)) line[length++] = chunk[i]; else tooLong = true; continue; }
             line[length] = 0;
             const char* at = line;
             const auto hex = [&at] {
@@ -594,11 +626,13 @@ std::uintptr_t readModules(std::uintptr_t& stack) {
             if (executable && moduleCount < kMaxModules) {
                 const char* name = at;
                 for (const char* c = at; *c; ++c) if (*c == '/' || *c == ' ') name = c + 1;
+                if (tooLong) name = "long-path"; // the end of the line, with the file name, is missing
                 size_t size = 0;
                 for (; name[size] && size + 1 < sizeof(entry.name); ++size) entry.name[size] = name[size];
                 modules[moduleCount++] = entry;
             }
             length = 0;
+            tooLong = false;
         }
     }
     close(file);
@@ -617,27 +651,37 @@ template <size_t N> bool addAddress(Text<N>& out, std::uintptr_t address) {
     return false;
 }
 
-int openCrashFile(Text<40>& chosen) {
-    constexpr int flags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
+// The file under construction, for the time limit's handler. Empty when there is none.
+NativeChar temporaryPath[sizeof(CrashPath)];
+
+// Another process may be writing one as well, so there is a name for each slot. One that is left over from a process
+// that was killed is used again after a minute, long after the time limit.
+int openTemporaryFile() {
+    for (int i = 0; i < crashSetup.files; ++i) {
+        const CrashPath path(CrashName(i, true).data);
+        struct stat info{};
+        if (stat(path.data, &info) == 0 && info.st_mtim.tv_sec < nowMilliseconds() / 1000 - 60) unlink(path.data);
+        const int file = open(path.data, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (file < 0) continue;
+        std::memcpy(temporaryPath, path.data, sizeof(path.data));
+        return file;
+    }
+    return -1;
+}
+
+// Gives the finished file its name: a free one, or that of the oldest file, which it replaces in one step.
+bool publishCrashFile(CrashName& chosen) {
     int oldest = -1;
     timespec oldestTime{};
     for (int i = 0; i < crashSetup.files; ++i) {
-        const CrashName name(i);
-        const CrashPath path(name.data);
-        const int file = open(path.data, flags, 0600);
-        if (file >= 0) { chosen = name; return file; }
         struct stat info{};
-        if (stat(path.data, &info) != 0) continue;
+        if (stat(CrashPath(CrashName(i).data).data, &info) != 0) { oldest = i; break; }
         const bool older = info.st_mtim.tv_sec < oldestTime.tv_sec
             || (info.st_mtim.tv_sec == oldestTime.tv_sec && info.st_mtim.tv_nsec < oldestTime.tv_nsec);
         if (oldest < 0 || older) { oldest = i; oldestTime = info.st_mtim; }
     }
-    if (oldest < 0) return -1;
-    const CrashName name(oldest);
-    const CrashPath path(name.data);
-    unlink(path.data);
-    chosen = name;
-    return open(path.data, flags, 0600);
+    chosen = CrashName(oldest);
+    return rename(temporaryPath, CrashPath(chosen.data).data) == 0;
 }
 
 const char* crashReason(int signal) {
@@ -667,16 +711,15 @@ void writeCrash(int signal, const siginfo_t* info, const ucontext_t* context) {
 #endif
     const std::uintptr_t stackEnd = readModules(stack);
     makeFolders(crashSetup.folder);
-    Text<40> name;
-    Report report{openCrashFile(name)};
+    Report report{openTemporaryFile()};
     Text<512> line;
     addCrashPrefix(line);
     line.add(crashReason(signal));
     line.add(" in ");
     if (!addAddress(line, instruction)) line.add("unknown code");
-    finishCrashLine(line, report.file < 0 ? nullptr : name.data);
+    writeCrashLine(line);
     if (const auto replaced = testWriter.load()) replaced();
-    if (report.file < 0) return;
+    if (report.file < 0) { writeCrashFileLine(nullptr); return; }
 
     auto& out = report.text;
     out.add("Glancelot crash report, see docs/DIAGNOSTICS.md");
@@ -712,6 +755,11 @@ void writeCrash(int signal, const siginfo_t* info, const ucontext_t* context) {
     }
     report.flush();
     close(report.file);
+    CrashName name(0);
+    const bool complete = !report.failed && publishCrashFile(name);
+    if (!complete) unlink(temporaryPath);
+    temporaryPath[0] = 0;
+    writeCrashFileLine(complete ? name.data : nullptr);
 }
 
 void endWithSignal(int signal) {
@@ -723,6 +771,7 @@ void endWithSignal(int signal) {
 
 // The file took too long, for example on a dead network drive: end the process with the signal it crashed with.
 void onCrashTimeout(int) {
+    if (temporaryPath[0]) unlink(temporaryPath);
     const int signal = crashSignal;
     sigset_t set;
     sigemptyset(&set);
@@ -787,114 +836,46 @@ void installCrashHandler() {}
 bool isWordCharacter(QChar c) { return c.isLetterOrNumber() || c == u'_'; }
 bool isSlash(QChar c) { return c == u'/' || c == u'\\'; }
 
-// The photo extension whose dot is at `dot`, or nothing. ".jpg" counts, ".jpgs" and ".log" do not.
-QStringView photoExtension(QStringView text, qsizetype dot) {
-    static constexpr const char* known[] = {"jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "tif", "tiff", "bmp", "tga", "ico", "wbmp",
-        "heic", "heif", "hif", "avif", "jxl", "jp2", "psd", "svg", "xmp", "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2",
-        "raf", "orf", "rw2", "pef", "ptx", "srw", "x3f", "raw", "rwl", "3fr", "iiq", "mrw", "erf", "kdc", "dcr", "mos", "mov", "mp4", "csv"};
-    if (dot < 0 || dot >= text.size() || text[dot] != u'.') return {};
-    qsizetype end = dot + 1;
-    while (end < text.size() && isWordCharacter(text[end])) ++end;
-    const auto extension = text.mid(dot + 1, end - dot - 1);
-    for (const char* candidate : known)
-        if (extension.compare(QLatin1String(candidate), Qt::CaseInsensitive) == 0) return text.mid(dot, end - dot);
+// A path can only start here: at the start, after a space, or after a quote or bracket that itself opens there. The
+// apostrophe in "Ben's" is no such place.
+bool opensAt(QStringView text, qsizetype at) {
+    if (at == 0 || text[at - 1].isSpace()) return true;
+    return QStringView(u"\"'`([<").contains(text[at - 1]) && (at == 1 || text[at - 2].isSpace());
+}
+
+struct Place { bool found = false; qsizetype start = -1; }; // start -1: it is unclear where the name starts
+
+// Whether a path, address or file name shows itself at `at`: by a separator, a drive, percent-encoding or an extension.
+Place placeAt(QStringView text, qsizetype at) {
+    const QChar c = text[at];
+    if (isSlash(c)) {
+        qsizetype start = at;
+        if (at > 0 && text[at - 1] == u'~') start = at - 1;
+        if (at > 0 && text[at - 1] == u':') // the scheme of a web or file address
+            for (start = at - 1; start > 0 && (isWordCharacter(text[start - 1]) || text[start - 1] == u'-'); --start) {}
+        return {true, opensAt(text, start) ? start : -1};
+    }
+    if (c.isLetter() && at + 2 < text.size() && text[at + 1] == u':' && !text[at + 2].isSpace() && opensAt(text, at)) return {true, at};
+    const auto isHex = [&](qsizetype i) { return i < text.size() && QStringView(u"0123456789abcdefABCDEF").contains(text[i]); };
+    if (c == u'%' && isHex(at + 1) && isHex(at + 2)) return {true, -1};
+    // Any extension with a letter in it, so every format the app opens, now or later, and those it doesn't. Not "6.8.3".
+    if (c == u'.')
+        for (qsizetype i = at + 1; i < text.size() && isWordCharacter(text[i]); ++i)
+            if (text[i].isLetter()) return {true, -1};
     return {};
 }
 
-struct LastExtension { QString text; qsizetype end = -1; };
-LastExtension lastPhotoExtension(QStringView text) {
-    for (qsizetype dot = text.lastIndexOf(u'.'); dot >= 0; dot = dot > 0 ? text.lastIndexOf(u'.', dot - 1) : -1) {
-        const auto extension = photoExtension(text, dot);
-        if (!extension.isEmpty()) return {extension.toString().toLower(), dot + extension.size()};
-    }
-    return {};
+// The end of "qrc:/...:12:5", when it names a file built into this program, or 0. Its text is ours, not the user's.
+qsizetype builtInFileEnd(QStringView text, qsizetype at) {
+    if (!text.mid(at).startsWith(u"qrc:/")) return 0;
+    qsizetype end = at + 4;
+    while (end < text.size() && (isWordCharacter(text[end]) || QStringView(u"/.-").contains(text[end]))) ++end;
+    if (!QFileInfo(u':' + text.mid(at + 4, end - at - 4).toString()).isFile()) return 0;
+    for (qsizetype i = end; i < text.size() && (text[i] == u':' || text[i].isDigit()); ++i) if (text[i].isDigit()) end = i + 1;
+    return end;
 }
 
-QString placeholder(const QString& extension) {
-    return extension.isEmpty() ? QStringLiteral("<path>") : QStringLiteral("<path ") + extension + u'>';
-}
-
-// Text without a path in it can still hold a bare photo name, spaces included ("My cat.jpg"). Where such a name starts is
-// unknown, so everything back to the last ": " or quote goes with it.
-QString reduceNames(QStringView text) {
-    const auto last = lastPhotoExtension(text);
-    if (last.end < 0) return text.toString();
-    const qsizetype dot = last.end - last.text.size();
-    if (dot == 0 || text[dot - 1].isSpace()) return reduceNames(text.first(dot)) + text.mid(dot).toString(); // ".jpg" on its own
-    qsizetype begin = dot;
-    while (begin > 0 && !QStringView(u"\"'`").contains(text[begin - 1]) && !(begin > 1 && text[begin - 1] == u' ' && text[begin - 2] == u':')) --begin;
-    return reduceNames(text.first(begin)) + placeholder(last.text) + text.mid(last.end).toString();
-}
-
-bool startsPath(QStringView text, qsizetype at) {
-    const auto rest = text.mid(at);
-    const QChar before = at > 0 ? text[at - 1] : QChar(u' ');
-    if (rest.startsWith(u"file:", Qt::CaseInsensitive) || rest.startsWith(u"image:/", Qt::CaseInsensitive)) return !isWordCharacter(before);
-    if (rest.size() >= 3 && rest[0].isLetter() && rest[1] == u':' && isSlash(rest[2])) return !isWordCharacter(before);
-    if (rest.size() < 2) return false;
-    if (rest[0] == u'~' && isSlash(rest[1])) return true;
-    if (rest[0] == u'\\' && rest[1] == u'\\') return true;
-    if (rest[0] == u'/') return !rest[1].isSpace() && !isWordCharacter(before);
-    return false;
-}
-
-// The end of a file of the app itself at the start of `text`, or 0.
-qsizetype ownFileEnd(QStringView text, const QString& appDirectory) {
-    if (appDirectory.isEmpty() || text.size() <= appDirectory.size()) return 0;
-    for (qsizetype i = 0; i < appDirectory.size(); ++i) {
-        if (isSlash(text[i]) && isSlash(appDirectory[i])) continue;
-#ifdef Q_OS_WIN
-        if (text[i].toCaseFolded() != appDirectory[i].toCaseFolded()) return 0;
-#else
-        if (text[i] != appDirectory[i]) return 0;
-#endif
-    }
-    if (!isSlash(text[appDirectory.size()])) return 0;
-    qsizetype end = appDirectory.size();
-    while (end < text.size() && (isWordCharacter(text[end]) || QStringView(u"/\\.-+").contains(text[end]))) ++end;
-    const auto name = text.first(end);
-    if (name.contains(u"..")) return 0;
-    for (const auto extension : {u".dll", u".exe", u".qml", u".js", u".mjs", u".so"})
-        if (name.endsWith(QStringView(extension), Qt::CaseInsensitive)) return end;
-    return 0;
-}
-
-QString reduceLine(QStringView line, const QString& appDirectory) {
-    QString out;
-    qsizetype kept = 0;
-    for (qsizetype at = 0; at < line.size();) {
-        if (line.mid(at).startsWith(u"qrc:")) { // the app's own interface files
-            at += 4;
-            while (at < line.size() && (isWordCharacter(line[at]) || QStringView(u"/.-").contains(line[at]))) ++at;
-            continue;
-        }
-        if (!startsPath(line, at)) { ++at; continue; }
-        out += reduceNames(line.mid(kept, at - kept));
-        qsizetype prefix = 0;
-        if (line.mid(at).startsWith(u"file://", Qt::CaseInsensitive)) {
-            prefix = 7;
-            // file:///C:/... has a slash that is not part of the path.
-            if (line.size() > at + 9 && line[at + 7] == u'/' && line[at + 9] == u':') prefix = 8;
-        }
-        if (const auto own = ownFileEnd(line.mid(at + prefix), appDirectory)) {
-            out += QStringLiteral("<app>") + line.mid(at + prefix + appDirectory.size(), own - appDirectory.size()).toString();
-            at = kept = at + prefix + own;
-            continue;
-        }
-        // Someone's file. A quoted path ends at the last such quote on the line, since a name may hold a quote. Otherwise
-        // it ends after the last photo extension, if an explanation follows, or else at the end of the line.
-        const auto rest = line.mid(at);
-        const auto extension = lastPhotoExtension(rest);
-        const QChar quote = at > 0 ? line[at - 1] : QChar(u' ');
-        qsizetype end = rest.size();
-        if (QStringView(u"\"'`").contains(quote) && rest.lastIndexOf(quote) > 0) end = rest.lastIndexOf(quote);
-        else if (extension.end > 0 && rest.mid(extension.end).startsWith(u": ")) end = extension.end;
-        out += placeholder(extension.text);
-        at = kept = at + end;
-    }
-    return out + reduceNames(line.mid(kept));
-}
-
+// ---- The log ----
 // ---- The log ----
 
 struct Entry {
@@ -904,12 +885,26 @@ struct Entry {
     std::int64_t time;
 };
 
+using Clock = std::chrono::steady_clock;
+
+// The app and the decoder have a log each, so a decoder that fails over and over can't push out the app's lines.
+LogLimits logLimits(Process process) { return process == Process::App ? LogLimits{} : LogLimits{512 * 1024, 2}; }
+QString logName(Process process) { return process == Process::App ? QStringLiteral("glancelot") : QStringLiteral("decoder"); }
+
 // Never destroyed: the log thread and late messages may outlive main().
 struct State {
     std::mutex mutex;
     std::condition_variable changed, idle;
     QList<Entry> queue;
-    quint64 dropped{};
+    quint64 leftOut{};
+    Clock::time_point countTime; // when the line with that count is due
+    int flushing{};
+    // The limits on lines and on repeats
+    double allowance = kLineBurst;
+    Clock::time_point lastMessage, lastLine;
+    QtMsgType lastType{};
+    QByteArray lastCategory;
+    QString lastText;
     bool threadStarted{}, stopped{};
     Process process{};
     QString directory;
@@ -918,6 +913,14 @@ struct State {
 };
 std::atomic<State*> state{};
 thread_local bool onLogThread = false;
+
+void stopLogging(State* s) {
+    s->stopped = true;
+    s->leftOut = 0;
+    pendingLines = 0;
+    s->queue.clear();
+    s->idle.notify_all();
+}
 
 char levelLetter(QtMsgType type) {
     switch (type) {
@@ -929,66 +932,55 @@ char levelLetter(QtMsgType type) {
     }
 }
 
-QByteArray formatLine(Process process, const Entry& entry, const QString& appDirectory) {
+// `text` has no names in it any more.
+QByteArray formatLine(Process process, QtMsgType type, const QByteArray& category, std::int64_t time, const QString& text) {
     Text<96> prefix;
-    addTime(prefix, entry.time);
+    addTime(prefix, time);
     prefix.add(process == Process::App ? " app " : " decoder ");
     prefix.number(processId());
     prefix.add(' ');
-    prefix.add(levelLetter(entry.type));
+    prefix.add(levelLetter(type));
     prefix.add(' ');
-    QString text = reducePaths(entry.text, appDirectory);
-    if (text.size() > kMaxLoggedChars) text = text.left(kMaxLoggedChars) + QStringLiteral(" [cut]");
-    return QByteArray(prefix.data, qsizetype(prefix.size)) + entry.category + ": " + text.toUtf8() + '\n';
-}
-
-// Without QCoreApplication, which may not exist yet or any more.
-QString ownDirectory() {
-#ifdef Q_OS_WIN
-    wchar_t path[kMaxNativePath];
-    const DWORD size = GetModuleFileNameW(nullptr, path, DWORD(kMaxNativePath));
-    return size && size < kMaxNativePath ? QFileInfo(QString::fromWCharArray(path, int(size))).path() : QString();
-#else
-    return QFileInfo(QFile::symLinkTarget(QStringLiteral("/proc/self/exe"))).path();
-#endif
+    return QByteArray(prefix.data, qsizetype(prefix.size)) + category + ": "
+        + (text.size() > kMaxLoggedChars ? text.left(kMaxLoggedChars) + QStringLiteral(" [cut]") : text).toUtf8() + '\n';
 }
 
 void logThread(State* s) {
     onLogThread = true;
-    LogFile file(s->directory);
-    const QString appDirectory = ownDirectory();
+    LogFile file(s->directory, logLimits(s->process), logName(s->process));
     bool first = true;
     int failures = 0;
     std::unique_lock lock(s->mutex);
     for (;;) {
-        s->changed.wait(lock, [s] { return !s->queue.isEmpty(); });
+        // The count of lines left out waits for its time, so that a flood gets one such line a second.
+        const auto countDue = [s] { return s->leftOut > 0 && (s->flushing > 0 || Clock::now() >= s->countTime); };
+        while (s->queue.isEmpty() && !countDue()) {
+            if (s->leftOut > 0) s->changed.wait_until(lock, s->countTime); else s->changed.wait(lock);
+        }
         const auto batch = std::exchange(s->queue, {});
-        const auto dropped = std::exchange(s->dropped, 0);
+        const auto leftOut = countDue() ? std::exchange(s->leftOut, 0) : 0;
         lock.unlock();
         bool written = false;
         try {
             QList<QByteArray> lines;
             lines.reserve(batch.size() + 2);
             const auto note = [&](const QString& text) {
-                lines.append(formatLine(s->process, {QtInfoMsg, "glancelot.diagnostics", text, batch.first().time}, appDirectory));
+                lines.append(formatLine(s->process, QtInfoMsg, "glancelot.diagnostics", batch.isEmpty() ? nowMilliseconds() : batch.first().time, text));
             };
             if (first) note(QStringLiteral("Glancelot %1(Qt %2, %3, %4)").arg(crashSetup.version[0] ? QString::fromLatin1(crashSetup.version) + u' ' : QString(),
                 QString::fromLatin1(qVersion()), QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture()));
-            for (const auto& entry : batch) lines.append(formatLine(s->process, entry, appDirectory));
-            if (dropped) note(QStringLiteral("%1 more messages came too fast and were left out").arg(dropped));
+            for (const auto& entry : batch) lines.append(formatLine(s->process, entry.type, entry.category, entry.time, reducePaths(entry.text)));
+            if (leftOut) note(QStringLiteral("%1 lines left out").arg(leftOut));
             written = file.append(lines);
         } catch (...) {} // out of memory: lose the lines, not the app
         if (written) first = false;
         failures = written ? 0 : failures + 1;
         lock.lock();
         if (failures >= kMaxFailures) { // a full disk or a read-only folder: stop trying
-            s->stopped = true;
-            pendingLines = 0;
-            s->queue.clear();
-            s->idle.notify_all();
+            stopLogging(s);
             return;
         }
-        pendingLines -= int(batch.size());
+        pendingLines -= int(batch.size()) + (leftOut > 0);
         s->idle.notify_all();
     }
 }
@@ -996,13 +988,28 @@ void logThread(State* s) {
 void enqueue(State* s, QtMsgType type, const char* category, const QString& text) {
     const std::lock_guard lock(s->mutex);
     if (s->stopped) return;
-    if (s->queue.size() >= kMaxQueued) { ++s->dropped; return; }
-    s->queue.append({type, category ? category : "default", text.size() > kMaxMessageChars ? text.left(kMaxMessageChars) : text, nowMilliseconds()});
+    const auto now = Clock::now();
+    const QByteArray name = category ? category : "default";
+    s->allowance = std::min(kLineBurst, s->allowance + kLinesPerSecond * std::chrono::duration<double>(now - s->lastMessage).count());
+    s->lastMessage = now;
+    const bool repeated = now - s->lastLine < kRepeatTime && type == s->lastType && name == s->lastCategory && text == s->lastText;
+    if (repeated || s->allowance < 1 || s->queue.size() >= kMaxQueued) {
+        if (++s->leftOut > 1) return;
+        s->countTime = now + std::chrono::seconds(1);
+    } else {
+        // Names are removed from the whole message; a cut before that could take away what shows that it holds one.
+        s->queue.append({type, name, text.size() > kMaxMessageChars ? reducePaths(text).left(kMaxMessageChars) : text, nowMilliseconds()});
+        s->allowance -= 1;
+        s->lastLine = now;
+        s->lastType = type;
+        s->lastCategory = name;
+        s->lastText = text.size() > kMaxMessageChars ? QString() : text;
+    }
     ++pendingLines;
     if (!s->threadStarted) {
         s->threadStarted = true;
         try { std::thread(logThread, s).detach(); }
-        catch (...) { s->stopped = true; pendingLines = 0; s->queue.clear(); return; }
+        catch (...) { stopLogging(s); return; }
     }
     s->changed.notify_one();
 }
@@ -1032,27 +1039,42 @@ void setVariable(const char* name, const QString& value) {
 }
 } // namespace
 
-QString reducePaths(const QString& text, const QString& appDirectory) {
-    QStringList lines;
-    for (const auto line : QStringView(text).split(u'\n')) {
-        QString reduced = reduceLine(line, appDirectory);
-        for (QChar& c : reduced) if (c.category() == QChar::Other_Control) c = u' ';
-        reduced = reduced.trimmed();
-        if (!reduced.isEmpty()) lines.append(reduced);
+QString reducePaths(const QString& message) {
+    const QStringView text(message);
+    QString kept;        // up to `from`
+    qsizetype from = 0, at = 0;
+    Place place;
+    while (at < text.size()) {
+        if (const auto end = opensAt(text, at) ? builtInFileEnd(text, at) : 0) {
+            kept += text.mid(from, end - from);
+            from = at = end;
+            continue;
+        }
+        place = placeAt(text, at);
+        if (place.found) break;
+        ++at;
     }
-    return lines.join(QStringLiteral(" | "));
+    // Everything from the first such place goes. Where the name may have started earlier, so does the text before it.
+    if (!place.found) kept += text.mid(from);
+    else if (place.start >= from) kept += text.mid(from, place.start - from);
+    for (QChar& c : kept) if (c.category() == QChar::Other_Control || c.category() == QChar::Separator_Line || c.category() == QChar::Separator_Paragraph) c = u' ';
+    while (place.found && !kept.isEmpty() && (kept.back().isSpace() || QStringView(u"\"'`([<").contains(kept.back()))) kept.chop(1);
+    kept = kept.trimmed();
+    if (!place.found) return kept;
+    return kept.isEmpty() ? QStringLiteral("[text removed]") : kept + QStringLiteral(" [rest removed]");
 }
 
 QString forLog(const QString& path) {
-    const qsizetype dot = path.lastIndexOf(u'.');
-    const auto extension = photoExtension(path, dot);
-    return placeholder(dot + extension.size() == path.size() ? extension.toString().toLower() : QString());
+    const QString type = path.mid(path.lastIndexOf(u'.') + 1).toLower();
+    for (const QChar c : type) if (c.unicode() > 127 || !c.isLetterOrNumber()) return QStringLiteral("<path>");
+    if (type.size() == path.size() || !isSupportedImage("x." + type.toStdString())) return QStringLiteral("<path>");
+    return QStringLiteral("<path %1>").arg(type); // no dot, or reducePaths() takes it for a name
 }
 
-LogFile::LogFile(const QString& directory, LogLimits limits) : directory(directory), limits(limits) {}
+LogFile::LogFile(const QString& directory, LogLimits limits, const QString& name) : directory(directory), name(name), limits(limits) {}
 
 QString LogFile::filePath(int index) const {
-    return directory + (index == 0 ? QStringLiteral("/glancelot.log") : QStringLiteral("/glancelot.%1.log").arg(index));
+    return directory + u'/' + name + (index == 0 ? QStringLiteral(".log") : QStringLiteral(".%1.log").arg(index));
 }
 
 bool LogFile::write(const QByteArray& bytes) {
@@ -1124,6 +1146,8 @@ Session::Session(Process process, const QString& configDirectory) {
     std::memcpy(crashSetup.folder, native.data(), size_t(native.size()) * sizeof(NativeChar));
     crashSetup.folderLength = size_t(native.size());
     crashSetup.files = process == Process::App ? kAppCrashFiles : kDecoderCrashFiles;
+    qstrncpy(crashSetup.log, (logName(process) + QStringLiteral(".log")).toLatin1().constData(), sizeof(crashSetup.log));
+    crashSetup.logBytes = logLimits(process).fileBytes;
     qstrncpy(crashSetup.process, process == Process::App ? "app" : "decoder", sizeof(crashSetup.process));
     qstrncpy(crashSetup.version, version.toLatin1().constData(), sizeof(crashSetup.version));
 
@@ -1152,7 +1176,11 @@ bool flush(int milliseconds) {
     State* s = state;
     if (!s) return true;
     std::unique_lock lock(s->mutex);
-    return s->idle.wait_for(lock, std::chrono::milliseconds(milliseconds), [] { return pendingLines.load() <= 0; });
+    ++s->flushing;
+    s->changed.notify_one();
+    const bool done = s->idle.wait_for(lock, std::chrono::milliseconds(milliseconds), [] { return pendingLines.load() <= 0; });
+    --s->flushing;
+    return done;
 }
 
 void setCrashWriterForTest(void (*writer)()) { testWriter = writer; }
