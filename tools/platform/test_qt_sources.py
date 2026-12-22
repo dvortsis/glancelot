@@ -127,12 +127,14 @@ class SbomTests(unittest.TestCase):
             self.assertLessEqual({relationship["spdxElementId"], relationship["relatedSpdxElement"]}, known)
         self.assertNotEqual(document["documentNamespace"], generated_sbom()["documentNamespace"])
 
-    def test_zlib_is_the_one_the_plugin_links_to(self):
-        for origin, expected in (("qt", ZLIB_IN_QT), ("system", qt_sbom.SYSTEM_ZLIB)):
-            with self.subTest(origin):
-                document = qt_sbom.correct(generated_sbom(), self.plugin, {**self.SOURCES, "zlib": origin})
-                self.assertEqual([r["relatedSpdxElement"] for r in document["relationships"] if r["relationshipType"] == "DEPENDS_ON"], [expected])
-                self.assertEqual(sum(p["name"] == "zlib" for p in document["packages"]), int(origin == "system"))
+    def test_the_systems_zlib_has_no_stated_version(self):
+        document = generated_sbom()
+        document["packages"].append({"SPDXID": qt_sbom.SYSTEM_ZLIB, "name": "WrapZLIB", "versionInfo": "0.0.1"})
+        corrected = qt_sbom.correct(document, self.plugin, {**self.SOURCES, "zlib": "system"})
+        entry, = [p for p in corrected["packages"] if p["SPDXID"] == qt_sbom.SYSTEM_ZLIB]
+        self.assertEqual(entry["name"], "zlib")
+        self.assertNotIn("versionInfo", entry)
+        with self.assertRaises(ValueError): qt_sbom.correct(generated_sbom(), self.plugin, {**self.SOURCES, "zlib": "system"})
 
     def test_refusals(self):
         with self.assertRaises(ValueError): qt_sbom.correct(generated_sbom(), self.plugin, {**self.SOURCES, "zlib": "other"})
