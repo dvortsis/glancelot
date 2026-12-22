@@ -6,7 +6,59 @@
 #include <QImageReader>
 #include "glancelot/navigation.hpp"
 #include "glancelot/raw_preview.hpp"
+#include "hdr_color_range.hpp"
 #include "image_formats.hpp"
+#include "transfer_segment.hpp"
+#include <QColorSpace>
+#include <QRgbaFloat>
+#include <cstring>
+
+namespace {
+using Decoded = std::pair<QJsonObject, QImage>; // the decoder's last message, and the pixels if it sent any
+
+QJsonObject nextMessage(QProcess& decoder) {
+    QElapsedTimer timer;
+    timer.start();
+    while (!decoder.canReadLine() && timer.elapsed() < 10000)
+        if (!decoder.waitForReadyRead(10000)) break;
+    return QJsonDocument::fromJson(decoder.readLine()).object();
+}
+
+// Decodes a file as the viewer does: size first, then the pixels through shared memory.
+Decoded decodePhoto(const QString& path) {
+    QProcess decoder;
+    decoder.start(QStringLiteral(GLANCELOT_DECODER_PATH), {path});
+    QJsonObject message = nextMessage(decoder);
+    QImage image;
+    if (message.value("phase").toString() == "probe") {
+        glancelot::detail::TransferSegment memory(QStringLiteral("glancelot-format-test-") + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        if (memory.create(message.value("bytes").toInteger())) {
+            decoder.write(QJsonDocument(QJsonObject{{"key", memory.key()}}).toJson(QJsonDocument::Compact) + '\n');
+            message = nextMessage(decoder);
+            if (message.value("phase").toString() == "decoded")
+                image = QImage(static_cast<const uchar*>(memory.constData()), message.value("width").toInt(), message.value("height").toInt(), QImage::Format_RGBA8888).copy();
+        }
+    }
+    decoder.write("\n");
+    decoder.closeWriteChannel();
+    decoder.waitForFinished(10000);
+    return {message, image};
+}
+
+Decoded decodeThumbnail(const QString& path) {
+    QProcess decoder;
+    decoder.start(QStringLiteral(GLANCELOT_DECODER_PATH), {QStringLiteral("--thumbnail-server")});
+    decoder.write(QJsonDocument(QJsonObject{{"id", 1}, {"path", path}, {"edge", 64}}).toJson(QJsonDocument::Compact) + '\n');
+    const QJsonObject message = nextMessage(decoder);
+    decoder.closeWriteChannel();
+    decoder.waitForFinished(10000);
+    const QByteArray pixels = decoder.readAllStandardOutput();
+    QImage image;
+    if (message.value("phase").toString() == "thumb" && pixels.size() == message.value("bytes").toInteger())
+        image = QImage(reinterpret_cast<const uchar*>(pixels.constData()), message.value("width").toInt(), message.value("height").toInt(), QImage::Format_RGBA8888).copy();
+    return {message, image};
+}
+} // namespace
 
 class FormatTests final : public QObject {
     Q_OBJECT
@@ -21,8 +73,12 @@ private slots:
     void testRawPreviewFallbackScan();
     void testRawAbsentPreview();
     void testMalformedRawInputs();
-    void testListedFormats();
-    void testListedFormatByContent();
+    void testFormatByFirstBytes_data();
+    void testFormatByFirstBytes();
+    void testHdrColorsInRange_data();
+    void testHdrColorsInRange();
+    void testOtherColorsUnchanged_data();
+    void testOtherColorsUnchanged();
 
 private:
     std::unique_ptr<QTemporaryDir> m_tempDir;
@@ -290,30 +346,150 @@ void FormatTests::testMalformedRawInputs() {
     QVERIFY(!res3.success);
 }
 
-void FormatTests::testListedFormats() {
-    for (const char* name : {"jpeg", "jpg", "png", "gif", "webp", "tiff", "tif", "bmp", "tga", "wbmp", "ico", "JPEG"})
-        QVERIFY2(glancelot::detail::isListedFormat(name), name);
-    for (const char* name : {"", "icns", "cur", "ppm", "xpm", "svg", "pdf", "heic", "jpe", "png "})
-        QVERIFY2(!glancelot::detail::isListedFormat(name), name);
+// Every kind of file the decoder reads, whatever its name says, and some it doesn't.
+void FormatTests::testFormatByFirstBytes_data() {
+    QTest::addColumn<QByteArray>("bytes");
+    QTest::addColumn<QByteArray>("format"); // empty: refused
+    QImage picture(20, 12, QImage::Format_RGB32);
+    picture.fill(Qt::red);
+    const auto written = [&](const char* format) {
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::WriteOnly);
+        return picture.save(&buffer, format) ? bytes : QByteArray();
+    };
+    for (const auto& [name, format] : {std::pair{"JPEG", "jpeg"}, std::pair{"PNG", "png"}, std::pair{"WEBP", "webp"}, std::pair{"TIFF", "tiff"},
+                                       std::pair{"BMP", "bmp"}, std::pair{"ICO", "ico"}, std::pair{"WBMP", "wbmp"}})
+        QTest::newRow(name) << written(name) << QByteArray(format);
+    for (const char* name : {"PPM", "PBM", "XPM", "XBM", "ICNS"}) QTest::newRow(name) << written(name) << QByteArray();
+
+    QByteArray cursor = written("ICO");
+    cursor[2] = 2; // the kind
+    QTest::newRow("cursor") << cursor << QByteArray("ico");
+    const auto tga = [](char depth, const QByteArray& id) {
+        QByteArray bytes(18, '\0');
+        bytes[0] = char(id.size());
+        bytes[2] = 2; // uncompressed true colour
+        bytes[12] = 20;
+        bytes[14] = 12;
+        bytes[16] = depth;
+        return bytes + id + QByteArray(20 * 12 * (depth / 8), '\x40') + QByteArray(8, '\0') + QByteArray("TRUEVISION-XFILE.\0", 18);
+    };
+    QTest::newRow("TGA, 24 bits") << tga(24, {}) << QByteArray("tga");
+    QTest::newRow("TGA, 32 bits") << tga(32, {}) << QByteArray("tga");
+    QTest::newRow("TGA, 16 bits") << tga(16, {}) << QByteArray("tga");
+    QTest::newRow("TGA with an image ID") << tga(24, "photo") << QByteArray("tga");
+    QTest::newRow("WBMP, two-byte width") << QByteArray("\0\0\x81\0\x01", 5) + QByteArray(16, '\x55') << QByteArray("wbmp");
+    for (const char* name : {"GIF87a", "GIF89a"})
+        QTest::newRow(name) << name + QByteArray("\x01\0\x01\0\x80\0\0\0\0\0\xFF\xFF\xFF\x2C\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0\x3B", 29) << QByteArray("gif");
+
+    QTest::newRow("empty") << QByteArray() << QByteArray();
+    QTest::newRow("one byte") << QByteArray(1, '\0') << QByteArray();
+    QTest::newRow("zeros") << QByteArray(64, '\0') << QByteArray();
+    QTest::newRow("text") << QByteArray("A text file that is no picture at all.") << QByteArray();
+    QTest::newRow("RIFF, not WebP") << QByteArray("RIFF\x24\0\0\0WAVEfmt ", 16) + QByteArray(28, '\0') << QByteArray();
 }
 
-void FormatTests::testListedFormatByContent() {
-    QImage picture(20, 10, QImage::Format_RGB32);
-    picture.fill(Qt::red);
-    for (const auto& [format, listed] : {std::pair{"PNG", true}, std::pair{"BMP", true}, std::pair{"PPM", false}}) {
-        const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("content.jpg")); // the name says nothing
-        QVERIFY(picture.save(path, format));
-        QImageReader reader(path);
-        QCOMPARE(glancelot::detail::selectListedFormat(reader), listed);
-        // The decoder process gives the same answer.
-        QProcess decoder;
-        decoder.start(QStringLiteral(GLANCELOT_DECODER_PATH), {path});
-        QVERIFY(decoder.waitForStarted(10000));
-        QVERIFY(decoder.waitForReadyRead(10000));
-        QCOMPARE(decoder.readLine().contains("\"probe\""), listed);
-        decoder.closeWriteChannel();
-        QVERIFY(decoder.waitForFinished(10000));
+void FormatTests::testFormatByFirstBytes() {
+    QFETCH(QByteArray, bytes);
+    QFETCH(QByteArray, format);
+    if (qstrcmp(QTest::currentDataTag(), "empty") != 0) QVERIFY(!bytes.isEmpty()); // the picture was written
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("content.jpg")); // the name says nothing
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(bytes);
+    file.close();
+    {
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QImageReader reader;
+        QCOMPARE(glancelot::detail::selectFormat(reader, file), !format.isEmpty());
+        if (!format.isEmpty()) QCOMPARE(reader.format(), format);
+        file.close();
     }
+    // The decoder process gives the same answer for a photo and for a thumbnail.
+    const QJsonObject photo = decodePhoto(path).first;
+    const QJsonObject thumbnail = decodeThumbnail(path).first;
+    if (format.isEmpty()) {
+        QVERIFY2(photo.value("error").toString().startsWith("This alpha supports"), qPrintable(photo.value("error").toString()));
+        QCOMPARE(thumbnail.value("error").toString(), QStringLiteral("Unsupported format for thumbnails."));
+    } else {
+        QVERIFY2(photo.value("phase").toString() == "decoded", qPrintable(photo.value("error").toString()));
+        QVERIFY2(thumbnail.value("phase").toString() == "thumb", qPrintable(thumbnail.value("error").toString()));
+    }
+}
+
+// A floating-point picture whose red runs through the values while blue runs back.
+static QImage floatPicture(const QColorSpace& space, const QList<float>& values) {
+    QImage image(int(values.size()), 2, QImage::Format_RGBX32FPx4);
+    for (int y = 0; y < image.height(); ++y) {
+        auto* line = reinterpret_cast<QRgbaFloat32*>(image.scanLine(y));
+        for (int x = 0; x < image.width(); ++x) line[x] = QRgbaFloat32{values[x], 0.5f, values[values.size() - 1 - x], 1.0f};
+    }
+    image.setColorSpace(space);
+    return image;
+}
+
+void FormatTests::testHdrColorsInRange_data() {
+    QTest::addColumn<QColorSpace>("space");
+    QTest::newRow("PQ") << QColorSpace(QColorSpace::Bt2100Pq);
+    QTest::newRow("HLG") << QColorSpace(QColorSpace::Bt2100Hlg);
+}
+
+// Values beyond 0 to 1 look as the nearest value in range does, in the photo and in its thumbnail.
+void FormatTests::testHdrColorsInRange() {
+    QFETCH(QColorSpace, space);
+    const QImage beyond = floatPicture(space, {0.0f, 0.25f, 0.5f, 1.0f, 1.5f, 4.0f, -0.25f, -3.0f});
+    const QImage inside = floatPicture(space, {0.0f, 0.25f, 0.5f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f});
+    QImage kept = beyond;
+    glancelot::detail::keepHdrColorsInRange(kept);
+    QCOMPARE(kept.format(), QImage::Format_RGBA64);
+    QCOMPARE(kept.colorSpace(), space);
+    QImage expected = inside.convertToFormat(QImage::Format_RGBA64);
+    QCOMPARE(kept, expected);
+    expected.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
+
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("hdr.tif"));
+    QVERIFY(beyond.save(path, "TIFF"));
+    const QImage stored(path);
+    QCOMPARE(stored.colorSpace().transferFunction(), space.transferFunction());
+    QCOMPARE(stored.pixelFormat().typeInterpretation(), QPixelFormat::FloatingPoint);
+    const auto photo = decodePhoto(path);
+    QVERIFY2(!photo.second.isNull(), qPrintable(photo.first.value("error").toString()));
+    const auto thumbnail = decodeThumbnail(path);
+    QVERIFY2(!thumbnail.second.isNull(), qPrintable(thumbnail.first.value("error").toString()));
+    for (const QImage& image : {photo.second, thumbnail.second}) {
+        QCOMPARE(image.size(), expected.size());
+        for (int x = 0; x < image.width(); ++x) QCOMPARE(image.pixelColor(x, 1), expected.pixelColor(x, 1));
+    }
+}
+
+void FormatTests::testOtherColorsUnchanged_data() {
+    QTest::addColumn<QImage>("image");
+    const QList<float> values{0.0f, 0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 1.0f, 0.3f};
+    for (const auto& [name, space] : {std::pair{"sRGB", QColorSpace::SRgb}, std::pair{"linear", QColorSpace::SRgbLinear}, std::pair{"Adobe RGB", QColorSpace::AdobeRgb}})
+        QTest::addRow("floating point, %s", name) << floatPicture(space, values);
+    for (const auto& [name, space] : {std::pair{"PQ", QColorSpace::Bt2100Pq}, std::pair{"HLG", QColorSpace::Bt2100Hlg}, std::pair{"sRGB", QColorSpace::SRgb}}) {
+        QTest::addRow("16 bits, %s", name) << floatPicture(space, values).convertToFormat(QImage::Format_RGBX64);
+        QTest::addRow("8 bits, %s", name) << floatPicture(space, values).convertToFormat(QImage::Format_RGB32);
+    }
+    QTest::newRow("no profile") << floatPicture(QColorSpace(), values);
+}
+
+void FormatTests::testOtherColorsUnchanged() {
+    QFETCH(QImage, image);
+    QImage after = image;
+    glancelot::detail::keepHdrColorsInRange(after);
+    QCOMPARE(after.format(), image.format());
+    QCOMPARE(after.cacheKey(), image.cacheKey()); // the very same pixels
+    // The decoder shows what a plain conversion gives.
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("plain.tif"));
+    QVERIFY(image.save(path, "TIFF"));
+    QImage expected(path);
+    if (!expected.colorSpace().isValid()) expected.setColorSpace(QColorSpace::SRgb);
+    expected.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
+    const auto photo = decodePhoto(path);
+    QVERIFY2(!photo.second.isNull(), qPrintable(photo.first.value("error").toString()));
+    for (int x = 0; x < expected.width(); ++x) QCOMPARE(photo.second.pixelColor(x, 0), expected.pixelColor(x, 0));
 }
 
 QTEST_MAIN(FormatTests)
