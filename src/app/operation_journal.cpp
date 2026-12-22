@@ -169,8 +169,11 @@ bool Core::makeRoom(qint64 need) {
     }
     std::sort(completed.begin(), completed.end(), [](const Completed& a, const Completed& b) { return std::tie(a.createdMs, a.id) < std::tie(b.createdMs, b.id); });
     std::size_t kept = completed.size();
+    qint64 freeable = 0;
+    for (const Completed& c : completed) freeable += bytes.value(c.id);
+    const bool possible = total - freeable + need <= limits().journalBytes;     // otherwise the history isn't dropped for nothing
     for (const Completed& oldest : completed) {
-        if (kept <= std::size_t(limits().retained) && total + need <= limits().journalBytes) break;
+        if (kept <= std::size_t(limits().retained) && (!possible || total + need <= limits().journalBytes)) break;
         if (!remove(oldest.id)) continue;
         --kept;
         total -= bytes.value(oldest.id);

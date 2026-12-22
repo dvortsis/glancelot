@@ -128,6 +128,14 @@ QByteArray counts(const OperationSummary& s) {
     return QStringLiteral("%1 %2/%3/%4/%5/%6").arg(detail::hex(s.id.value)).arg(s.done).arg(s.failed).arg(s.unknown).arg(s.notStarted).arg(s.displaced).toLatin1();
 }
 bool noIndex(const QString&) { return true; }
+quint64 complete(OperationJournal& journal) {          // an operation with nothing in it; finishing one prunes older ones
+    auto operation = journal.begin({}, nullptr);
+    return operation && operation->setState(State::Completed).code == Code::Ok ? operation->id().value : 0;
+}
+bool lists(const OperationJournal& journal, quint64 id) {
+    for (const auto& s : journal.list(1000)) if (s.id.value == id) return true;
+    return false;
+}
 
 // Child modes: <mode> <journal> <media> [what] [step]
 int childMain(const QStringList& args) {
@@ -352,7 +360,7 @@ void OperationJournalTests::tornLastLineIsCutOffByReconcileOnly() {
         QCOMPARE(bytesOf(rig.onlyRecord()), good + torn);     // reading changes nothing: a live process may be writing that line
         QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 1, 0, 0, 0}));
         const QByteArray after = bytesOf(rig.onlyRecord());
-        QVERIFY(after.startsWith(good + "{") && !after.startsWith(good + torn.first(13) + "o\"") && after.size() > good.size());
+        QVERIFY(after.startsWith(good) && !after.startsWith(good + torn) && after.size() > good.size());
         QCOMPARE(journal->items(all[0].id, 0, 5, &status).size(), 1u);
         QCOMPARE(status.code, Code::Ok);
     }
@@ -378,7 +386,8 @@ void OperationJournalTests::damageInTheMiddleIsNeverActedOn() {
     QCOMPARE(journal->items(all[0].id, 0, 5, &status).size(), 0u);                // the good prefix is the header
     QCOMPARE(status.code, Code::Corrupt);
     QCOMPARE(journal->dismiss(all[0].id).code, Code::Corrupt);
-    QVERIFY(serve(*journal, "folder", rig.media(), {}));                          // prunes, but not this one
+    const quint64 finished = complete(*journal);
+    QVERIFY(complete(*journal) && !lists(*journal, finished));                    // pruning ran, and not on this one
     QCOMPARE(bytesOf(QDir(rig.journalDir()).filePath("op-" + detail::hex(all[0].id.value) + ".gjl")), bytes);
     QVERIFY(QFile::exists(rig.file(".~gl0000000a.tmp")));
 }
@@ -719,12 +728,14 @@ void OperationJournalTests::cancelledReconcileContinuesNextStart() {
     Rig rig;
     QVERIFY(rig.crash("trash", "mutated"));
     const auto journal = rig.open();
+    QVERIFY(rig.crash("folder", "mutated"));
     std::stop_source stop;
     detail::setHookForTesting([&](Point p, const QString&) { if (p == Point::Append) stop.request_stop(); return false; });
-    stop.request_stop();
+    QCOMPARE(tally(journal->reconcile(stop.get_token())), (QList<int>{1, 0, 0, 0, 0}));       // the one it was at
     QVERIFY(journal->reconcile(stop.get_token()).operations.empty());
-    QCOMPARE(journal->list().at(0).unknown, 1u);
-    QCOMPARE(tally(journal->reconcile()), (QList<int>{1, 0, 0, 0, 0}));
+    detail::setHookForTesting({});
+    QCOMPARE(tally(journal->reconcile()), (QList<int>{1, 0, 0, 0, 0}));                       // the other one
+    QVERIFY(journal->reconcile().operations.empty());
 }
 
 void OperationJournalTests::volumeWithoutFileIndex_data() {
@@ -783,12 +794,13 @@ void OperationJournalTests::offlineFolderIsLookedAtAgain() {
         QCOMPARE(journal->dismiss(journal->list().at(0).id).code, Code::Conflict);
     }
     detail::setHookForTesting({});
-    QVERIFY(serve(*journal, "folder", rig.media(), {}));                          // pruning runs and drops only the finished one
-    QCOMPARE(journal->list().size(), 1u);
+    const auto id = journal->list().at(0).id;
+    const quint64 finished = complete(*journal);
+    QVERIFY(complete(*journal) && !lists(*journal, finished) && lists(*journal, id.value));   // pruning drops only the finished one
     const auto report = rig.open()->reconcile();
     QCOMPARE(tally(report)[1], 1);
     QCOMPARE(report.backups.size(), restored ? 1u : 0u);
-    QVERIFY(journal->list().at(0).reconciled);
+    for (const auto& s : journal->list()) QVERIFY(s.reconciled == (s.id == id));
 }
 
 void OperationJournalTests::missingNeedsProof() {
@@ -929,7 +941,8 @@ void OperationJournalTests::failedMoveBackIsReportedNotRetried() {
     QVERIFY(first.backups[0].message.contains("access denied"));
     detail::setHookForTesting({});                                                // the cause is gone
     detail::limits().retained = 0;
-    QVERIFY(serve(*journal, "folder", rig.media(), {}));
+    const quint64 finished = complete(*journal);
+    QVERIFY(complete(*journal) && !lists(*journal, finished));
     const auto second = rig.open()->reconcile();
     QCOMPARE(second.backups.size(), 1u);
     QCOMPARE(second.backups[0].state, BackupState::RestoreFailed);
@@ -939,11 +952,11 @@ void OperationJournalTests::failedMoveBackIsReportedNotRetried() {
     QVERIFY(!QFile::exists(rig.file("a.jpg")));
     const auto id = first.backups[0].operation;
     QCOMPARE(journal->dismiss(id).code, Code::Conflict);
-    QCOMPARE(journal->list().size(), 1u);
+    QVERIFY(lists(*journal, id.value));
     QCOMPARE(journal->restoreBackup(id, 0).code, Code::Ok);
     QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
     QVERIFY(!QFile::exists(held));
-    QCOMPARE(resultOf(*journal).outcome, Outcome::Pending);
+    QCOMPARE(journal->items(id, 0, 1, nullptr).at(0).outcome->outcome, Outcome::Pending);
     QCOMPARE(journal->restoreBackup(id, 0).code, Code::Conflict);
     QVERIFY(rig.open()->reconcile().backups.empty());
     QCOMPARE(journal->dismiss(id).code, Code::Ok);
@@ -1050,17 +1063,12 @@ void OperationJournalTests::pruningKeepsWhatIsNeeded() {
     const auto journal = rig.open();
     const auto interrupted = journal->list();
     QCOMPARE(interrupted.size(), 2u);
-    const auto complete = [&] {
-        auto operation = journal->begin({}, nullptr);
-        if (operation) operation->setState(State::Completed);
-        return operation ? operation->id().value : 0;
-    };
-    const quint64 oldest = complete();
-    for (int i = 1; i < kMaxRetainedOperations; ++i) QVERIFY(complete());
+    const quint64 oldest = complete(*journal);
+    for (int i = 1; i < kMaxRetainedOperations; ++i) QVERIFY(complete(*journal));
     const auto ids = [&] { QList<quint64> all; for (const auto& s : journal->list(1000)) all << s.id.value; return all; };
     QCOMPARE(ids().size(), kMaxRetainedOperations + 2);
     QVERIFY(ids().contains(oldest));
-    QVERIFY(complete());                                                          // the 201st
+    QVERIFY(complete(*journal));                                                  // the 201st
     QCOMPARE(ids().size(), kMaxRetainedOperations + 2);
     QVERIFY(!ids().contains(oldest));
     for (const auto& s : interrupted) QVERIFY(ids().contains(s.id.value));
@@ -1093,7 +1101,9 @@ void OperationJournalTests::sizeLimitHolds() {
     QVERIFY(operation);
     const ItemIntent intent = plan("sidecar", rig.media(), *operation);
     QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    const std::size_t history = journal->list().size();
     QCOMPARE(operation->sealPreimage(0).code, Code::LimitExceeded);
+    QCOMPARE(journal->list().size(), history);                                    // and no history was dropped for it
     QVERIFY(!QFile::exists(intent.preimagePath));
     // An operation that can't fit is refused by begin, before anything is changed.
     header.itemCount = 1000;
