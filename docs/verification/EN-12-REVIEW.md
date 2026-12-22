@@ -1,6 +1,6 @@
 # EN-12 review: one worker-session client for decode and prefetch (PR 33)
 
-**Verdict: APPROVED.** Nothing blocking. Five non-blocking notes, best handled in D1.
+**Verdict: APPROVED.** Nothing blocking. Six non-blocking notes, best handled in D1.
 
 | | |
 | --- | --- |
@@ -26,8 +26,9 @@ I compared `startPrefetch` and `decode` at the base with `DecodeClient` plus the
 | R3-B2 hang | Not reintroduced. `transfer_segment.hpp` is unchanged, and the segment is dropped only after the process has stopped or through `retireIoProcess`. |
 | Threads | Same. Everything runs on the owner's thread as before; decoding stays in the worker process. |
 
-One path differs internally. When a prefetch worker exits by itself, the client now releases the lease, segment and process
-directly, where `retireIoProcess` used to do it for the already-stopped process. The end state is the same.
+Two small differences have no user-visible effect. When a prefetch worker exits by itself, the client now releases the lease, segment and process
+directly, where `retireIoProcess` used to do it for the already-stopped process. The end state is the same. And when launch admission is refused, the diagnostic trace
+(`GLANCELOT_TRACE_FILE`) now still writes `decode:started`, where the old code returned first.
 
 ## Defect hunt
 
@@ -65,6 +66,12 @@ directly, where `retireIoProcess` used to do it for the already-stopped process.
    headroom or admission refusal, invalid decoded geometry, or an unknown phase. `crashMidResponse` ends with `_Exit(9)`, so it
    covers a non-zero exit and not `QProcess::CrashExit`. The packet did not ask for these. *Fix:* D1 adds them as it changes those
    branches.
+6. **`acknowledge()` writes to the current session, not the one that decoded.** `src/app/decode_client.cpp:100` and
+   `src/app/viewer_controller.cpp:939`. The old code wrote `ok` to the captured process. Between the result and the
+   acknowledgement, `notePosition` can emit `tabsChanged` synchronously (`clearUnavailable`, `:215`). If a listener ever started
+   another decode there, `ok` would go to the new worker, which is waiting for its key. No listener does so today: the ones in
+   `ui/Main.qml` are bindings, `slideshowObserve` (flags and timers only) and a `Qt.callLater`. *Fix:* acknowledge before
+   `notePosition`, or have the call name its session.
 
 ## Test output (Windows, reviewed head)
 
