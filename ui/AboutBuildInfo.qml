@@ -28,12 +28,14 @@ GridLayout {
     Layout.fillWidth: true
 
     component Key: Label {
+        textFormat: Text.PlainText
         color: Theme.muted
         font.pixelSize: Theme.textSmall
         Layout.alignment: Qt.AlignLeft | Qt.AlignBaseline
     }
     // Read-only and selectable, so a user can copy a value into a bug report.
     component Value: TextEdit {
+        textFormat: TextEdit.PlainText
         readOnly: true
         selectByMouse: true
         color: Theme.text
@@ -69,6 +71,7 @@ GridLayout {
     Label {
         objectName: "aboutKind"
         text: about.kindLabel
+        textFormat: Text.PlainText
         color: Theme.text
         font.pixelSize: Theme.textSmall
         Layout.alignment: Qt.AlignLeft | Qt.AlignBaseline

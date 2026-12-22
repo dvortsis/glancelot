@@ -173,6 +173,7 @@ UiDialog {
     onClosed: { settingsSearch.text = ""; commandSearch.text = ""; bindingMessage = ""; settingsFeedback = ""; presetSaveRefusal = ""; presetApplyRefusal = "" }
 
     component SectionLabel: Label {
+        textFormat: Text.PlainText
         color: Theme.muted
         font.pixelSize: Theme.textSmall
         font.weight: Font.DemiBold
@@ -181,6 +182,7 @@ UiDialog {
         Accessible.role: Accessible.Heading
     }
     component Note: Label {
+        textFormat: Text.PlainText
         color: Theme.muted
         font.pixelSize: Theme.textSmall
         wrapMode: Text.Wrap
@@ -200,6 +202,7 @@ UiDialog {
             width: page.availableWidth - Theme.gapMd // keeps rows clear of the scroll bar
             spacing: Theme.gapSm
             Label { // the narrow section strip already names the page
+                textFormat: Text.PlainText
                 visible: dialog.wide
                 text: page.heading
                 color: Theme.text
@@ -514,6 +517,7 @@ UiDialog {
                 }
                 // Stacked like the preset row: the name field shares the preset choice's left edge and Save ends with Delete.
                 Label {
+                    textFormat: Text.PlainText
                     objectName: "layoutPresetSaveLabel"
                     text: qsTr("Save pane layout as")
                     color: Theme.text
@@ -752,6 +756,7 @@ UiDialog {
                                 onClicked: dialog.run(commandRow.modelData.id)
                             }
                             Label {
+                                textFormat: Text.PlainText
                                 visible: commandRow.reason.length > 0
                                 text: commandRow.reason
                                 color: Theme.muted
@@ -795,6 +800,7 @@ UiDialog {
             Page {
                 heading: qsTr("About")
                 Label {
+                    textFormat: Text.PlainText
                     text: qsTr("Glancelot %1").arg(Qt.application.version)
                     color: Theme.text
                     font.pixelSize: Theme.textBody
@@ -901,6 +907,7 @@ UiDialog {
             spacing: Theme.gapMd
             anchors.fill: parent
             Label {
+                textFormat: Text.PlainText
                 text: qsTr("Restore all settings to their original defaults? This will reset your theme, keyboard shortcuts, workspace layout, and preferences.")
                 color: Theme.text
                 font.pixelSize: Theme.textBody

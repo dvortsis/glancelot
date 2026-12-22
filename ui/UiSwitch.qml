@@ -45,6 +45,7 @@ Switch {
             width: parent.width
             spacing: Theme.gapSm
             Label {
+                textFormat: Text.PlainText
                 text: control.text
                 font: control.font
                 color: Theme.text
@@ -63,6 +64,7 @@ Switch {
             }
         }
         Label {
+            textFormat: Text.PlainText
             width: parent.width
             visible: control.description.length > 0
             text: control.description

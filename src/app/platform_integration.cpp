@@ -1,9 +1,9 @@
 #include "glancelot/platform_integration.hpp"
+#include "system_programs.hpp"
 #include "terminal_launch.hpp"
 #include <QFileInfo>
 #include <QDir>
 #include <QProcess>
-#include <QStandardPaths>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -19,8 +19,9 @@ bool PlatformIntegration::revealInFileManager(const QString& path) {
 
 #ifdef Q_OS_WIN
     const QString native = QDir::toNativeSeparators(fi.absoluteFilePath());
+    const QString explorer = detail::explorerProgram();
     if (fi.isDir()) {
-        return QProcess::startDetached("explorer.exe", {native});
+        return !explorer.isEmpty() && QProcess::startDetached(explorer, {native});
     }
     // Try SHOpenFolderAndSelectItems via shell API
     const HRESULT hrCo = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -39,11 +40,12 @@ bool PlatformIntegration::revealInFileManager(const QString& path) {
         CoUninitialize();
     }
     // Fallback to explorer.exe /select,"path"
-    return QProcess::startDetached("explorer.exe", {"/select,", native});
+    return !explorer.isEmpty() && QProcess::startDetached(explorer, {"/select,", native});
 #else
     // On Linux/X11, if it's a file, open its parent folder
     const QString targetDir = fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath();
-    return QProcess::startDetached("xdg-open", {targetDir});
+    const QString opener = detail::findInstalledProgram(QStringLiteral("xdg-open"));
+    return !opener.isEmpty() && QProcess::startDetached(opener, {targetDir});
 #endif
 }
 
@@ -56,14 +58,15 @@ bool PlatformIntegration::openTerminal(const QString& directoryPath) {
 
 #ifdef Q_OS_WIN
     const auto launches = detail::windowsTerminalLaunches(QDir::toNativeSeparators(targetDir),
-                                                          QStandardPaths::findExecutable("wt.exe"));
+                                                          detail::findInstalledProgram(QStringLiteral("wt.exe")),
+                                                          detail::powershellProgram());
 #else
     QStringList found;
     for (const QString& candidate : {"x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "xterm"}) {
-        const QString exec = QStandardPaths::findExecutable(candidate);
+        const QString exec = detail::findInstalledProgram(candidate);
         if (!exec.isEmpty()) found.append(exec);
     }
-    const auto launches = detail::unixTerminalLaunches(targetDir, qEnvironmentVariable("TERMINAL"), found);
+    const auto launches = detail::unixTerminalLaunches(targetDir, detail::findInstalledProgram(qEnvironmentVariable("TERMINAL")), found);
 #endif
     for (const auto& launch : launches) {
         if (QProcess::startDetached(launch.program, launch.arguments, launch.workingDirectory)) return true;

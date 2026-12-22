@@ -20,6 +20,7 @@ Dialog {
     header: RowLayout {
         spacing: Theme.gapSm
         Label {
+            textFormat: Text.PlainText
             text: dialog.title
             color: Theme.text
             font.pixelSize: Theme.textTitle
