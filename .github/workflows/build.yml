@@ -32,7 +32,7 @@ jobs:
       - run: python3 -m pip install --disable-pip-version-check pyyaml==6.0.2
       - run: python3 scripts/ci/test_pr_guard.py
       - run: python3 scripts/ci/test_ctest_report.py
-      # fuzz-smoke runs for pull requests that touch the metadata parser, its fuzz target or this job.
+      # fuzz-smoke runs for pull requests that touch the metadata parser, its fuzz target, what builds them or this job.
       - id: fuzz
         env:
           EVENT: ${{ github.event_name }}
@@ -42,7 +42,8 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             # The checkout is GitHub's merge commit, so its first parent is the base.
             changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- 'src/app/metadata_*' \
-              'include/glancelot/metadata_*' tests/fuzz cmake/SafetyTests.cmake .github/workflows/build.yml)"
+              'include/glancelot/metadata_*' include/glancelot/io_scheduler.hpp include/glancelot/shared_file_read.hpp \
+              tests/fuzz CMakeLists.txt cmake/SafetyTests.cmake scripts/linux-bootstrap.sh .github/workflows/build.yml)"
             if [ -n "$changed" ]; then fuzz=true; fi
           fi
           echo "fuzz=$fuzz" | tee -a "$GITHUB_OUTPUT"
@@ -235,8 +236,8 @@ jobs:
         run: |
           echo "guard=$GUARD core=$CORE viewer=$VIEWER linux-viewer=$LINUX fuzz-smoke=$FUZZ code=$CODE fuzz=$FUZZ_WANTED"
           if [ "$GUARD" != success ]; then echo "::error::guard did not pass"; exit 1; fi
-          # Before the docs-only exit and the label below: fuzz-smoke runs only for changes to the code it tests, so
-          # its failure is never someone else's. It may be skipped only when guard said it isn't needed.
+          # Before the docs-only exit and the label below: a finding in the parser blocks every change that runs the
+          # fuzzer, even one that was in main already. It may be skipped only when guard said it isn't needed.
           case "$FUZZ_WANTED $FUZZ" in
             "true success"|"false skipped") ;;
             *) echo "::error::fuzz-smoke=$FUZZ (needed: $FUZZ_WANTED)"; exit 1;;
