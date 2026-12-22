@@ -7,7 +7,7 @@ For the lead and the implementer. Fresh reviewer (Claude Opus); implemented none
 - **Reviewed code:** `057bb96e7685dcec53a8599ad1e18e08580a0b74`
 - **PR head:** `1da99763e26f9ea638f88c2cffa1f24bf2eb16c6` (adds only the handoff and evidence)
 
-One wrong target blocks. One protection against moving more files has no test. The closing and rename work held up in every case I ran.
+Three things must change: a wrong target in the Both view, two closing protections that no test covers, and a destructive menu row that loses its destination at large text. The closing and rename behaviour itself held up in every case I ran.
 
 ## Must fix
 
@@ -40,15 +40,17 @@ combined(unsupported) after paste elsewhere, moved there: QList(p2.png)
 - Delete and rename name `p2.png` in their dialog. That is the only warning.
 - By reading, this is new: the base used the grid's cursor item here for all four commands.
 
-**Fix:** while the preview has the keys, the target must be what the preview shows (`previewSubject`), or nothing. Add a test for a folder, an unsupported file and a photo that hasn't opened yet. Check Ctrl+Delete and the canvas menu's row too (`ui/DeleteFlow.qml:148`, `ui/Main.qml:1455`): by reading, they use `viewer.filePath` in the same state.
+**Fix:** while the preview has the keys, the target must be what the preview shows (`previewSubject`), or nothing. "Nothing" must not fall through to the grid on line 529, which can be a whole multi-selection while the preview shows one item. Add a test for a folder, an unsupported file and a photo that hasn't opened yet, and one with several tiles selected. Check Ctrl+Delete and the canvas menu's row too (`ui/DeleteFlow.qml:148`, `ui/Main.qml:1455`): by reading, they use `viewer.filePath` in the same state.
 
-### 2. Nothing tests that "Stop and close" stops a Recycle Bin batch
+### 2. Two closing protections have no test
 
-`ui/TransferFlow.qml:208`. With `trashFlow.stopRunning()` removed, `closingDuringARecycleBinBatchAsksFirst` still passes: its fake Recycle Bin accepts every file and the test never counts them. The product code is right today (my probe: 5 files, stopped during the first, 1 handled). Count the files the fake is asked for.
+**Stopping a Recycle Bin batch.** `ui/TransferFlow.qml:208`. With `trashFlow.stopRunning()` removed, `closingDuringARecycleBinBatchAsksFirst` still passes: its fake Recycle Bin accepts every file and the test never counts them. The product code is right today (my probe: 5 files, stopped during the first, 1 handled). Count the files the fake is asked for.
+
+**Pressing X twice.** In `mayClose()`, letting a second close through while the question is open breaks no test, and the window would then close mid-batch without an answer. The product code refuses it (by reading). Call `close()` again while the question is open and check that the window stays.
 
 ### 3. The destructive row loses its destination at large text
 
-`ui/Main.qml:1414` and `ui/FolderTree.qml:821` fix the menu at 368, while the text and the key hint grow. Not on the brief's blocking list, but the queue row and the comment in `ui/CommandMenuItem.qml` promise that verb and destination always show. Canvas menu, 60-character name:
+`ui/Main.qml:1414` and `ui/FolderTree.qml:821` fix the menu at 368, while the text and the key hint grow. The queue row and the comment in `ui/CommandMenuItem.qml` promise that verb and destination always show, and they don't. Canvas menu, 60-character name:
 
 | Text size | English | en_XA |
 | --- | --- | --- |
@@ -62,7 +64,7 @@ Let the width grow with `Theme.textScale`, within the window, or drop the key hi
 
 ## Notes, not blocking
 
-- **Tests that miss a change** (table below): a failed Recycle Bin item after Stop, a second close while the question is open, restoring a minimized window, the fallback when the focused pane has nothing, and a name containing `%2`.
+- **Tests that miss a change** (table below): a failed Recycle Bin item after Stop, restoring a minimized window, the fallback when the focused pane has nothing, and a name containing `%2`.
 - `destroyingTheServiceMidCopyLeavesNoPartialFile` passes even if the copy loop ignores Cancel, because the slowed 4 MB copy finishes inside the 5-second wait. A larger file or a time check would catch it.
 - `ui/TransferFlow.qml` `mayClose()`: a maximized window that was minimized comes back at normal size, because `showNormal()` is used (by reading).
 - With the tree in use, running "Cut selected files" from command search cuts the open photo, not the tree's folder. The base did the same (by reading).
@@ -87,6 +89,8 @@ Let the width grow with `Theme.textScale`, within the window, or drop the key hi
 - After "Close anyway" an unfinished copy can remain. The dialog says so. The original is removed only after its copy is checked.
 - Sign-out: not run. By reading, a refused close should hold it up until the user answers, or Windows ends the app; then a partial copy can remain and originals stay.
 
+**The plan can't change between the question and the action** (by reading). `DeleteFlow` shows one captured summary, `confirm(id)` accepts only that plan and only once, and the batch runs from it.
+
 **Rename (Windows):** a read-only file with a sidecar (the sidecar keeps its name), a 255-character name on a path over 260 characters, and case-only renames of a file, that long name and a folder with a dot all worked. A name taken after the check is never replaced. Failed rollback names the file as it is now.
 
 **Menu names:** `<b>x</b>`, `%1 %2 $& $1.png`, `R&D.png`, Hebrew, and a name with a right-to-left override are drawn as plain text with verb and destination in place. No Hebrew font was loaded, so letter shapes weren't checked.
@@ -108,7 +112,7 @@ Each changes one thing, runs the matching tests in `b1_followup_ui_tests`, and i
 | Case-only rename without the second route | caught |
 | Recycle Bin batch not stopped | **survives** (item 2) |
 | Recycle Bin failure not shown before closing | survives |
-| Second close while asking goes through | survives |
+| Second close while asking goes through | **survives** (item 2) |
 | Minimized window not restored | survives |
 | No fallback to the other pane | survives |
 | Name filled in with plain `replace` | survives |
@@ -138,5 +142,7 @@ Hosted CI on the head (run 51184689441) is green: `guard`, `viewer`, `linux-view
 - A real sign-out, a real drive that stops answering, a real second volume and the real Recycle Bin.
 - Linux: read only; I rely on the author's run and hosted CI.
 - Alt+F4 and the title bar with a real window manager, and a real minimized window.
+- Quit or close with a reference or presentation window open; only a detached tree pane was run.
+- Targets after a failed open.
 - Targets with the grid or preview detached, in details view, in the filmstrip and while rows move: read, not run. There is no compare view with its own selection.
 - `folder_grid`, `input_ui`, `asset_group_ui` and the other UI suites weren't run here; hosted CI ran them.
