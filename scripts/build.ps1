@@ -34,6 +34,8 @@ if (-not $QtRoot) { $QtRoot = Join-Path $toolsRoot 'Qt\6.8.3\msvc2022_64' }
 $configureArgs = @('-S', '.', '-B', $BuildDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=ON')
 if ($CoreOnly) { $configureArgs += '-DGLANCELOT_BUILD_VIEWER=OFF' }
 else { $configureArgs += @('-DGLANCELOT_BUILD_VIEWER=ON', "-DCMAKE_PREFIX_PATH=$QtRoot"); $env:PATH = "$(Join-Path $QtRoot 'bin');$env:PATH" }
+# Verified source archives (cmake/TiffSources.cmake), shared by every worktree. The gate runner sets its own folder.
+if (-not $CoreOnly -and -not $env:GLANCELOT_SOURCE_CACHE -and (Test-Path -LiteralPath $toolsRoot)) { $configureArgs += "-DGLANCELOT_SOURCE_CACHE=$(Join-Path $toolsRoot 'sources')" }
 & cmake @configureArgs
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 & cmake --build $BuildDir --parallel 4
@@ -43,11 +45,16 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 }
 if ($Package) {
+    # dist is reused between builds: remove the folders whose old files would otherwise stay in the package.
+    foreach ($folder in 'dist\Glancelot\plugins\imageformats', 'dist\Glancelot\qt-sbom') {
+        if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+    }
     & cmake --install $BuildDir --prefix (Join-Path $repoRoot 'dist\Glancelot')
     if ($LASTEXITCODE -ne 0) { throw 'Deploy failed.' }
     Copy-Item -LiteralPath 'README.md','LICENSE','THIRD_PARTY_NOTICES.md' -Destination 'dist\Glancelot'
     Copy-Item -LiteralPath 'assets\fonts\geist\OFL.txt' -Destination 'dist\Glancelot\Geist-OFL.txt'
-    Copy-Item -LiteralPath (Join-Path $QtRoot 'sbom') -Destination 'dist\Glancelot\qt-sbom' -Recurse -Force
+    & python tools\platform\qt_sbom.py --qt-sbom (Join-Path $QtRoot 'sbom') --plugin 'dist\Glancelot\plugins\imageformats\qtiff.dll' --sources (Join-Path $BuildDir 'tiff-sources.json') --output 'dist\Glancelot\qt-sbom'
+    if ($LASTEXITCODE -ne 0) { throw 'Writing the Qt SBOM failed.' }
     if (Test-Path 'dist\Glancelot.zip') { Remove-Item -LiteralPath (Join-Path $repoRoot 'dist\Glancelot.zip') }
     Compress-Archive -Path 'dist\Glancelot\*' -DestinationPath 'dist\Glancelot.zip'
 }

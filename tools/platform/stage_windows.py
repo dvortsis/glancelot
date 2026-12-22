@@ -7,7 +7,8 @@ import shutil
 import subprocess
 from pathlib import Path
 from artifacts import MARKER, MAX_MANIFEST, archive, digest_file, encoded, read_limited, require, seal, verify_tree
-from collect_build import cache_values, collect
+from collect_build import cache_values, collect, tiff_sources
+import qt_sbom
 
 
 def stage(repo, build, qt, deployed, output, epoch, source_identity=None):
@@ -40,7 +41,7 @@ def stage(repo, build, qt, deployed, output, epoch, source_identity=None):
     for name in ("LICENSE", "README.md", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(repo / name, root / name)
     shutil.copy2(repo / "assets/fonts/geist/OFL.txt", root / "Geist-OFL.txt")
-    shutil.copytree(qt / "sbom", root / "qt-sbom")
+    qt_sbom.write(qt / "sbom", root / "plugins/imageformats/qtiff.dll", tiff_sources(build), root / "qt-sbom")
     require(any((root / "qt-sbom").glob("*.spdx.json")), "Qt SBOM absent")
     (root / MARKER).write_bytes(b"1\n")
     (output / "build-info.json").write_bytes(encoded(info))

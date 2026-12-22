@@ -91,11 +91,19 @@ jobs:
           arch: win64_msvc2022_64
           modules: qtshadertools qtimageformats
           cache: true
-      - run: cmake -S . -B build -DBUILD_TESTING=ON
+      # The TIFF plugin's source archives. Every configure checks them against the pins (cmake/TiffSources.cmake).
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/glancelot/sources
+          key: tiff-sources-${{ hashFiles('cmake/TiffSources.cmake') }}
+      - run: cmake -S . -B build -DBUILD_TESTING=ON -DGLANCELOT_SOURCE_CACHE="$HOME/.cache/glancelot/sources"
       - run: cmake --build build --config Release --parallel 4
       # One run for the whole suite, budget tests included, with one retry for timing noise. Retried passes are
       # listed by the report step, so a flake stays visible.
+      # The Qt install action points QT_PLUGIN_PATH at Qt's own plugins. The tests must run on the build's (qt.conf).
       - name: Tests
+        env:
+          QT_PLUGIN_PATH: ''
         run: ctest --test-dir build -C Release --output-on-failure --repeat until-pass:2 --output-junit ctest-junit.xml
       - name: Test report
         if: ${{ !cancelled() }}
@@ -123,6 +131,10 @@ jobs:
         with:
           path: ~/Qt
           key: qt-6.8.3-linux_gcc_64-qtbase-qtdeclarative-qtshadertools-qtimageformats-icu-aqt3.3.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/glancelot/sources
+          key: tiff-sources-${{ hashFiles('cmake/TiffSources.cmake') }}
       - name: Packages, Qt and build
         run: scripts/linux-bootstrap.sh --no-tests --jobs 4
       - name: Tests (offscreen)
