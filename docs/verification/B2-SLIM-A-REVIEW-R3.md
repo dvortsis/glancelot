@@ -50,18 +50,33 @@ Journal calls randomly die at any hook, get a stop request, find files opened ex
 | `307e1e0`, failed replaces | 7000 | 2,029 | 300 s | yes | 0 |
 | `307e1e0`, everything mixed | 100000 | 183 | 300 s | yes | 0 |
 | `307e1e0`, everything mixed | 300000 | 178 | 300 s | no | 0 |
-| `6261600`, failed replaces | 5000 | 846 | 100 s | no | 2 (R2-1) |
-| `6261600`, failed replaces | 6000 | 840 | 100 s | yes | 5 (R2-1) |
-| `6261600`, everything mixed | 1000 | 54 | 80 s | yes | 1 (R2-2) |
+| `6261600`, failed replaces | 5000 | 672 | 100 s | no | 1 (R2-1) |
+| `6261600`, failed replaces | 6000 | 669 | 100 s | yes | 4 (R2-1) |
+| `6261600`, everything mixed | 1000 | 56 | 100 s | yes | 0 |
+| `6261600`, everything mixed | 2000 | 57 | 100 s | yes | 2 (R2-2) |
 
-So the model does find both old faults. In the four runs of the new code no file at an ordinary name was overwritten or removed, and no original was lost while the journal had evidence against it.
+So the model does find both old faults. In the four runs of the new code no file at an ordinary name was overwritten or removed, and no original was lost while the journal still had evidence against it.
 
-The first drafts of the model raised false alarms, which I used to correct it. The last long runs before the final version still reported four on the new code: seeds 5456, 7237 (twice) and 300100. I followed each one. All were errors in my model: it had missed that the user overwrote a file through its second name, had counted another operation's record, or had not marked a known look-alike. I corrected the model and ran it again in full. The table shows only the corrected runs. The old-code rows come from slightly earlier versions of the model; the later corrections don't touch the checks that found R2-1 and R2-2.
+The first drafts of the model raised false alarms, which I used to correct it. The last long runs before the final version still reported four on the new code: seeds 5456, 7237 (twice) and 300100. I followed each one:
 
-Two things the model counts but does not call violations, because the disk gives the journal nothing to tell them by:
+- **5456 and 300100 were errors in my model.** It had missed that the user overwrote a file through its second name, and it had counted another operation's record.
+- **7237 is a real loss of a last copy, and I count it as a known limit.** It is the look-alike below. The model had not marked it as one.
+
+I corrected the model and ran it again in full, on both versions of the code. The table shows only those runs.
+
+Three things the model counts but does not call violations, because neither the record nor the disk tells the journal about them:
 
 - **The open case**, an edit at the file's own name. See the next section.
-- **A look-alike of a finished write.** The original was at its held name. Another program deleted it and created a file at the empty name, and the partial was gone too. The journal reads that as Done, as the contract's table says. In 25 worlds the copy then went, 15 of them by pruning. See point 2 below.
+- **A look-alike of a finished write.** This is the closest thing to a breach of the rule. In seed 7237 the service recorded Unknown for a failed replace, removed the partial and ended the operation. Another program created a file at the empty name. The next start recorded Done while the original was still at its held name. Then the held file was deleted, and pruning removed the preimage, the last copy, without a click. A write that landed and whose outcome was never recorded looks exactly the same, and the contract's table asks for Done. The copy went in 25 worlds, 15 times by pruning. Part B can prevent it: see point 2 below.
+- **Evidence lost with a cut record**, in 2 worlds. No copy went in them. I made the worse case by hand: a final state, then reconcile records a final Unknown, then exactly those last lines are lost, then another program creates the file. The next start says Done, and pruning removes the preimage without a click:
+
+```text
+before the cut: state=6 unknown=1 item0=11 "the file is gone; its earlier content is kept in the journal"
+next start:     state=6 done=1    item0=1  undo=16
+pruned:         listed=0 preimages=0
+```
+
+  This needs synced lines to be lost, and nothing on the disk shows the cut, unlike in R2-2. The handoff names this limit. Its table is too optimistic, though: "the final state is the last line and is lost first" isn't true for the lines that reconcile adds later.
 
 The model kills by throwing at the journal's hooks, and syncs were switched off for speed. Real process deaths are covered by the author's `killPoints`.
 
@@ -103,7 +118,7 @@ Nothing is lost, and nothing uses the engine yet, so this doesn't block part A. 
 ### For part B, before the feature is switched on
 
 1. **Discard needs engine work, not only a button.** The lead's answer is "Save a copy" and "Discard" behind a confirmation. `dismiss` refuses six of the seven rows above, and the frozen header has no other call that removes a record. A forced discard needs a lead-approved header change. It must also work for cut and damaged records and for unreachable drives.
-2. **The service must record a failed replace as `OriginalDisplaced` before it removes the partial.** The handoff allows "Unknown or `OriginalDisplaced`". With Unknown, or with no outcome, and the partial gone, a file that another program puts at the name reads as our result. If the held file is deleted too, pruning removes the last copy without a click (seed 7237). With `OriginalDisplaced` recorded, the copy stays. A stronger cure for this and for the open case is to record the checksum of the new content before the replace. Done would then need proof that the content is ours.
+2. **The service must record a failed replace as `OriginalDisplaced` before it removes the partial.** The handoff allows "Unknown or `OriginalDisplaced`". With Unknown, or with no outcome, and the partial gone, a file that another program puts at the name reads as our result. If the held file is deleted too, pruning removes the last copy without a click, as in seed 7237. With `OriginalDisplaced` recorded, the copy stays. A stronger cure for this and for the open case is to record the checksum of the new content before the replace. Done would then need proof that the content is ours.
 3. **Sealing stays off the GUI thread.** The handoff says so clearly, under "Threads and I/O" and "What is left for part B". One addition: a measurement holds `journal.lock` and the journal's mutex. So `list()` in the same process waits too, and so does another window. Other windows give up after 4 s with `Busy`.
 4. **A cut record holds up its intact items.** An original held by one of them is not put back, and Put back returns `Corrupt`. The report should name the held path. The contract should say what happens to a cut record. Today it describes only damaged ones; it is incomplete there, not wrong.
 
@@ -111,7 +126,7 @@ Nothing is lost, and nothing uses the engine yet, so this doesn't block part A. 
 
 5. **"Displaced" can be out of date for one start.** When the original was put back but could not be hashed, the summary says `displaced=1 held=1` although the file is at its name. The header says such a file is still held. Put back, Move to Trash and Dismiss all refuse, and the next start resolves it. The report shouldn't claim that a file is hidden without looking.
 6. **A record damaged in the middle still lists its missing items as "not started"** (`operation_journal.cpp:337`, the `open()` test skips `Corrupt`). A cut record now says unknown. Both should say the same.
-7. **One protection has no test of its own** (M11 below). My probe covers it, and a test like it is worth adding.
+7. **One protection has no test of its own** (M11 below). Without it a last copy can go, so part B should add the test. My probe shows the case.
 8. The contract's Copy and Move row about partials is still out of date, as round 2 noted. The handoff lists it for part B.
 
 ## Mutations
