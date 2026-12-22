@@ -59,3 +59,69 @@ Hosted run 51022461082 on the same head: `guard`, both `core` jobs, `linux-viewe
 - The merge with PR 40 was not tried: PR 40 is on `main` now, and the author adds the missing lines when merging it.
 - The full suite, `docker build` and the full gate were not run, as instructed.
 - No physical display, real Explorer or Windows Terminal window, or network share was used.
+
+## Round 2
+
+- **Head:** `07bafefec37ca773a90bfa8ec1accea2198c1153`
+- **Reviewer:** a new session; implemented none of this packet and did not write round 1
+- **Scope:** `git diff 5fa6f64 07bafef` (8 files) and the merge of `main` at `5fa6f64`. The rest of the PR stands as reviewed in round 1.
+- **Verdict: APPROVED.** No blocking findings.
+
+This section stays at the level of detail of the queue row, like the rest of the document. The lead has the details.
+
+### Round 1 findings
+
+| Finding | Result |
+|---|---|
+| B1, parser caps | Fixed. The parser's work on one file stayed bounded in every case tried, up to the largest header it reads |
+| B2, no network from the QML engine | Fixed. On Windows only drive-letter paths and the app's own folders are accepted |
+| N1, one cap not tested over several blocks | Fixed, with a test |
+
+### What was checked
+
+- **Merge of `main`.** No conflict was resolved by hand: the merge matches git's own automatic result.
+- **Metadata counting.** The new check was compared with Qt's XML reader on 4.3 million generated texts. It never counted less than Qt read. In the refusals that were printed, the text held a document type declaration, which XMP doesn't allow.
+- **Ordinary photos.** Simple packets gave the same title and creator as on `main` in UTF-8, UTF-16 and UTF-32, with and without a byte order mark, with padding, and with two packets in one file. By estimate, the limits leave clear room above what Lightroom, Camera Raw, Photoshop, Capture One and darktable write, including long histories. No files from those programs were used.
+- **One deliberate change.** A packet that declares an encoding other than Unicode is now read as Unicode, so its accented letters may show wrongly. XMP requires Unicode.
+- **URL check.** About 50 spellings by hand and 3 million generated ones, with no network share contacted. On Windows, none of the accepted ones named another computer. Relative addresses are checked again after they are resolved. No local file that the app needs was found to be refused, on Windows by test and on Linux by reading.
+- **Accepted limit.** A mapped network drive has a drive letter, so it counts as local.
+- **UI changes.** `AboutBuildInfo.qml` and `ThemePicker.qml` only gain plain-text settings. The new source rule reports the element types it names, and its test covers both outcomes.
+- **Public texts.** The PR body, handoff and header comment follow the disclosure rule.
+
+### Mutations
+
+Eleven, chosen to add to the author's list. Each was built and run against `metadata_safety` or `literal_text_ui`, then reverted.
+
+| Part | Caught | Not caught |
+|---|---|---|
+| Metadata counting | 3 | 4 |
+| URL check | 2 | 2 |
+
+Three of the six that were not caught are test gaps (N3). By reading, the other three make no difference that matters.
+
+### Non-blocking
+
+- **N3.** Three details of the metadata counting have no test that would notice a break. The code is right in each.
+- **N4.** The lead's text-surface list lacks the note label in `ThemePicker.qml`. The label itself has the plain-text setting.
+
+### Tests run
+
+Windows, Qt 6.8.3, MSVC 2022, on this head, on the performance cores:
+
+```
+platform_integration .............   Passed    0.88 sec
+metadata .........................   Passed    0.14 sec
+metadata_safety ..................   Passed    0.45 sec
+platform_terminal_launch .........   Passed    3.88 sec
+literal_text_ui ..................   Passed    9.73 sec
+100% tests passed out of 5
+```
+
+Hosted run 51066086714 on this head was still going at the time of review: `guard` and both `core` jobs had passed, and `viewer` and `linux-viewer` were running.
+
+### Unverified
+
+- Round 2 on Linux, until `linux-viewer` finishes.
+- A mutation that removes the `ThemePicker.qml` setting. It was waiting for a build slot; the handoff reports that the source check catches this kind of omission.
+- The full suite, `docker build` and the full gate.
+- Real network shares, and starting the app from one.
