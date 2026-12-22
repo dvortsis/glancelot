@@ -2941,6 +2941,54 @@
         <source>Not copied</source>
         <translation>[Ñõt çõpîéd]</translation>
     </message>
+    <message>
+        <source>A folder can&apos;t be copied or moved into itself.</source>
+        <translation>[À fõldér çàñ&apos;t bé çõpîéd õr mõvéd îñtõ îtsélf.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s a link to something that no longer exists, so it was skipped.</source>
+        <translation>[Ît&apos;s à lîñk tõ sõméthîñg thàt ñõ lõñgér éxîsts, sõ ît wàs skîppéd.]</translation>
+    </message>
+    <message>
+        <source>Its folders are nested too deeply.</source>
+        <translation>[Îts fõldérs àré ñéstéd tõõ dééplý.]</translation>
+    </message>
+    <message>
+        <source>Stopped before it finished. The original is unchanged.</source>
+        <translation>[Stõppéd béfõré ît fîñîshéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was moved.</source>
+        <translation>[Ñõt évérýthîñg îñ thîs fõldér wàs mõvéd.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was copied.</source>
+        <translation>[Ñõt évérýthîñg îñ thîs fõldér wàs çõpîéd.]</translation>
+    </message>
+    <message>
+        <source>The original folder couldn&apos;t be removed. Check it for anything left behind.</source>
+        <translation>[Thé õrîgîñàl fõldér çõûldñ&apos;t bé rémõvéd. Çhéçk ît fõr àñýthîñg léft béhîñd.]</translation>
+    </message>
+    <message>
+        <source>1 item wasn&apos;t fully moved</source>
+        <translation>[1 îtém wàsñ&apos;t fûllý mõvéd]</translation>
+    </message>
+    <message>
+        <source>%L1 items weren&apos;t fully moved</source>
+        <translation>[%L1 îtéms wéréñ&apos;t fûllý mõvéd]</translation>
+    </message>
+    <message>
+        <source>1 item wasn&apos;t fully copied</source>
+        <translation>[1 îtém wàsñ&apos;t fûllý çõpîéd]</translation>
+    </message>
+    <message>
+        <source>%L1 items weren&apos;t fully copied</source>
+        <translation>[%L1 îtéms wéréñ&apos;t fûllý çõpîéd]</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>[Îñçõmplété]</translation>
+    </message>
 </context>
 <context>
     <name>TransferHud</name>

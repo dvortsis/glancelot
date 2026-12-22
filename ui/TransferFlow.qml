@@ -29,7 +29,12 @@ Item {
     // The outcome of the batch this flow started, kept until the user closes its summary (F-008).
     property var failures: []          // [{name, path, error}]: not copied or moved
     property var warnings: []          // [{name, path, error}]: done, but not cleanly (a move that kept its source)
+    // What was pasted, by path. Files inside a folder report too, but the counts are of these (N-4).
+    property var batchItems: ({})
+    property int batchTotal: 0
     property int transferredCount: 0
+    property int untransferredCount: 0
+    property bool someIncomplete: false // a folder of which only part was copied or moved
     property bool awaitingBatch: false
     property bool resultIsMove: false
     readonly property var results: failures.concat(warnings)
@@ -110,7 +115,15 @@ Item {
         planId = 0
         failures = []
         warnings = []
+        // Skip leaves out every item of an asset with a name taken here, and those are the ones the plan numbered.
+        const running = {}
+        let total = 0
+        for (const t of targets) if (keepBoth || !t.renamedTo) { running[t.path] = true; ++total }
+        batchItems = running
+        batchTotal = total
         transferredCount = 0
+        untransferredCount = 0
+        someIncomplete = false
         resultIsMove = wasMove
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
@@ -128,12 +141,20 @@ Item {
         return ({ missing: qsTr("It no longer exists."),
                   inaccessible: qsTr("It can't be read."),
                   sameFolder: qsTr("It's already in this folder."),
+                  insideItself: qsTr("A folder can't be copied or moved into itself."),
                   noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
     }
     function failureText(error) {
         if (error.startsWith("Changed")) return qsTr("It changed after you confirmed, so it was left in place.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
+        if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")
+        if (error.startsWith("BrokenLink")) return qsTr("It's a link to something that no longer exists, so it was skipped.")
+        if (error.startsWith("TooDeep")) return qsTr("Its folders are nested too deeply.")
+        if (error.startsWith("Cancelled")) return qsTr("Stopped before it finished. The original is unchanged.")
+        if (error.startsWith("Incomplete")) return resultIsMove ? qsTr("Not everything in this folder was moved.") : qsTr("Not everything in this folder was copied.")
+        if (error.startsWith("SourceKept: the original folder"))
+            return qsTr("The original folder couldn't be removed. Check it for anything left behind.")
         if (error.startsWith("SourceKept: copied successfully, but could not delete"))
             return qsTr("It was copied, but the original couldn't be removed, so it's now in both folders.")
         if (error.startsWith("SourceKept")) return qsTr("It was copied, but the original was kept because it couldn't be confirmed as a separate file.")
@@ -191,10 +212,16 @@ Item {
         }
         function onItemFinished(source, destination, success, error) {
             if (!flow.awaitingBatch) return
-            const row = { name: flow.leaf(source), path: source, error: error, warning: success }
+            const pasted = !!flow.batchItems[source]
+            const incomplete = error.startsWith("Incomplete")
+            if (pasted) {
+                if (success) ++flow.transferredCount
+                else ++flow.untransferredCount
+                if (incomplete) flow.someIncomplete = true
+            } else if (incomplete || error.startsWith("SourceKept: the original folder")) return // the pasted folder around it says so
+            const row = { name: flow.leaf(source), path: source, error: error, warning: success, incomplete: incomplete }
             if (!success) flow.failures = flow.failures.concat([row])
             else {
-                ++flow.transferredCount
                 if (error.length > 0) flow.warnings = flow.warnings.concat([row])
             }
         }
@@ -414,7 +441,10 @@ Item {
         width: Math.min(520, (parent ? parent.width : 520) - 2 * Theme.gapLg)
         readonly property real maximumList: (parent ? parent.height : 600) - 2 * Theme.gapLg - topPadding - bottomPadding - implicitHeaderHeight - Theme.controlHeight - 120
         title: {
-            const n = flow.failures.length
+            const n = flow.untransferredCount
+            if (n > 0 && flow.someIncomplete)
+                return flow.resultIsMove ? (n === 1 ? qsTr("1 item wasn't fully moved") : qsTr("%L1 items weren't fully moved").arg(n))
+                                         : (n === 1 ? qsTr("1 item wasn't fully copied") : qsTr("%L1 items weren't fully copied").arg(n))
             if (n > 0) return flow.resultIsMove ? (n === 1 ? qsTr("1 item wasn't moved") : qsTr("%L1 items weren't moved").arg(n))
                                                 : (n === 1 ? qsTr("1 item wasn't copied") : qsTr("%L1 items weren't copied").arg(n))
             return flow.warnings.length === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(flow.warnings.length)
@@ -426,8 +456,8 @@ Item {
             spacing: Theme.gapMd
             Caption { // the whole outcome first, so a partial success reads as one
                 objectName: "transferOutcome"
-                text: flow.resultIsMove ? qsTr("%L1 of %L2 items were moved.").arg(flow.transferredCount).arg(flow.transferredCount + flow.failures.length)
-                                        : qsTr("%L1 of %L2 items were copied.").arg(flow.transferredCount).arg(flow.transferredCount + flow.failures.length)
+                text: flow.resultIsMove ? qsTr("%L1 of %L2 items were moved.").arg(flow.transferredCount).arg(flow.batchTotal)
+                                        : qsTr("%L1 of %L2 items were copied.").arg(flow.transferredCount).arg(flow.batchTotal)
                 color: Theme.text
             }
             ListView {
@@ -451,7 +481,7 @@ Item {
                         Label { text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
                         Label { // the state as a word, not only an icon colour
                             objectName: "transferResultState"
-                            text: modelData.warning ? qsTr("Done, check it") : flow.resultIsMove ? qsTr("Not moved") : qsTr("Not copied")
+                            text: modelData.warning ? qsTr("Done, check it") : modelData.incomplete ? qsTr("Incomplete") : flow.resultIsMove ? qsTr("Not moved") : qsTr("Not copied")
                             color: Theme.muted
                             font.pixelSize: Theme.textCaption
                         }
@@ -462,7 +492,7 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 Caption {
-                    text: flow.failures.length > 0 ? qsTr("Files that weren't transferred are still where they were.") : ""
+                    text: flow.failures.length > 0 && !flow.failures.some(f => f.error.startsWith("Missing")) ? qsTr("Files that weren't transferred are still where they were.") : ""
                     Layout.alignment: Qt.AlignVCenter
                 }
                 UiButton { id: closeResults; objectName: "transferResultsClose"; variant: "primary"; text: qsTr("Close"); onClicked: resultsDialog.close() }

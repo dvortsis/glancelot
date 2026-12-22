@@ -386,6 +386,13 @@ private slots:
         QObject* flow = h.object("transferFlow");
         flow->setProperty("awaitingBatch", true); // as confirmPlan leaves it for a move
         flow->setProperty("resultIsMove", true);
+        const auto pasted = [&](const QStringList& names) {
+            QVariantMap items;
+            for (const QString& name : names) items[scene.media.filePath(name)] = true;
+            flow->setProperty("batchItems", items);
+            flow->setProperty("batchTotal", int(names.size()));
+        };
+        pasted(withFailure ? QStringList{"clean.jpg", "kept.jpg", "gone.jpg"} : QStringList{"clean.jpg", "kept.jpg"});
         const QString to = scene.target.path();
         const auto finish = [&](const QString& name, bool success, const QString& error) {
             QVERIFY(QMetaObject::invokeMethod(service, "itemFinished", Q_ARG(QString, scene.media.filePath(name)),
@@ -401,7 +408,7 @@ private slots:
             QVERIFY2(shown.contains("1 item wasn't moved"), qPrintable(shown));
             QVERIFY(shown.contains("2 of 3 items were moved."));
             QVERIFY(shown.contains("Not moved") && shown.contains("It no longer exists."));
-            QVERIFY(shown.contains("still where they were"));
+            QVERIFY(!shown.contains("still where they were")); // not true of an item that is gone
         } else {
             QVERIFY2(shown.contains("Moved, with 1 thing to check"), qPrintable(shown));
             QVERIFY(shown.contains("2 of 2 items were moved."));
@@ -419,6 +426,68 @@ private slots:
         QVERIFY(dialogOpen(h, "transferResults"));
         click(h, item(h, "transferResultsClose"));
         QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "transferResults"), kWait);
+    }
+    // N-3 and N-4: Cancel partway through a pasted folder. The summary counts what was pasted, not the files inside it, calls
+    // the folder incomplete, and doesn't claim that a copy failed to match its original.
+    void aCancelledFolderIsSummarisedAsPasted() {
+        Scene scene;
+        QVERIFY(QDir(scene.media.path()).mkpath("Album/Sub"));
+        for (int i = 0; i < 3; ++i) scene.touch(QString("Album/Sub/p%1.bin").arg(i), QByteArray(1024, 'x'));
+        const QString first = scene.touch("a.txt"), album = scene.media.filePath("Album");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        auto* service = h.viewer.copyMoveService();
+        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
+        copy_safety::setFaultHookForTesting([service](copy_safety::FaultPoint point, const QString& path, qint64) {
+            if (point == copy_safety::FaultPoint::AfterChunk && path.endsWith("p1.bin"))
+                QMetaObject::invokeMethod(service, [service] { service->cancel(); }, Qt::BlockingQueuedConnection);
+            return false;
+        });
+        startPaste(h, {first, album}, scene.target.path());
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("Not everything in this folder was copied."), kWait);
+        const QString shown = textIn(h.window->contentItem());
+        QVERIFY2(shown.contains("1 item wasn't fully copied"), qPrintable(shown));
+        QVERIFY2(shown.contains("1 of 2 items were copied."), qPrintable(shown));
+        QVERIFY(shown.contains("Stopped before it finished. The original is unchanged."));
+        QVERIFY(!shown.contains("didn't match"));
+        QVERIFY(shown.contains("still where they were"));
+        QCOMPARE(h.object("transferFlow")->property("failures").toList().size(), 2); // p1.bin and Album; Sub isn't repeated
+        capture(h, "copy-results-cancelled");
+    }
+    // Skip runs only what doesn't collide, and only that is counted.
+    void skippedItemsAreNotCounted() {
+        Scene scene;
+        const QString taken = scene.touch("taken.jpg"), free = scene.touch("free.jpg");
+        scene.touchTarget("taken.jpg");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QSignalSpy batch(h.viewer.copyMoveService(), &CopyMoveService::batchFinished);
+        paste(h, {taken, free}, scene.target.path());
+        QObject* flow = h.object("transferFlow");
+        flow->setProperty("keepBoth", false);
+        click(h, item(h, "transferConfirm"));
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(flow->property("batchTotal").toInt(), 1);
+        QCOMPARE(flow->property("transferredCount").toInt(), 1);
+    }
+    // N-2: said in the dialog, and nothing runs.
+    void aFolderPastedIntoItselfIsRefused() {
+        Scene scene;
+        QVERIFY(QDir(scene.media.path()).mkpath("Album"));
+        scene.touch("Album/0.jpg");
+        const QString album = scene.media.filePath("Album");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QSignalSpy started(h.viewer.copyMoveService(), &CopyMoveService::itemStarted);
+        startPaste(h, {album}, album);
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferConfirmation"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "transferRejected")).contains("A folder can't be copied or moved into itself."), kWait);
+        QVERIFY(textIn(h.window->contentItem()).contains("Nothing can be copied"));
+        QVERIFY(!item(h, "transferConfirm")->isVisible());
+        QVERIFY(started.isEmpty());
+        QCOMPARE(QDir(album).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"0.jpg"});
+        capture(h, "copy-into-itself");
     }
     void aCleanBatchNeedsNoSummary() {
         Scene scene;
