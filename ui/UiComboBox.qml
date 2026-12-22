@@ -30,7 +30,7 @@ ComboBox {
         radius: Theme.radiusControl
         color: control.down ? Theme.pressed : (control.hovered ? Theme.hover : Theme.background)
         border.width: control.visualFocus ? Theme.focusWidth : Theme.borderWidth
-        border.color: control.visualFocus ? Theme.focusRing : Theme.border
+        border.color: control.visualFocus ? Theme.focusRing : Theme.controlBorder
     }
     delegate: ItemDelegate {
         id: option
@@ -80,7 +80,7 @@ ComboBox {
             radius: Theme.radiusControl
             color: Theme.surface
             border.width: Theme.borderWidth
-            border.color: Theme.border
+            border.color: Theme.controlBorder
         }
     }
 }

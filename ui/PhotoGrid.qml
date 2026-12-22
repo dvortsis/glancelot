@@ -375,7 +375,7 @@ Rectangle {
                 radius: Theme.radiusControl
                 color: Theme.surface
                 border.width: Theme.borderWidth
-                border.color: filterInput.activeFocus ? Theme.focusRing : (fileGrid.hasFilter ? Theme.primary : Theme.border)
+                border.color: filterInput.activeFocus ? Theme.focusRing : (fileGrid.hasFilter ? Theme.primary : Theme.controlBorder)
                 RowLayout {
                     id: filterRow
                     anchors.fill: parent
@@ -781,7 +781,7 @@ Rectangle {
                     id: preview
                     width: parent.width
                     height: cell.availableHeight - filename.height - parent.spacing
-                    Rectangle { anchors.fill: parent; color: Theme.hover; visible: !cell.image || thumb.status !== Image.Ready; radius: Theme.radiusSmall }
+                    Rectangle { anchors.fill: parent; color: Theme.placeholder; visible: !cell.image || thumb.status !== Image.Ready; radius: Theme.radiusSmall }
                     Image {
                         id: thumb
                         objectName: "gridThumb" + cell.index
