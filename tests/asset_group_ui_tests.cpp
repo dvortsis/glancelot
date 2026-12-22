@@ -222,7 +222,7 @@ private slots:
         capture(h, "delete-asset");
         click(h, item(h, "deleteConfirm"));
         QTRY_COMPARE_WITH_TIMEOUT(asked->size(), 3, kWait);
-        QVERIFY(!QFile::exists(cr2) && !QFile::exists(jpg) && !QFile::exists(xmp) && QFile::exists(tif));
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(cr2) && !QFile::exists(jpg) && !QFile::exists(xmp) && QFile::exists(tif), kWait); // the fake notes a file before it moves it
         // The next delete starts file-only again.
         const QString other = scene.touch("next.jpg");
         scene.touch("next.xmp");
