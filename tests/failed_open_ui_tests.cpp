@@ -181,6 +181,15 @@ private slots:
         QVERIFY(!flashed); QVERIFY(!shown(h, "previewState")); QCOMPARE(h.canvas()->image().size(), QSize(800, 600));
         QCOMPARE(sizeLabel(h), QString("800 \u00d7 600")); QVERIFY(button(h, "Fit")->isEnabled()); QVERIFY(allowed(h, "rotate"));
     }
+    void aJpegCutInItsPixelsNeverShowsThePreviousPhoto() { // Qt's reader may still return the part that arrived
+        const QByteArray jpeg = encoded(noise({200, 150}, 4), "JPG");
+        Folder folder("p2.jpg", jpeg.left(jpeg.size() / 2));
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next();
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(h.viewer.filePath()) == QFileInfo(folder.bad) && !h.viewer.loading() && !h.viewer.navigating(), kWait);
+        qInfo("half a JPEG: %s", h.viewer.imageReady() ? "opens with the part that arrived" : "refused");
+        if (h.viewer.imageReady()) QCOMPARE(h.canvas()->image().size(), QSize(200, 150));
+        else VERIFY_ERROR(h, folder.bad, "damaged or incomplete");
+    }
     void failsWhileTheBarsAreHidden() {
         Folder folder("p2.png", {});
         Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); QVERIFY(barsHidden(h));
