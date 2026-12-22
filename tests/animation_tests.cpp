@@ -27,6 +27,7 @@ private slots:
     void testAnimatedWebp();
     void testStillByFormat_data();
     void testStillByFormat();
+    void testFileReplacedOnDisk();
 
 private:
     QTemporaryDir m_tempDir;
@@ -358,6 +359,29 @@ void AnimationTests::testAnimatedWebp() {
     QVERIFY(!controller.frameImage().isNull());
 }
 
+// The icon images of several sizes in one ICNS file, repeated.
+static QByteArray icnsFile(const QList<int>& sides, int repeat) {
+    QByteArray entries;
+    for (const int side : sides) {
+        QImage icon(side, side, QImage::Format_ARGB32);
+        icon.fill(Qt::green);
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::WriteOnly);
+        if (!icon.save(&buffer, "ICNS")) return {};
+        for (qsizetype at = 8; at + 8 <= bytes.size();) { // type, then the size of the entry
+            const quint32 size = qFromBigEndian<quint32>(bytes.constData() + at + 4);
+            if (size < 8) return {};
+            if (bytes.mid(at, 4) != "TOC ") entries += bytes.mid(at, size);
+            at += size;
+        }
+    }
+    entries = entries.repeated(repeat);
+    QByteArray total(4, '\0');
+    qToBigEndian(quint32(entries.size() + 8), total.data());
+    return "icns" + total + entries;
+}
+
 void AnimationTests::testStillByFormat_data() {
     QTest::addColumn<QString>("source");
     QTest::addColumn<QString>("name");
@@ -375,26 +399,11 @@ void AnimationTests::testStillByFormat() {
     QFETCH(bool, active);
     const QString path = m_tempDir.filePath(name);
     if (source == "icns") {
-        QByteArray entries; // one file with the images of three
-        for (const int side : {32, 64, 128}) {
-            QImage icon(side, side, QImage::Format_ARGB32);
-            icon.fill(Qt::green);
-            QByteArray bytes;
-            QBuffer buffer(&bytes);
-            QVERIFY(buffer.open(QIODevice::WriteOnly));
-            QVERIFY(icon.save(&buffer, "ICNS"));
-            for (qsizetype at = 8; at + 8 <= bytes.size();) { // type, then the size of the entry
-                const quint32 size = qFromBigEndian<quint32>(bytes.constData() + at + 4);
-                QVERIFY(size >= 8);
-                if (bytes.mid(at, 4) != "TOC ") entries += bytes.mid(at, size);
-                at += size;
-            }
-        }
-        QByteArray total(4, '\0');
-        qToBigEndian(quint32(entries.size() + 8), total.data());
+        const QByteArray icons = icnsFile({32, 64, 128}, 1);
+        QVERIFY(!icons.isEmpty());
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write("icns" + total + entries);
+        file.write(icons);
         file.close();
         QImageReader reader(path);
         reader.setDecideFormatFromContent(true);
@@ -409,6 +418,52 @@ void AnimationTests::testStillByFormat() {
     QCOMPARE(controller.isActive(), active);
     QCOMPARE(controller.frameCount(), active ? 2 : 0);
     QCOMPARE(controller.frameImage().isNull(), !active);
+}
+
+// Pages after the first 64 are read when they are shown. If the file has become another kind by then, the page shown stays.
+void AnimationTests::testFileReplacedOnDisk() {
+    constexpr int pages = 70;
+    QByteArray tiff("II*\0\x08\0\0\0", 8);
+    const auto le = [](quint32 v, int size) {
+        QByteArray out;
+        for (int i = 0; i < size; ++i) out += char(v >> (i * 8));
+        return out;
+    };
+    constexpr quint32 pageSize = 2 + 9 * 12 + 4 + 4; // the directory, then four grey pixels
+    for (int page = 0; page < pages; ++page) {
+        const quint32 at = 8 + quint32(page) * pageSize;
+        const auto entry = [&](quint16 tag, quint32 value) { return le(tag, 2) + le(4, 2) + le(1, 4) + le(value, 4); };
+        const auto small = [&](quint16 tag, quint16 value) { return le(tag, 2) + le(3, 2) + le(1, 4) + le(value, 4); };
+        tiff += le(9, 2) + entry(256, 2) + entry(257, 2) + small(258, 8) + small(259, 1) + small(262, 1) + entry(273, at + pageSize - 4)
+              + small(277, 1) + entry(278, 2) + entry(279, 4) + le(page + 1 < pages ? at + pageSize : 0, 4) + QByteArray(4, char(0x40));
+    }
+    const QString path = m_tempDir.filePath("pages.tif");
+    const auto replaceWith = [&](const QByteArray& bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    QVERIFY(replaceWith(tiff));
+    glancelot::AnimationController controller;
+    QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
+    controller.load(path, 9);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
+    QCOMPARE(controller.frameCount(), pages);
+    controller.jumpToFrame(65); // read from the file
+    const QImage page = controller.frameImage();
+    QCOMPARE(page.size(), QSize(2, 2));
+
+    const QByteArray icons = icnsFile({32, 64, 128}, pages);
+    QVERIFY(!icons.isEmpty());
+    QVERIFY(replaceWith(icons));
+    {
+        QImageReader reader(path);
+        reader.setDecideFormatFromContent(true);
+        QVERIFY(reader.jumpToImage(66)); // there is an image to read
+        QVERIFY(!reader.read().isNull());
+    }
+    controller.jumpToFrame(66);
+    QCOMPARE(controller.currentFrame(), 66);
+    QCOMPARE(controller.frameImage(), page);
 }
 
 QTEST_MAIN(AnimationTests)
