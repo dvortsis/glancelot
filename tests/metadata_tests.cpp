@@ -762,7 +762,7 @@ struct TiffEntry {
     quint16 tag, type;
     quint32 count, value;
     int directory = -1;  // the value is the offset of this directory
-    QByteArray data = {}; // the value is the offset of these bytes
+    QByteArray data = {}; // the value is these bytes, or their offset if there are more than four
 };
 using TiffDirectory = QList<TiffEntry>;
 
@@ -786,6 +786,7 @@ QByteArray tiffFile(const QList<TiffDirectory>& directories, const QList<int>& n
             put(out, e.type, 2);
             put(out, e.count, 4);
             if (e.directory >= 0) put(out, offsets[e.directory], 4);
+            else if (!e.data.isEmpty() && e.data.size() <= 4) out += e.data + QByteArray(4 - e.data.size(), '\0');
             else if (!e.data.isEmpty()) { put(out, end + quint32(data.size()), 4); data += e.data + QByteArray(e.data.size() % 2, '\0'); }
             else if (e.type == 3 && e.count == 1) { put(out, e.value, 2); put(out, 0, 2); }
             else put(out, e.value, 4);

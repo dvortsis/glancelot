@@ -5,6 +5,7 @@
 #include <QImageReader>
 #include <QSignalSpy>
 #include <QBuffer>
+#include <QtEndian>
 #include "glancelot/animation_controller.hpp"
 
 class AnimationTests : public QObject {
@@ -374,9 +375,27 @@ void AnimationTests::testStillByFormat() {
     QFETCH(bool, active);
     const QString path = m_tempDir.filePath(name);
     if (source == "icns") {
-        QImage icon(64, 64, QImage::Format_ARGB32);
-        icon.fill(Qt::green);
-        QVERIFY(icon.save(path, "ICNS"));
+        QByteArray entries; // one file with the images of three
+        for (const int side : {32, 64, 128}) {
+            QImage icon(side, side, QImage::Format_ARGB32);
+            icon.fill(Qt::green);
+            QByteArray bytes;
+            QBuffer buffer(&bytes);
+            QVERIFY(buffer.open(QIODevice::WriteOnly));
+            QVERIFY(icon.save(&buffer, "ICNS"));
+            for (qsizetype at = 8; at + 8 <= bytes.size();) { // type, then the size of the entry
+                const quint32 size = qFromBigEndian<quint32>(bytes.constData() + at + 4);
+                QVERIFY(size >= 8);
+                if (bytes.mid(at, 4) != "TOC ") entries += bytes.mid(at, size);
+                at += size;
+            }
+        }
+        QByteArray total(4, '\0');
+        qToBigEndian(quint32(entries.size() + 8), total.data());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("icns" + total + entries);
+        file.close();
         QImageReader reader(path);
         reader.setDecideFormatFromContent(true);
         QVERIFY(reader.imageCount() > 1);
