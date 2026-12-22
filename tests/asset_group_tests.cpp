@@ -1938,6 +1938,28 @@ private slots:
         QCOMPARE(warningsOf(finished), QStringList{"a.txt: SourceKept: copied successfully, but could not delete original source."});
 #endif
     }
+    void aSourceBeingReadIsStillRemovedAtOnce() { // an indexer or a virus scanner has it open; its folder must still go
+#ifndef Q_OS_WIN
+        QSKIP("Elsewhere an open file never keeps its name.");
+#else
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("Album"));
+        const QString a = touch(source, "Album/a.txt", "ours");
+        const HANDLE reader = CreateFileW(QDir::toNativeSeparators(a).toStdWString().c_str(), GENERIC_READ,
+                                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(reader != INVALID_HANDLE_VALUE);
+        const auto close = qScopeGuard([&] { CloseHandle(reader); });
+        FaultHookScope hook([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::BeforeRename; });
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({source.filePath("Album")}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(warningsOf(finished), QStringList{});
+        QCOMPARE(failuresOf(finished), QStringList{});
+        QVERIFY(!detail::occupiedOnDisk(source.filePath("Album")));
+        QCOMPARE(contents(target.filePath("Album/a.txt")), QByteArray("ours"));
+#endif
+    }
     void aSourceOfUnknownIdentityIsKept() { // review round 3, M1
         QTemporaryDir source, target;
         const QString a = touch(source, "a.txt", "ours");

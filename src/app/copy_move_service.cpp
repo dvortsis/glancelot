@@ -535,8 +535,13 @@ Removal removeIfUnchanged(const QString& source, const FileState& copied) {
         BY_HANDLE_FILE_INFORMATION info{};
         const bool link = !GetFileInformationByHandle(handle, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
         const bool same = stateOf(handle) == copied;
-        FILE_DISPOSITION_INFO disposition{TRUE};
-        const bool removed = !link && same && copied.known && SetFileInformationByHandle(handle, FileDispositionInfo, &disposition, sizeof(disposition));
+        // POSIX semantics free the name at once, as DeleteFileW does, even while an indexer or a virus scanner still has the
+        // file open; otherwise its folder couldn't be removed. A volume without them gets the older form.
+        FILE_DISPOSITION_INFO_EX atOnce{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS};
+        FILE_DISPOSITION_INFO onClose{TRUE};
+        const bool removed = !link && same && copied.known
+            && (SetFileInformationByHandle(handle, FileDispositionInfoEx, &atOnce, sizeof(atOnce))
+                || SetFileInformationByHandle(handle, FileDispositionInfo, &onClose, sizeof(onClose)));
         CloseHandle(handle);
         if (removed) return Removal::Removed;
     }
