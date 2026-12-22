@@ -298,6 +298,7 @@ private slots:
         if (filteredWithFolders) f.customName = [](int i) {
             return i == 2500 ? QString("p1.png") : i % 7 == 0 ? QString("dir%1").arg(kRows - i, 5, 10, QChar('0')) : QString("f%1.txt").arg(kRows - i, 5, 10, QChar('0'));
         };
+        if (filteredWithFolders) f.folder.steps = std::make_shared<std::atomic_int>(kHeldAfter);
         QVERIFY(f.start());
         QSignalSpy resets(&f.h->fileGrid, &QAbstractItemModel::modelReset);
         if (filteredWithFolders) {
@@ -311,7 +312,10 @@ private slots:
         f.view()->setProperty("contentY", f.view()->property("originY").toReal() + f.view()->property("cellHeight").toReal() * (900 / columns));
         QTRY_VERIFY_WITH_TIMEOUT(f.rowAtViewTop() > 0, 10000);
         const QString anchor = f.h->fileGrid.pathAt(f.rowAtViewTop());
+        // Nine or ten folders a tick, which do not fill lines of six: each tick has a remainder to lose.
+        for (int rows = kHeldAfter + 64; filteredWithFolders && rows <= kHeldAfter + 10 * 64; rows += 64) QVERIFY(f.step(rows));
         f.h->window->hide();
+        if (f.folder.steps) f.folder.steps->store(kRows);
         f.folder.release();
         QTRY_VERIFY_WITH_TIMEOUT(!f.h->fileGrid.loading() && f.h->fileGrid.count() == (filteredWithFolders ? kRows - 1 : kRows), 10000);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall); // the placement waiting behind the definitive order
@@ -668,7 +672,8 @@ private slots:
             }
         }
     }
-    // Rows arriving under a press must not move what a drag starts from: contentY is only written with no button down.
+    // Rows arriving under a press must not move what a drag starts from, so contentY is only written with no button down.
+    // Holding still is not scrolling either: once the button is up, the rows are back where they were.
     void ticksUnderAPressDoNotMoveTheView_data() {
         QTest::addColumn<bool>("scrollBar");
         QTest::newRow("scroll bar") << true;
@@ -678,15 +683,57 @@ private slots:
         QFETCH(bool, scrollBar);
         ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput());
         f.userScrollsTo(600);
-        QVERIFY(f.step(kHeldAfter + 64));
-        const QPoint at = f.view()->mapToScene(scrollBar ? QPointF(f.view()->width() - 3, f.view()->height() * 0.5) : QPointF(60, f.view()->height() * 0.2)).toPoint();
+        int rows = kHeldAfter;
+        QVERIFY(f.step(rows += 64));
+        // On the thumb: a press on the track is a scroll to that place.
+        const auto *area = f.view()->property("visibleArea").value<QObject *>();
+        QVERIFY(area);
+        const qreal thumb = area->property("yPosition").toReal() + area->property("heightRatio").toReal() / 2;
+        const QPoint at = f.view()->mapToScene(scrollBar ? QPointF(f.view()->width() - 3, f.view()->height() * thumb) : QPointF(60, f.view()->height() * 0.2)).toPoint();
         QTest::mousePress(f.h->window, Qt::LeftButton, Qt::NoModifier, at);
-        const auto release = qScopeGuard([&] { QTest::mouseRelease(f.h->window, Qt::LeftButton, Qt::NoModifier, at); });
+        bool down = true;
+        // Off the item, so that letting go does not click it.
+        const auto letGo = [&] { if (down) QTest::mouseRelease(f.h->window, Qt::LeftButton, Qt::NoModifier, scrollBar ? at : QPoint(-5, at.y())); down = false; };
+        const auto release = qScopeGuard(letGo);
+        f.layOut();
+        const QString mark = f.h->fileGrid.pathAt(f.rowAtViewTop());
+        const qreal cell = f.view()->property("cellHeight").toReal(), before = f.onScreen(mark);
         QSignalSpy moved(f.view(), SIGNAL(contentYChanged()));
         QStringList trail{QString::number(f.contentY())};
-        for (int rows = kHeldAfter + 128; rows <= kHeldAfter + 5 * 64; rows += 64) { QVERIFY(f.step(rows)); trail << QString::number(f.contentY()); }
-        qInfo().noquote() << "PRESS contentY" << trail.join(' ');
+        for (int tick = 0; tick < 4; ++tick) { QVERIFY(f.step(rows += 64)); trail << QString::number(f.contentY()); }
         QVERIFY2(moved.isEmpty(), qPrintable("contentY went " + trail.join(' ')));
+        // GridView's own shift can carry a pressed item out of view meanwhile. Then the press can no longer start a drag here.
+        for (int tick = 0; tick < 6; ++tick) QVERIFY(f.step(rows += 64));
+        const qreal underPress = f.onScreen(mark) - before;
+        letGo();
+        if (scrollBar) QVERIFY2(std::abs(f.onScreen(mark) - before) < cell + 1, qPrintable(QString("letting go moved the row %1 lines").arg((f.onScreen(mark) - before) / cell)));
+        QVERIFY(f.h->fileGrid.selectedPaths().isEmpty());
+        QVERIFY(f.step(rows += 64));
+        qInfo().noquote() << "PRESS row moved, lines: under the press" << underPress / cell << "after it" << (f.onScreen(mark) - before) / cell;
+        QVERIFY2(std::abs(f.onScreen(mark) - before) < cell + 1, qPrintable(QString("the press lost %1 lines").arg((f.onScreen(mark) - before) / cell)));
+    }
+    // The other side of the scroll bar's row above: a thumb that was moved has scrolled, and letting go keeps it there.
+    void aThumbDraggedWhileFoldersArriveScrolls() {
+        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(600);
+        int rows = kHeldAfter;
+        QVERIFY(f.step(rows += 64));
+        f.layOut();
+        const auto *area = f.view()->property("visibleArea").value<QObject *>();
+        QVERIFY(area);
+        const qreal thumb = area->property("yPosition").toReal() + area->property("heightRatio").toReal() / 2;
+        const QPoint at = f.view()->mapToScene(QPointF(f.view()->width() - 3, f.view()->height() * thumb)).toPoint();
+        QTest::mousePress(f.h->window, Qt::LeftButton, Qt::NoModifier, at);
+        for (int tick = 0; tick < 3; ++tick) QVERIFY(f.step(rows += 64));
+        const QPoint to = at + QPoint(0, 60);
+        QTest::mouseMove(f.h->window, to);
+        const qreal dragged = f.scrolled();
+        QTest::mouseRelease(f.h->window, Qt::LeftButton, Qt::NoModifier, to);
+        QVERIFY2(std::abs(f.scrolled() - dragged) < 1, qPrintable(QString("letting go moved the view %1 px").arg(f.scrolled() - dragged)));
+        const QString mark = f.h->fileGrid.pathAt(f.rowAtViewTop());
+        const qreal cell = f.view()->property("cellHeight").toReal(), before = f.onScreen(mark);
+        for (int tick = 0; tick < 4; ++tick) QVERIFY(f.step(rows += 64));
+        QVERIFY2(std::abs(f.onScreen(mark) - before) < cell + 1, qPrintable(QString("then lost %1 lines").arg((f.onScreen(mark) - before) / cell)));
     }
     // R4-I1: at the very top with no cursor in view, neither the ticks nor the definitive order move the view, whether
     // that order comes as a layout change or, with a filter on, as a reset.

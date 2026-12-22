@@ -234,21 +234,24 @@ Rectangle {
     property Item pressedCell: null
     // Writing contentY would stop a flick and make a drag jump, so those run on untouched. A wheel notch is over in a
     // moment, and being thrown back a line is worse than losing the end of it.
-    readonly property bool scrollIsHeld: grid.flicking || grid.dragging || gridScrollBar.pressed || pressedCell !== null
+    readonly property bool scrollRunsOn: grid.flicking || grid.dragging
+    // A press may become a drag, so nothing is written under it, but it has not scrolled: the row goes back after it.
+    readonly property bool pressIsHeld: gridScrollBar.pressed || pressedCell !== null
     // Whether the row kept so far is still the user's place with the view at y, taking up where the user scrolled it to.
     function followArrivalAnchor(y) {
         const anchor = arrivalAnchor
         if (!anchor || anchor.cursor !== selectedPath || anchor.columns !== columns || anchor.cellHeight !== grid.cellHeight) return false
-        if (Math.abs(anchor.y - y) < 0.5) return true
+        // GridView makes room by moving originY: with contentY as it was, whatever moved the rows was not the user.
+        if (Math.abs(anchor.y - y) < 0.5 || Math.abs(anchor.contentY - grid.contentY) < 0.5) return true
         if (y < 0.5 && anchor.path !== selectedPath) return false // scrolled to the top
         const row = fileGrid.rowOf(anchor.path), top = Math.floor(row / columns) * grid.cellHeight
         if (row < 0 || top >= y + grid.height || top + grid.cellHeight <= y) return false
-        anchor.offset = y - top; anchor.y = y
+        anchor.offset = y - top; anchor.y = y; anchor.contentY = grid.contentY
         return true
     }
     function holdArrivalAnchor() {
         if (holdingAnchor) return // the same tick's second insert
-        if (!visible || !fileGrid.arriving || placeCursor || fileGrid.count === 0 || scrollIsHeld) { arrivalAnchor = null; return }
+        if (!visible || !fileGrid.arriving || placeCursor || fileGrid.count === 0 || scrollRunsOn) { arrivalAnchor = null; return }
         holdingAnchor = true
         grid.forceLayout() // rows an earlier tick left to the next frame, when nothing was held
         const y = grid.contentY - grid.originY
@@ -258,12 +261,15 @@ Rectangle {
         const onCursor = selectedIndex >= 0 && cursorTop < y + grid.height && cursorTop + grid.cellHeight > y
         if (y < 0.5 && !onCursor) { arrivalAnchor = null; return } // at the top stays at the top
         const row = onCursor ? selectedIndex : Math.min(fileGrid.count - 1, Math.floor((y + 0.5) / grid.cellHeight) * columns)
-        arrivalAnchor = { path: fileGrid.pathAt(row), offset: y - Math.floor(row / columns) * grid.cellHeight, y: y,
+        arrivalAnchor = { path: fileGrid.pathAt(row), offset: y - Math.floor(row / columns) * grid.cellHeight, y: y, contentY: grid.contentY,
                           cursor: selectedPath, columns: columns, cellHeight: grid.cellHeight }
     }
     function keepArrivalAnchor() {
         if (!holdingAnchor) return
         holdingAnchor = false
+        if (!pressIsHeld) returnToAnchor()
+    }
+    function returnToAnchor() {
         const row = arrivalAnchor ? fileGrid.rowOf(arrivalAnchor.path) : -1
         if (row < 0) { arrivalAnchor = null; return }
         grid.forceLayout()
@@ -271,6 +277,7 @@ Rectangle {
         const y = Math.max(0, Math.min(wanted, grid.contentHeight - grid.height))
         if (Math.abs(grid.contentY - grid.originY - y) > 0.5) grid.contentY = grid.originY + y
         arrivalAnchor.y = grid.contentY - grid.originY // where the view is, so that only the user can make it differ
+        arrivalAnchor.contentY = grid.contentY
     }
     // Failing again leaves no rows to return to, so the position waits for the next try.
     function settleRecovery(saved) {
@@ -683,7 +690,19 @@ Rectangle {
         Accessible.role: Accessible.List
         Accessible.name: "Items in " + panel.folderPath
         Accessible.description: qsTr("Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.")
-        ScrollBar.vertical: UiScrollBar { id: gridScrollBar; onPressedChanged: if (pressed) panel.settleByUser() }
+        ScrollBar.vertical: UiScrollBar {
+            id: gridScrollBar
+            property real pressedAt: 0
+            property real pressedContentY: 0
+            onPressedChanged: {
+                if (pressed) { panel.settleByUser(); pressedAt = visualPosition; pressedContentY = grid.contentY; return }
+                // Letting go applies the thumb's place to a list that has grown meanwhile. A thumb that was not moved
+                // has not scrolled. visualPosition, because Qt rescales position as a short thumb's list grows; 2 px, because
+                // the bar widens under the pointer, and its shortest thumb with it. The anchor has the press's contentY only if a tick came during it.
+                if (Math.abs(visualPosition - pressedAt) * height <= 2 && panel.arrivalAnchor && panel.arrivalAnchor.contentY === pressedContentY)
+                    panel.returnToAnchor()
+            }
+        }
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
             onWheel: event => {
