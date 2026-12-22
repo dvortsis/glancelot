@@ -42,7 +42,8 @@ endfunction()
 
 # The full commit SHA (lowercase SHA-1 or SHA-256 hex), or "unknown". An explicit GLANCELOT_GIT_SHA wins (source archives and
 # the Docker build, whose context has no .git). Otherwise Git is asked, and only about this source tree: a tree vendored inside
-# another repository has no SHA of its own, rather than its host's. release and rc builds fail without one.
+# another repository has no SHA of its own, rather than its host's. release and rc builds fail without one, and fail when
+# tracked files differ from HEAD, because the SHA would not describe what is built; a dev build warns about that.
 function(glancelot_provenance_resolve_sha out_var kind override git source_dir)
   set(sha "")
   set(reason "")
@@ -77,6 +78,9 @@ function(glancelot_provenance_resolve_sha out_var kind override git source_dir)
         glancelot_provenance_is_full_sha(head_ok "${head}")
         if(head_result STREQUAL "0" AND head_ok)
           set(sha "${head}")
+          if(NOT kind STREQUAL "local")
+            glancelot_provenance_check_clean("${kind}" "${git}" "${source_dir}")
+          endif()
         else()
           set(reason "git rev-parse HEAD failed (${head_result}: ${head_error})")
         endif()
@@ -91,6 +95,26 @@ function(glancelot_provenance_resolve_sha out_var kind override git source_dir)
     set(sha unknown)
   endif()
   set(${out_var} "${sha}" PARENT_SCOPE)
+endfunction()
+
+# Tracked files only, as `git describe --dirty`: build trees and notes beside the sources don't count. No optional locks, so
+# a build never touches the index of a checkout that another Git command is using.
+function(glancelot_provenance_check_clean kind git source_dir)
+  execute_process(COMMAND "${git}" --no-optional-locks -C "${source_dir}" status --porcelain --untracked-files=no
+    RESULT_VARIABLE status_result OUTPUT_VARIABLE changes ERROR_VARIABLE status_error
+    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE)
+  if(status_result STREQUAL "0" AND changes STREQUAL "")
+    return()
+  endif()
+  if(status_result STREQUAL "0")
+    set(problem "tracked files differ from HEAD, so its SHA does not describe what is built:\n${changes}\n")
+  else()
+    set(problem "git status failed (${status_result}: ${status_error}), so the tree can't be shown to match HEAD. ")
+  endif()
+  if(kind MATCHES "^(release|rc)$")
+    message(FATAL_ERROR "This ${kind} build needs a clean tree: ${problem}Commit or restore them, then build again.")
+  endif()
+  message(WARNING "This ${kind} build should have a clean tree: ${problem}")
 endfunction()
 
 # CMake regular expressions have no {n} quantifier: a full SHA is 40 (SHA-1) or 64 (SHA-256) hexadecimal digits.

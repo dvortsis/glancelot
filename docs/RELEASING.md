@@ -110,8 +110,9 @@ REL-01 implements this in `cmake/Provenance.cmake` and `src/app/build_info.*`.
 **Rules, checked at configure time:**
 - `release` and `local` take no suffix; `rc` needs `-rc.N` and `dev` needs `-dev.N`.
 - `release` and `rc` fail when no SHA can be determined: no Git, not a checkout, or a source tree that is only a subdirectory of another repository (its host's SHA is never used).
+- `release` and `rc` also fail when Git reports tracked files that differ from `HEAD`, because the SHA would not describe what is built. `dev` warns and `local` says nothing. Untracked files don't count, and a SHA passed with `GLANCELOT_GIT_SHA` is taken as given. The build step repeats the check, and `scripts/docker_build_args.py` applies the same rule.
 - `dev` without a SHA warns and records `unknown`; `local` records `unknown` quietly.
-- `SOURCE_DATE_EPOCH`, when set, fixes the build time, for reproducible builds.
+- `SOURCE_DATE_EPOCH`, when set, fixes the build time, for reproducible builds. Set it for both the configure and the build command; if only one has it, the build step writes the time again.
 
 **What the build does.** The values go into one generated translation unit, `build_info_values.cpp` in the build tree, never into a tracked source file. Every build re-reads `HEAD`, so a new commit needs no reconfigure. The file is rewritten only when the version, SHA, kind, `SOURCE_DATE_EPOCH` or its template change; then only that file is recompiled and the executables are relinked. The build time is taken when the file is written, so a fresh build has one build time. On Windows, `glancelot.exe` gets a VERSIONINFO resource: the numeric `X.Y.Z.0` file and product version, the full version string, and the prerelease flag for `rc` and `dev`.
 

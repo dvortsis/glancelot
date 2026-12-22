@@ -45,6 +45,13 @@ def head_sha(root: Path) -> str | None:
     return sha if FULL_SHA.match(sha) else None
 
 
+def tracked_changes(root: Path) -> str:
+    """Tracked files that differ from HEAD. The image is built from the files, so HEAD would not describe it."""
+    status = subprocess.run(["git", "--no-optional-locks", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+                            capture_output=True, text=True, check=True)
+    return status.stdout.rstrip()
+
+
 def build_args(suffix: str, kind: str, epoch: int, sha: str | None, version: str) -> list[tuple[str, str]]:
     created = datetime.datetime.fromtimestamp(epoch, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return [
@@ -70,6 +77,12 @@ def main(argv: list[str]) -> int:
     sha = head_sha(ROOT)
     if kind in ("release", "rc") and not sha:
         parser.error(f"this {kind} image needs this checkout's Git SHA, and git rev-parse HEAD failed")
+    if sha and kind != "local":
+        changes = tracked_changes(ROOT)
+        if changes and kind in ("release", "rc"):
+            parser.error(f"this {kind} image needs a clean tree; tracked files differ from HEAD:\n{changes}")
+        if changes:
+            print(f"warning: this {kind} image is built from files that differ from HEAD:\n{changes}", file=sys.stderr)
     epoch = args.epoch
     if epoch is None:
         env = os.environ.get("SOURCE_DATE_EPOCH", "")

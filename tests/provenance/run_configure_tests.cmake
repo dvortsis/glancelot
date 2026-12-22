@@ -63,8 +63,15 @@ macro(expect_value case field value)
   string(FIND "${${case}_values}" "${field}[] = \"${value}\";" at)
   check("${case}: ${field} is \"${value}\"" at GREATER -1)
 endmacro()
+# CMake wraps message() text at a fixed width, so where a line breaks depends on the length of the paths in it. Runs of
+# whitespace are compared as one space, on both sides.
 macro(expect_output case text)
-  string(FIND "${${case}_output}" "${text}" at)
+  string(REGEX REPLACE "[ \t\r\n]+" " " flat_output "${${case}_output}")
+  string(REGEX REPLACE "[ \t\r\n]+" " " flat_text "${text}")
+  string(FIND "${flat_output}" "${flat_text}" at)
+  if(at EQUAL -1)
+    message(STATUS "${case} output:\n${${case}_output}")
+  endif()
   check("${case}: output names \"${text}\"" at GREATER -1)
 endmacro()
 
@@ -74,6 +81,10 @@ function(mark_unchanged file)
   string(REGEX REPLACE "builtAt\\[\\] = \"[^\"]*\"" "builtAt[] = \"sentinel\"" text "${text}")
   file(WRITE "${file}" "${text}")
 endfunction()
+
+# Whatever the length of WORK: text broken across lines still matches, as a path of about 50 characters breaks it below.
+set(wrapped_output "is inside the Git work tree\n  D:/a/src, not the\r\n  root of its own.  Build from a Git checkout")
+expect_output(wrapped "not the root of its own. Build")
 
 set(no_git "-DGIT_EXECUTABLE=${WORK}/no-such-git")
 
@@ -167,6 +178,40 @@ if(GIT)
   set(vendored_release_output "${vendored_release_output}${vendored_release_error}")
   check("vendored_release: a release inside another repository fails" NOT r8 EQUAL 0)
   expect_output(vendored_release "not the root of its own")
+  # A tracked change makes HEAD the wrong SHA: release and rc fail (in the build step too), dev warns, local says nothing.
+  # The untracked copy in vendored/ above did not count. The space in this path also covers paths with spaces.
+  set(dirty_src "${WORK}/dirty tree/src")
+  file(COPY "${src}/" DESTINATION "${dirty_src}")
+  function(dirty_configure case)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -S "${dirty_src}" -B "${WORK}/dirty tree/${case}" -G "${GENERATOR}"
+      "-DGLANCELOT_REPO=${GLANCELOT_REPO}" "-DGIT_EXECUTABLE=${GIT}" ${ARGN}
+      RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
+    set(${case}_result "${result}" PARENT_SCOPE)
+    set(${case}_output "${out}${err}" PARENT_SCOPE)
+  endfunction()
+  dirty_configure(clean_release -DGLANCELOT_BUILD_KIND=release)
+  check("clean_release: a release from a clean tree in a path with a space configures" clean_release_result EQUAL 0)
+  file(READ "${WORK}/dirty tree/clean_release/build_info_values.cpp" clean_release_values)
+  expect_value(clean_release sha "${head2}")
+  file(APPEND "${dirty_src}/note.txt" "changed\n")
+  dirty_configure(dirty_release -DGLANCELOT_BUILD_KIND=release)
+  check("dirty_release: configure is expected to fail" NOT dirty_release_result EQUAL 0)
+  expect_output(dirty_release "This release build needs a clean tree")
+  expect_output(dirty_release "note.txt")
+  dirty_configure(dirty_rc -DGLANCELOT_VERSION_SUFFIX=-rc.1)
+  check("dirty_rc: configure is expected to fail" NOT dirty_rc_result EQUAL 0)
+  dirty_configure(dirty_dev -DGLANCELOT_VERSION_SUFFIX=-dev.1)
+  check("dirty_dev: configure is expected to pass" dirty_dev_result EQUAL 0)
+  expect_output(dirty_dev "This dev build should have a clean tree")
+  dirty_configure(dirty_local)
+  check("dirty_local: configure is expected to pass" dirty_local_result EQUAL 0)
+  string(FIND "${dirty_local_output}" "clean tree" at)
+  check("dirty_local: output does not mention the tree" at EQUAL -1)
+  execute_process(COMMAND "${CMAKE_COMMAND}" --build "${WORK}/dirty tree/clean_release" --target probe_refresh
+    RESULT_VARIABLE r9 OUTPUT_VARIABLE dirty_build_output ERROR_VARIABLE dirty_build_error)
+  string(APPEND dirty_build_output "${dirty_build_error}")
+  check("dirty_build: a release configured clean and then changed fails to build" NOT r9 EQUAL 0)
+  expect_output(dirty_build "needs a clean tree")
   # Building again with no new commit leaves the file untouched, so nothing recompiles or relinks.
   mark_unchanged("${WORK}/git_release/build/build_info_values.cpp")
   execute_process(COMMAND "${CMAKE_COMMAND}" --build "${WORK}/git_release/build" --target probe_refresh RESULT_VARIABLE r6)
