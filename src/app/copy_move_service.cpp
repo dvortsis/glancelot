@@ -1495,7 +1495,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 const auto entries = copy_safety::listFolder(src, listError);
                 if (!entries) {
                     if (srcInfo.isJunction() && linkIsBroken()) return fail(brokenLink);
-                    return fail(sourceFolder.item.known ? QStringLiteral("Cannot open source folder.") : unreadable);
+                    const auto now = copy_safety::conditionOf(src, sourceFolder);
+                    const bool there = now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
+                    return fail(there ? QStringLiteral("Cannot open source folder.") : unreadable);
                 }
 
                 // Create the destination folder. Like a file, it is created new or not at all, so a folder that took the
@@ -1609,14 +1611,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const copy_safety::Recorded before = copy_safety::record(src, false);
             const copy_safety::FileState& sourceState = before.item;
             if (!sourceState.known) return fail(unreadable);
+            const auto sourceIsThere = [&] {
+                const auto now = copy_safety::conditionOf(src, before);
+                return now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
+            };
             QFile srcFile(src);
-            if (!srcFile.open(QIODevice::ReadOnly)) {
-                ++failedCount;
-                QMetaObject::invokeMethod(self, [self, src, destPath]() {
-                    if (self) emit self->itemFinished(src, destPath, false, QStringLiteral("Cannot open source file."));
-                }, Qt::QueuedConnection);
-                return false;
-            }
+            if (!srcFile.open(QIODevice::ReadOnly)) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
 
             const QDateTime modified = srcFile.fileTime(QFileDevice::FileModificationTime);
 
@@ -1702,19 +1702,21 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
 
             // Every byte was read and written, so this may be the only copy left if the original can't be found again.
             const bool complete = flushed && bytesCopied == sourceState.size;
-            const auto sourceIsThere = [&] {
-                const auto now = copy_safety::conditionOf(src, before);
-                return now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
-            };
             copy_safety::FileState copyState; // our copy, once it is closed
             // Reports `why`, and takes our own copy back. A complete one goes only while the original is proven to be there.
             const auto takeBack = [&](const QString& why) {
-                const bool there = sourceIsThere();
+                const auto now = copy_safety::conditionOf(src, before);
+                const bool gone = now == copy_safety::Condition::Gone, there = !gone && now != copy_safety::Condition::Unknown;
                 if (!there && complete) return fail(copyUnconfirmed);
                 if (copy_safety::removeIfUnchanged(destPath, {copyState, {}, false}) != copy_safety::Removal::Removed) {
-                    return fail(why == sourceChanged ? changedCopyLeft : QStringLiteral("CopyLeft: an unfinished copy could not be removed. Source not removed."));
+                    return fail(there && why == sourceChanged ? changedCopyLeft
+                              : there ? QStringLiteral("CopyLeft: an unfinished copy could not be removed. Source not removed.")
+                              : gone  ? QStringLiteral("PartialLeftSourceGone: an unfinished copy could not be removed, and the source was not found.")
+                                      : QStringLiteral("PartialLeft: an unfinished copy could not be removed, and the source could not be checked."));
                 }
-                return fail(there ? why : QStringLiteral("Interrupted: the source could not be checked. The unfinished copy was removed."));
+                return fail(there ? why
+                          : gone  ? QStringLiteral("InterruptedSourceGone: the source was not found. The unfinished copy was removed.")
+                                  : QStringLiteral("Interrupted: the source could not be checked. The unfinished copy was removed."));
             };
 
             if (replaceTarget) {

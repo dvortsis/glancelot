@@ -72,6 +72,7 @@ RadioButton {
     }
     contentItem: Label {
         id: labelText
+        textFormat: Text.PlainText
         leftPadding: control.mirrored ? 0 : control.indicator.width + control.spacing
         rightPadding: control.mirrored ? control.indicator.width + control.spacing : 0
         text: control.text

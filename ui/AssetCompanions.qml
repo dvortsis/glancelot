@@ -93,6 +93,7 @@ ColumnLayout {
             model: root.companions
             ScrollBar.vertical: UiScrollBar {}
             footer: Label {
+                textFormat: Text.PlainText
                 objectName: "assetCompanionsMore"
                 visible: root.notListed > 0
                 width: rows.width
@@ -113,6 +114,7 @@ ColumnLayout {
                     Layout.preferredHeight: Theme.rowHeight
                     spacing: Theme.gapSm
                     Label {
+                        textFormat: Text.PlainText
                         text: modelData.name
                         elide: Text.ElideMiddle
                         color: Theme.text
@@ -121,6 +123,7 @@ ColumnLayout {
                         Accessible.name: modelData.name + ", " + root.roleText(modelData.role) + ", " + (modelData.included ? qsTr("Included") : root.excludedLabel)
                     }
                     Label { // a word, never colour alone, says what happens to it
+                        textFormat: Text.PlainText
                         objectName: "assetCompanionState"
                         text: modelData.included ? qsTr("Included") : root.excludedLabel
                         color: modelData.included ? Theme.text : Theme.muted
@@ -129,6 +132,7 @@ ColumnLayout {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     visible: text.length > 0
                     text: preview.length ? qsTr("Would become %1").arg(preview) : reason
                     color: Theme.muted
@@ -148,6 +152,7 @@ ColumnLayout {
         Layout.fillWidth: true
         UiIcon { name: "alert"; color: Theme.muted; Layout.alignment: Qt.AlignTop }
         Label {
+            textFormat: Text.PlainText
             text: qsTr("Companions couldn't all be checked.")
             color: Theme.text
             font.pixelSize: Theme.textSmall

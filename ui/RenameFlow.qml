@@ -262,6 +262,7 @@ Item {
                 Layout.fillWidth: true
                 UiIcon { name: "alert"; color: Theme.muted; Layout.alignment: Qt.AlignTop }
                 Label {
+                    textFormat: Text.PlainText
                     text: root.renamePlan && root.renamePlan.refusal ? root.renamePlan.refusal : ""
                     color: Theme.text
                     font.pixelSize: Theme.textSmall

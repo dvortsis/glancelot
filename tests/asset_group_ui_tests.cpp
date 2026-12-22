@@ -542,6 +542,68 @@ private slots:
         QVERIFY(QFile::exists(album + "/Sub/p.jpg") && QFile::exists(scene.target.filePath("Album/Sub/p.jpg")));
         capture(h, "move-results-unchecked");
     }
+    // The review of round 5, B-2, from the service to the dialog.
+    void anOriginalThatIsGoneIsNotSaidToBeWhereItWas() {
+        Scene scene;
+        const QString source = scene.touch("a.jpg", QByteArray(100000, 'x')), copy = scene.target.filePath("a.jpg");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
+        std::atomic<bool> failed{false};
+        copy_safety::setFaultHookForTesting([&failed, source, copy](copy_safety::FaultPoint point, const QString& path, qint64 bytes) {
+            using copy_safety::FaultPoint;
+            if (point == FaultPoint::Read && bytes > 0) { failed = true; return true; }
+            if (failed && point == FaultPoint::ReadState && path == source) QFile::remove(source);
+            return point == FaultPoint::BeforeRename || (failed && point == FaultPoint::ReadState && path == copy);
+        });
+        startPaste(h, {source}, scene.target.path(), "markCut");
+        waitForResults(h);
+        const QString shown = textIn(h.window->contentItem());
+        const QString says = "It wasn't fully copied, and the original wasn't found. The unfinished copy couldn't be removed. Check “%1” for it.";
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.path()))), qPrintable(shown));
+        QVERIFY2(!shown.contains("still where they were"), qPrintable(shown));
+        QVERIFY(shown.contains("1 item wasn't moved"));
+        QVERIFY(!QFile::exists(source) && QFile::exists(copy));
+    }
+    // SAFETY-02: a name with tags in it shows as it is, everywhere these dialogs show one.
+    void namesWithTagsShowAsTyped() {
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QObject* flow = h.object("transferFlow");
+        const auto literal = [&](const QStringList& expected) {
+            QStringList drawn, formatted;
+            QList<QQuickItem*> pending{h.window->contentItem()};
+            while (!pending.isEmpty()) {
+                QQuickItem* at = pending.takeFirst();
+                pending << at->childItems();
+                const QString text = at->property("text").toString();
+                if (!at->isVisible() || !text.contains("<b>") || !at->property("textFormat").isValid()) continue;
+                (at->property("textFormat").toInt() == 0 ? drawn : formatted) << text; // 0 is Text.PlainText
+            }
+            QVERIFY2(formatted.isEmpty(), qPrintable(formatted.join('\n')));
+            for (const QString& text : expected) QVERIFY2(drawn.contains(text), qPrintable(text + " not in\n" + drawn.join('\n')));
+        };
+        flow->setProperty("phase", "confirm");
+        flow->setProperty("scope", "asset");
+        const auto companion = [](const QString& name, bool included) {
+            return QVariantMap{{"path", "x/" + name}, {"name", name}, {"role", "sidecar"}, {"requestedBy", "x/<b>one</b>.jpg"}, {"included", included}, {"exclusion", included ? "" : "ambiguous"}}; };
+        flow->setProperty("summary", QVariantMap{{"id", 0}, {"destination", "x"}, {"mode", "copy"}, {"scope", "asset"},
+            {"targets", QVariantList{QVariantMap{{"path", "x/<b>one</b>.jpg"}, {"name", "<b>one</b>.jpg"}, {"renamedTo", "<b>one</b> (2).jpg"}}}},
+            {"collisions", QVariantList{QVariantMap{{"path", "x/<b>one</b>.jpg"}, {"name", "<b>one</b>.jpg"}}}},
+            {"rejected", QVariantList{QVariantMap{{"path", "x/<b>two</b>.jpg"}, {"name", "<b>two</b>.jpg"}, {"reason", "missing"}}}},
+            {"companions", QVariantList{companion("<b>one</b>.xmp", true), companion("<b>three</b>.xmp", false)}}, {"companionsNotListed", 0}, {"companionsIncomplete", false}});
+        QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QObject*>("transferConfirmation"), "open"));
+        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("<b>three</b>.xmp"), kWait);
+        literal({"<b>one</b>.jpg", "as <b>one</b> (2).jpg", "“<b>one</b>.jpg” is already in this folder.", "<b>two</b>.jpg", "<b>one</b>.xmp", "<b>three</b>.xmp"});
+        QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QObject*>("transferConfirmation"), "close"));
+        QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "transferConfirmation"), kWait);
+        flow->setProperty("failures", QVariantList{QVariantMap{{"name", "<b>one</b>.jpg"}, {"path", "x"}, {"destination", "<b>out</b>/one.jpg"}, {"error", "CopyLeft: x"}, {"warning", false}, {"incomplete", false}}});
+        QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QObject*>("transferResults"), "open"));
+        waitForResults(h);
+        literal({"<b>one</b>.jpg"});
+        QVERIFY(textIn(h.window->contentItem()).contains("<b>out"));
+    }
     void whatCouldNotBeCheckedIsSaid_data() {
         QTest::addColumn<QString>("error");
         QTest::addColumn<QString>("text");
@@ -549,7 +611,9 @@ private slots:
         QTest::newRow("unreadable") << "Unreadable: it couldn't be checked." << "It couldn't be read." << false;
         QTest::newRow("copy unconfirmed") << "CopyUnconfirmed: the copy could not be confirmed." << "The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything." << false;
         QTest::newRow("interrupted") << "Interrupted: the source could not be checked." << "It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked." << false;
-        QTest::newRow("unfinished copy left") << "CopyLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it." << true;
+        QTest::newRow("interrupted, original gone") << "InterruptedSourceGone: the source was not found." << "It wasn't fully copied, so the unfinished copy was removed. The original wasn't found." << false;
+        QTest::newRow("unfinished copy left, original unchecked") << "PartialLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1” for it." << false;
+        QTest::newRow("unfinished copy left, original there") << "CopyLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it." << true;
         QTest::newRow("outdated copy left") << "ChangedCopyLeft: it changed while it was being moved." << "It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it." << true;
     }
     void whatCouldNotBeCheckedIsSaid() {

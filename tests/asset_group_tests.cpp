@@ -2238,10 +2238,47 @@ private slots:
             QCOMPARE(ran.failures, QStringList{"a.txt: " + kUnconfirmed});
             QCOMPARE(contents(copy).size(), 100000);
         } else {
-            QCOMPARE(ran.failures, QStringList{"a.txt: Interrupted: the source could not be checked. The unfinished copy was removed."});
+            QCOMPARE(ran.failures, QStringList{source == "gone" ? "a.txt: InterruptedSourceGone: the source was not found. The unfinished copy was removed."
+                                                                : "a.txt: Interrupted: the source could not be checked. The unfinished copy was removed."});
             QVERIFY(!QFile::exists(copy));
         }
         QCOMPARE(QFile::exists(a), source != "gone");
+    }
+    // The review of round 5, B-2: neither the partial copy nor its original can be accounted for, so neither is claimed.
+    void aPartialCopyThatStaysNeverVouchesForItsSource_data() {
+        QTest::addColumn<bool>("gone");
+        QTest::newRow("source gone") << true;
+        QTest::newRow("source unreadable") << false;
+    }
+    void aPartialCopyThatStaysNeverVouchesForItsSource() {
+        using copy_safety::FaultPoint;
+        QFETCH(bool, gone);
+        for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move}) {
+            QTemporaryDir source, target;
+            const QString a = touch(source, "a.jpg", QByteArray(100000, 'x')), copy = target.filePath("a.jpg");
+            bool failed = false;
+            const Ran ran = runWith({a}, target.path(), mode, [&](FaultPoint point, const QString& path, qint64 bytes) {
+                if (point == FaultPoint::Read && bytes > 0) return failed = true;
+                if (!failed || point != FaultPoint::ReadState) return false;
+                if (path == a && gone) QFile::remove(a);
+                return path == copy || (path == a && !gone);
+            });
+            QCOMPARE(ran.failures, QStringList{gone ? "a.jpg: PartialLeftSourceGone: an unfinished copy could not be removed, and the source was not found."
+                                                    : "a.jpg: PartialLeft: an unfinished copy could not be removed, and the source could not be checked."});
+            QCOMPARE(contents(copy).size(), 65536);
+            QCOMPARE(QFile::exists(a), !gone);
+        }
+    }
+    void aSourceLostWhileItIsOpenedIsUnreadable() { // read once, and then neither it nor its state can be read
+        using copy_safety::FaultPoint;
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("Album"));
+        const QString album = source.filePath("Album");
+        bool lost = false;
+        int lists = 0; // the first listing only counts the files
+        QCOMPARE(runWith({album}, target.path(), CopyMoveService::TransferMode::Move, [&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::ListFolder && ++lists > 1) return lost = true;
+            return lost && point == FaultPoint::ReadState && path == album; }).failures, QStringList{"Album: " + kUnreadable});
     }
     void aCopyThatStaysBehindIsSaid_data() {
         QTest::addColumn<bool>("changed"); // the source was edited, so the copy is outdated; otherwise the sync failed

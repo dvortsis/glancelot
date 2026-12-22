@@ -153,6 +153,11 @@ Item {
         if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(folder)
         if (error.startsWith("ChangedCopyLeft"))
             return qsTr("It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it.").arg(folder)
+        if (error.startsWith("PartialLeftSourceGone"))
+            return qsTr("It wasn't fully copied, and the original wasn't found. The unfinished copy couldn't be removed. Check “%1” for it.").arg(folder)
+        if (error.startsWith("PartialLeft"))
+            return qsTr("It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1” for it.").arg(folder)
+        if (error.startsWith("InterruptedSourceGone")) return qsTr("It wasn't fully copied, so the unfinished copy was removed. The original wasn't found.")
         if (error.startsWith("Interrupted")) return qsTr("It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked.")
         if (error.startsWith("Unreadable")) return qsTr("It couldn't be read.")
         if (error.startsWith("Changed")) return qsTr("It changed after you confirmed, so it was left in place.")
@@ -179,7 +184,7 @@ Item {
         return error
     }
     // Whether a failure says nothing certain about where its original is now.
-    function originalUncertain(error) { return ["Missing", "Unreadable", "Interrupted", "CopyUnconfirmed"].some(code => error.startsWith(code)) }
+    function originalUncertain(error) { return ["Missing", "Unreadable", "Interrupted", "PartialLeft", "CopyUnconfirmed"].some(code => error.startsWith(code)) }
     function folderOf(path) { // the folder a copy is in, as this system writes it
         const folder = path.replace(/[\\/][^\\/]*$/, "")
         const shown = folder.endsWith(":") || folder.length === 0 ? folder + "/" : folder
@@ -257,6 +262,7 @@ Item {
     }
 
     component Caption: Label {
+        textFormat: Text.PlainText
         color: Theme.muted
         font.pixelSize: Theme.textSmall
         wrapMode: Text.Wrap
@@ -299,7 +305,7 @@ Item {
                         visible: flow.phase === "planning"
                         spacing: Theme.gapSm
                         UiIcon { name: "spinner"; color: Theme.muted }
-                        Label { text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
                     }
                     Rectangle { // what is named, and where a colliding item would land
                         objectName: "transferTargets"
@@ -324,6 +330,7 @@ Item {
                                     spacing: Theme.gapSm
                                     UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
                                     Label {
+                                        textFormat: Text.PlainText
                                         text: modelData.name
                                         elide: Text.ElideMiddle
                                         color: Theme.text
@@ -331,6 +338,7 @@ Item {
                                         Layout.fillWidth: true
                                     }
                                     Label {
+                                        textFormat: Text.PlainText
                                         objectName: "transferRenamedTo"
                                         visible: text.length > 0
                                         text: flow.renamed[modelData.path] ? qsTr("as %1").arg(flow.renamed[modelData.path]) : ""
@@ -342,6 +350,7 @@ Item {
                                 }
                             }
                             Label {
+                                textFormat: Text.PlainText
                                 visible: flow.namedTargets.length > flow.shownNames
                                 height: Theme.rowHeight
                                 verticalAlignment: Text.AlignVCenter
@@ -376,6 +385,7 @@ Item {
                         spacing: 0
                         Layout.fillWidth: true
                         Label {
+                            textFormat: Text.PlainText
                             text: flow.collisions.length === 1 ? qsTr("“%1” is already in this folder.").arg(flow.collisions[0].name)
                                                                : qsTr("%L1 of these names are already in this folder.").arg(flow.collisions.length)
                             color: Theme.text
@@ -407,6 +417,7 @@ Item {
                         spacing: Theme.gapXs
                         Layout.fillWidth: true
                         Label {
+                            textFormat: Text.PlainText
                             text: qsTr("Not included (%L1):").arg(flow.rejected.length)
                             color: Theme.text
                             font.pixelSize: Theme.textSmall
@@ -418,7 +429,7 @@ Item {
                                 required property var modelData
                                 spacing: 0
                                 Layout.fillWidth: true
-                                Label { text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                                Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
                                 Caption { text: flow.rejectionText(modelData.reason) }
                             }
                         }
@@ -497,8 +508,9 @@ Item {
                         spacing: Theme.gapSm
                         Layout.fillWidth: true
                         UiIcon { name: modelData.warning ? "info" : "alert"; color: modelData.warning ? Theme.text : Theme.danger }
-                        Label { text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
+                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
                         Label { // the state as a word, not only an icon colour
+                            textFormat: Text.PlainText
                             objectName: "transferResultState"
                             text: modelData.warning ? qsTr("Done, check it") : modelData.incomplete ? qsTr("Incomplete") : flow.resultIsMove ? qsTr("Not moved") : qsTr("Not copied")
                             color: Theme.muted

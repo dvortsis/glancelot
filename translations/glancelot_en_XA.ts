@@ -3108,6 +3108,18 @@
         <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>
         <translation>[Ît wàsñ&apos;t fûllý çõpîéd, sõ thé ûñfîñîshéd çõpý wàs rémõvéd. Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd.]</translation>
     </message>
+    <message>
+        <source>It wasn&apos;t fully copied, and the original wasn&apos;t found. The unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé õrîgîñàl wàsñ&apos;t fõûñd. Thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, and the original couldn&apos;t be checked. The unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd. Thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original wasn&apos;t found.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, sõ thé ûñfîñîshéd çõpý wàs rémõvéd. Thé õrîgîñàl wàsñ&apos;t fõûñd.]</translation>
+    </message>
 </context>
 <context>
     <name>TransferHud</name>
