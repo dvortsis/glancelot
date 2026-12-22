@@ -2031,6 +2031,7 @@ private slots:
         service.enqueueTransfer({where.isEmpty() ? link : source.filePath("Album")}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(failuresOf(finished), QStringList{"link: LinkKept: a link to a folder is not moved file by file."});
+        QCOMPARE(service.totalItems(), where.isEmpty() ? 1 : 4); // what is behind the link isn't counted as work
         QVERIFY(detail::occupiedOnDisk(link));
         if (!dangling) QCOMPARE(contents(source.filePath("Elsewhere/theirs.txt")), QByteArray("theirs"));
         QStringList kept;
