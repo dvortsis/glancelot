@@ -1,6 +1,7 @@
 #pragma once
 #include <QString>
 #include <QtGlobal>
+#include <atomic>
 #include <functional>
 
 // COPY-SAFETY-01: Overwrite never destroys the existing target.
@@ -90,5 +91,14 @@ enum class FaultPoint {
 };
 using FaultHook = std::function<bool(FaultPoint point, const QString& path, qint64 bytes)>;
 void setFaultHookForTesting(FaultHook hook);
+
+// Test-only: a hook that returns true for a path makes its volume look like one that reports no file index, as some network
+// redirectors do. Set before the work starts, clear it after. The operation journal asks; compareFileIdentity does not yet.
+using NoFileIndexHook = bool (*)(const QString& path);
+inline std::atomic<NoFileIndexHook> noFileIndexHookForTesting{nullptr};
+inline bool reportsNoFileIndex(const QString& path) {
+    const NoFileIndexHook hook = noFileIndexHookForTesting.load();
+    return hook && hook(path);
+}
 
 } // namespace glancelot::copy_safety

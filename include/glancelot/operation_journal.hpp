@@ -132,7 +132,7 @@ public:
     // operation returns its good prefix with Status Corrupt.
     std::vector<ItemRecord> items(OperationId operation, quint32 first, std::size_t max, Status* status) const;
     // Interrupted operations not yet reconciled whose lock is free (owner process gone), and any operation with heldBackups or
-    // displaced items. Probes the filesystem with exact stats; never re-executes; resolves Unknown items to done or not started
+    // displaced items. Probes exact paths, and for in-place writes also compares checksums; never re-executes; resolves Unknown items to done or not started
     // with evidence and records the pass durably.
     struct Reconciled {
         OperationId id;
@@ -144,10 +144,11 @@ public:
         quint32 backupsNotListed{};
     };
     ReconcileReport reconcile(std::stop_token cancel = {});
-    // Explicit user actions on a finding. Restore never replaces an existing file; trash goes through TrashBackend.
+    // Explicit user actions on a finding. Restore never replaces an existing file, and moves only the recorded original: Conflict,
+    // with nothing changed, for a taken name or any other file. Trash goes through TrashBackend.
     Status restoreBackup(OperationId operation, quint32 index);
     Status trashBackup(OperationId operation, quint32 index);
-    Status dismiss(OperationId operation);    // terminal or reconciled only; Conflict while a backup is held; pruning skips those too
+    Status dismiss(OperationId operation);    // terminal or reconciled only; Conflict while a backup is held or an Unknown item has a preimage; pruning also skips any Unknown item
 private:
     OperationJournal();
     struct Private;
