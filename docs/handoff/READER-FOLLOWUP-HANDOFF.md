@@ -16,13 +16,12 @@
 
 - **Ordinary TGA files now open.** Many were taken for cursors and failed to decode. TGA files without the version 2 footer still don't open, as before.
 - A floating-point image with a PQ or HLG profile loses its values below 0 and above 1.
-- An embedded RAW preview that isn't a JPEG is refused with its own message.
 
 ## Decisions taken
 
 - **Only PQ and HLG are changed.** Other floating-point images, 16-bit images and 8-bit images keep every pixel; `testOtherColorsUnchanged` checks that.
 - **Weak formats are tried as ICO, then TGA, then WBMP.**
-- **The colour call for the two embedded RAW previews has no test.** The previews are JPEG, so the call leaves them as they are.
+- **The colour call for the two embedded RAW previews has no test.** The preview extractor returns only JPEG data, so the call leaves them as they are.
 - **Correction to the READER-FORMATS handoff:** it said that no test can reach the check in `jumpToFrame`. `testFileReplacedOnDisk` does, with a 70-page TIFF.
 
 ## Files changed (grant check)
@@ -57,7 +56,7 @@ One part removed at a time, Windows, with the five test programs below:
 | Limit of 32 directories | `rawSizeFromLinkedDirectories` "33 directories" |
 | Limit of 4096 entries | `rawSizeFromLinkedDirectories` "4097 entries" |
 
-The other new rows pass on the base too and guard unchanged behaviour.
+All other tests passed in each of these runs. The new tests weren't run against the base itself, because they call the new helpers. In the third row, detection by content is the base's behaviour.
 
 ## Test output
 
@@ -100,4 +99,4 @@ Microseconds, as lowest / median / highest of 12 alternating rounds; each round 
 
 ## Open questions for the lead
 
-None.
+1. Ordinary TGA files now open, while the packet asked to keep what the decoder accepts today. Recommended: keep it, since TGA is a supported format and the old result was a failed decode. The alternative is to refuse them again.
