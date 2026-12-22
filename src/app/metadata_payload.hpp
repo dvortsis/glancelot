@@ -13,7 +13,7 @@ namespace glancelot::detail {
 // and GPS directories and a short page chain. At a cap it keeps what it has read and stops.
 inline constexpr int kMaxTiffDirectories = 256;
 inline constexpr int kMaxTiffEntries = 16384;
-inline constexpr int kMaxMetadataItems = 4096;
+inline constexpr int kMaxMetadataItems = 4096; // rows, and entries read from XMP lists
 // XMP is counted before it is parsed, and a packet that passes a limit is skipped whole. Camera Raw writes some
 // hundred attributes on one element. The per-file limits count all packets of a file together.
 inline constexpr int kMaxXmpElementAttributes = 1024;
