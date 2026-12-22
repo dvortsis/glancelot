@@ -91,3 +91,21 @@ pr_guard: code=True, 0 error(s)
 - `fuzz-smoke` being skipped on a hosted pull request.
 - The 60-minute manual run, and a passing manual run of any length.
 - The fuzzer was not run locally: this PC's Ubuntu 24.04 has no clang 18.
+
+## Fix confirmed: `d2d1998`
+
+**APPROVED at `d2d1998753bf44cc416964bd8a47219e814fd6e5`.** Scope: `git diff 30183de d2d1998`, which changes only `.github/workflows/build.yml`. Everything above still describes `30183de`.
+
+- **N1 is fixed (reproduced).** All four paths exist and are in the filter. I took the step's script from the workflow at `d2d1998` and ran it with `bash -eo pipefail` in a scratch clone. Each case was a one-file change, merged the way GitHub does. The continuation lines inside the quoted command work.
+
+| Changed file | `fuzz` |
+| --- | --- |
+| `include/glancelot/io_scheduler.hpp`, `src/app/shared_file_read.hpp`, `CMakeLists.txt`, `scripts/linux-bootstrap.sh` (new) | true for each |
+| `src/app/metadata_parser.cpp`, `include/glancelot/metadata_model.hpp`, `tests/fuzz/metadata_fuzz.cpp`, `cmake/SafetyTests.cmake`, `.github/workflows/build.yml` (already covered) | true for each |
+| `src/app/viewer_controller.cpp`, `src/app/io_scheduler.cpp`, `cmake/E6Tests.cmake`, `README.md`, `docs/WORK-QUEUE.yaml` | false for each |
+
+- **N2 is fixed (read).** The comment now says that a parser finding blocks every change that runs the fuzzer, even one already in `main`. The `ci-ok` commands are unchanged, so the 4,608-combination result still holds.
+- **N3** is accepted as it is by the lead.
+- `test_pr_guard.py` passes, and `pr_guard.py` reports 0 errors.
+- **Non-blocking:** `docs/handoff/FUZZ-SMOKE-HANDOFF.md` still lists the old filter paths.
+- **Not verified:** the hosted run on `d2d1998`.
