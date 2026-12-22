@@ -3,7 +3,8 @@
 
 Docker runs for a release, and when the change touches Linux-specific code or what the image is built from. Every
 other change relies on the hosted linux-viewer job, which builds the app and runs the whole suite on each pull request.
-When this script can't tell, the answer is yes.
+A condition that this script doesn't know counts as Linux code. Known limit: a test or CMake file that starts to read
+a file outside the folders the Dockerfile copies.
 
 Usage: python scripts/ci/gate_scope.py [--base origin/main] [--head HEAD]
 Prints "docker=true" or "docker=false", then the reasons. With $GITHUB_OUTPUT set, the first line goes there too.
@@ -15,68 +16,120 @@ import re
 import subprocess
 import sys
 
-# What the image is built from. The Dockerfile copies the shipped documents, so losing one breaks the build.
-IMAGE_PATHS = re.compile(r"^(Dockerfile|\.dockerignore|docker/.*|scripts/linux-bootstrap\.sh|scripts/docker_build_args\.py)$")
+# What the image is built from, and this script, which the gated branch supplies itself.
+IMAGE_PATHS = re.compile(r"^(Dockerfile|\.dockerignore|\.gitattributes|docker/.*|scripts/linux-bootstrap\.sh|"
+                         r"scripts/docker_build_args\.py|scripts/ci/gate_scope\.py)$")
+# The Dockerfile copies these documents, so losing one breaks the build.
 SHIPPED = {"LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "assets/fonts/geist/OFL.txt"}
-LINUX_NAME = re.compile(r"(?:^|[/_.-])(?:linux|posix|unix|xdg|wayland|x11|xcb|inotify)(?:[/_.-]|$)", re.I)
-CODE = re.compile(r"\.(?:c|cc|cpp|cxx|h|hpp|mm)$")
+# Folders the Dockerfile copies, then folders the build never reads. A new file anywhere else may be missing in the image.
+KNOWN_FOLDERS = {"cmake", "app", "assets", "include", "src", "ui", "tests", "translations", "scripts", "docker",
+                 "docs", ".github", "tools"}
+LINUX_NAME = re.compile(r"(?:^|[/_.-])(?i:linux|posix|unix|xdg|wayland|x11|xcb|inotify)(?:[/_.-]|$)|"
+                        r"Linux|Posix|Unix|Xdg|Wayland|X11|Xcb|Inotify")
+CODE = re.compile(r"\.(?:c|cc|cpp|cxx|h|hpp|inc|mm)$")
 CMAKE = re.compile(r"(?:^|/)CMakeLists\.txt$|\.cmake$")
-PLATFORM = re.compile(r"\b(?:Q_OS_\w+|_WIN32|_WIN64|WIN32|_MSC_VER|MSVC|__linux__|__unix__|__APPLE__|UNIX|LINUX|APPLE|"
-                      r"CMAKE_SYSTEM_NAME|CMAKE_HOST_SYSTEM_NAME)\b")
-WINDOWS = re.compile(r"\b(?:Q_OS_WIN\w*|_WIN32|_WIN64|WIN32|_MSC_VER|MSVC|Windows)\b")
-NOT = re.compile(r"!|\bNOT\b|\bifndef\b|\bUNLESS\b")
-CPP_DIRECTIVE = re.compile(r"^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$")
-CMAKE_DIRECTIVE = re.compile(r"^\s*(if|elseif|else|endif)\s*\((.*)$", re.I)
-# A new package or Qt module may be missing from the runtime image, which only the Docker build checks.
-CMAKE_IMAGE = re.compile(r"\b(?:find_package|install|qt_generate_deploy\w*|FetchContent_\w+|pkg_check_modules)\s*\(", re.I)
-QML_LINUX = re.compile(r"^\s*import\s+Qt|Qt\.platform\.os")
+# Conditions that are the same on every platform. Anything that is neither here nor in WINDOWS counts as Linux code.
+NEUTRAL = re.compile(r"(?:defined|QT_VERSION(?:_CHECK)?|NDEBUG|NOMINMAX|WIN32_LEAN_AND_MEAN|GLANCELOT_\w+_TESTING|"
+                     r"GLANCELOT_DECODER_PATH|\w+_(?:H|HPP)|BUILD_TESTING|GLANCELOT_BUILD_VIEWER|NOT|AND|OR|TARGET)")
+WINDOWS = re.compile(r"(?:Q_OS_WIN\w*|_WIN32|_WIN64|WIN32|_MSC_VER|MSVC|defined|AND)")
+NAME = re.compile(r"[A-Za-z_]\w*")
+CPP_DIRECTIVE = re.compile(r"^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$", re.S)
+CMAKE_DIRECTIVE = re.compile(r"^\s*(if|elseif|else|endif)\s*\((.*)$", re.I | re.S)
+# A new package or library may be missing from the runtime image, which only the Docker build checks.
+CMAKE_IMAGE = re.compile(r"^\s*(?:find_\w+|install|qt_generate_deploy\w*|FetchContent_\w+|pkg_\w+|add_subdirectory)\s*\(", re.I)
+CMAKE_LINK = re.compile(r"^\s*target_link_libraries\s*\(\s*\S+", re.I)
+OWN_LIBRARY = re.compile(r"(?:Qt6::\w+|glancelot\w*|PUBLIC|PRIVATE|INTERFACE|\$\{\w+\})")
+QML_IMPORT = re.compile(r"^\s*import\s+([\w.]+)")
 
 
-def is_windows_only(condition):
-    """True when the branch can only be Windows: it names Windows, nothing else, and holds no negation or 'or'."""
-    names = PLATFORM.findall(condition)
-    return bool(names) and all(WINDOWS.search(n) for n in names) and not NOT.search(condition) \
-        and not re.search(r"\|\||\bOR\b", condition)
+def split(text):
+    """Lines as Git counts them: only a line feed ends one."""
+    return [line.rstrip("\r") for line in text.split("\n")]
 
 
-def linux_lines(text, directive):
-    """Line numbers (from 1) that sit in, or are, a platform condition whose branch isn't Windows only."""
-    found, stack = set(), []
-    for number, line in enumerate(text.splitlines(), 1):
-        match = directive.match(line)
-        if match:
-            word, rest = match.group(1).lower(), match.group(0)
-            if word in ("if", "ifdef", "ifndef"):
-                stack.append([bool(PLATFORM.search(rest)), is_windows_only(rest)])
-            elif word in ("elif", "elseif") and stack:
-                platform = stack[-1][0] or bool(PLATFORM.search(rest))
-                stack[-1] = [platform, is_windows_only(rest)]
-            elif word == "else" and stack:
-                stack[-1][1] = False
-            if stack and stack[-1][0]:
-                found.add(number)
-            if word == "endif" and stack:
-                stack.pop()
+def without_comment(line, cmake):
+    return re.sub(r"#.*$", "", line) if cmake else re.sub(r"//.*$|/\*.*?\*/", "", line)
+
+
+def statements(lines, cmake):
+    """Yield (first, last, text): one line, or several joined where a condition or a CMake call continues."""
+    number = 0
+    while number < len(lines):
+        first, text = number, without_comment(lines[number], cmake)
+        if cmake:
+            while text.count("(") > text.count(")") and number + 1 < len(lines):
+                number += 1
+                text += "\n" + without_comment(lines[number], cmake)
+        else:
+            while lines[number].endswith("\\") and number + 1 < len(lines):
+                number += 1
+                text = text.rstrip("\\ ") + " " + without_comment(lines[number], cmake)
+        yield first + 1, number + 1, text
+        number += 1
+
+
+def is_neutral(condition):
+    return all(NEUTRAL.fullmatch(name) for name in NAME.findall(condition))
+
+
+def is_windows_only(word, condition):
+    names = NAME.findall(condition)
+    return word != "ifndef" and any(n not in ("defined", "AND") for n in names) and \
+        all(WINDOWS.fullmatch(n) for n in names) and "!" not in condition and "||" not in condition
+
+
+def linux_lines(text, cmake):
+    """(line numbers in, or making up, a branch that Linux may build; whole Windows-only blocks as (first, last))."""
+    found, blocks, stack, rest = set(), [], [], False
+    for first, last, statement in statements(split(text), cmake):
+        lines = range(first, last + 1)
+        match = (CMAKE_DIRECTIVE if cmake else CPP_DIRECTIVE).match(statement)
+        if not match:
+            windows = any(level["windows"] for level in stack)
+            if rest or (not windows and any(level["platform"] for level in stack)):
+                found.update(lines)
+            if cmake and any(level["platform"] for level in stack) and re.match(r"^\s*return\s*\(", statement):
+                rest = True  # what follows is built only where this branch wasn't taken
             continue
-        if any(platform and not windows for platform, windows in stack) and \
-                not any(platform and windows for platform, windows in stack):
-            found.add(number)
-    return found
+        word, condition = match.group(1).lower(), match.group(2)
+        condition = re.sub(r"\)\s*$", "", condition) if cmake else condition
+        if word in ("if", "ifdef", "ifndef"):
+            stack.append({"platform": not is_neutral(condition), "windows": is_windows_only(word, condition),
+                          "first": first, "plain": is_windows_only(word, condition)})
+        elif word != "endif" and stack:
+            stack[-1]["platform"] |= word != "else" and not is_neutral(condition)
+            stack[-1]["windows"] = word != "else" and is_windows_only(word, condition)
+            stack[-1]["plain"] = False
+        if rest or (stack and stack[-1]["platform"]):
+            found.update(lines)
+        if word == "endif" and stack:
+            level = stack.pop()
+            if level["plain"] and not rest:
+                blocks.append((level["first"], last))
+    return found, blocks
 
 
-def git(*args):
-    return subprocess.run(["git", *args], check=True, capture_output=True, encoding="utf-8", errors="replace").stdout
+ROOT = None
+
+
+def git(*args, check=True):
+    global ROOT
+    if ROOT is None:
+        ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, capture_output=True,
+                              encoding="utf-8").stdout.strip()
+    result = subprocess.run(["git", "-C", ROOT, "-c", "color.ui=never", *args], check=check, capture_output=True)
+    return result.stdout.decode("utf-8", "replace") if result.returncode == 0 else ""
 
 
 def show(revision, path):
-    result = subprocess.run(["git", "show", f"{revision}:{path}"], capture_output=True, encoding="utf-8", errors="replace")
-    return result.stdout if result.returncode == 0 else ""
+    return git("show", f"{revision}:{path}", check=False)
 
 
 def changed_lines(base, head, path):
     """(removed line numbers in base, added line numbers in head)."""
     removed, added = set(), set()
-    for line in git("diff", "--no-renames", "--unified=0", base, head, "--", path).splitlines():
+    diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", base, head, "--", f":(literal){path}")
+    for line in diff.split("\n"):
         match = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
         if match:
             start, count, start2, count2 = (int(g) if g is not None else 1 for g in match.groups())
@@ -85,45 +138,67 @@ def changed_lines(base, head, path):
     return removed, added
 
 
-def file_reason(path, status, before, after, removed, added):
+def text_reason(text, numbers, cmake):
+    found, blocks = linux_lines(text, cmake)
+    changed = set(numbers)
+    for first, last in blocks:
+        if changed.issuperset(range(first, last + 1)):  # a whole Windows-only block came or went
+            changed -= set(range(first, last + 1))
+    hit = sorted(changed & found)
+    if hit:
+        return f"line {hit[0]} is in a branch that Linux may build"
+    if cmake:
+        for first, last, statement in statements(split(text), True):
+            if not numbers & set(range(first, last + 1)):
+                continue
+            if CMAKE_IMAGE.match(statement):
+                return f"line {first} changes a dependency, a subfolder or an install rule"
+            if "PLATFORM_ID" in statement:
+                return f"line {first} has a platform expression"
+            if CMAKE_LINK.match(statement):
+                names = CMAKE_LINK.sub("", statement).replace(")", " ").split()
+                if not all(OWN_LIBRARY.fullmatch(name) for name in names):
+                    return f"line {first} links a library"
+    return None
+
+
+def file_reason(path, status, before, after, removed, added, known_imports=frozenset()):
     """Why this file needs Docker, or None."""
     if IMAGE_PATHS.match(path):
-        return "the image is built from it"
+        return "the image or this decision is built from it"
     if path in SHIPPED:
         return "the Dockerfile copies it" if status == "D" else None
     if path.startswith("docs/"):
         return None
+    if status == "A" and (path.split("/")[0] not in KNOWN_FOLDERS if "/" in path else not path.endswith(".md")):
+        return "a new place that the Dockerfile may not copy"
     if LINUX_NAME.search(path):
         return "a Linux file by its name"
     changed = [(before, removed), (after, added)]
     if CODE.search(path) or CMAKE.search(path):
-        cmake = bool(CMAKE.search(path))
         for text, numbers in changed:
-            lines = text.splitlines()
-            hit = sorted(numbers & linux_lines(text, CMAKE_DIRECTIVE if cmake else CPP_DIRECTIVE))
-            if hit:
-                return f"line {hit[0]} is in a branch that Linux builds"
-            if cmake:
-                for number in sorted(numbers):
-                    if number <= len(lines) and CMAKE_IMAGE.search(lines[number - 1]):
-                        return f"line {number} changes a dependency or an install rule"
+            reason = text_reason(text, set(numbers), bool(CMAKE.search(path)))
+            if reason:
+                return reason
     if path.endswith(".qml"):
         for text, numbers in changed:
-            lines = text.splitlines()
-            for number in sorted(numbers):
-                if number <= len(lines) and QML_LINUX.search(lines[number - 1]):
-                    return f"line {number} changes a Qt import or a platform check"
+            for number, line in enumerate(split(text), 1):
+                imported = QML_IMPORT.match(line)
+                if number in numbers and ("Qt.platform" in line or (imported and imported.group(1) not in known_imports)):
+                    return f"line {number} has a new import or a platform check"
     return None
 
 
 def reasons(base, head):
-    entries = git("diff", "--no-renames", "--name-status", "-z", base, head).split("\0")
+    entries = git("diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", base, head).split("\0")
     pairs = list(zip(entries[0::2], entries[1::2]))
     if not pairs:
         return ["the head has no changes against the base, so there is nothing to judge by"]
+    imports = git("grep", "-hE", r"^\s*import\s", base, "--", "ui/*.qml", check=False)
+    known = {m.group(1) for m in map(QML_IMPORT.match, split(imports)) if m}
     found = []
     for status, path in pairs:
-        reason = file_reason(path, status, show(base, path), show(head, path), *changed_lines(base, head, path))
+        reason = file_reason(path, status, show(base, path), show(head, path), *changed_lines(base, head, path), known)
         if reason:
             found.append(f"{path}: {reason}")
     return found
