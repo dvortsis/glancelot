@@ -1979,6 +1979,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(contents(target.filePath("a.txt")), QByteArray("ours"));
         QVERIFY(failuresOf(finished).isEmpty());
+        QCOMPARE(warningsOf(finished), QStringList{}); // its folder still opens, so it is proven gone
     }
     void aSourceOpenForWritingIsKept() {
 #ifndef Q_OS_WIN
@@ -2447,6 +2448,16 @@ private slots:
         QCOMPARE(confirm({a}, "file", [&] { QDir().rename(source.filePath("In"), source.filePath("Away")); }, nothing), QStringList{"a.txt: " + kUnreadable});
         const auto targetUnreadable = [&](FaultPoint point, const QString& path, qint64) { return point == FaultPoint::ReadState && path == target.filePath("b.xmp"); };
         QCOMPARE(confirm({b}, "asset", [] {}, targetUnreadable), (QStringList{"b.jpg: " + kCannotWrite, "b.xmp: " + kCannotWrite})); // never half an asset
+        // The same two, after the check of the whole asset passed.
+        int reads = 0;
+        QCOMPARE(confirm({b}, "file", [] {}, [&](FaultPoint point, const QString& path, qint64) {
+            return point == FaultPoint::ReadState && path == target.filePath("b.jpg") && ++reads > 1; }), QStringList{"b.jpg: " + kCannotWrite});
+        int listings = 0; // the first one counts the files
+        QCOMPARE(confirm({source.filePath("Album")}, "file", [] {}, [&](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::ListFolder && ++listings == 2) QDir(target.path()).removeRecursively();
+            return point == FaultPoint::BeforeRename; }), QStringList{"Album: Could not create destination folder."});
+        QVERIFY(!QFileInfo::exists(target.path()));
+        QVERIFY(QDir().mkpath(target.path()));
         // The confirmed destination is gone: its drive may be, so it isn't made again.
         QCOMPARE(confirm({source.filePath("Album")}, "file", [&] { QDir(target.path()).removeRecursively(); }, nothing), QStringList{"Album: " + kCannotWrite});
         QVERIFY(!QFileInfo::exists(target.path()));
