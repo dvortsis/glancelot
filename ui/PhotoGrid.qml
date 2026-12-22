@@ -714,8 +714,11 @@ Rectangle {
         TapHandler {
             acceptedButtons: Qt.RightButton
             onTapped: point => {
-                const row = grid.indexAt(point.position.x + grid.contentX, point.position.y + grid.contentY)
-                const at = grid.mapToItem(panel, point.position.x, point.position.y)
+                // A handler declared in a Flickable belongs to its contentItem, so point.position already includes the scroll offset.
+                // The scene position doesn't depend on that: map it for the item lookup and for the menu's place.
+                const inContent = grid.contentItem.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
+                const row = grid.indexAt(inContent.x, inContent.y)
+                const at = panel.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
                 panel.contextRequested(at.x, at.y, row)
             }
         }
