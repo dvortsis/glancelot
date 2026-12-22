@@ -280,6 +280,7 @@ private slots:
     void heldFileGoesToTheGivenTrash();
     void unrecordedHeldFileIsNeverTouched();
     // 10, 11. In-place writes
+    void windowsReplaceKeepsTheRecordedFileAsBackup();
     void damagedPreimageStaysUnknown();
     void changedFileIsNotSealed();
     void preimageOutlivesACrashInReconcile();
@@ -990,6 +991,26 @@ void OperationJournalTests::unrecordedHeldFileIsNeverTouched() {
     QVERIFY(report.backups.empty());
     QCOMPARE(tally(report)[3], 1);
     for (const QString& name : strangers) QCOMPARE(bytesOf(rig.media() + "/" + name), name.toUtf8());
+}
+
+// The child processes rename by hand. This checks the fact they stand for: after a real ReplaceFileW the backup is the recorded
+// original, by identity, size and modified time, so the backup table recognises it.
+void OperationJournalTests::windowsReplaceKeepsTheRecordedFileAsBackup() {
+#ifndef Q_OS_WIN
+    QSKIP("ReplaceFileW exists only on Windows.");
+#else
+    Rig rig;
+    const TargetSnapshot before = snapshot(rig.file("a.xmp"));
+    const QString partial = rig.file(".~gl0000000b.tmp"), backup = rig.file(".~gb0000000b.tmp");
+    QVERIFY(writeBytes(partial, kNew));
+    QVERIFY(ReplaceFileW(cstest::nativeW(before.path).c_str(), cstest::nativeW(partial).c_str(), cstest::nativeW(backup).c_str(), 0, nullptr, nullptr));
+    const auto held = detail::look(backup, before.identity.volume), current = detail::look(before.path, before.identity.volume);
+    QVERIFY(detail::matches(before, held.now));
+    QCOMPARE(held.now.modified, before.modified);
+    QCOMPARE(bytesOf(backup), kOld);
+    QVERIFY(!detail::matches(before, current.now));
+    QCOMPARE(bytesOf(before.path), kNew);
+#endif
 }
 
 void OperationJournalTests::damagedPreimageStaysUnknown() {
