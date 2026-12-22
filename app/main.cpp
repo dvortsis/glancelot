@@ -25,6 +25,7 @@
 #include "settings_maintenance.hpp"
 #include "presentation_window.hpp"
 #include "build_info.hpp"
+#include "diagnostics.hpp"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -173,8 +174,8 @@ int main(int argc,char** argv) {
         if(safeEnvironment.status.code!=glancelot::recovery::Code::Ok)
             return startupError(glancelot::startup::codeName(safeEnvironment.status.code),safeEnvironment.status.detail,glancelot::startup::exitCode(safeEnvironment.status.code));
     }
+    applicationMetadata();const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::App,glancelot::settingsDirectory());
     QGuiApplication app(argc,argv);
-    applicationMetadata();
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);
     QQuickStyle::setStyle("Basic");
     // F054: a translation catalog resource ":/i18n/glancelot_<language>.qm" is installed when one exists for GLANCELOT_LANGUAGE or the

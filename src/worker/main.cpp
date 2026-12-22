@@ -6,6 +6,7 @@
 #include <QBuffer>
 #include <QElapsedTimer>
 #include "glancelot/raw_preview.hpp" 
+#include "../app/diagnostics.hpp"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
@@ -151,6 +152,7 @@ int thumbnailServer() {
 }
 
 int main(int argc, char** argv) {
+    const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
     if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
     if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
