@@ -214,9 +214,12 @@ private slots:
     void aNameThatDiffersOnlyInCaseCanBeAnotherFile() {
         QTemporaryDir dir;
         const QString from = touch(dir, "a.jpg", "mine"), other = touch(dir, "A.jpg", "theirs");
+        QStringList tried;
+        Hook hook([&](FaultPoint point, const QString& path, qint64) { if (point == FaultPoint::BeforeRename) tried << path; return false; });
         MutationService service;
         const QVariantMap result = service.renamePath(from, "A.jpg");
         QCOMPARE(result["error"].toString(), QString("An item with this name already exists."));
+        QCOMPARE(tried, QStringList{other}); // refused at once: the file never left its name on the way
         QCOMPARE(contents(from), QByteArray("mine"));
         QCOMPARE(contents(other), QByteArray("theirs"));
     }
