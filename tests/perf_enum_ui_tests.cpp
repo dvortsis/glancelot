@@ -1229,6 +1229,21 @@ private slots:
         QCOMPARE(opened.size(), 0);
         QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{second});
     }
+    // A press that becomes a drag is not a click, even when its item is gone by the release.
+    void aDragSelectsNothing() {
+        ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(600);
+        Mouse mouse(f);
+        QPoint at = mouse.inView(0.42, 0.8);
+        const QPoint start = at;
+        mouse.press(at);
+        for (int i = 0; i < 6; ++i) mouse.move(at -= QPoint(0, 15));
+        QTRY_VERIFY_WITH_TIMEOUT(f.view()->property("dragging").toBool(), 10000);
+        mouse.move(start);
+        QVERIFY(f.finish());
+        mouse.release(start);
+        QVERIFY(f.h->fileGrid.selectedPaths().isEmpty());
+    }
     // A press let go on another item chooses neither.
     void aReleaseOnAnotherItemSelectsNothing() {
         ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput());
@@ -1240,19 +1255,20 @@ private slots:
         mouse.release(mouse.inView(0.08, 0.45));
         QVERIFY(f.h->fileGrid.selectedPaths().isEmpty());
     }
-    // At the top only: in a scrolled grid the right button's position is wrong for another reason (PR 48).
     void aRightClickActsOnTheFileThatWasPressed_data() {
-        QTest::addColumn<bool>("gone");
-        QTest::newRow("definitive order") << false;
-        QTest::newRow("the file has gone") << true;
+        QTest::addColumn<int>("folders"); QTest::addColumn<int>("scroll"); QTest::addColumn<bool>("gone");
+        QTest::newRow("definitive order") << 0 << 0 << false;
+        QTest::newRow("definitive order, scrolled") << 0 << 600 << false;
+        QTest::newRow("tick, scrolled") << 1 << 600 << false;
+        QTest::newRow("the file has gone") << 0 << 0 << true;
     }
     void aRightClickActsOnTheFileThatWasPressed() {
-        QFETCH(bool, gone);
-        const RowsMove rows{0, 0, false};
+        QFETCH(int, folders); QFETCH(int, scroll); QFETCH(bool, gone);
+        const RowsMove rows{folders, scroll, false};
         ArrivalFixture f; QVERIFY(rows.prepare(f));
         Mouse mouse(f);
         const QPoint at = mouse.inView(0.42, 0.45);
-        const QString pressed = mouse.fileAt(at); QVERIFY(pressed.contains("f029"));
+        const QString pressed = mouse.fileAt(at); QVERIFY(gone ? pressed.contains("f029") : !pressed.isEmpty());
         QObject* menu = f.h->object("gridContextMenu"); QVERIFY(menu);
         mouse.press(at, Qt::RightButton);
         if (gone) { f.h->fileGrid.setFilter("f028", true); f.layOut(); QTRY_VERIFY_WITH_TIMEOUT(mouse.fileAt(at).contains("f028"), 10000); }

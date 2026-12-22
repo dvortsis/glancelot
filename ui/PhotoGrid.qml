@@ -311,27 +311,28 @@ Rectangle {
         const at = cell.mapToItem(grid, 0, 0)
         pressedOn = { path: cell.path, x: at.x, y: at.y, width: cell.width, height: cell.height }
     }
-    // Whether the pointer is still on the item that was pressed: at its place then, or on the file wherever it is now.
-    function stillOn(target, cell, mouse) {
-        const at = cell.mapToItem(grid, mouse.x, mouse.y)
-        return (at.x >= target.x && at.x < target.x + target.width && at.y >= target.y && at.y < target.y + target.height)
-            || (cell.path === target.path && cell.contains(Qt.point(mouse.x, mouse.y)))
+    // Whether the pointer, at (x, y) in the view, is still on the item that was pressed: at its place then, or on the file
+    // wherever it is now.
+    function stillOn(target, x, y) {
+        return (x >= target.x && x < target.x + target.width && y >= target.y && y < target.y + target.height)
+            || fileGrid.pathAt(grid.indexAt(x + grid.contentX, y + grid.contentY)) === target.path
     }
-    function releaseOn(cell, mouse) {
+    function releaseAt(x, y, modifiers) {
         const target = pressedOn
+        if (!target) return // already handled, or the end of a double-click
         pressedOn = null; clickedOn = null
-        if (!target || !stillOn(target, cell, mouse)) return
+        if (!stillOn(target, x, y)) return
         const row = fileGrid.rowOf(target.path)
         if (row < 0) return // gone
         clickedOn = target
-        clickRow(row, mouse.modifiers)
+        clickRow(row, modifiers)
     }
     // Comes with the second press. Left alone, that press's release makes a single click of it.
-    function doubleClickOn(cell, mouse) {
+    function doubleClickAt(x, y, modifiers) {
         const first = clickedOn, row = first ? fileGrid.rowOf(first.path) : -1
-        if (!first || !stillOn(first, cell, mouse) || (row >= 0 && row !== fileGrid.cursorRow)) return
+        if (!first || !stillOn(first, x, y) || (row >= 0 && row !== fileGrid.cursorRow)) return
         pressedOn = null; clickedOn = null
-        if (row < 0 || (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return
+        if (row < 0 || (modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return
         select(row)
         activate()
     }
@@ -720,7 +721,7 @@ Rectangle {
         cacheBuffer: cellHeight // one extra row; requests disappear with delegates and the hidden model
         boundsBehavior: Flickable.StopAtBounds
         onCountChanged: panel.restoreAfterReset() // after a reset the view announces its count once it has regenerated
-        onMovementStarted: { panel.clickedOn = null; panel.settleByUser() } // scrolled between two clicks: two files
+        onMovementStarted: { panel.pressedOn = null; panel.clickedOn = null; panel.settleByUser() } // scrolled between two clicks: two files
         onMovementEnded: panel.clickedOn = null
         keyNavigationEnabled: false
         activeFocusOnTab: true
@@ -953,8 +954,9 @@ Rectangle {
                 acceptedButtons: Qt.LeftButton
                 onPressedChanged: panel.pressedCell = pressed ? cell : null // it may become a drag, from where the view is now
                 onPressed: panel.notePress(cell)
-                onReleased: mouse => panel.releaseOn(cell, mouse) // not onClicked: a file that moved away gets none
-                onDoubleClicked: mouse => panel.doubleClickOn(cell, mouse)
+                // Not onClicked: a file that moved away gets none.
+                onReleased: mouse => { const at = mapToItem(grid, mouse.x, mouse.y); panel.releaseAt(at.x, at.y, mouse.modifiers) }
+                onDoubleClicked: mouse => { const at = mapToItem(grid, mouse.x, mouse.y); panel.doubleClickAt(at.x, at.y, mouse.modifiers) }
             }
             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
             background: Rectangle {
@@ -1266,6 +1268,19 @@ Rectangle {
                 color: fileGrid.matchCount(panel.searchQuery) > 0 ? Theme.muted : Theme.danger
                 font.pixelSize: Theme.textSmall
                 font.features: { "tnum": 1 }
+            }
+        }
+    }
+
+    // The definitive order can destroy the item that was pressed, and Qt then gives its release to nothing. This sees every
+    // press on the grid without taking it. With the button still down, the press was cancelled, not let go.
+    Item {
+        x: grid.x; y: grid.y; width: grid.width; height: grid.height
+        PointHandler {
+            onActiveChanged: {
+                if (active) { panel.pressedOn = null; return } // before the item under it notes its own
+                if (panel.pressedCell || (point.pressedButtons & Qt.LeftButton)) return
+                panel.releaseAt(point.position.x, point.position.y, point.modifiers)
             }
         }
     }
