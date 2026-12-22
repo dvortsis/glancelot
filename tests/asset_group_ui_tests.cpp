@@ -115,6 +115,16 @@ class AssetGroupUiTests final : public QObject {
         (void)h.window->grabWindow();
         QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(target));
     }
+    // The results dialog with every row on screen. Its list makes them over several frames, growing as it does, so the first
+    // row's text says nothing about the next one.
+    void waitForResults(Harness& h) {
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
+        const auto rows = [&] {
+            const auto all = namedAll(h.window, "transferResultState");
+            return int(std::count_if(all.begin(), all.end(), [](QQuickItem* row) { return row->isVisible(); }));
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(rows(), int(h.object("transferFlow")->property("results").toList().size()), kWait);
+    }
     void waitForPhase(Harness& h, const char* flow) { QTRY_COMPARE_WITH_TIMEOUT(flowPhase(h, flow), QString("confirm"), kWait); }
     void capture(Harness& h, const QString& name) {
         const QString folder = qEnvironmentVariable("GLANCELOT_B1_EVIDENCE");
@@ -403,10 +413,10 @@ private slots:
         finish("kept.jpg", true, "SourceKept: copied successfully, but could not delete original source.");
         if (withFailure) finish("gone.jpg", false, "Missing: it no longer exists.");
         QVariant unsaved;
-        QVERIFY(QMetaObject::invokeMethod(flow, "failureText", Q_RETURN_ARG(QVariant, unsaved), Q_ARG(QVariant, QString("Could not save the copy to disk. Source preserved."))));
+        QVERIFY(QMetaObject::invokeMethod(flow, "failureText", Q_RETURN_ARG(QVariant, unsaved), Q_ARG(QVariant, QString("Could not save the copy to disk. Source preserved.")), Q_ARG(QVariant, QString())));
         QCOMPARE(unsaved.toString(), QString("The copy couldn't be saved to the disk, so it was removed. The original is unchanged."));
         QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 1), Q_ARG(int, 2), Q_ARG(int, withFailure ? 1 : 0)));
-        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
+        waitForResults(h);
         const QString shown = textIn(h.window->contentItem());
         if (withFailure) {
             QVERIFY2(shown.contains("1 item wasn't moved"), qPrintable(shown));
@@ -418,9 +428,7 @@ private slots:
             QVERIFY(shown.contains("2 of 2 items were moved."));
             QVERIFY(!shown.contains("still where they were"));
         }
-        // The list lays out its rows after it opens.
-        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("Done, check it"), kWait);
-        QVERIFY(textIn(h.window->contentItem()).contains("now in both folders"));
+        QVERIFY(shown.contains("Done, check it") && shown.contains("now in both folders"));
         capture(h, withFailure ? "move-results-partial" : "move-results-warning");
         QVERIFY(!shown.contains("clean.jpg")); // a clean item isn't listed
         QVERIFY(h.window->property("modalOpen").toBool());
@@ -448,9 +456,9 @@ private slots:
             return false;
         });
         startPaste(h, {first, album}, scene.target.path());
-        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("Not everything in this folder was copied."), kWait);
+        waitForResults(h);
         const QString shown = textIn(h.window->contentItem());
+        QVERIFY(shown.contains("Not everything in this folder was copied."));
         QVERIFY2(shown.contains("1 item wasn't fully copied"), qPrintable(shown));
         QVERIFY2(shown.contains("1 of 2 items were copied."), qPrintable(shown));
         QVERIFY(shown.contains("Stopped before it finished. The original is unchanged."));
@@ -478,9 +486,9 @@ private slots:
             return point == copy_safety::FaultPoint::BeforeRename || (point == copy_safety::FaultPoint::ListFolder && path.endsWith("Album"));
         });
         startPaste(h, {album}, scene.target.path(), move ? "markCut" : "markCopy");
-        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("It couldn't be read."), kWait);
+        waitForResults(h);
         const QString shown = textIn(h.window->contentItem());
+        QVERIFY(shown.contains("It couldn't be read."));
         QVERIFY2(shown.contains(move ? "1 item wasn't moved" : "1 item wasn't copied"), qPrintable(shown));
         QVERIFY2(shown.contains(move ? "0 of 1 items were moved." : "0 of 1 items were copied."), qPrintable(shown));
         QVERIFY(shown.contains("still where they were"));
@@ -499,14 +507,71 @@ private slots:
         struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
         copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::BeforeRename; });
         startPaste(h, {album}, scene.target.path(), "markCut");
-        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(textIn(h.window->contentItem()).contains("It's a link to a folder, so it was left where it was."), kWait);
+        waitForResults(h);
         const QString shown = textIn(h.window->contentItem());
+        QVERIFY(shown.contains("It's a link to a folder, so it was left where it was."));
         QVERIFY2(shown.contains("Moved, with 2 things to check"), qPrintable(shown));
         QVERIFY(shown.contains("1 of 1 items were moved."));
         QVERIFY(shown.contains("Not moved") && shown.contains("Done, check it"));
         QVERIFY(shown.contains("The original folder couldn't be removed."));
         capture(h, "move-results-link");
+    }
+    // Round 5: the original couldn't be reached after copying. Said once per file and folder, with where the copy is.
+    void anUncheckedOriginalIsSaidWithItsCopysFolder() {
+        Scene scene;
+        QVERIFY(QDir(scene.media.path()).mkpath("Album/Sub"));
+        scene.touch("Album/Sub/p.jpg");
+        const QString album = scene.media.filePath("Album");
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
+        std::atomic<bool> gone{false};
+        copy_safety::setFaultHookForTesting([&gone, album](copy_safety::FaultPoint point, const QString& path, qint64) {
+            if (point == copy_safety::FaultPoint::RemoveSource) gone = true;
+            return point == copy_safety::FaultPoint::BeforeRename || (gone && point == copy_safety::FaultPoint::ReadState && path.startsWith(album));
+        });
+        startPaste(h, {album}, scene.target.path(), "markCut");
+        waitForResults(h);
+        const QString shown = textIn(h.window->contentItem());
+        QVERIFY2(shown.contains("Moved, with 2 things to check"), qPrintable(shown)); // p.jpg and Album; Sub isn't repeated
+        QVERIFY(shown.contains("1 of 1 items were moved."));
+        const QString says = "The original couldn't be checked after copying. The copy is in “%1”. Check the original before you delete anything.";
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath("Album/Sub")))), qPrintable(shown));
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.path()))), qPrintable(shown));
+        QVERIFY(!shown.contains("Not moved"));
+        QVERIFY(QFile::exists(album + "/Sub/p.jpg") && QFile::exists(scene.target.filePath("Album/Sub/p.jpg")));
+        capture(h, "move-results-unchecked");
+    }
+    void whatCouldNotBeCheckedIsSaid_data() {
+        QTest::addColumn<QString>("error");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("whereTheyWere"); // whether the line below the list may say that originals are where they were
+        QTest::newRow("unreadable") << "Unreadable: it couldn't be checked." << "It couldn't be read." << false;
+        QTest::newRow("copy unconfirmed") << "CopyUnconfirmed: the copy could not be confirmed." << "The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything." << false;
+        QTest::newRow("interrupted") << "Interrupted: the source could not be checked." << "It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked." << false;
+        QTest::newRow("unfinished copy left") << "CopyLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it." << true;
+        QTest::newRow("outdated copy left") << "ChangedCopyLeft: it changed while it was being moved." << "It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it." << true;
+    }
+    void whatCouldNotBeCheckedIsSaid() {
+        QFETCH(QString, error);
+        QFETCH(QString, text);
+        QFETCH(bool, whereTheyWere);
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QObject* flow = h.object("transferFlow");
+        const QString source = scene.media.filePath("a.jpg");
+        flow->setProperty("awaitingBatch", true); // as confirmPlan leaves it for a move
+        flow->setProperty("resultIsMove", true);
+        flow->setProperty("batchItems", QVariantMap{{source, true}});
+        flow->setProperty("batchTotal", 1);
+        auto* service = h.viewer.copyMoveService();
+        QVERIFY(QMetaObject::invokeMethod(service, "itemFinished", Q_ARG(QString, source), Q_ARG(QString, scene.target.filePath("a.jpg")), Q_ARG(bool, false), Q_ARG(QString, error)));
+        QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 1), Q_ARG(int, 0), Q_ARG(int, 1)));
+        waitForResults(h);
+        const QString shown = textIn(h.window->contentItem());
+        QVERIFY2(shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text), qPrintable(shown));
+        QCOMPARE(shown.contains("still where they were"), whereTheyWere);
     }
     // Items that Cancel left unstarted count as not copied, in the title as in the line below it.
     void aCancelCountsWhatNeverStarted_data() {
@@ -529,7 +594,7 @@ private slots:
             return point == FaultPoint::BeforeRename || point == FaultPoint::RemoveSource;
         });
         startPaste(h, paths, scene.target.path(), warningOnly ? "markCut" : "markCopy");
-        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
+        waitForResults(h);
         const QString shown = textIn(h.window->contentItem());
         QVERIFY2(shown.contains(warningOnly ? "2 items weren't moved" : "2 items weren't copied"), qPrintable(shown));
         QVERIFY2(shown.contains(warningOnly ? "1 of 3 items were moved." : "1 of 3 items were copied."), qPrintable(shown));
