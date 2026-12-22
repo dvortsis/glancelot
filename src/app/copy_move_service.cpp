@@ -2,6 +2,7 @@
 #include "asset_group_internal.hpp"
 #include "numbered_name.hpp"
 #include "copy_safety.hpp"
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -311,6 +312,19 @@ bool syncToDisk(QFile& file) {
     return handle != INVALID_HANDLE_VALUE && FlushFileBuffers(handle);
 #else
     return ::fsync(file.handle()) == 0;
+#endif
+}
+
+// Makes the names in `folder` durable: on POSIX, syncing a file doesn't sync the entry that names it. Best effort, since some
+// filesystems refuse it. Windows has no equivalent call; NTFS journals its folder entries.
+void syncFolder(const QString& folder) {
+    injectFault(FaultPoint::SyncFolder, folder, 0);
+#ifndef Q_OS_WIN
+    const int fd = ::open(QFile::encodeName(folder).constData(), O_RDONLY | O_DIRECTORY);
+    if (fd >= 0) {
+        ::fsync(fd);
+        ::close(fd);
+    }
 #endif
 }
 
@@ -631,11 +645,7 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
         return false;
     }
     // Make the rename itself durable; the data was synced before the rename.
-    const int dirFd = ::open(QFile::encodeName(QFileInfo(targetPath).absolutePath()).constData(), O_RDONLY | O_DIRECTORY);
-    if (dirFd >= 0) {
-        ::fsync(dirFd);
-        ::close(dirFd);
-    }
+    syncFolder(QFileInfo(targetPath).absolutePath());
     return true;
 #endif
 }
@@ -1210,6 +1220,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
                 if (!folderReady) return fail(QStringLiteral("Could not create destination folder."));
                 if (depth == 0) createdRoot = copy_safety::identify(destPath);
+                // Files are removed from the source once they are safe in here, so the folder itself must be safe first.
+                if (mode == TransferMode::Move) copy_safety::syncFolder(QFileInfo(destPath).absolutePath());
 
                 QDir srcDir(src);
                 const QFileInfoList entries = srcDir.entryInfoList(kFolderEntries);
@@ -1302,6 +1314,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return false;
             }
 
+            const QDateTime modified = srcFile.fileTime(QFileDevice::FileModificationTime);
+
             std::unique_ptr<copy_safety::TemporaryCopy> temporary;
             QFile directFile;
             QFile* destFile = nullptr;
@@ -1377,8 +1391,13 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 copy_safety::injectFault(copy_safety::FaultPoint::AfterChunk, writePath, bytesCopied);
             }
 
+            // The copy keeps the original's modified time, so sorting by date still holds. After the last write, which would
+            // set it again, and before the sync. A volume that refuses it still has a good copy.
+            const bool flushed = !copyFailed && destFile->flush();
+            if (flushed && modified.isValid()) destFile->setFileTime(modified, QFileDevice::FileModificationTime);
+
             if (replaceTarget) {
-                const bool synced = !copyFailed
+                const bool synced = flushed
                     && !copy_safety::injectFault(copy_safety::FaultPoint::Sync, writePath, bytesCopied)
                     && copy_safety::syncToDisk(*destFile);
                 destFile->close();
@@ -1406,15 +1425,19 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 temporary->release();
                 temporary.reset();
             } else {
-                destFile->flush();
+                // A move deletes its source next, so its copy must be on the device first, not only in the system's cache. A
+                // plain copy keeps its source, and isn't slowed by a sync per file.
+                const bool synced = flushed && (mode != TransferMode::Move
+                    || (!copy_safety::injectFault(copy_safety::FaultPoint::Sync, writePath, bytesCopied) && copy_safety::syncToDisk(*destFile)));
                 destFile->close();
                 srcFile.close();
 
                 // Verification (META-07)
-                if (copyFailed || self->d->cancelled.load() || QFileInfo(destPath).size() != srcInfo.size()) {
+                if (!synced || self->d->cancelled.load() || bytesCopied != srcInfo.size() || QFileInfo(destPath).size() != srcInfo.size()) {
                     // Verification failed or cancelled: clean up the new destination file, keep source untouched
                     QFile::remove(destPath);
                     return fail(self->d->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source preserved.")
+                              : flushed && !synced        ? QStringLiteral("Could not save the copy to disk. Source preserved.")
                                                           : QStringLiteral("Copy verification failed. Source preserved."));
                 }
             }
@@ -1425,6 +1448,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // Second guard (COPY-SAFETY-01): never delete a source that is, or may be, the file now at the
                 // destination, e.g. the same file reached through two drive letters.
                 const auto match = copy_safety::compareFileIdentity(src, destPath);
+                if (!replaceTarget && match == copy_safety::FileIdentityMatch::Different) {
+                    copy_safety::syncFolder(QFileInfo(destPath).absolutePath()); // an Overwrite's replace has done this
+                }
                 if (match == copy_safety::FileIdentityMatch::Same) {
                     ++failedCount;
                     QMetaObject::invokeMethod(self, [self, src, destPath]() {

@@ -12,6 +12,7 @@
 #include <QSignalSpy>
 #include <QStorageInfo>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QtTest>
 #include <atomic>
 #include <condition_variable>
@@ -1258,10 +1259,10 @@ private slots:
     // ---- F-007: a copy never truncates or writes through a name that is taken, whenever it was taken
     void aDanglingLinkAtTheTargetIsNeverWrittenThrough() {
         QTemporaryDir source, target, outside;
-        const QString a = touch(source, "a.txt", "ours");
+        const QString a = touch(source, "a", "ours");
         const QString escaped = outside.filePath("escaped.txt");
         // Windows: a junction, which needs no privilege, to a folder that is then removed. Elsewhere: a symbolic link.
-        const QString link = target.filePath("a.txt");
+        const QString link = target.filePath("a");
         QVERIFY(QDir().mkpath(escaped) && cstest::makeFolderAlias(escaped, link));
         const auto removeLink = qScopeGuard([&] { cstest::removeFolderAlias(link); });
         QVERIFY(QDir().rmdir(escaped));
@@ -1275,13 +1276,13 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 2, kWait);
         // Planned: the link is a collision the confirmation shows.
         const QVariantMap summary = planOf(service, {a}, target.path(), "file");
-        QCOMPARE(namesIn(summary["collisions"].toList()), QStringList{"a.txt"});
+        QCOMPARE(namesIn(summary["collisions"].toList()), QStringList{"a"});
         QVERIFY(service.confirmTransfer(summary["id"].toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth));
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 3, kWait);
         QVERIFY(!QFileInfo::exists(escaped));                // nothing written outside the destination
         QVERIFY(detail::occupiedOnDisk(link));
-        QCOMPARE(contents(target.filePath("a (2).txt")), QByteArray("ours"));
-        QCOMPARE(contents(target.filePath("a (3).txt")), QByteArray("ours"));
+        QCOMPARE(contents(target.filePath("a (2)")), QByteArray("ours"));
+        QCOMPARE(contents(target.filePath("a (3)")), QByteArray("ours"));
         QCOMPARE(cstest::entriesIn(target.path()).size(), 3);
     }
     void aNameTakenJustBeforeTheOpenIsNeverTruncated() {
@@ -1698,6 +1699,95 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         const QString broken = name + ": BrokenLink: what this link points to no longer exists.";
         QCOMPARE(failuresOf(finished), (QStringList{broken, broken, "Album: Incomplete: not everything in this folder was transferred."}));
+    }
+    // ---- Round 3, from the lead: a move's copy is on the disk before its source goes, and a copy keeps its modified time
+    void aMoveIsOnTheDiskBeforeItsSourceGoes_data() {
+        QTest::addColumn<bool>("move");
+        QTest::newRow("move") << true;
+        QTest::newRow("copy") << false;
+    }
+    void aMoveIsOnTheDiskBeforeItsSourceGoes() {
+        QFETCH(bool, move);
+        using copy_safety::FaultPoint;
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("Album"));
+        touch(source, "Album/a.txt", "ours");
+        QStringList steps;
+        FaultHookScope hook([&](FaultPoint point, const QString& path, qint64) {
+            const QString leaf = QFileInfo(path).absoluteFilePath() == QFileInfo(target.path()).absoluteFilePath() ? "target" : QFileInfo(path).fileName();
+            if (point == FaultPoint::Sync) steps << "sync " + leaf;
+            if (point == FaultPoint::SyncFolder) steps << "folder " + leaf;
+            if (point == FaultPoint::RemoveSource) steps << "remove " + leaf;
+            return point == FaultPoint::BeforeRename; // as on a filesystem with no no-replace rename, or another volume
+        });
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished);
+        service.enqueueTransfer({source.filePath("Album")}, target.path(), move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy,
+                                CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(steps, move ? (QStringList{"folder target", "sync a.txt", "folder Album", "remove a.txt"}) : QStringList{}); // a copy isn't slowed
+        QCOMPARE(contents(target.filePath("Album/a.txt")), QByteArray("ours"));
+        QCOMPARE(QFileInfo::exists(source.filePath("Album")), !move);
+    }
+    void aMoveThatCannotBeSyncedKeepsItsSource() {
+        QTemporaryDir source, target;
+        const QString a = touch(source, "a.txt", "ours");
+        FaultHookScope hook([](copy_safety::FaultPoint point, const QString&, qint64) {
+            return point == copy_safety::FaultPoint::BeforeRename || point == copy_safety::FaultPoint::Sync;
+        });
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(contents(a), QByteArray("ours"));
+        QVERIFY(QDir(target.path()).isEmpty());
+        QCOMPARE(failuresOf(finished), QStringList{"a.txt: Could not save the copy to disk. Source preserved."});
+    }
+    void aMoveWhoseSizeOnlyLooksRightKeepsItsSource() {
+        QTemporaryDir source, target;
+        const QString a = touch(source, "a.bin", QByteArray(128 * 1024, 'x'));
+        // The source shrinks while it is read, and something else fills the copy up to the size expected.
+        FaultHookScope hook([&](copy_safety::FaultPoint point, const QString& path, qint64 bytes) {
+            if (point == copy_safety::FaultPoint::AfterChunk && bytes == 64 * 1024) {
+                QFile::resize(a, bytes);
+                QFile::resize(path, 128 * 1024);
+            }
+            return point == copy_safety::FaultPoint::BeforeRename;
+        });
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QVERIFY(QFileInfo::exists(a));
+        QCOMPARE(failuresOf(finished), QStringList{"a.bin: Copy verification failed. Source preserved."});
+        QVERIFY(QDir(target.path()).isEmpty());
+    }
+    void aCopyKeepsTheModifiedTime_data() {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<bool>("overwrite");
+        QTest::newRow("copy") << false << false;
+        QTest::newRow("move by copy") << true << false;
+        QTest::newRow("copy over a file") << false << true;
+    }
+    void aCopyKeepsTheModifiedTime() {
+        QFETCH(bool, move);
+        QFETCH(bool, overwrite);
+        QTemporaryDir source, target;
+        const QString a = touch(source, "a.jpg", QByteArray(100 * 1024, 'x'));
+        const QDateTime taken(QDate(2019, 5, 4), QTime(3, 2, 2), QTimeZone::UTC);
+        {
+            QFile file(a);
+            QVERIFY(file.open(QIODevice::ReadWrite) && file.setFileTime(taken, QFileDevice::FileModificationTime));
+        }
+        if (overwrite) touch(target, "a.jpg", "older");
+        FaultHookScope hook([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::BeforeRename; });
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished);
+        service.enqueueTransfer({a}, target.path(), move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy,
+                                overwrite ? CopyMoveService::CollisionPolicy::Overwrite : CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(QFileInfo(target.filePath("a.jpg")).size(), 100 * 1024);
+        QCOMPARE(QFileInfo(target.filePath("a.jpg")).lastModified().toUTC(), taken);
     }
     void aPipeInAFolderIsReportedNotWaitedOn() {
 #ifdef Q_OS_WIN

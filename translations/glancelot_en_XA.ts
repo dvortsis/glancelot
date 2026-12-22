@@ -2989,6 +2989,10 @@
         <source>Incomplete</source>
         <translation>[Îñçõmplété]</translation>
     </message>
+    <message>
+        <source>The copy couldn&apos;t be saved to the disk, so it was removed. The original is unchanged.</source>
+        <translation>[Thé çõpý çõûldñ&apos;t bé sàvéd tõ thé dîsk, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
+    </message>
 </context>
 <context>
     <name>TransferHud</name>

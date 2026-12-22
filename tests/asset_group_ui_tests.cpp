@@ -401,6 +401,9 @@ private slots:
         finish("clean.jpg", true, QString());
         finish("kept.jpg", true, "SourceKept: copied successfully, but could not delete original source.");
         if (withFailure) finish("gone.jpg", false, "Missing: it no longer exists.");
+        QVariant unsaved;
+        QVERIFY(QMetaObject::invokeMethod(flow, "failureText", Q_RETURN_ARG(QVariant, unsaved), Q_ARG(QVariant, QString("Could not save the copy to disk. Source preserved."))));
+        QCOMPARE(unsaved.toString(), QString("The copy couldn't be saved to the disk, so it was removed. The original is unchanged."));
         QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 1), Q_ARG(int, 2), Q_ARG(int, withFailure ? 1 : 0)));
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "transferResults"), kWait);
         const QString shown = textIn(h.window->contentItem());

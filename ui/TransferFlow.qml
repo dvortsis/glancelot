@@ -162,6 +162,7 @@ Item {
         if (error.startsWith("Cannot open source")) return qsTr("It couldn't be read.")
         if (error.startsWith("Cannot open destination") || error.startsWith("Could not create destination"))
             return qsTr("It couldn't be written to this folder.")
+        if (error.startsWith("Could not save the copy")) return qsTr("The copy couldn't be saved to the disk, so it was removed. The original is unchanged.")
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
         return error
     }

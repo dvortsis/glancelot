@@ -62,7 +62,8 @@ enum class FaultPoint {
     Read,        // before each chunk read of the source (bytes = source bytes read so far)
     Write,       // before each chunk write (bytes = bytes written so far)
     AfterChunk,  // after each chunk was written; returning true is ignored (use it to cancel or inspect)
-    Sync,        // flush/fsync of the written temporary (simulates a full volume at flush)
+    Sync,        // flush/fsync of an Overwrite's temporary, or of a move's new file (simulates a full volume at flush)
+    SyncFolder,  // the sync of a folder's entries, before a move removes its source; returning true is ignored
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
     BeforeOpen,  // before a new (non-Overwrite) target is created; returning true is ignored (use it to take the name)
     BeforeRename, // inside renameNoReplace, right before the system call; true makes the rename fail (use it to take the name,
