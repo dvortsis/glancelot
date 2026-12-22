@@ -61,7 +61,7 @@ AssetName splitAssetName(const QString& fileName, SidecarStyle sidecar);
 // companion. An empty scope name leaves the scope key out.
 void addCompanionSummary(QVariantMap& summary, const Expansion& expansion, Scope scope);
 
-enum class SnapshotState { Same, Changed, Missing };
+enum class SnapshotState { Same, Changed, Missing, Unknown }; // Changed was read and differs; Unknown couldn't be read
 // Revalidation for transfers and renames: identity for everything, plus size and modified time for files.
 SnapshotState compareToSnapshot(const MutationTarget& snapshot);
 }

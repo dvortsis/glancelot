@@ -27,8 +27,8 @@ Item {
     property var clipboardPaths: []
     property var request: null // {paths, destination, move}
     // The outcome of the batch this flow started, kept until the user closes its summary (F-008).
-    property var failures: []          // [{name, path, error}]: not copied or moved
-    property var warnings: []          // [{name, path, error}]: done, but not cleanly (a move that kept its source)
+    property var failures: []          // [{name, path, destination, error}]: not copied or moved
+    property var warnings: []          // [{name, path, destination, error}]: done, but not cleanly (a move that kept its source)
     // What was pasted, by path. Files inside a folder report too, but the counts are of these (N-4).
     property var batchItems: ({})
     property int batchTotal: 0
@@ -144,7 +144,17 @@ Item {
                   insideItself: qsTr("A folder can't be copied or moved into itself."),
                   noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
     }
-    function failureText(error) {
+    function failureText(error, destination) {
+        const folder = folderOf(destination || "")
+        if (error.startsWith("SourceUnknown"))
+            return qsTr("The original couldn't be checked after copying. The copy is in “%1”. Check the original before you delete anything.").arg(folder)
+        if (error.startsWith("CopyUnconfirmed"))
+            return qsTr("The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything.").arg(folder)
+        if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(folder)
+        if (error.startsWith("ChangedCopyLeft"))
+            return qsTr("It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it.").arg(folder)
+        if (error.startsWith("Interrupted")) return qsTr("It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked.")
+        if (error.startsWith("Unreadable")) return qsTr("It couldn't be read.")
         if (error.startsWith("Changed")) return qsTr("It changed after you confirmed, so it was left in place.")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
@@ -167,6 +177,13 @@ Item {
         if (error.startsWith("Could not save the copy")) return qsTr("The copy couldn't be saved to the disk, so it was removed. The original is unchanged.")
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
         return error
+    }
+    // Whether a failure says nothing certain about where its original is now.
+    function originalUncertain(error) { return ["Missing", "Unreadable", "Interrupted", "CopyUnconfirmed"].some(code => error.startsWith(code)) }
+    function folderOf(path) { // the folder a copy is in, as this system writes it
+        const folder = path.replace(/[\\/][^\\/]*$/, "")
+        const shown = folder.endsWith(":") || folder.length === 0 ? folder + "/" : folder
+        return Qt.platform.os === "windows" ? shown.replace(/\//g, "\\") : shown
     }
     function leaf(path) { return path.split(/[\\/]/).pop() }
     function sameList(a, b) { return a.length === b.length && a.every((item, i) => item === b[i]) }
@@ -220,8 +237,8 @@ Item {
             if (pasted) {
                 if (success) ++flow.transferredCount
                 if (incomplete) flow.someIncomplete = true
-            } else if (incomplete || error.startsWith("SourceKept: the original folder")) return // the pasted folder around it says so
-            const row = { name: flow.leaf(source), path: source, error: error, warning: success, incomplete: incomplete }
+            } else if (incomplete || error.startsWith("SourceKept: the original folder") || error.startsWith("SourceUnknown: the original folder")) return // the pasted folder around it says so
+            const row = { name: flow.leaf(source), path: source, destination: destination, error: error, warning: success, incomplete: incomplete }
             if (!success) flow.failures = flow.failures.concat([row])
             else {
                 if (error.length > 0) flow.warnings = flow.warnings.concat([row])
@@ -488,13 +505,13 @@ Item {
                             font.pixelSize: Theme.textCaption
                         }
                     }
-                    Caption { text: flow.failureText(modelData.error); color: Theme.text; Layout.leftMargin: Theme.iconSize + Theme.gapSm }
+                    Caption { text: flow.failureText(modelData.error, modelData.destination); color: Theme.text; Layout.leftMargin: Theme.iconSize + Theme.gapSm }
                 }
             }
             RowLayout {
                 Layout.fillWidth: true
                 Caption {
-                    text: flow.untransferredCount > 0 && !flow.failures.some(f => f.error.startsWith("Missing")) ? qsTr("Files that weren't transferred are still where they were.") : ""
+                    text: flow.untransferredCount > 0 && !flow.failures.some(f => flow.originalUncertain(f.error)) ? qsTr("Files that weren't transferred are still where they were.") : ""
                     Layout.alignment: Qt.AlignVCenter
                 }
                 UiButton { id: closeResults; objectName: "transferResultsClose"; variant: "primary"; text: qsTr("Close"); onClicked: resultsDialog.close() }

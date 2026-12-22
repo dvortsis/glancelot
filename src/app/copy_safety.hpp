@@ -25,6 +25,12 @@ bool isTemporaryName(const QString& fileName);
 enum class FileIdentityMatch { Different, Same, Unknown };
 FileIdentityMatch compareFileIdentity(const QString& pathA, const QString& pathB);
 
+// Whether something has the name `path`; a link counts, wherever it points. Gone is only said when it is proven: nothing has the
+// name, and the folder it stood in still opens. A drive, share or folder that can't be reached, and a file that is still being
+// deleted, are Unknown, and Unknown is never treated as either of the others.
+enum class Presence { Present, Gone, Unknown };
+Presence presenceOf(const QString& path);
+
 // Replaces (or creates) `targetPath` with `replacementPath`, which must be on the same volume. The result keeps
 // the replaced target's protection:
 // - Windows: ReplaceFileW with a backup name, which keeps the target's attributes (hidden, system,
@@ -71,10 +77,12 @@ enum class FaultPoint {
                   // or to send a same-volume move through the file-by-file copy that another volume needs)
     NoReplaceUnsupported, // Linux only, inside renameNoReplace: true makes the filesystem have no no-replace rename
     ListFolder,  // when a source folder is opened for listing, and after each entry (bytes = entries read so far); true makes it fail
+    ReadState,   // reading a file's or folder's state, or whether it is there; true makes it unknown
     Identify,    // reading a file's or folder's identity; true makes it unknown
     BeforeCreateFolder, // inside createNewFolder, right before the system call; returning true is ignored
     SelfCheck,   // the check that a folder isn't copied into itself; true makes it find nothing (an alias it can't see)
-    RemoveSource, // a move's removal of its source after a verified cross-volume copy (simulates a locked original)
+    RemoveSource, // a move's removal of its source after a verified cross-volume copy (simulates a locked original); before
+                  // the last look at the source and the copy
     // Windows only, inside replaceFileAtomically:
     ReplaceUnsupported,  // ReplaceFileW reports ERROR_NOT_SUPPORTED, so the MoveFileExW fallback runs
     ReplacePartial,      // ReplaceFileW renamed the target to its backup name, then failed (error 1177)

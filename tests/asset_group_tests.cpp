@@ -179,6 +179,25 @@ QStringList failuresOf(const QSignalSpy& finished) {
     for (const auto& args : finished) if (!args[2].toBool()) out << QFileInfo(args[0].toString()).fileName() + ": " + args[3].toString();
     return out;
 }
+const QString kChangedCopyLeft = "a.xmp: ChangedCopyLeft: it changed while it was being moved, so it was left in place. An older copy may be in the destination.";
+const QString kUnconfirmed = "CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed.";
+const QString kSourceUnknown = "SourceUnknown: copied successfully, but the original source could not be checked.";
+const QString kUnreadable = "Unreadable: it couldn't be checked.";
+const QString kCannotWrite = "Cannot open destination file for writing.";
+struct Ran { QStringList failures, warnings; int succeeded{-1}; };
+// One transfer that copies file by file, with `hook` called at every point.
+Ran runWith(const QStringList& sources, const QString& destination, CopyMoveService::TransferMode mode, copy_safety::FaultHook hook,
+            CopyMoveService::CollisionPolicy policy = CopyMoveService::CollisionPolicy::RenameBoth) {
+    FaultHookScope scope([hook = std::move(hook)](copy_safety::FaultPoint point, const QString& path, qint64 bytes) {
+        const bool asked = hook(point, path, bytes);
+        return asked || point == copy_safety::FaultPoint::BeforeRename;
+    });
+    CopyMoveService service;
+    QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+    service.enqueueTransfer(sources, destination, mode, policy);
+    if (!QTest::qWaitFor([&] { return batch.count() == 1; }, kWait)) return {};
+    return {failuresOf(finished), warningsOf(finished), batch[0][1].toInt()};
+}
 struct LookupScope { // restores the real filesystem when a test ends, passed or not
     explicit LookupScope(detail::LookupBackend* backend) { detail::setLookupBackendForTests(backend); }
     ~LookupScope() { detail::setLookupBackendForTests(nullptr); }
@@ -1881,7 +1900,8 @@ private slots:
                                 overwrite ? CopyMoveService::CollisionPolicy::Overwrite : CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
         QCOMPARE(contents(a), append ? QByteArray("rating=1+more") : QByteArray("rating=5"));
-        QCOMPARE(failuresOf(finished), QStringList{"a.xmp: Changed: it changed while it was being moved, so it was left in place."});
+        const bool olderStays = overwrite && when != int(FaultPoint::AfterChunk); // the replaced target can't be put back
+        QCOMPARE(failuresOf(finished), QStringList{olderStays ? kChangedCopyLeft : QString("a.xmp: Changed: it changed while it was being moved, so it was left in place.")});
         QCOMPARE(finished.count(), 1);
         if (!overwrite) QVERIFY(QDir(target.path()).isEmpty()); // no outdated copy
         else QCOMPARE(contents(target.filePath("a.xmp")), when == int(FaultPoint::AfterChunk) ? QByteArray("older") : QByteArray("rating=1"));
@@ -1974,6 +1994,391 @@ private slots:
         QCOMPARE(contents(target.filePath("a.txt")), QByteArray("ours"));
         QCOMPARE(warningsOf(finished).size(), 1);
         QVERIFY(warningsOf(finished)[0].contains("could not be confirmed as a separate file"));
+    }
+
+    // ---- Round 5: a source or target is unchanged, changed, proven gone or unknown, and unknown removes nothing
+    void presenceIsOnlyGoneWhenProven() {
+        using copy_safety::Presence;
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("In/Deeper"));
+        const QString file = touch(dir, "In/a.txt", "ours");
+        QCOMPARE(copy_safety::presenceOf(file), Presence::Present);
+        QCOMPARE(copy_safety::presenceOf(dir.filePath("In")), Presence::Present);
+        QCOMPARE(copy_safety::presenceOf(QDir::rootPath()), Presence::Present);
+        QCOMPARE(copy_safety::presenceOf(dir.filePath("In/b.txt")), Presence::Gone);
+        QCOMPARE(copy_safety::presenceOf(dir.filePath("Away/a.txt")), Presence::Unknown);
+        QVERIFY(cstest::makeFolderAlias(dir.filePath("In/Deeper"), dir.filePath("link")));
+        QVERIFY(QDir().rmdir(dir.filePath("In/Deeper")));
+        QCOMPARE(copy_safety::presenceOf(dir.filePath("link")), Presence::Present); // the link, not what it points to
+        QVERIFY(cstest::removeFolderAlias(dir.filePath("link")));
+#ifdef Q_OS_WIN
+        cstest::SubstDrive drive(dir.path());
+        QVERIFY(drive.isValid());
+        const QString root = drive.root();
+        QCOMPARE(copy_safety::presenceOf(root + "b.txt"), Presence::Gone);
+        drive.remove();
+        QCOMPARE(copy_safety::presenceOf(root + "b.txt"), Presence::Unknown);
+        QCOMPARE(copy_safety::presenceOf(root), Presence::Unknown);
+#endif
+        FaultHookScope hook([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::ReadState; });
+        QCOMPARE(copy_safety::presenceOf(file), Presence::Unknown);
+    }
+    void aSourceThatCannotBeCheckedIsKept_data() {
+        using copy_safety::FaultPoint;
+        QTest::addColumn<QString>("how");
+        QTest::addColumn<int>("when");
+        QTest::addColumn<bool>("folder");
+        const std::pair<const char*, FaultPoint> points[] = {{"sync", FaultPoint::Sync}, {"after the sync", FaultPoint::SyncFolder}, {"delete", FaultPoint::RemoveSource}};
+        for (const bool folder : {false, true}) for (const auto& [name, point] : points) {
+            QTest::addRow("unreadable, %s, %s", name, folder ? "folder" : "file") << "unreadable" << int(point) << folder;
+#ifdef Q_OS_WIN
+            QTest::addRow("drive removed, %s, %s", name, folder ? "folder" : "file") << "drive" << int(point) << folder;
+            if (point == FaultPoint::Sync) continue; // it is still open, so nothing can rename or delete it
+            if (!folder) QTest::addRow("still being deleted, %s", name) << "deleting" << int(point) << folder;
+#endif
+            QTest::addRow("its folder renamed, %s, %s", name, folder ? "folder" : "file") << "renamed" << int(point) << folder;
+            QTest::addRow("another folder in its place, %s, %s", name, folder ? "folder" : "file") << "swapped" << int(point) << folder;
+            if (!folder) QTest::addRow("another file in another folder, %s", name) << "swapped with a file" << int(point) << folder;
+        }
+    }
+    void aSourceThatCannotBeCheckedIsKept() {
+        using copy_safety::FaultPoint;
+        QFETCH(QString, how);
+        QFETCH(int, when);
+        QFETCH(bool, folder);
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("Card/Album"));
+        const QString real = touch(source, "Card/Album/a.txt", "ours");
+        QString base = source.filePath("Card");
+#ifdef Q_OS_WIN
+        std::optional<cstest::SubstDrive> drive;
+        if (how == "drive") {
+            drive.emplace(base);
+            QVERIFY(drive->isValid());
+            base = drive->root().chopped(1);
+        }
+        HANDLE reader = INVALID_HANDLE_VALUE;
+        const auto close = qScopeGuard([&] { if (reader != INVALID_HANDLE_VALUE) CloseHandle(reader); });
+#endif
+        const QString album = base + "/Album", a = album + "/a.txt";
+        bool done = false;
+        const Ran ran = runWith({folder ? album : a}, target.path(), CopyMoveService::TransferMode::Move, [&](FaultPoint point, const QString& path, qint64) {
+            if (how == "unreadable" && done && point == FaultPoint::ReadState && path.startsWith(album)) return true;
+            // The first folder sync of a pasted folder comes before its files.
+            if (int(point) != when || done || (point == FaultPoint::SyncFolder && folder && !path.endsWith("Album"))) return false;
+            done = true;
+            if (how == "renamed" || how.startsWith("swapped")) {
+                const QString from = folder ? base : album;
+                if (!QDir().rename(from, source.filePath("Away"))) qWarning("rename failed");
+                if (how != "renamed") QDir().mkpath(album);
+                if (how == "swapped with a file") { QFile other(a); if (other.open(QIODevice::WriteOnly)) other.write("theirs"); }
+            }
+#ifdef Q_OS_WIN
+            if (how == "drive") drive->remove();
+            if (how == "deleting") { // the older delete, which leaves the name until the last reader closes
+                const std::wstring name = QDir::toNativeSeparators(a).toStdWString();
+                reader = CreateFileW(name.c_str(), GENERIC_READ, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+                const HANDLE handle = CreateFileW(name.c_str(), DELETE, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+                FILE_DISPOSITION_INFO gone{TRUE};
+                if (!SetFileInformationByHandle(handle, FileDispositionInfo, &gone, sizeof(gone))) qWarning("delete failed");
+                CloseHandle(handle);
+            }
+#endif
+            return false;
+        });
+        QVERIFY(done);
+        QCOMPARE(ran.failures, QStringList{});
+        QStringList expected{"a.txt: " + kSourceUnknown};
+        if (folder) expected << "Album: SourceUnknown: the original folder could not be checked.";
+        QCOMPARE(ran.warnings, expected);
+        QCOMPARE(contents(target.filePath(folder ? "Album/a.txt" : "a.txt")), QByteArray("ours")); // the only copy, for all we know
+        if (how == "renamed" || how.startsWith("swapped")) QCOMPARE(contents(source.filePath(folder ? "Away/Album/a.txt" : "Away/a.txt")), QByteArray("ours"));
+        else if (how != "deleting") QCOMPARE(contents(real), QByteArray("ours"));
+        if (how == "swapped with a file") QCOMPARE(contents(a), QByteArray("theirs"));
+    }
+    void aFolderThatCannotBeCheckedIsLeft() { // its files are safe and gone from it; the folder itself can't be read any more
+        using copy_safety::FaultPoint;
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("Album"));
+        const QString a = touch(source, "Album/a.txt", "ours"), album = source.filePath("Album");
+        const Ran ran = runWith({album}, target.path(), CopyMoveService::TransferMode::Move, [&](FaultPoint point, const QString& path, qint64) {
+            return point == FaultPoint::ReadState && path == album && !QFile::exists(a);
+        });
+        QCOMPARE(ran.failures, QStringList{});
+        QCOMPARE(ran.warnings, QStringList{"Album: SourceUnknown: the original folder could not be checked."});
+        QVERIFY(QFileInfo(album).isDir()); // nothing removed
+        QCOMPARE(contents(target.filePath("Album/a.txt")), QByteArray("ours"));
+    }
+    void anotherFolderInItsPlaceIsNotRemoved() {
+        using copy_safety::FaultPoint;
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("Album"));
+        touch(source, "Album/a.txt", "ours");
+        const QString album = source.filePath("Album");
+        bool done = false;
+        const Ran ran = runWith({album}, target.path(), CopyMoveService::TransferMode::Move, [&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::ReadState && path == album && !done && QDir(album).isEmpty()) {
+                done = true;
+                QDir().rename(album, source.filePath("Away"));
+                QDir().mkpath(album);
+            }
+            return false;
+        });
+        QVERIFY(done);
+        QCOMPARE(ran.warnings, QStringList{"Album: SourceUnknown: the original folder could not be checked."});
+        QVERIFY(QFileInfo(album).isDir());
+    }
+    // The source goes only while the copy was just seen, whole.
+    void aCopyThatCannotBeConfirmedKeepsTheSource_data() {
+        using copy_safety::FaultPoint;
+        QTest::addColumn<QString>("how");
+        QTest::addColumn<int>("when");
+        QTest::addColumn<bool>("move");
+        QTest::newRow("unreadable when it is verified, move") << "unreadable" << int(FaultPoint::Sync) << true;
+        QTest::newRow("unreadable before the delete") << "unreadable" << int(FaultPoint::RemoveSource) << true;
+        QTest::newRow("gone before the delete") << "gone" << int(FaultPoint::RemoveSource) << true;
+        QTest::newRow("edited before the delete") << "edited" << int(FaultPoint::RemoveSource) << true;
+        QTest::newRow("unreadable when it is verified, copy") << "unreadable" << int(FaultPoint::AfterChunk) << false;
+    }
+    void aCopyThatCannotBeConfirmedKeepsTheSource() {
+        using copy_safety::FaultPoint;
+        QFETCH(QString, how);
+        QFETCH(int, when);
+        QFETCH(bool, move);
+        for (const auto policy : {CopyMoveService::CollisionPolicy::RenameBoth, CopyMoveService::CollisionPolicy::Overwrite}) {
+            if (policy == CopyMoveService::CollisionPolicy::Overwrite && when != int(FaultPoint::RemoveSource)) continue; // its temporary: see below
+            QTemporaryDir source, target;
+            const QString a = touch(source, "a.txt", "ours"), copy = target.filePath("a.txt");
+            bool done = false;
+            int replaces = 0;
+            const Ran ran = runWith({a}, target.path(), move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy, [&](FaultPoint point, const QString& path, qint64) {
+                if (int(point) == when && !done) {
+                    done = true;
+                    if (how == "gone") QFile::remove(copy);
+                    if (how == "edited") touch(target, "a.txt", "theirs");
+                }
+                if (point == FaultPoint::Replace && ++replaces == 1) return true; // file by file, not the same-volume rename
+                return done && how == "unreadable" && point == FaultPoint::ReadState && path == copy;
+            }, policy);
+            QVERIFY(done);
+            QCOMPARE(ran.failures, QStringList{"a.txt: " + kUnconfirmed});
+            QCOMPARE(ran.succeeded, 0);
+            QCOMPARE(contents(a), QByteArray("ours"));
+            if (how != "gone") QCOMPARE(contents(copy), how == "edited" ? QByteArray("theirs") : QByteArray("ours"));
+        }
+    }
+    void aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere_data() {
+        QTest::addColumn<bool>("complete"); // every byte arrived, and only the sync failed
+        QTest::addColumn<QString>("source");
+        for (const bool complete : {false, true}) for (const char* state : {"there", "unreadable", "gone"})
+            QTest::addRow("%s, source %s", complete ? "complete" : "partial", state) << complete << state;
+    }
+    void aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere() {
+        using copy_safety::FaultPoint;
+        QFETCH(bool, complete);
+        QFETCH(QString, source);
+        QTemporaryDir from, target;
+        const QString a = touch(from, "a.txt", QByteArray(100000, 'x'));
+        bool failed = false;
+        const Ran ran = runWith({a}, target.path(), CopyMoveService::TransferMode::Move, [&](FaultPoint point, const QString& path, qint64 bytes) {
+            if (point == (complete ? FaultPoint::Sync : FaultPoint::Read) && bytes > 0) { failed = true; return true; }
+            if (point == FaultPoint::ReadState && failed && path == a) {
+                if (source == "gone") QFile::remove(a);
+                return source == "unreadable";
+            }
+            return false;
+        });
+        const QString copy = target.filePath("a.txt");
+        if (source == "there") {
+            QCOMPARE(ran.failures, QStringList{complete ? "a.txt: Could not save the copy to disk. Source preserved." : "a.txt: Copy verification failed. Source preserved."});
+            QVERIFY(!QFile::exists(copy));
+        } else if (complete) {
+            QCOMPARE(ran.failures, QStringList{"a.txt: " + kUnconfirmed});
+            QCOMPARE(contents(copy).size(), 100000);
+        } else {
+            QCOMPARE(ran.failures, QStringList{"a.txt: Interrupted: the source could not be checked. The unfinished copy was removed."});
+            QVERIFY(!QFile::exists(copy));
+        }
+        QCOMPARE(QFile::exists(a), source != "gone");
+    }
+    void aCopyThatStaysBehindIsSaid_data() {
+        QTest::addColumn<bool>("changed"); // the source was edited, so the copy is outdated; otherwise the sync failed
+        QTest::addColumn<bool>("heldOpen");
+        QTest::newRow("outdated, unreadable") << true << false;
+        QTest::newRow("unfinished, unreadable") << false << false;
+#ifdef Q_OS_WIN
+        QTest::newRow("outdated, open in another program") << true << true;
+        QTest::newRow("unfinished, open in another program") << false << true;
+#endif
+    }
+    void aCopyThatStaysBehindIsSaid() {
+        using copy_safety::FaultPoint;
+        QFETCH(bool, changed);
+        QFETCH(bool, heldOpen);
+        QTemporaryDir source, target;
+        const QString a = touch(source, "a.xmp", "rating=1"), copy = target.filePath("a.xmp");
+        age(a);
+        bool armed = false;
+        int reads = 0;
+#ifdef Q_OS_WIN
+        HANDLE reader = INVALID_HANDLE_VALUE;
+        const auto close = qScopeGuard([&] { if (reader != INVALID_HANDLE_VALUE) CloseHandle(reader); });
+#endif
+        const Ran ran = runWith({a}, target.path(), CopyMoveService::TransferMode::Move, [&](FaultPoint point, const QString& path, qint64) {
+            if (point == (changed ? FaultPoint::RemoveSource : FaultPoint::Sync)) {
+                armed = true;
+                if (changed) touch(source, "a.xmp", "rating=5");
+#ifdef Q_OS_WIN
+                if (heldOpen) reader = CreateFileW(QDir::toNativeSeparators(copy).toStdWString().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+#endif
+                return !changed;
+            }
+            return armed && !heldOpen && point == FaultPoint::ReadState && path == copy && ++reads > 1; // after the check before the delete
+        });
+        QVERIFY(armed);
+        QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : QString("a.xmp: CopyLeft: an unfinished copy could not be removed. Source not removed.")});
+        QCOMPARE(contents(a), changed ? QByteArray("rating=5") : QByteArray("rating=1"));
+        QCOMPARE(contents(copy), QByteArray("rating=1"));
+    }
+    void anOverwriteWithAnUnknownSourceKeepsTheNewCopy_data() {
+        QTest::addColumn<bool>("replaceFails");
+        QTest::newRow("replaced") << false;
+        QTest::newRow("the replace fails") << true;
+    }
+    void anOverwriteWithAnUnknownSourceKeepsTheNewCopy() {
+        using copy_safety::FaultPoint;
+        QFETCH(bool, replaceFails);
+        QTemporaryDir source, target;
+        const QString a = touch(source, "a.txt", "ours");
+        touch(target, "a.txt", "older");
+        bool armed = false;
+        FaultHookScope hook([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::Sync) armed = true;
+            if (point == FaultPoint::Replace) return !armed || replaceFails; // the first try is the same-volume rename
+            return armed && point == FaultPoint::ReadState && path == a;
+        });
+        CopyMoveService service;
+        QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+        service.enqueueTransfer({a}, target.path(), CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::Overwrite);
+        QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
+        QCOMPARE(contents(a), QByteArray("ours"));
+        if (replaceFails) {
+            QCOMPARE(failuresOf(finished).size(), 1);
+            QVERIFY2(failuresOf(finished)[0].contains("The copy is kept as " + QDir::toNativeSeparators(target.filePath("a (2).txt"))), qPrintable(failuresOf(finished)[0]));
+            QCOMPARE(contents(target.filePath("a.txt")), QByteArray("older"));
+            QCOMPARE(contents(target.filePath("a (2).txt")), QByteArray("ours"));
+            QCOMPARE(cstest::entriesIn(target.path()).size(), 2); // no temporary, which a later sweep would delete
+        } else {
+            QCOMPARE(warningsOf(finished), QStringList{"a.txt: " + kSourceUnknown});
+            QCOMPARE(contents(target.filePath("a.txt")), QByteArray("ours"));
+        }
+    }
+    void aReplaceThatCannotCheckItsFilesRemovesNothing() {
+        using copy_safety::FaultPoint;
+        QTemporaryDir dir;
+        const QString fresh = touch(dir, "fresh.txt", "ours"), old = touch(dir, "old.txt", "older");
+        QString error;
+        bool displaced = false;
+#ifdef Q_OS_WIN
+        const auto isBackup = [](const QString& path) { return QFileInfo(path).fileName().startsWith(".~gb"); };
+        {
+            FaultHookScope hook([&](FaultPoint point, const QString& path, qint64) { return point == FaultPoint::ReadState && isBackup(path); });
+            QVERIFY(!copy_safety::replaceFileAtomically(fresh, old, &error, &displaced)); // the backup's name may be taken
+            QVERIFY(!displaced);
+            QCOMPARE(contents(old), QByteArray("older"));
+        }
+        bool set = false;
+        FaultHookScope hook([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::ReplacePartial) return set = true;
+            return set && point == FaultPoint::ReadState && isBackup(path);
+        });
+        QVERIFY(!copy_safety::replaceFileAtomically(fresh, old, &error, &displaced));
+        QVERIFY(displaced); // so the caller never says "Original kept"
+        QVERIFY2(error.contains("may be kept as"), qPrintable(error));
+        QByteArray kept;
+        for (const QString& name : cstest::entriesIn(dir.path())) if (name.startsWith(".~gb")) kept = contents(dir.filePath(name));
+        QCOMPARE(kept, QByteArray("older"));
+#else
+        QVERIFY(QFile::remove(old));
+        QVERIFY(cstest::makeFileSymlink("old.txt", old)); // a link to itself: stat fails, but not because nothing is there
+        QVERIFY(!copy_safety::replaceFileAtomically(fresh, old, &error, &displaced));
+        QVERIFY(QFileInfo(old).isSymLink());
+#endif
+        QCOMPARE(contents(fresh), QByteArray("ours"));
+    }
+    void aSourceThatCannotBeReadIsNotCalledMissing() {
+        using copy_safety::FaultPoint;
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("Album") && QDir(source.path()).mkpath("Elsewhere/In"));
+        const QString a = touch(source, "a.txt", "ours"), album = source.filePath("Album");
+        const auto nothing = [](FaultPoint, const QString&, qint64) { return false; };
+        const auto mode = CopyMoveService::TransferMode::Move;
+        QCOMPARE(runWith({source.filePath("b.txt")}, target.path(), mode, nothing).failures, QStringList{"b.txt: Missing: it no longer exists."});
+        QCOMPARE(runWith({source.filePath("Away/b.txt")}, target.path(), mode, nothing).failures, QStringList{"b.txt: " + kUnreadable});
+        QCOMPARE(runWith({a}, target.path(), mode, [&](FaultPoint point, const QString& path, qint64) { return point == FaultPoint::ReadState && path == a; }).failures,
+                 QStringList{"a.txt: " + kUnreadable});
+        QCOMPARE(runWith({album}, target.path(), mode, [&](FaultPoint point, const QString& path, qint64) {
+            return (point == FaultPoint::ReadState || point == FaultPoint::ListFolder) && path == album; }).failures, QStringList{"Album: " + kUnreadable});
+        // A link whose target is in a folder that can't be opened: nobody can say the target is gone.
+        const QString link = source.filePath("link");
+        QVERIFY(cstest::makeFolderAlias(source.filePath("Elsewhere/In"), link));
+        const auto removeLink = qScopeGuard([&] { cstest::removeFolderAlias(link); });
+        QVERIFY(QDir(source.filePath("Elsewhere")).removeRecursively());
+        QCOMPARE(runWith({link}, target.path(), CopyMoveService::TransferMode::Copy, nothing).failures, QStringList{"link: " + kUnreadable});
+        QVERIFY(QDir(source.path()).mkpath("Elsewhere"));
+        QCOMPARE(runWith({link}, target.path(), CopyMoveService::TransferMode::Copy, nothing).failures, QStringList{"link: BrokenLink: what this link points to no longer exists."});
+        QCOMPARE(contents(a), QByteArray("ours"));
+        QVERIFY(QDir(target.path()).isEmpty()); // nothing is made for an item that can't be read
+    }
+    void aTargetThatCannotBeCheckedIsNeitherFreeNorTaken() {
+        using copy_safety::FaultPoint;
+        using Policy = CopyMoveService::CollisionPolicy;
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("Album"));
+        const QString a = touch(source, "a.txt", "ours");
+        touch(source, "Album/p.txt", "ours");
+        const auto unreadable = [&](FaultPoint point, const QString& path, qint64) { return point == FaultPoint::ReadState && path.startsWith(target.path() + "/"); };
+        for (const auto policy : {Policy::RenameBoth, Policy::Skip, Policy::Overwrite}) for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move}) {
+            QCOMPARE(runWith({a}, target.path(), mode, unreadable, policy).failures, QStringList{"a.txt: " + kCannotWrite}); // Skip said nothing
+            QCOMPARE(runWith({source.filePath("Album")}, target.path(), mode, unreadable, policy).failures, QStringList{"Album: " + kCannotWrite});
+        }
+        QCOMPARE(contents(a), QByteArray("ours"));
+        QCOMPARE(contents(source.filePath("Album/p.txt")), QByteArray("ours"));
+        QVERIFY(QDir(target.path()).isEmpty());
+        // A folder still to be made is free, as before.
+        QCOMPARE(runWith({source.filePath("Album")}, target.filePath("New/Deeper"), CopyMoveService::TransferMode::Copy, [](FaultPoint, const QString&, qint64) { return false; }).failures, QStringList{});
+        QCOMPARE(contents(target.filePath("New/Deeper/Album/p.txt")), QByteArray("ours"));
+    }
+    void aPlanSaysUnreadableNotGone() {
+        using copy_safety::FaultPoint;
+        QTemporaryDir source, target;
+        QVERIFY(QDir(source.path()).mkpath("In") && QDir(source.path()).mkpath("Album"));
+        const QString a = touch(source, "In/a.txt", "ours"), b = touch(source, "b.jpg", "ours");
+        touch(source, "b.xmp", "ours");
+        CopyMoveService service;
+        QCOMPARE(planOf(service, {source.filePath("gone.txt")}, target.path(), "file")["rejected"].toList().at(0).toMap()["reason"].toString(), QString("missing"));
+        QCOMPARE(planOf(service, {source.filePath("Away/a.txt")}, target.path(), "file")["rejected"].toList().at(0).toMap()["reason"].toString(), QString("inaccessible"));
+        const auto confirm = [&](const QStringList& paths, const QString& scope, const std::function<void()>& between, copy_safety::FaultHook hook) {
+            const QVariantMap plan = planOf(service, paths, target.path(), scope, CopyMoveService::TransferMode::Move);
+            between();
+            FaultHookScope guard(std::move(hook));
+            QSignalSpy batch(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
+            if (!service.confirmTransfer(plan["id"].toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth)) return QStringList{"not confirmed"};
+            if (!QTest::qWaitFor([&] { return batch.count() == 1; }, kWait)) return QStringList{"timeout"};
+            QStringList out = failuresOf(finished);
+            out.sort();
+            return out;
+        };
+        const auto nothing = [](FaultPoint, const QString&, qint64) { return false; };
+        QCOMPARE(confirm({a}, "file", [&] { QDir().rename(source.filePath("In"), source.filePath("Away")); }, nothing), QStringList{"a.txt: " + kUnreadable});
+        const auto targetUnreadable = [&](FaultPoint point, const QString& path, qint64) { return point == FaultPoint::ReadState && path == target.filePath("b.xmp"); };
+        QCOMPARE(confirm({b}, "asset", [] {}, targetUnreadable), (QStringList{"b.jpg: " + kCannotWrite, "b.xmp: " + kCannotWrite})); // never half an asset
+        // The confirmed destination is gone: its drive may be, so it isn't made again.
+        QCOMPARE(confirm({source.filePath("Album")}, "file", [&] { QDir(target.path()).removeRecursively(); }, nothing), QStringList{"Album: " + kCannotWrite});
+        QVERIFY(!QFileInfo::exists(target.path()));
+        QCOMPARE(contents(b), QByteArray("ours"));
+        QCOMPARE(contents(source.filePath("Away/a.txt")), QByteArray("ours"));
+        QVERIFY(QFileInfo(source.filePath("Album")).isDir());
     }
 
     // ---- Round 4, B-2: a folder that can't be listed is a failure, never an empty folder

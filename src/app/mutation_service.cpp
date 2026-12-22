@@ -323,6 +323,7 @@ bool MutationService::confirmRename(quint64 id) {
         if (state != assets::detail::SnapshotState::Same) {
             return {{"success", false}, {"oldPath", plan.source}, {"newPath", QString()},
                     {"error", state == assets::detail::SnapshotState::Missing ? QStringLiteral("Missing: it no longer exists.")
+                            : state == assets::detail::SnapshotState::Unknown ? QStringLiteral("Unreadable: it couldn't be checked, so it wasn't renamed.")
                                                                               : QStringLiteral("Changed: it changed after the preview, so it wasn't renamed.")}};
         }
         return performRename(plan.source, plan.newName);
