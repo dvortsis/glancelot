@@ -80,7 +80,9 @@ ApplicationWindow {
     property string changedStatus: ""
     readonly property bool changedUnread: changedPath.length > 0 && changedPath === viewer.filePath && !viewer.imageReady && viewer.imageWidth > 0
     property real keptZoom: 0 // zoom lock: the magnification from before a failed open, for the next photo that opens
-    readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate"]
+    readonly property bool pictureShown: viewer.imageWidth > 0 // the zoom, Fit and Rotate buttons, keys and command search share this
+    readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual"]
+    function needsPicture(id) { return !pictureShown && pictureCommands.indexOf(id) >= 0 }
     function plainStatus(text) { return text.replace(/^Safe mode · /, "") }
     function noteFailure() { failureStatus = viewer.status; failurePath = viewer.filePath }
     Connections {
@@ -541,7 +543,7 @@ ApplicationWindow {
     }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {
-        if (commandBlockedReason(id).length || (openFailed && pictureCommands.indexOf(id) >= 0)) return false
+        if (commandBlockedReason(id).length || needsPicture(id)) return false
         const scope = scopeOf(id)
         // A pane's commands act only while that pane owns keys: a tree that has focus keeps the canvas and grid keys quiet.
         if (scope === "canvas") return !gridScope && focusRegion !== "tree"
@@ -552,7 +554,7 @@ ApplicationWindow {
     // Explicit routes (toolbar, command search, menus) are looser than keys only in the combined view, where a canvas
     // command runs whichever pane has focus.
     function routeAllows(id) {
-        if (commandBlockedReason(id).length) return false
+        if (commandBlockedReason(id).length || needsPicture(id)) return false
         const scope = scopeOf(id)
         if (scope === "canvas") return !gridMode || isDetached("preview")
         if (scope === "grid") return paneAvailable("grid")
@@ -564,6 +566,7 @@ ApplicationWindow {
         const blocked = commandBlockedReason(id)
         if (blocked.length) return blocked
         const scope = scopeOf(id)
+        if (needsPicture(id) && (!gridMode || isDetached("preview"))) return qsTr("No photo is shown")
         return scope === "canvas" ? qsTr("Not in grid view") : scope === "grid" ? qsTr("Needs the folder grid") : scope === "tree" ? qsTr("Needs the folder tree") : ""
     }
     // Keys the grid and tree handle themselves are unbound commands; menus still show them.
@@ -1232,9 +1235,11 @@ ApplicationWindow {
         ChangedPhotoNotice {
             readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
             x: area.x + (area.width - width) / 2
-            y: area.y + Theme.gapLg
+            readonly property real y0: area.height < 200 * Theme.textScale ? Theme.gapXs : Theme.gapLg
+            y: area.y + y0
             z: 2
             availableWidth: area.width - 2 * Theme.gapMd
+            availableHeight: area.height - 2 * y0
             text: app.plainStatus(app.changedStatus)
             visible: app.changedUnread && app.paneAvailable("preview")
         }
@@ -2047,7 +2052,7 @@ ApplicationWindow {
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
-        onNoticeRequested: text => deleteFlow.showNotice(text)
+        onNoticeRequested: text => deleteFlow.showNotice(text, "info") // TransferFlow sends only refusals here
     }
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud
@@ -2135,13 +2140,13 @@ ApplicationWindow {
                 visible: !app.gridMode
                 text: viewer.imageWidth > 0 ? qsTr("%1%").arg(Math.round(canvas.zoom*100)) : "–"
                 font.features: { "tnum": 1 }
-                enabled: viewer.imageWidth > 0
+                enabled: app.pictureShown
                 onClicked: app.invoke("actual")
                 tip: app.withShortcut(qsTr("Actual size: one image pixel per display pixel"), "actual")
                 Accessible.name: viewer.imageWidth > 0 ? qsTr("Zoom %1 percent. Show actual size").arg(Math.round(canvas.zoom*100)) : qsTr("Actual size")
             }
-            UiButton { text: qsTr("Fit"); visible: !app.gridMode; enabled: viewer.imageWidth > 0; onClicked: app.invoke("fit"); tip: app.withShortcut(qsTr("Fit without enlarging"), "fit") }
-            UiButton { text: qsTr("Rotate"); visible: !app.gridMode && app.width > 680; enabled: viewer.imageWidth > 0; onClicked: app.invoke("rotate"); tip: app.withShortcut(qsTr("Rotate the view clockwise"), "rotate") }
+            UiButton { text: qsTr("Fit"); visible: !app.gridMode; enabled: app.pictureShown; onClicked: app.invoke("fit"); tip: app.withShortcut(qsTr("Fit without enlarging"), "fit") }
+            UiButton { text: qsTr("Rotate"); visible: !app.gridMode && app.width > 680; enabled: app.pictureShown; onClicked: app.invoke("rotate"); tip: app.withShortcut(qsTr("Rotate the view clockwise"), "rotate") }
             UiButton {
                 text: qsTr("Info")
                 visible: !app.gridMode

@@ -33,7 +33,7 @@ Item {
     property int movedCount: 0
     property var failures: []
     property string noticeText: ""
-    property string noticeKind: "success" // "success", "info" (nothing happened, and why) or "alert" (something went wrong)
+    property string noticeKind: "info" // "info" (nothing happened, and why), "alert" (something went wrong) or "success"
     // Folders where every requested item was on a read-only volume; the grid disables its action there.
     property var readOnlyFolders: ({})
     readonly property bool compactHeight: host ? host.height < 480 : false
@@ -97,7 +97,7 @@ Item {
     // Entry point for every origin (grid header, tree row menu, command). Nothing is touched until confirm.
     function request(paths, origin, folder) {
         if (!paths || paths.length === 0) return
-        if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish.", "info"); return }
+        if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish."); return }
         summary = null; stopping = false; done = 0; total = 0
         scope = "file"; replanning = false
         requestPaths = paths; requestOrigin = origin
@@ -133,14 +133,14 @@ Item {
         planId = 0
         if (phase !== "executing") phase = ""
     }
-    function showNotice(text, kind) { noticeKind = kind || "success"; noticeText = text; noticeTimer.restart() }
+    function showNotice(text, kind) { noticeKind = kind || "info"; noticeText = text; noticeTimer.restart() }
     Connections {
         target: viewer
         function onViewCommand(id) {
             // qsTranslate: these notices stay in the catalog's Main context, where they are already translated.
             if (id === "delete-selection") {
                 const blocked = flow.host.commandBlockedReason(id)
-                if (blocked.length) { flow.showNotice(blocked, "info"); return }
+                if (blocked.length) { flow.showNotice(blocked); return }
                 const treeFolder = flow.treePane.currentSelectedFolder()
                 if (treeFolder.length > 0) {
                     flow.request([treeFolder], "tree", "")
@@ -150,19 +150,19 @@ Item {
                     } else if (flow.host.workspace._previewShown && viewer.filePath.length > 0) {
                         flow.request([viewer.filePath], "command", viewer.directory)
                     } else {
-                        flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName), "info")
+                        flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
                     }
                 } else if (viewer.filePath.length > 0) {
                     flow.request([viewer.filePath], "command", viewer.directory)
                 } else {
-                    flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName), "info")
+                    flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
                 }
             }
             else if (id === "delete-current-file") {
                 if (viewer.filePath.length > 0) {
                     flow.request([viewer.filePath], "command", viewer.directory)
                 } else {
-                    flow.showNotice(qsTranslate("Main", "No photo is currently open to move to the %1.").arg(flow.trashName), "info")
+                    flow.showNotice(qsTranslate("Main", "No photo is currently open to move to the %1.").arg(flow.trashName))
                 }
             }
             else if (id === "delete-current-folder") {
@@ -170,7 +170,7 @@ Item {
                 if (folder.length > 0) {
                     flow.request([folder], "command", "")
                 } else {
-                    flow.showNotice(qsTranslate("Main", "No folder is currently open to move to the %1.").arg(flow.trashName), "info")
+                    flow.showNotice(qsTranslate("Main", "No folder is currently open to move to the %1.").arg(flow.trashName))
                 }
             }
         }
@@ -206,7 +206,7 @@ Item {
             flow.phase = ""
             if (confirmDialog.visible) confirmDialog.close()
             if (failed.length === 0)
-                flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName))
+                flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName), "success")
             else resultsDialog.open()
         }
     }

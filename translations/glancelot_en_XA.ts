@@ -906,6 +906,10 @@
         <translation>[Drîvés çàñ&apos;t bé mõvéd tõ thé %1.]</translation>
     </message>
     <message>
+        <source>No photo is shown</source>
+        <translation>[Ñõ phõtõ îs shõwñ]</translation>
+    </message>
+    <message>
         <source>Not in grid view</source>
         <translation>[Ñõt îñ grîd vîéw]</translation>
     </message>

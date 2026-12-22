@@ -8,6 +8,7 @@
 #include "fs_revision.hpp"
 #include "fs_source_token.hpp"
 #include "fs_monitor.hpp"
+#include "decode_client.hpp"
 #include "io_job_lease.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "glancelot/io_scheduler.hpp"
@@ -142,12 +143,18 @@ private slots:
         QVERIFY(fixture.configure({{"color","#00ff00"}}));viewer.open(fixture.path("b.png"));
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),5000);
         QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::green));
+        QTemporaryDir traces;const auto traceFile=traces.filePath("trace.txt");const auto oldTrace=qgetenv("GLANCELOT_TRACE_FILE");
+        qputenv("GLANCELOT_TRACE_FILE",traceFile.toUtf8());
+        const auto restoreTrace=qScopeGuard([&]{if(oldTrace.isEmpty())qunsetenv("GLANCELOT_TRACE_FILE");else qputenv("GLANCELOT_TRACE_FILE",oldTrace);});
         QVERIFY(fixture.configure(reply));viewer.previous();
         QTRY_COMPARE_WITH_TIMEOUT(revisions,1,5000);QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading(),5000);
         QVERIFY(!viewer.imageReady());QVERIFY(!viewer.isLastDecodeCacheHit());
         // FAILED-OPEN-CLEAR: previous() went to a.png while b.png was on screen, so this is a failed open: b.png's pixels go.
         QVERIFY(viewer.image().isNull());
         QCOMPARE(viewer.status(),QString("Something went wrong while opening this photo. Open it again, or choose another photo."));
+        // Several failures share that sentence; the trace says that the revision check is the one that refused.
+        QFile trace(traceFile);QVERIFY(trace.open(QIODevice::ReadOnly));
+        QVERIFY(trace.readAll().contains("failure detail: "+QByteArray::number(int(glancelot::detail::DecodeFailure::InvalidRevision))+" "));
         QVERIFY(fixture.configure({{"color","blue"}}));viewer.open(fixture.path("c.png"));
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),5000);
         QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));
