@@ -33,6 +33,7 @@ Behaviour that also changes:
 
 - A RAW file with several directories no longer gets a page bar.
 - A PNG or JPEG file with a RAW name no longer shows a size in the pane.
+- A TIFF-based RAW file whose directories lie beyond the first 256 KiB no longer shows a size. The pane reads only that much of a file, while the TIFF reader could look anywhere in it. The camera fields already had this limit.
 - A file in an unlisted format no longer shows a format or a size in the pane. The viewer could not display it before either.
 
 ## Decisions taken
@@ -82,24 +83,29 @@ format_tests              Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted,
 
 ## Time per photo
 
-Microseconds, before → after. Ten alternating rounds of 150 loads; each round gives its 10th percentile, and the table has the lowest and the middle round. Release build, performance cores, in a build slot, so other builds could be running.
+Microseconds, as lowest / median / highest of 12 alternating rounds; each round gives the 10th percentile of 150 loads. Release build, performance cores, under the gate lock with nothing else building.
 
-| File | Pane, lowest | Pane, middle | Animation check, lowest | Animation check, middle |
+| File | Pane before | Pane after | Animation check before | Animation check after |
 |---|---|---|---|---|
-| JPEG, 24 MP | 134 → 101 | 185 → 115 | 104 → 109 | 132 → 135 |
-| PNG | 103 → 97 | 135 → 118 | 119 → 115 | 140 → 160 |
-| TIFF, 24 MP | 141 → 137 | 172 → 186 | 176 → 156 | 211 → 217 |
-| WebP | 95 → 103 | 125 → 208 | 115 → 120 | 138 → 151 |
-| TIFF named NEF | 132 → 72 | 157 → 101 | 158 → 60 | 193 → 74 |
+| JPEG, 24 MP | 78 / 94 / 180 | 75 / 174 / 202 | 81 / 94 / 118 | 84 / 98 / 108 |
+| PNG | 74 / 95 / 193 | 78 / 92 / 191 | 88 / 106 / 133 | 93 / 104 / 115 |
+| TIFF, 24 MP | 108 / 132 / 155 | 115 / 134 / 148 | 128 / 151 / 174 | 126 / 146 / 167 |
+| WebP | 84 / 188 / 203 | 76 / 164 / 198 | 91 / 112 / 230 | 88 / 105 / 117 |
+| TIFF named NEF | 107 / 129 / 161 | 60 / 69 / 81 | 133 / 148 / 209 | 45 / 52 / 56 |
 
-The rounds of one version differ by more than the two versions do, except for RAW, which is faster. The middle WebP pane figure is the largest increase, 83 µs; its lowest round differs by 8 µs. Loading the frames of an animated file was not timed; that code did not change.
+- RAW is faster, because the file is opened once and only its header is read.
+- For the other files the ranges overlap and the lowest values are within 8 µs of each other.
+- The JPEG pane median is 80 µs higher after the change. The ranges are nearly the same (78 to 180 and 75 to 202), and an earlier comparison, in a build slot, had it 70 µs lower instead. So this comparison shows no steady cost for JPEG, but it can't rule out one smaller than that spread.
+- Loading the frames of an animated file was not timed; that code did not change.
 
 ## Unverified
 
-- Real camera files of any make.
+- **Real camera files: this part of the task is not met.** The repository has none.
+- The decoder's thumbnail path on this PC: the `thumbnails` test was not run here. `format_tests` covers only the path for whole photos; the hosted runs cover both.
 - Linux and the hosted Windows run, until the PR's checks finish.
 - The full gate.
 
 ## Open questions for the lead
 
-None.
+1. Are there real RAW samples to record before and after for?
+2. Should the pane look further into a RAW file whose directories lie beyond the first 256 KiB?
