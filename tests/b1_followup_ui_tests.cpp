@@ -508,7 +508,7 @@ private slots:
         QVERIFY(left.startsWith(".tmp_rename_"));
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "renameError") && shown(h, "renameError")->property("text").toString().contains(left), kWait);
         QTest::keyClick(h.window, 'b'); // typing no longer clears it, because the message is all that says where the file is
-        QVERIFY(shown(h, "renameError")->property("text").toString().contains(left));
+        QVERIFY(shown(h, "renameError") && shown(h, "renameError")->property("text").toString().contains(left));
         QVERIFY(!flow->property("renameAllowed").toBool());
     }
 };
