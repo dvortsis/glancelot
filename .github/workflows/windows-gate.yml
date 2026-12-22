@@ -28,19 +28,19 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Windows native fixture hold
         run: |
           git merge-base --is-ancestor 334065e HEAD
           if ($LASTEXITCODE) { throw 'The gated commit must contain merge 334065e' }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - name: Cache Qt 6.8.3 msvc2022_64
         id: qt-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: C:\Qt
           key: qt-6.8.3-win64_msvc2022_64-qtbase-qtdeclarative-qtshadertools-qtimageformats-aqt3.3.0
@@ -55,19 +55,21 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $logs = Join-Path $env:RUNNER_TEMP 'gate-logs'; New-Item -ItemType Directory -Force $logs | Out-Null
           "GATE_LOGS=$logs" >> $env:GITHUB_ENV
-          try { & ./scripts/build.ps1 -BuildDir build-hosted -QtRoot C:\Qt\6.8.3\msvc2022_64 -Test *>&1 | Tee-Object -FilePath (Join-Path $logs 'hosted-windows.log'); $ok = $true }
+          try { & ./scripts/build.ps1 -BuildDir build-hosted -QtRoot C:\Qt\6.8.3\msvc2022_64 -Test -CtestArgs @('--output-junit', 'ctest-junit.xml') *>&1 | Tee-Object -FilePath (Join-Path $logs 'hosted-windows.log'); $ok = $true }
           catch { "$_" | Tee-Object -Append -FilePath (Join-Path $logs 'hosted-windows.log'); $ok = $false }
           Copy-Item -ErrorAction SilentlyContinue build-hosted/Testing/Temporary/LastTest.log (Join-Path $logs 'hosted-LastTest.log')
+          Copy-Item -ErrorAction SilentlyContinue build-hosted/ctest-junit.xml (Join-Path $logs 'hosted-ctest-junit.xml')
           $results = Join-Path $logs 'hosted-results'; New-Item -ItemType Directory -Force $results | Out-Null
           Copy-Item -ErrorAction SilentlyContinue build-hosted/*results*.txt $results
           $summary = @("## Hosted Windows (advisory) for ``${{ github.ref_name }}`` at ``${{ github.sha }}``", '', "Result: $(if ($ok) {'PASS'} else {'FAIL'})", '', '```')
           $summary += Select-String -Path (Join-Path $logs 'hosted-windows.log') -Pattern 'tests passed|tests failed|\*\*\*Failed|\*\*\*Timeout|Test +#\d+: .*(Failed|Timeout)' | ForEach-Object { $_.Line.Trim() }
-          $summary += '```'
+          $summary += '```', ''
           $summary -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          python scripts/ci/ctest_report.py --build-dir build-hosted --title 'Hosted Windows tests'
           if (-not $ok) { throw 'Hosted Windows build/test failed' }
       - name: Upload logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hosted-windows-logs-${{ github.run_id }}
           path: ${{ env.GATE_LOGS }}
@@ -78,35 +80,70 @@ jobs:
     runs-on: [self-hosted, windows, glancelot-gate]
     timeout-minutes: 240
     env:
-      MAIN_CHECKOUT: C:\src\Github\Glancelot
       GATE_SHA: ${{ github.sha }}
       GATE_REF: ${{ github.ref_name }}
       RUN_DOCKER: ${{ github.event_name == 'push' || inputs.docker }}
+      # Opt-in suites the gate machine can run (docs/CI-GATE-RUNNER.md, audit F-020). The Recycle Bin smoke tests
+      # trash a few GUID-named generated files. The cross-volume move test runs when the repository variable names
+      # a writable folder on a second local volume, and skips otherwise.
+      GLANCELOT_TRASH_SMOKE: '1'
+      GLANCELOT_CROSS_VOLUME_DIR: ${{ vars.GLANCELOT_CROSS_VOLUME_DIR }}
     defaults:
       run:
         shell: pwsh
     steps:
-      - name: Prepare worktree of the main checkout at the pushed commit
+      # The runner's own checkout of the pushed commit: nothing depends on where any other checkout lives.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          clean: true
+      - name: Windows native fixture hold
+        run: |
+          git merge-base --is-ancestor 334065e HEAD
+          if ($LASTEXITCODE) { throw 'Windows native fixture hold: the gated commit must contain merge 334065e' }
+      - name: Qt 6.8.3 msvc2022_64 (runner-local, installed once)
         run: |
           $ErrorActionPreference = 'Stop'
-          $tree = Join-Path $env:MAIN_CHECKOUT ".worktrees\ci-gate-$env:GITHUB_RUN_ID"
-          git -C $env:MAIN_CHECKOUT fetch --quiet origin $env:GATE_SHA
-          if ($LASTEXITCODE) { throw 'fetch failed' }
-          git -C $env:MAIN_CHECKOUT merge-base --is-ancestor 334065e $env:GATE_SHA
-          if ($LASTEXITCODE) { throw 'Windows native fixture hold: the gated commit must contain merge 334065e' }
-          git -C $env:MAIN_CHECKOUT worktree add --detach $tree $env:GATE_SHA
-          if ($LASTEXITCODE) { throw 'worktree add failed' }
-          "GATE_TREE=$tree" >> $env:GITHUB_ENV
+          $root = Join-Path $env:RUNNER_TOOL_CACHE 'glancelot-qt'
+          $qt = Join-Path $root '6.8.3\msvc2022_64'
+          # Written only after aqt exits 0, so an interrupted or failed install is never reused.
+          $marker = Join-Path $qt 'glancelot-install-complete'
+          $proof = @('lib\cmake\Qt6\Qt6Config.cmake', 'bin\Qt6Core.dll', 'lib\cmake\Qt6Quick\Qt6QuickConfig.cmake', 'lib\cmake\Qt6ShaderTools\Qt6ShaderToolsConfig.cmake',
+                     'plugins\imageformats\qwebp.dll', 'plugins\imageformats\qtiff.dll')
+          $complete = { -not @($proof | Where-Object { -not (Test-Path -LiteralPath (Join-Path $qt $_)) }) }
+          if (-not ((Test-Path -LiteralPath $marker) -and (& $complete))) {
+              $venv = Join-Path $env:RUNNER_TOOL_CACHE 'glancelot-aqt-3.3.0'
+              $py = Join-Path $venv 'Scripts\python.exe'
+              $aqt = if (Test-Path -LiteralPath $py) { & $py -c "import importlib.metadata as m; print(m.version('aqtinstall'))" 2>$null }
+              if ("$aqt".Trim() -ne '3.3.0') {
+                  python -m venv --clear $venv; if ($LASTEXITCODE) { throw 'venv failed' }
+                  & $py -m pip install --disable-pip-version-check aqtinstall==3.3.0
+                  if ($LASTEXITCODE) { throw 'aqtinstall install failed' }
+              }
+              $installed = $false
+              # download.qt.io has served a corrupted qtbase archive to this machine; aqt checks every hash, so a
+              # mirror is only a fallback for availability, never for trust.
+              foreach ($base in @('', 'https://qt.mirror.constant.com/')) {
+                  if (Test-Path -LiteralPath $qt) { Remove-Item -Recurse -Force -LiteralPath $qt }
+                  $baseArgs = if ($base) { @('--base', $base) } else { @() }
+                  & $py -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O $root @baseArgs -m qtshadertools qtimageformats --archives qtbase qtdeclarative qtshadertools qtimageformats
+                  if ($LASTEXITCODE -eq 0 -and (& $complete)) { Set-Content -LiteralPath $marker '6.8.3 aqt 3.3.0'; $installed = $true; break }
+                  Write-Warning "Qt install from '$(if ($base) { $base } else { 'download.qt.io' })' failed"
+              }
+              if (-not $installed) { throw "Qt install in $qt failed from every source" }
+          }
+          "GATE_QT=$qt" >> $env:GITHUB_ENV
       - name: Full gates under the machine gate lock
         run: |
           $ErrorActionPreference = 'Stop'
           $logs = Join-Path $env:RUNNER_TEMP 'gate-logs'; New-Item -ItemType Directory -Force $logs | Out-Null
           "GATE_LOGS=$logs" >> $env:GITHUB_ENV
-          Set-Location $env:GATE_TREE
           $result = @{}  # mutated inside the locked block (dynamic scope)
-          & (Join-Path $env:MAIN_CHECKOUT 'scripts\gate-lock.ps1') -Branch "ci/$env:GATE_REF" -Run {
+          # The lock directory is machine-wide (scripts/lock-common.ps1), so this run serialises with every local
+          # build slot and gate on this machine.
+          & ./scripts/gate-lock.ps1 -Branch "ci/$env:GATE_REF" -Run {
               $start = Get-Date
-              try { & ./scripts/build.ps1 -BuildDir build-ci -Test *>&1 | Tee-Object -FilePath (Join-Path $logs 'windows-gate.log'); $result.windows = $true }
+              try { & ./scripts/build.ps1 -BuildDir build-ci -QtRoot $env:GATE_QT -Test -CtestArgs @('--output-junit', 'ctest-junit.xml') *>&1 | Tee-Object -FilePath (Join-Path $logs 'windows-gate.log'); $result.windows = $true }
               catch { "$_" | Tee-Object -Append -FilePath (Join-Path $logs 'windows-gate.log'); $result.windows = $false }
               $result.windowsSeconds = [int]((Get-Date) - $start).TotalSeconds
               if ($result.windows -and $env:RUN_DOCKER -eq 'true') {
@@ -119,27 +156,25 @@ jobs:
               }
           }
           Copy-Item -ErrorAction SilentlyContinue build-ci/Testing/Temporary/LastTest.log (Join-Path $logs 'windows-LastTest.log')
+          Copy-Item -ErrorAction SilentlyContinue build-ci/ctest-junit.xml (Join-Path $logs 'windows-ctest-junit.xml')
           # QTest writes its failure details to the per-test results files; LastTest.log shows no QTest output here.
           $results = Join-Path $logs 'windows-results'; New-Item -ItemType Directory -Force $results | Out-Null
           Copy-Item -ErrorAction SilentlyContinue build-ci/*results*.txt $results
           $summary = @("## Gate for ``$env:GATE_REF`` at ``$env:GATE_SHA``", '',
               "- Windows ``scripts/build.ps1 -Test``: $(if ($result.windows) {'PASS'} else {'FAIL'}) ($($result.windowsSeconds)s)")
           if ($env:RUN_DOCKER -eq 'true') { $summary += "- Docker build gate: $(if ($null -eq $result.docker) {'not run'} elseif ($result.docker) {'PASS'} else {'FAIL'}) ($($result.dockerSeconds)s)" }
+          $summary += "- Opt-in suites: Recycle Bin smoke requested; cross-volume $(if ($env:GLANCELOT_CROSS_VOLUME_DIR) {'requested (copy_move-results.txt shows whether it ran or skipped)'} else {'off (no GLANCELOT_CROSS_VOLUME_DIR variable)'})"
           $summary += '', '```'
           $summary += Select-String -Path (Join-Path $logs 'windows-gate.log') -Pattern 'tests passed|tests failed|\*\*\*Failed|\*\*\*Timeout|Test +#\d+: .*(Failed|Timeout)' | ForEach-Object { $_.Line.Trim() }
-          $summary += '```'
+          $summary += '```', ''
           $summary -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          python scripts/ci/ctest_report.py --build-dir build-ci --title 'Gate tests'
           if (-not $result.windows) { throw 'Windows gate failed' }
           if ($env:RUN_DOCKER -eq 'true' -and -not $result.docker) { throw 'Docker gate failed' }
       - name: Upload gate logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gate-logs-${{ github.run_id }}
           path: ${{ env.GATE_LOGS }}
           if-no-files-found: ignore
-      - name: Remove worktree
-        if: always()
-        run: |
-          if ($env:GATE_TREE) { git -C $env:MAIN_CHECKOUT worktree remove --force $env:GATE_TREE }
-          git -C $env:MAIN_CHECKOUT worktree prune

@@ -19,6 +19,7 @@
 #include <QThread>
 #include <QTranslator>
 #include <QtTest>
+#include "budget_assert.hpp"
 #include <QScopeGuard>
 #include <array>
 #include <iostream>
@@ -284,12 +285,12 @@ void WindowSlotTests::contendedPositionSaveRetriesWithoutBlocking() {
     ViewerController viewer; viewer.setWindowSlot(1); viewer.open(good); waitOpen(viewer,good);
     FileLock lock(config.filePath("settings.json.lock")); QVERIFY(lock.acquire(0));
     QElapsedTimer elapsed; elapsed.start(); viewer.flushWindowPosition();
-    QVERIFY2(elapsed.elapsed()<250,"position flush blocked on the GUI thread");
+    GLANCELOT_BUDGET_VERIFY2(elapsed.elapsed()<250,"position flush blocked on the GUI thread");
     lock.release();
     QTRY_VERIFY_WITH_TIMEOUT(same(settingsOf(config.path()).value("windows").toObject().value("1").toObject().value("image").toString(),good),5000);
     FileLock sessionLock(config.filePath("sessions.json.lock")); QVERIFY(sessionLock.acquire(0));
     elapsed.restart(); WindowSlot slot(config.path(),0);
-    QCOMPARE(slot.number(),0); QVERIFY(elapsed.elapsed()<250);
+    QCOMPARE(slot.number(),0); GLANCELOT_BUDGET_VERIFY(elapsed.elapsed()<250);
     sessionLock.release(); QVERIFY(slot.claim(0));
 }
 
@@ -502,7 +503,7 @@ void WindowSlotTests::slotClaimPollsTheLockAndRetriesAfterTimeout() {
         QElapsedTimer timer; timer.start();
         WindowSlot slot(dir.path());                   // the lock frees after ~600 ms; polling must notice quickly
         QCOMPARE(slot.number(), 1);
-        QVERIFY2(timer.elapsed() < 2500, qPrintable(QString("claim waited %1 ms").arg(timer.elapsed())));
+        GLANCELOT_BUDGET_VERIFY2(timer.elapsed() < 2500, qPrintable(QString("claim waited %1 ms").arg(timer.elapsed())));
         holder.process.waitForFinished(15000);
     }
     Helper longHolder;
