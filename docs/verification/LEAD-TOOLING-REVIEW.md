@@ -31,3 +31,11 @@ None.
 - No build was run; none is needed for this change.
 - Audit findings cited by ID whose reports are not published could not be compared with their source.
 - `ci-ok` was still running when this was written. Rows describe PR 34's batch as in integration, so merge after PR 34, as the PR says.
+
+## Fix confirmation
+
+- **Verdict: APPROVED** at `15967c9e6840e6130e93d27f8fa0adfc0a385f1e`. Only `git diff afb71ef 15967c9` was read. The same reviewer confirmed it: the script change is small and implements notes 4 and 5 as written
+- **Notes 1 to 8 are addressed.** Row 4, its deletion rule and a POSIX kill test are 1.0 (A). By script, the roadmap's dependency list matches the queue again, apart from edges of older rows outside the plan
+- **`lead-merge.ps1`, stubbed as before, 31 cases.** On a code PR, every `local-gate` description without `docs/verification/` or an Actions run URL is refused, and so is "not applicable: see docs/verification/X". A real evidence path and a run URL pass. A waived `fresh-review` is refused. `-Check -Auto` is refused with `ci-ok` red. `-Check` still never merges
+- `test_pr_guard.py` passes 47 of 47, the guard reports 0 errors, and the queue checks give the same clean result
+- **One leftover, not blocking:** the roadmap's introduction still cites `QUEUE-ROWS.yaml`, which is not in the repository
