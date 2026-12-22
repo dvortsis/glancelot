@@ -329,6 +329,7 @@ if(GLANCELOT_BUILD_VIEWER)
   endif()
   include(cmake/ReferencePinTests.cmake)
   include(cmake/ExportUiTests.cmake) # B3 (F070)
+  include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)

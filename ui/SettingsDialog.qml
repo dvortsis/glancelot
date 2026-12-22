@@ -112,6 +112,7 @@ UiDialog {
         if (secId === "appearance") {
             return rowMatches("Mode", "Follow system matches the light or dark setting of your desktop")
                 || rowMatches("Palette", "Palettes colour the interface")
+                || rowMatches("High contrast", "Follow system Always on desktop")
                 || rowMatches("Text size", "Scale interface text and controls")
                 || rowMatches("Reduced motion", "Disables non-essential animations")
         }
@@ -333,8 +334,8 @@ UiDialog {
                     checked: viewer.reducedMotion
                     onToggled: viewer.reducedMotion = checked
                 }
-                SectionLabel { text: qsTr("Palette"); visible: dialog.rowMatches("Palette", "Themes and color palettes") }
-                ThemePicker { Layout.fillWidth: true; visible: dialog.rowMatches("Palette", "Themes and color palettes") }
+                SectionLabel { text: qsTr("Palette"); visible: dialog.rowMatches("Palette", "Themes and color palettes") || dialog.rowMatches("High contrast", "Follow system Always on desktop") }
+                ThemePicker { Layout.fillWidth: true; visible: dialog.rowMatches("Palette", "Themes and color palettes") || dialog.rowMatches("High contrast", "Follow system Always on desktop") }
                 Note {
                     text: theme.error || qsTr("Changes apply immediately and are saved. Palettes colour the interface only; photo pixels and the canvas backdrop are unchanged.")
                     color: theme.error ? Theme.danger : Theme.muted
