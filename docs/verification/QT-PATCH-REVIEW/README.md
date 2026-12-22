@@ -14,9 +14,9 @@ This was a reading exercise. Advisories, upstream source and our own code were r
 | Result | Entries |
 | --- | --- |
 | Not affected | 164 |
-| Mitigated | 7 |
+| Mitigated | 6 |
 | **Needs a fix** | 2 |
-| **Unknown** | 13 |
+| **Unknown** | 14 |
 
 **1.0 can't ship until the rows that need a fix are closed and the unknown rows are settled.** They are:
 
@@ -25,6 +25,7 @@ This was a reading exercise. Advisories, upstream source and our own code were r
 | **Needs a fix** | libtiff #753 | libtiff, in the TIFF plugin of qtimageformats |
 | **Needs a fix** | CVE-2025-5683 | ICNS plugin of qtimageformats |
 | **Unknown** | libtiff #79, #663, #670, #698, #755, #777, #789, #792, #854, #897, commit 2878ab05, and the `DumpModeSeek` and `_TIFFCheckRealloc` fixes | libtiff, in the TIFF plugin of qtimageformats |
+| **Unknown** | CVE-2025-5992 | Qt GUI, colour profiles |
 
 This repository is public, so these rows give only the identifier and the module. The lead has the details and the fix plan.
 
@@ -67,7 +68,7 @@ ICU is only in the Linux image. Its library files are version 73 (`docs/verifica
 | [CVE-2026-107157](https://www.cve.org/CVERecord?id=CVE-2026-107157) | Qt Core, CBOR | 2.0 Low | 6.8.9 | Not affected | No CBOR use in `app`, `src`, `include` or `ui` |
 | [CVE-2026-105924](https://www.cve.org/CVERecord?id=CVE-2026-105924) | Qt Core, CBOR | 4.3 Medium | 6.8.10 | Not affected | No CBOR use, as above |
 | [CVE-2025-5455](https://www.cve.org/CVERecord?id=CVE-2025-5455) | Qt Core, `data:` URLs | 8.4 High | 6.8.4 | Mitigated | R2 and R3: no document text and no network reply reaches that function |
-| [CVE-2025-5992](https://www.cve.org/CVERecord?id=CVE-2025-5992) | Qt GUI, colour profiles | 2.3 Low | 6.8.4 | Mitigated | Photo profiles are converted in the decoder process, which has a deadline: `src/worker/main.cpp:89,119,205,252`, `src/app/decode_client.cpp:19`. The viewer itself converts only the monitor profile that Windows has installed: `src/render/output_color.hpp:22-58` |
+| [CVE-2025-5992](https://www.cve.org/CVERecord?id=CVE-2025-5992) | Qt GUI, colour profiles |  |  | **Unknown** |  |
 | [CVE-2025-5683](https://www.cve.org/CVERecord?id=CVE-2025-5683) | Qt GUI, ICNS plugin (qtimageformats) |  |  | **Needs a fix** |  |
 | [CVE-2026-124650](https://www.cve.org/CVERecord?id=CVE-2026-124650) | Qt GUI, colour fonts | 4.0 Medium | 6.8.10 | Not affected | R4 |
 | [CVE-2025-12385](https://www.cve.org/CVERecord?id=CVE-2025-12385) | Qt Quick, rich text | 8.7 High | 6.8.6 | Mitigated | R2 |
