@@ -14,6 +14,7 @@
 #include <QtEndian>
 #include <QtTest>
 #include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <thread>
@@ -29,6 +30,7 @@ using namespace glancelot::diagnostics;
 namespace {
 constexpr int kChildLimitMs = 60000;
 const char kSecret[] = "PrivateMarkerInMemory";
+const char kAddress[] = "4d61726b6572"; // "Marker" in letters, as an address
 
 // ---- Child processes: this program again, with --child <mode>. The folder is in DIAG_TEST_CONFIG. ----
 
@@ -94,6 +96,7 @@ int child(int argc, char** argv) {
     if (mode == "crash-logged") { qCWarning(lcFolders) << "before the crash"; detail::crash(argument); }
     if (mode == "writer-faults") { detail::setCrashWriterForTest(faultInWriter); detail::crash(argument); }
     if (mode == "writer-hangs") { detail::setCrashWriterForTest(hangInWriter); detail::crash(argument); }
+    if (mode == "crash-address") *reinterpret_cast<volatile int*>(std::uintptr_t(argument.toULongLong(nullptr, 16))) = 1;
     if (mode == "crash-threads") {
         std::thread first([&] { detail::crash(argument); }), second([&] { detail::crash(argument); });
         first.join(); second.join();
@@ -496,6 +499,7 @@ private slots:
         QCOMPARE(crashFileProblem(crashFile(config, "decoder", 1), "access"), QString());
         const auto log = content(config + "/diagnostics/glancelot.log");
         QVERIFY2(log.contains(" decoder ") && !log.contains("PrivateName"), log.constData());
+        QVERIFY2(log.contains(", version " + QByteArray(GLANCELOT_TEST_VERSION) + "; details in decoder-crash-1"), log.constData()); // the app may add lines
     }
 #ifdef Q_OS_LINUX
     void theDefaultFolderIsTheSettingsFolder() {
@@ -522,6 +526,17 @@ private slots:
         for (qsizetype i = 0; i + 8 <= secret.size(); ++i) QVERIFY2(!holds(secret.mid(i, 8)), qPrintable(secret.mid(i, 8)));
         const QString home = QDir::home().dirName();
         if (home.size() >= 4) QVERIFY2(!holds('\\' + home + '\\') && !holds('/' + home + '/'), "the crash file names the home folder");
+    }
+    // Damaged pointers can be made of text.
+    void anAddressMadeOfTextIsLeftOut() {
+        QTemporaryDir dir;
+        QVERIFY(sameCrash(runChild(dir.path(), "crash-address", kAddress), "access"));
+        const auto bytes = content(crashFile(dir.path(), "app", 1));
+        QCOMPARE(crashFileProblem(crashFile(dir.path(), "app", 1), "access"), QString());
+        QVERIFY(!bytes.contains("rekraM") && !bytes.contains(kAddress)); // as a number in memory, and as text
+#ifdef Q_OS_LINUX
+        QVERIFY(bytes.contains("fault address elsewhere"));
+#endif
     }
     void onlyTheNewestCrashFilesAreKept() {
         QTemporaryDir dir;
@@ -559,6 +574,8 @@ private slots:
         if (mode == "writer-faults") { QCOMPARE(result.code, quint32(SIGSEGV)); return; }
 #endif
         QCOMPARE(result.code, expectedCode(kind));
+        // The fault is caught at once; otherwise the process only ends when the 5 s for the file are over.
+        if (mode == "writer-faults") QVERIFY2(result.milliseconds < 5000, qPrintable(QString::number(result.milliseconds)));
     }
     void twoThreadsCrashAtOnce() {
         QTemporaryDir dir;

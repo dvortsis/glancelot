@@ -16,7 +16,7 @@ if(BUILD_TESTING)
   qt_add_executable(diagnostics_tests tests/diagnostics_tests.cpp)
   target_link_libraries(diagnostics_tests PRIVATE glancelot_diagnostics Qt6::Core Qt6::Gui Qt6::Test Threads::Threads)
   target_compile_definitions(diagnostics_tests PRIVATE GLANCELOT_APP_PATH="$<TARGET_FILE:glancelot>"
-    GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>")
+    GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>" GLANCELOT_TEST_VERSION="${GLANCELOT_VERSION_FULL}")
   add_dependencies(diagnostics_tests glancelot glancelot-decoder)
   add_test(NAME diagnostics COMMAND diagnostics_tests -o "${CMAKE_CURRENT_BINARY_DIR}/diagnostics-results.txt,txt" -o -,txt)
   set_tests_properties(diagnostics PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)

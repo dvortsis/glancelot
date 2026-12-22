@@ -45,7 +45,7 @@ Q_LOGGING_CATEGORY(lcRender, "glancelot.render", QtWarningMsg)
 
 namespace glancelot::diagnostics {
 namespace {
-constexpr char kFolderVariable[] = "GLANCELOT_DIAGNOSTICS_DIR"; // app to decoder
+constexpr char kFolderVariable[] = "GLANCELOT_DIAGNOSTICS_DIR", kVersionVariable[] = "GLANCELOT_DIAGNOSTICS_VERSION"; // app to decoder
 constexpr char kCrashVariable[] = "GLANCELOT_TEST_CRASH";       // tests only: "<app|decoder>:<kind>"
 constexpr int kMaxQueued = 1000, kMaxMessageChars = 4000, kMaxLoggedChars = 1000;
 constexpr int kMaxFailures = 5;           // then this process stops logging
@@ -366,7 +366,7 @@ bool copyWithoutPrivateValues(const DumpBuffer& dump, DumpBuffer& out) {
         CONTEXT context;
         std::memcpy(&context, from, sizeof(context));
         CONTEXT kept{};
-        kept.ContextFlags = context.ContextFlags;
+        kept.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER; // the parts that are copied
         kept.EFlags = context.EFlags;
         kept.SegCs = context.SegCs;
         kept.SegSs = context.SegSs;
@@ -682,7 +682,15 @@ void writeCrash(int signal, const siginfo_t* info, const ucontext_t* context) {
     out.add("Glancelot crash report, see docs/DIAGNOSTICS.md");
     report.endLine();
     for (size_t i = 0; i < line.size; ++i) out.add(line.data[i]);
-    if (signal != SIGABRT) { out.add("fault address "); out.hex(std::uint64_t(reinterpret_cast<std::uintptr_t>(info->si_addr))); report.endLine(); }
+    if (signal != SIGABRT && info->si_code > 0) {
+        // The same rule as for a dump on Windows: any other value could be part of a name or a photo that was used as an address.
+        const auto address = reinterpret_cast<std::uintptr_t>(info->si_addr);
+        out.add("fault address ");
+        if (address < 0x10000) out.hex(address);
+        else if (address >= stack - kStackScan && address < stackEnd) out.add("on the stack");
+        else if (!addAddress(out, address)) out.add("elsewhere");
+        report.endLine();
+    }
     out.add("\nAddresses on the crashed thread's stack that point into code, newest first. Some are left over from earlier calls.");
     report.endLine();
     const auto step = sizeof(std::uintptr_t);
@@ -1014,12 +1022,12 @@ void onMessage(QtMsgType type, const QMessageLogContext& context, const QString&
     }
 }
 
-void setFolderVariable(const QString& directory) {
+void setVariable(const char* name, const QString& value) {
 #ifdef Q_OS_WIN
     // Not qputenv, which loses names outside the ANSI code page (see app/startup_environment.cpp).
-    _wputenv_s(QString::fromLatin1(kFolderVariable).toStdWString().c_str(), directory.toStdWString().c_str());
+    _wputenv_s(QString::fromLatin1(name).toStdWString().c_str(), value.toStdWString().c_str());
 #else
-    qputenv(kFolderVariable, QFile::encodeName(directory));
+    qputenv(name, QFile::encodeName(value));
 #endif
 }
 } // namespace
@@ -1104,7 +1112,8 @@ Session::Session(Process process, const QString& configDirectory) {
         : qEnvironmentVariable(kFolderVariable);
     if (configDirectory.isEmpty() && process == Process::App) return;
     if (!QDir::isAbsolutePath(directory)) return;
-    if (process == Process::App) setFolderVariable(directory);
+    const QString version = process == Process::App ? QCoreApplication::applicationVersion() : qEnvironmentVariable(kVersionVariable);
+    if (process == Process::App) { setVariable(kFolderVariable, directory); setVariable(kVersionVariable, version); }
 
 #ifdef Q_OS_WIN
     const auto native = QDir::toNativeSeparators(directory).toStdWString();
@@ -1116,7 +1125,7 @@ Session::Session(Process process, const QString& configDirectory) {
     crashSetup.folderLength = size_t(native.size());
     crashSetup.files = process == Process::App ? kAppCrashFiles : kDecoderCrashFiles;
     qstrncpy(crashSetup.process, process == Process::App ? "app" : "decoder", sizeof(crashSetup.process));
-    qstrncpy(crashSetup.version, QCoreApplication::applicationVersion().toLatin1().constData(), sizeof(crashSetup.version));
+    qstrncpy(crashSetup.version, version.toLatin1().constData(), sizeof(crashSetup.version));
 
     auto* s = new State;
     s->process = process;

@@ -53,9 +53,9 @@ The log must not hold photo content or metadata values, such as a location, titl
 
 **Windows: a minidump of the small kind.** It holds the type of crash and its place in the code, and, for every thread, the addresses in its registers and on its stack. It also lists the loaded program files with their versions, and the Windows version and processor type.
 
-It does not hold the program's memory, so no photos, names or settings. A stack or a register can hold pieces of those, so before the file is written Glancelot leaves out every value there that isn't an address in a program file or on that thread's stack. In the registers it also keeps numbers below 65,536. The list of program files has names without their folders.
+It does not hold the program's memory, so no photos, names or settings. A stack or a register can hold pieces of those, so before the file is written Glancelot leaves out every value there that isn't an address in a program file or on that thread's stack. In the registers it also keeps numbers below 65,536. The list of program files has names without their folders, except that each file also names the symbol file it was built with. For Qt and Windows files that can be a folder on the computer that built them, never one of yours.
 
-**Linux: a text file.** It holds the signal, the place in the code, the addresses on the crashed thread's stack that point into code, and the names of the loaded program files without their folders.
+**Linux: a text file.** It holds the signal, the place in the code, the addresses on the crashed thread's stack that point into code, and the names of the loaded program files without their folders. The address that caused the crash is written only when it is a small number or in a program file. Otherwise the file says just whether it was on the stack.
 
 The operating system may keep its own record of the crash, as it does for any program: Windows Error Reporting, or a core file on Linux. Glancelot doesn't change that. Such a record can hold the whole memory, with photos, and what happens to it is decided in the system's settings.
 
@@ -70,6 +70,6 @@ The operating system may keep its own record of the crash, as it does for any pr
 
 - Categories are declared in `src/app/diagnostics.hpp`: `glancelot.viewer`, `.decoder`, `.thumbnails`, `.folders`, `.files`, `.metadata`, `.settings` and `.render`. Use `qCWarning(lcFolders) << …`, and link `glancelot_diagnostics` to the target.
 - Logging from the GUI or render thread is cheap: the message goes into a queue of at most 1,000, and one thread, started by the first message, filters and writes it. When the queue is full, messages are counted and left out.
-- The app passes the folder to the decoder in `GLANCELOT_DIAGNOSTICS_DIR`. A decoder that no app started writes nothing.
+- The app passes the folder and its version to the decoder in `GLANCELOT_DIAGNOSTICS_DIR` and `GLANCELOT_DIAGNOSTICS_VERSION`. A decoder that no app started writes nothing.
 - To read a `.dmp` file, open it in Visual Studio or WinDbg with the program files and symbols of the same build. Release builds don't keep symbols today, so it gives the program file and the offset in it, not function names. For the Linux file, use `addr2line -e <file> <offset>`.
 - `GLANCELOT_TEST_CRASH` is for the tests only. `app:access` or `decoder:access` crashes that program at the start; the other kinds are `abort`, `fatal`, `throw` and `overflow`.
