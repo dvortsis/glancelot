@@ -1,0 +1,277 @@
+// SAFETY-01: the metadata parser must stay in bounds for any input bytes. Every payload here
+// is built in code: offsets and lengths that, on the old int arithmetic, wrapped a bounds check
+// (offset + len overflow, count * typeSize wrap, chunk lengths that wrap a 32-bit position).
+// Each case parses without a crash or hang and yields empty or partial fields.
+#include <QTest>
+#include <QTemporaryDir>
+#include <QFile>
+#include "glancelot/metadata_model.hpp"
+#include "glancelot/metadata_parser.hpp"
+#include "metadata_payload.hpp"
+
+using glancelot::MetadataRecord;
+
+namespace {
+
+// Little-endian TIFF ("II") payload writer.
+struct TiffBytes {
+    QByteArray bytes;
+    TiffBytes& u8(quint8 v) { bytes.append(char(v)); return *this; }
+    TiffBytes& u16(quint16 v) { return u8(v & 0xFF).u8(v >> 8); }
+    TiffBytes& u32(quint32 v) { return u16(v & 0xFFFF).u16(v >> 16); }
+    TiffBytes& raw(const QByteArray& v) { bytes.append(v); return *this; }
+    TiffBytes& header(quint32 firstIfd) { raw("II"); u16(42); return u32(firstIfd); }
+    // One 12-byte IFD entry; value is the inline value or the value offset.
+    TiffBytes& entry(quint16 tag, quint16 type, quint32 count, quint32 value) { return u16(tag).u16(type).u32(count).u32(value); }
+    TiffBytes& entryInline(quint16 tag, quint16 type, quint32 count, const QByteArray& value4) {
+        u16(tag).u16(type).u32(count);
+        QByteArray v = value4.left(4);
+        v.append(QByteArray(4 - v.size(), '\0'));
+        return raw(v);
+    }
+};
+
+constexpr quint16 kAscii = 2, kShort = 3, kLong = 4, kRational = 5;
+constexpr quint16 kMake = 0x010F, kModel = 0x0110, kExifPointer = 0x8769, kFNumber = 0x829D, kIso = 0x8827;
+
+QByteArray be32(quint32 v) {
+    QByteArray b(4, '\0');
+    b[0] = char(v >> 24); b[1] = char(v >> 16); b[2] = char(v >> 8); b[3] = char(v);
+    return b;
+}
+QByteArray le32(quint32 v) {
+    QByteArray b(4, '\0');
+    b[0] = char(v); b[1] = char(v >> 8); b[2] = char(v >> 16); b[3] = char(v >> 24);
+    return b;
+}
+
+MetadataRecord parseHeader(const QByteArray& bytes) {
+    MetadataRecord record;
+    glancelot::detail::parseMetadataHeader(bytes, record);
+    return record;
+}
+
+bool hasItem(const MetadataRecord& record, const QString& key) {
+    for (const auto& item : record.items)
+        if (item.key == key) return true;
+    return false;
+}
+
+// A TIFF payload with one IFD at 8 holding a valid inline Model "Cam" and one hostile entry.
+QByteArray tiffWithHostileEntry(quint16 tag, quint16 type, quint32 count, quint32 value) {
+    TiffBytes t;
+    t.header(8).u16(2);
+    t.entryInline(kModel, kAscii, 4, QByteArray("Cam\0", 4));
+    t.entry(tag, type, count, value);
+    t.u32(0); // no next IFD
+    t.raw(QByteArray(64, 'x'));
+    return t.bytes;
+}
+
+} // namespace
+
+class MetadataSafetyTests : public QObject {
+    Q_OBJECT
+private slots:
+    void firstIfdOffsetNearIntMax_data();
+    void firstIfdOffsetNearIntMax();
+    void subIfdPointerNearIntMax_data();
+    void subIfdPointerNearIntMax();
+    void asciiValueOffsetNearIntMax_data();
+    void asciiValueOffsetNearIntMax();
+    void countTimesTypeSizeWrapIsRejected_data();
+    void countTimesTypeSizeWrapIsRejected();
+    void truncatedIfdKeepsCompleteEntries();
+    void pngChunkLengthWrapEnds();
+    void webpChunkLengthWrapEnds_data();
+    void webpChunkLengthWrapEnds();
+    void outOfRangeRationalsFormatWithoutIntConversion();
+    void parseFileWithHostileExifIsSafe();
+};
+
+void MetadataSafetyTests::firstIfdOffsetNearIntMax_data() {
+    QTest::addColumn<quint32>("offset");
+    QTest::newRow("INT_MAX") << quint32(0x7FFFFFFF);
+    QTest::newRow("INT_MAX-1") << quint32(0x7FFFFFFE);
+}
+
+void MetadataSafetyTests::firstIfdOffsetNearIntMax() {
+    QFETCH(quint32, offset);
+    TiffBytes t;
+    t.header(offset).raw(QByteArray(32, 'x'));
+    const auto record = parseHeader(t.bytes);
+    QVERIFY(record.items.isEmpty());
+    QVERIFY(record.cameraMake.isEmpty());
+}
+
+void MetadataSafetyTests::subIfdPointerNearIntMax_data() {
+    QTest::addColumn<quint32>("offset");
+    QTest::newRow("INT_MAX") << quint32(0x7FFFFFFF);
+    QTest::newRow("INT_MAX-1") << quint32(0x7FFFFFFE);
+}
+
+void MetadataSafetyTests::subIfdPointerNearIntMax() {
+    QFETCH(quint32, offset);
+    // ExifIFD pointer (LONG, inline value) pointing near INT_MAX: the sub-IFD is skipped,
+    // the Model in the same IFD is kept.
+    const auto record = parseHeader(tiffWithHostileEntry(kExifPointer, kLong, 1, offset));
+    QCOMPARE(record.cameraModel, QStringLiteral("Cam"));
+    QCOMPARE(record.items.size(), 1);
+}
+
+void MetadataSafetyTests::asciiValueOffsetNearIntMax_data() {
+    QTest::addColumn<quint32>("valueOffset");
+    QTest::addColumn<quint32>("count");
+    QTest::newRow("0x7FFFFF00 x 0x200") << quint32(0x7FFFFF00) << quint32(0x200);
+    QTest::newRow("0x7FFFFF00 x 0x100000") << quint32(0x7FFFFF00) << quint32(0x100000);
+    QTest::newRow("0x7FFFFFF0 x 0x20") << quint32(0x7FFFFFF0) << quint32(0x20);
+    QTest::newRow("0x7FFFFFFF x 8") << quint32(0x7FFFFFFF) << quint32(8);
+}
+
+void MetadataSafetyTests::asciiValueOffsetNearIntMax() {
+    QFETCH(quint32, valueOffset);
+    QFETCH(quint32, count);
+    const auto record = parseHeader(tiffWithHostileEntry(kMake, kAscii, count, valueOffset));
+    QVERIFY(record.cameraMake.isEmpty());
+    QVERIFY(!hasItem(record, QStringLiteral("Exif.Image.Make")));
+    QCOMPARE(record.cameraModel, QStringLiteral("Cam"));
+}
+
+void MetadataSafetyTests::countTimesTypeSizeWrapIsRejected_data() {
+    // count * typeSize wraps 32 bits to a small size; the real size is far beyond the payload.
+    QTest::addColumn<quint16>("tag");
+    QTest::addColumn<quint16>("type");
+    QTest::addColumn<quint32>("count");
+    QTest::addColumn<QString>("itemKey");
+    QTest::newRow("RATIONAL 0x20000001 -> 8") << kFNumber << kRational << quint32(0x20000001) << QStringLiteral("Exif.Photo.FNumber");
+    QTest::newRow("RATIONAL 0x20000002 -> 16") << kFNumber << kRational << quint32(0x20000002) << QStringLiteral("Exif.Photo.FNumber");
+    QTest::newRow("SHORT 0x80000001 -> 2") << kIso << kShort << quint32(0x80000001) << QStringLiteral("Exif.Photo.ISOSpeedRatings");
+    QTest::newRow("LONG 0x40000001 -> 4") << kMake << kLong << quint32(0x40000001) << QStringLiteral("Exif.Image.Make");
+}
+
+void MetadataSafetyTests::countTimesTypeSizeWrapIsRejected() {
+    QFETCH(quint16, tag);
+    QFETCH(quint16, type);
+    QFETCH(quint32, count);
+    QFETCH(QString, itemKey);
+    // IFD at 8 with 2 entries (8 + 2 + 24 + 4 = 38); a valid rational 28/10 sits at 38, so a
+    // wrapped size would read a plausible value from there.
+    TiffBytes t;
+    t.header(8).u16(2);
+    t.entryInline(kModel, kAscii, 4, QByteArray("Cam\0", 4));
+    t.entry(tag, type, count, 38);
+    t.u32(0);
+    t.u32(28).u32(10);
+    t.raw(QByteArray(32, '\0'));
+    const auto record = parseHeader(t.bytes);
+    QVERIFY2(!hasItem(record, itemKey), qPrintable(itemKey));
+    QVERIFY(record.fNumber.isEmpty());
+    QVERIFY(record.isoRating.isEmpty());
+    QVERIFY(record.cameraMake.isEmpty());
+    QCOMPARE(record.cameraModel, QStringLiteral("Cam"));
+}
+
+void MetadataSafetyTests::truncatedIfdKeepsCompleteEntries() {
+    // The IFD claims 40 entries; the payload holds two complete entries, a third whose
+    // out-of-line value runs past the end, then half of a fourth entry.
+    TiffBytes t;
+    t.header(8).u16(40);
+    t.entryInline(kModel, kAscii, 4, QByteArray("Cam\0", 4));
+    t.entryInline(kIso, kShort, 1, QByteArray("\x64\x00", 2));
+    const int valueAt = 8 + 2 + 3 * 12 + 2; // last 4 bytes of the payload
+    t.entry(kMake, kAscii, 64, quint32(valueAt));
+    t.u16(0x0131).u16(kAscii).raw("Ab");
+    QCOMPARE(t.bytes.size(), valueAt + 4);
+    const auto record = parseHeader(t.bytes);
+    QCOMPARE(record.cameraModel, QStringLiteral("Cam"));
+    QCOMPARE(record.isoRating, QStringLiteral("100"));
+    QVERIFY(record.cameraMake.isEmpty());
+    QCOMPARE(record.items.size(), 2);
+}
+
+void MetadataSafetyTests::pngChunkLengthWrapEnds() {
+    // A valid tEXt chunk, then a chunk whose length wraps a 32-bit position back to its own
+    // header. Parsing keeps the text and stops at the bad chunk instead of looping.
+    QByteArray png("\x89PNG\r\n\x1a\n", 8);
+    const QByteArray text("Title\0Hello", 11);
+    png += be32(quint32(text.size())) + "tEXt" + text + be32(0);
+    png += be32(0xFFFFFFF4u) + "zzZz"; // header + 8 + len + 4 wraps back to this header (mod 2^32)
+    png += QByteArray(16, '\0');
+    const auto record = parseHeader(png);
+    QCOMPARE(record.iptcTitle, QStringLiteral("Hello"));
+    QCOMPARE(record.items.size(), 1);
+}
+
+void MetadataSafetyTests::webpChunkLengthWrapEnds_data() {
+    QTest::addColumn<QByteArray>("chunkType");
+    QTest::newRow("XMP copies the wrapped length") << QByteArray("XMP ");
+    QTest::newRow("unknown chunk loops") << QByteArray("JUNK");
+    QTest::newRow("EXIF") << QByteArray("EXIF");
+}
+
+void MetadataSafetyTests::webpChunkLengthWrapEnds() {
+    QFETCH(QByteArray, chunkType);
+    // The chunk at 12 has length 2^32 - 8: on 32-bit positions it passes the bounds check and
+    // moves the position back to its own header.
+    QByteArray webp = QByteArray("RIFF") + le32(0) + "WEBP";
+    webp += chunkType + le32(0xFFFFFFF8u);
+    webp += QByteArray(16, '\0');
+    const auto record = parseHeader(webp);
+    QVERIFY(record.items.isEmpty());
+}
+
+void MetadataSafetyTests::outOfRangeRationalsFormatWithoutIntConversion() {
+    // Found by tests/fuzz/metadata_fuzz.cpp: rationals beyond INT_MAX were converted to int for
+    // display (undefined behaviour). ExposureTime 1/(2^32 - 1) in IFD0, and a GPS latitude of
+    // (2^32 - 1) degrees and minutes in the GPS IFD.
+    TiffBytes t;
+    t.header(8).u16(2);
+    t.entry(0x829A, kRational, 1, 38);     // ExposureTime -> 38
+    t.entry(0x8825, kLong, 1, 46);         // GPS IFD -> 46
+    t.u32(0);
+    t.u32(1).u32(0xFFFFFFFFu);             // 38: 1 / (2^32 - 1)
+    t.u16(2);                              // 46: GPS IFD
+    t.entryInline(0x0001, kAscii, 2, QByteArray("N\0", 2));
+    t.entry(0x0002, kRational, 3, 76);     // GPSLatitude -> 76
+    t.u32(0);
+    t.u32(0xFFFFFFFFu).u32(1).u32(0xFFFFFFFFu).u32(1).u32(0).u32(1);
+    QCOMPARE(t.bytes.size(), 100);
+    const auto record = parseHeader(t.bytes);
+    QCOMPARE(record.exposureTime, QStringLiteral("1/4294967295s"));
+    QVERIFY(record.hasGps);
+    QCOMPARE(record.gpsLatitudeStr, QString::fromUtf8("4294967295\u00B0 4294967295' 0.0\" N"));
+}
+
+void MetadataSafetyTests::parseFileWithHostileExifIsSafe() {
+    // End to end through MetadataParser::parse: a JPEG whose APP1 Exif payload has its first
+    // IFD at INT_MAX and an ASCII value offset near INT_MAX.
+    TiffBytes t;
+    t.header(8).u16(2);
+    t.entry(kMake, kAscii, 0x200, 0x7FFFFF00);
+    t.entry(kExifPointer, kLong, 1, 0x7FFFFFFF);
+    t.u32(0x7FFFFFFF); // next IFD pointer, too
+    QByteArray app1 = QByteArray("Exif\0\0", 6) + t.bytes;
+    QByteArray jpeg("\xFF\xD8", 2);
+    jpeg += QByteArray("\xFF\xE1", 2);
+    jpeg += char((app1.size() + 2) >> 8);
+    jpeg += char((app1.size() + 2) & 0xFF);
+    jpeg += app1;
+    jpeg += QByteArray("\xFF\xD9", 2);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("hostile.jpg"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(jpeg), qint64(jpeg.size()));
+    file.close();
+
+    const auto record = glancelot::MetadataParser::parse(path, 7);
+    QVERIFY(record.valid);
+    QCOMPARE(record.generation, quint64(7));
+    QVERIFY(record.cameraMake.isEmpty());
+    QVERIFY(!hasItem(record, QStringLiteral("Exif.Image.Make")));
+}
+
+QTEST_MAIN(MetadataSafetyTests)
+#include "metadata_safety_tests.moc"

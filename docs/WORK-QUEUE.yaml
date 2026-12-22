@@ -4,6 +4,7 @@ integration_branch: main
 windows_native_fixture_hold: Retired fixture permanently blocked; replacement qualified on integrated334065e; merge that commit before Windows gates; no restore/exclusions or old-fixture runs; see docs/verification/PLATFORM-FIXTURE-SECURITY-01.md
 lanes: "retired October 22, 2026 (history: docs/AGENT-LANES-PLAN.md); operating model AGENTS.md"
 gate_lock_rule: One full scripts/build.ps1 -Test or docker build at a time on this machine. The machine-local lock lives in the shared git dir via scripts/gate-lock.ps1 (build.ps1 -Test takes it automatically; wrap docker and older worktrees' builds in the main checkout's gate-lock.ps1 -Run); targeted ctest -R runs need only a build slot, except budget tests and quiet-machine measurements; never recorded in this file (AGENTS.md, October 20 2026)
+# History: the lanes were retired on October 22, 2026.
 lane_tools: {claude: Claude Code Sonnet 5.5, codex: Codex 6.1 Sol, gemini: Antigravity 3.8 Flash, lead: Claude Code Opus 5.5 (lead/integrator only)}
 lead_round_2026_10_21: User assigned Codex as lead/integrator this round; lane implementations retain their owners and independent cross-lane review rules.
 review_routing_2026_10_20: Codex reviews INPUT-02 87b063d first, then claude/monitor-output-fix ae1b7e4; Gemini reviews stacked Claude packets F002, F037, F031, F040, F049, F009, F014, F051 in stack order, each only for its own changes on top of the previous branch, then a short confirmation pass after the stack is updated onto integrated main; Claude lane reviews SAFE-MODE-01 follow-up; Gemini never reviews MONITOR-OUTPUT-01 fixes
@@ -12,11 +13,12 @@ lead_takeover_2026_10_22: "User decision: Claude Code Opus 5.5 lead owns all lan
 lead_plan_2026_10_22: "User-approved execution plan: enablement phase EN-01..EN-10, frozen Wave A stack correction, then six concurrent subsystem tracks A-F with cross-track contracts; CI lead-windows-gate is the only gate that decides done; physical qualification via RUNBOOK packets. Replaces takeover waves B-G. Plan: docs/handoff/LEAD-PLAN-2026-10-22.md"
 operating_model: "AGENTS.md (October 22, 2026): lead plus track and fresh-context review sessions; CI lead-windows-gate decides done. Lanes retired."
 phase0_memory_action: act_mvk70jg4_e555f0e2e57c
-current_cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
+current_cycle: "docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 slot_holds:
   B3-FOLLOWUPS: "File conflict with a running slice: its Export context-menu item needs ui/PhotoGrid.qml, which A1 (PR 7) is rewriting in its main merge. Starts when PR 7 merges."
-slice_cap: "User decision (2026-11-12): up to 12 slices at once, as long as work is available. This overrides the four-session cap in AGENTS.md until AGENTS.md is updated. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decision: docs/decisions/2026-11-12-slice-cap.md. Cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md."
-resumed: "User decision (2026-11-04): pause lifted; finish Phase 1, then continue the plan into Phase 2 with up to four child sessions at a time. All changes go through pull requests (AGENTS.md, Pull requests and merging; docs/decisions/2026-11-04-merge-protections.md)."
+slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
+resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
+release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
 planning_documents:
   feature_opportunities: docs/FEATURE-OPPORTUNITIES.md
   performance_strategy: docs/PERFORMANCE-STRATEGY.md
@@ -285,22 +287,24 @@ tasks:
     integrated_checks: Windows42/42 620.01s and fresh Docker42/42 375.21s under one main gate-lock block; exact merge tree identical; integrated CSV/cache2/2 6.24s plus grid3/3 3.182s and production core BUILD_TESTING=OFF six steps pass. Actual output in docs/handoff/EXPORT-CSV-01-INTEGRATION-2026-10-22.md
   - id: CANVAS-UI
     requirements: [PERF-01, UX-01, VIEW-01, VIEW-03, VIEW-04, IN-04]
-    owner: canvas
-    owner_lane: codex
+    owner: "lead"
+    owner_lane: null
     state: integration
     evidence: Native GPU window screenshot and viewport tests pass; physical DPI/performance qualification remains
     depends: [BOOT-01]
     files: [src/render, ui/Main.qml]
     acceptance: GPU canvas, physical zoom, cursor pan/zoom, loupe, palette, minimal controls
+    state_note: "Built; the remaining physical DPI and performance qualification is the F5A runbook."
   - id: DECODE-01
     requirements: [PERF-04, META-04, SYS-02]
     owner: lead
     state: integration
     evidence: Independent19-case acceptance passed; bounded queues cancellation and process cleanup repaired
     depends: [BOOT-01]
-    owner_lane: codex
+    owner_lane: null
     files: [src/worker, src/app, app]
     acceptance: Separate bounded JPEG/PNG decoder, stale-generation rejection, config persistence
+    state_note: "Built; closes with the F5A runbook."
   - id: VERIFY-01
     requirements: [SYS-05, SYS-06]
     owner: reviewer
@@ -519,15 +523,16 @@ tasks:
     requirements: [UX-10, UX-11, COLOR-01, VIEW-04, SYS-05]
     milestone: M5
     priority: 7
-    owner: reviewer
-    owner_lane: codex
+    owner: "lead"
+    owner_lane: null
     state: ready
     depends: [MONITOR-OUTPUT-01, MONITOR-CUSTOM-01]
     outcome: Independent Windows and Linux second-monitor qualification matrix
     acceptance: Exact platform and hardware evidence for mixed DPI/refresh, per-monitor color, focus, hotplug, restore, customization and bounded resources; unsupported compositor or browser capabilities clearly identified
     verification: SECOND-MONITOR-PLAN.md matrix, generated fixtures, actual command output and integrated build tests; no headless-to-physical inference
-    reviewer_lane: "claude"
+    reviewer_lane: null
     qualification_status: "Dependency-unblocked; physical mixed-DPI, refresh, per-monitor ICC/HDR and native Linux Wayland/X11 matrix remains unverified; see docs/handoff/LEAD-WRAPUP-2026-10-22.md"
+    state_note: "Physical qualification by the user from the F5A runbook; the row is done when that runbook's result table is complete."
   - id: CACHE-01
     requirements: [PERF-04, NAV-07, SYS-02]
     milestone: M3
@@ -648,7 +653,7 @@ tasks:
     depends: [IO-01]
     outcome: Bounded asynchronous metadata HUD and accurate basic image/index status
     evidence: docs/verification/META-HUD-01.md; independent review approved; Windows scripts/build.ps1 -Test 25/25 (177.95s); Linux Docker Qt 25/25 (114.06s)
-    acceptance: No parsing on UI/render thread; generation validation; malformed/large metadata fixtures; histogram remains M5
+    acceptance: No parsing on UI/render thread; generation validation; malformed/large metadata fixtures; histogram moves to 1.x with ADV-05 (docs/decisions/2026-12-17-v1-scope.md)
   - id: ANIM-01
     requirements: [ADV-06, FMT-03]
     milestone: M3
@@ -1133,12 +1138,13 @@ tasks:
     evidence: "docs/F013-F042-UI-PLAN.md; feature commits a504baa"
   # Phase 0 cycle 1 (docs/handoff/PHASE0-CYCLE1-2026-10-22.md). Scope and acceptance: docs/handoff/LEAD-PLAN-2026-10-22.md sections 3-4.
   - id: EN-01
-    title: CI hardening
+    title: "Portable gate and blocking budget tests (PR 31)"
     owner: lead
-    state: implementing
+    state: "integration"
     outcome: Authoritative and advisory Windows gate jobs that keep failure evidence, run once per gate push and match Docker's Qt modules
-    acceptance: One recorded hosted-windows run; one recorded lead-windows-gate run on main with duration; gate/* pushes start only the gate workflow; QTest results files uploaded; ci images pruned
+    acceptance: "PR 31 merged on the local tester's gate. The clause 'one recorded lead-windows-gate run on main' moves to WAVE0-EXIT check 1. The other earlier clauses stay: one recorded hosted-windows run; gate/* pushes start only the gate workflow; QTest results files uploaded; ci images pruned."
     progress: "First hosted-windows run 39870526245 (c4e0829) PASS 43/43 672.09s; authoritative job on the same commit FAIL 40/43 (folder_tree, folder_grid, fs_watch) with no code diff from green ec05e42 and no QTest detail kept; f033070 adds per-test results files and uploads them; triage run 39874250713 (Docker skipped, triage only); hosted job installs qtimageformats with a new cache key (cycle1-b); build.yml skips gate/** pushes and ci images are removed (dd9dd7b)"
+    pr: 31
   - id: EN-02
     title: Linux bootstrap and qtimageformats parity
     owner: lead
@@ -1236,6 +1242,7 @@ tasks:
     outcome: Only live worktrees and branches remain; no stale gate lock
     acceptance: git worktree list shows only live work; merged remote branches deleted; never unmerged or unpushed work
     progress: "2026-11-04: 56 clean, fully pushed worktrees removed; 41 remain, most with uncommitted or unpushed work to check by hand before removal"
+    state_note: "Re-owned by the lead as a standing chore: run after each batch merges. Not a slot."
   - id: EN-11
     title: Gate stability under load
     owner: lead
@@ -1258,16 +1265,21 @@ tasks:
   - id: B2
     title: OPERATION-JOURNAL + F017 + F062
     owner: lead
-    state: ready
+    state: "planned"
+    scope_note: "1.0 builds B2-slim: the operation journal and restart reconciliation. The undo UI and operation center (F017, F062) move to 1.1 (docs/decisions/2026-12-17-v1-scope.md)."
     depends: [B1, PHASE2-CONTRACTS]
     lead_note_b1: "B1 moves or skips a whole asset on a collision under asset scope and names every member stem (n) (ASSET-GROUP.md, Lead decisions). B2's Overwrite still applies only to members that collide, which can leave the destination's old non-colliding companions (an old IMG.CR2.xmp, say) beside the new photo, describing the wrong picture. B2's brief decides whether Overwrite also replaces or removes those companions, through the journal, and tests it."
     brief_notes: "From docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md. Required acceptance tests: R3-N2 (a same-size Overwrite killed before the replace on a volume with no file index must not read as Done) and R3-N4 (an offline volume at restart is not 'backup vanished', and the only record of an original is never pruned). Also resolve in the contract text with the packet: R3-N1 (what revalidation and undo fall through to on an index-less identity), R3-N3 (permanent consent after a refused trash must take effect), R3-N5 (test migration wording: the service is built at 38 test sites, and the fake must move the file away), R3-N6, R3-N7 (preimage record synced before the mutation), R3-N8."
+    state_note: "Split into B2-SLIM-A and B2-SLIM-B (1.0) and B2-UNDO (1.1) by docs/decisions/2026-12-21-b2-slim.md, which places brief_notes and lead_note_b1 item by item. Retire this row when the three exist."
   - id: A2
     title: META-ROLES core (F042 core)
     owner: lead
-    state: ready
-    depends: [A1, PHASE2-CONTRACTS]
+    state: "planned"
+    depends: ["A1", "PHASE2-CONTRACTS"]
     brief_notes: "See R3-N9 in docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md."
+    requirements: ["NAV-06"]
+    outcome: "docs/contracts/META-ROLES.md: lazy metadata fill for the visible window; captured and dimensions sorts shared by next and previous, filmstrip and grid; no per-delegate reads."
+    acceptance: "The contract's 'Acceptance tests A2 must pass' in tests/meta_roles_tests.cpp and tests/meta_roles_ui_tests.cpp, and R3-N9; fresh review and a full gate"
   - id: B3
     title: Export dialog over selection_export (F070)
     owner: lead
@@ -1281,86 +1293,136 @@ tasks:
     depends: [B3]
     outcome: "An Export item in the grid's context menu (discoverability; needs a ui/Main.qml or PhotoGrid site); ExportDialog listed in translation_coverage_ui's surfaces; selection_export tests for zero rows with the option on and off (B3-REVIEW-R2 finding 1); translations/README.md message count corrected at the next catalog regeneration (B3-REVIEW-R3 R3-N1)"
     acceptance: "Fresh review and a full gate; held under slot_holds until PR 7 merges"
+    requirements: []
+    wave: 4
   - id: REL-01
     title: Build provenance for releases
     owner: lead
-    state: implementing
+    state: review
+    pr: 28
     outcome: "Version from project() plus GLANCELOT_VERSION_SUFFIX, full and short Git SHA, UTC build time and build kind injected at configure or build time; shown in About and printed by --version; Windows file version; Docker image OCI version, revision and created labels and a sha-<full SHA> tag; a release build fails without a SHA"
     acceptance: "docs/RELEASING.md 'Build provenance'; no hand-written SHA in source; fresh review and full gate"
-    state_note: "Implementing from 2026-11-12 in a cloud session; branch claude/rel-01-provenance; cycle docs/handoff/PHASE3-CYCLE1-2026-11-12.md"
+    state_note: "In review from 2026-12-17 (PR 28); implemented from 2026-11-12 in a cloud session"
     branch: claude/rel-01-provenance
   - id: D1
     title: DECODE-TIER + PERF-DECODE + F033
     owner: lead
-    state: implementing
-    depends: [EN-05, PHASE2-CONTRACTS]
-    branch: claude/d1-decode-tier
-    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
+    state: "planned"
+    depends: [EN-05, PHASE2-CONTRACTS, EN-12]
+    branch: claude/d1-decode-tier  # planned name; no branch exists yet
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md  # original cycle; now docs/audit/2026-12-17/REMEDIATION_ROADMAP.md
+    state_note: "Split into D1A and D1B. This row stays as the parent and is done when both are."
     outcome: "docs/contracts/DECODE-TIER.md: fit-sized preview tier then full detail with identical orientation and colour; tier labels; tier in the decode-cache key; no stale or lower-tier replacement; measured launch, probe, decode and copy; persistent-worker experiment behind a switch; corrupt versus unsupported reporting; scaled fallback above 64 MP; animation decode off the GUI thread with a byte cap. Two stacked PRs."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/D1-HANDOFF.md with the pre-handoff checklist"
   - id: E1
-    title: RESOURCE-LEDGER + PERF-RESOURCE
+    title: "RESOURCE-LEDGER part a (ledger, display_manager and texture admission), PR 26"
     owner: lead
-    state: implementing
+    state: "implementing"
+    pr: 26
     depends: [PHASE2-CONTRACTS]
     branch: claude/e1-resource-ledger
     cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
     outcome: "docs/contracts/RESOURCE-LEDGER.md: one ledger behind the display_manager aggregate, canvas texture admission and IoScheduler budgets; effective limit = min(user cap, OS headroom, cgroup limit); pressure response with hysteresis; tests for crash after reserve, cancel during transfer, late completion and two windows on one source; closes the CACHE-01 and IO-01 follow-ups. Two stacked PRs."
-    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E1-HANDOFF.md with the pre-handoff checklist"
-  - id: D2
-    title: F043 capability model
-    owner: lead
-    state: implementing
-    depends: [PHASE2-CONTRACTS]
-    branch: claude/d2-capability
-    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
-    outcome: "docs/contracts/CAPABILITY.md: decoder, colour, display and source status with explicit unknown, shown in Settings and the metadata HUD; replaces the fixed SDR text and the 'display profile not yet managed' noise."
-    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/D2-HANDOFF.md with the pre-handoff checklist"
+    acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E1-HANDOFF.md with the pre-handoff checklist A test on an injected clock where the recheck fires 1 ms early still reaches Normal; ctest -R resource_ledger --repeat until-fail:200 is green on hosted Windows, with the output in the re-review; a reclaimer removed by an earlier one is not called."
+    state_note: "CHANGES REQUIRED (docs/verification/E1-REVIEW.md on claude/review-e1). The reviewer reproduced the stuck pressure level of audit F-124: 6 of 10 ledgers stayed raised at the default cooldown. The fix round covers that finding, the missing handoff, and N1 of the same review (a removed reclaimer can still be called). The second PR is row E1B."
   - id: B8
     title: F066 tool slots + F068 shell and single instance + F069 CLI
     owner: lead
-    state: implementing
+    state: "planned"
     depends: [EN-07]
-    branch: claude/b8-tools-shell-cli
-    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
+    branch: claude/b8-tools-shell-cli  # planned name; no branch exists yet
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md  # original cycle; now docs/audit/2026-12-17/REMEDIATION_ROADMAP.md
+    scope_note: "1.0 splits it: B8a single instance and associations, B8b tool slots (META-10). The F069 CLI entry points beyond what META-10 needs move to 1.1."
+    state_note: "Split into B8A and B8B. The F069 command-line entry points beyond META-10 are 1.1 and get a row when 1.1 is planned. Retire this row."
     outcome: "Nine external tool slots with argument arrays and a settings page; shell associations and open-folder; QLocalServer instance routing that honours window slots; CLI folder, layout and temporary-config entry points with diagnostic exit codes. Owns app/main.cpp this cycle. Two or three stacked PRs."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/B8-HANDOFF.md with the pre-handoff checklist"
   - id: B9
     title: F057 restore UI
     owner: lead
-    state: implementing
+    state: review
+    pr: 27
     depends: [EN-07]
     branch: claude/b9-restore-ui
     cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
     outcome: "In-app restore of a recovered workspace over the existing recovery engine: lazy restore, an explicit open wins, SAFE and reset states visible."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/B9-HANDOFF.md with the pre-handoff checklist"
+    state_note: "PR 27's review says whether the tab list in ViewerController blocks other work; that decides whether TAB-LIST-EXTRACT is 1.0 or 1.1."
   - id: E5
     title: Workspace completion
     owner: lead
-    state: implementing
+    state: "planned"
     depends: [EN-07]
-    branch: claude/e5-workspace
-    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
+    branch: claude/e5-workspace  # planned name; no branch exists yet
+    cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md  # original cycle; now docs/audit/2026-12-17/REMEDIATION_ROADMAP.md
+    scope_note: "1.0 keeps only E5-req: IN-01 IME and keyboard-layout tests and the IN-06 conflict view; the F-only parts (F050 import preview, F055, F056, F031, F037, F002, F067, F041) move to 1.1."
+    state_note: "1.0 part is E5-REQ. This row keeps the F-only parts (F050 import preview, F055, F056, F031, F037, F002, F067, F041) and is 1.1."
     outcome: "E5a: F050 changed-from-default and import preview, F051 conflict view and import/export. E5b: F055 toolbar, F056 first-run hints. E5c: F031, F037, F002, F067 and F041 leftovers. Two or three PRs."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E5-HANDOFF.md with the pre-handoff checklist"
+    wave: "1.1"
   - id: E6
     title: High contrast and theme contrast (E6 first part)
     owner: lead
-    state: implementing
+    state: review
+    pr: 25
     depends: [EN-07]
     branch: claude/e6-contrast
     cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
     outcome: "F052 and F053 native high-contrast detection; light-theme border and placeholder contrast from the UX audit; --window-size clamp. Plural forms, the 540x360 layout and the NVDA and Orca RUNBOOK stay for Phase 4."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/E6-HANDOFF.md with the pre-handoff checklist"
+    state_note: "The second part is row E6-PART2."
   - id: F3
     title: F072 GPS handoff
     owner: lead
-    state: implementing
-    depends: [EN-07]
+    state: review
+    pr: 24
+    depends: ["EN-07", "FUZZ-SMOKE"]
     branch: claude/f3-gps-handoff
     cycle: docs/handoff/PHASE3-CYCLE1-2026-11-12.md
     outcome: "User-invoked map handoff for an image with valid GPS coordinates only; no background fetch, no network from the viewer except the user's own browser on request."
     acceptance: "Fresh Opus review and a full Windows and Docker gate on the integrated commit; handoff docs/handoff/F3-HANDOFF.md with the pre-handoff checklist"
+    state_note: "PR 24 lands after FUZZ-SMOKE, because it edits the metadata parser (decided December 21)."
+  - id: A1
+    title: Incremental, cancellable folder listing (PERF-ENUM) and load-more
+    owner: lead
+    state: implementing
+    depends: [PHASE2-CONTRACTS]
+    branch: claude/a1-perf-enum
+    pr: 7
+    stacked: "PR 12 on claude/a1-load-more"
+    state_note: "Row added December 17, 2026 (audit F-022). Round 3 CHANGES REQUIRED (A1-REVIEW-R3.md on claude/review-a1): R3-B1 model-reset anchor, R3-I1 flake; a cloud fix session took the branches over on resume. Round 4 CHANGES REQUIRED (R4-B1, R4-I1). Stop rule, decided by the lead on December 21: if round 5 does not approve, PR 7 lands with the remaining defect as a recorded limit, and row A1-DRIFT-FIX carries the fix as 1.0 work that must be done before release. PR 12 (load-more) to 1.1 is blocked on user decision: PR 12 to 1.1."
+    acceptance: "Fresh re-review of the fix diff and a full Windows and Docker gate on the integrated commit"
+  - id: B1
+    title: ASSET-GROUP in copy, move, rename and delete
+    owner: lead
+    state: implementing
+    depends: [PHASE2-CONTRACTS, COPY-SAFETY-01]
+    branch: claude/b1-asset-ui
+    pr: 16
+    stacked: "PR 16 on PR 14 on PR 13"
+    state_note: "Row added December 17, 2026 (audit F-022). Round 2 fixes (25 local commits on 0324e94) were lost with the local folder; redone in a cloud session from 0324e94: merge main, R1-R10 of docs/audit/2026-12-17/specialists/B-architecture-data.md plus F-007 and F-008. At integration the lead retargets PR 16 to main with a 'Large PR:' line in its body and closes PRs 13 and 14 as merged by ancestry (decided December 21)."
+    acceptance: "Fresh re-review of the redo diff and a full Windows and Docker gate on the integrated commit Required in the current round (audit F-111): on a cross-volume move the destination is synced before the source is removed; with the Sync fault point on a Move the item fails, the source is intact and the destination file is removed. If small (F-112): a copy and a cross-volume move keep the modified time to the filesystem's resolution and keep a read-only source read-only; otherwise it moves to B2-SLIM-B."
+  - id: SAFETY-01
+    title: Bounds-safe metadata parsing and terminal launch
+    owner: lead
+    state: "integration"
+    state_note: "Approved in round 2; in batch 1 (PR 34) with PRs 31, 33 and 35."
+    priority: 1
+    branch: claude/safety-01
+    outcome: "Audit F-004: overflow-safe TIFF/EXIF bounds checks, 64-bit size math, regression tests and a libFuzzer target; audit F-025: Open terminal here passes the folder as the working directory, never inside a command string"
+    acceptance: "Fail-before tests, 10 minutes of fuzzing under ASan and UBSan, fresh review and a full gate"
+    granted_files: [src/app/metadata_parser.cpp, src/app/platform_integration.cpp, tests/*, tests/fuzz/*, cmake/SafetyTests.cmake, CMakeLists.txt (one include line)]
+    pr: 32
+  - id: EN-12
+    title: One decoder-worker client for decode and prefetch
+    owner: lead
+    state: "integration"
+    state_note: "Approved; in batch 1 (PR 34) with PRs 31, 32 and 35."
+    depends: [EN-05]
+    branch: claude/en-12-decode-client
+    outcome: "src/app/decode_client.{hpp,cpp} owns the worker session, protocol, transfer segment, deadline, crash handling and generation fencing; ViewerController's decode and prefetch paths use it; no behaviour change"
+    acceptance: "Existing suites unchanged, new DecodeClient unit tests, no readAllStandardOutput left in viewer_controller.cpp; fresh review and a full gate"
+    granted_files: [src/app/decode_client.hpp, src/app/decode_client.cpp, src/app/viewer_controller.cpp, cmake/ViewerSources.cmake (EN-12 block), cmake/En12Tests.cmake, CMakeLists.txt (one include line), tests/*]
+    pr: 33
   - id: COPY-SAFETY-01
     title: Copy/move Overwrite never destroys the existing target
     requirements: [META-07, SYS-06, SYS-02]
@@ -1433,7 +1495,567 @@ tasks:
     lead_decisions: "2026-10-24 carve-outs (B-2), not Phase 1: F031 animation-aware clock, slideshow prefetch and unplugged presentation monitor -> E5 workspace completion; F053 200% text evidence on the stack controls -> E6; F042 chip counts -> E5; F051 keyboard-layout/IME tests and OS-reserved shortcut explanation -> E5; F040 platform capability check and unsupported state -> CAPABILITY contract (Phase 2); N-3 cheat sheet chords, cleared bindings and qsTr -> E5 with E6 strings; N-4 preset list stale after Import/Restore all -> E5; N-6 completion UNC/Unicode/long-path tests -> E5; N-7 C++ refusal strings -> E6"
     lead_decisions_r2: "2026-10-24: round 2 CHANGES REQUIRED (claude/review-stack-confirm-r2 6d0bfc4) for R2-B1 slideshow stopping on its own one-photo folder step; fix on claude/stack-confirm-fix. STACK-CONFIRM-FIX is granted CMakeLists.txt (one include) and cmake/StackConfirmTests.cmake. Deferred to E5: Ctrl+Shift+F chip focus as a registry command (remappable, in the cheat sheet); R2-N4 a cue for other tabs at 560 px; the 560 px top-bar overlap noted in PHASE1-FOLLOWUPS-REVIEW N3 if it reproduces natively."
     lead_decisions_r3: "2026-10-24: round 3 CHANGES REQUIRED (claude/review-stack-confirm-r3 4f43bab): R3-B1 slideshow treats its own unsettled step as a dead end; R3-B2 product hang, GUI thread blocked in QSharedMemory::~QSharedMemory -> QSystemSemaphore after a decoder worker is killed (predates the stack). Both fixed on claude/stack-confirm-fix round 3. Grants this cycle: src/app/viewer_controller.cpp, src/app/io_job_lease.hpp and decoder-worker lifetime code; include/glancelot/viewer_controller.hpp one minimal settled/boundary property or signal plus comments."
-next_milestone: M3
+  # ---------------------------------------------------------------- Wave 0
+  - id: LEAD-TOOLING
+    title: guard accepts the state planned; the merge script refuses a waived local-gate on a code PR
+    requirements: [SYS-05]
+    owner: lead
+    state: "review"
+    state_note: "A CI-tooling PR (scripts/ci/*, scripts/lead-*), so it needs no local-gate. It lands in PR 37, together with the December 21 rows."
+    depends: []
+    wave: 0
+    outcome: "scripts/ci/pr_guard.py accepts `planned` as a queue state. Audit F-122: scripts/lead-merge.ps1 refuses a PR that changes code when its fresh-review is waived or its local-gate names no evidence; -Check reports the verdict without merging. The lead still posts the 'not applicable' statuses by hand."
+    acceptance: "scripts/ci/test_pr_guard.py: a queue with a `planned` row passes and one with an unknown state fails (the new case fails before the change); a recorded dry run of scripts/lead-merge.ps1 against a code PR carrying a 'not applicable' local-gate is refused, and against a docs-only PR is accepted; fresh review"
+    granted_files: [scripts/ci/pr_guard.py, scripts/ci/test_pr_guard.py, scripts/lead-merge.ps1, AGENTS.md]
+  - id: FOLDER-TREE-LOCAL
+    title: Folder tree reveals the current folder beyond the listing limit
+    requirements: [UX-03, SYS-05]
+    owner: lead
+    state: "integration"
+    pr: 35
+    branch: claude/fix-folder-tree-local
+    depends: []
+    wave: 0
+    outcome: "Audit F-102: the tree shows and selects the current folder when its parent has more than 2,000 subfolders, so the gate passes on a PC whose temporary folder is that large. Part of batch 1 with PRs 31, 32 and 33."
+    acceptance: "The three injected-lister tests fail on the base and pass on the tip (fail-before output in docs/handoff/FOLDER-TREE-LOCAL-HANDOFF.md, which holds real output and no placeholder); the batch 1 gate on this PC, with more than 2,000 folders in the account's temporary folder, passes folder_grid and input_ui; fresh review. The review names the unexplained treeRowClickEnterAndChevron failure and the silent eviction of a sibling as closed or carried"
+  - id: GATE-HERMETIC
+    title: The gate does not depend on earlier runs on this PC, and reports what it skipped or retried
+    requirements: [SYS-05]
+    owner: lead
+    state: planned
+    state_note: "Waits for PR 31 to merge (EN-01), because it edits the same scripts. Lead-owned files, so the lead makes the change."
+    depends: [EN-01]
+    wave: 0
+    outcome: "Audit F-108: scripts/build.ps1 -Test and both gate jobs set TEMP and TMP to a new folder per run, outside the checkout, and delete it afterwards; cmake/TestLabels.cmake gives every test its own GLANCELOT_CONFIG_DIR under the build directory, cleared at configure time. One-off: the user deletes the leaked test folders in the account's temporary folder and local application data. Audit F-110, the three partial fixes of PR 31: a self-test for tests/budget_assert.hpp; the cross-volume and real-trash variables are set where a second volume is configured, and the report lists required opt-in tests that skipped and fails the gate on them; a retried test keeps its first attempt's result file (run once, copy the results, then rerun the failures)."
+    acceptance: "docs/verification/GATE-HERMETIC/README.md shows, for two consecutive full scripts/build.ps1 -Test runs on this PC: no folder matching *_tests* under local application data with a newer write time, no new *_tests-* folder in the account's temporary folder, and a non-default setting written on purpose by filter_tests in run 1 absent in run 2. The budget self-test is in the suite twice: strict, it fails on a missed budget (registered as expected to fail); with GLANCELOT_BUDGET_ADVISORY=1, it passes. The gate summary has the line 'required opt-in tests: N ran, 0 skipped', and a run with the variable unset exits non-zero. A test forced to fail on its first attempt shows its function name in the summary. Fresh review and a full gate"
+    granted_files: [scripts/build.ps1, scripts/ci/ctest_report.py, .github/workflows/windows-gate.yml, .github/workflows/build.yml, cmake/TestLabels.cmake, tests/budget_assert_selftest.cpp, cmake/BudgetSelfTest.cmake, "CMakeLists.txt (one include line)", docs/CI-GATE-RUNNER.md, docs/TESTING.md]
+  - id: WAVE0-EXIT
+    title: Wave 0 exit checks
+    requirements: [SYS-05]
+    owner: lead
+    state: planned
+    state_note: "The local tester's gate on PR 34 decides that merge. It does not stand in for check 1, so Wave 0 stays open until the self-hosted runner has one green run. Check 1 needs the runner started in the user's interactive session (docs/CI-GATE-RUNNER.md)."
+    depends: [EN-01, FOLDER-TREE-LOCAL, GATE-HERMETIC, LEAD-TOOLING]
+    wave: 0
+    outcome: "Audit F-106, F-109, F-110, F-122 and December 17 F-001, F-002, F-015: the roadmap's Wave 0 exit, recorded as checks with evidence in docs/verification/WAVE0-EXIT.md."
+    acceptance: "All nine recorded with a URL or command output: (1) one green lead-windows-gate (authoritative) run on main; (2) a red ci-ok run from a throwaway draft PR that breaks one folder_grid assertion, closed unmerged; (3) gh api repos/dvortsis/glancelot/actions/permissions shows sha_pinning_required true; (4) lock transition: every branch with a local worktree has merged main before its next local build, and the main checkout's git directory holds no glancelot-* lock file at the start of the first recorded gate and through one full cycle; (5) LEAD-TOOLING is done: scripts/lead-merge.ps1 refuses a PR that changes code when its local-gate description starts with 'not applicable'; (6) GATE-HERMETIC's two-run evidence; (7) the tests/budget_assert.hpp self-test is in the suite, failing strict and passing advisory; (8) the gate summary reads 'required opt-in tests: N ran, 0 skipped' with the cross-volume variable set; (9) a forced first-attempt failure shows its function name in the summary"
+  # ---------------------------------------------------------------- Wave 1
+  - id: SAFETY-02
+    title: Plain-text rendering, no network from the QML engine, full paths for helper programs
+    requirements: [SYS-01, SYS-02]
+    owner: lead
+    state: implementing
+    state_note: "In progress on claude/safety-02 (on origin, December 21), stacked on e89400e, the batch 1 head that holds SAFETY-01. It merges after batch 1. Until it merges, briefs, PR text and commit messages stay at this level of detail."
+    branch: claude/safety-02
+    priority: 1
+    depends: [SAFETY-01]
+    wave: 1
+    outcome: "Audit F-101, F-119 and the caps part of F-120 (detail withheld until SAFETY-02 merges): every element that shows file-derived or user-derived text renders it as plain text; a second barrier so the QML engine cannot load anything from the network; helper programs are started by their full system path; item and string caps in the metadata parser if they stay small, otherwise named as a follow-up."
+    acceptance: "tests/safety_02_ui_tests.cpp walks the text elements of the main window and every dialog and fails if one that shows file-derived or user-derived text is missed, with a fail-before run on the base; a test that a network load requested through the QML engine is refused; the launch-plan test asserts every Windows helper program path is absolute and exists; if the caps are in, a parser test at, below and above each cap. Fresh review and a full gate"
+    granted_files: ["ui/*.qml (plain-text rendering only)", "ui/Main.qml (plain-text rendering only)", "app/main.cpp (engine set-up lines)", src/app/platform_integration.cpp, src/app/terminal_launch.hpp, "src/app/metadata_parser.cpp (caps only)", tests/*, cmake/Safety02Tests.cmake, "CMakeLists.txt (one include line)"]
+  - id: FUZZ-SMOKE
+    title: Committed fuzz corpus and a hosted fuzz-smoke job
+    requirements: [SYS-02]
+    owner: lead
+    state: planned
+    state_note: "Waits for SAFETY-01, which adds the fuzz target. A separate lead-owned change (workflow files)."
+    depends: [SAFETY-01]
+    wave: 1
+    outcome: "Audit F-121: the five seeds and one regression input per fixed defect under tests/fuzz/corpus/; a hosted Ubuntu clang job, fuzz-smoke, of about two minutes on pull requests that touch the metadata parser or tests/fuzz/; the same job by manual dispatch with a longer budget and -max_len=262144; docs/RELEASING.md names the long run in the release checklist."
+    acceptance: "On a throwaway branch that reverts the bounds check to main's form, fuzz-smoke fails inside its budget from the committed corpus (run URL in the PR); on the fix it passes; docs/RELEASING.md names the long run and its length"
+    granted_files: [.github/workflows/build.yml, tests/fuzz/corpus/*, cmake/SafetyTests.cmake, docs/RELEASING.md]
+  # ---------------------------------------------------------------- Wave 2
+  - id: LEAD-ANCHORS
+    title: One-time lead PR for optional test includes and empty command blocks
+    requirements: []  # build plumbing; no requirement row
+    owner: lead
+    state: planned
+    state_note: "After batch 1, whose four PRs all edit the include anchor. A code PR (root CMakeLists.txt), so it needs a gate: batch it with the next batch."
+    depends: [EN-01, EN-12, SAFETY-01, FOLDER-TREE-LOCAL]
+    wave: 2
+    outcome: "Audit F-107 (hot files): the root CMakeLists.txt gains one include(cmake/<Feature>Tests.cmake OPTIONAL) line, in alphabetical order, for every cmake/*Tests.cmake file named in these rows' granted_files; src/app/command_registry.cpp gains an empty marked block for VIEW-05-07, C2, C3, B8B and CLIPBOARD-FIX. Packets opened afterwards do not edit the root CMakeLists.txt."
+    acceptance: "Hosted CI is green with none of the optional files present; on a throwaway branch that only adds one of the named cmake files with a trivial test, ctest -N lists that test with no edit to the root CMakeLists.txt (output in the PR); grep finds each of the five block markers once. Fresh review and a full gate"
+    granted_files: [CMakeLists.txt, src/app/command_registry.cpp]
+  - id: B1-FOLLOWUP
+    title: Act on the photo the user is looking at; guard closing during a transfer; safe rename
+    requirements: [UX-15, FS-02, META-07, SYS-06]
+    owner: lead
+    state: planned
+    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines."
+    depends: [B1]
+    wave: 2
+    outcome: "Audit F-113: one shared action-target rule for delete, rename, cut and copy, so that in the combined view with the preview focused the target is the opened photo. F-114: closing the window during a copy, move or Recycle Bin batch asks first, and the service waits for its worker. F-116: rename uses the no-replace primitive B1 adds, reports the real error, and says where the file is if a case-only rename cannot be finished or rolled back."
+    acceptance: "tests/b1_followup_ui_tests.cpp, each failing on B1's tip before the change: combined view, cursor on row 0, focus the preview, step to row 2, trigger delete-selection, and the plan's single target is row 2's path; the same for rename and cut-selection; a held transfer, close(), and the window is still open with the question shown. Service tests: destroying the service mid-copy leaves no partial file at the destination; a fault hook that takes the target name after the check leaves both files intact; a failed second rename step with a failed rollback gives a message containing the temporary name. Fresh review and a full gate"
+    granted_files: [ui/DeleteFlow.qml, ui/RenameFlow.qml, ui/TransferFlow.qml, ui/TransferHud.qml, "ui/Main.qml (onClosing and one action-target helper)", "src/app/copy_move_service.cpp (destructor and worker lifetime)", src/app/mutation_service.cpp, tests/b1_followup_ui_tests.cpp, cmake/B1FollowupTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: FILE-SAFETY-02
+    title: Links and shortcuts in transfers, long and odd Windows paths, delete planning, settings import
+    requirements: [FS-01, META-07, NAV-08, SYS-03, SYS-06]
+    owner: lead
+    state: planned
+    state_note: "Queued behind B1-FOLLOWUP, so it starts in Wave 2 and is counted in Wave 4's exit. Step 0 comes first and decides part (a): one small Qt test of how Qt 6.8.3 reports a .lnk file on Windows (F-118 is unverified until then). The rule for a junction inside a transferred folder (reported as a link and not entered, or recreated) is a data-safety question for the lead. Part (a) yields the copy_move_service.cpp slot to B2-SLIM-B if it is not approved when B2-SLIM-B is ready to start."
+    depends: [B1-FOLLOWUP]
+    wave: 4
+    outcome: "Two PRs. (a) Audit F-118: transfers apply the project's link policy, so a junction or other reparse point inside a transferred folder is never entered, and a .lnk shortcut is copied as an ordinary file. (b) F-117: one long-path helper used at every Win32 call in core; F-125: delete planning is not quadratic and can be cancelled in its longest loop; F-127 (B-12): settings export and import work on an allow-list of preference keys and never touch recovery or window state."
+    acceptance: "Step 0: the .lnk test and its result are in the handoff. (a) Windows tests: after a cross-volume move of a folder holding a junction, the junction's target is byte-identical and the result names the junction; copying a folder that holds a shortcut to a directory gives a byte-identical .lnk at the destination (fails on main if step 0 confirms the behaviour). (b) Windows tests: with a.jpg and 'a.jpg.' in one folder, deleting one leaves the other; a 300-character path lists and trashes; a core test plans 100,000 generated paths in under one second with an injected probe, and a stop request returns within 100 ms; export from a running controller then import into a second one with a different claim: a checkpoint still commits, windows and recovery keys are unchanged, and the exported file has neither key. Fresh review and a full gate for each PR"
+    granted_files: ["src/app/copy_move_service.cpp (entry classification only; after B1-FOLLOWUP merges)", src/core/file_operations.cpp, src/core/directory_listing.cpp, src/core/link_policy.hpp, src/app/file_operation_service.cpp, "src/app/settings_file.cpp (export and import; before E5-REQ touches them)", tests/*, cmake/FileSafety02Tests.cmake, "CMakeLists.txt (one include line)"]
+  # ---------------------------------------------------------------- Wave 3
+  - id: DEP-01-DECISION
+    title: Record the XMP engine decision and the Qt line for 1.0
+    requirements: [META-05]
+    owner: lead
+    state: ready
+    depends: []
+    wave: 3
+    outcome: "Audit F-107 and December 17 F-014: a file under docs/decisions/ recording DEP-01 (own engine on Qt, preservation at infoset level, read and rewrite in a worker mode) and the Qt line for 1.0 (6.8.3, with the security-patch posture). It also records the lead's decision of December 21: DEP-16 is deferred to the first 1.x codec packet, and the libjpeg-turbo experiment moves to 1.1 planning. Docs-only; needs no gate."
+    acceptance: "The decision file exists; docs/DEP-DECISIONS.md marks DEP-01 decided and links it; the roadmap's critical-path note reads 'DEP-01 decision, then C1'; grep finds no 1.0 row in the queue whose depends or outcome names DEP-16"
+  - id: COLOUR-SPACE-DECISION
+    title: The 1.0 working colour space
+    requirements: [COLOR-01, COLOR-02]
+    owner: lead
+    state: planned
+    depends: []
+    wave: 3
+    blocked_on_user: "blocked on user decision: the 1.0 working colour space (B-04)"
+    outcome: "Audit F-129: one of (a) 1.0 works in sRGB, D4 wires the existing output LUT to the main canvas, and COLOR-02 'full' moves to 1.x by a recorded amendment; or (b) D1 carries a pixel-format field in probe and decoded, so a wider format can be added without a protocol change. Docs-only."
+    acceptance: "A decision file under docs/decisions/. Under (a): docs/SUPPORTED-CAPABILITIES.md says wide-gamut sources are shown within sRGB, and REQUIREMENTS.md COLOR-02 carries the amendment. Under (b): D1A's acceptance gains 'DecodeClient validates bytes == width * height * bytesPerPixel(format)'"
+  - id: D1A
+    title: DECODE-TIER part a (tiers, labels, cache key, no stale replacement)
+    requirements: [PERF-04, PERF-06, SYS-02]
+    owner: lead
+    state: planned
+    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION."
+    depends: [EN-05, PHASE2-CONTRACTS, EN-12, COLOUR-SPACE-DECISION]
+    wave: 3
+    blocked_on_user: "blocked on user decision: the 1.0 working colour space (B-04); it blocks the wire format only"
+    branch: claude/d1-decode-tier
+    outcome: "docs/contracts/DECODE-TIER.md, first of two stacked PRs: fit-sized tier then full detail with identical orientation and colour; tier labels; tier in the decode-cache key; no stale or lower-tier replacement; measured launch, probe, decode and copy; the persistent-worker experiment behind a switch. From audit F-130: the first commit makes DecodeClient::start safe when a session is live; probe carries a protocol version; the brief cites symbols, not the contract's line numbers at b1d57cd."
+    acceptance: "The contract's 'Acceptance tests D1 must pass' groups Identity across tiers, Fencing, Refresh (EN-11), Colour, Phase 1 state, Cancellation, Cache and Sequential memory, and the Failure cases for a wrong echoed tier, an oversized Fit result and source dimensions that differ, in tests/decode_tier_tests.cpp and tests/cache_tests.cpp; a test that starts a decode from inside the decoded handler and leaves no worker process after 100 rounds; a viewer paired with a worker of another protocol version reports that, not 'Expected one image path.' Fresh review and a full gate; docs/handoff/D1A-HANDOFF.md"
+    granted_files: [src/worker/*, src/app/decode_cache.*, src/app/decode_client.hpp, src/app/decode_client.cpp, "src/app/viewer_controller.{cpp,hpp} (decode request and result region)", "include/glancelot/* (the frozen DECODE-TIER diffs only)", cmake/DecodeTierTests.cmake, "CMakeLists.txt (one include line)", tests/*]
+  - id: D1B
+    title: DECODE-TIER part b (corrupt versus unsupported, over 64 MP, animation in the worker)
+    requirements: [PERF-06, ADV-06, FMT-02, FMT-03, SYS-02]
+    owner: lead
+    state: planned
+    depends: [D1A]
+    wave: 3
+    outcome: "December 17 F-011 and audit F-120: corrupt versus unsupported reporting; the scaled fallback above 64 MP; animation frames and TIFF pages decoded in the worker with a byte budget; playback past frame 64; a load that is superseded stops; the viewer process no longer opens every file with an image reader to count frames (the worker reports the count in probe)."
+    acceptance: "The contract's Failure cases for 'Full exceeds the limit: Fit stays, labelled scaled' and for a truncated JPEG; tests/animation_tests.cpp with a generated 100-frame GIF: playback shows frame 80's pixels, and a superseded load stops within one frame; a generated 64-frame image whose canvas is at the limit keeps the frame cache under its byte budget; a test hook shows no image reader is constructed in the viewer process for a single-frame image; grep finds no QImageReader read call under src/app. Fresh review and a full gate; docs/handoff/D1B-HANDOFF.md"
+    granted_files: [src/worker/*, src/app/animation_controller.*, src/app/decode_client.hpp, src/app/decode_client.cpp, "src/app/viewer_controller.{cpp,hpp} (decode region and loadMetadata's animation call)", tests/*]
+  - id: D2
+    title: F043 capability model
+    requirements: [UX-04]
+    owner: lead
+    state: planned
+    state_note: "Depends on D1A, where the tier, source size and imageColour that D2 reads arrive (roadmap of December 17: 'After D1a')."
+    depends: [PHASE2-CONTRACTS, D1A]
+    wave: 3
+    branch: claude/d2-capability
+    outcome: "docs/contracts/CAPABILITY.md: decoder, colour, display and source status with explicit unknown, shown in Settings and the metadata HUD; replaces the fixed SDR text and the 'display profile not yet managed' noise."
+    acceptance: "The contract's 'Acceptance tests D2 must pass' in tests/capability_tests.cpp and tests/capability_ui_tests.cpp, including the string search that finds no fixed 'SDR in sRGB' claim. Fresh review and a full gate; docs/handoff/D2-HANDOFF.md"
+    granted_files: [src/app/capability_model.*, "ui/MetadataHud.qml (status rows)", "ui/SettingsDialog.qml (one page registration line)", "src/app/viewer_controller.{cpp,hpp} (one capability property)", "include/glancelot/* (the frozen CAPABILITY diffs only)", cmake/CapabilityTests.cmake, "CMakeLists.txt (one include line)", tests/*]
+  - id: E1B
+    title: RESOURCE-LEDGER part b (IoScheduler budgets, OS and cgroup limits)
+    requirements: [PERF-04, PERF-05]
+    owner: lead
+    state: planned
+    depends: [E1]
+    wave: 3
+    outcome: "Second of the two E1 PRs: IoScheduler budgets behind the ledger; effective limit = min(user cap, OS headroom, cgroup limit); closes the CACHE-01 and IO-01 follow-ups. Rider, proposed and not yet decided by the lead (audit F-123): lookahead discovery on its own single-thread pool."
+    acceptance: "The contract's 'Acceptance tests E1 must pass' groups Probe (fake /proc and cgroup trees), the effectiveLimit and foreground-headroom unit cases, Shutdown with active I/O and Parity (M0), in tests/resource_ledger_tests.cpp and tests/io_scheduler_tests.cpp. If the rider is taken: with the discover hook blocked, a user step completes within the normal deadline. Fresh review and a full gate; docs/handoff/E1B-HANDOFF.md"
+    granted_files: [src/app/io_scheduler.*, src/app/resource_ledger.*, src/app/display_manager.*, "src/app/viewer_controller.{cpp,hpp} (budget construction; admission only)", tests/*]
+  # ---------------------------------------------------------------- Wave 4: browse
+  - id: A7A
+    title: Hidden-items toggle wired to the listing
+    requirements: [UX-17]
+    owner: lead
+    state: planned
+    depends: [A1]
+    wave: 4
+    outcome: "The hidden-items control in Settings changes what the grid and the tree list (closes the UI-SETTINGS-01 discrepancy). It also makes files that OPERATION-JOURNAL leaves under hidden names visible. The other UX-17 clauses (folders-first, toolbar actions, revert) are not in this packet: they are with the user."
+    acceptance: "tests/hidden_items_ui_tests.cpp: with the toggle off a dot-file and a hidden-attribute file are absent from grid and tree; on, both appear; the choice survives a restart; next and previous still step through images only. Fails on main. Fresh review and a full gate"
+    granted_files: ["ui/SettingsDialog.qml (the existing control)", "src/app/directory_entry_model.* (listing filter; after PR 7 merges)", src/app/folder_tree_model.cpp, tests/hidden_items_ui_tests.cpp, cmake/HiddenItemsTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: RATING-BADGE
+    title: Rating badge on grid tiles (slice of A4)
+    requirements: [META-05]
+    owner: lead
+    state: planned
+    depends: [A2]
+    wave: 4
+    outcome: "docs/F014-PLAN.md, rating part only: a badge on each tile from META-ROLES' rating role, readable at the smallest tile size and never colour-only. The chips and the other badges of A4 are 1.1."
+    acceptance: "tests/rating_badge_ui_tests.cpp: a generated JPEG with EXIF Rating 3 shows a badge whose accessible name contains the number; an unrated file shows none; at the smallest density the badge is not clipped; a reader hook counts zero I/O from delegates while scrolling. Fresh review and a full gate"
+    granted_files: ["ui/PhotoGrid.qml (one badge component instance in the tile; after B3-FOLLOWUPS)", ui/RatingBadge.qml, tests/rating_badge_ui_tests.cpp, cmake/RatingBadgeTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: A1-DRIFT-FIX
+    title: A1 defect left open by the stop rule (a scrolled view drifts while a listing arrives)
+    requirements: [UX-16, UX-02]
+    owner: lead
+    state: planned
+    state_note: "Conditional. The lead's stop rule for A1 (December 21): if review round 5 does not approve, PR 7 lands with its remaining defect recorded as a known limit, on three conditions: the round-5 reviewer confirms it cannot select or act on the wrong file; the limit is on the capability page; and this row, a 1.0 row, is done before release. The rule moves the fix; it does not waive it. If round 5 approves PR 7 with the defect fixed, delete this row and remove it from F7's depends."
+    depends: [A1]
+    wave: 4
+    outcome: "Whatever round 5 leaves open of A1-REVIEW-R4.md (on claude/review-a1): R4-B1, a scrolled view drifting further with every arrival tick, and R4-I1, a view at the top thrown to the far end under a filter. The limit's line on docs/SUPPORTED-CAPABILITIES.md is removed."
+    acceptance: "A test in the A1 UI test file, failing on the landed PR 7 head: with the grid scrolled and folders arriving over 29 ticks, the first visible row keeps its path and moves by at most one line in total, also during a flick; with a filter on and the view at row 0, the definitive order leaves it at row 0. ctest --repeat until-fail:20 on that test passes, with the output in the review document. Fresh review and a full gate"
+    granted_files: ["ui/PhotoGrid.qml (the arrival and restore handlers; after PR 7 and PR 25 merge)", "src/app/directory_entry_model.*", tests/*]
+  # ---------------------------------------------------------------- Wave 4: data safety and culling
+  - id: B2-SLIM-A
+    title: Operation journal engine (class, format, reconcile tables)
+    requirements: [META-07, SYS-06]
+    owner: lead
+    state: ready
+    state_note: "Decided December 21 (docs/decisions/2026-12-21-b2-slim.md). Touches no hot file and needs nothing from B1. It does not wait for the user's confirmation of the two 1.1 lines (Overwrite, asset-scope rename)."
+    depends: [PHASE2-CONTRACTS]
+    wave: 4
+    outcome: "docs/contracts/OPERATION-JOURNAL.md as read by the B2-slim decision, the lines marked A: the journal class behind the frozen header; the durable format, locks, bounds and pruning; reconcile for Trash, Copy, Move, Rename, CreateFolder and SidecarWrite, with the backup table; restoreBackup, trashBackup and dismiss; an injected-identity seam in copy_safety. Tested against fakes; no service calls it yet."
+    acceptance: "Tests 1 to 13 of the B2-slim decision ('The 1.0 acceptance tests') in tests/operation_journal_tests.cpp, including R3-N4, R3-N6 and R3-N7 from docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md; every kill-hook test has fail-before output in the handoff. Fresh review and a full gate; docs/handoff/B2-SLIM-A-HANDOFF.md"
+    granted_files: [src/app/operation_journal.cpp, "src/app/copy_safety.hpp (the injected-identity seam)", "include/glancelot/operation_journal.hpp (the R3-N8 comment fix, applied by the lead)", tests/operation_journal_tests.cpp, cmake/OperationJournalTests.cmake, "cmake/ViewerSources.cmake (B2-SLIM block)", "CMakeLists.txt (one include line)"]
+  - id: B2-SLIM-B
+    title: Journal adopted by the mutation services, and the restart report
+    requirements: [META-07, SYS-06]
+    owner: lead
+    state: planned
+    depends: [B2-SLIM-A, B1, B1-FOLLOWUP]
+    wave: 4
+    blocked_on_user: "blocked on user decision: confirm that Overwrite and asset-scope rename (a RAW and JPEG pair renamed together) are 1.1, as the lead recommends; if either returns to 1.0 this row grows by the matching 1.1 lines of the decision"
+    outcome: "The lines of the B2-slim decision marked B: the protocol in FileOperationService, CopyMoveService and MutationService; ordinary copies written to a partial and renamed into place; the sweep change; the trash token and recorded capabilities; the notice when the journal cannot record; one restart report with Show in folder, Put back and Move to Trash. No undo, retry, Overwrite, asset-scope rename or history list."
+    acceptance: "Tests 14 to 28 of the B2-slim decision in tests/operation_journal_service_tests.cpp and tests/operation_journal_ui_tests.cpp, including the error 1177 check (test 17) recorded in the handoff, the exact notice sentence and its once-per-session rule (test 23), and a string search that finds no promise of undo or history in the UI. Fresh review and a full gate; docs/handoff/B2-SLIM-B-HANDOFF.md"
+    granted_files: ["include/glancelot/file_operations.hpp (the frozen diff)", "src/app/copy_safety.hpp (the frozen diff for the backup name)", "src/app/copy_move_service.cpp (after B1-FOLLOWUP merges)", src/app/mutation_service.cpp, src/app/file_operation_service.cpp, ui/RestartReport.qml, src/app/restart_report.*, "ui/Main.qml (one Loader)", "src/app/viewer_controller.{cpp,hpp} (one member and one construction line)", tests/operation_journal_service_tests.cpp, tests/operation_journal_ui_tests.cpp, "cmake/ViewerSources.cmake (B2-SLIM block)"]
+  - id: B2-UNDO
+    title: Undo, operation center, Overwrite and asset-scope rename (F017, F062; the rest of OPERATION-JOURNAL)
+    requirements: []  # F017 and F062 are feature proposals with no requirement row; 1.1 by the scope decision
+    owner: lead
+    state: planned
+    state_note: "1.1. Not startable before 1.0 ships. Overwrite and asset-scope rename are here by the lead's recommendation, which the user is to confirm."
+    depends: [B2-SLIM-B]
+    wave: "1.1"
+    outcome: "Everything the B2-slim decision marks 1.1: undo execution and its UI; the operation center replacing TransferHud, with pause and Retry remaining; the Overwrite prompt, replaceFate, consent and the replaced original going to the trash; asset-scope rename with reversal; the native trash round trip; the granted test migration; lead_note_b1 (what Overwrite does with the destination's other companions)."
+    acceptance: "Every acceptance case of docs/contracts/OPERATION-JOURNAL.md that the B2-slim decision marks 1.1, including R3-N2 and R3-N3; a journal folder written by the 1.0 release build (fixture committed at the 1.0 tag) loads, lists and can be undone where the record allows. Fresh review and a full gate"
+  # C1 is split in two, as specialist A proposed (C1a, C1b), with one change (accepted by the lead, December 21).
+  # Why split: reading, merging and serialising a sidecar to bytes mutates nothing, so it needs neither the journal
+  # nor B1. C1A can run beside B1 and B2-slim, and the critical path keeps only C1B behind B2-SLIM-B.
+  # The change: A put the worker dependency on C1b. DEP-DECISIONS.md runs both the reader and the rewriter in a
+  # worker mode, so the engine is what would touch src/worker/, which D1 owns. Here C1A is a library with its own
+  # tests and no worker entry; C1B adds the worker modes after D1A.
+  # META-ROLES says C1 installs the rating overlay. setRatingOverlay is added by A2, so the installation is in
+  # C2, which already waits for A2.
+  - id: C1A
+    title: XMP sidecar engine to bytes (read, merge, serialise, conflicts)
+    requirements: [META-05, SYS-02]
+    owner: lead
+    state: planned
+    state_note: "Starts with the round-trip experiment of audit B-09 (about 200 lines), whose result sizes the rest. Open, not with the user yet: the sidecar policy for JPEG, TIFF and DNG (F-134), because some editors may read sidecars only beside proprietary RAW files (unverified)."
+    depends: [DEP-01-DECISION, PHASE2-CONTRACTS]
+    wave: 4
+    blocked_on_user: "blocked on user decision: sample sidecars and camera RAW files (the META-05 fixture source, and the editor probe they make possible)"
+    outcome: "A bounded RDF/XML subset reader and a token-preserving editor as a library: rating, pick or reject, colour label; unknown XML preserved at infoset level; the numeric caps and hard rejections of DEP-01; sidecar naming and collisions per ASSET-GROUP; conflict detection against a sidecar that changed since it was read. No file is written."
+    acceptance: "tests/xmp_engine_tests.cpp: the experiment's rules (output re-parses to the same infoset; a second rewrite is byte-identical to the first; the xpacket wrapper and padding, prefixes, comments and character references survive; a rating held as an attribute is not duplicated as an element); each DEP-01 cap at, just below and just above; a document with a DOCTYPE is refused; one fixture per property per application from the source the user decision names, labelled hand-authored where it is; source hashes unchanged after every test. A libFuzzer target for read and for read-then-rewrite, in the fuzz-smoke job. Fresh review and a full gate; docs/handoff/C1A-HANDOFF.md"
+    granted_files: [src/app/xmp_engine.*, tests/xmp_engine_tests.cpp, tests/fuzz/xmp_fuzz.cpp, tests/fuzz/corpus/*, cmake/XmpTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: C1B
+    title: Journaled sidecar writes through the worker
+    requirements: [META-05, SYS-02, SYS-06]
+    owner: lead
+    state: planned
+    depends: [C1A, B2-SLIM-B, D1A]
+    wave: 4
+    outcome: "The engine runs in a worker mode of the decoder for read and rewrite; the viewer writes the returned bytes through the partial path and the journal as Kind::SidecarWrite with a sealed preimage; a save conflict is reported and writes nothing; which sidecar an asset group writes."
+    acceptance: "tests/sidecar_write_tests.cpp: a write appears in the journal with a sealed preimage; the three kill points of the contract's Preimages group give the contract's results through the real services; with the journal unavailable the write is refused and nothing changes; a sidecar changed after it was read is not overwritten; a hook counts zero XMP parses in the viewer process; a worker that hangs or dies leaves the sidecar byte-identical. Fresh review and a full gate; docs/handoff/C1B-HANDOFF.md"
+    granted_files: ["src/worker/main.cpp (one mode-dispatch block; after D1A merges)", src/app/sidecar_service.*, "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/sidecar_write_tests.cpp, cmake/SidecarTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: C2
+    title: Ratings, picks, labels and next-unreviewed (F025 UI, F029)
+    requirements: [META-05, META-06, META-07]
+    owner: lead
+    state: planned
+    depends: [C1B, A2, FAILED-OPEN-CLEAR]
+    wave: 4
+    blocked_on_user: "blocked on user decision: default keys for ratings and picks (1 to 5 and Space already have canvas bindings); and the A-02 clauses 1 and 2 (tagged-only filter; tagged batch copy, move, delete, path copy)"
+    outcome: "Pick or reject, stars and colour labels with keyboard advance, in the grid and on the canvas; ephemeral marks distinct from saved metadata; culling progress and next-unreviewed; installs the sidecar rating overlay and invalidates rows after a write. If the user keeps the A-02 clauses in 1.0: a session tag command, a filter by tag, pick, reject or rating, and 'act on the filtered set' for delete, copy, move and path copy."
+    acceptance: "tests/culling_ui_tests.cpp: a rating key on the canvas writes the sidecar through C1B (a journal record exists) and the grid badge changes without a relisting; with keyboard advance on, the next photo opens; next-unreviewed lands on the first unrated photo and reports when none is left; an ephemeral mark writes no file (source and sidecar hashes unchanged); the registry reports no conflict between the decided default keys and existing bindings in any scope. If the A-02 clauses are in: filter to rejects, delete them through the existing confirmation, and only those files are in the plan. Fresh review and a full gate"
+    granted_files: [ui/CullingBar.qml, src/app/culling_controller.*, "ui/Main.qml (one component instance)", "src/app/command_registry.cpp (C2 block)", "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/culling_ui_tests.cpp, cmake/CullingTests.cmake, "CMakeLists.txt (one include line)"]
+  # ---------------------------------------------------------------- Wave 4: compare and colour
+  - id: C3
+    title: 2-up and 4-up compare (COMPARE-PANES, F026)
+    requirements: [ADV-01, IN-02, PERF-04]
+    owner: lead
+    state: planned
+    state_note: "E1 here is both halves, as the December 17 roadmap draws it (PR 26, E1b, C3). The D1A dependency is the lead's decision; COMPARE-PANES itself says C3 does not wait for D1. The contract says to model the pane path on Private::startPrefetch, which EN-12 removes: the pane path is a third DecodeClient with the session's counter as its generation source."
+    depends: [E1, E1B, D1A, PHASE2-CONTRACTS]
+    wave: 4
+    outcome: "docs/contracts/COMPARE-PANES.md: in-app 2-up and 4-up with linked pan and zoom and candidate replacement; every pane in the ledger; removing a pane never deletes. With D1A's ladder, panes use the Fit tier and label it."
+    acceptance: "The contract's 'Acceptance tests C3 must pass' in tests/compare_panes_tests.cpp and tests/compare_panes_ui_tests.cpp, plus (audit F-107, B-05): four generated 24 MP JPEGs show in 4-up at the Fit tier, each labelled, with no TooLarge pane. Fresh review and a full gate; docs/handoff/C3-HANDOFF.md"
+    granted_files: [ui/CompareView.qml, src/app/compare_session.cpp, "ui/Main.qml (one CompareView instantiation)", "src/render/image_canvas.cpp (pane canvases and shared admission; after D4 merges)", "src/app/viewer_controller.{cpp,hpp} (pane decode path, a named region)", "src/app/command_registry.cpp (C3 block)", "src/app/pane_layout.cpp (the frozen diff)", cmake/ComparePanesTests.cmake, "CMakeLists.txt (one include line)", tests/*]
+  - id: D4
+    title: Per-monitor ICC on the main canvas (F044, software)
+    requirements: [COLOR-01]
+    owner: lead
+    state: planned
+    depends: [D2, COLOUR-SPACE-DECISION]
+    wave: 4
+    blocked_on_user: "blocked on user decision: the 1.0 working colour space (B-04); and the A-02 clause 3 (COLOR-02 'M4 full')"
+    outcome: "The existing output LUT path, used today by the presentation window, applied to the main canvas; profile change and window-spanning ownership; invalid profiles fall back and say so. Physical validation is a runbook in F5B."
+    acceptance: "tests/output_colour_tests.cpp: a generated Display P3 patch through a synthetic display profile matches a CPU reference within 2/255 per channel; a profile change while an image is shown updates the output without a re-decode (decode counter unchanged); an invalid profile gives the labelled fallback; moving the window between two injected displays switches the LUT once. Fresh review and a full gate; docs/handoff/D4-HANDOFF.md"
+    granted_files: ["src/render/image_canvas.cpp (output LUT wiring; after D3 merges)", src/app/display_manager.*, src/app/output_color.*, tests/output_colour_tests.cpp, cmake/OutputColourTests.cmake, "CMakeLists.txt (one include line)"]
+  # ---------------------------------------------------------------- Wave 4: view quality
+  - id: VIEW-05-07
+    title: Minification quality at fit, and the nearest or bicubic upscale switch
+    requirements: [VIEW-05, VIEW-07]
+    owner: lead
+    state: ready
+    state_note: "No D1 dependency (audit F-107, B-06): the fix lives in the canvas. The experiment comes first and sizes the packet. First owner of src/render/image_canvas.cpp in Wave 4. Not checked when this row was written: how the canvas is exercised under the offscreen gate; a Direct3D 11 result is a recorded local run in the handoff, not a gate test. Specialist A says the packet needs E1, because the mip chain adds a third to texture memory; specialist B says it can start now. The lead's decision: the experiment starts now, and the packet's change to texture admission lands after PR 26 (E1). The M5 parts of the two requirement rows (alternative filters, Lanczos upscale) are not in this packet; the rows' wording is with the user (A-02)."
+    depends: []
+    wave: 4
+    outcome: "Experiment: a mip chain on the uploaded texture behind a switch, rendering a generated zone plate at about one seventh scale, with recorded thresholds, mip-generation time for a 45 MP image, and the texture budget cost (four thirds of the image, so 256 MiB holds 48 MP, not 64 MP). Then the packet: the mip chain as the default at fit, and a remappable switch between nearest and bicubic upscaling that persists and does not re-decode."
+    acceptance: "docs/handoff/VIEW-05-07-HANDOFF.md holds the experiment's numbers and thresholds. tests/view_quality_tests.cpp: zone-plate aliasing energy against a CPU area-filter reference is under the recorded threshold, both with a full-resolution texture bound and with a fit-sized texture bound; straight-alpha edges show no dark fringe; nearest upscaling of a generated pixel-art image is pixel-exact; switching the filter changes the output with the decode counter unchanged; the choice survives a restart. Fails on main. Fresh review and a full gate"
+    granted_files: [src/render/image_canvas.cpp, "src/render/ (shaders)", "src/app/command_registry.cpp (VIEW-05-07 block)", tests/view_quality_tests.cpp, cmake/ViewQualityTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: D3
+    title: PERF-RENDER (texture and pipeline reuse, device-loss recovery)
+    requirements: [PERF-01, PERF-06]
+    owner: lead
+    state: planned
+    depends: [E1, VIEW-05-07]
+    wave: 4
+    outcome: "Texture and pipeline reuse, bounded staging, event-driven redraw, recovery from device loss out of CPU state. The 60 and 144 Hz frame-pacing runbook is written in F5B and run by the user."
+    acceptance: "tests/render_reuse_tests.cpp: stepping between two same-sized images creates no new pipeline and at most one texture (hook counters); a static image draws no frame for 2 seconds; a simulated device loss restores the same image, zoom and pan, and the ledger's texture reservations return to their prior total (RESOURCE-LEDGER 'Device loss'). Thresholds for upload time are taken from PERF-QUAL's first run and recorded in the row before review. Fresh review and a full gate; docs/handoff/D3-HANDOFF.md"
+    granted_files: ["src/render/image_canvas.cpp (after VIEW-05-07 merges)", "src/render/*", tests/render_reuse_tests.cpp, cmake/RenderReuseTests.cmake, "CMakeLists.txt (one include line)"]
+  # ---------------------------------------------------------------- Wave 4: system and workspace
+  - id: B8A
+    title: Single instance and file associations (F068)
+    requirements: [UX-08, SYS-04]
+    owner: lead
+    state: planned
+    state_note: "After SAFETY-02 (audit F-119, detail withheld until SAFETY-02 merges, is to be fixed before B8A). Owns app/main.cpp among the Wave 4 packets."
+    depends: [EN-07, SAFETY-02]
+    wave: 4
+    outcome: "Instance routing over a local endpoint that honours window slots; shell associations and open-folder, registered and removable per user. The F069 command-line entry points move to 1.1."
+    acceptance: "tests/single_instance_tests.cpp, one test per line (December 17 F-032): the endpoint is reachable by the same user only; a message over the size cap is dropped; a second instance can pass file paths and nothing else (any other field is ignored); two instances started at once produce one window with both files routed; a recipient that died is detected and the sender opens its own window; per-window state and shared settings writes survive. A test registers and removes the associations in a per-user scratch registry root or reports UNVERIFIED with the reason. Fresh review and a full gate; docs/handoff/B8A-HANDOFF.md"
+    granted_files: [app/main.cpp, app/startup_intent.cpp, src/app/instance_router.*, src/app/shell_associations.*, "src/app/viewer_controller.{cpp,hpp} (the open-request entry point)", tests/single_instance_tests.cpp, cmake/SingleInstanceTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: B8B
+    title: Nine external tool slots (F066, META-10)
+    requirements: [META-10]
+    owner: lead
+    state: planned
+    depends: [EN-07, SAFETY-02]
+    wave: 4
+    blocked_on_user: "blocked on user decision: the A-02 clause 2 (META-10 'tagged arguments'); the single-file form is not blocked"
+    outcome: "Nine tool slots with argument arrays and a settings page. Security acceptance from specialist D's P-08 is part of the row."
+    acceptance: "tests/tool_slots_tests.cpp, one test per line: a tool is started as a program plus an argument array, never through a shell; the program path is absolute, and a relative or missing one is refused with a reason; a tool path that came from an imported or changed settings file is shown to the user and confirmed before its first use; file names with spaces, Unicode and shell metacharacters arrive as one argument each (argv capture fixture); the working directory is the file's folder; a command over the platform length limit is refused before launch. Fresh review and a full gate; docs/handoff/B8B-HANDOFF.md"
+    granted_files: [src/app/tool_slots.*, ui/ToolSlotsPage.qml, "ui/SettingsDialog.qml (one page registration line)", "src/app/command_registry.cpp (B8B block)", tests/tool_slots_tests.cpp, cmake/ToolSlotsTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: E4
+    title: Structured recovery UX (F061)
+    requirements: [NAV-08]
+    owner: lead
+    state: planned
+    state_note: "Rider, proposed and not yet decided by the lead (audit F-128): a photo-less folder in photo view shows the folder's name and two actions in place of the first-run welcome."
+    depends: [D2]
+    wave: 4
+    outcome: "Retry, skip and open-folder for unavailable shares, corrupt images and missing codecs; a lasting error state after a failed open; the UNC start-up stall moved off the UI path."
+    acceptance: "tests/recovery_ux_ui_tests.cpp: a failed open leaves an error state that is still there after 5 seconds and offers Retry, Skip and Open folder, each of which acts; with an injected slow stat on the start-up path the GUI thread's longest gap stays under 50 ms; a share that disappears while browsing gives the unavailable state, and Retry recovers when it returns; a file the capability model reports as unsupported names the format. If the rider is taken: an empty folder in photo view shows its name. Fresh review and a full gate; docs/handoff/E4-HANDOFF.md"
+    granted_files: [ui/RecoveryState.qml, src/app/recovery_ux.*, "ui/Main.qml (the emptyState region)", "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/recovery_ux_ui_tests.cpp, cmake/RecoveryUxTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: E6-PART2
+    title: Accessibility and strings, second part (plural forms, 540x360, large text)
+    requirements: [UX-11, UX-06]
+    owner: lead
+    state: planned
+    depends: [E6]
+    wave: 4
+    outcome: "December 17 F-024: plural forms and the remaining strings; the 540x360 layout with large targets; fixes found by the screen-reader and text-scale runbooks that F5A writes."
+    acceptance: "tests/a11y_layout_ui_tests.cpp: at 540x360 and at 200 percent text scale no control in the main window, Settings or the delete dialog is clipped or overlaps another (bounding-box check); a count of 1 and a count of 2 give different, correct strings in the delete dialog; translations/glancelot_en_XA.ts regenerated. The F5A screen-reader and text-scale runbooks have been run by the user on this packet's build, and each failure is fixed or filed. Fresh review and a full gate; docs/handoff/E6-PART2-HANDOFF.md"
+    granted_files: ["ui/*.qml (strings and layout constraints)", translations/glancelot_en_XA.ts, tests/a11y_layout_ui_tests.cpp, cmake/A11yLayoutTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: E5-REQ
+    title: IME and keyboard layouts, and the shortcut conflict view (IN-01, IN-06)
+    requirements: [IN-01, IN-06]
+    owner: lead
+    state: ready
+    state_note: "EN-07 is done. It shares src/app/settings_* export and import with FILE-SAFETY-02 part (b); whichever starts second takes the other's merge."
+    depends: [EN-07]
+    wave: 4
+    blocked_on_user: "blocked on user decision: the A-02 clauses 4 and 9 (UX-17 'live preview with revert'; IN-06 Windows and Linux round trip); the IME, layout and conflict-view work is not blocked"
+    outcome: "IN-01: IME composition and non-US layout tests, and an explanation for shortcuts the OS reserves. IN-06: the F051 conflict view. The F-only parts of E5 are 1.1. If the user keeps the UX-17 clause: an Undo after any settings reset or import (audit F-127, A-10)."
+    acceptance: "tests/input_layout_ui_tests.cpp: a composition in progress in a text field triggers no command; a binding recorded on a generated non-US layout fires on the same physical intent and shows the right label; recording an OS-reserved chord shows the reason and binds nothing; a conflicting binding opens the conflict view naming both commands, and neither changes until the user chooses. If the UX-17 clause is kept: remap a key, reset shortcuts, Undo, and the remap is back. Fresh review and a full gate; docs/handoff/E5-REQ-HANDOFF.md"
+    granted_files: [src/app/settings_*, ui/ShortcutConflictView.qml, "ui/SettingsDialog.qml (one page registration line and the reset handlers)", tests/input_layout_ui_tests.cpp, cmake/InputLayoutTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: META-01-FULL
+    title: Full metadata inspector (META-01, M4 part)
+    requirements: [META-01]
+    owner: lead
+    state: planned
+    state_note: "After SAFETY-02, so the plain-text rule and the parser caps exist before the inspector shows more file-derived text. F041's search and favourite fields are proposed for 1.1 (F-134); the scope decision does not say."
+    depends: [SAFETY-02, D2]
+    wave: 4
+    outcome: "What the requirement row's acceptance names and no more: categorised EXIF, IPTC and XMP with raw tag access, lazy and bounded, with malformed and large metadata handled. Rider, proposed and not yet decided by the lead (audit F-123): a deadline that abandons a stalled metadata read."
+    acceptance: "tests/metadata_inspector_ui_tests.cpp: a generated file with 600 tags lists them by category without exceeding the parser's caps and says the list is truncated; a raw tag's id and value are reachable by keyboard and have accessible names; a malformed and a 256 KiB metadata block leave the first image visible within the normal time (no metadata wait); every inspector text element passes SAFETY-02's window-wide check. Fresh review and a full gate"
+    granted_files: [ui/MetadataInspector.qml, "ui/MetadataHud.qml (one entry point; after D2 merges)", "ui/Main.qml (one component instance)", src/app/metadata_inspector_model.*, tests/metadata_inspector_ui_tests.cpp, cmake/MetadataInspectorTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: CLIPBOARD-FIX
+    title: Cut, copy and paste that agree with the OS clipboard (December 17 F-009)
+    requirements: [META-09, IN-01]
+    owner: lead
+    state: planned
+    depends: [B1, B2-SLIM-B]
+    wave: 4
+    blocked_on_user: "blocked on user decision: F-009 (default clipboard keys, and what a paste of a stale cut does)"
+    outcome: "Cut items are visibly marked; a paste of a cut set older than the current folder visit asks first; the model and the OS clipboard do not disagree. The rest follows the user's decision."
+    acceptance: "tests/clipboard_ui_tests.cpp (runs under the gate lock, as clipboard tests do): after cut-selection the cut tiles carry a mark with an accessible name; navigate away and back, paste, and a question appears before anything moves; copying in another application clears the cut mark; the default keys are the decided ones and the registry reports no conflict. Fails on main. Fresh review and a full gate"
+    granted_files: ["src/app/copy_move_service.cpp (clipboard state; after B2-SLIM-B merges)", ui/TransferFlow.qml, "ui/PhotoGrid.qml (the cut mark on a tile; after RATING-BADGE)", "src/app/command_registry.cpp (CLIPBOARD-FIX block)", tests/clipboard_ui_tests.cpp, cmake/ClipboardUiTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: OPEN-FILTER-STRINGS
+    title: The Open dialog and five strings name every supported format
+    requirements: [FMT-02, FMT-03, FMT-06]
+    owner: lead
+    state: ready
+    state_note: "Audit F-126 (A-07; D-10 for the --help text). The two ui/PhotoGrid.qml strings wait for PR 7 to merge or go to the A1 session, as B3-FOLLOWUPS does. The worker's own message belongs to D1B."
+    depends: []
+    wave: 4
+    outcome: "One list of supported extensions exposed from C++; the Open dialog's filter and the four user-facing sentences are built from it; the 'Early alpha' Settings section and the 'JPEG/PNG alpha' help text are gone."
+    acceptance: "tests/open_filter_ui_tests.cpp asserts the Open dialog's first name filter contains every extension the navigation allowlist returns (fails on main); git grep for 'JPEG and PNG', 'JPEG/PNG' and 'alpha' over ui/, app/ and src/app/ finds nothing. Fresh review and a full gate"
+    granted_files: ["ui/Main.qml (the Open dialog's nameFilters and the drop hint)", "ui/PhotoGrid.qml (two strings; after PR 7 merges)", "ui/SettingsDialog.qml (the Early alpha section)", app/startup_intent.cpp, "src/app/viewer_controller.{cpp,hpp} (one read-only property)", tests/open_filter_ui_tests.cpp, cmake/OpenFilterTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: TAB-LIST-EXTRACT
+    title: Extract the tab list from ViewerController (December 17 F-013b)
+    requirements: []  # maintainability; no requirement row
+    owner: lead
+    state: planned
+    state_note: "Conditional scope. It is 1.0 (wave 4) only if PR 27's review says the current shape blocks other work; otherwise it stays 1.1. Adding it to 1.0 also needs the user's approval, as docs/decisions/2026-12-17-v1-scope.md requires. The lead records the outcome here."
+    depends: [B9]
+    wave: "1.1"
+    outcome: "Tab state and its persistence move from src/app/viewer_controller.cpp into a library class under src/app/, with a thin call site and no behaviour change."
+    acceptance: "The tabs_recovery, recovery_controller and viewer acceptance suites pass unchanged; new unit tests for the class; grep finds no tab-list member in viewer_controller.cpp, and the file is shorter than at the base. Fresh review and a full gate"
+    granted_files: [src/app/tab_list.*, "src/app/viewer_controller.{cpp,hpp} (the tab region)", tests/*]
+  - id: FMT-ICO
+    title: ICO on the navigation allowlist (FMT-11, ICO only)
+    requirements: [FMT-11]
+    owner: lead
+    state: ready
+    depends: []
+    wave: 4
+    outcome: "The .ico line in the navigation allowlist and the capability page row; the displayed size is the largest embedded image."
+    acceptance: "tests/format_tests.cpp: a generated .ico with 16, 48 and 256 pixel images appears in the folder listing, opens, and shows 256 by 256; a truncated .ico reports an error and does not crash the worker; docs/SUPPORTED-CAPABILITIES.md lists ICO as supported on Windows and Docker. Fails on main. Fresh review and a full gate"
+    granted_files: ["src/core/navigation.cpp (one allowlist line)", tests/format_tests.cpp, docs/SUPPORTED-CAPABILITIES.md]
+  - id: FMT-FIXTURES
+    title: A fixture test for every advertised format (December 17 F-030)
+    requirements: [FMT-01, FMT-02, FMT-03, FMT-06, ADV-06]
+    owner: lead
+    state: ready
+    depends: []
+    wave: 5
+    blocked_on_user: "blocked on user decision: sample camera RAW files (FMT-06 'camera model/variant fixture matrix'); the generated fixtures are not blocked"
+    outcome: "Generated fixtures and tests for each format and variant the capability page claims: grayscale, RGB and CMYK JPEG; PNG bit depths and transparency; BMP; TGA; TIFF with pages; GIF; still and animated WebP; APNG; the RAW preview path on synthetic containers."
+    acceptance: "tests/format_fixture_tests.cpp passes on hosted Windows, hosted Linux and in the Docker gate; a test fails when the navigation allowlist holds an extension with no fixture; docs/SUPPORTED-CAPABILITIES.md claims no variant without a named fixture (the test reads the page's table). Fresh review and a full gate"
+    granted_files: [tests/format_fixture_tests.cpp, scripts/generate-fixture.py, cmake/FormatFixtureTests.cmake, "CMakeLists.txt (one include line)", docs/SUPPORTED-CAPABILITIES.md]
+  # ---------------------------------------------------------------- Wave 5
+  - id: F4
+    title: Soak and fuzz (PERF-SOAK)
+    requirements: [SYS-02, SYS-05]
+    owner: lead
+    state: planned
+    state_note: "The Linux sanitizer builds can start when D1A merges. The thresholds in the acceptance are proposals. F4's first measured runs confirm or change them, and the row and the release gate are updated to the measured values before review."
+    depends: [D1A, FUZZ-SMOKE]
+    wave: 5
+    outcome: "Fuzz targets for the worker IPC and for settings beside the metadata target (the XMP target comes with C1A); ASan and UBSan Linux builds of the viewer suite; a 30-minute soak (navigation, compare, animation and worker churn) that records memory every 10 seconds and hashes every source file before and after."
+    acceptance: "docs/verification/F4/README.md with run URLs and the thresholds as confirmed or changed by measurement. Proposed: each fuzz target runs 30 minutes with -max_len=262144 and zero sanitizer reports; the viewer suite passes under ASan and UBSan with zero reports; in the soak, the least-squares slope of the viewer's working set over the last 20 minutes is at most 1 MiB per 10 minutes, the peak stays within the ledger's effective limit plus a recorded fixed overhead, and every source hash is unchanged. The dataset is tools/perf fixtures-v1.json plus one generated 100-frame GIF"
+    granted_files: [tests/fuzz/*, tools/perf/*, cmake/SafetyTests.cmake, "CMakeLists.txt (one include line)", ".github/workflows/build.yml (a manual-dispatch job, lead-applied)"]
+  - id: PERF-QUAL
+    title: Performance qualification and the PERF-02 measured report (December 17 F-019)
+    requirements: [PERF-01, PERF-02, PERF-03, PERF-04, SYS-05]
+    owner: lead
+    state: planned
+    state_note: "Part (a), the step-latency measurement (audit F-123, C-07), needs none of the dependencies and runs under the gate lock whenever it is free: measure before any optimising. Part (b) is the full set after D1B and E1B. The other parts of F-123 (C-09 GUI-thread filesystem calls, C-11, and C-08 if E1B does not take it) have no row; decide them from part (a)'s numbers."
+    depends: [D1B, E1B, A1]
+    wave: 5
+    outcome: "Measured by the local tester on the user's PC with CPU, RAM, GPU, storage and power mode recorded, and whether it counts as R1: start-up to first correct image, 50 fresh-process runs warm and 50 cold (PERF-02, a report in 1.0); first 24 MP JPEG; step latency p50 and p95, cached and uncached, at 1,000, 10,000 and 100,000 files; first content of a 10,000-file grid; RAW preview extract, read and decode separately. Summaries are committed, raw logs are not."
+    acceptance: "docs/verification/PERF-QUAL/README.md holds p50, p95 and p99 per metric with the dataset (tools/perf fixtures-v1.json and its index hash), sample counts and machine. Each metric is marked report-only or compared with its budget in docs/PERFORMANCE-STRATEGY.md section 3 (24 MP first image p95 at most 250 ms warm; cached step p95 within one refresh interval; 10,000-file grid p95 at most 500 ms). A missed budget is filed as a finding and dispositioned; the release gate's findings line then decides. PERF-02 is report-only by the scope decision"
+    granted_files: [tools/perf/*, docs/verification/PERF-QUAL/*]
+  - id: DIAG
+    title: Log categories and a local crash dump (December 17 F-031)
+    requirements: [SYS-05]
+    owner: lead
+    state: ready
+    state_note: "Touches app/main.cpp, which B8A owns in Wave 4: land before B8A opens, or give B8A's session the two lines."
+    depends: []
+    wave: 5
+    outcome: "Qt logging categories per subsystem; a size-capped local log file; a local crash dump on Windows and a core or backtrace file on Linux, written beside the log. Nothing leaves the machine."
+    acceptance: "tests/diagnostics_tests.cpp: a child process started with a test-only crash switch leaves a dump and a log in the diagnostics folder under the test's config directory, and the log's last line names the category; the log never exceeds its cap after 10,000 lines; SAFETY-02's network-refusal test still passes. Fresh review and a full gate"
+    granted_files: [src/app/diagnostics.*, "app/main.cpp (two lines)", tests/diagnostics_tests.cpp, cmake/DiagnosticsTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: LOCALE
+    title: Dates and sizes follow the system locale (December 17 F-029)
+    requirements: []  # F-029 has no requirement row; UX-11 is the nearest
+    owner: lead
+    state: planned
+    depends: []
+    wave: 5
+    blocked_on_user: "blocked on user decision: F-029 (is 1.0 English-only)"
+    outcome: "Dates, times and file sizes formatted through QLocale. If 1.0 is not English-only: the delete dialog and the grid's untranslated strings (audit F-128, A-13) are wrapped and added to the translation coverage test. If it is English-only: the decision file records those surfaces as excluded."
+    acceptance: "tests/locale_format_tests.cpp: under a German and a US locale the same file's date and size render in that locale's form in the grid's details view and the metadata HUD (fails on main). If not English-only: the coverage test fails on main for the delete dialog once it is listed, and passes after"
+    granted_files: ["ui/*.qml (format calls and string wrapping only)", src/app/*format*, tests/locale_format_tests.cpp, tests/translation_coverage_ui_tests.cpp, translations/glancelot_en_XA.ts, cmake/LocaleTests.cmake, "CMakeLists.txt (one include line)"]
+  - id: F5A
+    title: Runbooks for features already built
+    requirements: [UX-10, UX-01, UX-11, VIEW-04, IN-03, PERF-05, SYS-05]
+    owner: lead
+    state: ready
+    state_note: "Docs-only: no gate, can start now. The user runs the runbooks during Waves 2 and 3, so physical defects surface before the last wave."
+    depends: []
+    wave: 5
+    blocked_on_user: "blocked on user decision: the hardware list for runbooks (the steps can be written now; steps that need a second display, a trackpad, a colorimeter, a hard disk or share, or a Linux desktop are marked until the list exists)"
+    outcome: "docs/runbooks/ with one file each for MONITOR-VERIFY-01 (second monitor, mixed DPI and refresh, hotplug), CANVAS-UI (physical 1:1 at 100 to 200 percent OS scale, fractional DPI), DECODE-01, a screen-reader smoke test (NVDA; Orca if a Linux desktop is listed), text scale, trackpad wheel and pan, and storage (hard disk and SMB). Each has steps, expected results, a result table and the build SHA it was run on."
+    acceptance: "git ls-files docs/runbooks lists the seven files before Wave 3's exit; a fresh reviewer follows each on a built viewer and reaches every expected result or an explicit 'not runnable without <hardware>' line; after the user's run no result cell is empty, and each failure has a finding ID"
+  - id: F5B
+    title: Matrix scripts and the runbooks that need D3 and D4
+    requirements: [PERF-01, COLOR-01, UX-10, SYS-05]
+    owner: lead
+    state: planned
+    depends: [F5A, D3, D4]
+    wave: 5
+    blocked_on_user: "blocked on user decision: the hardware list for runbooks"
+    outcome: "PERF-WINDOWS and PERF-LINUX matrix scripts with their harness in feature test files; runbooks for 60 and 144 Hz frame pacing (D3), device loss and suspend, and per-monitor ICC against reference patches (D4)."
+    acceptance: "docs/runbooks/ gains the three files; the matrix script runs on this PC and writes a summary under docs/verification/F5B/; after the user's run every runbook result is pass, or a finding ID. A headless result is never recorded as physical"
+  - id: F6
+    title: Release packaging
+    requirements: [SYS-04, SYS-01, SYS-03]
+    owner: lead
+    state: planned
+    state_note: "The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133)."
+    depends: [REL-01, B8A]
+    wave: 5
+    blocked_on_user: "blocked on user decision: code signing; F-023 (artwork licence); F-028 (Docker LAN exposure); and the A-02 clauses 7 and 8 (SYS-01 'no background outbound requests' as a runbook step; SYS-04 'upgrade' and the Linux package)"
+    outcome: "Audit F-131: a per-user Windows installer and a portable zip, built on a clean hosted runner from the tag; SHA256SUMS beside the artifacts; tools/platform/artifacts.py fed by REL-01's values; GPL-3.0 and LGPL-3.0 texts and notices generated from the shipped binaries in every artifact; a named location for the exact Qt 6.8.3 sources; CONTRIBUTING and SECURITY files; persisted-format fixtures (settings, window slots, recovery checkpoint, journal folder) written by the release build, with the additive-keys rule in docs/RELEASING.md."
+    acceptance: "docs/runbooks/INSTALL.md run by the user on a clean Windows 11 VM: install, open a photo with the network disconnected, upgrade over a 0.x install keeping settings, uninstall leaving no association and no file outside the settings folder; sha256sum -c passes on the published files; a script fails when a shipped binary has no notice entry; tests/persisted_format_tests.cpp loads the committed fixtures and fails when a key is renamed; SECURITY.md exists and private vulnerability reporting is on"
+    granted_files: [scripts/build.ps1, tools/platform/*, THIRD_PARTY_NOTICES.md, docs/RELEASING.md, "CMakeLists.txt (install and packaging block)", ".github/workflows/* (a release job, lead-applied)", tests/persisted_format_tests.cpp]
+  - id: F7
+    title: Final UX retest
+    requirements: [UX-06, UX-11]
+    owner: lead
+    state: planned
+    depends: [C2, C3, D4, E4, E6-PART2, B8B, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, F5B, F6, INFO-PANE-FIX]
+    wave: 5
+    outcome: "docs/runbooks/F7-UX-RETEST.md: the five workflows of docs/FEATURE-OPPORTUNITIES.md (find, inspect, compare and cull, organise or hand off, recover), each as numbered tasks with a pass rule, run keyboard-only, at 200 percent text scale, and through the Docker browser."
+    acceptance: "The runbook's result table is complete for the release candidate's SHA; every task is pass or carries a finding ID with a severity; no P1 or P2 among them is open"
+  - id: MILESTONES
+    title: Milestone records (December 17 F-021)
+    requirements: []  # covers every row; F-021 names 'all'
+    owner: lead
+    state: ready
+    state_note: "Docs-only: M2.1 and M3 can be written now from the December 17 requirement table. M4 and the 1.0 record follow at their exits."
+    depends: []
+    wave: 5
+    outcome: "docs/milestones/MILESTONE-M2.1.md and MILESTONE-M3.md now; MILESTONE-M4.md and MILESTONE-1.0.md later. Each lists every requirement row of the milestone as verified (with the evidence path), partial or unverified. MILESTONE-1.0.md also names the platforms that count for 1.0."
+    acceptance: "A small check script committed with the first record (lead-owned, under scripts/ci/; proposed in audit F-104) prints every REQUIREMENTS.md row whose phase is not 1.x or E1 to E3 and that has no status line in a milestone file, and every verified line whose evidence path does not exist; it prints nothing, and its output is committed with each record"
+  - id: FAILED-OPEN-CLEAR
+    title: A photo that cannot be opened never leaves the previous photo on screen
+    requirements: [SYS-05]
+    owner: lead
+    state: planned
+    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording."
+    depends: [EN-12, SAFETY-02]
+    wave: 1
+    outcome: "Every failed open clears the canvas and the size label, disables zoom, fit and rotate, and shows an error on the canvas that names the file and does not hide with the bars."
+    acceptance: "UI test, shown to fail on the base: step from a good photo to a zero-byte file and to a truncated file, with the bars shown and hidden; the previous picture is gone, the size label is empty, the controls are disabled and the message names the file; stepping on to a good photo recovers. Fresh review and a full gate"
+    granted_files: ["src/app/viewer_controller.cpp (fail() and its callers)", "ui/Main.qml (error state and view controls)", "tests/failed_open_ui_tests.cpp", "cmake/FailedOpenTests.cmake", "CMakeLists.txt (one include line)"]
+  - id: INFO-PANE-FIX
+    title: Info and the I key show the metadata inspector on a new profile
+    requirements: [UX-03]
+    owner: lead
+    state: planned
+    state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Same slot as FAILED-OPEN-CLEAR."
+    depends: [FAILED-OPEN-CLEAR]
+    wave: 1
+    outcome: "The Info button, the I key and the pane's close button show and hide the inspector on any profile, and the button state always matches what is shown."
+    acceptance: "UI test on a fresh profile, shown to fail on the base: Info opens the inspector and I closes it; the button state always matches; a saved layout is respected after a restart. Fresh review and a full gate"
+    granted_files: ["ui/Main.qml (metadata pane lines)", "src/app/viewer_controller.cpp (toggle-metadata)", "tests/info_pane_ui_tests.cpp", "cmake/InfoPaneTests.cmake", "CMakeLists.txt (one include line)"]
+next_milestone: "1.0; milestone records are row MILESTONES, order is in docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
+# History: priority_order to priority_amendment are the October 2026 order. The current order is current_cycle.
 priority_order: [PATH-BAR-01, PANES-01, GRID-PREVIEW-01, FILE-GRID-01, DELETE-01, DELETE-KEYS-01, GRID-SEARCH-01, GRID-DENSITY-01, UI-SETTINGS-01, TOPBAR-THEME-01, PLATFORM-01, CACHE-01, IO-01, FAVORITES-01, FILTER-01, META-HUD-01, ANIM-01, RENAME-01, COPY-MOVE-01, INPUT-02, FORMAT-02, MONITOR-OUTPUT-01]
 priority_note: User-requested October 17 2026 workspace and file-manager features lead the queue; honor dependencies and preserve existing platform, performance and safety gates. Original planning note; current per-task states and pinned evidence are authoritative.
 priority_amendment:

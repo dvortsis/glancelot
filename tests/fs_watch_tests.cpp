@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "budget_assert.hpp"
 #include <QProcess>
 #include <QPointer>
 #include <QTemporaryDir>
@@ -267,7 +268,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(),5000);
         QElapsedTimer close;close.start();viewer.reset();
         const auto elapsed=close.elapsed();qInfo()<<"blocked discovery controller close ms"<<elapsed;
-        QVERIFY2(elapsed<2000,"Controller shutdown must remain bounded while discovery is blocked");
+        GLANCELOT_BUDGET_VERIFY2(elapsed<2000,"Controller shutdown must remain bounded while discovery is blocked");
         QVERIFY(!gate->finished.load());gate->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(gate->finished.load(),3000);
     }
@@ -293,7 +294,7 @@ private slots:
         gate->release.store(false);gate->finished.store(false);gate->calls.store(0);
         auto viewer=std::make_unique<ViewerController>();viewer->setBoundaryMode("stop");viewer->open(fixture.path("a.png"));
         QTRY_COMPARE_WITH_TIMEOUT(gate->calls.load(),1,5000);
-        QElapsedTimer close;close.start();viewer.reset();QVERIFY(close.elapsed()<2000);
+        QElapsedTimer close;close.start();viewer.reset();GLANCELOT_BUDGET_VERIFY(close.elapsed()<2000);
         QVERIFY(!gate->finished.load());gate->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(gate->finished.load(),3000);QTest::qWait(100);
     }
@@ -976,7 +977,7 @@ private slots:
             for(int i=0;i<150&&!stop.stop_requested();++i){write(path,QByteArray::number(i));QThread::msleep(10);}
         });
         QTRY_VERIFY_WITH_TIMEOUT(values.size()>initial,3000);
-        QVERIFY2(elapsed.elapsed()<1200,"continuous events postponed publication past maximum debounce plus scheduling allowance");
+        GLANCELOT_BUDGET_VERIFY2(elapsed.elapsed()<1200,"continuous events postponed publication past maximum debounce plus scheduling allowance");
         writer.request_stop();writer.join();QVERIFY(monitor.stats().maxHandles<=3);
     }
     void blockedProbeDoesNotBlockClose() {
@@ -989,7 +990,7 @@ private slots:
         };
         auto monitor=std::make_unique<fs_watch::Monitor>(this,[](auto){},options);
         monitor->setScope(dir.path(),{});QTRY_VERIFY_WITH_TIMEOUT(entered->load(),5000);
-        QElapsedTimer elapsed;elapsed.start();monitor.reset();QVERIFY(elapsed.elapsed()<750);
+        QElapsedTimer elapsed;elapsed.start();monitor.reset();GLANCELOT_BUDGET_VERIFY(elapsed.elapsed()<750);
         QTRY_VERIFY_WITH_TIMEOUT(finished->load(),3000);
     }
     void rapidExplicitNavigationCannotRestoreOldPixels() {
@@ -1016,7 +1017,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(liveWorker(),5000);
             if(delay)QTest::qWait(delay);
             QElapsedTimer cancellation;cancellation.start();viewer.open(final);
-            QVERIFY2(cancellation.elapsed()<750,"cancelling a live decoder blocked the GUI");
+            GLANCELOT_BUDGET_VERIFY2(cancellation.elapsed()<750,"cancelling a live decoder blocked the GUI");
             QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&viewer.filePath()==final,10000);
             QTest::qWait(150);
             QCOMPARE(viewer.filePath(),final);QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));

@@ -87,6 +87,9 @@ class Queue(unittest.TestCase):
     def test_duplicate_key_fails(self):
         self.assertTrue(pr_guard.queue_errors(QUEUE + "  - id: B\n    state: ready\n    state: done\n"))
 
+    def test_planned_is_a_state(self):
+        self.assertEqual([], pr_guard.queue_errors(QUEUE.replace("state: ready", "state: planned", 1)))
+
     def test_unknown_state_fails(self):
         self.assertTrue(pr_guard.queue_errors(QUEUE.replace("state: ready", "state: finished", 1)))
 
