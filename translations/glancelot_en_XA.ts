@@ -104,6 +104,81 @@
     </message>
 </context>
 <context>
+    <name>AssetCompanions</name>
+    <message>
+        <source>Only the selected files</source>
+        <translation>[Õñlý thé séléçtéd fîlés]</translation>
+    </message>
+    <message>
+        <source>The selected files and the files that belong with them</source>
+        <translation>[Thé séléçtéd fîlés àñd thé fîlés thàt bélõñg wîth thém]</translation>
+    </message>
+    <message>
+        <source>Not included</source>
+        <translation>[Ñõt îñçlûdéd]</translation>
+    </message>
+    <message>
+        <source>It shares its name with another photo, so it isn&apos;t included.</source>
+        <translation>[Ît shàrés îts ñàmé wîth àñõthér phõtõ, sõ ît îsñ&apos;t îñçlûdéd.]</translation>
+    </message>
+    <message>
+        <source>It could belong to more than one photo, so it isn&apos;t included.</source>
+        <translation>[Ît çõûld bélõñg tõ mõré thàñ õñé phõtõ, sõ ît îsñ&apos;t îñçlûdéd.]</translation>
+    </message>
+    <message>
+        <source>It no longer exists.</source>
+        <translation>[Ît ñõ lõñgér éxîsts.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s past the limit for one operation.</source>
+        <translation>[Ît&apos;s pàst thé lîmît fõr õñé õpéràtîõñ.]</translation>
+    </message>
+    <message>
+        <source>An edited copy or export stays out of the set.</source>
+        <translation>[Àñ édîtéd çõpý õr éxpõrt stàýs õût õf thé sét.]</translation>
+    </message>
+    <message>
+        <source>RAW original</source>
+        <translation>[RÀW õrîgîñàl]</translation>
+    </message>
+    <message>
+        <source>Photo</source>
+        <translation>[Phõtõ]</translation>
+    </message>
+    <message>
+        <source>Edited copy or export</source>
+        <translation>[Édîtéd çõpý õr éxpõrt]</translation>
+    </message>
+    <message>
+        <source>Sidecar</source>
+        <translation>[Sîdéçàr]</translation>
+    </message>
+    <message>
+        <source>Motion video</source>
+        <translation>[Mõtîõñ vîdéõ]</translation>
+    </message>
+    <message>
+        <source>Related file</source>
+        <translation>[Rélàtéd fîlé]</translation>
+    </message>
+    <message>
+        <source>and %L1 more</source>
+        <translation>[àñd %L1 mõré]</translation>
+    </message>
+    <message>
+        <source>Included</source>
+        <translation>[Îñçlûdéd]</translation>
+    </message>
+    <message>
+        <source>Would become %1</source>
+        <translation>[Wõûld béçõmé %1]</translation>
+    </message>
+    <message>
+        <source>Companions couldn&apos;t all be checked.</source>
+        <translation>[Çõmpàñîõñs çõûldñ&apos;t àll bé çhéçkéd.]</translation>
+    </message>
+</context>
+<context>
     <name>Delete</name>
     <message>
         <source>the shell file operation is unavailable on this thread</source>
@@ -187,6 +262,14 @@
     <message>
         <source>Close</source>
         <translation>[Çlõsé]</translation>
+    </message>
+    <message>
+        <source>You can restore moved items from the %1.</source>
+        <translation>[Ýõû çàñ réstõré mõvéd îtéms frõm thé %1.]</translation>
+    </message>
+    <message>
+        <source>Only the selected items are moved. You can restore them from the %1.</source>
+        <translation>[Õñlý thé séléçtéd îtéms àré mõvéd. Ýõû çàñ réstõré thém frõm thé %1.]</translation>
     </message>
 </context>
 <context>
@@ -1812,6 +1895,13 @@
     </message>
 </context>
 <context>
+    <name>Rename</name>
+    <message>
+        <source>Renaming a whole set of files together isn&apos;t available yet. If one file failed partway, the others couldn&apos;t be put back automatically.</source>
+        <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
+    </message>
+</context>
+<context>
     <name>RenameFlow</name>
     <message>
         <source>Failed to rename item.</source>
@@ -1868,6 +1958,18 @@
     <message>
         <source>Create</source>
         <translation>[Çréàté]</translation>
+    </message>
+    <message>
+        <source>Rename only this file</source>
+        <translation>[Réñàmé õñlý thîs fîlé]</translation>
+    </message>
+    <message>
+        <source>Rename every file in the set</source>
+        <translation>[Réñàmé évérý fîlé îñ thé sét]</translation>
+    </message>
+    <message>
+        <source>Keeps its name</source>
+        <translation>[Kééps îts ñàmé]</translation>
     </message>
 </context>
 <context>
@@ -2794,6 +2896,305 @@
     <message>
         <source>High contrast is on, so the interface uses black, white and one strong accent. The palette you choose applies when it is off.</source>
         <translation>[Hîgh çõñtràst îs õñ, sõ thé îñtérfàçé ûsés blàçk, whîté àñd õñé strõñg àççéñt. Thé pàlétté ýõû çhõõsé àpplîés whéñ ît îs õff.]</translation>
+    </message>
+</context>
+<context>
+    <name>TransferFlow</name>
+    <message>
+        <source>Wait for the current copy or move to finish.</source>
+        <translation>[Wàît fõr thé çûrréñt çõpý õr mõvé tõ fîñîsh.]</translation>
+    </message>
+    <message>
+        <source>That list is out of date. Paste again.</source>
+        <translation>[Thàt lîst îs õût õf dàté. Pàsté àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>It no longer exists.</source>
+        <translation>[Ît ñõ lõñgér éxîsts.]</translation>
+    </message>
+    <message>
+        <source>It can&apos;t be read.</source>
+        <translation>[Ît çàñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s already in this folder.</source>
+        <translation>[Ît&apos;s àlréàdý îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>It can&apos;t be moved.</source>
+        <translation>[Ît çàñ&apos;t bé mõvéd.]</translation>
+    </message>
+    <message>
+        <source>It changed after you confirmed, so it was left in place.</source>
+        <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé.]</translation>
+    </message>
+    <message>
+        <source>Nothing can be moved</source>
+        <translation>[Ñõthîñg çàñ bé mõvéd]</translation>
+    </message>
+    <message>
+        <source>Nothing can be copied</source>
+        <translation>[Ñõthîñg çàñ bé çõpîéd]</translation>
+    </message>
+    <message>
+        <source>Move this item here?</source>
+        <translation>[Mõvé thîs îtém héré?]</translation>
+    </message>
+    <message>
+        <source>Move %L1 items here?</source>
+        <translation>[Mõvé %L1 îtéms héré?]</translation>
+    </message>
+    <message>
+        <source>Move these items here?</source>
+        <translation>[Mõvé thésé îtéms héré?]</translation>
+    </message>
+    <message>
+        <source>Copy this item here?</source>
+        <translation>[Çõpý thîs îtém héré?]</translation>
+    </message>
+    <message>
+        <source>Copy %L1 items here?</source>
+        <translation>[Çõpý %L1 îtéms héré?]</translation>
+    </message>
+    <message>
+        <source>Copy these items here?</source>
+        <translation>[Çõpý thésé îtéms héré?]</translation>
+    </message>
+    <message>
+        <source>Checking the selected items…</source>
+        <translation>[Çhéçkîñg thé séléçtéd îtéms…]</translation>
+    </message>
+    <message>
+        <source>as %1</source>
+        <translation>[às %1]</translation>
+    </message>
+    <message>
+        <source>and %L1 more</source>
+        <translation>[àñd %L1 mõré]</translation>
+    </message>
+    <message>
+        <source>This folder no longer exists: %1</source>
+        <translation>[Thîs fõldér ñõ lõñgér éxîsts: %1]</translation>
+    </message>
+    <message>
+        <source>To %1</source>
+        <translation>[Tõ %1]</translation>
+    </message>
+    <message>
+        <source>“%1” is already in this folder.</source>
+        <translation>[“%1” îs àlréàdý îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>%L1 of these names are already in this folder.</source>
+        <translation>[%L1 õf thésé ñàmés àré àlréàdý îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>Keep both, renaming what&apos;s copied so each set stays together</source>
+        <translation>[Kéép bõth, réñàmîñg whàt&apos;s çõpîéd sõ éàçh sét stàýs tõgéthér]</translation>
+    </message>
+    <message>
+        <source>Keep both, renaming what&apos;s copied</source>
+        <translation>[Kéép bõth, réñàmîñg whàt&apos;s çõpîéd]</translation>
+    </message>
+    <message>
+        <source>Skip each set with a name already here</source>
+        <translation>[Skîp éàçh sét wîth à ñàmé àlréàdý héré]</translation>
+    </message>
+    <message>
+        <source>Skip these files</source>
+        <translation>[Skîp thésé fîlés]</translation>
+    </message>
+    <message>
+        <source>Not included (%L1):</source>
+        <translation>[Ñõt îñçlûdéd (%L1):]</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>[Çlõsé]</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>[Çàñçél]</translation>
+    </message>
+    <message>
+        <source>Move here</source>
+        <translation>[Mõvé héré]</translation>
+    </message>
+    <message>
+        <source>Copy here</source>
+        <translation>[Çõpý héré]</translation>
+    </message>
+    <message>
+        <source>Files that weren&apos;t transferred are still where they were.</source>
+        <translation>[Fîlés thàt wéréñ&apos;t tràñsférréd àré stîll whéré théý wéré.]</translation>
+    </message>
+    <message>
+        <source>These items are already in this folder.</source>
+        <translation>[Thésé îtéms àré àlréàdý îñ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>No numbered name is free for it here.</source>
+        <translation>[Ñõ ñûmbéréd ñàmé îs fréé fõr ît héré.]</translation>
+    </message>
+    <message>
+        <source>Skipped because the destination changed after you confirmed.</source>
+        <translation>[Skîppéd béçàûsé thé déstîñàtîõñ çhàñgéd àftér ýõû çõñfîrméd.]</translation>
+    </message>
+    <message>
+        <source>It was copied, but the original couldn&apos;t be removed, so it&apos;s now in both folders.</source>
+        <translation>[Ît wàs çõpîéd, bût thé õrîgîñàl çõûldñ&apos;t bé rémõvéd, sõ ît&apos;s ñõw îñ bõth fõldérs.]</translation>
+    </message>
+    <message>
+        <source>It was copied, but the original was kept because it couldn&apos;t be confirmed as a separate file.</source>
+        <translation>[Ît wàs çõpîéd, bût thé õrîgîñàl wàs képt béçàûsé ît çõûldñ&apos;t bé çõñfîrméd às à sépàràté fîlé.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be read.</source>
+        <translation>[Ît çõûldñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be written to this folder.</source>
+        <translation>[Ît çõûldñ&apos;t bé wrîttéñ tõ thîs fõldér.]</translation>
+    </message>
+    <message>
+        <source>The copy didn&apos;t match the original, so it was removed. The original is unchanged.</source>
+        <translation>[Thé çõpý dîdñ&apos;t màtçh thé õrîgîñàl, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>1 item wasn&apos;t moved</source>
+        <translation>[1 îtém wàsñ&apos;t mõvéd]</translation>
+    </message>
+    <message>
+        <source>%L1 items weren&apos;t moved</source>
+        <translation>[%L1 îtéms wéréñ&apos;t mõvéd]</translation>
+    </message>
+    <message>
+        <source>1 item wasn&apos;t copied</source>
+        <translation>[1 îtém wàsñ&apos;t çõpîéd]</translation>
+    </message>
+    <message>
+        <source>%L1 items weren&apos;t copied</source>
+        <translation>[%L1 îtéms wéréñ&apos;t çõpîéd]</translation>
+    </message>
+    <message>
+        <source>Moved, with 1 thing to check</source>
+        <translation>[Mõvéd, wîth 1 thîñg tõ çhéçk]</translation>
+    </message>
+    <message>
+        <source>Moved, with %L1 things to check</source>
+        <translation>[Mõvéd, wîth %L1 thîñgs tõ çhéçk]</translation>
+    </message>
+    <message>
+        <source>%L1 of %L2 items were moved.</source>
+        <translation>[%L1 õf %L2 îtéms wéré mõvéd.]</translation>
+    </message>
+    <message>
+        <source>%L1 of %L2 items were copied.</source>
+        <translation>[%L1 õf %L2 îtéms wéré çõpîéd.]</translation>
+    </message>
+    <message>
+        <source>Done, check it</source>
+        <translation>[Dõñé, çhéçk ît]</translation>
+    </message>
+    <message>
+        <source>Not moved</source>
+        <translation>[Ñõt mõvéd]</translation>
+    </message>
+    <message>
+        <source>Not copied</source>
+        <translation>[Ñõt çõpîéd]</translation>
+    </message>
+    <message>
+        <source>A folder can&apos;t be copied or moved into itself.</source>
+        <translation>[À fõldér çàñ&apos;t bé çõpîéd õr mõvéd îñtõ îtsélf.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s a link to something that no longer exists, so it was skipped.</source>
+        <translation>[Ît&apos;s à lîñk tõ sõméthîñg thàt ñõ lõñgér éxîsts, sõ ît wàs skîppéd.]</translation>
+    </message>
+    <message>
+        <source>Its folders are nested too deeply.</source>
+        <translation>[Îts fõldérs àré ñéstéd tõõ dééplý.]</translation>
+    </message>
+    <message>
+        <source>Stopped before it finished. The original is unchanged.</source>
+        <translation>[Stõppéd béfõré ît fîñîshéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was moved.</source>
+        <translation>[Ñõt évérýthîñg îñ thîs fõldér wàs mõvéd.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was copied.</source>
+        <translation>[Ñõt évérýthîñg îñ thîs fõldér wàs çõpîéd.]</translation>
+    </message>
+    <message>
+        <source>The original folder couldn&apos;t be removed. Check it for anything left behind.</source>
+        <translation>[Thé õrîgîñàl fõldér çõûldñ&apos;t bé rémõvéd. Çhéçk ît fõr àñýthîñg léft béhîñd.]</translation>
+    </message>
+    <message>
+        <source>1 item wasn&apos;t fully moved</source>
+        <translation>[1 îtém wàsñ&apos;t fûllý mõvéd]</translation>
+    </message>
+    <message>
+        <source>%L1 items weren&apos;t fully moved</source>
+        <translation>[%L1 îtéms wéréñ&apos;t fûllý mõvéd]</translation>
+    </message>
+    <message>
+        <source>1 item wasn&apos;t fully copied</source>
+        <translation>[1 îtém wàsñ&apos;t fûllý çõpîéd]</translation>
+    </message>
+    <message>
+        <source>%L1 items weren&apos;t fully copied</source>
+        <translation>[%L1 îtéms wéréñ&apos;t fûllý çõpîéd]</translation>
+    </message>
+    <message>
+        <source>Incomplete</source>
+        <translation>[Îñçõmplété]</translation>
+    </message>
+    <message>
+        <source>The copy couldn&apos;t be saved to the disk, so it was removed. The original is unchanged.</source>
+        <translation>[Thé çõpý çõûldñ&apos;t bé sàvéd tõ thé dîsk, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>It leads back to a folder it&apos;s in, so it was skipped.</source>
+        <translation>[Ît léàds bàçk tõ à fõldér ît&apos;s îñ, sõ ît wàs skîppéd.]</translation>
+    </message>
+    <message>
+        <source>It&apos;s a link to a folder, so it was left where it was.</source>
+        <translation>[Ît&apos;s à lîñk tõ à fõldér, sõ ît wàs léft whéré ît wàs.]</translation>
+    </message>
+    <message>
+        <source>The original couldn&apos;t be checked after copying. The copy is in “%1”. Check the original before you delete anything.</source>
+        <translation>[Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd àftér çõpýîñg. Thé çõpý îs îñ “%1”. Çhéçk thé õrîgîñàl béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>The copy in “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
+        <translation>[Thé çõpý îñ “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It changed after you confirmed, so it was left in place. An older copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît çhàñgéd àftér ýõû çõñfîrméd, sõ ît wàs léft îñ plàçé. Àñ õldér çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original couldn&apos;t be checked.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, sõ thé ûñfîñîshéd çõpý wàs rémõvéd. Thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, and the original wasn&apos;t found. The unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé õrîgîñàl wàsñ&apos;t fõûñd. Thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, and the original couldn&apos;t be checked. The unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé õrîgîñàl çõûldñ&apos;t bé çhéçkéd. Thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t fully copied, so the unfinished copy was removed. The original wasn&apos;t found.</source>
+        <translation>[Ît wàsñ&apos;t fûllý çõpîéd, sõ thé ûñfîñîshéd çõpý wàs rémõvéd. Thé õrîgîñàl wàsñ&apos;t fõûñd.]</translation>
     </message>
 </context>
 <context>

@@ -32,6 +32,7 @@ jobs:
       - run: python3 -m pip install --disable-pip-version-check pyyaml==6.0.2
       - run: python3 scripts/ci/test_pr_guard.py
       - run: python3 scripts/ci/test_ctest_report.py
+      - run: python3 scripts/ci/test_gate_scope.py
       # fuzz-smoke runs for pull requests that touch the metadata parser, its fuzz target, what builds them or this job.
       - id: fuzz
         env:
@@ -42,7 +43,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             # The checkout is GitHub's merge commit, so its first parent is the base.
             changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- 'src/app/metadata_*' \
-              'include/glancelot/metadata_*' include/glancelot/io_scheduler.hpp src/app/shared_file_read.hpp \
+              'include/glancelot/metadata_*' include/glancelot/io_scheduler.hpp src/app/shared_file_read.hpp src/app/image_formats.hpp 'src/app/raw_preview.*' include/glancelot/raw_preview.hpp \
               tests/fuzz CMakeLists.txt cmake/SafetyTests.cmake scripts/linux-bootstrap.sh .github/workflows/build.yml)"
             if [ -n "$changed" ]; then fuzz=true; fi
           fi
