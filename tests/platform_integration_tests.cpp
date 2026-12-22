@@ -113,9 +113,9 @@ private slots:
             QCOMPARE(capture.launches.first().arguments,QStringList({"-d","."}));
             QCOMPARE(capture.launches.first().workingDirectory,native(directory));
         }
-        // SAFETY-01: PowerShell gets no -Command; it starts in the folder as its working directory.
+        // SAFETY-01: PowerShell's only command is constant; the folder is just its working directory.
         QCOMPARE(capture.launches.last().program,QString("powershell.exe"));
-        QCOMPARE(capture.launches.last().arguments,QStringList({"-NoExit"}));
+        QCOMPARE(capture.launches.last().arguments,QStringList({"-NoExit","-Command","Set-Location -LiteralPath ([Environment]::CurrentDirectory)"}));
         QCOMPARE(capture.launches.last().workingDirectory,native(directory));
         QCOMPARE(capture.nativeRecords.size(),psSucceeds?1:0);QVERIFY2(capture.error.isEmpty(),qPrintable(capture.error));
     }

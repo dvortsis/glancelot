@@ -41,7 +41,7 @@ In addition:
 
 - No launch puts the path in any argument. Each launch passes the folder as the process working directory, through `QProcess::startDetached(program, args, workingDirectory)`, with fixed arguments:
   - `wt.exe -d .`, when `wt.exe` is found;
-  - then `powershell.exe -NoExit`, with no `-Command`.
+  - then `powershell.exe -NoExit -Command "Set-Location -LiteralPath ([Environment]::CurrentDirectory)"`. The command is constant and holds no part of the path.
 - Linux was already safe: `$TERMINAL` and the PATH candidates were started directly, with no arguments and with the working directory set, never through `sh -c`. Linux now goes through the same plan. The unused `QProcess p` local is gone.
 - The plan is pure data in the new internal header `src/app/terminal_launch.hpp`: `detail::windowsTerminalLaunches` and `detail::unixTerminalLaunches`. Both are header-only, so the Windows test adapter, which `#include`s `platform_integration.cpp` with `QProcess` macro-replaced, still compiles without new link dependencies.
 
@@ -97,8 +97,9 @@ No changes to `docs/WORK-QUEUE.yaml`, `.github/*`, `scripts/ci/*`, `scripts/lead
 
 - Every launch's working directory is the folder.
 - No argument contains the folder or its name.
-- No argument is `-Command`, `-c`, `/c`, `/k`, `-EncodedCommand` or `-e`.
-- The Windows plan is exactly `wt -d .`, then `powershell.exe -NoExit`.
+- No argument is `-Command`, `-c`, `/c`, `/k`, `-EncodedCommand` or `-e`, except in PowerShell's exact constant argument list.
+- The Windows plan is exactly `wt -d .`, then `powershell.exe -NoExit -Command "Set-Location -LiteralPath ([Environment]::CurrentDirectory)"`.
+- On Windows, `powershellOpensInTheFolder` starts the real fallback in a temporary folder and checks where it ends up.
 - The Unix plan is `$TERMINAL`, then the found candidates, with no arguments. An empty override or candidate is skipped.
 
 ### Fail-before evidence
@@ -239,6 +240,22 @@ EXIT 0
 
 There were no sanitizer reports, crashes, timeouts or out-of-memory errors.
 
+### Review round 1 fix (B1), Windows 11, MSVC 2022
+
+`powershellOpensInTheFolder`, with `terminal_launch.hpp` from `da91975`, then with the fix:
+
+```
+PASS   : TerminalLaunchTests::powershellOpensInTheFolder(plain)
+FAIL!  : TerminalLaunchTests::powershellOpensInTheFolder(brackets)   (prompt: C:\WINDOWS\System32\WindowsPowerShell\v1.0>)
+PASS   : TerminalLaunchTests::powershellOpensInTheFolder(typographic quote)
+Totals: 4 passed, 1 failed
+
+PASS   : TerminalLaunchTests::powershellOpensInTheFolder(brackets)
+Totals: 5 passed, 0 failed
+```
+
+`ctest -R 'platform_terminal_launch|platform_integration'`: 0 of 2 pass with the old header, 2 of 2 with the fix.
+
 ## Failure and cancellation cases covered
 
 - Every hostile offset, length and count class named in the brief, plus the PNG and WebP length wrap, the WebP XMP over-read and the rational conversion.
@@ -252,7 +269,7 @@ There were no sanitizer reports, crashes, timeouts or out-of-memory errors.
   - Alternatives: building the test inputs as files through `MetadataParser::parse`. That would run `QImageReader` and its plugins on every input, and it is slow for the fuzzer. Exposing a public static was the other option.
 - **Header-only terminal plan.** The Windows test adapter `#include`s `platform_integration.cpp`, so a header-only plan needs no new link step there.
 - **`wt.exe -d .` with the working directory.** Passing the path as a separate argument is not enough for `wt.exe`, because it splits its own arguments on `;`. Microsoft documents `wt -d .` as "open in the current directory".
-- **`powershell.exe -NoExit`, with no `-Command`.** This follows the brief. `-NoExit` has no effect without a command, but it is harmless and keeps the brief's form.
+- **A constant `-Command` for PowerShell (review round 1, B1).** The first version used `-NoExit` alone, as the brief asked. Windows PowerShell 5.1 then ignores a working directory whose path contains a bracket pair such as `[a]` and opens in its install folder. The constant command moves it to the process's real working directory without putting the path in an argument.
 - **Skip, don't clamp.** A tag whose declared size exceeds the payload is dropped whole. It is not truncated to what fits.
 - **Formatting rationals as doubles.** `%.0f` with `std::trunc` or `std::round` gives identical text for in-range values, and well-defined text for huge ones. Clamping to `INT_MAX` would display a wrong number.
 - **Boundary rows removed.** Five rows passed on the base and were dropped, to keep every assertion fail-before (see above).
@@ -260,8 +277,9 @@ There were no sanitizer reports, crashes, timeouts or out-of-memory errors.
 
 ## Unverified
 
-- **Windows runtime behaviour is unverified here.** This covers `wt.exe -d .` honouring the working directory, including when Windows Terminal forwards the request to an already-running window, and PowerShell starting in it. The hosted `viewer` job compiles the code and runs the updated Windows `platform_integration` tests through the capture adapter, which records the program, arguments and working directory. A physical check on a real Windows desktop is still needed: open a terminal on a folder whose name holds `’` and `;`.
-- **Long working-directory paths are unverified.** A folder path longer than `MAX_PATH` as a working directory may make `CreateProcess` fail on Windows, where the old argument form might have worked. When that happens, `openTerminal` returns false and the viewer shows "Could not open terminal."
+- **The viewer's menu item is unverified on a real desktop.** The reviewer started `wt.exe -d .` directly and it opened the right folder for names with `’` and `;`, a UNC path and an already-running window. Nobody has used the viewer's own command on such a folder.
+- **Known limit: folders beyond `MAX_PATH`.** Windows refuses to start a process with such a working directory (confirmed in review). The terminal doesn't open, `openTerminal` returns false and the viewer shows "Could not open terminal."
+- **Known limit: bracketed folders under `wt.exe`.** When Windows Terminal's shell is Windows PowerShell 5.1, a bracketed folder still opens in the wrong place, as it did before this packet (review N3).
 - The fuzz target and the sanitizer runs are Linux/clang only.
 - **ui-design-skills:** not applicable; there is no UI change.
 

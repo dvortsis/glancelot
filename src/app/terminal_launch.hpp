@@ -18,12 +18,15 @@ struct TerminalLaunch {
 // subcommand syntax, or a shell). Pure functions, so tests can check every platform's plan.
 
 // Windows: Windows Terminal when found (`-d .` opens it in its working directory), then
-// PowerShell, which starts in its working directory without any -Command.
+// PowerShell. Windows PowerShell 5.1 ignores a working directory whose path contains a bracket
+// pair such as [a] and starts in its install folder, so a constant command, which holds no part
+// of the path, moves it to the process's real working directory.
 inline QList<TerminalLaunch> windowsTerminalLaunches(const QString& nativeDirectory, const QString& windowsTerminal) {
     QList<TerminalLaunch> launches;
     if (!windowsTerminal.isEmpty())
         launches.append({windowsTerminal, {QStringLiteral("-d"), QStringLiteral(".")}, nativeDirectory});
-    launches.append({QStringLiteral("powershell.exe"), {QStringLiteral("-NoExit")}, nativeDirectory});
+    launches.append({QStringLiteral("powershell.exe"), {QStringLiteral("-NoExit"), QStringLiteral("-Command"),
+                      QStringLiteral("Set-Location -LiteralPath ([Environment]::CurrentDirectory)")}, nativeDirectory});
     return launches;
 }
 
