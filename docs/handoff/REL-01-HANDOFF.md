@@ -1,6 +1,6 @@
 # REL-01 handoff: build provenance
 
-Written for: the lead, and the fresh reviewer of PR 28.
+Written for: the lead, and the fresh reviewer of PR 28. [Round 2](#round-2), at the end, covers the fixes after the review. Where it differs from the text above it, Round 2 is current.
 
 | | |
 | --- | --- |
@@ -149,3 +149,113 @@ Nothing uses the network: Git is asked only for `rev-parse` and `status`.
 - No automated test covers the Windows file version. It was read by hand from a `local` build only, so the prerelease flag for `rc` and `dev` is unchecked.
 - `AboutBuildInfo.qml` is tested on its own, offscreen. No automated test shows its rows with real values inside the Settings dialog: `translation_coverage_ui` doesn't link `build_info`, so the rows stay hidden there. Linking it would be a small follow-up. Nobody has looked at the page on a real display.
 - Hosted CI is green on the code tip `767e16c` (run 50961120781: `viewer` 51 of 51, budget tests 7 of 7, `ci-ok` passed). The commit with this document needs its own run.
+
+## Round 2
+
+This round fixes findings 1, 2, 3, 4, 6 and 7 of `docs/verification/REL-01-REVIEW.md` (branch `claude/review-rel-01`). Finding 5 is a later packet.
+
+| | |
+| --- | --- |
+| Reviewed head | `af16a323e95454ba06f8e4d949ec7c44db61c1d7` |
+| Exact base | `07d2cbc6a05cb87bd6bd6c42652da809f7d167b2`, the merge of `main` at `c326602` into the reviewed head |
+| Code tip | `1d1d638c580dcbb6e75b7184f543d699048141b9`. Only this handoff sits on top |
+| Review with | `git show 07d2cbc` for the conflict, then `git diff 07d2cbc <branch tip>` |
+
+**The merge had one conflict in code, so it needs a reviewer.** In root `CMakeLists.txt`, `main` added the `SafetyTests.cmake` and `En12Tests.cmake` includes at the place where this branch adds `ProvenanceTests.cmake`. All three lines are kept, REL-01's first. The order doesn't matter to any of them. `main` has since moved to `c26891d` (docs and CI tooling); it merges without a conflict and was not merged in.
+
+### What changed
+
+| Finding | Change |
+| --- | --- |
+| 1. Docker command carries on after a refusal | `docs/RELEASING.md` gets the arguments first and runs `docker build` only if the script succeeds, for sh and for PowerShell. The PowerShell version is one `if`/`else`, because a `throw` on its own line doesn't stop lines pasted after it |
+| 7. Carriage returns in Git Bash | The script writes LF, so the sh command works in Git Bash too and needs no warning |
+| 2. Stale `GLANCELOT_GIT_SHA` | In a Git checkout the value is compared with `HEAD`, at configure and in the build step. `release` and `rc` refuse a mismatch; `dev` and `local` record `HEAD` and warn. The clean-tree check always runs. Without Git, without `.git`, or inside another repository, the value is taken as given, as before |
+| 3. Release tags on other images | A `local` build, or any build from a modified tree, gets one tag, `X.Y.Z-local`, `-modified` or `-local-modified`, and a warning |
+| 4. Untracked files | `release` and `rc` refuse them, and `dev` warns, when they can end up in the build |
+| 6. `PrivateBuild` | Written for `local` only |
+
+### Fail-before evidence
+
+The new tests, run against the product code of `07d2cbc`. For `provenance_configure`, one path in that copy was changed so that the scratch project could generate the Windows resource at all; the old code looked for the template in the scratch project.
+
+`provenance_configure`: 82 checks pass and 32 fail. Shortened:
+
+```text
+FAIL: release_with_sha: resource has no PrivateBuild string        (also dev, rc)
+FAIL: stale_release: configure is expected to fail                 (also stale_rc)
+FAIL: stale_dev: output names "This dev build records HEAD"        (also stale_local; both record the old SHA)
+FAIL: given_dirty: configure is expected to fail
+FAIL: given_broken: configure is expected to fail
+FAIL: given_build: a release configured with an older SHA fails to build
+FAIL: untracked_release: translations/glancelot_zz.ts is refused   (also src/app/forgotten.hpp, ui/Forgotten.qml,
+                                                                    and assets/brand/icons/ignored.png, which Git ignores)
+FAIL: untracked_rc: configure is expected to fail
+32 provenance configure check(s) failed
+```
+
+`docker_build_args`:
+
+```text
+FAIL: test_lines_end_in_lf_only            b'\r' unexpectedly found in b'--build-arg\r\nGLANCELOT_VERSION=0.1.0\r\n...
+FAIL: test_only_a_clean_named_build_gets_release_tags
+      ['viewer:0.1.0', 'viewer:sha-2a8b8966...'] != ['viewer:0.1.0-local']
+FAIL: test_untracked_files_that_would_ship_are_refused      0 == 0 : translations/glancelot_zz.ts
+FAIL: test_without_git_only_a_local_image_has_no_revision   ['viewer:0.1.0'] != ['viewer:0.1.0-local']
+FAIL: test_documented_sh_command, test_documented_powershell_command
+ERROR: test_shipped_paths_match_cmake      (there was no list to compare)
+FAILED (failures=6, errors=1)
+```
+
+The two `test_documented_*` tests fail there for other reasons (the carriage returns, and no PowerShell block). So they were also run with this round's script and the old one-line commands put back in the document. Both fail at the exit code after a refusal, which is finding 1:
+
+```text
+FAIL: test_documented_powershell_command   AssertionError: 0 == 0
+FAIL: test_documented_sh_command           AssertionError: 0 == 0
+FAILED (failures=2)
+```
+
+`test_lines_end_in_lf_only` can fail only on Windows.
+
+### Tests on the code tip
+
+Windows 11, MSVC, Qt 6.8.3, Ninja, Release, in a build slot. Only `glancelot` and `build_info_ui_tests` were built.
+
+```text
+1/3 Test #56: build_info .......................   Passed    0.34 sec
+2/3 Test #57: provenance_configure .............   Passed   14.31 sec
+3/3 Test #58: docker_build_args ................   Passed   16.29 sec
+100% tests passed out of 3
+```
+
+`build_info`: 11 passed, 0 skipped. `provenance_configure`: 114 checks. `docker_build_args`: 12 cases, 0 skipped.
+
+**Windows resource.** `glancelot.exe` (a `local` build) has `PrivateBuild` "local build" and the private-build flag. The generated `release` and `rc` resources have no such string, and `rc` has the prerelease flag. `rc.exe` compiled all three without an error.
+
+`python scripts/ci/pr_guard.py --base origin/main --head-ref claude/rel-01-provenance`, on the code tip: `pr_guard: code=True, 0 error(s)`, with a notice that the PR has 1516 changed lines.
+
+### For the gate
+
+The review's gate list changes in one place. In the Docker build stage `docker_build_args` now skips **six** of its 12 cases, not two, because that stage has no Git, `Dockerfile` or `docs/`. This was checked in a copy of that stage's files, without Git: `Ran 12 tests ... OK (skipped=6)`. The gate must run from a tree with no untracked files in the folders named below.
+
+### Decisions taken
+
+- **What "can end up in the build" means.** Any untracked file under `app`, `assets`, `cmake`, `include`, `src` or `ui`, and `translations/glancelot_*.ts`. Whole folders, because a committed source can include a file nobody added. The cost is that a stray note in `src/` also stops a release. Untracked files in `tests`, `docs`, `scripts`, `docker`, build folders, the root and the rest of `translations/` don't count.
+- **Files that Git ignores count in those folders,** because a CMake glob takes them too.
+- **The list is in two files,** `cmake/ProvenanceGenerate.cmake` and `scripts/docker_build_args.py`. A test compares them.
+- **A `.git` that Git can't read** (another owner, no commit yet) stops `release` and `rc` even when a SHA is given, since nothing shows that the value is current. A machine with no Git at all still accepts it.
+- **`GLANCELOT_REVISION` stays `HEAD` for a modified `dev` or `local` image.** The review suggested dropping it. It also feeds the binary's `--version`, so it belongs with the modified-tree follow-up.
+- **The `docker_build_args` time limit went from 60 to 180 seconds.** It takes about 27 seconds here, because it now starts more repositories and PowerShell.
+
+### Files
+
+`git diff --name-only 07d2cbc..1d1d638` lists nine files, all already in the grant check above: `app/glancelot_version.rc.in`, `cmake/Provenance.cmake`, `cmake/ProvenanceGenerate.cmake`, `cmake/ProvenanceTests.cmake`, `docs/RELEASING.md`, `scripts/docker_build_args.py`, `tests/provenance/docker_build_args_test.py`, `tests/provenance/probe/CMakeLists.txt`, `tests/provenance/run_configure_tests.cmake`. Nothing beyond the original grant and the files the lead accepted on the PR.
+
+### Unverified
+
+- `docker build` was not run, plain or release. The gate does that.
+- No full application was built as `release` or `rc`; only their configure rules and Windows resources were checked.
+- The full suite was not run locally.
+
+### Open questions for the lead
+
+None.
