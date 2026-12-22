@@ -258,8 +258,10 @@ private slots:
         Harness h;
         QVERIFY(h.window);
         h.window->resize(1400, 900);
+        QVERIFY(h.layout.setVisible(QStringLiteral("metadata"), true)); // hidden in a fresh profile
         h.viewer.setMetadataVisible(true);
         h.viewer.open(path);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.metadataModel()->rowCount() >= 2, 15000);
         QTRY_VERIFY_WITH_TIMEOUT(!textsShowing(h.window, tagged).isEmpty() && !textsShowing(h.window, keyword).isEmpty()
                                  && !textsShowing(h.window, title).isEmpty(), 15000);
         for (const QString& text : {tagged, keyword, title})
@@ -319,6 +321,7 @@ private slots:
         QVERIFY(openFolder(h, media));
         h.viewer.setFilmstripVisible(true);
         h.viewer.setTreeVisible(true);
+        QVERIFY(h.layout.setVisible(QStringLiteral("metadata"), true)); // hidden in a fresh profile
         h.viewer.setMetadataVisible(true);
         h.layout.setContentMode(QStringLiteral("combined"));
         QVERIFY(QMetaObject::invokeMethod(h.window, "openSettings", Q_ARG(QVariant, "appearance"), Q_ARG(QVariant, false)));
