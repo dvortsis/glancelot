@@ -28,6 +28,7 @@ Item {
     property int movedCount: 0
     property var failures: []
     property string noticeText: ""
+    property string noticeKind: "success" // "success", "info" (nothing happened, and why) or "alert" (something went wrong)
     // Folders where every requested item was on a read-only volume; the grid disables its action there.
     property var readOnlyFolders: ({})
     readonly property bool compactHeight: host ? host.height < 480 : false
@@ -85,7 +86,7 @@ Item {
     // Entry point for every origin (grid header, tree row menu, command). Nothing is touched until confirm.
     function request(paths, origin, folder) {
         if (!paths || paths.length === 0) return
-        if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish."); return }
+        if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish.", "info"); return }
         summary = null; stopping = false; done = 0; total = 0
         requestedCount = paths.length
         requestFolder = folder || ""
@@ -96,7 +97,7 @@ Item {
     function confirmPlan() {
         if (phase !== "confirm" || targets.length === 0) return
         const id = planId
-        if (!fileOperations.confirm(id)) { closeConfirm(); showNotice("That list is out of date. Select the items again."); return }
+        if (!fileOperations.confirm(id)) { closeConfirm(); showNotice("That list is out of date. Select the items again.", "alert"); return }
         executionId = id; planId = 0
         total = targets.length; done = 0
         if (total > 1) { phase = "executing"; secondary.forceActiveFocus(Qt.TabFocusReason) } // Stop takes focus
@@ -112,14 +113,14 @@ Item {
         planId = 0
         if (phase !== "executing") phase = ""
     }
-    function showNotice(text) { noticeText = text; noticeTimer.restart() }
+    function showNotice(text, kind) { noticeKind = kind || "success"; noticeText = text; noticeTimer.restart() }
     Connections {
         target: viewer
         function onViewCommand(id) {
             // qsTranslate: these notices stay in the catalog's Main context, where they are already translated.
             if (id === "delete-selection") {
                 const blocked = flow.host.commandBlockedReason(id)
-                if (blocked.length) { flow.showNotice(blocked); return }
+                if (blocked.length) { flow.showNotice(blocked, "info"); return }
                 const treeFolder = flow.treePane.currentSelectedFolder()
                 if (treeFolder.length > 0) {
                     flow.request([treeFolder], "tree", "")
@@ -129,19 +130,19 @@ Item {
                     } else if (flow.host.workspace._previewShown && viewer.filePath.length > 0) {
                         flow.request([viewer.filePath], "command", viewer.directory)
                     } else {
-                        flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
+                        flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName), "info")
                     }
                 } else if (viewer.filePath.length > 0) {
                     flow.request([viewer.filePath], "command", viewer.directory)
                 } else {
-                    flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
+                    flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName), "info")
                 }
             }
             else if (id === "delete-current-file") {
                 if (viewer.filePath.length > 0) {
                     flow.request([viewer.filePath], "command", viewer.directory)
                 } else {
-                    flow.showNotice(qsTranslate("Main", "No photo is currently open to move to the %1.").arg(flow.trashName))
+                    flow.showNotice(qsTranslate("Main", "No photo is currently open to move to the %1.").arg(flow.trashName), "info")
                 }
             }
             else if (id === "delete-current-folder") {
@@ -149,7 +150,7 @@ Item {
                 if (folder.length > 0) {
                     flow.request([folder], "command", "")
                 } else {
-                    flow.showNotice(qsTranslate("Main", "No folder is currently open to move to the %1.").arg(flow.trashName))
+                    flow.showNotice(qsTranslate("Main", "No folder is currently open to move to the %1.").arg(flow.trashName), "info")
                 }
             }
         }
@@ -170,7 +171,7 @@ Item {
             if (id !== flow.planId) return
             flow.planId = 0; flow.phase = ""
             confirmDialog.close()
-            flow.showNotice(message)
+            flow.showNotice(message, "alert")
         }
         function onProgress(id, done, total) { if (id === flow.executionId) { flow.done = done; flow.total = total } }
         function onFinished(id, results) {
@@ -448,7 +449,7 @@ Item {
         }
     }
 
-    Rectangle { // short success notice on the unobstructed part of the window; it never takes focus
+    Rectangle { // short notice on the unobstructed part of the window; it never takes focus
         objectName: "deleteNotice"
         readonly property string text: flow.noticeText
         readonly property var area: flow.host ? flow.host.workspace._clear : ({ x: 0, y: 0, width: flow.width, height: flow.height })
@@ -466,7 +467,11 @@ Item {
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)
             spacing: Theme.gapSm
-            UiIcon { name: "check"; color: Theme.primary }
+            UiIcon {
+                objectName: "deleteNoticeIcon"
+                name: flow.noticeKind === "success" ? "check" : flow.noticeKind
+                color: flow.noticeKind === "alert" ? Theme.danger : flow.noticeKind === "info" ? Theme.text : Theme.primary
+            }
             Label {
                 textFormat: Text.PlainText
                 text: flow.noticeText

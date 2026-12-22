@@ -145,8 +145,9 @@ private slots:
         QVERIFY(fixture.configure(reply));viewer.previous();
         QTRY_COMPARE_WITH_TIMEOUT(revisions,1,5000);QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading(),5000);
         QVERIFY(!viewer.imageReady());QVERIFY(!viewer.isLastDecodeCacheHit());
-        QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::green));
-        QVERIFY(viewer.status().contains("Invalid source revision"));
+        // FAILED-OPEN-CLEAR: previous() went to a.png while b.png was on screen, so this is a failed open: b.png's pixels go.
+        QVERIFY(viewer.image().isNull());
+        QCOMPARE(viewer.status(),QString("Something went wrong while opening this photo. Open it again, or choose another photo."));
         QVERIFY(fixture.configure({{"color","blue"}}));viewer.open(fixture.path("c.png"));
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),5000);
         QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::blue));
@@ -179,7 +180,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(held&&held->state()==QProcess::Running,5000);
         if(timeout) {
             QTRY_VERIFY_WITH_TIMEOUT(!viewer.loading(),3000);QVERIFY(viewer.status().contains("timed out"));
-            QCOMPARE(viewer.image().pixelColor(0,0),QColor(Qt::red));
+            QVERIFY(viewer.image().isNull()); // FAILED-OPEN-CLEAR: a failed open of a.png, so b.png's pixels are gone
         }
         QVERIFY(fixture.configure({{"color","blue"}}));viewer.open(fixture.path("c.png"));
         QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&!viewer.loading(),5000);

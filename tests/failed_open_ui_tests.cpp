@@ -1,0 +1,392 @@
+// FAILED-OPEN-CLEAR: a photo that cannot be opened never leaves the previous photo on screen, and a failed re-read of the
+// photo that is on screen never takes it away. Everything runs through the shipped Main.qml with the real decoder and the
+// real folder watcher, except the late failure, which the FS-WATCH-01 decoder fixture delays. All media is generated here.
+// Screenshots go to GLANCELOT_FAILED_OPEN_EVIDENCE when it names a directory.
+#include "ui_test_support.hpp"
+#include "fs_monitor.hpp"
+#include "glancelot/display_manager.hpp"
+#include "glancelot/io_scheduler.hpp"
+#include <QBuffer>
+#include <QDropEvent>
+#include <QFile>
+#include <QMimeData>
+#include <QPointer>
+#include <QRandomGenerator>
+#include <QSignalSpy>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace {
+constexpr int kWait = 15000;
+#ifdef Q_OS_WIN
+const QString kOddName = QStringLiteral("p2 &lt;b&gt; \u00fcn\u00ef \u65e5\u672c.jpg"); // Windows names cannot hold < or >
+#else
+const QString kOddName = QStringLiteral("p2 <b>\u00fcn\u00ef</b> \u65e5\u672c.jpg");
+#endif
+
+bool write(const QString& path, const QByteArray& bytes) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+QImage noise(QSize size, quint32 seed) { // does not compress, so half of the file is about half of the picture
+    QImage image(size, QImage::Format_RGB32);
+    QRandomGenerator random(seed);
+    for (int y = 0; y < size.height(); ++y) for (int x = 0; x < size.width(); ++x) image.setPixel(x, y, random.generate() | 0xff000000u);
+    return image;
+}
+QByteArray encoded(const QImage& image, const char* format) {
+    QByteArray bytes; QBuffer buffer(&bytes); buffer.open(QIODevice::WriteOnly); image.save(&buffer, format);
+    return bytes;
+}
+QImage plain(QSize size, Qt::GlobalColor color) { QImage image(size, QImage::Format_RGB32); image.fill(color); return image; }
+QByteArray jpegSized(int width, int height) { // a real JPEG whose frame header claims another size
+    QByteArray bytes = encoded(plain({64, 48}, Qt::green), "JPG");
+    const auto at = bytes.indexOf(QByteArray::fromHex("ffc0"));
+    if (at < 0) return {};
+    bytes[at + 5] = char(height >> 8); bytes[at + 6] = char(height & 255); bytes[at + 7] = char(width >> 8); bytes[at + 8] = char(width & 255);
+    return bytes;
+}
+struct Folder { // p1.png and p3.png open; p2 is what a case makes of it
+    QTemporaryDir dir;
+    QString bad;
+    Folder(const QString& name, const QByteArray& bytes) : bad(path(name)) {
+        plain({640, 480}, Qt::red).save(path("p1.png")); write(bad, bytes); plain({800, 600}, Qt::blue).save(path("p3.png"));
+    }
+    QString path(const QString& name) const { return dir.filePath(name); }
+    QString good(int n) const { return path(QString("p%1.png").arg(n)); }
+};
+QString text(Harness& h, const char* name) { auto* item = named(h.window, name); return item ? item->property("text").toString() : QString(); }
+bool shown(Harness& h, const char* name) { auto* item = named(h.window, name); return item && item->isVisible(); }
+QList<QQuickItem*> items(QQuickWindow* window) {
+    QList<QQuickItem*> all{window->contentItem()};
+    for (qsizetype i = 0; i < all.size(); ++i) all << all.at(i)->childItems();
+    return all;
+}
+QQuickItem* button(Harness& h, const QString& label) {
+    for (auto* item : items(h.window)) if (item->property("variant").isValid() && item->property("text").toString() == label) return item;
+    return nullptr;
+}
+QString sizeLabel(Harness& h) {
+    static const QRegularExpression size("^\\d+ \u00d7 \\d+$");
+    for (auto* item : items(h.window)) if (item->isVisible() && size.match(item->property("text").toString()).hasMatch()) return item->property("text").toString();
+    return {};
+}
+bool ready(Harness& h, const QString& path) {
+    return QTest::qWaitFor([&] { return h.viewer.isCurrentImage(path) && !h.viewer.loading() && !h.viewer.navigating(); }, kWait);
+}
+bool failed(Harness& h, const QString& path) {
+    return QTest::qWaitFor([&] { return QFileInfo(h.viewer.filePath()) == QFileInfo(path) && !h.viewer.loading() && !h.viewer.imageReady() && !h.viewer.navigating(); }, kWait);
+}
+// Empty when the canvas shows the error for `path` with `reason`; otherwise what is wrong.
+QString errorProblem(Harness& h, const QString& path, const QString& reason) {
+    const QString name = QFileInfo(path).fileName(), detail = text(h, "previewStateDetail");
+    if (!h.viewer.image().isNull() || !h.canvas()->image().isNull()) return "the previous picture is still there";
+    if (!shown(h, "previewState")) return "no error state on the canvas; status: " + h.viewer.status();
+    if (text(h, "previewStateTitle") != name) return "the error names " + text(h, "previewStateTitle");
+    if (named(h.window, "previewStateTitle")->property("textFormat").toInt() != 0 || named(h.window, "previewStateDetail")->property("textFormat").toInt() != 0) return "not literal text";
+    if (!detail.contains(reason)) return "the reason is: " + detail;
+    if (detail.contains("alpha", Qt::CaseInsensitive)) return "the reason mentions the alpha: " + detail;
+    if (!sizeLabel(h).isEmpty()) return "the size label shows " + sizeLabel(h);
+    for (const auto* label : {"Fit", "Rotate"}) if (!button(h, label) || button(h, label)->isEnabled()) return QString("%1 is enabled").arg(label);
+    for (const auto* id : {"fit", "actual", "zoom-in", "zoom-out", "rotate"}) if (allowed(h, id)) return QString("the %1 command is allowed").arg(id);
+    if (shown(h, "emptyState")) return "the welcome screen shows";
+    return {};
+}
+#define VERIFY_ERROR(h, path, reason) do { QVERIFY2(failed(h, path), qPrintable(h.viewer.filePath() + " / " + h.viewer.status())); \
+    QTRY_VERIFY2_WITH_TIMEOUT(errorProblem(h, path, reason).isEmpty(), qPrintable(errorProblem(h, path, reason)), 10000); } while (false)
+
+struct Scope { // hides or refuses one file for as long as it lives
+    QString path; bool active{};
+#ifdef Q_OS_WIN
+    HANDLE handle{INVALID_HANDLE_VALUE};
+    explicit Scope(const QString& file) : path(file) {
+        handle = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        active = handle != INVALID_HANDLE_VALUE;
+    }
+    ~Scope() { if (active) CloseHandle(handle); }
+#else
+    explicit Scope(const QString& file) : path(file) { active = geteuid() != 0 && QFile::setPermissions(path, {}); }
+    ~Scope() { if (active) QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner); }
+#endif
+};
+struct HookScope {
+    explicit HookScope(const fs_watch::ControllerTestHooks& hooks) { fs_watch::controllerTestHooks = &hooks; }
+    ~HookScope() { fs_watch::controllerTestHooks = nullptr; }
+};
+} // namespace
+
+class FailedOpenUiTests : public QObject {
+    Q_OBJECT
+    std::unique_ptr<QTemporaryDir> config;
+    static bool start(Harness& h, const Folder& folder, int fileCount = 3) {
+        h.viewer.setBoundaryMode("stop");
+        h.viewer.open(folder.good(1));
+        return ready(h, folder.good(1)) && QTest::qWaitFor([&] { return h.viewer.fileCount() == fileCount; }, kWait) && activate(h);
+    }
+    static bool barsHidden(Harness& h) { return QTest::qWaitFor([&] { return !flag(h, "hudVisible"); }, kWait); }
+    static QObject* fileDialog(Harness& h) {
+        for (auto* object : h.window->findChildren<QObject*>()) if (QByteArray(object->metaObject()->className()).contains("FileDialog")) return object;
+        return nullptr;
+    }
+    static bool shot(Harness& h, const QString& name) {
+        const QString folder = qEnvironmentVariable("GLANCELOT_FAILED_OPEN_EVIDENCE");
+        return folder.isEmpty() || h.window->grabWindow().save(QDir(folder).filePath(name + ".png"));
+    }
+private slots:
+    void initTestCase() {
+        QQuickStyle::setStyle("Basic");
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+    }
+    void init() { config = std::make_unique<QTemporaryDir>(); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); }
+    void cleanup() { config.reset(); }
+
+    void stepOntoABadFile_data() {
+        QTest::addColumn<QString>("name"); QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<QString>("reason");
+        const QByteArray png = encoded(noise({200, 150}, 1), "PNG"), jpeg = encoded(noise({200, 150}, 2), "JPG");
+        QTest::newRow("empty") << "p2.png" << QByteArray() << "This file is empty";
+        QTest::newRow("png cut short") << "p2.png" << png.left(png.size() / 2) << "damaged or incomplete";
+        QTest::newRow("jpeg cut in its header") << "p2.jpg" << jpeg.left(24) << "damaged or incomplete";
+        QTest::newRow("jpeg too wide") << "p2.jpg" << jpegSized(60000, 40000) << "32,768 pixels";
+        QTest::newRow("jpeg too many pixels") << "p2.jpg" << jpegSized(20000, 20000) << "too large";
+        QTest::newRow("renamed text file") << "p2.png" << QByteArray("just some notes, not a picture") << "wrong extension";
+        QTest::newRow("odd name") << kOddName << QByteArray() << "This file is empty";
+    }
+    void stepOntoABadFile() {
+        QFETCH(QString, name); QFETCH(QByteArray, bytes); QFETCH(QString, reason);
+        Folder folder(name, bytes);
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); focusCanvas(h);
+        QVERIFY(!sizeLabel(h).isEmpty()); QVERIFY(button(h, "Fit")->isEnabled());
+        QSignalSpy pictures(&h.viewer, &ViewerController::imageChanged);
+        QTest::keyClick(h.window, Qt::Key_Right);
+        VERIFY_ERROR(h, folder.bad, reason);
+        QVERIFY(flag(h, "hudVisible"));
+        QVERIFY2(!shown(h, "statusToast"), "the pill repeats the error");
+        QVERIFY(barsHidden(h)); // the error does not hide with the bars
+        QCOMPARE(errorProblem(h, folder.bad, reason), QString());
+        QVERIFY(shot(h, QString("photo-") + QTest::currentDataTag()));
+        // Recovery, and the red photo never comes back on the way.
+        bool flashed = false;
+        const auto watch = connect(h.canvas(), &ImageCanvas::imageChanged, this, [&] { flashed |= !h.canvas()->image().isNull() && h.canvas()->image().size() == QSize(640, 480); });
+        QTest::keyClick(h.window, Qt::Key_Right);
+        QVERIFY(ready(h, folder.good(3))); disconnect(watch);
+        QVERIFY(!flashed); QVERIFY(!shown(h, "previewState")); QCOMPARE(h.canvas()->image().size(), QSize(800, 600));
+        QCOMPARE(sizeLabel(h), QString("800 \u00d7 600")); QVERIFY(button(h, "Fit")->isEnabled()); QVERIFY(allowed(h, "rotate"));
+    }
+    void failsWhileTheBarsAreHidden() {
+        Folder folder("p2.png", {});
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); QVERIFY(barsHidden(h));
+        h.viewer.next(); // the controller's own step, so nothing wakes the bars
+        VERIFY_ERROR(h, folder.bad, "This file is empty");
+        QVERIFY(!flag(h, "hudVisible"));
+    }
+    void aLaterNoteDoesNotReplaceTheReason() {
+        Folder folder("p2.png", {});
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next();
+        VERIFY_ERROR(h, folder.bad, "This file is empty");
+        QVERIFY(h.viewer.copyFilePath()); QMetaObject::invokeMethod(h.window, "wakeHud");
+        QCOMPARE(h.viewer.status(), QString("Copied path to clipboard."));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "statusToast"), 10000); // the note still has the pill
+        QCOMPARE(errorProblem(h, folder.bad, "This file is empty"), QString());
+        QVERIFY(!h.viewer.copyImageBitmap()); // and never the previous photo
+    }
+    void deletedAfterTheListing() {
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        fs_watch::ControllerTestHooks hooks; hooks.deferReconciliation = [] { return true; }; // the listing stays as it was
+        HookScope scope(hooks);
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        QVERIFY(QFile::remove(folder.bad));
+        h.viewer.open(folder.bad);
+        VERIFY_ERROR(h, folder.bad, "no longer there");
+        QVERIFY(shot(h, "photo-gone"));
+    }
+    void notAllowedToRead() {
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        {
+            Scope locked(folder.bad); if (!locked.active) QSKIP("this account can read every file");
+            h.viewer.next();
+            VERIFY_ERROR(h, folder.bad, "Check that");
+        }
+        h.viewer.open(folder.bad); QVERIFY(ready(h, folder.bad)); QVERIFY(!shown(h, "previewState")); // opening it again works
+    }
+    void notEnoughMemory() {
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        auto& scheduler = glancelot::IoScheduler::instance();
+        const auto restore = qScopeGuard([&] { scheduler.reset(); });
+        QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(), 0, 10000);
+        const auto job = glancelot::allocateIoJobId();
+        scheduler.setMemoryLimit(4096); QVERIFY(scheduler.tryAdmit(job, glancelot::JobPriority::Foreground, 4096, folder.good(1)));
+        h.viewer.next();
+        VERIFY_ERROR(h, folder.bad, "enough free memory");
+        scheduler.release(job);
+    }
+    void unlistedExtensionAsTheFirstOpen() {
+        QTemporaryDir dir; const QString file = dir.filePath("notes.txt"); QVERIFY(write(file, "just some notes"));
+        Harness h; QVERIFY(h.window); QVERIFY(activate(h));
+        h.viewer.open(file); // the command line's route
+        VERIFY_ERROR(h, file, "can't open this type of file");
+        QCOMPARE(h.viewer.fileCount(), 0);
+    }
+    void openedByDialogAndDrop() {
+        Folder folder("p2.png", {});
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        auto* dialog = fileDialog(h); QVERIFY(dialog);
+        QVERIFY(dialog->setProperty("selectedFile", QUrl::fromLocalFile(folder.bad)));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "accepted"));
+        VERIFY_ERROR(h, folder.bad, "This file is empty");
+        h.viewer.open(folder.good(3)); QVERIFY(ready(h, folder.good(3)));
+        QMimeData mime; mime.setUrls({QUrl::fromLocalFile(folder.bad)});
+        const QPoint at(h.window->width() / 2, h.window->height() / 2);
+        QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier); QCoreApplication::sendEvent(h.window, &enter);
+        QDropEvent drop(QPointF(at), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier); QCoreApplication::sendEvent(h.window, &drop);
+        VERIFY_ERROR(h, folder.bad, "This file is empty");
+    }
+    void failedBeforeTheWindowLoaded() {
+        Folder folder("p2.png", {});
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(failed(h, folder.bad));
+        h.engine.load(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Main.qml")));
+        auto* second = qobject_cast<QQuickWindow*>(h.engine.rootObjects().last()); QVERIFY(second && second != h.window);
+        QTRY_VERIFY_WITH_TIMEOUT(named(second, "previewState")->isVisible(), 10000);
+        QVERIFY(named(second, "previewStateDetail")->property("text").toString().contains("This file is empty"));
+    }
+    void moveOnByWheelAndFilmstrip() {
+        Folder folder("p2.png", {});
+        Harness h; QVERIFY(h.window); h.viewer.setFilmstripVisible(true); QVERIFY(start(h, folder)); h.viewer.next();
+        VERIFY_ERROR(h, folder.bad, "This file is empty");
+        sendWheel(h, QPoint(h.window->width() / 2, h.window->height() / 2), {}, {0, -120}, Qt::NoModifier);
+        QVERIFY(ready(h, folder.good(3)));
+        h.viewer.previous(); QVERIFY(failed(h, folder.bad));
+        QMetaObject::invokeMethod(h.window, "wakeHud");
+        auto* strip = named(h.window, "filmstripList"); QVERIFY(strip);
+        QQuickItem* cell = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((QMetaObject::invokeMethod(strip, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, cell), Q_ARG(int, 0)), cell && cell->isVisible() && cell->width() > 0), 10000);
+        QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier, sceneCenter(cell));
+        QVERIFY(ready(h, folder.good(1)));
+        // Three quick keys go through the bad file without waiting for it.
+        focusCanvas(h); QTest::keyClick(h.window, Qt::Key_Right); QTest::keyClick(h.window, Qt::Key_Right);
+        QVERIFY(ready(h, folder.good(3))); QVERIFY(!shown(h, "previewState"));
+    }
+    void aLateFailureNeverReplacesANewerPhoto() {
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); QTemporaryDir control;
+        QVERIFY(write(control.filePath("worker.json"), R"({"files":{"p2.png":{"decodeDelayMs":1500,"omitSourceToken":true}}})"));
+        fs_watch::ControllerTestHooks hooks;
+        hooks.decoderProgram = QCoreApplication::applicationDirPath() + "/fs_watch_decoder_fixture";
+#ifdef Q_OS_WIN
+        hooks.decoderProgram += ".exe";
+#endif
+        hooks.decoderArguments = {"--fixture-config", control.filePath("worker.json")};
+        QPointer<QProcess> slow;
+        hooks.workerStarted = [&](QProcess* process, const QString& purpose, const QString& file) { if (purpose == "decode" && file.endsWith("p2.png")) slow = process; };
+        HookScope scope(hooks);
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        h.viewer.open(folder.bad); QTRY_VERIFY_WITH_TIMEOUT(slow, 10000);
+        h.viewer.open(folder.good(3)); QVERIFY(ready(h, folder.good(3)));
+        QTRY_VERIFY_WITH_TIMEOUT(!slow || slow->state() == QProcess::NotRunning, 10000);
+        QVERIFY(h.viewer.isCurrentImage(folder.good(3))); QVERIFY(!shown(h, "previewState")); QVERIFY(!h.canvas()->image().isNull());
+        slow.clear(); h.viewer.open(folder.bad); QVERIFY(failed(h, folder.bad)); // the same file does fail when it is waited for
+        QCOMPARE(errorProblem(h, folder.bad, "Something went wrong"), QString());
+    }
+    void savedInTwoHalvesNeverShowsTheError() {
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        const QByteArray next = encoded(noise({500, 400}, 3), "PNG");
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
+        bool error = false, cleared = false, reread = false;
+        connect(&h.viewer, &ViewerController::stateChanged, h.window, [&] {
+            error |= shown(h, "previewState") || flag(h, "openFailed"); cleared |= h.canvas()->image().isNull();
+            reread |= !h.viewer.loading() && !h.viewer.imageReady();
+        });
+        connect(h.canvas(), &ImageCanvas::imageChanged, h.window, [&] { cleared |= h.canvas()->image().isNull(); });
+        QVERIFY(write(folder.bad, next.left(next.size() / 2)));
+        QTRY_VERIFY_WITH_TIMEOUT(reread, kWait); // the half was read and refused
+        QCOMPARE(h.canvas()->image().size(), QSize(64, 48)); QVERIFY(button(h, "Fit")->isEnabled()); QVERIFY(allowed(h, "rotate"));
+        QVERIFY(write(folder.bad, next));
+        QTRY_COMPARE_WITH_TIMEOUT(h.canvas()->image().size(), QSize(500, 400), kWait);
+        QVERIFY(ready(h, folder.bad)); QVERIFY(!error); QVERIFY(!cleared); QVERIFY(!shown(h, "changedPhotoNotice"));
+    }
+    void aChangeThatStaysUnreadableKeepsThePicture() {
+        Folder folder("p2.png", encoded(plain({640, 400}, Qt::green), "PNG"));
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
+        QVERIFY(write(folder.bad, "not a picture any more"));
+        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "changedPhotoNotice"), kWait);
+        const QString message = text(h, "changedPhotoText");
+        QVERIFY2(message.contains("changed on disk") && message.contains("wrong extension"), qPrintable(message));
+        QVERIFY(barsHidden(h)); QVERIFY(shown(h, "changedPhotoNotice")); QVERIFY(shot(h, "photo-changed"));
+        QVERIFY(!shown(h, "previewState")); QCOMPARE(h.canvas()->image().size(), QSize(640, 400));
+        for (const auto* id : {"fit", "zoom-in", "rotate"}) QVERIFY2(allowed(h, id), id);
+        QVERIFY(button(h, "Rotate")->isEnabled());
+        h.viewer.trigger("refresh"); // F5 is an open the user asked for
+        VERIFY_ERROR(h, folder.bad, "wrong extension"); QVERIFY(!shown(h, "changedPhotoNotice"));
+        QVERIFY(plain({320, 200}, Qt::yellow).save(folder.bad)); // and a good save brings the photo back by itself
+        QTRY_COMPARE_WITH_TIMEOUT(h.canvas()->image().size(), QSize(320, 200), kWait); QVERIFY(!shown(h, "previewState"));
+    }
+    void bothViewKeepsItsError() {
+        Folder folder("p2.png", {});
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.trigger("view-combined"); h.viewer.next();
+        QVERIFY(failed(h, folder.bad)); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "previewState"), 10000);
+        QCOMPARE(text(h, "previewStateTitle"), QString("p2.png")); QVERIFY(text(h, "previewStateDetail").contains("This file is empty"));
+        QVERIFY(h.canvas()->image().isNull()); QVERIFY(shot(h, "both-empty"));
+        h.viewer.next(); QVERIFY(ready(h, folder.good(3))); QVERIFY(!shown(h, "previewState"));
+    }
+    void zoomLockSurvivesABadFile() {
+        Folder folder("p2.png", {});
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        h.canvas()->setZoomLock(true); h.canvas()->zoomTo(2.5); QCOMPARE(h.canvas()->zoom(), 2.5);
+        h.viewer.next(); QVERIFY(failed(h, folder.bad)); h.viewer.next(); QVERIFY(ready(h, folder.good(3)));
+        QTRY_COMPARE_WITH_TIMEOUT(h.canvas()->zoom(), 2.5, 10000);
+    }
+    void theOutputDropsThePreviousPhotoToo() {
+        Folder folder("p2.png", {});
+        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); QStringList routed;
+        connect(h.viewer.displayManager(), &glancelot::DisplayManager::imageRouted, h.window, [&](const QString& path, quint64) { routed << QFileInfo(path).fileName(); });
+        h.viewer.next(); QVERIFY(failed(h, folder.bad));
+        QTRY_VERIFY_WITH_TIMEOUT(routed.contains("p2.png"), 10000);
+    }
+    void refusalsNeverCarryTheCheckMark() {
+        Harness h; QVERIFY(h.window); QVERIFY(activate(h));
+        const auto icon = [&] { auto* item = named(h.window, "deleteNoticeIcon"); return item ? item->property("name").toString() : QString("(none)"); };
+        for (const auto* id : {"reference-pin", "delete-current-file", "delete-current-folder"}) {
+            emit h.viewer.viewCommand(id);
+            QTRY_VERIFY2_WITH_TIMEOUT(shown(h, "deleteNotice"), id, 10000);
+            QVERIFY2(icon() == "info", qPrintable(QString(id) + ": " + icon()));
+            h.object("deleteFlow")->setProperty("noticeText", QString());
+        }
+        QVERIFY(QMetaObject::invokeMethod(h.object("deleteFlow"), "showNotice", Q_ARG(QVariant, QString("Moved 1 item.")), Q_ARG(QVariant, QVariant())));
+        QCOMPARE(icon(), QString("check")); // a real success keeps it
+    }
+    void fitsEveryThemeAndSize_data() {
+        QTest::addColumn<QString>("mode"); QTest::addColumn<bool>("contrast"); QTest::addColumn<qreal>("scale"); QTest::addColumn<QSize>("size"); QTest::addColumn<bool>("both");
+        for (const char* mode : {"light", "dark"}) for (const bool contrast : {false, true}) for (const qreal scale : {1.0, 2.0})
+            for (const QSize size : {QSize(1180, 780), QSize(540, 360)}) for (const bool both : {false, true})
+                QTest::addRow("%s%s-%d-%d%s", mode, contrast ? "-contrast" : "", int(scale * 100), size.width(), both ? "-both" : "") << mode << contrast << scale << size << both;
+    }
+    void fitsEveryThemeAndSize() {
+        QFETCH(QString, mode); QFETCH(bool, contrast); QFETCH(qreal, scale); QFETCH(QSize, size); QFETCH(bool, both);
+        // The longest reason, under a name too long for any of the widths.
+        Folder folder("p2 " + QString("a long photo name ").repeated(5) + ".png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        fs_watch::ControllerTestHooks hooks; hooks.deferReconciliation = [] { return true; };
+        HookScope scope(hooks);
+        Harness h; QVERIFY(h.window); h.theme.setMode(mode); h.viewer.setHighContrast(contrast); h.viewer.setTextScale(scale); h.window->resize(size);
+        h.viewer.setFilmstripVisible(true); QVERIFY(start(h, folder));
+        if (both) h.viewer.trigger("view-combined");
+        QVERIFY(write(folder.bad, jpegSized(60000, 40000)));
+        h.viewer.open(folder.bad); QVERIFY(failed(h, folder.bad)); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "previewState"), 10000);
+        QMetaObject::invokeMethod(h.window, "wakeHud");
+        QVERIFY(shot(h, QString("matrix-") + QTest::currentDataTag()));
+        const auto rect = [](QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        auto* panel = named(h.window, "previewState"); auto* title = named(h.window, "previewStateTitle"); auto* detail = named(h.window, "previewStateDetail");
+        QTRY_VERIFY2_WITH_TIMEOUT(detail->height() + 0.5 >= detail->property("contentHeight").toReal() && detail->width() + 0.5 >= detail->property("contentWidth").toReal(), "the reason is clipped", 10000);
+        QVERIFY2(rect(panel).adjusted(-1, -1, 1, 1).contains(rect(title)) && rect(panel).adjusted(-1, -1, 1, 1).contains(rect(detail)), "the error leaves its pane");
+        if (!both) for (const auto* bar : {"topBar", "filmstripList"}) if (shown(h, bar))
+            QVERIFY2(!rect(named(h.window, bar)).intersects(rect(title)) && !rect(named(h.window, bar)).intersects(rect(detail)), bar);
+        QVERIFY(title->property("truncated").toBool() || size.width() > 1000 );
+    }
+};
+QTEST_MAIN(FailedOpenUiTests)
+#include "failed_open_ui_tests.moc"

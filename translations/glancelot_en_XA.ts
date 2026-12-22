@@ -1143,6 +1143,10 @@
         <translation>[Zõõm %1 pérçéñt. Shõw àçtûàl sîzé]</translation>
     </message>
     <message>
+        <source>Actual size</source>
+        <translation>[Àçtûàl sîzé]</translation>
+    </message>
+    <message>
         <source>Fit without enlarging</source>
         <translation>[Fît wîthõût éñlàrgîñg]</translation>
     </message>
@@ -2536,6 +2540,78 @@
     <message>
         <source>Settings were damaged; your last saved copy was restored.</source>
         <translation>[Séttîñgs wéré dàmàgéd; ýõûr làst sàvéd çõpý wàs réstõréd.]</translation>
+    </message>
+    <message>
+        <source>This photo changed on disk, and the new version can&apos;t be shown. %1</source>
+        <translation>[Thîs phõtõ çhàñgéd õñ dîsk, àñd thé ñéw vérsîõñ çàñ&apos;t bé shõwñ. %1]</translation>
+    </message>
+    <message>
+        <source>This file is empty (0 bytes). Copy or download it again.</source>
+        <translation>[Thîs fîlé îs émptý (0 býtés). Çõpý õr dõwñlõàd ît àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This file is no longer there. It may have been moved, renamed or deleted.</source>
+        <translation>[Thîs fîlé îs ñõ lõñgér théré. Ît màý hàvé bééñ mõvéd, réñàméd õr délétéd.]</translation>
+    </message>
+    <message>
+        <source>This is a folder, not a photo. Open a photo inside it.</source>
+        <translation>[Thîs îs à fõldér, ñõt à phõtõ. Õpéñ à phõtõ îñsîdé ît.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t read this file. Check that you have permission to open it and that no other program is using it.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réàd thîs fîlé. Çhéçk thàt ýõû hàvé pérmîssîõñ tõ õpéñ ît àñd thàt ñõ õthér prõgràm îs ûsîñg ît.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t reach this file. Check that it still exists, that its drive is connected and that you have permission to open it.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réàçh thîs fîlé. Çhéçk thàt ît stîll éxîsts, thàt îts drîvé îs çõññéçtéd àñd thàt ýõû hàvé pérmîssîõñ tõ õpéñ ît.]</translation>
+    </message>
+    <message>
+        <source>This file changed while it was opening. Open it again when the other program has finished saving.</source>
+        <translation>[Thîs fîlé çhàñgéd whîlé ît wàs õpéñîñg. Õpéñ ît àgàîñ whéñ thé õthér prõgràm hàs fîñîshéd sàvîñg.]</translation>
+    </message>
+    <message>
+        <source>This photo is too large. Glancelot opens photos of up to about 67 megapixels.</source>
+        <translation>[Thîs phõtõ îs tõõ làrgé. Glàñçélõt õpéñs phõtõs õf ûp tõ àbõût 67 mégàpîxéls.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t open this type of file. Choose a photo, such as a JPEG or PNG.</source>
+        <translation>[Glàñçélõt çàñ&apos;t õpéñ thîs týpé õf fîlé. Çhõõsé à phõtõ, sûçh às à JPÉG õr PÑG.]</translation>
+    </message>
+    <message>
+        <source>This photo is damaged or incomplete, or it is more than 32,768 pixels on one side. Try another copy of the file.</source>
+        <translation>[Thîs phõtõ îs dàmàgéd õr îñçõmplété, õr ît îs mõré thàñ 32,768 pîxéls õñ õñé sîdé. Trý àñõthér çõpý õf thé fîlé.]</translation>
+    </message>
+    <message>
+        <source>This RAW file has no preview that Glancelot can show, or it is damaged. Try another copy of the file.</source>
+        <translation>[Thîs RÀW fîlé hàs ñõ prévîéw thàt Glàñçélõt çàñ shõw, õr ît îs dàmàgéd. Trý àñõthér çõpý õf thé fîlé.]</translation>
+    </message>
+    <message>
+        <source>This file isn&apos;t a photo Glancelot can read. It may be damaged, or its name may have the wrong extension.</source>
+        <translation>[Thîs fîlé îsñ&apos;t à phõtõ Glàñçélõt çàñ réàd. Ît màý bé dàmàgéd, õr îts ñàmé màý hàvé thé wrõñg éxtéñsîõñ.]</translation>
+    </message>
+    <message>
+        <source>This photo is damaged or incomplete. Try another copy of the file.</source>
+        <translation>[Thîs phõtõ îs dàmàgéd õr îñçõmplété. Trý àñõthér çõpý õf thé fîlé.]</translation>
+    </message>
+    <message>
+        <source>Something went wrong while opening this photo. Open it again, or choose another photo.</source>
+        <translation>[Sõméthîñg wéñt wrõñg whîlé õpéñîñg thîs phõtõ. Õpéñ ît àgàîñ, õr çhõõsé àñõthér phõtõ.]</translation>
+    </message>
+    <message>
+        <source>There isn&apos;t enough free memory to open this photo. Close other programs, then open it again.</source>
+        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý tõ õpéñ thîs phõtõ. Çlõsé õthér prõgràms, théñ õpéñ ît àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>This photo could not be opened, because the decoder stopped. The file may be damaged. Try another copy of the file.</source>
+        <translation>[Thîs phõtõ çõûld ñõt bé õpéñéd, béçàûsé thé déçõdér stõppéd. Thé fîlé màý bé dàmàgéd. Trý àñõthér çõpý õf thé fîlé.]</translation>
+    </message>
+    <message>
+        <source>Opening this photo timed out. Its drive may be slow or disconnected. Open it again, or choose another photo.</source>
+        <translation>[Õpéñîñg thîs phõtõ tîméd õût. Îts drîvé màý bé slõw õr dîsçõññéçtéd. Õpéñ ît àgàîñ, õr çhõõsé àñõthér phõtõ.]</translation>
+    </message>
+    <message>
+        <source>A part of Glancelot is missing (glancelot-decoder), so photos can&apos;t be opened. Install Glancelot again.</source>
+        <translation>[À pàrt õf Glàñçélõt îs mîssîñg (glàñçélõt-déçõdér), sõ phõtõs çàñ&apos;t bé õpéñéd. Îñstàll Glàñçélõt àgàîñ.]</translation>
     </message>
     <message>
         <source>Sorting by %1%2…</source>
