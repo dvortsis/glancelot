@@ -5,11 +5,19 @@
 #   * <build>/qt-plugins is a copy of Qt's plugin folder with this one in place of Qt's qtiff. A qt.conf beside the
 #     executables points Qt there. The installed Qt is never changed.
 #   * Packages take the file from there (cmake/ImagePlugins.cmake lists what they hold).
-# Needs Qt6::Gui and Qt6's bundled zlib, which the plugin has always used.
+# zlib is the one that the installed Qt was built with: its bundled copy on Windows, the system's on Linux.
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/TiffSources.cmake")
 enable_language(C)
-find_package(Qt6 6.8.3 EXACT REQUIRED COMPONENTS ZlibPrivate) # the plugin's source and the installed Qt must be one version
+find_package(Qt6 6.8.3 EXACT REQUIRED COMPONENTS Gui OPTIONAL_COMPONENTS ZlibPrivate) # the plugin's source and the installed Qt must be one version
+if(TARGET Qt6::ZlibPrivate)
+  set(tiff_zlib Qt6::ZlibPrivate)
+elseif(WIN32)
+  message(FATAL_ERROR "The installed Qt has no ZlibPrivate module, which the TIFF plugin needs.")
+else() # Qt's Linux binaries use the system's zlib and carry no headers for it
+  find_package(ZLIB REQUIRED)
+  set(tiff_zlib ZLIB::ZLIB)
+endif()
 
 set(GLANCELOT_SOURCE_CACHE "" CACHE PATH "Folder for the verified source archives (cmake/TiffSources.cmake)")
 set(source_cache "${GLANCELOT_SOURCE_CACHE}")
@@ -68,7 +76,7 @@ target_sources(glancelot_qtiff PRIVATE "${qtiff_source}/main.cpp" "${qtiff_sourc
 target_include_directories(glancelot_qtiff PRIVATE "${tiff_dir}/config" "${libtiff_source}")
 # The configuration header leaves this one out on little-endian machines, which are all that Glancelot supports.
 target_compile_definitions(glancelot_qtiff PRIVATE WORDS_BIGENDIAN=0)
-target_link_libraries(glancelot_qtiff PRIVATE Qt6::Core Qt6::Gui Qt6::ZlibPrivate)
+target_link_libraries(glancelot_qtiff PRIVATE Qt6::Core Qt6::Gui ${tiff_zlib})
 set_target_properties(glancelot_qtiff PROPERTIES UNITY_BUILD OFF C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
 
 # The plugin folder of the build tree, and the qt.conf that names it. A Debug build on Windows loads qtiffd.dll.
