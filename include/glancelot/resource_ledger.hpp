@@ -126,7 +126,8 @@ public:
     // Reservation::release(); it must not allocate or reserve.
     using Reclaimer = std::function<qint64(qint64 targetBytes)>;
     quint64 addReclaimer(ReclaimTier tier, OwnerId owner, Reclaimer reclaimer);
-    // Remove a reclaimer, or unregister its owner, on the ledger's thread. Both are allowed from inside a reclaimer.
+    // Remove a reclaimer on the ledger's thread, and unregister an owner that has reclaimers there too. Both are allowed
+    // from inside a reclaimer.
     void removeReclaimer(quint64 token);
     void shutdown();                                  // refuse new reservations; existing ones still release
 signals:
