@@ -23,7 +23,7 @@ python tests/fuzz/corpus/generate.py --check
 | `count-times-size-wrap.bin` | A wrong value is reported. The fuzzer can't see that; the `metadata_safety` test does |
 | `png-chunk-length-wrap.bin` | Endless loop |
 | `webp-chunk-length-wrap.bin` | Endless loop |
-| `webp-xmp-length-wrap.bin` | Read past the end of the buffer |
+| `webp-xmp-length-wrap.bin` | About 4 GB copied from past the end of the buffer; the fuzzer stops at the allocation |
 | `exposure-time-beyond-int.bin` | Out-of-range conversion to `int` |
 | `gps-degrees-beyond-int.bin` | Out-of-range conversion to `int` |
 
