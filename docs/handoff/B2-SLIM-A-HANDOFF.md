@@ -7,8 +7,8 @@ The engine of `docs/contracts/OPERATION-JOURNAL.md`, limited to what `docs/decis
 | Branch, PR | `claude/b2-slim-a`, PR 38 |
 | Original base | `af4b1a3` |
 | `main` merged in at | `c26891d` |
-| Code tip | `548624e` (review diff: `git diff c26891d 548624e`; this handoff follows it) |
-| Size | 10 files, 2,659 lines added and 1 removed, 1,174 of them tests |
+| Code tip | `dbba34c` (review diff: `git diff c26891d dbba34c`; the handoff is the only other change). Production code is unchanged since `548624e` |
+| Size | 10 files, 2,672 lines added and 1 removed, 1,187 of them tests, without this handoff |
 
 ## What is there
 
@@ -44,19 +44,31 @@ A failed sync makes that log refuse further writes. A failed write is cut off ag
 
 ## Test output
 
-Windows 11, MSVC, Release, at `548624e`:
+Windows 11, MSVC, Release, at `dbba34c`:
 
 ```text
 $ ctest -R '^(operation_journal|copy_safety)$'
-1/2 Test #37: copy_safety ......................   Passed    0.65 sec
-2/2 Test #38: operation_journal ................   Passed   19.00 sec
+1/2 Test #37: copy_safety ......................   Passed    0.91 sec
+2/2 Test #38: operation_journal ................   Passed   22.39 sec
 100% tests passed out of 2
 
-operation_journal: Totals: 69 passed, 0 failed, 1 skipped, 0 blacklisted, 18945ms
+operation_journal: Totals: 69 passed, 0 failed, 1 skipped, 0 blacklisted, 22209ms
 SKIP : crashBetweenLinkAndUnlink() Windows moves the file back in one step (MoveFileExW); the link and unlink pair exists only on POSIX.
 ```
 
-Linux, case by case: **still running** in a container. Until it is here, only the whole `operation_journal` pass in hosted `linux-viewer` covers Linux.
+Linux, GCC, Release, `548624e`, in the project's Docker build image as a user without root rights:
+
+```text
+PASS   : killPoints(case killed at intent)
+PASS   : killPoints(case killed at away)
+PASS   : killPoints(case killed at mutated)
+SKIP   : windowsReplaceKeepsTheRecordedFileAsBackup() ReplaceFileW exists only on Windows.
+PASS   : crashBetweenLinkAndUnlink()
+PASS   : refusedWithoutAJournal()
+Totals: 69 passed, 0 failed, 1 skipped, 0 blacklisted, 4536ms
+```
+
+The first six lines are an excerpt. `crashBetweenLinkAndUnlink` is the POSIX part of test 11.
 
 Hosted CI on `548624e` is green: `guard`, `core` on Ubuntu and Windows, `viewer` (MSVC, full suite), `linux-viewer` (full suite) and `ci-ok`. Its Linux log names only whole test programs, not single cases.
 
@@ -84,11 +96,60 @@ The crash cases start a child process that ends itself with `TerminateProcess` o
 
 The engine is new, so the evidence is the reverse: one protection is removed at a time, the test program is rebuilt and run, and the source is restored. Each line names the protection removed and the cases that then fail.
 
-The run with case names is **still in progress**; the list goes here.
+| Protection removed | Failing cases | Test functions |
+| --- | --- | --- |
+| Intents are written before the change | 55 | `recordsRoundTrip`, `tornLastLineIsCutOffByReconcileOnly`, `futureVersionIsReadOnly`, `failedWriteNeverDamagesTheRecord`, `indexIsOnlyACache` and 19 more functions; the program then ends on an uncaught exception |
+| Each append is synced | 2 | `failedWriteNeverDamagesTheRecord`, `everythingIsSyncedBeforeTheCallerGoesOn` |
+| The preimage's record is written | 6 | `recordsRoundTrip`, `killPoints`, `everythingIsSyncedBeforeTheCallerGoesOn`, `volumeWithoutFileIndex`, `occupiedNameIsReported` |
+| The preimage is synced before its record | 2 | `recordsRoundTrip`, `everythingIsSyncedBeforeTheCallerGoesOn` |
+| Held files are looked for | 14 | `killPoints`, `twoProcessesResolveOnce`, `volumeWithoutFileIndex`, `heldFileWithoutFileIndexIsKept`, `offlineFolderIsLookedAtAgain` and 6 more functions; the program then ends on an uncaught exception |
+| The held-file table runs before the content table | 5 | `killPoints`, `offlineFolderIsLookedAtAgain`, `occupiedNameIsReported`, `vanishedHeldFileIsNoFinding` |
+| Partials are removed | 4 | `killPoints` |
+| A partial is kept when its source is gone | 1 | `partialIsKeptWhenItsSourceIsGone` |
+| A case-only rename reads the name's real spelling | 2 | `killPoints` |
+| "Gone" needs proof | 1 | `missingNeedsProof` |
+| Unreachable is not "gone" | 3 | `offlineFolderIsLookedAtAgain` |
+| A move back is tried once | 1 | `failedMoveBackIsReportedNotRetried` |
+| The held file's identity is checked | 1 | `otherFileAtTheHeldNameStays` |
+| POSIX: an extra name is recognised | 1, on Linux | `crashBetweenLinkAndUnlink` |
+| An occupied name is not replaced | 1 | `occupiedNameIsReported` |
+| The trash's answer is checked | 1 | `heldFileGoesToTheGivenTrash` |
+| Preimages go only after the outcome is recorded | 1 | `preimageOutlivesACrashInReconcile` |
+| The preimage's checksum is checked | 1 | `damagedPreimageStaysUnknown` |
+| Size and time match where there is no file index | 5 | `volumeWithoutFileIndex` |
+| A replaced source is noticed | 1 | `replacedSourceStaysUnknown` |
+| The pass is recorded | 32 | `killPoints`, `twoProcessesResolveOnce`, `replacedSourceStaysUnknown`, `cancelledReconcileContinuesNextStart`, `offlineFolderIsLookedAtAgain` and 2 more functions |
+| The stop token is honoured | 1 | `cancelledReconcileContinuesNextStart` |
+| A running operation is left alone | 2 | `runningOperationIsLeftAlone`, `twoProcessesResolveOnce` |
+| A torn last line is cut off | 1 | `tornLastLineIsCutOffByReconcileOnly` |
+| A failed write is cut off | 1 | `failedWriteNeverDamagesTheRecord` |
+| Damage in the middle is Corrupt | 1 | `damageInTheMiddleIsNeverActedOn` |
+| A newer version is read-only | 1 | `futureVersionIsReadOnly` |
+| `begin` checks the size | 1 | `tooLargeIsRefusedBeforeAnything` |
+| Dismiss and pruning skip held files | 4 | `killPoints`, `displacedOriginalIsPutBackNextStart`, `vanishedHeldFileIsNoFinding`, `failedMoveBackIsReportedNotRetried` |
+| Dismiss and pruning skip unfinished work | 5 | `runningOperationIsLeftAlone`, `finishedWithoutAnOutcomeIsResolved`, `offlineFolderIsLookedAtAgain` |
+| At most 200 finished operations, and no fewer without need | 6 | `damageInTheMiddleIsNeverActedOn`, `offlineFolderIsLookedAtAgain`, `failedMoveBackIsReportedNotRetried`, `pruningKeepsWhatIsNeeded` |
+| The size limit holds | 1 | `sizeLimitHolds` |
+| Unsafe intents are refused | 1 | `unsafeIntentsAreRefused` |
+| A file changed while it is sealed is refused | 1 | `changedFileIsNotSealed` |
+| `begin` reports a failed write | 1 | `failedWriteNeverDamagesTheRecord` |
+| `begin` needs the journal lock | 1 | `refusedWithoutAJournal` |
+| A finished state is final | 1 | `recordsRoundTrip` |
+| Only recorded names are removed (mutation: every `.~gl*` beside the target) | 1 | `unrecordedHeldFileIsNeverTouched` |
+| A file can match its record at all | 41 | `recordsRoundTrip`, `tornLastLineIsCutOffByReconcileOnly`, `failedWriteNeverDamagesTheRecord`, `killPoints`, `everythingIsSyncedBeforeTheCallerGoesOn` and 17 more functions |
+
+All 39 make at least one case fail: 38 on Windows, and the hard-link one on Linux, since that code is POSIX-only. The Linux failure:
+
+```text
+FAIL!  : crashBetweenLinkAndUnlink() 'report.backups.empty()' returned FALSE. ()
+Totals: 68 passed, 1 failed, 1 skipped, 0 blacklisted, 4752ms
+```
+
+The first round found a gap: with the second look at a file being sealed removed, all tests still passed. `dbba34c` adds that case, and the row above is from the rerun. The rows for the last two mutations are also from that rerun; the others ran at `548624e`.
 
 ## Grant check
 
-`git diff --name-only c26891d 548624e` lists the ten files above and nothing else. All are in the packet's grant. The queue row is not touched. There is no new third-party library, no network use and no UI, so the UI design skills did not apply.
+`git diff --name-only c26891d dbba34c` lists the ten files above and this handoff, nothing else. All are in the packet's grant. The queue row is not touched. There is no new third-party library, no network use and no UI, so the UI design skills did not apply.
 
 ## Decisions taken
 
@@ -119,7 +180,7 @@ The run with case names is **still in progress**; the list goes here.
 
 1. Reconciled operations stay `Interrupted`, are never pruned, and 1.0 shows no Dismiss. They pile up slowly and count toward the 1 GiB limit. May pruning take reconciled ones that hold no file and have nothing unknown? I recommend yes. It changes one line and needs the contract's agreement.
 2. An item on a drive that never comes back is reported as unknown at every start. Is that acceptable for 1.0, or should part B's report offer a way to end it?
-3. The PR is 2,659 lines, over the 1,500 aim and under the 3,000 limit. I kept it whole, because most of the tests need the record format and reconcile together.
+3. The PR is about 2,670 lines, over the 1,500 aim and under the 3,000 limit. I kept it whole, because most of the tests need the record format and reconcile together.
 
 ## Unverified
 
@@ -129,3 +190,5 @@ The run with case names is **still in progress**; the list goes here.
 - A POSIX volume whose device number changes across a restart. It would read as unreachable, so nothing would be touched.
 - A copy to a POSIX mount point that is not mounted at the next start. The destination's volume is not recorded, so the target can read as absent.
 - Speed with 100,000 items.
+- Reconcile reads an operation's record only after it takes that operation's lock. `twoProcessesResolveOnce` covers the outcome, but no mutation isolates that order.
+- The case added in `dbba34c` has run on Windows only. On Linux it is covered by hosted `linux-viewer`, for the whole test program.
