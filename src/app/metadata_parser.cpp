@@ -49,8 +49,8 @@ struct TiffReader {
     qint64 size = 0;
     bool isLittleEndian = true;
 
-    bool canRead(qint64 offset, qint64 len) const {
-        return offset >= 0 && len >= 0 && offset <= size && len <= size - offset;
+    bool canRead(int offset, int len) const {
+        return offset >= 0 && len >= 0 && offset + len <= size;
     }
 
     quint16 u16(qint64 offset) const {
