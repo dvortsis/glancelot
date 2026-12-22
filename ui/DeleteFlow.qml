@@ -10,11 +10,10 @@ import Glancelot
 Item {
     id: flow
     property var host
-    // The panes the delete commands read their targets from.
-    property var gridPane
-    property var treePane
     readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
     readonly property bool modal: confirmDialog.visible || resultsDialog.visible
+    // The last batch left something other than what Stop left behind, and the user hasn't closed the list of it yet.
+    readonly property bool needsAttention: resultsDialog.visible && failures.some(f => f.outcome !== "cancelled")
     // "" | "planning" | "confirm" | "executing"
     property string phase: ""
     property real planId: 0
@@ -123,9 +122,10 @@ Item {
         else { phase = ""; confirmDialog.close() }
     }
     function cancelOrStop() {
-        if (phase === "executing") { stopping = true; fileOperations.cancel(executionId); return }
+        if (phase === "executing") { stopRunning(); return }
         closeConfirm()
     }
+    function stopRunning() { if (executionId !== 0) { stopping = true; fileOperations.cancel(executionId) } }
     function closeConfirm() { if (confirmDialog.visible) confirmDialog.close(); else discardPlan() }
     function discardPlan() {
         if (planId !== 0) fileOperations.cancel(planId)
@@ -140,22 +140,9 @@ Item {
             if (id === "delete-selection") {
                 const blocked = flow.host.commandBlockedReason(id)
                 if (blocked.length) { flow.showNotice(blocked); return }
-                const treeFolder = flow.treePane.currentSelectedFolder()
-                if (treeFolder.length > 0) {
-                    flow.request([treeFolder], "tree", "")
-                } else if (flow.host.focusWithin(flow.gridPane) || (flow.host.paneAvailable("grid") && fileGrid.count > 0)) {
-                    if (flow.gridPane.deletionTargets().length > 0) {
-                        flow.request(flow.gridPane.deletionTargets(), "command", fileGrid.directory)
-                    } else if (flow.host.workspace._previewShown && viewer.filePath.length > 0) {
-                        flow.request([viewer.filePath], "command", viewer.directory)
-                    } else {
-                        flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
-                    }
-                } else if (viewer.filePath.length > 0) {
-                    flow.request([viewer.filePath], "command", viewer.directory)
-                } else {
-                    flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
-                }
+                const target = flow.host.actionTarget()
+                if (target.paths.length > 0) flow.request(target.paths, target.origin, target.folder)
+                else flow.showNotice(qsTranslate("Main", "Select items in the grid to move them to the %1.").arg(flow.trashName))
             }
             else if (id === "delete-current-file") {
                 if (viewer.filePath.length > 0) {

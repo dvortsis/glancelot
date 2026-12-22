@@ -387,7 +387,8 @@ ApplicationWindow {
         }
         detachedHosts=hosts
     }
-    onClosing: {
+    onClosing: close => {
+        if(!transferFlow.mayClose()) { close.accepted=false; return } // files are being moved: ask first
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
@@ -511,6 +512,21 @@ ApplicationWindow {
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
         return ""
+    }
+    // The one rule for what delete, rename, cut and copy act on: what the user is looking at. That is the folder under the tree's
+    // cursor while the tree has the keys, the grid's selection (else its cursor) while the grid has them, and otherwise the open
+    // photo, so a photo stepped to in the combined view is the target even while something else is selected in the grid.
+    // `paths` is empty when there is nothing to act on; `current` is the one item a command for a single item takes.
+    function actionTarget() {
+        const none = { origin: "", folder: "", current: "", paths: [] }
+        const treeFolder = treePanel.currentSelectedFolder()
+        if (treeFolder.length > 0) return { origin: "tree", folder: "", current: treeFolder, paths: [treeFolder] }
+        if (focusRegion === "tree" && treePanel.cursorIsRoot()) return none // a drive, not whatever the grid behind it holds
+        const picked = paneAvailable("grid") ? photoGrid.deletionTargets() : []
+        const grid = picked.length > 0 ? { origin: "command", folder: fileGrid.directory, current: photoGrid.selectedPath.length > 0 ? photoGrid.selectedPath : picked[0], paths: picked } : none
+        const photo = paneAvailable("preview") && viewer.filePath.length > 0 ? { origin: "command", folder: viewer.directory, current: viewer.filePath, paths: [viewer.filePath] } : none
+        const first = gridScope ? grid : photo
+        return first.paths.length > 0 ? first : gridScope ? photo : grid
     }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {
@@ -1967,7 +1983,6 @@ ApplicationWindow {
         id: deleteFlow
         objectName: "deleteFlow"
         host: app
-        gridPane: photoGrid; treePane: treePanel
         anchors.fill: parent
         z: 25
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
@@ -1976,7 +1991,7 @@ ApplicationWindow {
         id: renameFlow
         objectName: "renameFlow"
         host: app
-        gridPane: photoGrid; treePane: treePanel
+        treePane: treePanel
         mutationService: viewer.mutationService
         anchors.fill: parent
         z: 26
@@ -1986,8 +2001,9 @@ ApplicationWindow {
         id: transferFlow
         objectName: "transferFlow"
         host: app
-        gridPane: photoGrid; treePane: treePanel
+        treePane: treePanel
         service: viewer.copyMoveService
+        trashFlow: deleteFlow
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)

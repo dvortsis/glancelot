@@ -9,8 +9,7 @@ import Glancelot
 Item {
     id: root
     property var host
-    // The panes the rename and new-folder commands read their targets from.
-    property var gridPane
+    // The pane the new-folder command reads its target from.
     property var treePane
     property var mutationService
 
@@ -22,6 +21,8 @@ Item {
     property string renameInitialName: ""
     property bool renameIsFolder: false
     property var renameValidation: ({ valid: false, error: "" })
+    property string renameFailure: ""   // why the last attempt failed; the same name can be tried again
+    property bool renameStranded: false // it failed halfway: the message says where the item is, so it stays until the dialog closes
     // ASSET-GROUP: what the rename leaves behind, from a worker, and the choice. File-only every time, never remembered.
     property string renameScope: "file"
     property var renamePlan: null
@@ -33,7 +34,7 @@ Item {
     }
     readonly property bool renameRefused: renameScope === "asset" && !!renamePlan && renamePlan.refused
     readonly property bool renamePlanCurrent: !!renamePlan && renamePlan.id === renamePlanId
-    readonly property bool renameAllowed: renameValidation.valid && renameField.text !== renameInitialName && !(renameScope === "asset")
+    readonly property bool renameAllowed: renameValidation.valid && renameField.text !== renameInitialName && !(renameScope === "asset") && !renameStranded
 
     // State for New Folder Dialog
     property string newFolderParentDir: ""
@@ -45,23 +46,7 @@ Item {
         target: viewer
         function onViewCommand(id) {
             if (id === "rename") {
-                let target = ""
-                const treeFolder = root.treePane.currentSelectedFolder()
-                if (root.host.focusWithin(root.treePane) && treeFolder.length > 0) {
-                    target = treeFolder
-                } else if (root.host.focusWithin(root.gridPane) || root.host.gridScope || (root.host.paneAvailable("grid") && fileGrid.count > 0)) {
-                    if (root.gridPane.selectedPath && root.gridPane.selectedPath.length > 0) {
-                        target = root.gridPane.selectedPath
-                    } else {
-                        const targets = root.gridPane.deletionTargets()
-                        if (targets.length > 0) target = targets[0]
-                        else if (root.host.workspace._previewShown && viewer.filePath.length > 0) target = viewer.filePath
-                    }
-                } else if (viewer.filePath.length > 0) {
-                    target = viewer.filePath
-                } else if (treeFolder.length > 0) {
-                    target = treeFolder
-                }
+                const target = root.host.actionTarget().current
                 if (target.length > 0) {
                     root.openRename(target)
                 }
@@ -98,14 +83,14 @@ Item {
         const fileName = cleanPath.substring(lastSlash + 1)
         renameInitialName = fileName
 
-        // Detect if folder by checking extension or target
-        const dot = fileName.lastIndexOf(".")
-        renameIsFolder = (dot <= 0)
-
         renameScope = "file"
         renamePlan = null
+        renameStranded = false
         renameField.text = fileName
+        renameFailure = ""
         renameValidation = mutationService.validateTargetName(renameParentDir, fileName, renameTargetPath)
+        renameIsFolder = renameValidation.isFolder === true // a dot says nothing: folders have them, and files may not
+        const dot = renameIsFolder ? -1 : fileName.lastIndexOf(".")
         planPreview()
         renameDialog.open()
 
@@ -153,7 +138,8 @@ Item {
         if (res && res.success) {
             renameDialog.close()
         } else {
-            renameValidation = { valid: false, error: res && res.error ? res.error : qsTr("Failed to rename item.") }
+            renameStranded = !!res && res.stranded === true
+            renameFailure = res && res.error ? res.error : qsTr("Failed to rename item.")
         }
     }
 
@@ -210,7 +196,9 @@ Item {
                 id: renameField
                 Layout.fillWidth: true
                 Accessible.name: root.renameIsFolder ? qsTr("New folder name") : qsTr("New file name")
+                readOnly: root.renameStranded
                 onTextChanged: {
+                    root.renameFailure = ""
                     if (root.mutationService && root.renameParentDir.length > 0) {
                         root.renameValidation = root.mutationService.validateTargetName(root.renameParentDir, text, root.renameTargetPath)
                         previewDelay.restart()
@@ -233,8 +221,9 @@ Item {
             Label {
                 textFormat: Text.PlainText
                 id: renameErrorLabel
-                visible: !root.renameValidation.valid && root.renameValidation.error.length > 0
-                text: root.renameValidation.error
+                objectName: "renameError"
+                visible: text.length > 0
+                text: root.renameFailure.length > 0 ? root.renameFailure : root.renameValidation.valid ? "" : root.renameValidation.error
                 color: Theme.danger
                 font.pixelSize: Theme.textCaption
                 font.family: Theme.fontFamily

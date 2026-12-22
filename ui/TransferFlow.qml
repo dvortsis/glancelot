@@ -13,10 +13,10 @@ Item {
     id: flow
     property var host
     property var service
-    // The panes the cut, copy and paste commands read their targets from.
-    property var gridPane
+    property var trashFlow // DeleteFlow: closing the window waits for its batch too
+    // The pane paste reads its destination from.
     property var treePane
-    readonly property bool modal: confirmDialog.visible || resultsDialog.visible
+    readonly property bool modal: confirmDialog.visible || resultsDialog.visible || closeDialog.visible
     // "" | "planning" | "confirm"
     property string phase: ""
     property real planId: 0
@@ -185,6 +185,40 @@ Item {
     }
     // Whether a failure says nothing certain about where its original is now.
     function originalUncertain(error) { return ["Missing", "Unreadable", "Interrupted", "PartialLeft", "CopyUnconfirmed"].some(code => error.startsWith(code)) }
+    // ---- Closing the window while files are being copied, moved or taken to the Recycle Bin (F-114): it asks first, and stopping
+    // happens with the window still there, so nothing freezes and what couldn't be cleaned up can still be shown.
+    property string closePhase: "" // "" | "asking" | "stopping"
+    property bool stopIsSlow: false // stopping has taken a while: the drive may not answer, so closing anyway is offered
+    readonly property bool working: (!!service && service.active) || fileOperations.busy
+    onWorkingChanged: Qt.callLater(workChanged) // after the batch's own report, which may open a list of what went wrong
+    function mayClose() {
+        if (!working || (closePhase === "stopping" && stopIsSlow)) return true
+        if (closePhase === "") {
+            closePhase = "asking"
+            stopIsSlow = false
+            if (host.visibility === Window.Minimized) host.showNormal()
+            closeDialog.open()
+        }
+        return false
+    }
+    function stopAndClose() {
+        closePhase = "stopping"
+        slowStop.restart()
+        service.cancel()
+        trashFlow.stopRunning()
+        workChanged() // it may have finished just now
+    }
+    function workChanged() {
+        if (working || closePhase === "") return
+        const stopping = closePhase === "stopping"
+        closePhase = ""
+        closeDialog.close()
+        // Stop was the answer, so what it left undone needs no word. Anything else that went wrong is shown before the window goes.
+        const mine = resultsDialog.visible && results.some(r => !r.error.startsWith("Cancelled") && !r.incomplete)
+        if (stopping && !mine && !trashFlow.needsAttention) host.close()
+    }
+    Timer { id: slowStop; interval: 5000; onTriggered: flow.stopIsSlow = true }
+
     function folderOf(path) { // the folder a copy is in, as this system writes it
         const folder = path.replace(/[\\/][^\\/]*$/, "")
         const shown = folder.endsWith(":") || folder.length === 0 ? folder + "/" : folder
@@ -197,8 +231,7 @@ Item {
         target: viewer
         function onViewCommand(id) {
             if (id === "cut-selection" || id === "copy-selection") {
-                let targets = flow.gridPane.deletionTargets()
-                if (targets.length === 0 && viewer.filePath.length > 0) targets = [viewer.filePath]
+                const targets = flow.host.actionTarget().paths
                 if (targets.length === 0) return
                 if (id === "cut-selection") flow.markCut(targets)
                 else flow.markCopy(targets)
@@ -458,6 +491,58 @@ Item {
                     enabled: flow.canConfirm
                     Layout.maximumWidth: implicitWidth
                     onClicked: flow.confirmPlan()
+                }
+            }
+        }
+    }
+
+    UiDialog {
+        id: closeDialog
+        objectName: "closeWhileWorking"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(440, (parent ? parent.width : 440) - 2 * Theme.gapLg)
+        readonly property bool stopping: flow.closePhase === "stopping"
+        title: stopping ? qsTr("Stopping…") : qsTr("Stop and close Glancelot?")
+        closable: !stopping
+        closePolicy: stopping ? Popup.NoAutoClose : Popup.CloseOnEscape
+        onOpened: keepRunning.forceActiveFocus(Qt.TabFocusReason) // a held key keeps the work going
+        onClosed: { slowStop.stop(); flow.closePhase = ""; if (!flow.modal) flow.flowClosed() }
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: Theme.gapLg
+            Caption {
+                objectName: "closeWhileWorkingText"
+                color: Theme.text
+                text: closeDialog.stopping
+                    ? (!flow.stopIsSlow ? qsTr("Finishing the current step first.")
+                       : flow.service && flow.service.active ? qsTr("The drive isn't answering. If you close now, an unfinished copy may be left in the new folder. Check it before you delete anything.")
+                                                             : qsTr("The drive isn't answering. If you close now, check whether the last item reached the %1.").arg(flow.trashFlow.trashName))
+                    : flow.service && flow.service.active
+                    ? (flow.resultIsMove ? qsTr("Files are still being moved. If you stop, the ones already moved stay in the new folder, and the rest stay where they are.")
+                                         : qsTr("Files are still being copied. If you stop, the copies already finished stay, and the unfinished one is removed."))
+                    : qsTr("Items are still being moved to the %1. If you stop, the ones already there stay there, and the rest stay where they are.").arg(flow.trashFlow ? flow.trashFlow.trashName : "")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.gapSm
+                Item { Layout.fillWidth: true }
+                UiButton {
+                    id: keepRunning
+                    objectName: "closeKeepRunning"
+                    visible: !closeDialog.stopping
+                    variant: "outline"
+                    text: qsTr("Keep running")
+                    onClicked: closeDialog.close()
+                }
+                UiButton {
+                    objectName: "closeStop"
+                    visible: !closeDialog.stopping || flow.stopIsSlow
+                    variant: "primary"
+                    ignoreKeyRepeat: true
+                    text: closeDialog.stopping ? qsTr("Close anyway") : qsTr("Stop and close")
+                    Layout.maximumWidth: implicitWidth
+                    onClicked: { if (closeDialog.stopping) flow.host.close(); else flow.stopAndClose() }
                 }
             }
         }

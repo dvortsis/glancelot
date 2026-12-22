@@ -1,5 +1,6 @@
 #include "glancelot/mutation_service.hpp"
 #include "asset_group_internal.hpp"
+#include "copy_safety.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -12,6 +13,17 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <optional>
 #include <stop_token>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace glancelot {
 
@@ -216,6 +228,7 @@ QVariantMap validateName(const QString& parentDirectory, const QString& newName,
         if (cleanCurrent == targetPath) {
             // Name is unchanged - valid
             result[QStringLiteral("valid")] = true;
+            result[QStringLiteral("isFolder")] = QFileInfo(cleanCurrent).isDir(); // what the dialog is renaming, asked once as it opens
             return result;
         }
 
@@ -332,6 +345,40 @@ bool MutationService::confirmRename(quint64 id) {
 }
 
 namespace {
+bool renameItem(const QString& from, const QString& to, int& code) {
+    if (copy_safety::renameNoReplace(from, to, &code)) return true;
+#ifndef Q_OS_WIN
+    // A filesystem without a no-replace rename, for a file: take the name with an empty file of our own, which fails if anything
+    // has it, and rename over that.
+    if (code != EINVAL && code != ENOSYS && code != EOPNOTSUPP) return false;
+    const QByteArray source = QFile::encodeName(from), target = QFile::encodeName(to);
+    struct stat info {};
+    if (::lstat(source.constData(), &info) != 0 || S_ISDIR(info.st_mode)) return false;
+    const int placeholder = ::open(target.constData(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+    if (placeholder < 0) { code = errno; return false; }
+    ::close(placeholder);
+    if (::rename(source.constData(), target.constData()) == 0) return true;
+    code = errno;
+    ::unlink(target.constData());
+#endif
+    return false;
+}
+// What the system said, in words that help where they can.
+QString renameError(int code) {
+#ifdef Q_OS_WIN
+    const bool taken = code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS;
+    const bool inUse = code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION;
+    const bool denied = code == ERROR_ACCESS_DENIED || code == ERROR_WRITE_PROTECT;
+#else
+    const bool taken = code == EEXIST || code == ENOTEMPTY;
+    const bool inUse = code == EBUSY;
+    const bool denied = code == EACCES || code == EPERM || code == EROFS;
+#endif
+    if (taken) return QStringLiteral("An item with this name already exists.");
+    if (inUse) return QCoreApplication::translate("Rename", "It's open in another app. Close it there and try again.");
+    if (denied) return QCoreApplication::translate("Rename", "It couldn't be renamed. You may not have permission, or it may be open in another app.");
+    return QCoreApplication::translate("Rename", "It couldn't be renamed: %1").arg(qt_error_string(code).trimmed());
+}
 // Performs the rename and reports it, without touching the service, so a worker can run it too.
 QVariantMap performRename(const QString& sourcePath, const QString& newName) {
     QVariantMap result;
@@ -362,52 +409,32 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName) {
         return result;
     }
 
-    const bool isCaseOnly = validation.value(QStringLiteral("isCaseOnly")).toBool();
-
-    if (isCaseOnly) {
-        // Safe case-only rename via unique intermediate temporary path
+    // Never over anything that stands at the new name, whenever it appeared: the check above only gives an early answer.
+    int code = 0;
+    if (!renameItem(cleanSource, cleanTarget, code)) {
+        // Where names ignore case, a new name that differs only in case can count as taken by the item itself. It then goes
+        // through a name of its own. Anything else at the new name is another item.
+        if (!validation.value(QStringLiteral("isCaseOnly")).toBool()
+            || (copy_safety::presenceOf(cleanTarget) == copy_safety::Presence::Present
+                && copy_safety::compareFileIdentity(cleanSource, cleanTarget) != copy_safety::FileIdentityMatch::Same)) {
+            result[QStringLiteral("error")] = renameError(code);
+            return result;
+        }
         const QString tempName = QStringLiteral(".tmp_rename_%1").arg(QUuid::createUuid().toString(QUuid::Id128));
         const QString tempPath = clean(QDir(parentDir).filePath(tempName));
-
-        bool step1 = false;
-        if (srcInfo.isDir()) {
-            step1 = QDir().rename(cleanSource, tempPath);
-        } else {
-            step1 = QFile::rename(cleanSource, tempPath);
-        }
-
-        if (!step1) {
-            result[QStringLiteral("error")] = QStringLiteral("Failed to rename item: permission denied or file in use.");
+        if (!renameItem(cleanSource, tempPath, code)) {
+            result[QStringLiteral("error")] = renameError(code);
             return result;
         }
-
-        bool step2 = false;
-        if (srcInfo.isDir()) {
-            step2 = QDir().rename(tempPath, cleanTarget);
-        } else {
-            step2 = QFile::rename(tempPath, cleanTarget);
-        }
-
-        if (!step2) {
-            // Attempt rollback
-            if (srcInfo.isDir()) {
-                QDir().rename(tempPath, cleanSource);
+        if (!renameItem(tempPath, cleanTarget, code)) {
+            int back = 0;
+            if (renameItem(tempPath, cleanSource, back)) {
+                result[QStringLiteral("error")] = renameError(code);
             } else {
-                QFile::rename(tempPath, cleanSource);
+                result[QStringLiteral("stranded")] = true; // the item is under neither name
+                result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "The rename stopped halfway, and the old name couldn't be put back. The item is now called “%1”, in “%2”. Nothing in it was changed.")
+                    .arg(tempName, QDir::toNativeSeparators(parentDir));
             }
-            result[QStringLiteral("error")] = QStringLiteral("Failed to complete case rename: destination unavailable.");
-            return result;
-        }
-    } else {
-        bool ok = false;
-        if (srcInfo.isDir()) {
-            ok = QDir().rename(cleanSource, cleanTarget);
-        } else {
-            ok = QFile::rename(cleanSource, cleanTarget);
-        }
-
-        if (!ok) {
-            result[QStringLiteral("error")] = QStringLiteral("Failed to rename item: permission denied or file in use.");
             return result;
         }
     }
