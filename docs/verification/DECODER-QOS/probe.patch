@@ -1,0 +1,267 @@
+diff --git a/app/main.cpp b/app/main.cpp
+index c706ca2..a8b9ef7 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -1,3 +1,4 @@
++#include "qos_replay.hpp"
+ #include "perf_replay.hpp"
+ #include "glancelot/perf_trace.hpp"
+ #include "glancelot/pane_layout.hpp"
+@@ -395,6 +396,7 @@ int main(int argc,char** argv) {
+                 app.exit(viewer.loading()?3:0);
+             });
+         }
++        qos::install(viewer,thumbnails,window);
+         if(!glancelot::perf::installReplay(app,viewer,fileGrid,thumbnails,engine.rootObjects().first(),parser.isSet("perf-report")&&parser.isSet("no-resume")))return 2;
+         return 0;
+     };
+diff --git a/src/app/decode_client.cpp b/src/app/decode_client.cpp
+index 86a19d6..7d68eb9 100644
+--- a/src/app/decode_client.cpp
++++ b/src/app/decode_client.cpp
+@@ -1,5 +1,6 @@
+ #include "decode_client.hpp"
+ #include "fs_source_token.hpp"
++#include "qos_probe.hpp"
+ #include <QColorSpace>
+ #include <QCoreApplication>
+ #include <QJsonDocument>
+@@ -66,6 +67,7 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
+         if(ioChanged)ioChanged();
+     }
+     QObject::connect(candidate,&QProcess::started,owner,[this,candidate]{
++        if(request.priority==JobPriority::Foreground){qos::event("spawned");qos::apply(qos::photoArm,candidate->processId());qos::event("applied");}
+         if(!current(candidate))return;
+         const auto keep=handlers;
+         if(keep->started)keep->started(candidate);
+@@ -83,6 +85,7 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
+         const auto keep=handlers;
+         if(keep->exited)keep->exited(code,exit);
+     });
++    if(request.priority==JobPriority::Foreground)qos::event(request.revisionOnly?"revisionStart":"request");else qos::event("prefetch");
+     deadline.start();
+     candidate->start(request.program.isEmpty()?defaultProgram():request.program,workerArguments(request));
+ }
+@@ -140,6 +143,7 @@ void DecodeClient::readOutput(QProcess* candidate) {
+             const QImage view(static_cast<const uchar*>(transfer->constData()),width,height,stride,QImage::Format_RGBA8888);
+             QImage owned=view.copy();
+             if(!owned.isNull())owned.setColorSpace(QColorSpace::SRgb);
++            if(request.priority==JobPriority::Foreground)qos::event("decoded");
+             keep->decoded(Result{std::move(owned),*source,message});
+             return;
+         } else {fail(DecodeFailure::UnknownResponse);return;}
+diff --git a/src/app/qos_probe.hpp b/src/app/qos_probe.hpp
+new file mode 100644
+index 0000000..76f59b7
+--- /dev/null
++++ b/src/app/qos_probe.hpp
+@@ -0,0 +1,67 @@
++#pragma once
++// Measurement only (DECODER-QOS). Never merged: kept as docs/verification/DECODER-QOS/probe.patch.
++#include <QByteArray>
++#include <QElapsedTimer>
++#include <QFile>
++#include <QJsonArray>
++#include <QJsonDocument>
++#include <QJsonObject>
++#include <QMap>
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++namespace qos {
++inline QByteArray photoArm="default", thumbArm="default";
++inline double nowMs() { LARGE_INTEGER c,f;QueryPerformanceCounter(&c);QueryPerformanceFrequency(&f);return double(c.QuadPart)*1000.0/double(f.QuadPart); }
++inline QJsonObject events;
++inline void event(const char* name) { events[QLatin1String(name)]=nowMs(); }
++// Processor masks for performance and efficiency cores.
++inline void masks(DWORD_PTR& fast,DWORD_PTR& slow) {
++    fast=slow=0;ULONG length=0;GetSystemCpuSetInformation(nullptr,0,&length,GetCurrentProcess(),0);
++    QByteArray buffer(int(length),0);
++    if(!GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(buffer.data()),length,&length,GetCurrentProcess(),0))return;
++    int top=0;
++    for(int pass=0;pass<2;++pass)for(ULONG at=0;at<length;) {
++        const auto* info=reinterpret_cast<const SYSTEM_CPU_SET_INFORMATION*>(buffer.constData()+at);at+=info->Size;
++        if(!pass)top=std::max(top,int(info->CpuSet.EfficiencyClass));
++        else (info->CpuSet.EfficiencyClass==top?fast:slow)|=DWORD_PTR(1)<<info->CpuSet.LogicalProcessorIndex;
++    }
++}
++inline void apply(const QByteArray& arm,qint64 pid) {
++    if(arm=="default"||!pid)return;
++    HANDLE process=OpenProcess(PROCESS_SET_INFORMATION|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,DWORD(pid));
++    if(!process){events["applyError"]=int(GetLastError());return;}
++    BOOL ok=FALSE;
++    if(arm=="off"||arm=="eco") {
++        PROCESS_POWER_THROTTLING_STATE state{PROCESS_POWER_THROTTLING_CURRENT_VERSION,PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
++            arm=="eco"?ULONG(PROCESS_POWER_THROTTLING_EXECUTION_SPEED):0UL};
++        ok=SetProcessInformation(process,ProcessPowerThrottling,&state,sizeof(state));
++    } else { DWORD_PTR fast,slow;masks(fast,slow);ok=SetProcessAffinityMask(process,arm=="pcores"?fast:slow); }
++    if(!ok)events["applyError"]=int(GetLastError());
++    CloseHandle(process);
++}
++inline void append(const QString& path,const QJsonObject& line) {
++    QFile file(path);if(file.open(QIODevice::Append|QIODevice::WriteOnly))file.write(QJsonDocument(line).toJson(QJsonDocument::Compact)+'\n');
++}
++// Decoder side: which cores ran it, and its CPU time.
++inline int coreSamples[64]{};
++inline void sample() { ++coreSamples[GetCurrentProcessorNumber()&63]; }
++struct SampledFile:QFile { using QFile::QFile; qint64 readData(char* data,qint64 size) override { sample();return QFile::readData(data,size); } };
++inline double ms(const FILETIME& t) { return double((quint64(t.dwHighDateTime)<<32)|t.dwLowDateTime)/10000.0; }
++inline void report(const char* kind) {
++    const auto path=qEnvironmentVariable("QOS_LOG");if(path.isEmpty())return;
++    static double priorCpu=0;
++    sample();
++    FILETIME created,exited,kernel,user,now;GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user);GetSystemTimePreciseAsFileTime(&now);
++    const double cpu=ms(kernel)+ms(user);
++    DWORD_PTR fast,slow;masks(fast,slow);int onFast=0,onSlow=0;
++    for(int i=0;i<64;++i){((fast>>i)&1?onFast:onSlow)+=coreSamples[i];coreSamples[i]=0;}
++    PROCESS_POWER_THROTTLING_STATE state{PROCESS_POWER_THROTTLING_CURRENT_VERSION,0,0};
++    GetProcessInformation(GetCurrentProcess(),ProcessPowerThrottling,&state,sizeof(state));
++    DWORD_PTR affinity=0,system=0;GetProcessAffinityMask(GetCurrentProcess(),&affinity,&system);
++    append(path,{{"type",kind},{"pid",int(GetCurrentProcessId())},{"cpuMs",cpu-priorCpu},{"ageMs",ms(now)-ms(created)},{"fast",onFast},{"slow",onSlow},
++        {"control",int(state.ControlMask)},{"state",int(state.StateMask)},{"affinity",QString::number(quint64(affinity),16)},{"priority",int(GetPriorityClass(GetCurrentProcess()))}});
++    priorCpu=cpu;
++}
++}
+diff --git a/src/app/qos_replay.hpp b/src/app/qos_replay.hpp
+new file mode 100644
+index 0000000..b0b3844
+--- /dev/null
++++ b/src/app/qos_replay.hpp
+@@ -0,0 +1,69 @@
++#pragma once
++// Measurement only (DECODER-QOS). QOS_PLAN names a JSON file: {"grid":bool,"steps":[{"kind":"photo","arm","path","label","gapMs"}|
++// {"kind":"thumbs","arm","paths","edge","label","gapMs"}]}. Results go to QOS_LOG, one JSON object a line.
++#include "qos_probe.hpp"
++#include "glancelot/viewer_controller.hpp"
++#include "glancelot/thumbnail_service.hpp"
++#include <QGuiApplication>
++#include <QQuickWindow>
++#include <QSet>
++#include <QTimer>
++namespace qos {
++class Replay:public QObject {
++    ViewerController& viewer;ThumbnailService& thumbs;QQuickWindow* window;QString log;
++    QJsonArray steps;int at=-1;bool running=false,shown=false;double begin=0,quiet=0,imageAt=0;QSet<quint64> ids;int failed=0;QTimer timer;
++    QJsonObject step() const { return steps.at(at).toObject(); }
++    void finish(QJsonObject line) {
++        line["type"]="step";line["label"]=step()["label"];line["arm"]=step()["arm"];
++        LASTINPUTINFO input{sizeof(LASTINPUTINFO),0};GetLastInputInfo(&input);line["idleMs"]=double(GetTickCount()-input.dwTime);
++        line["foregroundEnd"]=GetForegroundWindow()==HWND(window->winId());line["foreground"]=events["foreground"];
++        for(auto it=events.begin();it!=events.end();++it)if(it.key()!="foreground")line[it.key()]=it.key()=="applyError"?it.value():QJsonValue(it.value().toDouble()-begin);
++        append(log,line);running=false;quiet=nowMs();
++    }
++    void tick() {
++        const double now=nowMs();
++        if(running){if(now-begin>40000)finish({{"error","deadline"},{"status",viewer.status()}});
++            else if(step()["kind"]=="photo"&&!viewer.loading()&&!viewer.imageReady()&&now-begin>500)finish({{"error",viewer.status()}});return;}
++        if(viewer.loading()||thumbs.active()||thumbs.pending()){quiet=now;return;}
++        const double gap=at+1<steps.size()?steps.at(at+1).toObject()["gapMs"].toDouble(800):500;
++        if(now-quiet<gap)return;
++        if(++at>=steps.size()){timer.stop();qApp->quit();return;}
++        const auto s=step();const auto arm=s["arm"].toString().toUtf8();
++        events={};events["foreground"]=GetForegroundWindow()==HWND(window->winId());ids.clear();failed=0;imageAt=0;
++        if(s["kind"]=="photo") {
++            photoArm=arm;running=true;begin=nowMs();viewer.open(s["path"].toString());
++        } else {
++            thumbs.shutdown();thumbArm=arm;running=true;begin=nowMs();
++            for(const auto& path:s["paths"].toArray())ids.insert(thumbs.request(path.toString(),s["edge"].toInt(256),thumbs.epoch()));
++        }
++    }
++    void thumbDone(quint64 id,bool ok) {
++        if(!running||!ids.remove(id))return;if(!ok)++failed;
++        if(!events.contains("firstThumb"))event("firstThumb");
++        if(ids.isEmpty())finish({{"doneMs",nowMs()-begin},{"failed",failed}});
++    }
++public:
++    Replay(ViewerController& v,ThumbnailService& t,QQuickWindow* w,const QJsonObject& plan):QObject(qApp),viewer(v),thumbs(t),window(w),
++        log(qEnvironmentVariable("QOS_LOG")),steps(plan["steps"].toArray()) {
++        connect(&viewer,&ViewerController::imageChanged,this,[this]{
++            if(!running||step()["kind"]!="photo"||!viewer.imageReady()||!viewer.isCurrentImage(step()["path"].toString())||imageAt>0)return;
++            imageAt=nowMs();shown=false;
++        });
++        connect(window,&QQuickWindow::frameSwapped,this,[this]{ // the second swap after the image arrived: it is on screen
++            if(!running||imageAt<=0)return;if(!shown){shown=true;window->update();return;}
++            finish({{"imageMs",imageAt-begin},{"frameMs",nowMs()-begin},{"mpx",double(viewer.image().width())*viewer.image().height()/1e6}});
++        });
++        connect(&thumbs,&ThumbnailService::ready,this,[this](quint64 id,const QImage&){thumbDone(id,true);});
++        connect(&thumbs,&ThumbnailService::failed,this,[this](quint64 id,const QString&){thumbDone(id,false);});
++        if(plan["grid"].toBool())QTimer::singleShot(300,&viewer,[this]{viewer.trigger("view-grid");});
++        QTimer::singleShot(200,window,[w]{w->raise();w->requestActivate();});
++        quiet=nowMs()+1500;connect(&timer,&QTimer::timeout,this,[this]{tick();});timer.start(20);
++        DWORD_PTR a=0,s=0;GetProcessAffinityMask(GetCurrentProcess(),&a,&s);
++        append(log,{{"type","app"},{"pid",int(GetCurrentProcessId())},{"affinity",QString::number(quint64(a),16)},{"priority",int(GetPriorityClass(GetCurrentProcess()))}});
++    }
++};
++inline void install(ViewerController& viewer,ThumbnailService& thumbs,QQuickWindow* window) {
++    QFile plan(qEnvironmentVariable("QOS_PLAN"));
++    if(window&&plan.open(QIODevice::ReadOnly))new Replay(viewer,thumbs,window,QJsonDocument::fromJson(plan.readAll()).object());
++}
++}
+diff --git a/src/app/thumbnail_service.cpp b/src/app/thumbnail_service.cpp
+index d1cb3da..16a2135 100644
+--- a/src/app/thumbnail_service.cpp
++++ b/src/app/thumbnail_service.cpp
+@@ -13,6 +13,7 @@ using namespace glancelot;
+ #include <QTimer>
+ #include <algorithm>
+ #include <cstring>
++#include "qos_probe.hpp"
+ #include <deque>
+ #include <vector>
+ 
+@@ -199,6 +200,7 @@ struct ThumbnailService::Private {
+         });
+         worker->process->setStandardErrorFile(QProcess::nullDevice()); // never leave worker stderr undrained
+         worker->process->start(program, {"--thumbnail-server"});
++        qos::apply(qos::thumbArm,worker->process->processId());
+         workers.push_back(worker);
+         return worker;
+     }
+diff --git a/src/worker/main.cpp b/src/worker/main.cpp
+index 4201ef8..9efa509 100644
+--- a/src/worker/main.cpp
++++ b/src/worker/main.cpp
+@@ -15,6 +15,7 @@
+ #include <QDateTime>
+ #include "../app/fs_source_token.hpp"
+ #include "../app/transfer_segment.hpp"
++#include "../app/qos_probe.hpp"
+ #ifdef Q_OS_WIN
+ #include <windows.h>
+ #include <fcntl.h>
+@@ -94,7 +95,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
+     const QFileInfo initialInfo(path);
+     const qint64 initialSize = initialInfo.size();
+     const QDateTime initialModified = initialInfo.lastModified();
+-    QFile source;
++    qos::SampledFile source;
+     if (!openShared(source, path)) { error = "Cannot read this file."; return {}; }
+     QImageReader reader(&source);
+     reader.setDecideFormatFromContent(true);
+@@ -144,7 +145,7 @@ int thumbnailServer() {
+         const qint64 bytes = qint64(image.width()) * image.height() * 4;
+         send({{"id", double(id)}, {"phase", "thumb"}, {"width", image.width()}, {"height", image.height()}, {"bytes", double(bytes)}});
+         for (int y = 0; y < image.height(); ++y) std::fwrite(image.constScanLine(y), 1, size_t(image.width()) * 4, stdout);
+-        std::fflush(stdout);
++        std::fflush(stdout);qos::report("thumb");
+     }
+     return 0;
+ }
+@@ -222,7 +223,7 @@ int main(int argc, char** argv) {
+     const QFileInfo initialInfo(path);
+     const qint64 initialSize = initialInfo.size();
+     const QDateTime initialModified = initialInfo.lastModified();
+-    QFile source;
++    qos::SampledFile source;
+     if (!openShared(source, path)) return fail("Cannot read this file. Check that it exists and is accessible.");
+     QImageReader::setAllocationLimit(256);
+     QImageReader reader(&source);
+@@ -262,6 +263,7 @@ int main(int argc, char** argv) {
+     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
+     send({{"phase", "decoded"}, {"width", image.width()}, {"height", image.height()}, {"stride", image.width()*4},
+           {"color", tagged ? "Embedded profile converted to sRGB" : "Untagged source assumed sRGB"}, {"sourceToken",verifiedToken}});
++    qos::report("photo");
+     // Parent copies the immutable pixels before acknowledging. No original file handle is held here.
+     if (!std::fgets(request, sizeof(request), stdin)) return 1;
+     return 0;
