@@ -6,7 +6,7 @@ Slice E6 (first part), Phase 3 cycle 1 (`docs/handoff/PHASE3-CYCLE1-2026-11-12.m
 - **Reviewed head:** `ed6eb4e` (`docs/verification/E6-REVIEW.md` on `claude/review-e6`, CHANGES REQUIRED). Round 2 is the fix diff `git diff 14f7f5c <tip>`.
 - **Tip:** the PR head (this document is in the tip commit; the reviewer pins the SHA from the PR).
 - **Round 2 (December 21, 2026)** was done by a local takeover session on the user's Windows PC (MSVC 2022, Qt 6.8.3 `msvc2022_64`), because the cloud session that wrote round 1 has ended.
-- **ui-design-skills:** available. Round 2 loaded component-geometry (one 1 px border from one shared token), application-interface-design (state not by colour alone, semantics for assistive technology) and design-review (screenshots below). Round 1 applied: application-interface-design (hierarchy, one choice per decision area, status not by colour alone, keyboard and screen-reader names), plus component-geometry and layout-spacing for the new row (existing `SettingRow`, `UiButton` segment and spacing tokens, no new geometry). Reviewed against the offscreen screenshots below at 1180x820 and 540x360.
+- **ui-design-skills:** available. Round 2 loaded component-geometry (one 1 px border from one shared token), application-interface-design (state not by colour alone, semantics for assistive technology) and design-review (applied to the six regenerated `theme-picker-*.png`; result under "Screenshots"). Round 1 applied: application-interface-design (hierarchy, one choice per decision area, status not by colour alone, keyboard and screen-reader names), plus component-geometry and layout-spacing for the new row (existing `SettingRow`, `UiButton` segment and spacing tokens, no new geometry). Reviewed against the offscreen screenshots below at 1180x820 and 540x360.
 
 ## What changed
 
@@ -37,14 +37,14 @@ The palette cards and their swatches draw `controlBorder`.
 `docs/verification/E6-REVIEW.md` found two blocking items; the lead asked for four of the non-blocking ones in the same round and granted the files for exactly those edits.
 
 - **B2, the high-contrast choice is exposed to screen readers (`ui/ThemePicker.qml`).** Both buttons are `Accessible.RadioButton`, `checkable`, with `Accessible.checked` bound to `selected`. Their row is an `Accessible.Grouping` named "High contrast". Narrator and Orca can now say which choice is selected. The existing "High contrast" source string is reused, so no new translatable string.
-- **N1, control boundaries at 3:1 app-wide (audit finding 18).** One token per line, `Theme.border` to `Theme.controlBorder`:
+- **N1, control boundaries at 3:1 in the granted shared controls (audit finding 18).** One token per line, `Theme.border` to `Theme.controlBorder`, at the six granted sites:
   - `ui/UiTextField.qml` (rest state; hover keeps `Theme.muted`, focus keeps the focus ring);
   - `ui/UiComboBox.qml`, the field and its popup;
   - `ui/UiButton.qml`, the outline variant (the only variant that draws a border);
   - `ui/UiDialog.qml`;
   - the grid's filter field, `ui/PhotoGrid.qml:378` (an active filter keeps `Theme.primary`).
 
-  Dark families change too, because their catalog border is 1.53–2.01:1, below 3:1. In high contrast `controlBorder` is `border`, so nothing changes there. Decorative separators keep `Theme.border`.
+  Dark families change too, because their catalog border is 1.53–2.01:1, below 3:1. In high contrast `controlBorder` is `border`, so nothing changes there. Decorative separators keep `Theme.border`. Other `Theme.border` outlines outside the grant remain; see open question 9 before closing finding 18.
 - **N2, `Theme.placeholder` is drawn.** The grid tile (`ui/PhotoGrid.qml:784`, also the folder and file tile) and the filmstrip tile (`ui/Filmstrip.qml:123`) draw `Theme.placeholder` instead of `Theme.hover`. A hovered grid or filmstrip cell and its loading tile no longer share one colour, and the muted "Loading preview…", "Preview unavailable" and extension labels keep 4.5:1 on it (guaranteed by `tintedFill`).
 - **N3, Settings search finds the control (`ui/SettingsDialog.qml`).** The appearance matcher gains `rowMatches("High contrast", "Follow system Always on desktop")`, and the Palette heading and `ThemePicker` are shown for either match. Searching "contrast", "high contrast" or "follow system" now shows the control.
 - **N5 (`docs/STARTUP-WINDOW-01-PLAN.md:25`).** The plan now states the clamp's actual behaviour and leaves two documented limitations:
@@ -81,7 +81,13 @@ In light themes, the placeholder can't be stronger than about 1.23–1.43:1 with
 
 In `docs/verification/E6/`:
 - `app-themes-light.png`, `app-themes-dark.png`, `app-themes-high-contrast-light.png` and `app-themes-high-contrast-dark.png` come from the app. Run with `glancelot --no-resume --show-themes --theme-mode <mode> --window-size 1180x820 --screenshot …` on `QT_QPA_PLATFORM=offscreen:configfile=` with a 1600x1000 screen; high contrast is `{"schema":1,"highContrast":true}` in a disposable `GLANCELOT_CONFIG_DIR`.
-- `theme-picker-*.png` come from `GLANCELOT_E6_UI_EVIDENCE=<dir> high_contrast_ui_tests`. That covers light, dark, "Always on" high contrast in both modes, and the *faked* desktop high contrast in both modes. Round 2 regenerated all six on this PC (Windows, software Quick backend), so the palette search field shows the `controlBorder` edge. Design check: that edge matches the card borders, it does not outweigh the content, and focus and selection still stand above it.
+- `theme-picker-*.png` come from `GLANCELOT_E6_UI_EVIDENCE=<dir> high_contrast_ui_tests`. That covers light, dark, "Always on" high contrast in both modes, and the *faked* desktop high contrast in both modes. Round 2 regenerated all six on this PC (Windows, software Quick backend), so the palette search field shows the `controlBorder` edge. Design review (design-review skill, all six images):
+  - **Blocking or important:** none.
+  - **Contrast:** the field edge is `controlBorder`, at 3:1 or better against surface and background in light and dark. In high contrast it is the 2 px text-colour edge, and the note text is legible.
+  - **Consistency:** the field edge, the palette cards and the swatches now share one boundary token, and the radii are unchanged (field and buttons 8, cards 12, swatches 4).
+  - **Hierarchy:** focus (text colour, 2–3 px) and the selected card (primary) still stand above the 1 px boundary, so the boundary does not outweigh the content.
+  - **Polish, test-only:** in `theme-picker-always-high-contrast-light.png`, "Follow system" shows the hover fill. That is where an earlier test left the offscreen pointer, not a product state.
+- `app-themes-*.png` are round-1 images. They were not regenerated in round 2, so the app's own fields still show the older `Theme.border` edge there.
 
 Physical high contrast is **unverified**: Windows contrast themes, GNOME High Contrast, Narrator and Orca can't run in the cloud. `docs/E6-HIGH-CONTRAST-RUNBOOK.md` is the packet for the user, with a results table.
 
@@ -159,7 +165,7 @@ New targets in `cmake/E6Tests.cmake` (one `include` line in the root `CMakeLists
   - "Always on" by pointer, persisted and immune to desktop changes; "Follow system" by keyboard, handing control back;
   - tokens in all 80 variants as drawn;
   - card and swatch boundaries;
-  - round 2, B2: the choice is a "High contrast" `Grouping` of two `RadioButton`s, both `checkable`, and `QAccessible` state `checked` follows the choice by pointer and by keyboard;
+  - round 2, B2: the choice is a "High contrast" `Grouping` of two `RadioButton`s, both `checkable`, and `QAccessible` state `checked` follows the choice by pointer and by keyboard. The radio button keeps its accessible press action, and pressing it through `QAccessibleActionInterface` turns high contrast on (regression cover for the role change; it passes on the old role too);
   - round 2, N1: the text field, combo box, combo popup, outline button and dialog draw `controlBorder` at 3:1 or better against background and surface in all 80 variants, and at 7:1 or better in high contrast in both modes;
   - round 2, N2: the filmstrip's loading tiles draw `Theme.placeholder` (never `Theme.hover`) in light and dark, with muted at 4.5:1 or better on it;
   - round 2, N3: Settings search for "contrast", "High contrast" and "follow system" shows the control, and a query that matches nothing hides it.
@@ -196,7 +202,23 @@ FAIL!  : HighContrastUiTests::settingsSearchFindsHighContrast() 'choice->isVisib
 Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 38345ms
 ```
 
-The combo popup's border line is in `UiComboBox.qml` with the field's, so its revert is covered by the combo box run (the field fails first).
+The whole-file B2 revert stops at the first compare, the group's role. So the selected state, the combo popup and the palette card were also reverted one line at a time (`high_contrast_ui_tests` rebuilt after the press-action check was added; the tip passes 11 of 11):
+
+```
+=== B2: only the two "Accessible.checked: selected" lines removed from ui/ThemePicker.qml
+FAIL!  : HighContrastUiTests::highContrastChoiceExposesItsSelectedState() 'accessibleState(follow).checked' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 346ms
+=== combo popup: only ui/UiComboBox.qml:83 back to Theme.border
+FAIL!  : HighContrastUiTests::sharedControlBordersReachThreeToOne() 'border==h.token("controlBorder")' returned FALSE. (slate-ice light combo popup draws #dfe5ed, not controlBorder #858f9d)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 359ms
+=== palette card: only ui/ThemePicker.qml:128 back to card.preview.border
+FAIL!  : HighContrastUiTests::paletteCardsUseTheFamilysControlBorder() Compared values are not the same
+   Actual   (border->property("color").value<QColor>()): #ffdedede
+   Expected (expected)                                 : #ff8e8e8e
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 360ms
+```
+
+The press-action assertion is regression cover. It passes with the old `Button` role as well, and shows that the `RadioButton` role still lets a screen reader activate the choice.
 
 **Round 1, C++ reverted to the base `bdef861`** (`src/app/theme_manager.cpp` and `app/main.cpp`; rebuilt with `scripts/build.ps1`; `theme_contrast_tests.exe`). These are the derived-role and live-follow checks the review asked the implementer to show:
 
@@ -229,7 +251,7 @@ FAIL!  : HighContrastUiTests::contrastTokensReachTheInterfaceInEveryFamily() 'h.
 Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 113860ms
 ```
 
-Passing on the base, as expected, because they test helpers or B8's parser rather than E6 behaviour: `raiseToContrastStopsAtTheFirstPassingMix`, `gtkThemeNamesAreRecognised`, `nativeReadingIsSafeHere` and `malformedWindowSizeIsRefused` (regression cover only). `paletteCardsUseTheFamilysControlBorder` compares with `preview(...).controlBorder`, a role that does not exist on the base, so it cannot pass there (the review's note; not reverted separately).
+Passing on the base, as expected, because they test helpers or B8's parser rather than E6 behaviour: `raiseToContrastStopsAtTheFirstPassingMix`, `gtkThemeNamesAreRecognised`, `nativeReadingIsSafeHere` and `malformedWindowSizeIsRefused` (regression cover only). `paletteCardsUseTheFamilysControlBorder` fails with only the card border reverted (above).
 
 ### Targeted `ctest` on the round-2 code (this PC, Windows, MSVC 2022, Qt 6.8.3 `msvc2022_64`)
 
@@ -254,6 +276,7 @@ theme_contrast: QINFO derivedRolesMeetContrastInEveryVariant() dark: border min 
 theme_contrast: QINFO windowSizeIsClampedToTheScreen() 99999x99999 -> 800x800 in 2428 ms
 theme_contrast:   Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 7231ms
 high_contrast_ui: Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 5777ms
+high_contrast_ui (rebuilt with the press-action check, all functions): Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 6322ms
 ```
 
 No baseline failures in these six suites. Per the brief, `folder_grid` and `input_ui` were not run here (they fail on this PC for a folder-tree reason unrelated to E6; see the review), and the full suite is left to the PR's hosted `viewer` and Linux jobs.
@@ -300,6 +323,22 @@ The first round-2 build failed to link `high_contrast_ui_tests`: moc 6.8.3 print
 6. **N4, muted text on `Theme.pressed`** stays unguarded: 39 of 40 light families fall to 4.34–4.54:1. Nothing muted is drawn on `pressed` today. Adding `pressed` to `tintedFill`'s guard is a one-line follow-up.
 7. **N6, native message entry points** (`nativeEventFilter`, the GSettings callback) still have no test; a Windows-only case with a synthetic `WM_SETTINGCHANGE` is described in the review.
 8. **N8, large targets** still have no control in Settings (F053 follow-up).
+9. **Finding 18 beyond the granted sites.** `Theme.border` still outlines these, all outside the grant:
+   - *likely control or menu boundaries* (1.4.11 applies):
+     - the folder-tree menus, `FolderTree.qml:816` and `:889`;
+     - the `Main.qml` menus at `:1389` and `:1735`, and the content-mode segment outline at `:1686` (a hot file);
+     - the metadata chip, `MetadataHud.qml:186`;
+   - *containers, banners, badges and HUD panels*, which 1.4.11 does not require:
+     - `AnimationBar.qml:29`;
+     - `DeleteFlow.qml:242`, `:455`;
+     - `Main.qml:1165`, `:1321`, `:2085`;
+     - `MetadataHud.qml:88`, `:257`;
+     - `PhotoGrid.qml:531`, `:843`, `:874`, `:994`, `:1024`;
+     - `ShortcutCheatSheet.qml:250`, `:341`;
+     - `TransferHud.qml:54`;
+   - *separators* drawn with `color: Theme.border`, which keep the brand value.
+
+   Closing finding 18 fully needs the first group moved to `controlBorder` in a later grant.
 
 ## Unverified
 

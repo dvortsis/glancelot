@@ -271,6 +271,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.highContrast(), 10000);
         QTRY_VERIFY_WITH_TIMEOUT(accessibleState(follow).checked, 10000);
         QVERIFY(!accessibleState(always).checked);
+        // A screen reader activates a radio button through its press action, as it did the plain button.
+        auto* actions=QAccessible::queryAccessibleInterface(always)->actionInterface(); QVERIFY(actions);
+        QVERIFY(actions->actionNames().contains(QAccessibleActionInterface::pressAction()));
+        actions->doAction(QAccessibleActionInterface::pressAction());
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.highContrast(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(accessibleState(always).checked, 10000);
+        h.viewer.setHighContrast(false);
         QAccessible::setActive(false);
     }
 
