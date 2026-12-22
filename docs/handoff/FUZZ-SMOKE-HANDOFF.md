@@ -14,7 +14,7 @@
 
 | Setting | Pull request | Manual run |
 |---|---|---|
-| Budget | 3,000,000 runs, at most 120 s | `minutes` |
+| Budget | 2,000,000 runs, at most 240 s | `minutes` |
 | `-seed` | 1 | From the run ID |
 | `-max_len` | 4096 | 262144 |
 | `-timeout`, per input | 25 s | 120 s |
@@ -64,8 +64,8 @@ rc=71  webp-xmp-length-wrap.bin             ERROR: libFuzzer: out-of-memory (mal
 
 ## Passing evidence
 
-- **Hosted, on the pull request:** [run 51045169946](https://github.com/dvortsis/glancelot/actions/runs/51045169946). All 14 inputs passed, then `Done 500000 runs in 13 second(s)`, peak 484 MB, whole job 50 s. The run count was raised to 3,000,000 after this.
-- **Local, pull request settings:** `Done 2903273 runs in 901 second(s)`, with the time cap raised to 900 s for a slower build. No finding, peak 723 MB, no input over 1 s.
+- **Hosted, on the pull request:** [run 51045169946](https://github.com/dvortsis/glancelot/actions/runs/51045169946). All 14 inputs passed, then `Done 500000 runs in 13 second(s)`, peak 484 MB, whole job 50 s. [Run 51061217049](https://github.com/dvortsis/glancelot/actions/runs/51061217049) then did `Done 3000000 runs in 118 second(s)`, peak 573 MB, whole job 3 min. The count is now 2,000,000, about 80 s, because 118 s was too close to the 120 s cap of that commit.
+- **Local, pull request settings with 3,000,000 runs:** `Done 2903273 runs in 901 second(s)`, with the time cap raised to 900 s for a slower build. No finding, peak 723 MB, no input over 1 s.
 - **Local, manual-run settings:** `Done 2355740 runs in 601 second(s)`, no finding, peak 751 MB.
 - `test_pr_guard.py` (47 tests) and `test_ctest_report.py` (6 tests) pass. `pr_guard.py --base origin/main --head-ref lead/fuzz-smoke` reports 0 errors.
 - The `minutes` check, run locally, refuses 0, 301, 60.5, an empty value and shell text, and accepts 1 and 300.
@@ -80,7 +80,7 @@ rc=71  webp-xmp-length-wrap.bin             ERROR: libFuzzer: out-of-memory (mal
 
 ## Decisions taken
 
-- **Run count as the budget, time as a cap.** With a fixed seed, the same commit then gives the same result on a fast or slow runner. A time budget alone would stop at a different input each time.
+- **Run count as the budget, time as a cap.** With a fixed seed, the same commit then gives the same result on a fast or slow runner, as long as the cap isn't reached. A time budget alone would stop at a different input each time.
 - **`-max_len=4096` on pull requests.** It keeps each run fast. Larger inputs are left to the manual run.
 - **`ci-known-red` doesn't excuse `fuzz-smoke`.** The label is for failures in code the pull request doesn't touch, and this job runs only when it does.
 - **A change to `build.yml` also runs the job,** so an edit to the job tests itself.
@@ -89,6 +89,7 @@ rc=71  webp-xmp-length-wrap.bin             ERROR: libFuzzer: out-of-memory (mal
 
 ## Unverified
 
+- The final count of 2,000,000 on a hosted runner, until the tip's own run finishes.
 - The 60-minute run itself. The longest run with those settings is the 10-minute local one, where libFuzzer's length control had raised inputs only to about 10 KB. `-max_len` is a ceiling, so a run may not get near 262144 bytes.
 - `fuzz-smoke` being skipped on a hosted pull request that doesn't touch these paths. Locally, the path filter selects only PR 34 among the last eight merges to `main`, which is right.
 
