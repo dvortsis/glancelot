@@ -98,6 +98,7 @@ public:
     // Owners and setters: any thread, under the same lock as tryReserve.
     OwnerId registerOwner(const QString& diagnosticName);  // an empty OwnerId when kMaxOwners is reached
     void unregisterOwner(OwnerId owner);              // retired: no new reservations; freed when its last handle releases
+                                                      // also removes the owner's reclaimers
     void setOwnerQuota(OwnerId owner, Ledger ledger, qint64 bytes);  // kUnknown = no per-owner quota
     void setLedgerCeiling(Ledger ledger, qint64 bytes);              // kUnknown = aggregate only
     void setAggregateMember(Ledger ledger, bool counts);             // GpuTextures: false in M1, see the contract
@@ -125,6 +126,8 @@ public:
     // Reservation::release(); it must not allocate or reserve.
     using Reclaimer = std::function<qint64(qint64 targetBytes)>;
     quint64 addReclaimer(ReclaimTier tier, OwnerId owner, Reclaimer reclaimer);
+    // Remove a reclaimer on the ledger's thread, and unregister an owner that has reclaimers there too. Both are allowed
+    // from inside a reclaimer.
     void removeReclaimer(quint64 token);
     void shutdown();                                  // refuse new reservations; existing ones still release
 signals:

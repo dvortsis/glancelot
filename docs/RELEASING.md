@@ -89,9 +89,10 @@ Publishing is outward, so only the lead prepares a release, and only after the u
 1. Start from `main` on a commit that passed the full Windows and Docker gate, with a clean tree, `git fetch --tags`, and the current version read from `CMakeLists.txt`.
 2. List commits since the previous tag (`git log --no-merges vPREV..HEAD --format=%s`), check each one's type against its diff, and choose the version from the table above.
 3. Raise the version in `CMakeLists.txt` in a `chore(release): X.Y.Z` PR through the normal merge gate, with the release notes, grouped by `feat`, `fix` and `perf` and naming every breaking change, in `docs/releases/X.Y.Z.md`.
-4. Tag the merged commit `vX.Y.Z` (annotated). Tags are immutable: never move or delete a published tag, and fix a bad release with a new patch.
-5. Build once from that tag with provenance injected, and ship the same artifacts under every name. Docker images get both `X.Y.Z` and `sha-<full SHA>` tags, plus the OCI `version`, `revision` and `created` labels. `latest`, if used at all, is only a convenience alias.
-6. Check the built app's About and `--version` show the version and short SHA, and record the artifacts' digests as the rollback target.
+4. Fuzz the metadata parser for 60 minutes on the merged commit: `gh workflow run build.yml --ref main -f minutes=60`. This is the `fuzz-smoke` job with `-max_len=262144`. It must pass, and the run's head SHA must be the commit you tag. The public log withholds the details of a failure: reproduce it as `tests/fuzz/corpus/README.md` says, keep the input private, and don't tag until it is fixed.
+5. Tag the merged commit `vX.Y.Z` (annotated). Tags are immutable: never move or delete a published tag, and fix a bad release with a new patch.
+6. Build once from that tag with provenance injected, and ship the same artifacts under every name. Docker images get both `X.Y.Z` and `sha-<full SHA>` tags, plus the OCI `version`, `revision` and `created` labels. `latest`, if used at all, is only a convenience alias.
+7. Check the built app's About and `--version` show the version and short SHA, and record the artifacts' digests as the rollback target.
 
 ## Build provenance
 

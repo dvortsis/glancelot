@@ -302,6 +302,7 @@ Rectangle {
             }
             UiIcon { name: "folder-open"; color: Theme.muted; visible: panel.folderPath.length > 0 }
             Label {
+                textFormat: Text.PlainText
                 objectName: "gridFolderName"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 40
@@ -357,6 +358,7 @@ Rectangle {
                 }
             }
             Label {
+                textFormat: Text.PlainText
                 objectName: "gridItemCount"
                 visible: fileGrid.count > 0 && panel.width >= 480
                 text: fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(fileGrid.count.toLocaleString(Qt.locale(), "f", 0)))
@@ -468,6 +470,7 @@ Rectangle {
                     x: Theme.gapSm
                     spacing: Theme.gapXxs
                     Label {
+                        textFormat: Text.PlainText
                         text: parent.parent.text
                         color: Theme.text
                         font.pixelSize: Theme.textSmall
@@ -499,6 +502,7 @@ Rectangle {
                 }
             }
             Label { // a known read-only drive: the action stays visible, disabled, with the reason beside it
+                textFormat: Text.PlainText
                 objectName: "gridTrashBlocked"
                 visible: panel.deleteBlocked && fileGrid.selectedCount > 0
                 text: qsTr("Read-only drive")
@@ -530,6 +534,7 @@ Rectangle {
         border.width: Theme.borderWidth
         border.color: Theme.border
         Label {
+            textFormat: Text.PlainText
             id: truncatedText
             anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Theme.gapMd }
             // The limit keeps enumeration order, not display order, so this must not claim "the first" items.
@@ -714,8 +719,11 @@ Rectangle {
         TapHandler {
             acceptedButtons: Qt.RightButton
             onTapped: point => {
-                const row = grid.indexAt(point.position.x + grid.contentX, point.position.y + grid.contentY)
-                const at = grid.mapToItem(panel, point.position.x, point.position.y)
+                // A handler declared in a Flickable belongs to its contentItem, so point.position already includes the scroll offset.
+                // The scene position doesn't depend on that: map it for the item lookup and for the menu's place.
+                const inContent = grid.contentItem.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
+                const row = grid.indexAt(inContent.x, inContent.y)
+                const at = panel.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
                 panel.contextRequested(at.x, at.y, row)
             }
         }
@@ -797,6 +805,7 @@ Rectangle {
                         Component.onDestruction: cell.previewFailed = false
                     }
                     Label {
+                        textFormat: Text.PlainText
                         anchors.centerIn: parent
                         width: parent.width - 12
                         visible: cell.image && thumb.status !== Image.Ready
@@ -819,6 +828,7 @@ Rectangle {
                             color: cell.kind === "folder" ? Theme.text : Theme.muted
                         }
                         Label {
+                            textFormat: Text.PlainText
                             objectName: "gridExtension"
                             anchors.horizontalCenter: parent.horizontalCenter
                             visible: cell.kind === "file" && cell.extension.length > 0
@@ -842,7 +852,7 @@ Rectangle {
                         border.width: Theme.borderWidth
                         border.color: Theme.border
                         Accessible.ignored: true // the extension is already in the cell's description
-                        Label { id: typeLabel; anchors.centerIn: parent; text: cell.extension; color: Theme.text; font.pixelSize: Theme.textCaption; font.weight: Font.Medium; font.letterSpacing: 0.4 }
+                        Label { textFormat: Text.PlainText; id: typeLabel; anchors.centerIn: parent; text: cell.extension; color: Theme.text; font.pixelSize: Theme.textCaption; font.weight: Font.Medium; font.letterSpacing: 0.4 }
                     }
                     Rectangle {
                         objectName: "gridErrorBadge"
@@ -859,7 +869,7 @@ Rectangle {
                             anchors.centerIn: parent
                             spacing: Theme.gapXxs
                             UiIcon { name: "alert"; size: 12; lineWidth: 2; color: Theme.danger }
-                            Label { text: qsTr("No preview"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
+                            Label { textFormat: Text.PlainText; text: qsTr("No preview"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
                         }
                     }
                     Rectangle { // link badge
@@ -877,10 +887,11 @@ Rectangle {
                             anchors.centerIn: parent
                             spacing: Theme.gapXxs
                             UiIcon { name: "link"; size: 12; lineWidth: 2; color: Theme.text }
-                            Label { text: qsTr("Link"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
+                            Label { textFormat: Text.PlainText; text: qsTr("Link"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
                         }
                     }
                     Label { // tag
+                        textFormat: Text.PlainText
                         anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
                         visible: cell.isCurrent
                         text: qsTr("Viewing")
@@ -893,6 +904,7 @@ Rectangle {
                     }
                 }
                 Label {
+                    textFormat: Text.PlainText
                     id: filename
                     width: parent.width
                     text: cell.name
@@ -908,13 +920,15 @@ Rectangle {
                 RowLayout {
                     spacing: Theme.gapMd
                     UiIcon { name: cell.kind === "folder" ? "folder" : cell.image ? "image" : "file"; color: cell.kind === "folder" ? Theme.text : Theme.muted }
-                    Label { Layout.fillWidth: true; text: cell.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody }
+                    Label { textFormat: Text.PlainText; Layout.fillWidth: true; text: cell.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight
                         text: cell.kind === "folder" ? "" : panel.sizeText(cell.size)
                         color: Theme.muted; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }
                     }
                     Label {
+                        textFormat: Text.PlainText
                         Layout.preferredWidth: panel.width >= 520 ? 150 : 0; visible: panel.width >= 520
                         text: cell.modified ? Qt.formatDateTime(cell.modified, "yyyy-MM-dd HH:mm") : ""
                         color: Theme.muted; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }
@@ -939,6 +953,7 @@ Rectangle {
             color: Theme.muted
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             text: ({ loading: "Loading folder…", inaccessible: "Can't open this folder", empty: "This folder is empty",
@@ -950,6 +965,7 @@ Rectangle {
             Accessible.role: Accessible.Heading
         }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             visible: text.length > 0
             horizontalAlignment: Text.AlignHCenter
@@ -993,6 +1009,7 @@ Rectangle {
         border.width: Theme.borderWidth
         border.color: Theme.border
         Label {
+            textFormat: Text.PlainText
             id: noticeLabel
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)
@@ -1039,6 +1056,7 @@ Rectangle {
             }
 
             Label {
+                textFormat: Text.PlainText
                 id: searchQueryText
                 objectName: "gridSearchQuery"
                 text: panel.searchQuery
@@ -1054,6 +1072,7 @@ Rectangle {
             }
 
             Label {
+                textFormat: Text.PlainText
                 id: searchCountText
                 objectName: "gridSearchCount"
                 text: fileGrid.matchCount(panel.searchQuery) > 0

@@ -56,6 +56,7 @@ Button {
             Layout.alignment: Qt.AlignVCenter
         }
         Label {
+            textFormat: Text.PlainText
             visible: !control.iconOnly && control.text.length > 0
             text: control.text
             font: control.font

@@ -162,6 +162,7 @@ Rectangle {
             Layout.rightMargin: Theme.gapSm
             spacing: Theme.gapXxs
             Label {
+                textFormat: Text.PlainText
                 text: qsTr("Folders")
                 color: Theme.text
                 font.pixelSize: Theme.textBody
@@ -235,6 +236,7 @@ Rectangle {
                             color: Theme.primary
                         }
                         Label {
+                            textFormat: Text.PlainText
                             text: "Favorites"
                             color: Theme.text
                             font.pixelSize: Theme.textSmall
@@ -242,6 +244,7 @@ Rectangle {
                             Layout.alignment: Qt.AlignVCenter
                         }
                         Label {
+                            textFormat: Text.PlainText
                             text: (typeof favoritesModel !== "undefined" && favoritesModel.count > 0) ? ("(" + favoritesModel.count + ")") : ""
                             color: Theme.muted
                             font.pixelSize: Theme.textCaption
@@ -398,6 +401,7 @@ Rectangle {
                         size: 14
                     }
                     Label {
+                        textFormat: Text.PlainText
                         id: favLabel
                         anchors { left: favGlyph.right; leftMargin: Theme.gapXs; right: parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
                         text: favRow.name
@@ -413,6 +417,7 @@ Rectangle {
             }
 
             Label {
+                textFormat: Text.PlainText
                 visible: panel.favoritesExpanded && (typeof favoritesModel !== "undefined" && favoritesModel.count === 0)
                 text: "No favorite folders yet. Click + or right-click any folder to add."
                 color: Theme.muted
@@ -603,6 +608,7 @@ Rectangle {
             }
         }
         Label {
+            textFormat: Text.PlainText
             objectName: "folderAddressFeedback"
             Layout.fillWidth: true
             Layout.leftMargin: Theme.gapMd; Layout.rightMargin: Theme.gapMd
@@ -775,6 +781,7 @@ Rectangle {
                     color: row.isCurrent ? Theme.primary : (row.nodeState === 3 ? Theme.border : Theme.muted)
                 }
                 Label { // state in words, so it never relies on colour or a missing chevron alone
+                    textFormat: Text.PlainText
                     id: stateNote
                     anchors { right: parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
                     text: row.nodeState === 2 ? (row.depth === 0 ? "no subfolders" : "empty") : (row.nodeState === 3 ? "no access" : (row.nodeState === 4 ? "partial" : ""))
@@ -782,6 +789,7 @@ Rectangle {
                     font.pixelSize: Theme.textCaption
                 }
                 Label {
+                    textFormat: Text.PlainText
                     id: nameLabel
                     anchors { left: glyph.right; leftMargin: Theme.gapSm - Theme.gapXxs; right: stateNote.text.length > 0 ? stateNote.left : parent.right; rightMargin: Theme.gapSm; verticalCenter: parent.verticalCenter }
                     text: row.name
@@ -833,6 +841,7 @@ Rectangle {
                         spacing: Theme.gapSm
                         UiIcon { name: "star"; color: favoriteItem.isFav ? Theme.primary : Theme.text }
                         Label {
+                            textFormat: Text.PlainText
                             text: favoriteItem.text
                             color: Theme.text
                             font.pixelSize: Theme.textBody
@@ -860,6 +869,7 @@ Rectangle {
                 }
             }
             Label {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 width: parent.width - 2 * Theme.gapXl
                 horizontalAlignment: Text.AlignHCenter
@@ -992,6 +1002,7 @@ Rectangle {
             anchors.fill: parent
             spacing: Theme.gapMd
             Label {
+                textFormat: Text.PlainText
                 text: "Set a custom display name for this folder:"
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall

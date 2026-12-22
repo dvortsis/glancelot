@@ -14,6 +14,7 @@ ComboBox {
     hoverEnabled: true
 
     contentItem: Label {
+        textFormat: Text.PlainText
         text: control.displayText
         font: control.font
         color: Theme.text
@@ -52,6 +53,7 @@ ComboBox {
                 opacity: control.currentIndex === option.index ? 1 : 0
             }
             Label {
+                textFormat: Text.PlainText
                 anchors.verticalCenter: parent.verticalCenter
                 text: option.optionText
                 font.pixelSize: Theme.textBody

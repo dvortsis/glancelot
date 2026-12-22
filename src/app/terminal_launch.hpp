@@ -18,19 +18,22 @@ struct TerminalLaunch {
 // subcommand syntax, or a shell). Pure functions, so tests can check every platform's plan.
 
 // Windows: Windows Terminal when found (`-d .` opens it in its working directory), then
-// PowerShell. Windows PowerShell 5.1 ignores a working directory whose path contains a bracket
+// PowerShell; both by full path (system_programs.hpp), and one that was not found is left out.
+// Windows PowerShell 5.1 ignores a working directory whose path contains a bracket
 // pair such as [a] and starts in its install folder, so a constant command, which holds no part
 // of the path, moves it to the process's real working directory.
-inline QList<TerminalLaunch> windowsTerminalLaunches(const QString& nativeDirectory, const QString& windowsTerminal) {
+inline QList<TerminalLaunch> windowsTerminalLaunches(const QString& nativeDirectory, const QString& windowsTerminal,
+                                                     const QString& powershell) {
     QList<TerminalLaunch> launches;
     if (!windowsTerminal.isEmpty())
         launches.append({windowsTerminal, {QStringLiteral("-d"), QStringLiteral(".")}, nativeDirectory});
-    launches.append({QStringLiteral("powershell.exe"), {QStringLiteral("-NoExit"), QStringLiteral("-Command"),
+    if (!powershell.isEmpty())
+        launches.append({powershell, {QStringLiteral("-NoExit"), QStringLiteral("-Command"),
                       QStringLiteral("Set-Location -LiteralPath ([Environment]::CurrentDirectory)")}, nativeDirectory});
     return launches;
 }
 
-// Linux and other Unix: $TERMINAL when set, then each terminal emulator found on PATH, in order.
+// Linux and other Unix: $TERMINAL when set and found, then each terminal emulator found on PATH, in order.
 // $TERMINAL is a program, started directly with no arguments: it never goes through `sh -c`.
 inline QList<TerminalLaunch> unixTerminalLaunches(const QString& directory, const QString& terminalOverride,
                                                   const QStringList& foundTerminals) {

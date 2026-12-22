@@ -31,6 +31,7 @@ MenuItem {
         opacity: item.enabled ? 1 : Theme.disabledOpacity
         UiIcon { visible: item.iconName.length > 0; name: item.iconName; color: item.danger ? Theme.danger : Theme.text }
         Label {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: item.text
             color: item.danger ? Theme.danger : Theme.text
@@ -38,6 +39,7 @@ MenuItem {
             elide: Text.ElideRight
         }
         Label {
+            textFormat: Text.PlainText
             visible: item.keys.length > 0
             text: item.keys
             color: Theme.muted
