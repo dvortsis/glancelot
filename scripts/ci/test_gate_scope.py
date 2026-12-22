@@ -91,6 +91,38 @@ class Files(unittest.TestCase):
                      "target_link_libraries(a PRIVATE\n  Qt6::Core\n  asound) # set(x 1)\n"):
             self.assertTrue(self.hit("cmake/A.cmake", text, "set(x 1)"), text)
 
+    def test_quotes_and_comments_do_not_hide_code(self):
+        start = 'foreach(line IN LISTS lines)\n  if(line MATCHES "^#include \\\\(")\n  endif()\nendforeach()\n'
+        for text in ("if(UNIX)\n  set(x 1)\nendif()\n", "find_package(Foo) # set(x 1)\n",
+                     "target_link_libraries(a PRIVATE \"asound\") # set(x 1)\n",
+                     "target_compile_definitions(a PRIVATE \"$<$<PLATFORM_ID:Linux>:A>\") # set(x 1)\n",
+                     "#[[ (((\n]]\nif(UNIX)\n  set(x 1)\nendif()\n", "set(y [[ \" ( ]])\nif(UNIX)\n  set(x 1)\nendif()\n"):
+            self.assertTrue(self.hit("cmake/A.cmake", start + text, "set(x 1)"), text)
+        self.assertIsNone(self.hit("cmake/A.cmake", start + "set(x 1)\n", "set(x 1)"))
+        for text in ("/* #ifdef Q_OS_WIN */\n#ifdef Q_OS_LINUX\nint x;\n#endif\n",
+                     "auto s = R\"(\n#endif\n)\";\n#ifndef Q_OS_WIN\nint x;\n#endif\n", "#if _MSC_VER < 1930\nint x;\n#endif\n",
+                     "#ifdef GLANCELOT_LINUX_TESTING\nint x;\n#endif\n", "#ifdef HAVE_SYS_INOTIFY_H\nint x;\n#endif\n"):
+            self.assertTrue(self.hit("src/a.cpp", text, "int x;"), text)
+        self.assertIsNone(self.hit("src/a.cpp", "int n = 1'000'000; // (\nint x;\n", "int x;"))
+
+    def test_a_file_it_cannot_follow_counts(self):
+        for path, text in (("cmake/A.cmake", "set(x 1)\nset(y (\n"), ("cmake/A.cmake", "set(x 1)\nendif()\n"),
+                           ("cmake/A.cmake", "set(x 1)\nif(BUILD_TESTING)\n"), ("src/a.cpp", "int set(x 1);\n#endif\n")):
+            self.assertTrue(self.hit(path, text, "set(x 1)"), text)
+
+    def test_every_file_in_this_repository_can_be_followed(self):
+        names = gate_scope.git("ls-files", "CMakeLists.txt", "cmake", "src", "app", "include", "tests").split("\n")
+        checked = 0
+        for name in names:
+            cmake = bool(gate_scope.CMAKE.search(name))
+            if not cmake and not gate_scope.CODE.search(name):
+                continue
+            text = Path(gate_scope.ROOT, name).read_text(encoding="utf-8")
+            found, _ = gate_scope.linux_lines(text, cmake)
+            self.assertLess(len(found), len(gate_scope.split(text)), name)
+            checked += 1
+        self.assertGreater(checked, 50)
+
     def test_known_neutral_code_does_not_ask(self):
         for text in ("#ifdef GLANCELOT_FS_WATCH_TESTING\nint x;\n#endif\n", "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)\nint x;\n#endif\n",
                      "#ifndef NOMINMAX // int x;\n#define NOMINMAX\n#endif\n"):

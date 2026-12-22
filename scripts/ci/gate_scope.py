@@ -29,8 +29,8 @@ LINUX_NAME = re.compile(r"(?:^|[/_.-])(?i:linux|posix|unix|xdg|wayland|x11|xcb|i
 CODE = re.compile(r"\.(?:c|cc|cpp|cxx|h|hpp|inc|mm)$")
 CMAKE = re.compile(r"(?:^|/)CMakeLists\.txt$|\.cmake$")
 # Conditions that are the same on every platform. Anything that is neither here nor in WINDOWS counts as Linux code.
-NEUTRAL = re.compile(r"(?:defined|QT_VERSION(?:_CHECK)?|NDEBUG|NOMINMAX|WIN32_LEAN_AND_MEAN|GLANCELOT_\w+_TESTING|"
-                     r"GLANCELOT_DECODER_PATH|\w+_(?:H|HPP)|BUILD_TESTING|GLANCELOT_BUILD_VIEWER|NOT|AND|OR|TARGET)")
+NEUTRAL = re.compile(r"(?:defined|QT_VERSION(?:_CHECK)?|NDEBUG|NOMINMAX|WIN32_LEAN_AND_MEAN|"
+                     r"GLANCELOT_(?:FS_WATCH|RECOVERY)_TESTING|GLANCELOT_DECODER_PATH|BUILD_TESTING|GLANCELOT_BUILD_VIEWER|NOT|AND|OR|TARGET)")
 WINDOWS = re.compile(r"(?:Q_OS_WIN\w*|_WIN32|_WIN64|WIN32|_MSC_VER|MSVC|defined|AND)")
 NAME = re.compile(r"[A-Za-z_]\w*")
 CPP_DIRECTIVE = re.compile(r"^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$", re.S)
@@ -38,7 +38,7 @@ CMAKE_DIRECTIVE = re.compile(r"^\s*(if|elseif|else|endif)\s*\((.*)$", re.I | re.
 # A new package or library may be missing from the runtime image, which only the Docker build checks.
 CMAKE_IMAGE = re.compile(r"^\s*(?:find_\w+|install|qt_generate_deploy\w*|FetchContent_\w+|pkg_\w+|add_subdirectory)\s*\(", re.I)
 CMAKE_LINK = re.compile(r"^\s*target_link_libraries\s*\(\s*\S+", re.I)
-OWN_LIBRARY = re.compile(r"(?:Qt6::\w+|glancelot\w*|PUBLIC|PRIVATE|INTERFACE|\$\{\w+\})")
+OWN_LIBRARY = re.compile(r"(?:Qt6::\w+|Threads::Threads|glancelot\w*|PUBLIC|PRIVATE|INTERFACE|\$\{\w+\})")
 QML_IMPORT = re.compile(r"^\s*import\s+([\w.]+)")
 
 
@@ -47,24 +47,33 @@ def split(text):
     return [line.rstrip("\r") for line in text.split("\n")]
 
 
-def without_comment(line, cmake):
-    return re.sub(r"#.*$", "", line) if cmake else re.sub(r"//.*$|/\*.*?\*/", "", line)
+CPP_TEXT = re.compile(r'//[^\n]*|/\*.*?\*/|R"([^()\s\\]*)\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|(?<!\w)\'(?:\\.|[^\'\\\n])+\'', re.S)
+CMAKE_TEXT = re.compile(r'#?\[(=*)\[.*?\]\1\]|#[^\n]*|"(?:\\.|[^"\\])*"|\\.', re.S)
 
 
-def statements(lines, cmake):
+def code_only(text, cmake):
+    """The text without comments and quoted text, with every line still on its own number."""
+    def blank(match):
+        whole = match.group(0)
+        quoted = not whole.startswith(("#", "//", "/*"))
+        return ('""' if quoted else "") + "\n" * whole.count("\n")
+    return (CMAKE_TEXT if cmake else CPP_TEXT).sub(blank, text)
+
+
+def statements(text, cmake):
     """Yield (first, last, text): one line, or several joined where a condition or a CMake call continues."""
-    number = 0
+    lines, number = split(code_only(text, cmake)), 0
     while number < len(lines):
-        first, text = number, without_comment(lines[number], cmake)
+        first, statement = number, lines[number]
         if cmake:
-            while text.count("(") > text.count(")") and number + 1 < len(lines):
+            while statement.count("(") > statement.count(")") and number + 1 < len(lines):
                 number += 1
-                text += "\n" + without_comment(lines[number], cmake)
+                statement += "\n" + lines[number]
         else:
-            while lines[number].endswith("\\") and number + 1 < len(lines):
+            while lines[number].rstrip().endswith("\\") and number + 1 < len(lines):
                 number += 1
-                text = text.rstrip("\\ ") + " " + without_comment(lines[number], cmake)
-        yield first + 1, number + 1, text
+                statement = statement.rstrip("\\ \t") + " " + lines[number]
+        yield first + 1, number + 1, statement
         number += 1
 
 
@@ -75,14 +84,15 @@ def is_neutral(condition):
 def is_windows_only(word, condition):
     names = NAME.findall(condition)
     return word != "ifndef" and any(n not in ("defined", "AND") for n in names) and \
-        all(WINDOWS.fullmatch(n) for n in names) and "!" not in condition and "||" not in condition
+        all(WINDOWS.fullmatch(n) for n in names) and not re.search(r"[!|<>=]", condition)
 
 
 def linux_lines(text, cmake):
     """(line numbers in, or making up, a branch that Linux may build; whole Windows-only blocks as (first, last))."""
-    found, blocks, stack, rest = set(), [], [], False
-    for first, last, statement in statements(split(text), cmake):
+    found, blocks, stack, rest, readable = set(), [], [], False, True
+    for first, last, statement in statements(text, cmake):
         lines = range(first, last + 1)
+        readable &= not cmake or statement.count("(") == statement.count(")")
         match = (CMAKE_DIRECTIVE if cmake else CPP_DIRECTIVE).match(statement)
         if not match:
             windows = any(level["windows"] for level in stack)
@@ -93,6 +103,7 @@ def linux_lines(text, cmake):
             continue
         word, condition = match.group(1).lower(), match.group(2)
         condition = re.sub(r"\)\s*$", "", condition) if cmake else condition
+        readable &= bool(stack) or word in ("if", "ifdef", "ifndef")
         if word in ("if", "ifdef", "ifndef"):
             stack.append({"platform": not is_neutral(condition), "windows": is_windows_only(word, condition),
                           "first": first, "plain": is_windows_only(word, condition)})
@@ -106,6 +117,8 @@ def linux_lines(text, cmake):
             level = stack.pop()
             if level["plain"] and not rest:
                 blocks.append((level["first"], last))
+    if not readable or stack:  # a structure this can't follow to its end: the whole file counts
+        return set(range(1, len(split(text)) + 1)), []
     return found, blocks
 
 
@@ -148,12 +161,12 @@ def text_reason(text, numbers, cmake):
     if hit:
         return f"line {hit[0]} is in a branch that Linux may build"
     if cmake:
-        for first, last, statement in statements(split(text), True):
+        for first, last, statement in statements(text, True):
             if not numbers & set(range(first, last + 1)):
                 continue
             if CMAKE_IMAGE.match(statement):
                 return f"line {first} changes a dependency, a subfolder or an install rule"
-            if "PLATFORM_ID" in statement:
+            if "PLATFORM_ID" in "".join(split(text)[first - 1:last]):
                 return f"line {first} has a platform expression"
             if CMAKE_LINK.match(statement):
                 names = CMAKE_LINK.sub("", statement).replace(")", " ").split()

@@ -50,7 +50,8 @@ function Test-Status([string]$Context) { [bool](@($statuses.statuses) | Where-Ob
 $checks = gh pr view $Pr --repo $Repo --json statusCheckRollup | ConvertFrom-Json
 $ciOk = @($checks.statusCheckRollup) | Where-Object { $_.name -eq 'ci-ok' } | Sort-Object { [datetime]$_.completedAt } -Descending | Select-Object -First 1
 
-$linux = @($checks.statusCheckRollup) | Where-Object { $_.name -eq 'linux-viewer' } | Sort-Object { [datetime]$_.startedAt } -Descending | Select-Object -First 1
+# A queued rerun has no real start time yet, so an unfinished run counts before any date does.
+$linux = @($checks.statusCheckRollup) | Where-Object { $_.name -eq 'linux-viewer' } | Sort-Object { $_.status -eq 'COMPLETED' }, { -([datetime]$_.startedAt).Ticks } | Select-Object -First 1
 
 $bookkeeping = $headRef -like 'lead/*' -and -not @($paths | Where-Object { -not (Test-Bookkeeping $_) })
 $needsGate = [bool]@($entries | Where-Object { -not (Test-DocsOnly $_.Path $_.Status) -and -not (Test-CiTooling $_.Path) })

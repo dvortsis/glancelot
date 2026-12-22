@@ -8,7 +8,7 @@ Cloud sessions cannot run `scripts/build.ps1 -Test` themselves. To get a real Wi
 
 1. It checks out the pushed commit in the runner's own work folder. Nothing depends on where any other checkout of the repository lives.
 2. It installs Qt 6.8.3 (`win64_msvc2022_64`, the Dockerfile's modules and archives) once into the runner's tool cache, `<runner>\_work\_tool\glancelot-qt`. It tries `download.qt.io` first and a mirror second. aqt checks every archive's hash either way.
-3. Under the machine gate lock, it runs the full Windows gate, and then the Docker gate if the change needs it. `scripts/ci/gate_scope.py` decides, and the run's summary gives its reasons. For a release, start the workflow by hand with `-f docker=always` ([decision](decisions/2026-12-22-docker-gate-scope.md)).
+3. Under the machine gate lock, it runs the full Windows gate, and then the Docker gate if the change needs it. `scripts/ci/gate_scope.py` decides, and the run's summary gives its reasons. For a release, start the workflow by hand with `-f docker=always`. If the Docker part passed, write "Docker passed" in the `local-gate` description, because `scripts/lead-merge.ps1` looks for it ([decision](decisions/2026-12-22-docker-gate-scope.md)).
 4. It writes a pass/fail summary and a test report, and uploads the logs, the CTest JUnit XML and the QTest result files.
 
 The gate also runs two opt-in suites that ordinary builds skip:
