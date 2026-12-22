@@ -6,10 +6,98 @@ The engine of `docs/contracts/OPERATION-JOURNAL.md`, limited to what `docs/decis
 | --- | --- |
 | Branch, PR | `claude/b2-slim-a`, PR 38 |
 | Original base | `af4b1a3` |
-| `main` merged in at | `c26891d` |
+| `main` merged in at | `c26891d`, then `98455c1` after the round 3 fix (merge `3ab753c`, no conflicts) |
 | Round 1 code tip | `d5db06a`, reviewed at `99e6227` |
-| Round 2 code tip | `0fef051` (fix range: `git diff 99e6227 0fef051`) |
-| Size | 2,997 lines added in code and tests, 1,414 of them tests; docs not counted |
+| Round 2 code tip | `0fef051`, reviewed at `6261600` |
+| Round 3 code tip | `c68aef8` (fix range: `git diff 6261600 c68aef8`) |
+| Size | 3,197 lines added in code and tests, 1,577 of them tests; docs not counted |
+
+## Round 3: the second review's findings
+
+Review: `docs/verification/B2-SLIM-A-REVIEW-R2.md` on `claude/review-b2-slim-a-r2`.
+
+| Finding | Fix |
+| --- | --- |
+| R2-1: a start that couldn't read the file forgot that our write never landed | An unresolved verdict records nothing, so `OriginalDisplaced` stays. The one exception adds knowledge to an item that is still open: a held file was found, or the original was just put back but couldn't be checked |
+| R2-2: Dismiss deleted preimages that a cut record no longer mentions | `Core::mayRemove` looks at the preimages on the disk. Each must belong to an item with a known result, for Dismiss and pruning alike. Reconcile, Put back and Move to Trash treat a cut record as `Corrupt`, Dismiss returns `Conflict`, and its "not started" items are listed as unknown |
+| Missing test: outcome before preimage | `preimageGoesOnlyAfterTheOutcomeIsWritten` |
+| Slow near the size limit | With many interrupted operations, an item that waits for a measurement is about 3 to 7 times faster; with finished ones, about 1.4 times. It still happens on the calling thread; see below |
+
+Checking every other place that writes a state from incomplete knowledge changed three more:
+
+- A preimage that exists but can't be opened was recorded as "missing or damaged". Now the item is looked at again later. The same goes for a seal record that can't be read.
+- A judged Unknown was not marked `final` when the service had already recorded Unknown, so a later start with other knowledge could judge it again. It is now always marked (`neededPreimageIsNeverDeleted`, "recorded as unknown").
+- `remove` ignored a preimage it couldn't delete and removed the record anyway (the reviewer's note 2). Now the record stays, for another try, and Dismiss returns `Busy` (`preimageThatCannotGoKeepsItsRecord`, Windows).
+
+### Deletions by input state
+
+| Deletion | The record is cut short | A hash or file can't be read | Two starts with different knowledge |
+| --- | --- | --- | --- |
+| Pruning | The final state is the last line and is lost first, so it isn't pruned. A preimage that no intent names blocks it too | The item stays undecided or displaced, so the operation isn't prunable | A final Unknown and a displaced original stay as recorded |
+| `dismiss` | Refused while a preimage belongs to no known result (`cutRecordKeepsItsPreimages`) | Refused, for the same reason (`unreadableFileLeavesTheRecordAsItIs`) | The record is read again under its lock, never from the index |
+| Reconcile, sealed preimage | Without the seal record it counts as unsealed: next row | Nothing is recorded or deleted | "Not started" is synced first (`preimageGoesOnlyAfterTheOutcomeIsWritten`) |
+| Reconcile, unsealed preimage | Goes only if the original has its recorded identity, size and time | Unreachable: nothing happens | The original is looked at again at each start |
+| Reconcile, partial | Without its intent nothing names it, so it stays | Unreachable source or folder: it stays | It goes before the result is recorded: see "Evidence used up" below |
+| Reconcile, extra hard link | Without its intent it stays | It stays unless both names can be read | The remaining name is the file itself |
+| `trashBackup` (the user's action) | Refused as `Corrupt` if a preimage shows the cut | An original whose content can't be proven leaves the item Unknown, with its preimage | If the result can't be recorded, the next start finds the file gone and keeps the preimage |
+| `begin` and `sealPreimage` failures | Not affected: they remove only what the same call created | The copy is dropped; the original is untouched | Not affected |
+| `Log::open`, `Log::append` | Cut off a torn last line, or the bytes of the failed write; never a complete line | The log refuses to open or to write | Only under the operation's lock |
+| Lock files, `probe.tmp`, `index.json` | No user data. No deletion is decided from the index | The index is rebuilt | The index is rebuilt |
+
+Three limits remain:
+
+- **Evidence used up.** Reconcile removes a partial, or moves an original back, before the result is on the disk. If it dies in between and the user then edits the file, the next start reads the edit as our result (Done). The preimage is then the version that the user replaced; the edited file is never touched. This is the open case of round 2 again, and the same file index evidence narrows it. An editor that saves by replacing the file changes the index, so that evidence doesn't cover everything.
+- **A cut record is left alone as a whole.** Its intact items aren't resolved either, so an original held by one of them isn't put back automatically. The contract already treats a damaged record this way ("shown, never acted on"), but doesn't mention a cut one yet.
+- **Lost lines that leave no trace.** If synced lines are lost at the end and no preimage points to them, nothing shows that the record is cut. If a line that marked an Unknown as `final` is lost, the next start judges that item again.
+
+### Sealing speed, before and after
+
+Single runs on the shared PC, inside a build slot. "Before" is `6261600`. The journal held 60 interrupted operations of 64 items; then one operation sealed 512 more items of 4 KiB. The less room is left, the more of the last items are refused.
+
+| Room left | Refused | Items 1-400, slowest | | Items 501-512, average | | Slowest of all | |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| | | before | after | before | after | before | after |
+| 3.06 MB | 25 | 1,156 ms | 401 ms | 2,261 ms | 506 ms | 2,798 ms | 924 ms |
+| 3.09 MB | 18 | 1,172 ms | 220 ms | 2,283 ms | 314 ms | 2,763 ms | 439 ms |
+| 3.12 MB | 11 | 1,227 ms | 201 ms | 2,340 ms | 333 ms | 3,335 ms | 479 ms |
+| 3.15 MB | 3 | 1,396 ms | 208 ms | 1,373 ms | 224 ms | 2,673 ms | 428 ms |
+
+With 60 finished operations and 1,000 items, the slowest item went from 429 ms to 299 ms. Items that don't wait for a measurement take 4 to 6 ms, as before. Two changes did this: an unchanged record isn't read again (`sealingDoesNotSlowDown`), and preimage sizes come from the folder listing.
+
+**What is left for part B.** No running total was built: other processes add and remove files too, so keeping it right needs its own design. A measurement still makes one item wait, on the worker thread that calls `sealPreimage`. In a full journal each refused item still costs up to two measurements. The time grows with the number of records and preimages in the journal. The refusal rule is unchanged. A folder listing can show an old size for a file that another process still has open, but a running operation is charged for its whole grant, which is written before the copy starts. So the limit holds as before.
+
+### Round 3 fail-before evidence
+
+One protection removed at a time, rebuilt, run, restored. The last two rows ran with the tests of `c68aef8`, the others at `7e7ef6d`; production code is the same.
+
+| Protection removed | Failing cases | Test functions |
+| --- | --- | --- |
+| An unresolved verdict records nothing | 4 | `unreadableFileLeavesTheRecordAsItIs` (all three causes), `restoredFileThatCannotBeReadIsNotDoneLater` |
+| A file just put back is noted as "did not land" | 1 | `restoredFileThatCannotBeReadIsNotDoneLater` |
+| An unreadable preimage is not a damaged one | 1 | `unreadableFileLeavesTheRecordAsItIs` |
+| The outcome is written before the preimage goes | 1 | `preimageGoesOnlyAfterTheOutcomeIsWritten` |
+| A preimage without an intent blocks deletion, and a cut record is not claimed | 6 | `cutRecordKeepsItsPreimages` |
+| A cut record is not claimed | 6 | `cutRecordKeepsItsPreimages` |
+| A cut record's items are shown as unknown | 6 | `cutRecordKeepsItsPreimages` |
+| An Unknown item's preimage blocks deletion | 8 | `neededPreimageIsNeverDeleted`, `cutRecordKeepsItsPreimages` |
+| An empty record with preimages is kept (both checks) | 1 | `fullJournalRefusesInsteadOfDeleting` |
+| An unchanged record is not read again | 1 | `sealingDoesNotSlowDown` |
+| A judged Unknown is always final | 1 | `neededPreimageIsNeverDeleted` |
+| A preimage that can't be deleted keeps its record | 1 | `preimageThatCannotGoKeepsItsRecord` |
+
+One mutation survived: judging an item whose name was taken during the move back. It is the first of two checks; the later one never lets a write that did not land be Done.
+
+### Round 3 test output
+
+Windows 11, MSVC, Release, at `3ab753c` (with `main` merged in):
+
+```text
+1/2 Test #37: copy_safety ......................   Passed    0.69 sec
+2/2 Test #38: operation_journal ................   Passed   22.19 sec
+operation_journal: Totals: 100 passed, 0 failed, 1 skipped, 0 blacklisted, 22129ms
+```
+
+The skip is `crashBetweenLinkAndUnlink`, which is POSIX-only.
 
 ## Round 2: the review's findings
 
@@ -34,6 +122,8 @@ Following every deletion turned up three more ways to lose a last copy, all fixe
 
 ### What the journal deletes, and on what proof
 
+Round 3 adds one condition to pruning and `dismiss`: every preimage on the disk must belong to an item with a known result.
+
 | Where | What goes | Proof needed | Test |
 | --- | --- | --- | --- |
 | Pruning by count | Record and preimages of the oldest finished operations | The operation finished, every item has a known result, no file is held | `neededPreimageIsNeverDeleted`, `onlyPointerToAPartialIsNotPruned`, `displacedOriginalIsPutBackNextStart`, `failedMoveBackIsReportedNotRetried` |
@@ -48,7 +138,7 @@ Following every deletion turned up three more ways to lose a last copy, all fixe
 | Reconcile, extra hard link | One name | Both names are proven to be one file with at least two links | `crashBetweenLinkAndUnlink` (POSIX) |
 | After an undo | Nothing in 1.0 | There is no undo in 1.0. In 1.1 the undone operation is finished, so the pruning rule covers it | None |
 
-**One case the evidence can't settle:** the process dies right after the seal, before a partial exists, and another program then edits the file. Reconcile still reads that as Done, as the contract's table says. If the operation had also recorded a final state, its preimage can be pruned. See question 2.
+**One case the evidence can't settle:** the process dies right after the seal, before a partial exists, and another program then edits the file. Reconcile still reads that as Done, as the contract's table says. If the operation had also recorded a final state, its preimage can be pruned. Part B settles it; see "For B2-SLIM-B".
 
 ### Sealing 1,000 items
 
@@ -139,6 +229,15 @@ A failed sync makes that log refuse further writes. A failed write is cut off ag
 - **`list()` can drop old Corrupt operations.** It returns the newest 200 by default, and kept operations can exceed that. The restart report must ask for more.
 - **Pruning reconciled interrupted operations** with no file held and nothing unknown is part B's, with its own condition in `mayRemove`.
 - A target that compiles the journal sources also needs `file_operation_service.cpp`, for `platform_trash::make()`.
+- **The lead's answers.** (1) The report offers "Save a copy", and "Discard" behind a confirmation. (2) The open case reads as Unknown when an unchanged file index proves that our replace never landed, with the contract change. (3) An unreachable drive is reported once, and again only when its state changes.
+- **The second reviewer's notes:**
+  1. An original stays hidden under its held name after its folder is renamed and then gets its name back. The item is a final Unknown, so there is no finding, and the message doesn't name the hidden file. After a case-only rename, Dismiss removes the only pointer to it. Name the held path, or look again.
+  2. Dismiss could leave a preimage behind. Fixed in round 3.
+  3. A read-only partial is never cleaned up. It is looked at again at every start, and Dismiss refuses.
+  4. Messages: Put back on an edited file promises a preimage even if there is none. "Preimage" is not a word for users. With the seal record cut off, the text can say that there is no copy of the earlier content while the copy is on the disk.
+  5. The contract's Copy and Move table still says that a partial is removed when its source is gone or edited. The code keeps it.
+  6. This handoff was wrong about a partial with the source's path. Corrected under "Decisions taken".
+- **Sealing speed:** see "What is left for part B" in round 3.
 - `replaceFileAtomically` does not take the recorded `backupPath` yet. That plumbing, and its kill test, is test 16 in part B. The children here do the replace steps by hand on the recorded names. One Windows test calls the real `ReplaceFileW`.
 
 ## Round 1 test output
@@ -254,7 +353,7 @@ The mutations these cases concern, and the two about recorded names and matching
 
 ## Grant check
 
-`git diff --name-only c26891d 0fef051` lists the ten files above, this handoff and `docs/contracts/OPERATION-JOURNAL.md`. The contract and the header's comments were granted for the round 2 decisions. The rest is in the packet's grant. The queue row is not touched. There is no new third-party library, no network use and no UI, so the UI design skills did not apply.
+Round 3 changes only `src/app/operation_journal*.{hpp,cpp}`, `tests/operation_journal_tests.cpp` and this handoff. `git diff --name-only 98455c1 3ab753c` lists the ten files under "What is there", this handoff and `docs/contracts/OPERATION-JOURNAL.md`, which was granted for the round 2 decisions together with the header's comments. The queue row is not touched. There is no new third-party library, no network use and no UI, so the UI design skills did not apply.
 
 ## Decisions taken
 
@@ -264,7 +363,7 @@ The mutations these cases concern, and the two about recorded names and matching
 - Outcome records carry one extra field, `held`, with the backup state. That is how "tried once, then only reported" survives a restart.
 - A Corrupt operation is listed as `Interrupted` with `reconciled` false; `items` returns its good part with `Corrupt`. A file that holds only a torn header is not listed, and pruning removes it.
 - A failed sync ends that log. The alternative, trying again, can report success for data that was lost.
-- Intents that could endanger a file are refused up front, for example a partial with the same path as the source.
+- Intents that could endanger a file are refused up front. A partial with the same path as the source is not among them; reconcile refuses to delete the source itself, which it can tell on volumes with a file index.
 
 **Reconcile: when in doubt, keep the file and say so**
 
@@ -283,9 +382,7 @@ The mutations these cases concern, and the two about recorded names and matching
 
 ## Open questions for the lead
 
-1. An Unknown item with a preimage can now be neither pruned nor dismissed, and 1.0 offers no way to look at the preimage or release it. That is the safe side of the rule. Should part B's report offer "save a copy" or "discard"?
-2. In the case the evidence can't settle (above), one more fact is available on volumes with a file index: a replace always brings in a new file, so the same index as before means the file was edited in place and our write never landed. May that read as Unknown? It is a small change to the contract's table, and outside the points granted for this round.
-3. An item on a drive that never comes back is reported as unknown at every start. Is that acceptable for 1.0?
+None. The three from round 2 are answered, and the answers are under "For B2-SLIM-B".
 
 ## Unverified
 
@@ -295,6 +392,6 @@ The mutations these cases concern, and the two about recorded names and matching
 - A POSIX volume whose device number changes across a restart. It would read as unreachable, so nothing would be touched.
 - Speed with 100,000 items.
 - Reconcile reads an operation's record only after it takes that operation's lock. `twoProcessesResolveOnce` covers the outcome, but no mutation isolates that order.
-- Round 2 on Linux. The container run is from `548624e`. The round 2 code, including the folder volume check, was built and run on Windows only; hosted `linux-viewer` covers it as a whole and was pending when this was written.
+- Round 3 on Linux. The local Ubuntu has no CMake or Qt, so round 3 was built and run on Windows only. Hosted `linux-viewer` was green on round 2 (`6261600`) and pending for round 3 when this was written.
 - A real swapped card. The test changes the volume in the record instead.
 - Sealing times on a quiet PC, on slow disks and with large files.
