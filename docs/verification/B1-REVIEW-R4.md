@@ -32,9 +32,9 @@ Everything else asked of this round holds: known edits, unlistable folders, link
    >>> PHOTO LOST
 ```
 
-- *Why it blocks:* it loses a photo, and the report says it "was left in place". The lead accepted "source already gone: keep the copy" for this very reason; a source that is still going gets the opposite. It is new in this round: `d44bec8` kept the copy and warned.
+- *Why it blocks:* it loses a photo, and the report says it "was left in place". The lead accepted "source already gone: keep the copy" for this very reason; a source that is still going gets the opposite. It is new in this round. From reading (I didn't run these probes on it), `d44bec8` kept the copy and warned.
 - *How likely:* the window is short, and Windows' own `DeleteFileW` on NTFS frees the name at once. Deletes on volumes without that, and programs that use the older form, leave a pending name while an indexer has the file open.
-- *Fix:* return `Changed` only for a state that was read and differs. When the state is unknown, keep both files and warn, as for `Kept`.
+- *Fix:* return `Changed` only for a state that was read and differs. When the state is unknown, remove nothing and warn. That needs its own result and its own sentence in `TransferFlow.qml`, such as "It was copied, but the original couldn't be checked." The existing `SourceKept` texts say that it's now in both folders, or that the original was kept, and neither is certain here. `:1575` has the same flaw under Overwrite: an unreadable source counts as changed, and the finished temporary is thrown away. The UI doesn't offer Overwrite, but please fix it too.
 - *Test:* the first row above. It needs no privilege.
 
 ### B-2. An unreachable drive or share is reported as a clean move
@@ -54,8 +54,8 @@ Q:/a.jpg (no such drive)                win32 error 3    occupied false
 | Access denied during the sync (`:1632`) | Clean success | Still there |
 
 - *Why it blocks:* pull a memory card or lose a share while the last photo is being synced, and Glancelot says nothing, because a clean batch shows no summary. The user believes the card was emptied; it still holds the photos. No photo is lost, but the report is untrue. The lead asked that "already gone" can't be confused with this.
-- *New or old:* `:1632` is older. The two later points are new: `d44bec8` warned there.
-- *Fix:* call the source gone only when the system says this file isn't found **and** its folder can still be opened. Otherwise keep the copy and warn that the original couldn't be checked. Use the same test at `:1632`, where `QFileInfo::exists` also follows a shortcut: a dangling `.lnk` with an unknown identity is kept but reported clean (probe P7). The folder check at `:1413` needs it too.
+- *New or old:* `:1632` is older. The two later points are new: from reading, `d44bec8` warned there.
+- *Fix:* call the source gone only when the system says this file isn't found **and** its folder can still be opened. Otherwise keep the copy and warn that the original couldn't be checked, with B-1's new sentence. Use the same test at `:1632`, where `QFileInfo::exists` also follows a shortcut: a dangling `.lnk` with an unknown identity is kept but reported clean (probe P7). The folder check at `:1413` needs it too.
 - *Test:* the `subst` rows above.
 
 ## Non-blocking
