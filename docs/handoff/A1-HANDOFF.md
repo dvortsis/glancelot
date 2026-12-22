@@ -3,8 +3,8 @@
 PR 1 of 2 for A1 (PERF-ENUM + F016). The continuation beyond the 100k cap ("Show more") is the stacked PR 2, as the lead approved. It has its own section in this file on its branch.
 
 - **Branch:** `claude/a1-perf-enum`
-- **Code tip:** `9ee2cec`, after the third review's fixes. The commit after it changes only this file and `docs/verification/A1/`. The previous tip was `5018b8f`.
-- **Exact base:** `15a8fe8`, the `main` commit merged in `56f4a02`, so the head the reviewer approves can be the head the gate runs on. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
+- **Code tip:** `@TIP@`, after the fourth review's fixes. The commit after it changes only this file and `docs/verification/A1/`. The fourth review was against `7fbee60`.
+- **Exact base:** `15a8fe8`, the `main` commit merged in `56f4a02`, so the head the reviewer approves can be the head the gate runs on. Not stacked. `main` was not merged in the fourth round: GitHub reports no conflict. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
 - **PR:** https://github.com/dvortsis/glancelot/pull/7
 
 ## What a user sees
@@ -44,6 +44,43 @@ The "after" lines are in `docs/verification/A1/traces-after.txt` (`902a765`, gat
 - At 100k the identity baseline is over its byte budget, so no probes run and "done" follows the definitive order closely.
 - Closing during arrival took 13 ms against 29 ms before. The worker stopped at 1279 entries with a 1024-row queue.
 
+## Fourth review: CHANGES REQUIRED, and what changed
+
+`docs/verification/A1-REVIEW-R4.md` on `claude/review-a1` (`602ca6a`), against `7fbee60`. Fail-before evidence is in `docs/verification/A1/mutations-review4.txt`.
+
+| Finding | Fix | Tests |
+| --- | --- | --- |
+| **R4-B1.** A scrolled view drifted by up to a line on every tick, and it added up | `ui/PhotoGrid.qml` keeps one row in place from a tick's first insert to its `countChanged`, before any frame, and keeps the same row on later ticks. Details below | `aScrolledViewKeepsItsRowOverManyTicks` (29 ticks; 9, 10, 11, 12, 13 and 15 folders a tick), `scrollingAgainBetweenTicksChoosesTheNewRow`, `theCursorKeepsItsPlaceWhileFoldersArrive`, `aViewAtTheEndStaysInsideTheRows`, `aNewLayoutBetweenTicksChoosesTheRowAgain`, `ticksDuringAFlickDoNotStopIt`, `ticksDoNotUndoWheelScrolling`, `ticksDoNotUndoPageDown`, `ticksUnderAPressDoNotMoveTheView` |
+| **R4-I1.** With a filter on, the definitive order threw a view at the top to the far end | `restoreAfterReset` leaves the view alone when the rows were arriving, the view was at the top and no cursor was showing. `arriving` is noted when the reset happens, because the deferred fallback runs after it has cleared. Settled refreshes are unchanged | `aViewAtTheTopStaysThere` (layout change, filter) |
+| **R4-N1.** The handoff understated the drift | Corrected in the third review's table, in "Decisions taken" and in open question 1 | None |
+| **R4-N2.** "1,024" while loading, "1024" once settled | The two settled branches of the footer count in `ui/Main.qml` use the same `toLocaleString` as the other two. No string changed, so the catalog is as it was | `theFooterSaysSoFarWhileRowsArrive`, which now looks outside the grid, whose header has the same words |
+
+**Measured drift**, in lines, of the row at the top of the view after 29 ticks of 64 rows, 6 columns, 3.3 lines showing. "Before" is this round's test on `7fbee60`'s QML, and matches the reviewer's figures.
+
+| Folders a tick | Before | After, on every tick | After, worst of all rows that were showing |
+| --- | --- | --- | --- |
+| 9 | 14 | 0 | 1 |
+| 10 | 19 | 0 | 1 |
+| 11 | 24 | 0 | 1 |
+| 12 (fills its lines) | 0 | 0 | 0 |
+| 13 | 4 | 0 | 1 |
+| 15 | 14 | 0 | 1 |
+
+The one line in the last column is a row changing column, and so line, beside the row that is kept. It happens once in all and does not add up. The kept row also stays put through the definitive order.
+
+**Which row is kept.** The cursor's row if it is showing, otherwise the first row of the top line. It stays the same row, at wherever the user scrolls it to, until it leaves the view, or the cursor, the column count or the cell size changes. Choosing afresh after every scroll loses the remainder again on each tick, which the mutation `b1-chosen-afresh-after-every-scroll` shows.
+
+**While the user is scrolling:**
+
+| Input | What a tick does | Evidence |
+| --- | --- | --- |
+| Flick | Nothing. Writing `contentY` would stop it. GridView's own shift remains while it runs | 10 ticks during one flick, still running after each |
+| Scroll bar or item held down, or a drag | Nothing. A drag starts from the position at the press | `contentY` not written over 4 ticks |
+| Wheel | Keeps the row, and may cut the last part of a notch short. A notch moves for about 300 ms, so leaving it alone would throw the view back by lines | Per notch, px, with ticks in every notch, line 190.5 px. Up: before 50, -138, 50, 438, -147, -140; after 52, 57, 54, 56, 52, 59. Down: before -130, 251, -130; after -60, -58, -59 |
+| Keyboard | Keeps the cursor's row where the key put it | 6 Page Downs, 4 ticks after each, within 1 px |
+
+@COST@
+
 ## Third review: CHANGES REQUIRED, and what changed
 
 `docs/verification/A1-REVIEW-R3.md` on `claude/review-a1`, against `5018b8f`. This round, taken over from the earlier session: merged `main` (`15a8fe8`) first, then one commit per finding, each pushed. Fail-before evidence is in `docs/verification/A1/mutations-review3.txt`.
@@ -52,7 +89,7 @@ The "after" lines are in `docs/verification/A1/traces-after.txt` (`902a765`, gat
 | --- | --- | --- |
 | **Merging `main`** (`56f4a02`) | Conflicts in `CMakeLists.txt` (both test includes kept) and `ui/PhotoGrid.qml`. EN-07 moved the grid's commands into its own `Connections { target: viewer }` chain. The menu-selection settle that sat before that chain now sits inside the four selection branches, so `fit` and the other commands still settle nothing | `menuSelectionDuringArrivalIsNotReplaced`, `otherCommandsDuringArrivalKeepThePlacement`, `command_handlers_ui` |
 | **R3-B1.** With a filter on, the first frame after the definitive order was about 397 lines off (`daa44c4`) | The restore after a reset now runs on the grid's `countChanged`, before any frame. A direct restore in `onModelReset` does not work: the delegate model connects its own one-shot reset handler at about-to-reset time, so it runs after ours, regenerates the view and moves it to the top. Its last step announces the count, so `countChanged` is the first moment the view has regenerated. `Qt.callLater` stays as a fallback for a reset the view did not take | `aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder` (no filter, kind filter, persistent text filter). `definitiveOrderBeforeAnyFrameKeepsTheVisibleRow` gains a row with folders above and a filter (`9ee2cec`), which catches a reset that skips `forceLayout` |
-| **R3-I1.** `theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder` failed 1 run in 4, one line off (`6844ebe`) | Root cause found, in the test's anchor. It took the anchor at release, then folder ticks kept inserting rows above the view. GridView compensates an insert above the view by whole lines, so with 6 columns the rows under the view shift columns and the anchored row can end one line away from where the user still sees it. Reproduced 2 in 12 with tracing: one tick inserted 173 rows, the anchor moved 29 lines and the view 28. The definitive order kept the row actually in view, so it behaved correctly. The test now anchors on the row in view as the definitive order begins, and keeps every other check | `ctest -R '^perf_enum_ui$' --repeat until-fail:20`: 20 of 20, below |
+| **R3-I1.** `theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder` failed 1 run in 4, one line off (`6844ebe`) | Root cause found, in the test's anchor. It took the anchor at release, then folder ticks kept inserting rows above the view. GridView compensates an insert above the view by whole lines, so with 6 columns the rows under the view shift columns and the anchored row can end one line away from where the user still sees it. Reproduced 2 in 12 with tracing: one tick inserted 173 rows, the anchor moved 29 lines and the view 28. The definitive order kept the row actually in view, so it behaved correctly. The drift before it was a product fault that added up on every tick, which this round missed: see R4-B1. The test then anchored on the row in view as the definitive order began. Since the fourth round it anchors on the row the user scrolled to, and the slack of one line is gone | `ctest -R '^perf_enum_ui$' --repeat until-fail:20`: 20 of 20, below |
 | **Found during R3-I1:** rows read wrong at the definitive order's about-to signals (`69b9eed`) | The model ended its provisional index before `layoutAboutToBeChanged` and `modelAboutToBeReset`. A reader in those slots, such as the grid remembering its viewport, decoded file rows without the folder offset: the cursor read row 920 instead of 1000. The index now ends inside the change, after the about-to signal, at every path that replaces it | `rowsReadTrueAsTheDefinitiveOrderIsAnnounced` (layout change, a filter's reset) |
 | **R3-I2.** The selection count lagged one batch while a kept selection arrived (`4143b7d`) | Cheap, so fixed, as the review proposed: a tick that admits a key from the kept selection emits `selectionChanged`. The cost is bounded by the kept selection, because select-all during arrival does not extend to rows still arriving | `aKeptSelectionsCountIsAnnouncedAsItsRowsArrive` |
 | **Linux only:** two `perf_enum` tests failed here after the merge (`671e5d3`) | Unchanged by the merge, and not seen on Windows. `trace10k` asserted that the first row comes within half the settle time. On Linux an identity probe is one cheap `stat`, so the probe window that makes this true on Windows is short here (51 to 71 ms of 101). The ratio is now checked on Windows only, and every platform checks first row < settled and definitive <= settled. `definitiveOrderDoesNotWaitForIdentityProbes` relied on probes being slow; it now holds them through the existing seam and asserts the definitive order lands while they are held | `trace10k`, `definitiveOrderDoesNotWaitForIdentityProbes`. 5 runs of `perf_enum` after: 35 of 35 each |
@@ -129,6 +166,17 @@ The totals now come from the selected keys, once, and are kept until the rows or
 
 ## Files changed
 
+**Fourth round.** `git diff --name-only 7fbee60..@TIP@`:
+
+```text
+tests/perf_enum_test_support.hpp
+tests/perf_enum_ui_tests.cpp
+ui/Main.qml
+ui/PhotoGrid.qml
+```
+
+`ui/Main.qml` is the lead's grant for R4-N2: "I grant you the two settled branches of that one expression in `ui/Main.qml`, and nothing else in that file." The rest is in the PR's grant. Nothing under `src/` or `include/` changed.
+
 **Third round.** The grant check the brief asked for, `git diff --name-only 5018b8f..9ee2cec`, lists 51 files, because it includes everything `main` brought in through the merge (EN-07, the Conventional Commits tooling and their docs). This round's own changes, `git diff --name-only 56f4a02..9ee2cec`:
 
 ```text
@@ -182,6 +230,8 @@ Everything is in the brief's grant except these, which it allows or the lead gra
 `src/core/*` is untouched. `pr_guard` reports 0 errors and the notice `2757 changed lines; aim for about 1500`. Most of the growth since the last round is tests. I did not split further because the arrival code and its tests only make sense together.
 
 ## Tests
+
+@TESTS@
 
 **Third round, in a Linux cloud session** (Ubuntu, Qt 6.8.3 `gcc_64`, Release, offscreen), built with `scripts/linux-bootstrap.sh`. There is no gate lock here: the budget suites ran with nothing else running, and the full suite ran alone at `-j1`.
 
@@ -443,6 +493,8 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Fail-before evidence
 
+- **Fourth review's fixes:** `docs/verification/A1/mutations-review4.txt`. @MUT@
+
 - **Third review's fixes:** `docs/verification/A1/mutations-review3.txt`. Each new or changed assertion fails with its fix removed:
   - R3-B1: the kind and text filter rows fail at 397 lines with the restore deferred, and again with a direct restore in `onModelReset`. The unfiltered row passes, so the test measures the reset path. The new folders-and-filter row fails when the reset skips `forceLayout`.
   - R3-I1: the changed test still fails the second review's mutation (`r2b2-restore-deferred`), at 297, 287 and 273 lines.
@@ -477,7 +529,9 @@ Budget and listing tests from that run, oracles unchanged:
 
 - **Third round: the settle for menu selections moved into EN-07's chain.** EN-07 moved the grid's command handling into its own `Connections { target: viewer }`. The settle now sits in the four selection branches, beside the call it guards, rather than in a separate check before the chain. A command the grid does not own still settles nothing.
 - **Third round: the restore after a reset waits for `countChanged`.** Qt 6.8.3's delegate model connects a one-shot reset handler at about-to-reset time, so any `onModelReset` of ours runs before the view regenerates and is undone by it. The view's `countChanged` is emitted at the end of that same regeneration, before any frame, so the restore goes there. I considered connecting late (after the delegate model) and a `Qt.callLater` with a forced frame skip. The first depends on connection order Qt does not promise, and the second is the bug. `Qt.callLater` stays only as a fallback if the view did not take the reset.
-- **Third round: R3-I1 fixed in the test, and the product drift accepted.** The one-line miss is GridView's insert compensation during arrival, not the definitive order. The definitive order keeps the row the user sees, which is what the test now checks. Compensating inserts above the view to the row rather than the line would need the grid to reposition on every tick, which is the jump this PR avoids. See the open question.
+- **Fourth round: the third round's decision on drift is reversed.** It fixed R3-I1 in the test and accepted "one line per tick" of drift. That was wrong: the ticks add up, to 24 lines over 29 ticks. The grid now repositions on a tick when GridView's shift was off, before a frame can show it.
+- **Fourth round: a flick or a drag runs on untouched, a wheel notch does not.** The alternatives were to correct after a flick ends, which is a visible jump, or to correct and restart the flick, which needs Qt's private deceleration. A flick moves many lines in that time, so a line of shift inside it does not lose the user's place. The row is chosen when it stops.
+- **Fourth round: a cursor showing at the very top is kept in view too,** as the definitive order already does. With no cursor showing, the top stays the top.
 - **Third round: the provisional index ends inside each change.** Found while chasing R3-I1, and fixed in the model rather than the grid, so any reader of the about-to signals gets true rows.
 - **Third round: R3-I2 fixed, not deferred.** It cost one flag per tick and one hash lookup per arriving row while a selection is kept.
 - **Third round: Linux-only test changes.** The half-the-settle-time ratio in `trace10k` is a Windows property (probes are costly there), so it is asserted on Windows only. The probe-ordering test holds the probes through the seam instead of relying on them being slow, which makes it hold on any platform.
@@ -499,12 +553,15 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Open questions for the lead
 
-1. **Line drift while rows arrive above the view.** During arrival, a folder tick that inserts rows above the view can leave the row under the pointer one line higher or lower, because GridView compensates by whole lines (R3-I1's cause). The definitive order no longer adds to it. Fixing it means repositioning on every tick. I left it, since nothing jumps at the definitive order and the drift is at most one line per tick. Is that acceptable?
-2. **The review's N1, footer number format.** While arriving the footer formats counts with `toLocaleString` ("1,024 selected of 1,024 so far"); once settled the existing branches do not ("1024 selected"). Making the settled branches match changes text outside the one granted expression, so I did not. Should PR 2 or a follow-up take it?
+1. **Answered: line drift while rows arrive above the view.** The lead accepts one line in all and nothing that adds up. The question as I first put it said "at most one line per tick" and did not say that the ticks add up, to many screens on a slow share. Fixed as R4-B1.
+2. **Answered: footer number format.** Grouped everywhere, granted for the two settled branches (R4-N2).
+3. **The text beside that count is still ungrouped.** `selectedSummary()` in `src/app/directory_entry_model.cpp` gives "Selected: 1024 items". It is the same number in the same footer, but the finding and the grant were for the count expression only. Should PR 2 take it? It is one `QLocale().toString(count)`.
 
 The lead answered the second review's two product questions: Select all stays on the rows that have arrived, and the footer says so.
 
 ## Not verified
+
+- **Fourth round:** a real wheel, touchpad, touch screen or display. Wheel, press and key events were synthetic, and the flick was started through `flick()`. Touchpads that send pixel deltas (macOS, Wayland) were not tested. If the definitive order lands during a flick or drag, the view is restored as in earlier rounds, which ends a flick: that is once per listing, not per tick, and I did not test it.
 
 - A slow or dead network share. The patience, floor and flush paths are covered through the seam only.
 - Physical hardware and a real display. All UI evidence is offscreen with the software backend. The first-frame check reads the view at the definitive order itself, but how a threaded render loop schedules that frame is not verified.
@@ -513,5 +570,7 @@ The lead answered the second review's two product questions: Select all stays on
 - The third review's scratch UI probe for the kept-selection chip. R3-I2 is covered at the model, as the review's own probe was.
 
 ## UI skills
+
+Fourth round: `application-interface-design`, `motion-ui` and `typography-ui` were read before the QML edits. The rules that applied are that content does not move by itself, no animation is added for a correction, and numbers in one place share a format.
 
 `application-interface-design` was read again in the third round. That round's QML changes are not visible: they move where the view is restored and where a selection settles. `application-interface-design` was read before the earlier QML edits. The visible changes in this PR are the "so far" wording in the existing count label and in the footer, with no new control or layout. `layout-spacing`, `component-geometry`, `responsive-layout` and `typography-ui` were read for the banner in PR 2.
