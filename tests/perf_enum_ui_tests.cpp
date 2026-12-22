@@ -1274,6 +1274,7 @@ private slots:
         if (gone) { f.h->fileGrid.setFilter("f028", true); f.layOut(); QTRY_VERIFY_WITH_TIMEOUT(mouse.fileAt(at).contains("f028"), 10000); }
         else { QVERIFY(rows.happens(f)); QVERIFY(mouse.fileAt(at) != pressed); }
         mouse.release(at, Qt::RightButton);
+        QCOMPARE(menu->property("visible").toBool(), !gone);
         const QVariant targets = menu->property("targets");
         const QStringList named = targets.canConvert<QJSValue>() ? targets.value<QJSValue>().toVariant().toStringList() : targets.toStringList();
         QCOMPARE(f.h->fileGrid.selectedPaths(), gone ? QStringList() : QStringList{pressed});
