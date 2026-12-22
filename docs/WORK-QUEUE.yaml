@@ -1391,17 +1391,17 @@ tasks:
     branch: claude/a1-perf-enum
     pr: 7
     stacked: "PR 12 on claude/a1-load-more"
-    state_note: "Row added December 17, 2026 (audit F-022). Round 3 CHANGES REQUIRED (A1-REVIEW-R3.md on claude/review-a1): R3-B1 model-reset anchor, R3-I1 flake; a cloud fix session took the branches over on resume. Round 4 CHANGES REQUIRED (R4-B1, R4-I1). Stop rule, decided by the lead on December 21: if round 5 does not approve, PR 7 lands with the remaining defect as a recorded limit, and row A1-DRIFT-FIX carries the fix as 1.0 work that must be done before release. PR 12 (load-more) to 1.1 is blocked on user decision: PR 12 to 1.1. Round 5 CHANGES REQUIRED (R5-B1: a click during a listing could act on a neighbouring file); the fix round is on the branch."
+    state_note: "Row added December 17, 2026 (audit F-022). Round 3 CHANGES REQUIRED (A1-REVIEW-R3.md on claude/review-a1): R3-B1 model-reset anchor, R3-I1 flake; a cloud fix session took the branches over on resume. Round 4 CHANGES REQUIRED (R4-B1, R4-I1). Stop rule, decided by the lead on December 21: if round 5 does not approve, PR 7 lands with the remaining defect as a recorded limit, and row A1-DRIFT-FIX carries the fix as 1.0 work that must be done before release. PR 12 (load-more) to 1.1 is blocked on user decision: PR 12 to 1.1. Round 5 CHANGES REQUIRED (R5-B1: a click during a listing could act on a neighbouring file); the fix round is on the branch. Round 6 APPROVED at bbfbcb4; a double-click right after scrolling, found there, is fixed in 07b660c and in review."
     acceptance: "Fresh re-review of the fix diff and a full Windows and Docker gate on the integrated commit"
   - id: B1
     title: ASSET-GROUP in copy, move, rename and delete
     owner: lead
-    state: "review"
+    state: "done"
     depends: [PHASE2-CONTRACTS, COPY-SAFETY-01]
     branch: claude/b1-asset-ui
     pr: 16
     stacked: "PR 16 on PR 14 on PR 13"
-    state_note: "Row added December 17, 2026 (audit F-022). Round 2 fixes (25 local commits on 0324e94) were lost with the local folder; redone in a cloud session from 0324e94: merge main, R1-R10 of docs/audit/2026-12-17/specialists/B-architecture-data.md plus F-007 and F-008. At integration the lead retargets PR 16 to main with a 'Large PR:' line in its body and closes PRs 13 and 14 as merged by ancestry (decided December 21). Round 4 CHANGES REQUIRED (docs/verification/B1-REVIEW-R4.md on claude/review-b1-r4): an unreadable source was read as changed or gone. Round 5 gives every state read four outcomes, with unknown removing nothing."
+    state_note: "Row added December 17, 2026 (audit F-022). Round 2 fixes (25 local commits on 0324e94) were lost with the local folder; redone in a cloud session from 0324e94: merge main, R1-R10 of docs/audit/2026-12-17/specialists/B-architecture-data.md plus F-007 and F-008. At integration the lead retargets PR 16 to main with a 'Large PR:' line in its body and closes PRs 13 and 14 as merged by ancestry (decided December 21). Round 4 CHANGES REQUIRED (docs/verification/B1-REVIEW-R4.md on claude/review-b1-r4): an unreadable source was read as changed or gone. Round 5 gives every state read four outcomes, with unknown removing nothing. Merged December 22, 2026 in PR 56 (eb77a3d) after the full gate on ca62962: Windows 68 of 68, Docker 67 of 67 (docs/verification/INTEGRATE-4/README.md)."
     acceptance: "Fresh re-review of the redo diff and a full Windows and Docker gate on the integrated commit Required in the current round (audit F-111): on a cross-volume move the destination is synced before the source is removed; with the Sync fault point on a Move the item fails, the source is intact and the destination file is removed. If small (F-112): a copy and a cross-volume move keep the modified time to the filesystem's resolution and keep a read-only source read-only; otherwise it moves to B2-SLIM-B."
   - id: SAFETY-01
     title: Bounds-safe metadata parsing and terminal launch
@@ -1586,13 +1586,27 @@ tasks:
     title: Act on the photo the user is looking at; guard closing during a transfer; safe rename
     requirements: [UX-15, FS-02, META-07, SYS-06]
     owner: lead
-    state: planned
-    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines. From the visual audit (VIS-5, reports not yet published): V1-08, and the observation that a right-click on empty grid space offers the destructive row for the current selection. The rest of VIS-5 is MENU-COMPONENT. Leaving linked folders alone in a move went into B1 round 4 (lead, December 22)."
+    state: "implementing"
+    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines. From the visual audit (VIS-5, reports not yet published): V1-08, and the observation that a right-click on empty grid space offers the destructive row for the current selection. The rest of VIS-5 is MENU-COMPONENT. Leaving linked folders alone in a move went into B1 round 4 (lead, December 22). Started December 22 on batch 4. The grid menu's cases moved to MENU-TARGET."
     depends: [B1]
     wave: 2
     outcome: "Audit F-113: one shared action-target rule for delete, rename, cut and copy, so that in the combined view with the preview focused the target is the opened photo. A context menu follows the same rule: it acts on the item under the pointer, and a right-click on empty grid space offers no row that acts on the selection. Every destructive menu row shows its verb and destination in full at the menu's width, eliding only the name, and follows a separator, in the canvas, grid and folder-row menus. F-114: closing the window during a copy, move or Recycle Bin batch asks first, and the service waits for its worker. F-116: rename uses the no-replace primitive B1 adds, reports the real error, and says where the file is if a case-only rename cannot be finished or rolled back."
     acceptance: "tests/b1_followup_ui_tests.cpp, each failing on B1's tip before the change: combined view, cursor on row 0, focus the preview, step to row 2, trigger delete-selection, and the plan's single target is row 2's path; the same for rename and cut-selection; with three tiles selected, a right-click on empty grid space opens a menu with no destructive row, and a right-click on a selected tile opens one whose destructive row names three items; for a file with a 60-character name and for a folder with a five-letter name, the destructive row of the canvas, grid and folder-row menus shows 'Recycle Bin' in full and the row before it is a separator; a held transfer, close(), and the window is still open with the question shown. Service tests: destroying the service mid-copy leaves no partial file at the destination; a fault hook that takes the target name after the check leaves both files intact; a failed second rename step with a failed rollback gives a message containing the temporary name. Fresh review and a full gate"
     granted_files: ["ui/DeleteFlow.qml", "ui/RenameFlow.qml", "ui/TransferFlow.qml", "ui/TransferHud.qml", "ui/Main.qml (onClosing, one action-target helper, and the destructive rows of the canvas and grid menus)", "ui/CommandMenuItem.qml", "ui/FolderTree.qml (the folder-row menu)", "ui/PhotoGrid.qml (the right-click target, if the handler is there; after PR 7 merges)", "src/app/copy_move_service.cpp (destructor and worker lifetime)", "src/app/mutation_service.cpp", "tests/b1_followup_ui_tests.cpp", "cmake/B1FollowupTests.cmake", "CMakeLists.txt (one include line)"]
+    branch: "claude/b1-followup"
+    pr: 59
+  - id: MENU-TARGET
+    title: "Grid menu commands act on the photo that was right-clicked"
+    state: "planned"
+    wave: 2
+    owner: "track"
+    branch: "claude/menu-target"
+    depends: ["A1", "B1-FOLLOWUP"]
+    requirements: ["UX-15"]
+    outcome: "In a multi-selection, one-file commands act on the file under the pointer and the others on the whole selection, with a count. Empty grid space offers no row that acts on the selection. The menu gains Rename, Show in folder and Copy path. A command whose file has gone says so."
+    acceptance: "tests/menu_target_ui_tests.cpp, shown to fail on the base. Fresh review and a full gate; docs/handoff/MENU-TARGET-HANDOFF.md"
+    granted_files: ["ui/PhotoGrid.qml", "ui/Main.qml (the grid menu)", "tests/menu_target_ui_tests.cpp", "cmake/MenuTargetTests.cmake", "CMakeLists.txt (one include line)", "translations/*"]
+    state_note: "Found in A1-REVIEW-R6.md; older than PR 7. Paused until PR 7 and B1-FOLLOWUP merge."
   - id: FILE-SAFETY-02
     title: Links and shortcuts in transfers, long and odd Windows paths, delete planning, settings import
     requirements: [FS-01, META-07, NAV-08, SYS-03, SYS-06]
@@ -1648,6 +1662,7 @@ tasks:
     outcome: "December 17 F-011 and audit F-120: corrupt versus unsupported reporting; the scaled fallback above 64 MP; animation frames and TIFF pages decoded in the worker with a byte budget; playback past frame 64; a load that is superseded stops; the viewer process no longer opens every file with an image reader to count frames (the worker reports the count in probe)."
     acceptance: "The contract's Failure cases for 'Full exceeds the limit: Fit stays, labelled scaled' and for a truncated JPEG; tests/animation_tests.cpp with a generated 100-frame GIF: playback shows frame 80's pixels, and a superseded load stops within one frame; a generated 64-frame image whose canvas is at the limit keeps the frame cache under its byte budget; a test hook shows no image reader is constructed in the viewer process for a single-frame image; grep finds no QImageReader read call under src/app. Fresh review and a full gate; docs/handoff/D1B-HANDOFF.md"
     granted_files: [src/worker/*, src/app/animation_controller.*, src/app/decode_client.hpp, src/app/decode_client.cpp, "src/app/viewer_controller.{cpp,hpp} (decode region and loadMetadata's animation call)", tests/*]
+    state_note: "Animation frames and TIFF pages keep their own colour profile today, so their colours can differ from still photos: convert them too, with the helper from READER-FOLLOWUP."
   - id: D2
     title: F043 capability model
     requirements: [UX-04]
@@ -1697,7 +1712,7 @@ tasks:
     requirements: [UX-16, UX-02]
     owner: lead
     state: planned
-    state_note: "Conditional. The lead's stop rule for A1 (December 21): if review round 5 does not approve, PR 7 lands with its remaining defect recorded as a known limit, on three conditions: the round-5 reviewer confirms it cannot select or act on the wrong file; the limit is on the capability page; and this row, a 1.0 row, is done before release. The rule moves the fix; it does not waive it. If round 5 approves PR 7 with the defect fixed, delete this row and remove it from F7's depends. Round 5 (December 22) found the row kept to 0.5 px, and two faults for this row: a scroll bar held as the listing ends jumps 80 to 467 lines, and dragging the grid during a listing slips about two lines or throws the view about 224 lines at the end. Neither acted on a wrong file."
+    state_note: "Conditional. The lead's stop rule for A1 (December 21): if review round 5 does not approve, PR 7 lands with its remaining defect recorded as a known limit, on three conditions: the round-5 reviewer confirms it cannot select or act on the wrong file; the limit is on the capability page; and this row, a 1.0 row, is done before release. The rule moves the fix; it does not waive it. If round 5 approves PR 7 with the defect fixed, delete this row and remove it from F7's depends. Round 5 (December 22) found the row kept to 0.5 px, and two faults for this row: a scroll bar held as the listing ends jumps 80 to 467 lines, and dragging the grid during a listing slips about two lines or throws the view about 224 lines at the end. Neither acted on a wrong file. Round 6 approved PR 7; this row keeps the two scroll faults and the six surviving mutations of A1-REVIEW-R6.md (R6-N4)."
     depends: [A1]
     wave: 4
     outcome: "Whatever round 5 leaves open of A1-REVIEW-R4.md (on claude/review-a1): R4-B1, a scrolled view drifting further with every arrival tick, and R4-I1, a view at the top thrown to the far end under a filter. The limit's line on docs/SUPPORTED-CAPABILITIES.md is removed."
@@ -1708,8 +1723,8 @@ tasks:
     title: Operation journal engine (class, format, reconcile tables)
     requirements: [META-07, SYS-06]
     owner: lead
-    state: "review"
-    state_note: "Decided December 21 (docs/decisions/2026-12-21-b2-slim.md). Touches no hot file and needs nothing from B1. It does not wait for the user's confirmation of the two 1.1 lines (Overwrite, asset-scope rename). Round 1 CHANGES REQUIRED (docs/verification/B2-SLIM-A-REVIEW.md on claude/review-b2-slim-a). The lead amended the contract: dismiss and Put back refuse with Conflict where a stored copy or the original would be at risk."
+    state: "done"
+    state_note: "Decided December 21 (docs/decisions/2026-12-21-b2-slim.md). Touches no hot file and needs nothing from B1. It does not wait for the user's confirmation of the two 1.1 lines (Overwrite, asset-scope rename). Round 1 CHANGES REQUIRED (docs/verification/B2-SLIM-A-REVIEW.md on claude/review-b2-slim-a). The lead amended the contract: dismiss and Put back refuse with Conflict where a stored copy or the original would be at risk. Merged December 22, 2026 in PR 56 (eb77a3d) after the full gate on ca62962: Windows 68 of 68, Docker 67 of 67 (docs/verification/INTEGRATE-4/README.md)."
     depends: [PHASE2-CONTRACTS]
     wave: 4
     outcome: "docs/contracts/OPERATION-JOURNAL.md as read by the B2-slim decision, the lines marked A: the journal class behind the frozen header; the durable format, locks, bounds and pruning; reconcile for Trash, Copy, Move, Rename, CreateFolder and SidecarWrite, with the backup table; restoreBackup, trashBackup and dismiss; an injected-identity seam in copy_safety. Tested against fakes; no service calls it yet."
@@ -1724,17 +1739,16 @@ tasks:
     state: planned
     depends: [B2-SLIM-A, B1, B1-FOLLOWUP]
     wave: 4
-    blocked_on_user: "blocked on user decision: confirm that Overwrite and asset-scope rename (a RAW and JPEG pair renamed together) are 1.1, as the lead recommends; if either returns to 1.0 this row grows by the matching 1.1 lines of the decision"
     outcome: "The lines of the B2-slim decision marked B: the protocol in FileOperationService, CopyMoveService and MutationService; ordinary copies written to a partial and renamed into place; the sweep change; the trash token and recorded capabilities; the notice when the journal cannot record; one restart report with Show in folder, Put back and Move to Trash. No undo, retry, Overwrite, asset-scope rename or history list."
     acceptance: "Tests 14 to 28 of the B2-slim decision in tests/operation_journal_service_tests.cpp and tests/operation_journal_ui_tests.cpp, including the error 1177 check (test 17) recorded in the handoff, the exact notice sentence and its once-per-session rule (test 23), and a string search that finds no promise of undo or history in the UI. Fresh review and a full gate; docs/handoff/B2-SLIM-B-HANDOFF.md"
     granted_files: ["include/glancelot/file_operations.hpp (the frozen diff)", "src/app/copy_safety.hpp (the frozen diff for the backup name)", "src/app/copy_move_service.cpp (after B1-FOLLOWUP merges)", src/app/mutation_service.cpp, src/app/file_operation_service.cpp, ui/RestartReport.qml, src/app/restart_report.*, "ui/Main.qml (one Loader)", "src/app/viewer_controller.{cpp,hpp} (one member and one construction line)", tests/operation_journal_service_tests.cpp, tests/operation_journal_ui_tests.cpp, "cmake/ViewerSources.cmake (B2-SLIM block)"]
-    state_note: "From the reviews of December 22: prune reconciled operations that hold no file and have nothing unknown; report an item on a drive that never returns once per operation; find the leftover backup beside a finished operation; list() must not drop old Corrupt operations; a read-only source moved across drives."
+    state_note: "From the reviews of December 22: prune reconciled operations that hold no file and have nothing unknown; report an item on a drive that never returns once per operation; find the leftover backup beside a finished operation; list() must not drop old Corrupt operations; a read-only source moved across drives. User, December 22: Overwrite and pair rename are 1.1 (docs/decisions/2026-12-22-overwrite-and-pair-rename-1.1.md). Lead, December 22: the report offers Save a copy for a held original whose result is unknown, and Discard behind a confirmation; after a crash between seal and partial, an unchanged file index reads as Unknown; an unreachable drive is reported once, and again only when its state changes. To settle before a service uses the journal (B2-SLIM-A-REVIEW-R3.md): Discard needs an engine and header change, because six kinds of kept records can't be pruned or dismissed and a full journal refuses sidecar writes for good; record OriginalDisplaced before removing the partial; measuring blocks list() and other windows; the contract and the report cover cut records; an Unknown failed replace followed by another program's file at the name must not let pruning remove the last copy; a test for a held original that was edited before it is put back."
   - id: B2-UNDO
     title: Undo, operation center, Overwrite and asset-scope rename (F017, F062; the rest of OPERATION-JOURNAL)
     requirements: []  # F017 and F062 are feature proposals with no requirement row; 1.1 by the scope decision
     owner: lead
     state: planned
-    state_note: "1.1. Not startable before 1.0 ships. Overwrite and asset-scope rename are here by the lead's recommendation, which the user is to confirm."
+    state_note: "1.1. Not startable before 1.0 ships. Overwrite and asset-scope rename are here by the lead's recommendation, which the user is to confirm. Confirmed by the user on December 22, 2026. Before undo exists, settle the wrong Done after reconcile is cut short (B2-SLIM-A-REVIEW-R3.md). Before Overwrite is offered, settle note N-1 of B1-REVIEW-R5.md."
     depends: [B2-SLIM-B]
     wave: "1.1"
     outcome: "Everything the B2-slim decision marks 1.1: undo execution and its UI; the operation center replacing TransferHud, with pause and Retry remaining; the Overwrite prompt, replaceFate, consent and the replaced original going to the trash; asset-scope rename with reversal; the native trash round trip; the granted test migration; lead_note_b1 (what Overwrite does with the destination's other companions)."
@@ -1974,13 +1988,15 @@ tasks:
     title: Log categories and a local crash dump (December 17 F-031)
     requirements: [SYS-05]
     owner: lead
-    state: ready
+    state: "implementing"
     state_note: "Touches app/main.cpp, which B8A owns in Wave 4: land before B8A opens, or give B8A's session the two lines."
     depends: []
     wave: 5
     outcome: "Qt logging categories per subsystem; a size-capped local log file; a local crash dump on Windows and a core or backtrace file on Linux, written beside the log. Nothing leaves the machine."
     acceptance: "tests/diagnostics_tests.cpp: a child process started with a test-only crash switch leaves a dump and a log in the diagnostics folder under the test's config directory, and the log's last line names the category; the log never exceeds its cap after 10,000 lines; SAFETY-02's network-refusal test still passes. Fresh review and a full gate"
     granted_files: [src/app/diagnostics.*, "app/main.cpp (two lines)", tests/diagnostics_tests.cpp, cmake/DiagnosticsTests.cmake, "CMakeLists.txt (one include line)"]
+    branch: "claude/diag"
+    pr: 58
   - id: LOCALE
     title: Dates and sizes follow the system locale (December 17 F-029)
     requirements: []  # F-029 has no requirement row; UX-11 is the nearest
@@ -2019,7 +2035,7 @@ tasks:
     owner: lead
     state: planned
     state_note: "The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133). Also: the untested git ls-files branch and assume-unchanged files (REL-01-REVIEW-R2, notes 2 and 3)."
-    depends: [REL-01, B8A]
+    depends: ["REL-01", "B8A", "TIFF-READER-UPDATE", "OWN-PLUGINS-FIRST"]
     wave: 5
     blocked_on_user: "blocked on user decision: code signing; F-023 (artwork licence); F-028 (Docker LAN exposure); and the A-02 clauses 7 and 8 (SYS-01 'no background outbound requests' as a runbook step; SYS-04 'upgrade' and the Linux package)"
     outcome: "Audit F-131: a per-user Windows installer and a portable zip, built on a clean hosted runner from the tag; SHA256SUMS beside the artifacts; tools/platform/artifacts.py fed by REL-01's values; GPL-3.0 and LGPL-3.0 texts and notices generated from the shipped binaries in every artifact; a named location for the exact Qt 6.8.3 sources; CONTRIBUTING and SECURITY files; persisted-format fixtures (settings, window slots, recovery checkpoint, journal folder) written by the release build, with the additive-keys rule in docs/RELEASING.md."
@@ -2049,19 +2065,21 @@ tasks:
     title: A photo that cannot be opened never leaves the previous photo on screen
     requirements: [SYS-05]
     owner: lead
-    state: planned
-    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Extended by the visual addendum, VIS-1: V1-02, V1-06, V1-40 (reports not yet published). Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording; the worker's own message stays D1B's."
+    state: "review"
+    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Extended by the visual addendum, VIS-1: V1-02, V1-06, V1-40 (reports not yet published). Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording; the worker's own message stays D1B's. Lead, December 22: a failed automatic reload keeps the picture, never flashes an error, and leaves a message only if the new version still can't be read. Granted for it: two tests in tests/fs_watch_tests.cpp and the notice block of ui/DeleteFlow.qml."
     depends: [EN-12, SAFETY-02]
     wave: 1
     outcome: "Every failed open, whether the file is empty, cut short or has dimensions the decoder refuses, clears the canvas and the size label, disables zoom, fit and rotate, and shows an error state on the canvas that names the file and gives the reason, in the design the Both view already has. The error state does not hide with the bars; the status pill is kept for passing notes. For a file whose extension is supported, the error never repeats the worker's 'This alpha supports...' sentence. A notice that refuses an action carries an information or alert icon, never the success check mark."
     acceptance: "tests/failed_open_ui_tests.cpp, shown to fail on the base: step from a good photo to a zero-byte PNG, to a truncated file and to a JPEG with invalid dimensions, with the bars shown and after the bars' hide timer has fired; the previous picture is gone, the size label is empty, the controls are disabled, the message on the canvas names the file, is still shown and does not contain 'alpha'; stepping on to a good photo recovers. Asking to pin a reference with no photo open shows a notice whose icon is not the check mark. Fresh review and a full gate"
     granted_files: ["src/app/viewer_controller.cpp (fail() and its callers)", "ui/Main.qml (error state, view controls, the status pill and the notice call)", "ui/DeleteFlow.qml (the notice's icon, one line; handed to the B1 session if PR 16 has not merged)", "tests/failed_open_ui_tests.cpp", "cmake/FailedOpenTests.cmake", "CMakeLists.txt (one include line)"]
+    branch: "claude/failed-open-clear"
+    pr: 55
   - id: INFO-PANE-FIX
     title: Info and the I key show the metadata inspector on a new profile
     requirements: [UX-03]
     owner: lead
     state: planned
-    state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Extended by the visual addendum, VIS-2: V1-15, V1-22 and the wrap part of V1-23 (reports not yet published). Same slot as FAILED-OPEN-CLEAR."
+    state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Extended by the visual addendum, VIS-2: V1-15, V1-22 and the wrap part of V1-23 (reports not yet published). Same slot as FAILED-OPEN-CLEAR. Also: a blank IPTC keyword must not hide the XMP keywords (XMP-NESTED-TEXT-REVIEW.md)."
     depends: [FAILED-OPEN-CLEAR]
     wave: 1
     outcome: "The Info button, the I key and the pane's close button show and hide the inspector on any profile, and the button state always matches what is shown. Info shown as on uses the selected treatment that Folders uses, not the primary button style. A docked inspector does not move when the bars hide or show. A long value wraps at word boundaries."
@@ -2256,12 +2274,12 @@ tasks:
     granted_files: ["ui/Main.qml (the filmstrip's compact state and the status bar's group spacing)", "ui/PhotoGrid.qml (compact tiles)", "tests/a11y_layout_ui_tests.cpp"]
   - id: DECODER-QOS
     title: "Photos decode at full speed on hybrid processors"
-    state: "review"
+    state: "done"
     wave: 1
     owner: "track"
     depends: []
     requirements: ["SYS-05"]
-    state_note: "Found on December 22: Windows kept windowless test programs on the efficiency cores of a hybrid laptop, about five times slower. The decoder is a windowless helper process, so it may be slowed in the same way. Measured on December 22 with the app window in front, on mains power: turning throttling off gained at most 5 percent, so no product code is changed. Figures: docs/verification/DECODER-QOS/README.md."
+    state_note: "Found on December 22: Windows kept windowless test programs on the efficiency cores of a hybrid laptop, about five times slower. The decoder is a windowless helper process, so it may be slowed in the same way. Measured on December 22 with the app window in front, on mains power: turning throttling off gained at most 5 percent, so no product code is changed. Figures: docs/verification/DECODER-QOS/README.md. Merged in PR 45 (docs only, review docs/verification/DECODER-QOS-REVIEW.md). Battery power and the Balanced plan go to the physical checks of F7."
     outcome: "Measure first, on a hybrid PC with the real app window in front: decode time of generated 24 MP and 64 MP images with the decoder as it is and with execution-speed throttling turned off for it. If throttling costs more than 10 percent, the viewer turns it off (SetProcessInformation, ProcessPowerThrottling) for the decoder that serves the photo on screen, and leaves background thumbnail work to Windows. If not, record the figures and close the row."
     acceptance: "docs/verification/DECODER-QOS/README.md holds both sets of figures, five runs each, medians and spread. If the change is made: a Windows test reads the state of the decoder that serves the photo on screen and fails with the call removed; other systems are unchanged; a failed call is ignored without a message. Fresh review and a full gate."
     granted_files: ["src/app/decode_client.cpp", "src/app/decode_client.hpp", "tests/decode_client_tests.cpp", "docs/verification/DECODER-QOS/*", "docs/handoff/DECODER-QOS-HANDOFF.md"]
@@ -2269,27 +2287,109 @@ tasks:
     pr: 45
   - id: XMP-NESTED-TEXT
     title: "Read titles, creators and keywords in the standard XMP list forms"
-    state: "implementing"
+    state: "done"
     wave: 1
     owner: "track"
     branch: "claude/xmp-nested-text"
     pr: 49
     depends: ["SAFETY-02"]
     requirements: ["META-01"]
-    state_note: "Found on December 22 in the review of SAFETY-02, and confirmed on main: a title in rdf:Alt/rdf:li, the form Lightroom and others write, shows as empty, and reading stops there."
+    state_note: "Found on December 22 in the review of SAFETY-02, and confirmed on main: a title in rdf:Alt/rdf:li, the form Lightroom and others write, shows as empty, and reading stops there. Merged December 22, 2026 in PR 56 (eb77a3d) after the full gate on ca62962: Windows 68 of 68, Docker 67 of 67 (docs/verification/INTEGRATE-4/README.md)."
     outcome: "Alt, Seq and Bag values, plain text and attributes are read for every property the pane shows; an unknown structure is skipped without losing what follows; no empty rows; the limits of SAFETY-02 still hold. Also the test gaps N3 and N4 of SAFETY-02-REVIEW.md."
     acceptance: "Synthetic packets in the shape each common program writes show their values in tests/metadata_tests.cpp and fail without the fix. Fresh review and a full gate; docs/handoff/XMP-NESTED-TEXT-HANDOFF.md"
     granted_files: ["src/app/metadata_parser.cpp", "src/app/metadata_payload.hpp", "tests/metadata_tests.cpp", "tests/metadata_safety_tests.cpp"]
+  - id: READER-FORMATS
+    title: "One supported-format list in both processes"
+    state: "done"
+    wave: 1
+    owner: "track"
+    branch: "claude/reader-formats"
+    pr: 52
+    depends: ["XMP-NESTED-TEXT"]
+    requirements: ["META-01", "SYS-02"]
+    outcome: "The decoder and the viewer's own readers use one format list; the Info pane takes a RAW photo's size from its header, or shows none."
+    acceptance: "Fresh review and a full gate; docs/handoff/READER-FORMATS-HANDOFF.md"
+    granted_files: ["src/app/image_formats.hpp", "src/app/animation_controller.cpp", "src/app/metadata_parser.cpp", "src/worker/main.cpp", "tests/*"]
+    state_note: "Merged December 22, 2026 in PR 56 (eb77a3d) after the full gate on ca62962: Windows 68 of 68, Docker 67 of 67 (docs/verification/INTEGRATE-4/README.md)."
+  - id: READER-FOLLOWUP
+    title: "Give the format to the reader explicitly, and keep HDR colours in range"
+    state: "implementing"
+    wave: 1
+    owner: "track"
+    branch: "claude/reader-followup"
+    pr: 57
+    depends: ["READER-FORMATS"]
+    requirements: ["META-01", "SYS-02"]
+    outcome: "The format comes from the file's first bytes; floating-point HDR images convert to defined colours; each decode starts from an empty picture; a TGA picture is right or refused."
+    acceptance: "Nothing that opened before is refused, except TGA files that showed a wrong picture; pixels compared in tests. Fresh review and a full gate; docs/handoff/READER-FOLLOWUP-HANDOFF.md"
+    granted_files: ["src/worker/main.cpp", "src/app/image_formats.hpp", "src/app/animation_controller.cpp", "src/app/metadata_parser.cpp", "a small header for the colour helper", "tests/*"]
+    state_note: "Round 1 CHANGES REQUIRED (docs/verification/READER-FOLLOWUP-REVIEW.md on claude/review-reader-followup)."
+  - id: TIFF-READER-UPDATE
+    title: "Update the TIFF reader and leave out unused image plugins"
+    state: "implementing"
+    wave: 5
+    owner: "track"
+    branch: "claude/tiff-reader-update"
+    pr: 54
+    depends: ["QT-PATCH-REVIEW"]
+    requirements: ["SYS-02"]
+    outcome: "Windows and Linux packages carry a TIFF plugin built with libtiff 4.7.2 and only the image plugins the app needs. 1.0 waits for it."
+    acceptance: "The same pixels as before on generated files; the package lists hold exactly the expected plugins; notices and SBOM correct. Fresh review and a full gate; docs/handoff/TIFF-READER-UPDATE-HANDOFF.md"
+    granted_files: ["cmake/TiffPlugin.cmake", "tools/platform/*", "Dockerfile", "scripts/linux-bootstrap.sh", ".github/workflows/build.yml and windows-gate.yml (install, cache and plugin steps)", "THIRD_PARTY_NOTICES.md", "docs/SUPPORTED-CAPABILITIES.md", "BUILDING.md", "tests/*"]
+    state_note: "User approvals of December 22: download the Qt image formats source and libtiff 4.7.2 from their official sites, any mirror download.qt.io redirects to for the Qt file, and Ubuntu's zlib1g-dev for building."
+  - id: OWN-PLUGINS-FIRST
+    title: "Use the image plugins that ship with the app"
+    state: "planned"
+    wave: 5
+    owner: "track"
+    depends: ["TIFF-READER-UPDATE"]
+    requirements: ["SYS-02"]
+    outcome: "Both processes load the app's own image plugins first. Plugin kinds that we don't ship, such as Linux input methods, still work, and programs we open keep their environment."
+    acceptance: "A test per process with another plugin folder present. Fresh review and a full gate; docs/handoff/OWN-PLUGINS-FIRST-HANDOFF.md"
+    granted_files: ["app/main.cpp", "src/worker/main.cpp", "tests/own_plugins_tests.cpp"]
+  - id: INCOMPLETE-PHOTO
+    title: "Say so when a photo is incomplete"
+    state: "planned"
+    wave: 5
+    owner: "track"
+    depends: ["FAILED-OPEN-CLEAR", "READER-FOLLOWUP", "TIFF-READER-UPDATE"]
+    requirements: ["SYS-05"]
+    outcome: "A photo cut short in its pixel data keeps showing the part that arrived, with a lasting message that it is incomplete. A size that can't be read and a picture over the size limit get separate messages."
+    acceptance: "Generated files cut at several points, for each format. Fresh review and a full gate; docs/handoff/INCOMPLETE-PHOTO-HANDOFF.md"
+    granted_files: ["src/worker/main.cpp", "src/app/viewer_controller.cpp (the message)", "tests/*"]
+  - id: LARGE-PHOTO-MEMORY
+    title: "Open a scaled version of a photo that does not fit in memory"
+    state: "planned"
+    wave: 5
+    owner: "track"
+    depends: ["D1B"]
+    requirements: ["SYS-05"]
+    outcome: "A 64 MP photo is refused today below about 2.6 GB of free memory (docs/verification/DECODER-QOS/README.md). It opens scaled instead, and says so."
+    acceptance: "Fresh review and a full gate; docs/handoff/LARGE-PHOTO-MEMORY-HANDOFF.md"
+    granted_files: ["agreed with the lead at the start"]
+  - id: CLOSE-CLEAN-SLOW
+    title: "A normal close on a slow disk is not taken for a crash"
+    state: "planned"
+    wave: 4
+    owner: "track"
+    depends: []
+    requirements: ["SYS-05"]
+    outcome: "Closing waits at most one second to record a normal close, after the window is gone. Choose a wait that suits a slow disk without delaying a sign-out, and make the tests independent of it."
+    acceptance: "tests/tabs_recovery_tests.cpp passes with each write delayed by two seconds, and fails without the change. Fresh review and a full gate; docs/handoff/CLOSE-CLEAN-SLOW-HANDOFF.md"
+    granted_files: ["src/app/recovery_session.*", "src/app/viewer_controller.cpp (the final close)", "tests/tabs_recovery_tests.cpp"]
+    state_note: "From batch 4's first gate (docs/verification/INTEGRATE-4/README.md). The cause is likely, not proven."
   - id: QT-PATCH-REVIEW
     title: "Which published Qt 6.8 security patches affect Glancelot"
-    state: "ready"
+    state: "done"
     wave: 5
     owner: "lead"
     depends: ["DEP-01-DECISION"]
     requirements: ["SYS-02"]
     outcome: "The review that docs/decisions/2026-12-22-xmp-engine-and-qt-line.md requires before a release: every published patch for the Qt modules we ship, qtimageformats included, marked as not affecting us (with the reason), mitigated or fixed; an advisory source for ICU in the Linux image."
     acceptance: "docs/verification/QT-PATCH-REVIEW/README.md lists each patch with its source, module and result; F6 does not finish while a row is open. Repeated for each release."
-    granted_files: ["docs/verification/QT-PATCH-REVIEW/*", "docs/RELEASING.md"]
+    granted_files: ["docs/verification/QT-PATCH-REVIEW/*", "docs/RELEASING.md", "docs/handoff/QT-PATCH-REVIEW-HANDOFF.md"]
+    pr: 53
+    state_note: "First review merged December 22, 2026 in PR 53. Rows still open there block F6; TIFF-READER-UPDATE and READER-FOLLOWUP close them. Repeated for each release."
   - id: FUZZ-LONG
     title: "Long private fuzz run of the metadata parser with large inputs"
     state: "ready"
