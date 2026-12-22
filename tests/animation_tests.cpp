@@ -4,6 +4,7 @@
 #include <QImage>
 #include <QImageReader>
 #include <QSignalSpy>
+#include <QBuffer>
 #include "glancelot/animation_controller.hpp"
 
 class AnimationTests : public QObject {
@@ -22,6 +23,9 @@ private slots:
     void testGenerationValidation();
     void testSeekAndClamp();
     void testClearLifecycle();
+    void testAnimatedWebp();
+    void testStillByFormat_data();
+    void testStillByFormat();
 
 private:
     QTemporaryDir m_tempDir;
@@ -308,6 +312,84 @@ void AnimationTests::testClearLifecycle() {
     QCOMPARE(controller.currentFrame(), 0);
     QVERIFY(controller.frameImage().isNull());
     QVERIFY(controller.frameLabel().isEmpty());
+}
+
+// Two frames of 100 and 250 ms, put together from two still WebP files.
+static QByteArray animatedWebp() {
+    const auto le = [](quint32 v, int size) {
+        QByteArray out;
+        for (int i = 0; i < size; ++i) out += char(v >> (i * 8));
+        return out;
+    };
+    const auto chunk = [&](const char* type, const QByteArray& data) { return type + le(quint32(data.size()), 4) + data + QByteArray(data.size() % 2, '\0'); };
+    QByteArray chunks = chunk("VP8X", le(0x02, 4) + le(15, 3) + le(15, 3)) + chunk("ANIM", le(0xFFFFFFFF, 4) + le(0, 2));
+    for (const auto& [color, delay] : {std::pair{Qt::red, 100}, std::pair{Qt::blue, 250}}) {
+        QImage frame(16, 16, QImage::Format_RGB32);
+        frame.fill(color);
+        QByteArray file;
+        QBuffer buffer(&file);
+        buffer.open(QIODevice::WriteOnly);
+        if (!frame.save(&buffer, "WEBP")) return {};
+        const qsizetype still = file.indexOf("VP8", 12); // the image chunk, "VP8 " or "VP8L"
+        const qsizetype header = file.mid(still, 4) == "VP8X" ? still + 18 : still;
+        chunks += chunk("ANMF", le(0, 3) + le(0, 3) + le(15, 3) + le(15, 3) + le(quint32(delay), 3) + le(0, 1) + file.mid(header));
+    }
+    return "RIFF" + le(quint32(chunks.size() + 4), 4) + "WEBP" + chunks;
+}
+
+void AnimationTests::testAnimatedWebp() {
+    const QByteArray bytes = animatedWebp();
+    QVERIFY(!bytes.isEmpty());
+    const QString path = m_tempDir.filePath("animated.webp");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(bytes);
+    file.close();
+    glancelot::AnimationController controller;
+    QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
+    controller.load(path, 7);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
+    QVERIFY(controller.isActive());
+    QVERIFY(controller.isAnimated());
+    QCOMPARE(controller.frameCount(), 2);
+    controller.pause();
+    controller.jumpToFrame(1);
+    QVERIFY(!controller.frameImage().isNull());
+}
+
+void AnimationTests::testStillByFormat_data() {
+    QTest::addColumn<QString>("source");
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<bool>("active");
+    QTest::newRow("GIF named PNG") << "gif" << "g.png" << true; // the content decides
+    QTest::newRow("GIF named NEF") << "gif" << "g.nef" << false;
+    QTest::newRow("pages in a DNG") << "tiff" << "p.dng" << false;
+    QTest::newRow("pages in a CR2, upper case") << "tiff" << "p.CR2" << false;
+    QTest::newRow("unlisted format with several images, named PNG") << "icns" << "i.png" << false;
+}
+
+void AnimationTests::testStillByFormat() {
+    QFETCH(QString, source);
+    QFETCH(QString, name);
+    QFETCH(bool, active);
+    const QString path = m_tempDir.filePath(name);
+    if (source == "icns") {
+        QImage icon(64, 64, QImage::Format_ARGB32);
+        icon.fill(Qt::green);
+        QVERIFY(icon.save(path, "ICNS"));
+        QImageReader reader(path);
+        reader.setDecideFormatFromContent(true);
+        QVERIFY(reader.imageCount() > 1);
+    } else {
+        QVERIFY(QFile::copy(source == "gif" ? m_gifPath : m_tiffPath, path));
+    }
+    glancelot::AnimationController controller;
+    QSignalSpy loadedSpy(&controller, &glancelot::AnimationController::loaded);
+    controller.load(path, 8);
+    QTRY_COMPARE_WITH_TIMEOUT(loadedSpy.count(), 1, 10000);
+    QCOMPARE(controller.isActive(), active);
+    QCOMPARE(controller.frameCount(), active ? 2 : 0);
+    QCOMPARE(controller.frameImage().isNull(), !active);
 }
 
 QTEST_MAIN(AnimationTests)
