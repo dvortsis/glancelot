@@ -1,6 +1,6 @@
 # GATE-PORTABLE review (PR 31)
 
-**Verdict: CHANGES REQUIRED** (one blocking finding, in the gate job's Qt install step).
+**Current verdict: APPROVED** at `e217834` (see Round 2). Round 1, below, was CHANGES REQUIRED at `57fc5ea`, with one blocking finding in the gate job's Qt install step.
 
 - Reviewed: `git diff 15a8fe8 57fc5ea`, head `57fc5ea98464b6a3e3109dccb676bc3a39f455c2`, branch `lead/gate-portable`.
 - Reviewer: fresh context, did not write any of this PR.
@@ -65,3 +65,32 @@ A missing `qtbase` would then fail at configure, so I don't expect a false green
 
 - The self-hosted gate job has not run at this head, so its checkout, real Qt download, Recycle Bin and cross-volume cases are unproven. F-001 also asks for one green gate on `main`.
 - I did not build Glancelot or run its suites on this PC. The Windows evidence is the hosted run and the probe project.
+
+## Round 2
+
+**Verdict: APPROVED** at `e217834b237e3d4a362d5f351c650f7e9e5cb97c`. Scope: `git diff 57fc5ea e217834` only, confirmed by the same reviewer.
+
+| Finding | Result |
+|---|---|
+| 1 (blocking) | **Fixed.** The tree is reused only with a marker written after `aqt` exits 0 and the file check passes. The step throws when every source fails, and the venv is rebuilt unless `aqtinstall` 3.3.0 is present. |
+| 2 | Fixed. Missed budgets become warnings. |
+| 3 | **Not fixed with real ctest output**; still non-blocking (below). |
+| 4, 6, 8 | Documented in the runbook. |
+| 5 | Resolved by wording: "requested", with a pointer to the results file. |
+| 7 | Fixed. `fs_watch_tests.cpp:271` uses the budget macro and stays strict on the gate. |
+
+**Finding 1 evidence.** I ran the step's own script with `venv`, `pip` and `aqt` stubbed, reusing one tool cache:
+
+```
+pip fails                           exit 1
+both aqt fail, files present        exit 1  (venv rebuilt, pip retried)
+fails again                         exit 1  (both sources tried again)
+first source fails, mirror works    exit 0
+cached                              exit 0  (no install)
+```
+
+**Finding 3, still open, non-blocking.** `ctest_report.py`, `not_started`. It adds only names missing from `LastTest.log`, but ctest 4.4.4 does write an entry there for a missing executable, and that entry says `Test Passed.`. A real run with one failed and one missing test listed both in `LastTestsFailed.log`, while the report still said "1 failed" and omitted the missing one. My round 1 text said the report left the test out and didn't mention this entry. The new unit test passes because its fixture has no such entry. The job still fails on ctest's exit code, so only the summary is wrong.
+
+Fix, in any later change: treat every name in `LastTestsFailed.log` as failed, whatever `LastTest.log` says, and add the `Test Passed.` entry to the fixture.
+
+**Checks.** `test_ctest_report.py`: 6 of 6 pass. `guard` passed at this head; the build and viewer jobs were still queued when I wrote this, so the `fs_watch_tests.cpp` change is reviewed by reading only. `ci-ok` and the full gate are still required before merge. The self-hosted gate job, including a real Qt download, has still not run.
