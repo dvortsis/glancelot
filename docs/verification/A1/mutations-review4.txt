@@ -1,0 +1,156 @@
+A1 fourth review (R4) fixes: fail-before evidence, at 8429e98. Each mutation removes one fix or one guard in the QML, which the harness loads from the source tree, and runs the named tests. Run on Windows, offscreen, in a build slot.
+All 20 of these are caught; four mutations that rerun older tests are at the end. Four survived earlier runs for want of a sharper test, and the tests were changed until they were caught: b1-cursor-change-ignored (the cursor sat in the kept row's column), b1-scrolled-to-top-followed (the kept row had left the view), b1-top-not-exempt (a folder was already first) and n2-selected (the grid's header has the same words as the footer).
+The first line of each failure is cut at 230 characters.
+
+### b1-no-hold [ui/PhotoGrid.qml] -> perf_enum_ui_tests aScrolledViewKeepsItsRowOverManyTicks scrollingAgainBetweenTicksChoosesTheNewRow theCursorKeepsItsPlaceWhileFoldersArrive ticksDoNotUndoWheelScrolling ticksDoNotUndoPageDown
+  - function onRowsAboutToBeInserted() { panel.holdArrivalAnchor() }
+  + (removed)
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(9 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 1.0 2.0 2.0 3.0 3.0 4.0 4.0 5.0 5.0 6.0 6.0 7.0 7.0 8.0 8.0 9.0 9.0 1
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(10 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 2.0 2.0 3.0 4.0 4.0 5.0 6.0 6.0 7.0 8.0 8.0 9.0 10.0 10.0 11.0 12.0
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(11 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 2.0 3.0 4.0 5.0 5.0 6.0 7.0 8.0 9.0 10.0 10.0 11.0 12.0 13.0 14.0 15
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(13 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 0.0 0.0 0.0 0.0 1.0 1.0 1.0 1.0 1.0 1.0 2.0 2.0 2.0 2.0 2.0 2.0 3.0 3.0
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(15 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 1.0 2.0 2.0 3.0 3.0 4.0 4.0 5.0 5.0 6.0 6.0 7.0 7.0 8.0 8.0 9.0 9.0
+  FAIL!  : PerfEnumUiTests::scrollingAgainBetweenTicksChoosesTheNewRow() 'std::abs(f.onScreen(chosen) - at) < 1' returned FALSE. (190.5 px at 1280 rows)
+  FAIL!  : PerfEnumUiTests::theCursorKeepsItsPlaceWhileFoldersArrive(scrolled) 'std::abs(f.onScreen(cursor) - at) < 1' returned FALSE. (the cursor moved 190.5 px at 1216 rows)
+  FAIL!  : PerfEnumUiTests::theCursorKeepsItsPlaceWhileFoldersArrive(at the top) 'std::abs(f.onScreen(cursor) - at) < 1' returned FALSE. (the cursor moved 190.5 px at 1152 rows)
+  FAIL!  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(up) 'moved > 0 && moved < cell / 2' returned FALSE. (a notch moved the row by, px: 57 -135 55 428 -139 -132)
+  FAIL!  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(down) 'moved > 0 && moved < cell / 2' returned FALSE. (a notch moved the row by, px: 131 -246 134)
+  FAIL!  : PerfEnumUiTests::ticksDoNotUndoPageDown() 'std::abs(f.onScreen(cursor) - at) < 1' returned FALSE. (the cursor moved -190.5 px)
+  Totals: 3 passed, 11 failed, 0 skipped, 0 blacklisted, 48225ms
+### b1-chosen-afresh-every-tick [ui/PhotoGrid.qml] -> perf_enum_ui_tests aScrolledViewKeepsItsRowOverManyTicks
+  - if (followArrivalAnchor(y)) return
+  + (removed)
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(9 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 1.0 2.0 2.0 3.0 3.0 4.0 4.0 5.0 5.0 6.0 6.0 7.0 7.0 8.0 8.0 9.0 9.0 1
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(10 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 2.0 2.0 3.0 4.0 4.0 5.0 6.0 6.0 7.0 8.0 8.0 9.0 10.0 10.0 11.0 12.0
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(11 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 2.0 3.0 4.0 5.0 5.0 6.0 7.0 8.0 9.0 10.0 10.0 11.0 12.0 13.0 14.0 15
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(13 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 0.0 0.0 0.0 0.0 1.0 1.0 1.0 1.0 1.0 1.0 2.0 2.0 2.0 2.0 2.0 2.0 3.0 3.0
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(15 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 1.0 2.0 2.0 3.0 3.0 4.0 4.0 5.0 5.0 6.0 6.0 7.0 7.0 8.0 8.0 9.0 9.0
+  Totals: 3 passed, 5 failed, 0 skipped, 0 blacklisted, 22352ms
+### b1-chosen-afresh-after-every-scroll [ui/PhotoGrid.qml] -> perf_enum_ui_tests ticksDoNotUndoWheelScrolling
+  - anchor.offset = y - top; anchor.y = y /         return true
+  + return false
+  FAIL!  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(up) 'moved > 0 && moved < cell / 2' returned FALSE. (a notch moved the row by, px: 245 55 54 250 50 56)
+  FAIL!  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(down) 'moved > 0 && moved < cell / 2' returned FALSE. (a notch moved the row by, px: 131 -54 -62)
+  Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 7455ms
+### b1-scroll-not-followed [ui/PhotoGrid.qml] -> perf_enum_ui_tests scrollingAgainBetweenTicksChoosesTheNewRow ticksDoNotUndoWheelScrolling
+  - if (Math.abs(anchor.y - y) < 0.5) return true
+  + return true
+  FAIL!  : PerfEnumUiTests::scrollingAgainBetweenTicksChoosesTheNewRow() 'std::abs(f.onScreen(chosen) - at) < 1' returned FALSE. (-10287 px at 1216 rows)
+  FAIL!  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(up) 'moved > 0 && moved < cell / 2' returned FALSE. (a notch moved the row by, px: 0 0 0 0 0 0)
+  FAIL!  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(down) 'moved > 0 && moved < cell / 2' returned FALSE. (a notch moved the row by, px: -1 1 0)
+  Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 13118ms
+### b1-kept-when-out-of-view [ui/PhotoGrid.qml] -> perf_enum_ui_tests scrollingAgainBetweenTicksChoosesTheNewRow
+  - row < 0 || top >= y + grid.height || top + grid.cellHeight <= y
+  + row < 0
+  FAIL!  : PerfEnumUiTests::scrollingAgainBetweenTicksChoosesTheNewRow() 'std::abs(f.onScreen(chosen) - at) < 1' returned FALSE. (-190.5 px at 1216 rows)
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3960ms
+### b1-cursor-change-ignored [ui/PhotoGrid.qml] -> perf_enum_ui_tests theCursorKeepsItsPlaceWhileFoldersArrive ticksDoNotUndoPageDown
+  - !anchor || anchor.cursor !== selectedPath ||
+  + !anchor ||
+  FAIL!  : PerfEnumUiTests::theCursorKeepsItsPlaceWhileFoldersArrive(scrolled) 'std::abs(f.onScreen(cursor) - at) < 1' returned FALSE. (the cursor moved -190.5 px at 1152 rows)
+  Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 11234ms
+### b1-cursor-at-top-not-held [ui/PhotoGrid.qml] -> perf_enum_ui_tests theCursorKeepsItsPlaceWhileFoldersArrive
+  - if (y < 0.5 && !onCursor)
+  + if (y < 0.5)
+  FAIL!  : PerfEnumUiTests::theCursorKeepsItsPlaceWhileFoldersArrive(at the top) 'std::abs(f.onScreen(cursor) - at) < 1' returned FALSE. (the cursor moved 190.5 px at 1152 rows)
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 4731ms
+### b1-layout-ignored [ui/PhotoGrid.qml] -> perf_enum_ui_tests aNewLayoutBetweenTicksChoosesTheRowAgain
+  - || anchor.columns !== columns || anchor.cellHeight !== grid.cellHeight
+  + (removed)
+  FAIL!  : PerfEnumUiTests::aNewLayoutBetweenTicksChoosesTheRowAgain() 'std::abs(f.onScreen(chosen) - at) < 1' returned FALSE. (-154.375 px at 1280 rows)
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2065ms
+### b1-not-clamped [ui/PhotoGrid.qml] -> perf_enum_ui_tests aViewAtTheEndStaysInsideTheRows
+  - Math.max(0, Math.min(wanted, grid.contentHeight - grid.height))
+  + Math.max(0, wanted)
+  FAIL!  : PerfEnumUiTests::aViewAtTheEndStaysInsideTheRows() 'f.scrolled() <= end + 1' returned FALSE. (190.5 px past the end at 1152 rows)
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2640ms
+### b1-definitive-ignores-anchor [ui/PhotoGrid.qml] -> perf_enum_ui_tests aScrolledViewKeepsItsRowOverManyTicks definitiveOrderBeforeAnyFrameKeepsTheVisibleRow theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder
+  - fileGrid.arriving && followArrivalAnchor(offset) ? arrivalAnchor : null
+  + null
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(9 folders a tick) 'std::abs(f.onScreen(shown.first()) - before.first()) < 1' returned FALSE. (the definitive order moved the row)
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(10 folders a tick) 'std::abs(f.onScreen(shown.first()) - before.first()) < 1' returned FALSE. (the definitive order moved the row)
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(11 folders a tick) 'std::abs(f.onScreen(shown.first()) - before.first()) < 1' returned FALSE. (the definitive order moved the row)
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(15 folders a tick) 'std::abs(f.onScreen(shown.first()) - before.first()) < 1' returned FALSE. (the definitive order moved the row)
+  Totals: 9 passed, 4 failed, 0 skipped, 0 blacklisted, 30899ms
+### b1-top-not-exempt [ui/PhotoGrid.qml] -> perf_enum_ui_tests aViewAtTheTopStaysThere
+  - if (y < 0.5 && !onCursor) { arrivalAnchor = null; return }
+  + (removed)
+  FAIL!  : PerfEnumUiTests::aViewAtTheTopStaysThere(layout change) 'std::abs(f.scrolled()) < 1' returned FALSE. ()
+  FAIL!  : PerfEnumUiTests::aViewAtTheTopStaysThere(filter, a reset) 'std::abs(f.scrolled()) < 1' returned FALSE. ()
+  Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 4459ms
+### b1-scrolled-to-top-followed [ui/PhotoGrid.qml] -> perf_enum_ui_tests aViewAtTheTopStaysThere
+  - if (y < 0.5 && anchor.path !== selectedPath) return false
+  + (removed)
+  FAIL!  : PerfEnumUiTests::aViewAtTheTopStaysThere(layout change) 'std::abs(f.scrolled()) < 1' returned FALSE. ()
+  FAIL!  : PerfEnumUiTests::aViewAtTheTopStaysThere(filter, a reset) 'std::abs(f.scrolled()) < 1' returned FALSE. ()
+  Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 4752ms
+### b1-flick-not-exempt [ui/PhotoGrid.qml] -> perf_enum_ui_tests ticksDuringAFlickDoNotStopIt
+  - grid.flicking ||
+  + (removed)
+  FAIL!  : PerfEnumUiTests::ticksDuringAFlickDoNotStopIt() 'f.view()->property("flicking").toBool()' returned FALSE. (the tick to 1152 rows stopped the flick)
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2542ms
+### b1-wheel-exempt-too [ui/PhotoGrid.qml] -> perf_enum_ui_tests ticksDoNotUndoWheelScrolling
+  - grid.flicking ||
+  + grid.moving ||
+  FAIL!  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(up) 'moved > 0 && moved < cell / 2' returned FALSE. (a notch moved the row by, px: 447 7 60 442 60 56)
+  FAIL!  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(down) 'moved > 0 && moved < cell / 2' returned FALSE. (a notch moved the row by, px: 312 -49 -53)
+  Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 13064ms
+### b1-bar-not-exempt [ui/PhotoGrid.qml] -> perf_enum_ui_tests ticksUnderAPressDoNotMoveTheView
+  - || gridScrollBar.pressed
+  + (removed)
+  FAIL!  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(scroll bar) 'moved.isEmpty()' returned FALSE. (contentY went 16833 16642.5 16643 16833 16642.5)
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 43451ms
+### b1-press-not-exempt [ui/PhotoGrid.qml] -> perf_enum_ui_tests ticksUnderAPressDoNotMoveTheView
+  - || pressedCell !== null
+  + (removed)
+  FAIL!  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(item) 'moved.isEmpty()' returned FALSE. (contentY went 19050 19240.5 19431 19431 19431)
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 91583ms
+### i1-no-guard [ui/PhotoGrid.qml] -> perf_enum_ui_tests aViewAtTheTopStaysThere
+  - if (pending.arriving && saved
+  + if (false && saved
+  FAIL!  : PerfEnumUiTests::aViewAtTheTopStaysThere(filter, a reset) 'std::abs(f.scrolled()) < 1' returned FALSE. (thrown to row 300)
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 51483ms
+### n2-selected [ui/Main.qml] -> perf_enum_ui_tests theFooterSaysSoFarWhileRowsArrive
+  - qsTr("%1 selected").arg(photoGrid.selectedCount.toLocaleString(Qt.locale(), "f", 0))
+  + qsTr("%1 selected").arg(photoGrid.selectedCount)
+  FAIL!  : PerfEnumUiTests::theFooterSaysSoFarWhileRowsArrive() 'footerShows(f.h->window, QString("%1 selected").arg(arrived))' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 79538ms
+### n2-index [ui/Main.qml] -> perf_enum_ui_tests theFooterSaysSoFarWhileRowsArrive
+  - qsTr("%1 of %2").arg((photoGrid.selectedIndex + 1).toLocaleString(Qt.locale(), "f", 0))
+  + qsTr("%1 of %2").arg(photoGrid.selectedIndex + 1)
+  FAIL!  : PerfEnumUiTests::theFooterSaysSoFarWhileRowsArrive() 'footerShows(f.h->window, QString("%1 of %2").arg(QLocale().toString(2000), QLocale().toString(kRows)))' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 65333ms
+### n2-count [ui/Main.qml] -> perf_enum_ui_tests theFooterSaysSoFarWhileRowsArrive
+  - .arg(fileGrid.count.toLocaleString(Qt.locale(), "f", 0)) : qsTr("No
+  + .arg(fileGrid.count) : qsTr("No
+  FAIL!  : PerfEnumUiTests::theFooterSaysSoFarWhileRowsArrive() 'footerShows(f.h->window, QString("5 of %1").arg(QLocale().toString(kRows)))' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 59422ms
+
+### The new tests on 7fbee60's ui/PhotoGrid.qml and ui/Main.qml. Run before the wheel, Page Down, press and top tests reached their final form; b1-no-hold above covers those.
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(9 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 1.0 2.0 2.0 3.0 3.0 4.0 4.0 5.0 5.0 6.0 6.0 7.0 7.0 8.0 8.0 9.0 9.0 1
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(10 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 2.0 2.0 3.0 4.0 4.0 5.0 6.0 6.0 7.0 8.0 8.0 9.0 10.0 10.0 11.0 12.0 
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(11 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 2.0 3.0 4.0 5.0 5.0 6.0 7.0 8.0 9.0 10.0 10.0 11.0 12.0 13.0 14.0 15
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(13 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 0.0 0.0 0.0 0.0 1.0 1.0 1.0 1.0 1.0 1.0 2.0 2.0 2.0 2.0 2.0 2.0 3.0 3.0 
+  FAIL!  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(15 folders a tick) 'worstTop < 0.01' returned FALSE. (the row at the top moved, in lines: 0.0 1.0 1.0 2.0 2.0 3.0 3.0 4.0 4.0 5.0 5.0 6.0 6.0 7.0 7.0 8.0 8.0 9.0 9.0 
+  FAIL!  : PerfEnumUiTests::scrollingAgainBetweenTicksChoosesTheNewRow() 'std::abs(f.onScreen(chosen) - at) < 1' returned FALSE. (190.5 px at 1280 rows)
+  FAIL!  : PerfEnumUiTests::theCursorKeepsItsPlaceWhileFoldersArrive(scrolled) 'std::abs(f.onScreen(cursor) - at) < 1' returned FALSE. (the cursor moved 190.5 px at 1152 rows)
+  FAIL!  : PerfEnumUiTests::theCursorKeepsItsPlaceWhileFoldersArrive(at the top) 'std::abs(f.onScreen(cursor) - at) < 1' returned FALSE. (the cursor moved 381 px at 1152 rows)
+  FAIL!  : PerfEnumUiTests::aNewLayoutBetweenTicksChoosesTheRowAgain() 'std::abs(f.onScreen(chosen) - at) < 1' returned FALSE. (154.375 px at 1344 rows)
+  FAIL!  : PerfEnumUiTests::ticksDuringAFlickDoNotStopIt() 'std::abs(f.onScreen(chosen) - at) < 1' returned FALSE. ()
+  FAIL!  : PerfEnumUiTests::aViewAtTheTopStaysThere(filter, a reset) 'std::abs(f.scrolled()) < 1' returned FALSE. (thrown to row 300)
+  FAIL!  : PerfEnumUiTests::theFooterSaysSoFarWhileRowsArrive() 'footerShows(f.h->window, QString("5 of %1").arg(QLocale().toString(kRows)))' returned FALSE. ()
+  Totals: 9 passed, 12 failed, 0 skipped, 0 blacklisted, 116417ms
+
+### Changed assertions of the older anchor tests (the anchor is now the row the user scrolled to, with no slack)
+== r2b2-restore-deferred CAUGHT ['Totals: 6 passed, 4 failed, 0 skipped, 0 blacklisted, 35869ms']
+   FAIL!  : PerfEnumUiTests::theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(files only) 'linesOff < 1' returned FALSE. (297 lines from the anchor at the definitive order)
+   FAIL!  : PerfEnumUiTests::theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(every 10th a folder) 'linesOff < 1' returned FALSE. (287 lines from the anchor at the definitive order)
+   FAIL!  : PerfEnumUiTests::theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(every 7th a folder) 'linesOff < 1' returned FALSE. (273 lines from the anchor at the definitive order)
+   FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(no filter, a layout change) 'linesOff < 1' returned FALSE. (297 lines from the anchor at the definitive order)
+== r3b1-restore-deferred CAUGHT ['Totals: 8 passed, 2 failed, 0 skipped, 0 blacklisted, 27610ms']
+   FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(kind filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+   FAIL!  : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(persistent text filter, a reset) 'linesOff < 1' returned FALSE. (397 lines from the anchor at the definitive order)
+== r3b1-reset-layout-not-forced SURVIVED ['Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 32015ms']
+== b1-no-hold-older-tests SURVIVED ['Totals: 7 passed, 0 failed, 0 skipped, 0 blacklisted, 17385ms']
+b1-no-hold-older-tests survives: these tests release everything at once, so the few ticks they see lose a line only on some runs (2 in 12 in the third round). The stepped tests above cover the drift itself.
+r3b1-reset-layout-not-forced survives since this round: each tick now lays its rows out before it ends, so the forceLayout before a reset has work only after ticks during a flick or press, which this test does not make. It was caught in the third round.

@@ -3,8 +3,8 @@
 PR 1 of 2 for A1 (PERF-ENUM + F016). The continuation beyond the 100k cap ("Show more") is the stacked PR 2, as the lead approved. It has its own section in this file on its branch.
 
 - **Branch:** `claude/a1-perf-enum`
-- **Code tip:** `@TIP@`, after the fourth review's fixes. The commit after it changes only this file and `docs/verification/A1/`. The fourth review was against `7fbee60`.
-- **Exact base:** `15a8fe8`, the `main` commit merged in `56f4a02`, so the head the reviewer approves can be the head the gate runs on. Not stacked. `main` was not merged in the fourth round: GitHub reports no conflict. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
+- **Code tip:** `bf9ee3b`, after the fourth review's fixes. The commit after it changes only this file and `docs/verification/A1/`. The fourth review was against `7fbee60`.
+- **Exact base:** `c26891d`, the `main` commit merged in `2df3733` at the lead's request, with no conflict. Before that it was `15a8fe8`, merged in `56f4a02`. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
 - **PR:** https://github.com/dvortsis/glancelot/pull/7
 
 ## What a user sees
@@ -79,7 +79,21 @@ The one line in the last column is a row changing column, and so line, beside th
 | Wheel | Keeps the row, and may cut the last part of a notch short. A notch moves for about 300 ms, so leaving it alone would throw the view back by lines | Per notch, px, with ticks in every notch, line 190.5 px. Up: before 50, -138, 50, 438, -147, -140; after 52, 57, 54, 56, 52, 59. Down: before -130, 251, -130; after -60, -58, -59 |
 | Keyboard | Keeps the cursor's row where the key put it | 6 Page Downs, 4 ticks after each, within 1 px |
 
-@COST@
+**Cost per tick**, median of 41 ticks (worst) in microseconds, in the shipped QML under the gate lock, 64 rows a tick of which 10 are folders. The time runs from the model's last insert to a view laid out over the new rows. "Before" is the same test on `7fbee60`'s QML, where that layout happens in the next frame. Three rounds, alternating:
+
+| Rows already there | Before | After |
+| --- | --- | --- |
+| 5,120 | 14013, 4269, 4876 (21248) | 620, 641, 647 (6119) |
+| 49,984 | 11921, 7724, 7147 (16474) | 1081, 990, 1083 (12195) |
+| 94,976 | 8182, 8348, 7192 (10886) | 1265, 934, 1019 (15471) |
+
+- From 50,000 to 95,000 rows the cost is flat, about 1 ms. At 5,000 it is about 0.6 ms. I did not find out why it is lower there; the old QML shows the same step in two of its three rounds.
+- The total is lower than before, because a view that drifts creates a new line of thumbnails on most ticks and a view that stays put does not.
+- The occasional worst tick, 5 to 15 ms, now falls inside the tick, where before it fell in the next frame. It can exceed the 6 ms drain budget, which only bounds the model's own work.
+- The two handlers alone, with nothing to lay out, cost 5 to 18 us (median).
+- Repeat with `GLANCELOT_PERF_ENUM_ANCHOR=1` and `traceArrivalAnchorCost`.
+
+**`largeInterleavedRefreshStaysResponsive`** cannot be slower through this round: it runs the model alone, and `git diff 7fbee60 bf9ee3b -- src/app/directory_entry_model.cpp src/app/directory_scan.hpp src/core tests/directory_model_tests.cpp` is empty. Its worst GUI gaps, limit 250 ms: 64 and 66 ms in a build slot, 117 and 106, then 59 and 77 under the gate lock.
 
 ## Third review: CHANGES REQUIRED, and what changed
 
@@ -166,16 +180,17 @@ The totals now come from the selected keys, once, and are kept until the rows or
 
 ## Files changed
 
-**Fourth round.** `git diff --name-only 7fbee60..@TIP@`:
+**Fourth round.** This round's own changes, from `7fbee60` to `bf9ee3b`:
 
 ```text
 tests/perf_enum_test_support.hpp
 tests/perf_enum_ui_tests.cpp
 ui/Main.qml
 ui/PhotoGrid.qml
+cmake/PerfEnumTests.cmake
 ```
 
-`ui/Main.qml` is the lead's grant for R4-N2: "I grant you the two settled branches of that one expression in `ui/Main.qml`, and nothing else in that file." The rest is in the PR's grant. Nothing under `src/` or `include/` changed.
+That leaves out `docs/` and what the merge of `main` brought in. `cmake/PerfEnumTests.cmake` is this packet's own file: `perf_enum_ui`'s timeout goes from 400 to 800 s, because the longer suite took 323 s once beside other builds. `ui/Main.qml` is the lead's grant for R4-N2: "I grant you the two settled branches of that one expression in `ui/Main.qml`, and nothing else in that file." The rest is in the PR's grant. This round changed nothing under `src/` or `include/`.
 
 **Third round.** The grant check the brief asked for, `git diff --name-only 5018b8f..9ee2cec`, lists 51 files, because it includes everything `main` brought in through the merge (EN-07, the Conventional Commits tooling and their docs). This round's own changes, `git diff --name-only 56f4a02..9ee2cec`:
 
@@ -231,7 +246,35 @@ Everything is in the brief's grant except these, which it allows or the lead gra
 
 ## Tests
 
-@TESTS@
+**Fourth round, on the user's Windows PC** (MSVC, Qt 6.8.3, offscreen, `build-claude-a1-perf-enum`). At `2df3733`, the merge with `main`, in a build slot. `bf9ee3b` after it changes only the opt-in trace and a test timeout.
+
+```text
+ 1/10 Test  #4: directory_listing ................   Passed   31.32 sec
+ 2/10 Test  #7: viewer_acceptance ................   Passed   12.84 sec
+ 3/10 Test #16: directory_model ..................   Passed  102.10 sec
+ 4/10 Test #20: grid_search ......................   Passed    0.43 sec
+ 5/10 Test #21: grid_density .....................   Passed    0.38 sec
+ 6/10 Test #26: fs_watch_ui ......................   Passed   20.40 sec
+ 7/10 Test #30: filter ...........................   Passed    3.65 sec
+ 8/10 Test #48: translation_coverage_ui ..........   Passed   55.82 sec
+ 9/10 Test #51: command_handlers_ui ..............   Passed  135.82 sec
+10/10 Test #53: perf_enum_ui .....................   Passed  218.84 sec
+100% tests passed out of 10
+Total Test time (real) = 582.63 sec
+perf_enum_ui Totals: 62 passed, 0 failed, 2 skipped, 0 blacklisted, 218682ms    (both skips are opt-in traces)
+```
+
+Under the gate lock. `directory_model` hit its 120 s limit after `largeInterleavedRefreshStaysResponsive` had passed, and passed its one rerun. The machine was slow at file work: the suite took 23 s for the reviewer. I did not find the cause.
+
+```text
+1/2 Test #16: directory_model ..................***Timeout 120.07 sec
+    perf_enum Totals: 35 passed, 0 failed, 0 skipped, 0 blacklisted, 104232ms
+rerun, once:
+1/1 Test #16: directory_model ..................   Passed   44.09 sec
+```
+
+`perf_enum_ui --repeat until-fail:3` with the code of `bf9ee3b`, in a build slot with other builds running: 3 of 3 (323.03, 189.91 and 236.28 sec). The hosted Windows `viewer` job passed at `2df3733`. `folder_grid`, `input_ui` and the full suite were not run here, as instructed.
+
 
 **Third round, in a Linux cloud session** (Ubuntu, Qt 6.8.3 `gcc_64`, Release, offscreen), built with `scripts/linux-bootstrap.sh`. There is no gate lock here: the budget suites ran with nothing else running, and the full suite ran alone at `-j1`.
 
@@ -493,7 +536,7 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Fail-before evidence
 
-- **Fourth review's fixes:** `docs/verification/A1/mutations-review4.txt`. @MUT@
+- **Fourth review's fixes:** `docs/verification/A1/mutations-review4.txt`. 24 mutations. 22 are caught by their named tests, the 20 that remove this round's code or guards among them. Two that rerun older tests survive: `b1-no-hold-older-tests`, because those tests release all rows at once and lose a line only on some runs, and `r3b1-reset-layout-not-forced`, whose `forceLayout` now has work only after ticks during a flick or press.
 
 - **Third review's fixes:** `docs/verification/A1/mutations-review3.txt`. Each new or changed assertion fails with its fix removed:
   - R3-B1: the kind and text filter rows fail at 397 lines with the restore deferred, and again with a direct restore in `onModelReset`. The unfiltered row passes, so the test measures the reset path. The new folders-and-filter row fails when the reset skips `forceLayout`.
@@ -556,6 +599,8 @@ Budget and listing tests from that run, oracles unchanged:
 1. **Answered: line drift while rows arrive above the view.** The lead accepts one line in all and nothing that adds up. The question as I first put it said "at most one line per tick" and did not say that the ticks add up, to many screens on a slow share. Fixed as R4-B1.
 2. **Answered: footer number format.** Grouped everywhere, granted for the two settled branches (R4-N2).
 3. **The text beside that count is still ungrouped.** `selectedSummary()` in `src/app/directory_entry_model.cpp` gives "Selected: 1024 items". It is the same number in the same footer, but the finding and the grant were for the count expression only. Should PR 2 take it? It is one `QLocale().toString(count)`.
+
+4. **`guard` fails on size.** The PR is over 3,000 changed lines (3,300 or so, mostly tests), so its body needs a `Large PR: <reason>` line. I did not edit the PR's description.
 
 The lead answered the second review's two product questions: Select all stays on the rows that have arrived, and the footer says so.
 
