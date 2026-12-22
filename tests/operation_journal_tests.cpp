@@ -7,9 +7,9 @@
 #include <QTemporaryDir>
 #include <csignal>
 #include <iostream>
+#include "operation_journal_internal.hpp"   // first: it sets NOMINMAX before windows.h
 #include "copy_safety.hpp"
 #include "copy_safety_test_support.hpp"
-#include "operation_journal_internal.hpp"
 
 using namespace glancelot::journal;
 using cstest::entriesIn;
