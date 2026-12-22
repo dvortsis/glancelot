@@ -198,7 +198,38 @@ Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 38345ms
 
 The combo popup's border line is in `UiComboBox.qml` with the field's, so its revert is covered by the combo box run (the field fails first).
 
-ROUND1_EVIDENCE
+**Round 1, C++ reverted to the base `bdef861`** (`src/app/theme_manager.cpp` and `app/main.cpp`; rebuilt with `scripts/build.ps1`; `theme_contrast_tests.exe`). These are the derived-role and live-follow checks the review asked the implementer to show:
+
+```
+=== src/app/theme_manager.cpp and app/main.cpp reverted to bdef861; rebuilt with scripts/build.ps1
+FAIL!  : ThemeContrastTests::derivedRolesMeetContrastInEveryVariant() 'border.isValid() && hover.isValid() && placeholder.isValid()' returned FALSE. (slate-ice light missing derived role)
+FAIL!  : ThemeContrastTests::hoverFollowsTheFamily() 'slate.value("familyHover")!=graphite.value("familyHover")' returned FALSE. ()
+PASS   : ThemeContrastTests::raiseToContrastStopsAtTheFirstPassingMix()
+FAIL!  : ThemeContrastTests::systemHighContrastIsFollowedLive() Compared values are not the same
+FAIL!  : ThemeContrastTests::systemHighContrastPolarityAppliesInFollowSystemModeOnly() '!manager.dark()' returned FALSE. ()
+FAIL!  : ThemeContrastTests::watchesEndWithTheirManager() Compared values are not the same
+PASS   : ThemeContrastTests::gtkThemeNamesAreRecognised()
+PASS   : ThemeContrastTests::nativeReadingIsSafeHere()
+FAIL!  : ThemeContrastTests::windowSizeIsClampedToTheScreen() 'huge.finished' returned FALSE. ()
+PASS   : ThemeContrastTests::malformedWindowSizeIsRefused()
+Totals: 6 passed, 6 failed, 0 skipped, 0 blacklisted, 65059ms
+=== restored tip (rebuilt)
+Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 6753ms
+```
+
+With the base `main.cpp`, `--window-size 99999x99999` does not finish within the test's 60 s (audit finding 16).
+
+**Round 1, `ui/Theme.qml` reverted to `bdef861`** (`high_contrast_ui_tests.exe` with the four round-1 token functions):
+
+```
+FAIL!  : HighContrastUiTests::systemHighContrastIsFollowedWhileRunning() 'h.tokens->property("highContrast").toBool()' returned FALSE. ()
+FAIL!  : HighContrastUiTests::systemHighContrastPolarityPicksTheTokenSet() Compared values are not the same
+FAIL!  : HighContrastUiTests::pickerAlwaysOnOverridesAndFollowSystemReturns() 'h.tokens->property("highContrast").toBool()' returned FALSE. ()
+FAIL!  : HighContrastUiTests::contrastTokensReachTheInterfaceInEveryFamily() 'h.token("controlBorder")==colorOf(palette, "controlBorder")' returned FALSE. (slate-ice light)
+Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 113860ms
+```
+
+Passing on the base, as expected, because they test helpers or B8's parser rather than E6 behaviour: `raiseToContrastStopsAtTheFirstPassingMix`, `gtkThemeNamesAreRecognised`, `nativeReadingIsSafeHere` and `malformedWindowSizeIsRefused` (regression cover only). `paletteCardsUseTheFamilysControlBorder` compares with `preview(...).controlBorder`, a role that does not exist on the base, so it cannot pass there (the review's note; not reverted separately).
 
 ### Targeted `ctest` on the round-2 code (this PC, Windows, MSVC 2022, Qt 6.8.3 `msvc2022_64`)
 
