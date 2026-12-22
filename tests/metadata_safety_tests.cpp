@@ -8,6 +8,7 @@
 #include "glancelot/metadata_model.hpp"
 #include "glancelot/metadata_parser.hpp"
 #include "metadata_payload.hpp"
+#include <algorithm>
 
 using glancelot::MetadataRecord;
 
@@ -87,6 +88,13 @@ private slots:
     void webpChunkLengthWrapEnds();
     void outOfRangeRationalsFormatWithoutIntConversion();
     void parseFileWithHostileExifIsSafe();
+    void directoryCap_data();
+    void directoryCap();
+    void entryCap_data();
+    void entryCap();
+    void entryCapCountsTheWholeFile();
+    void itemCap_data();
+    void itemCap();
 };
 
 void MetadataSafetyTests::firstIfdOffsetNearIntMax_data() {
@@ -271,6 +279,103 @@ void MetadataSafetyTests::parseFileWithHostileExifIsSafe() {
     QCOMPARE(record.generation, quint64(7));
     QVERIFY(record.cameraMake.isEmpty());
     QVERIFY(!hasItem(record, QStringLiteral("Exif.Image.Make")));
+}
+
+// SAFETY-02 parser caps, at, below and above each limit. The data stays small for one file, and every case counts
+// what was read, never how long it took.
+using glancelot::detail::kMaxMetadataItems;
+using glancelot::detail::kMaxTiffDirectories;
+using glancelot::detail::kMaxTiffEntries;
+
+void MetadataSafetyTests::directoryCap_data() {
+    QTest::addColumn<int>("directories");
+    QTest::newRow("below") << kMaxTiffDirectories - 1;
+    QTest::newRow("at") << kMaxTiffDirectories;
+    QTest::newRow("above") << kMaxTiffDirectories + 1;
+}
+
+void MetadataSafetyTests::directoryCap() {
+    QFETCH(int, directories);
+    // A main directory that points to all the others; each of those holds one ISO value.
+    const int others = directories - 1;
+    const quint32 first = quint32(8 + 2 + others * 12 + 4);
+    constexpr quint32 otherSize = 2 + 12 + 4;
+    TiffBytes t;
+    t.header(8).u16(quint16(others));
+    for (int i = 0; i < others; ++i) t.entry(kExifPointer, kLong, 1, first + quint32(i) * otherSize);
+    t.u32(0);
+    for (int i = 0; i < others; ++i) t.u16(1).entry(kIso, kShort, 1, 100).u32(0);
+    QCOMPARE(parseHeader(t.bytes).items.size(), std::min(directories, kMaxTiffDirectories) - 1);
+}
+
+// A TIFF payload with one directory of `entries` entries; only the last one, the model, is a known tag.
+static QByteArray tiffWithModelLast(int entries) {
+    TiffBytes t;
+    t.header(8).u16(quint16(entries));
+    for (int i = 1; i < entries; ++i) t.entry(0xC000, kShort, 1, 0);
+    t.entryInline(kModel, kAscii, 4, QByteArray("Cam\0", 4));
+    t.u32(0);
+    return t.bytes;
+}
+
+void MetadataSafetyTests::entryCap_data() {
+    QTest::addColumn<int>("entries");
+    QTest::addColumn<bool>("lastRead");
+    QTest::newRow("below") << kMaxTiffEntries - 1 << true;
+    QTest::newRow("at") << kMaxTiffEntries << true;
+    QTest::newRow("above") << kMaxTiffEntries + 1 << false;
+}
+
+void MetadataSafetyTests::entryCap() {
+    QFETCH(int, entries);
+    QFETCH(bool, lastRead);
+    QCOMPARE(parseHeader(tiffWithModelLast(entries)).cameraModel, lastRead ? QStringLiteral("Cam") : QString());
+}
+
+void MetadataSafetyTests::entryCapCountsTheWholeFile() {
+    const auto pngWithTwoBlocks = [](int each) {
+        const QByteArray block = tiffWithModelLast(each);
+        const QByteArray chunk = be32(quint32(block.size())) + "eXIf" + block + be32(0);
+        return QByteArray("\x89PNG\r\n\x1a\n", 8) + chunk + chunk;
+    };
+    QCOMPARE(parseHeader(pngWithTwoBlocks(kMaxTiffEntries / 2)).items.size(), 2);
+    QCOMPARE(parseHeader(pngWithTwoBlocks(kMaxTiffEntries / 2 + 1)).items.size(), 1); // what was read first is kept
+}
+
+void MetadataSafetyTests::itemCap_data() {
+    QTest::addColumn<QString>("source");
+    QTest::addColumn<int>("items");
+    for (const char* source : {"tiff", "png text", "iptc", "xmp"})
+        for (const int items : {kMaxMetadataItems - 1, kMaxMetadataItems, kMaxMetadataItems + 1})
+            QTest::addRow("%s %d", source, items) << QString::fromLatin1(source) << items;
+}
+
+void MetadataSafetyTests::itemCap() {
+    QFETCH(QString, source);
+    QFETCH(int, items);
+    QByteArray bytes;
+    if (source == QLatin1String("tiff")) {
+        TiffBytes t;
+        t.header(8).u16(quint16(items));
+        for (int i = 0; i < items; ++i) t.entry(kIso, kShort, 1, 100);
+        bytes = t.u32(0).bytes;
+    } else if (source == QLatin1String("iptc")) { // several segments: one JPEG segment holds at most 64 KiB
+        bytes = QByteArray("\xFF\xD8", 2);
+        for (int left = items; left > 0; left -= 1000) {
+            QByteArray block("Photoshop 3.0\0", 14);
+            for (int i = 0; i < std::min(left, 1000); ++i) block += QByteArray("\x1C\x02\x19\x00\x01k", 6);
+            bytes += QByteArray("\xFF\xED", 2) + be32(quint32(block.size() + 2)).right(2) + block;
+        }
+    } else {
+        bytes = QByteArray("\x89PNG\r\n\x1a\n", 8);
+        const QByteArray text = be32(3) + "tEXt" + QByteArray("k\0v", 3) + be32(0);
+        if (source == QLatin1String("png text")) bytes += text.repeated(items);
+        else { // empty titles stay unset, so each one adds a row; XMP is read from a WebP chunk
+            const QByteArray xmp = "<x>" + QByteArray("<title/>").repeated(items) + "</x>";
+            bytes = "RIFF" + le32(quint32(xmp.size() + 12)) + "WEBPXMP " + le32(quint32(xmp.size())) + xmp;
+        }
+    }
+    QCOMPARE(parseHeader(bytes).items.size(), std::min(items, kMaxMetadataItems));
 }
 
 QTEST_MAIN(MetadataSafetyTests)
