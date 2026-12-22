@@ -1,15 +1,7 @@
 #pragma once
-// SAFETY-02: the QML engine never loads anything from another computer. ui/ shows file text literally
-// (tests/literal_text_ui_tests.cpp checks that); this is the second barrier, for an element that is missed.
-//
-//  - Network requests: every request the engine would send (images, fonts, QML, XMLHttpRequest, images inside
-//    marked-up text) fails before a connection is opened.
-//  - URLs the engine resolves (Image.source, Loader.source, imports, FontLoader): only the app's own resources,
-//    its image providers and files on this computer are accepted. A file on a network share is refused, except
-//    under the folders the app itself was started from, so an install on a share still finds its QML modules.
-//
-// It does not cover a network-share image inside marked-up text: Qt opens local-file URLs there itself, without
-// asking the engine. Photos are not affected: the decoder process opens them, never the QML engine.
+// SAFETY-02: a second barrier so the QML engine cannot load anything from the network. Two parts: a network manager
+// that refuses every request, and a URL check that accepts only the app's own resources and files on this computer.
+// Files under the folders the app was started from are accepted too. The decoder process opens photos, not the engine.
 #include <QCoreApplication>
 #include <QDir>
 #include <QLibraryInfo>
@@ -61,17 +53,25 @@ private:
     std::atomic_int refused{};
 };
 
-// True for a file URL that names another computer, in any spelling Qt turns into a \\host\share path.
 inline QString slashPath(const QUrl& url) { return url.toLocalFile().replace(QLatin1Char('\\'), QLatin1Char('/')); }
-inline bool isNetworkFile(const QUrl& url) { return slashPath(url).startsWith(QLatin1String("//")); }
+
+// On Windows only a drive-letter path counts as local.
+inline bool isLocalPath(const QString& path) {
+#ifdef Q_OS_WIN
+    return path.size() >= 3 && path[0].unicode() < 0x80 && path[0].isLetter() && path[1] == u':' && path[2] == u'/';
+#else
+    return !path.startsWith(QLatin1String("//"));
+#endif
+}
 
 inline bool engineMayLoad(const QUrl& url, const QStringList& ownFolders) {
     const QString scheme = url.scheme().toLower();
     if (scheme.isEmpty()) return url.host().isEmpty(); // relative; resolved against a URL that passes here too
     if (scheme == QLatin1String("qrc") || scheme == QLatin1String("image")) return true;
     if (scheme != QLatin1String("file")) return false;
-    if (!isNetworkFile(url)) return true;
-    const QString path = QDir::cleanPath(slashPath(url));
+    const QString decoded = slashPath(url);
+    const QString path = QDir::cleanPath(decoded);
+    if (isLocalPath(decoded) && isLocalPath(path)) return true;
     for (const QString& folder : ownFolders)
         if (path.startsWith(QDir::cleanPath(folder) + QLatin1Char('/'), Qt::CaseInsensitive)) return true;
     return false;

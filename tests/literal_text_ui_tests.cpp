@@ -88,6 +88,7 @@ QStringList literalTextProblems(const QString& file, const QString& source) {
     static const QSet<QString> labelled{"AbstractButton", "Button", "ToolButton", "RoundButton", "DelayButton", "TabButton", "CheckBox", "RadioButton",
         "Switch", "ItemDelegate", "CheckDelegate", "RadioDelegate", "SwitchDelegate", "SwipeDelegate", "MenuItem", "MenuBarItem", "ComboBox", "ToolTip"};
     static const QRegularExpression fixedPlaceholder(QStringLiteral("^(?:qsTr\\(\"\"\\)(?:\\.arg\\([\\w.]+\\.length\\))?|\"\")$"));
+    static const QRegularExpression loadsIntoCanvas(QStringLiteral("\\bloadImage\\b"));
     QStringList problems;
     const auto report = [&](const Element& e, const QString& what) { problems << QStringLiteral("ui/%1:%2 %3: %4").arg(file).arg(e.line).arg(e.type, what); };
     for (const Element& e : qmlElements(source)) {
@@ -105,6 +106,8 @@ QStringList literalTextProblems(const QString& file, const QString& source) {
         if (e.type == QLatin1String("Dialog") && e.value("header").isEmpty()) report(e, QStringLiteral("use UiDialog, whose title is literal"));
         if (e.type == QLatin1String("GroupBox") && e.value("label").isEmpty()) report(e, QStringLiteral("give it a label that sets \"textFormat: Text.PlainText\""));
         if (e.type.endsWith(QLatin1String("Menu")) && !e.value("title").isEmpty()) report(e, QStringLiteral("a submenu title uses a built-in label; open it from a CommandMenuItem"));
+        if (e.type == QLatin1String("AnimatedImage") || e.type == QLatin1String("ShaderEffect") || loadsIntoCanvas.match(e.own).hasMatch())
+            report(e, QStringLiteral("ui/ loads no files this way. Use Image, or ImageCanvas for photos"));
         const QString placeholder = e.value("placeholderText");
         if (!placeholder.isEmpty() && !fixedPlaceholder.match(placeholder).hasMatch())
             report(e, QStringLiteral("placeholderText is always drawn with formatting, so it must be fixed text: \"...\" or qsTr(\"...\")"));
@@ -230,6 +233,11 @@ private slots:
         row("placeholder", "UiTextField { placeholderText: name }", 1);
         row("placeholder with a name", "UiTextField { placeholderText: qsTr(\"In %1\").arg(name) }", 1);
         row("fixed placeholder", "UiTextField { placeholderText: qsTr(\"Search\") }", 0);
+        row("animated image", "Item { AnimatedImage { source: file } }", 1);
+        row("shader", "ShaderEffect { fragmentShader: file }", 1);
+        row("canvas image", "Canvas { Component.onCompleted: loadImage(file) }", 1);
+        row("canvas image in a handler", "Canvas { id: c; onPaint: { c.loadImage(file) } }", 1);
+        row("canvas without files", "Canvas { onPaint: { getContext(\"2d\").fill() } }", 0);
         row("after a regular expression", "Item { property string a: b.replace(/[\"/{]/g, \"}\")\n Text { text: a } }", 1);
         row("unbalanced", "Item { Item { }", 1);
     }
@@ -352,8 +360,32 @@ private slots:
         row("Page.qml", true);
         row("qrc:/brand/a.png", true);
         row("image://thumb/1/a", true);
+#ifdef Q_OS_WIN
+        constexpr bool onWindows = true;
+#else
+        constexpr bool onWindows = false;
+#endif
         row("file:///C:/photos/a.png", true);
-        row("file:///home/me/a.png", true);
+        row("file:///c%3A/photos/a.png", true);
+        row("file:///C:/photos/../a.png", true);
+        row("file:///home/me/a.png", !onWindows);
+        // On Windows only a drive letter is local.
+        row("file:///C:a.png", !onWindows);
+        row("file:///%3F%3F/C:/a.png", !onWindows);
+        row("file:///%5C%3F%3F%5CC:/a.png", false);
+        row("file:///%3F%3F%5CC:%5Ca.png", !onWindows);
+        row("file:///%3F%3F/UNC/server/share/a.png", !onWindows);
+        row("file:///%3F%3F/GLOBALROOT/a.png", !onWindows);
+        row("file:///x/../%3F%3F/C:/a.png", !onWindows);
+        row("file:////%3F/C:/a.png", false);
+        row("file:////./C:/a.png", false);
+        row("file:////%3F/GLOBALROOT/a.png", false);
+        row("file:////%3F/UNC/server/share/a.png", false);
+        row("file:///%5C%5C%3F%5CC:%5Ca.png", false);
+        row("file:///%5C%5C.%5CC:%5Ca.png", false);
+        row("file:///%5C/%3F/C:/a.png", false);
+        row("file:///%2F.%5CC:/a.png", false);
+        row("file:////C:/a.png", false);
         row("file://server/share/a.png", false);
         row("FILE://server/share/a.png", false);
         row("file:////server/share/a.png", false);

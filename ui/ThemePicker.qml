@@ -69,6 +69,7 @@ ColumnLayout {
         }
     }
     Label {
+        textFormat: Text.PlainText
         objectName: "highContrastPaletteNote"
         visible: Theme.highContrast
         Layout.fillWidth: true

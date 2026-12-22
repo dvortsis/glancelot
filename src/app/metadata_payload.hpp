@@ -14,6 +14,13 @@ namespace glancelot::detail {
 inline constexpr int kMaxTiffDirectories = 256;
 inline constexpr int kMaxTiffEntries = 16384;
 inline constexpr int kMaxMetadataItems = 4096;
+// XMP is counted before it is parsed, and a packet that passes a limit is skipped whole. Camera Raw writes some
+// hundred attributes on one element. The per-file limits count all packets of a file together.
+inline constexpr int kMaxXmpElementAttributes = 1024;
+inline constexpr int kMaxXmpAttributes = 16384;
+inline constexpr int kMaxXmpElementNamespaces = 128;
+inline constexpr int kMaxXmpNamespaces = 1024;
+inline constexpr int kMaxXmpNamespaceLookups = 1 << 22; // names, each times the declarations before it
 void parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record);
 
 } // namespace glancelot::detail

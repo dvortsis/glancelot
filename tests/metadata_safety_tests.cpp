@@ -9,6 +9,8 @@
 #include "glancelot/metadata_parser.hpp"
 #include "metadata_payload.hpp"
 #include <algorithm>
+#include <QStringConverter>
+#include <utility>
 
 using glancelot::MetadataRecord;
 
@@ -93,8 +95,18 @@ private slots:
     void entryCap_data();
     void entryCap();
     void entryCapCountsTheWholeFile();
+    void directoryCapCountsTheWholeFile();
     void itemCap_data();
     void itemCap();
+    void xmpLimits_data();
+    void xmpLimits();
+    void xmpMarkupIsCountedAsTheParserReadsIt_data();
+    void xmpMarkupIsCountedAsTheParserReadsIt();
+    void xmpLimitsCountTheWholeFile();
+    void xmpNamespaceLookups_data();
+    void xmpNamespaceLookups();
+    void xmpSkippedKeepsOtherMetadata();
+    void largeRealisticXmpIsRead();
 };
 
 void MetadataSafetyTests::firstIfdOffsetNearIntMax_data() {
@@ -294,9 +306,8 @@ void MetadataSafetyTests::directoryCap_data() {
     QTest::newRow("above") << kMaxTiffDirectories + 1;
 }
 
-void MetadataSafetyTests::directoryCap() {
-    QFETCH(int, directories);
-    // A main directory that points to all the others; each of those holds one ISO value.
+// A main directory that points to all the others; each of those holds one ISO value.
+static QByteArray tiffWithDirectories(int directories) {
     const int others = directories - 1;
     const quint32 first = quint32(8 + 2 + others * 12 + 4);
     constexpr quint32 otherSize = 2 + 12 + 4;
@@ -305,7 +316,23 @@ void MetadataSafetyTests::directoryCap() {
     for (int i = 0; i < others; ++i) t.entry(kExifPointer, kLong, 1, first + quint32(i) * otherSize);
     t.u32(0);
     for (int i = 0; i < others; ++i) t.u16(1).entry(kIso, kShort, 1, 100).u32(0);
-    QCOMPARE(parseHeader(t.bytes).items.size(), std::min(directories, kMaxTiffDirectories) - 1);
+    return t.bytes;
+}
+
+void MetadataSafetyTests::directoryCap() {
+    QFETCH(int, directories);
+    QCOMPARE(parseHeader(tiffWithDirectories(directories)).items.size(), std::min(directories, kMaxTiffDirectories) - 1);
+}
+
+void MetadataSafetyTests::directoryCapCountsTheWholeFile() {
+    const auto pngWithTwoBlocks = [](int each) {
+        const QByteArray block = tiffWithDirectories(each);
+        const QByteArray chunk = be32(quint32(block.size())) + "eXIf" + block + be32(0);
+        return QByteArray("\x89PNG\r\n\x1a\n", 8) + chunk + chunk;
+    };
+    // Each block has one main directory without a value of its own.
+    QCOMPARE(parseHeader(pngWithTwoBlocks(kMaxTiffDirectories / 2)).items.size(), kMaxTiffDirectories - 2);
+    QCOMPARE(parseHeader(pngWithTwoBlocks(kMaxTiffDirectories / 2 + 1)).items.size(), kMaxTiffDirectories - 2);
 }
 
 // A TIFF payload with one directory of `entries` entries; only the last one, the model, is a known tag.
@@ -376,6 +403,142 @@ void MetadataSafetyTests::itemCap() {
         }
     }
     QCOMPARE(parseHeader(bytes).items.size(), std::min(items, kMaxMetadataItems));
+}
+
+// XMP limits. A packet within them gives its title; one over a limit is skipped whole.
+using glancelot::detail::kMaxXmpAttributes;
+using glancelot::detail::kMaxXmpElementAttributes;
+using glancelot::detail::kMaxXmpElementNamespaces;
+using glancelot::detail::kMaxXmpNamespaces;
+
+static QByteArray webpChunk(const char* type, const QByteArray& data) {
+    return type + le32(quint32(data.size())) + data + QByteArray(data.size() % 2, '\0');
+}
+static QByteArray webp(const QByteArray& chunks) { return "RIFF" + le32(quint32(chunks.size() + 4)) + "WEBP" + chunks; }
+static QByteArray attributes(int count, const char* pattern = " a%1=\"\"") {
+    QString all;
+    for (int i = 0; i < count; ++i) all += QString::fromLatin1(pattern).arg(i);
+    return all.toUtf8();
+}
+static bool titleIsRead(const QByteArray& xmp) { return parseHeader(webp(webpChunk("XMP ", xmp))).iptcTitle == QLatin1String("Kept"); }
+static const QByteArray kTitle = "<title>Kept</title></x>";
+
+void MetadataSafetyTests::xmpLimits_data() {
+    QTest::addColumn<QByteArray>("xmp");
+    QTest::addColumn<bool>("read");
+    const char* const declaration = " xmlns:n%1=\"u\"";
+    const auto elements = [](int total, int each, const char* pattern) {
+        QByteArray all;
+        for (int left = total; left > 0; left -= each) all += "<e" + attributes(std::min(left, each), pattern) + "/>";
+        return all;
+    };
+    for (const int step : {-1, 0, 1}) {
+        const char* const where = step < 0 ? "below" : step == 0 ? "at" : "above";
+        QTest::addRow("attributes on one element, %s", where) << "<x" + attributes(kMaxXmpElementAttributes + step) + ">" + kTitle << (step <= 0);
+        QTest::addRow("attributes in all, %s", where) << "<x>" + elements(kMaxXmpAttributes + step, 500, " a%1=\"\"") + kTitle << (step <= 0);
+        QTest::addRow("namespaces on one element, %s", where) << "<x" + attributes(kMaxXmpElementNamespaces + step, declaration) + ">" + kTitle << (step <= 0);
+        QTest::addRow("namespaces in all, %s", where) << "<x>" + elements(kMaxXmpNamespaces + step, 100, declaration) + kTitle << (step <= 0);
+    }
+}
+
+void MetadataSafetyTests::xmpLimits() {
+    QFETCH(QByteArray, xmp);
+    QFETCH(bool, read);
+    QCOMPARE(titleIsRead(xmp), read);
+}
+
+void MetadataSafetyTests::xmpMarkupIsCountedAsTheParserReadsIt_data() {
+    QTest::addColumn<QByteArray>("xmp");
+    QTest::addColumn<bool>("read");
+    // Each prefix is well-formed markup that could make a careless count lose its place before the element that follows.
+    const QByteArray most = "<e" + attributes(kMaxXmpElementAttributes) + "/>";
+    const QByteArray tooMany = "<e" + attributes(kMaxXmpElementAttributes + 1) + "/>";
+    const QList<std::pair<const char*, QByteArray>> prefixes{
+        {"comment with quotes and tags", "<!-- \" ' <a b=\"> -->"}, {"comment that looks closed", "<!--> <e ' -->"},
+        {"CDATA with a comment start", "<![CDATA[ <!-- \" ]] > ]]>"}, {"instruction with quotes", "<?p \" ' <!-- ?>"},
+        {"value with markup", "<v a=\"> <!-- ' /> ]]>\" b='\" >'/>"}, {"quotes in text", "\" ' > = &quot; &#60;!--"},
+        {"entity in a value", "<v a=\"&quot; &gt; &lt;!--\"/>"}, {"end tag with a space", "<v></v >"},
+        {"spaces round the equals sign", "<v a = \"x\" b\n=\t'y'/>"}};
+    for (const auto& [name, prefix] : prefixes) {
+        QTest::addRow("%s, at the limit", name) << "<x>" + prefix + most + kTitle << true;
+        QTest::addRow("%s, over the limit", name) << "<x>" + prefix + tooMany + kTitle << false;
+    }
+    const QByteArray equals(kMaxXmpAttributes + 1, '=');
+    QTest::newRow("equals signs that are no attributes")
+        << "<x a=\"" + equals + "\"><!--" + equals + "--><![CDATA[" + equals + "]]><?p " + equals + "?>" + equals + kTitle << true;
+    QTest::newRow("XML declaration, at the limit") << "<?xml version=\"1.0\" encoding='UTF-8'?><x>" + most + kTitle << true;
+    QTest::newRow("XML declaration, over the limit") << "<?xml version=\"1.0\" encoding='UTF-8'?><x>" + tooMany + kTitle << false;
+    const auto utf16 = [](const QByteArray& xmp) {
+        QStringEncoder encode(QStringConverter::Utf16LE, QStringConverter::Flag::WriteBom);
+        const QByteArray bytes = encode(QString::fromUtf8(xmp));
+        return bytes;
+    };
+    QTest::newRow("UTF-16, at the limit") << utf16("<x>" + most + kTitle) << true;
+    QTest::newRow("UTF-16, over the limit") << utf16("<x>" + tooMany + kTitle) << false;
+    QTest::newRow("document type") << QByteArray("<!DOCTYPE x [<!ENTITY t \"Kept\">]><x><title>&t;</title></x>") << false;
+}
+
+void MetadataSafetyTests::xmpMarkupIsCountedAsTheParserReadsIt() {
+    QFETCH(QByteArray, xmp);
+    QFETCH(bool, read);
+    QCOMPARE(titleIsRead(xmp), read);
+}
+
+void MetadataSafetyTests::xmpLimitsCountTheWholeFile() {
+    QByteArray half = "<x>";
+    for (int left = kMaxXmpAttributes / 2; left > 0; left -= 512) half += "<e" + attributes(512) + "/>";
+    const auto both = [&](const QByteArray& second) {
+        return parseHeader(webp(webpChunk("XMP ", half + "</x>") + webpChunk("XMP ", second))).iptcTitle;
+    };
+    QCOMPARE(both(half + kTitle), QStringLiteral("Kept"));
+    QCOMPARE(both(half + "<e a=\"\"/>" + kTitle), QString());
+}
+
+void MetadataSafetyTests::xmpNamespaceLookups_data() {
+    QTest::addColumn<int>("extra");
+    QTest::addColumn<bool>("read");
+    QTest::newRow("below") << -1 << true;
+    QTest::newRow("at") << 0 << true;
+    QTest::newRow("above") << 1 << false;
+}
+
+void MetadataSafetyTests::xmpNamespaceLookups() {
+    QFETCH(int, extra);
+    QFETCH(bool, read);
+    // 128 declarations on the root, so every name after them counts 128. The root itself is 129 names.
+    constexpr int each = kMaxXmpElementNamespaces;
+    const int names = glancelot::detail::kMaxXmpNamespaceLookups / each - (1 + each) - 1 /* title */ + extra;
+    const QByteArray xmp = "<x" + attributes(each, " xmlns:n%1=\"u\"") + ">" + QByteArray("<e a=\"\"/>").repeated(names / 2) + QByteArray("<e/>").repeated(names % 2);
+    QCOMPARE(titleIsRead(xmp + kTitle), read);
+}
+
+void MetadataSafetyTests::xmpSkippedKeepsOtherMetadata() {
+    TiffBytes exif;
+    exif.header(8).u16(1).entryInline(kModel, kAscii, 4, QByteArray("Cam\0", 4)).u32(0);
+    const auto record = parseHeader(webp(webpChunk("XMP ", "<x" + attributes(kMaxXmpElementAttributes + 1) + ">" + kTitle) + webpChunk("EXIF", exif.bytes)));
+    QCOMPARE(record.cameraModel, QStringLiteral("Cam"));
+    QCOMPARE(record.items.size(), 1);
+}
+
+// As large as the 256 KiB the parser reads allows: develop settings as attributes, many schemas and a long history.
+void MetadataSafetyTests::largeRealisticXmpIsRead() {
+    QByteArray xmp = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n"
+                     "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n<rdf:Description rdf:about=\"\""
+                     " xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xmpMM=\"http://ns.adobe.com/xap/1.0/mm/\""
+                     " xmlns:stEvt=\"http://ns.adobe.com/xap/1.0/sType/ResourceEvent#\" xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"";
+    xmp += attributes(40, " xmlns:schema%1=\"http://example.com/schema/%1/\"") + attributes(600, "\n crs:Setting%1=\"+%1\"") + ">\n<xmpMM:History><rdf:Seq>\n";
+    int events = 0;
+    for (; xmp.size() < 250 * 1024; ++events)
+        xmp += "<rdf:li stEvt:action=\"saved\" stEvt:instanceID=\"xmp.iid:" + QByteArray::number(events) + "\" stEvt:when=\"2026-12-22T10:00:00\" stEvt:changed=\"/\"/>\n";
+    xmp += "</rdf:Seq></xmpMM:History>\n<dc:title>A title</dc:title><dc:creator>A creator</dc:creator><dc:description>a = b</dc:description><dc:rights>Rights</dc:rights>"
+           "</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end=\"w\"?>";
+    QVERIFY(events > 1500);
+    const auto record = parseHeader(webp(webpChunk("XMP ", xmp)));
+    QCOMPARE(record.items.size(), 4);
+    QCOMPARE(record.iptcTitle, QStringLiteral("A title"));
+    QCOMPARE(record.iptcCreator, QStringLiteral("A creator"));
+    QCOMPARE(record.iptcDescription, QStringLiteral("a = b"));
+    QCOMPARE(record.iptcCopyright, QStringLiteral("Rights"));
 }
 
 QTEST_MAIN(MetadataSafetyTests)
