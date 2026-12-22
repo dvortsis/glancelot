@@ -12,12 +12,12 @@ The packet puts one supported-format list in both processes and takes a RAW phot
 
 | Question | Result |
 | --- | --- |
-| Same list as before | `src/app/image_formats.hpp:13` holds the 11 names of the two old checks in `src/worker/main.cpp`. The order of calls there is equivalent |
+| Same list as before | `src/app/image_formats.hpp:12` holds the 11 names of the two old checks in `src/worker/main.cpp`. The order of calls there is equivalent |
 | All readers in the viewer | The three `QImageReader` uses in `src/app` (two in `animation_controller.cpp`, one in `metadata_parser.cpp`) use the list. The QML `Image` items show thumbnails from the decoder process or built-in artwork |
 | RAW names | The 12 names in `RawPreviewExtractor` and in `src/core/navigation.cpp` are the same. Upper case works. The last extension counts: `x.nef.jpg` is a JPEG and `x.jpg.nef` is a NEF. A PNG without an extension is still read by content |
 | A file that changes on disk | Page 70 of a 70-page TIFF is read again when shown. When an unlisted format has replaced the file, the new code keeps the last image |
 | Header reading | From reading: every access is bounds-checked, offsets are 64-bit, a side over 1,000,000 is refused, and it stops at 32 directories and 4,096 entries |
-| Damaged headers | 18 built files, nine kinds in both byte orders or cut short (directories that point at themselves, offsets at the 32-bit limit, 65,535 entries, 200 chained directories, zero divisors), and 60,000 random ones, under AddressSanitizer with the read limit set to the file size: no report, no crash, no hang. In the Release build the slowest built file took 1.1 ms |
+| Damaged headers | 18 built files: eight kinds in both byte orders and two cut short (directories that point at themselves, offsets at the 32-bit limit, 65,535 entries, 200 chained directories, zero divisors), and 60,000 random ones (469 of them gave a size), under AddressSanitizer with the read limit set to the file size: no report, no crash, no hang. In the Release build the slowest built file took 1.1 ms |
 | Turned photo | 6000x4000 with orientation 6 displays as 4000x6000, in both byte orders |
 | Grant | Eight files, all granted |
 
