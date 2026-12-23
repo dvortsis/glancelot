@@ -436,10 +436,12 @@ struct ViewerController::Private {
                             quietDecode=background;decode(path,token);
                         };
                         cacheReuseAllowed=false;
-                        if(refinementPending&&decodeClient.active()) { // its Full first gives back its memory
-                            decodeClient.cancel([this,refresh]{notifyIoStatsChanged();refresh();});
-                            cancel();refinementPending=true;
-                        } else {cancel();refresh();}
+                        // The decoder before it ends first, also one that has delivered its picture and is only on its way out:
+                        // two decodes of one photo never overlap.
+                        const bool ending=decodeClient.active(),refining=refinementPending;
+                        if(ending)decodeClient.cancel([this,refresh]{notifyIoStatsChanged();refresh();});
+                        cancel();refinementPending=refining;
+                        if(!ending)refresh();
                     }
                 }
             }

@@ -134,6 +134,7 @@ private:
     qint64 admittedBytes{};
     DecodeTier admittedTier{DecodeTier::Full};
     QSize admittedSource;
+    QSize admittedSize;                // of the picture itself
     QByteArray output;
     QTimer deadline;
 };

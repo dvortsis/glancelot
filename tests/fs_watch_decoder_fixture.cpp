@@ -108,8 +108,16 @@ int main(int argc,char** argv) {
     if(config.contains("decodedSourceWidth")){config["width"]=config.value("decodedSourceWidth");}
     QJsonObject reply=describe({{"phase","decoded"},{"stride",width*4},{"color",config.value("description").toString("sRGB fixture")},{"tagged",config.value("tagged").toBool()}});
     if(!config.value("omitSourceToken").toBool())reply["sourceToken"]=token();
+    if(config.value("decodedSwapped").toBool()){reply["width"]=height;reply["height"]=width;reply["stride"]=height*4;} // as many bytes, on its side
+    if(config.contains("decodedFinal"))reply["final"]=config.value("decodedFinal");
     if(!send(reply))return 3;
-    char ack[16]{};const bool acknowledged=std::fgets(ack,sizeof(ack),stdin);
+    char ack[16]{};bool acknowledged=std::fgets(ack,sizeof(ack),stdin);
+    if(config.contains("repeatColor")) { // the same tier once more, in another colour, after the first was taken
+        image.fill(QColor(config.value("repeatColor").toString()));std::memcpy(memory.data(),image.constBits(),size_t(image.sizeInBytes()));
+        if(!send(reply))return 3;
+        acknowledged=std::fgets(ack,sizeof(ack),stdin);
+        while(config.value("neverEnds").toBool()&&std::fgets(ack,sizeof(ack),stdin)){}
+    }
     dieAt("acknowledged");
     return acknowledged?0:3;
 }
