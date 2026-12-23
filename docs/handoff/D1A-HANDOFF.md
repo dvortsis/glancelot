@@ -436,7 +436,7 @@ New tests, and what was taken out to see each one fail:
 
 | Point | What was done |
 | --- | --- |
-| C1, a reference is lost to its own full detail when both don't fit | The budget is counted with the whole photo in place of its first step, shared pixels once, and only then does a holder take it. Without room it keeps its first step, and it is never closed to make room for its own full detail. When room is freed (the output is unpinned or follows again), it gets the full detail by itself |
+| C1, a reference is lost to its own full detail when both don't fit | The budget is counted with the whole photo in place of its first step, shared pixels once, and only then does a holder take it. Without room it keeps its first step, and it is never closed to make room for its own full detail. When room is freed (the output is unpinned or follows again), it gets the full detail by itself; one case was missing, see "After the fourth review" |
 | 341 of 256 MiB held after a pin went (note 1) | A reference that shared the pixels of that pin goes too |
 | C2, two protections of the canvas without a test | `aFullPhotoThatWaitsTriesAgainByItself`, `aTextureTheCardRefusesCostsNothing`. The second has a switch in `ImageCanvas` that only this test program is built with |
 | A copy that waits while the photo is loaded again and that fails | It ends, and the status says that nothing was copied. The clipboard isn't touched later either |
@@ -459,7 +459,7 @@ the copy of a photo from the cache                        aCopyWaitsForThePhotoF
 the note about the smaller reference                      aReferenceKeepsItsFirstStepBesideTheOutput (2 of 2)
 ```
 
-One removal went unnoticed: `fail()` clearing a waiting copy before `cancel()` does. The clipboard is safe without it, because `cancel()` drops the copy as well; only a wrong message would come later. `aCopyEndsWithAFailedReload` now checks for that message too. It passes, but the removal was not tried again, because the gate needed the PC.
+One removal went unnoticed: `fail()` clearing a waiting copy before `cancel()` does. The clipboard is safe without it, because `cancel()` drops the copy as well; only a wrong message would come later. `aCopyEndsWithAFailedReload` now checks for that message too. The removal was tried again after the fourth review, and it fails then.
 
 `own_plugins_tests`, `perf_enum_tests`, `translation_coverage_ui_tests` and `command_handlers_ui_tests` were not finished here for the same reason; the hosted `viewer` job runs them.
 
@@ -481,6 +481,37 @@ resource_ledger_tests       Totals: 38 passed, 0 failed, 0 skipped, 0 blackliste
 monitor_customization_tests Totals: 36 passed, 0 failed, 0 skipped, 0 blacklisted, 9166ms
 format_tests                Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 9431ms
 diagnostics_tests           Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 39932ms
+```
+
+### After the fourth review
+
+`docs/verification/D1A-REVIEW-R4.md` on `claude/review-d1a-r4` asked for two changes at `bf46dc5`. `main` with batch 8 (`ae63f05`) is merged too, without a conflict.
+
+| Point | What was done |
+| --- | --- |
+| 1, a reference stays soft after its own photo is pinned on the output | Whole pixels that one holder has serve every holder of that photo (`sharePixels()`): when a photo is pinned, taken as the reference, or arrives. `testWholePixelsServeEveryHolder`, `aReferenceGetsFullDetailWhenThereIsRoom`; `testBudgetHoldsInAnyOrder` checks it after each random step |
+| 2, `heldChanged()` in `fail()` has no test | `aPinnedPhotoBesideOneThatFails`, the reviewer's probe |
+
+None of the points that don't block was a matter of a line or two, so they stay as the review describes them. While the output is closed but keeps its pin, the reference can stay soft (note 5).
+
+Sharing when a photo arrives was not taken out yet, and the whole `decode_tier` was not run again: the gate needed the PC.
+
+What was taken out, once each:
+
+```
+taken out                                      failed
+sharing when a photo is pinned                 testWholePixelsServeEveryHolder and random runs, 13 cases; aReferenceGetsFullDetailWhenThereIsRoom (pin the photo on screen)
+sharing when a photo becomes the reference     testWholePixelsServeEveryHolder and random runs, 15 cases
+heldChanged() in fail()                        aPinnedPhotoBesideOneThatFails
+fail() ending a waiting copy (round 3)         aCopyEndsWithAFailedReload, 2 rows
+```
+
+Test output (Windows, offscreen):
+
+```
+monitor_output_tests  Totals: 72 passed, 0 failed, 2 skipped, 0 blacklisted, 2868ms
+photo_canvas_tests    Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 5011ms
+decode_tier_tests     Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 15899ms   (only the new cases and two older ones)
 ```
 
 ### Failure and cancellation cases covered
