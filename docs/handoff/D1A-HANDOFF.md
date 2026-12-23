@@ -4,7 +4,7 @@ Packet D1A comes as two stacked pull requests. This is part 1, PR 67. Part 2 (PR
 
 ## Part 1: decode tiers behind a switch (PR 67)
 
-- **Branch:** `claude/d1a-decode-tier`. Code and tests as of `2a1b0f2`; what follows it only adds this document. `2a1b0f2` itself changes one test and no product code against `19ebc31`.
+- **Branch:** `claude/d1a-decode-tier`. Code and tests as of `d58e10e`; what follows it only adds this document.
 - **Base:** `4f2775846c4784236226554d2b0d89fba46438cf` (`main` after batch 5; not stacked).
 - **What changes for the user:** nothing. `DecodeLadder::enabled` is false, and one full decode runs per photo as before. One new message exists for a viewer and a decoder of different versions, which happens only in a broken installation.
 
@@ -12,14 +12,14 @@ Packet D1A comes as two stacked pull requests. This is part 1, PR 67. Part 2 (PR
 
 1. `DecodeClient::start` retires a session that is still live, also when it is called from inside the decoded handler.
 2. The protocol between viewer and decoder has a version, which is checked before anything else.
-3. The decoder accepts `--tier fit --edge <bucket>`, and `--tier full`. It says before it decodes how large the photo is and whether its codec scales. The viewer may raise a Fit to Full in its reply, never the other way round, and checks memory again for the full size.
+3. The decoder accepts `--tier fit --edge <bucket>` and `--tier preview`. The whole photo has no tier argument. It says before it decodes how large the photo is and whether its codec scales. The viewer may raise a Fit to Full in its reply, never the other way round, and checks memory again for the full size.
 4. The cache key names the tier and the bucket. A higher tier meets a lower request, and an insert never replaces a higher tier of the same photo.
 5. The controller asks for a Fit, shows it, then asks for the Full. Generation, source revision and tier decide whether a result may be shown. `DisplayManager` refuses a lower tier of the same generation too.
 6. A Full that fails leaves the Fit on screen with the reason in the status. A Fit that fails goes on to the Full.
 
 ### Files
 
-`git diff --name-only 4f27758..2a1b0f2` against the grant:
+`git diff --name-only 4f27758..d58e10e` against the grant:
 
 | Files | Grant |
 | --- | --- |
@@ -31,16 +31,18 @@ Packet D1A comes as two stacked pull requests. This is part 1, PR 67. Part 2 (PR
 
 ### Test output
 
-Built and run on Windows from a clean configure of `19ebc31` (`decode_tier_tests` again at `2a1b0f2`), offscreen, one program at a time:
+Built and run on Windows from a clean configure of `d58e10e`, offscreen, one program at a time:
 
 ```
-decode_tier_tests    Totals: 50 passed, 0 failed, 0 skipped, 0 blacklisted, 47698ms
-cache_tests          Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 8264ms
-decode_client_tests  Totals: 16 passed, 0 failed, 0 skipped, 0 blacklisted, 12383ms
-fs_watch_tests       Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 105109ms
-late_baseline_tests  Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 2063ms
-format_tests         Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 10411ms
+decode_tier_tests    Totals: 54 passed, 0 failed, 0 skipped, 0 blacklisted, 59413ms
+cache_tests          Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 10661ms
+decode_client_tests  Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 12126ms
+fs_watch_tests       Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 120830ms
+late_baseline_tests  Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 1899ms
+format_tests         Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 9505ms
 ```
+
+`decode_client_tests` failed once in between: `startFromTheDecodedHandlerLeavesNoWorker` counted the leases a moment before the event loop had given the last one back. It waits for that now.
 
 No baseline failures in these programs. The whole suite was not run here; the hosted `viewer` and `linux-viewer` jobs run it on the pull request.
 
@@ -88,8 +90,27 @@ Part 2 shortens the last column, moves the copying of the pixels off the interfa
 
 - **The ladder runs only where it pays:** the codec scales while it decodes (JPEG), and the photo has at least twice the pixels of the Fit. Otherwise the decoder that is already running is told to decode the full photo. The alternative, always two decodes, does the work of a PNG or a small photo twice.
 - **Every tier of the photo on screen runs at `Foreground`** (agreed with the lead, Amendment 1). At `Visible` it would stay scaled while two background jobs run.
-- **A refresh waits until the Full it replaces is gone,** so two decodes of one photo never overlap.
+- **A refresh waits until the decoder before it has ended,** in every case, so two decodes of one photo never overlap. Until the review this held only while a Full was still decoding: a decoder that had just delivered its picture could still be ending (see "After the review").
 - **The tests set the memory allowance themselves,** through `DecodeLadder::memoryLimit`, so that they don't depend on what else runs on the PC.
+
+### After the review
+
+`docs/verification/D1A-REVIEW.md` on `claude/review-d1a` asked for changes at `b82a48d`.
+
+| Point | What was done |
+| --- | --- |
+| B1, `aLateBaselineRefreshesWithoutGoingDown` fails in 8 of 20 runs | **The product was wrong.** The refresh started while the decoder that had delivered the Full was still ending. It now waits for that one too. 8 of 20 runs failed before (the review), 25 of 25 are clean after it, and 60 of 60 on a second round, each a process of its own, while other builds ran on the PC. |
+| B2, open acceptance | The list of the whole contract, item by item, is in part 2 (PR 69), where the ladder is on. New here: a result that comes twice (`aResultThatComesTwiceIsDropped`). |
+| 1, a refusal reaches a session started meanwhile | Fixed. `aRefusalNeverReachesTheSessionStartedMeanwhile` |
+| 2, 3 and 4, only with the ladder on | Part 2 |
+| 5, arguments of the decoder | Corrected above |
+| 6, a late baseline spares a photo too large for the cache a second decode | True, and meant so. It is the one difference with the ladder off, besides the wait in B1. |
+| 7, checks that no test noticed | `final` and the size of a Full: new rows of `theClientChecksWhatTheWorkerSays`. The others are in part 2. |
+| 8, a Fit with its sides swapped | Refused now: the picture must have the sides that the probe named. New rows. |
+| 9, a line that is a JSON array | An invalid response now. `aLineThatIsNoObjectIsRejected` |
+| 10, a Fit that is published again | Part 2 |
+
+**For the merge of `main`** (PRs 58 and 61 change `main()` of the decoder): the new `main()` must keep `diagnostics::Session` before the `QCoreApplication` and `setLibraryPaths` right after it. Two tests on that branch start the real decoder and fail without them: `tests/diagnostics_tests.cpp` (the crash of the decoder leaves a report) and `decoder` in `tests/own_plugins_tests.cpp`.
 
 ### Open questions for the lead
 
@@ -97,6 +118,7 @@ None.
 
 ### Known limits and unverified
 
+- **A file that hangs.** The refresh starts when the old decoder has ended, and Windows ends a process only when its read is over. On a network drive that doesn't answer, the refresh waits as long as that takes.
 - **Position of a scaled JPEG.** If the width or height is not a multiple of eight, the Fit is out of place by up to one pixel at the far side (measured: 0.47 pixels for 3997 by 2999 at 2048). Nobody sees it with the ladder off. Part 2 corrects it, and has the test.
 - **Merging.** `git merge-tree` against `main` is clean. Conflicts are expected with PR 55 (`CMakeLists.txt`, `viewer_controller.cpp`), PR 58 (`CMakeLists.txt`, `src/worker/main.cpp`) and PR 61 (`src/worker/main.cpp`), and with PRs 24, 27, 66 and 68 in `CMakeLists.txt` only. PR 24 and 27 also conflict in `cmake/ViewerSources.cmake`, and PR 12 in `ui/PhotoGrid.qml`; this branch does not touch either file, so those conflicts come from `main`.
 - **Not run:** the full gate, and anything on a hard disk or on a real camera's files. All photos were generated.
