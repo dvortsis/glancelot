@@ -3,8 +3,9 @@
 - **Branch:** `claude/c1a-xmp-engine`
 - **PR:** [dvortsis/glancelot#66](https://github.com/dvortsis/glancelot/pull/66)
 - **Exact base:** `76b9467a3c19808c45066c78517523d560ede75b`, `main`
-- **Code tip:** `3fccb5d`. The commits after it change documents only.
+- **Code tip:** `26815b1`, with `main` at `55f646d` merged in. The conflict was in `CMakeLists.txt`: both include lines stay. The commits after it change documents only.
 - **Round 2:** answers `docs/verification/C1A-REVIEW.md` at `125b365` (review of `499f709`). See "What changed after the review".
+- **Round 4:** answers `docs/verification/C1A-REVIEW-R2.md` at `526c7e5` (review of `ac7fef5`). See "What changed after the second review".
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## What it is
@@ -76,13 +77,24 @@ What a file means. "Ours" is `RatingBeforeReject`: 0 to 5, or a value that can't
 | -1 | none, 0 or -1 | none | Rejected by another program, such as darktable. Its stars, if there were any, are lost |
 | -1 | 1 | any | **Not rejected**, because the marks contradict each other. Shown as a pick. The stars are ours, or 0; `conflicting` |
 | none, 0 to 5 | -1 | none | Rejected by another program, such as Lightroom. The stars are shown |
-| none, 0 to 5 | -1 | present | **Not rejected**: another program has changed the rating since. Its rating counts |
-| none, 0 to 5 | 1 | any | Picked, with its stars |
-| none, 0 to 5 | none or 0 | any | No flag, with its stars |
+| 0 to 5 | -1 | present | **Not rejected**: another program has changed the rating since. Its rating counts |
+| none | -1 | present | **Not rejected**: another program has removed the rating. The stars are ours |
+| none, 0 to 5 | 1 | any | Picked, with its stars, or ours if there is no rating |
+| none, 0 to 5 | none or 0 | any | No flag, with its stars, or ours if there is no rating |
 
 A pick of 0 only says that no flag is set, and Lightroom writes it by default. So it doesn't lift a rating of -1 (lead decision, December 23).
 
 Also **not rejected**, with `conflicting`: two different ratings or picks of which one is -1, a rating or pick beside a -1 that can't be read, and `pick="-1"` with `good="true"`.
+
+**A photo is reported as rejected only if that can be ended.** Otherwise it isn't rejected, `conflicting` is set, and `editRefusal` has the reason:
+
+- The file is about two subjects or has two `rdf:RDF`. Such a file is always `conflicting`.
+- The rating, the pick, `good` or `RatingBeforeReject` has a qualifier, a comment or a child that an edit would lose.
+- The file is so near a limit that the edit doesn't fit. The engine then tries out stars with no flag, and stars with a pick. This can hide a rejection that "no flag" alone could end; erring that way deletes nothing.
+
+For the same reason, `rewrite` refuses to reject a photo if it couldn't end the rejection afterwards.
+
+**Rejected, with stars:** `Marks::rejectedWithStars()`. Lightroom keeps the stars of a rejected photo. A photo that was rejected here and then rated by a program that drops our property looks exactly the same.
 
 What each action does to any row. "The stars" are those the table gives, shown or not.
 
@@ -90,9 +102,9 @@ What each action does to any row. "The stars" are those the table gives, shown o
 |---|---|---|---|
 | Stars n | n | a -1 becomes 0, good removed; a pick stays | removed |
 | Reject | -1 | -1, `false` | the stars, or those given with the edit |
-| Pick | -1 becomes the stars | 1, `true` | removed |
-| No flag | -1 becomes the stars | 0 where there is one, good removed | removed |
-| Label only, rating isn't -1, ours is present | unchanged | a -1 becomes 0, good removed | removed |
+| Pick | -1 becomes the stars; none does if ours has any | 1, `true` | removed |
+| No flag | -1 becomes the stars; none does if ours has any | 0 where there is one, good removed | removed |
+| Label only, rating isn't -1, ours is present, everything can be read and edited | unchanged; none becomes the stars, if ours has any | a -1 becomes 0, good removed | removed |
 | Label only, anything else | unchanged | unchanged | unchanged |
 
 `rejectionTable` tests all 256 combinations of rating (none, 0 to 5, -1), pick (none, 0, 1, -1) and ours (none, 0 to 5, invalid), with eight actions on each.
@@ -134,8 +146,8 @@ What each action does to any row. "The stars" are those the table gives, shown o
 - A new sidecar is `IMG.xmp`, as Lightroom and Capture One name it. It is `IMG.NEF.xmp` if another photo may own the plain name.
 - An `IMG.xmp` that may describe two photos is not used, and `ambiguous` says so.
 - A TIFF, PNG or other file that doesn't own the plain name gets `IMG.tif.xmp`.
-- **`IMG.CR2.jpg` gets `IMG.CR2.jpg.xmp`**, because `IMG.CR2.xmp` is the name of the RAW's sidecar. It doesn't read `IMG.CR2.xmp` either, even when the RAW isn't there; `ambiguous` says so. This holds when the name without its last extension ends in a photo or video extension that ASSET-GROUP or the viewer knows.
-- `incomplete` means that the snapshot can't say: the listing was cut off, or the format is never grouped (GIF, BMP, TGA). C1B then has to look for both names itself. The caller passes whether the listing was cut off, because a snapshot has no entry for a photo that stands alone.
+- **`IMG.CR2.jpg` gets `IMG.CR2.jpg.xmp`**, because `IMG.CR2.xmp` is the name of the RAW's sidecar. It doesn't read `IMG.CR2.xmp` either, even when the RAW isn't there; `ambiguous` says so. This holds when the name without its last extension ends in a photo or video extension that ASSET-GROUP or the viewer knows, or in one of 28 others that other programs write sidecars for: raw formats such as SRW, 3FR and CRW, PSD and HIF. They are listed in `namesAPhoto`.
+- `incomplete` means that the snapshot can't say: the listing was cut off, the photo's group is full (16 files, so it may have left some out), or the format is never grouped (GIF, BMP, TGA). C1B then has to look for both names itself. The caller passes whether the listing was cut off, because a snapshot has no entry for a photo that stands alone.
 
 **ASSET-GROUP** doesn't forbid this. It attaches `IMG.CR2.xmp` to `IMG.CR2.jpg` by stem when the RAW is missing, for deleting and moving, and leaves the choice of sidecar to C1. Grouping is unchanged.
 
@@ -145,6 +157,8 @@ What each action does to any row. "The stars" are those the table gives, shown o
 - **Rejecting a photo whose stars are only inside the photo:** when `hasStars` is false, pass the photo's own stars with the rejection, `{stars, Reject}`. Otherwise unmarking writes 0, which hides them. The same goes for a rating such as 3.5.
 - `sidecarsOf` needs to know whether the listing was cut off.
 - `changed == false` needs no journal entry.
+- **For C2:** "delete rejected photos" leaves out those with `rejectedWithStars()` unless the user includes them (lead decision).
+- Reading a rejected photo in a file near a limit can take several times as long as in the table under "Speed", because edits are tried out.
 - `Marks::starsBeforeReject` has the stars of a rejected photo, for the UI.
 - `glancelot_xmp` can be linked to the decoder alone, which helps the "no XMP parse in the viewer" test.
 
@@ -161,10 +175,14 @@ What each action does to any row. "The stars" are those the table gives, shown o
 - **`xmp:Label` wins over darktable's list**, as in darktable, and `conflicting` is set. If someone changes a color in darktable after Glancelot wrote one, the old one can still show here.
 - **Reading `{stars, Reject}` as "these are the stars to bring back"**. It was refused before.
 - **A label edit doesn't touch such a contradiction**, only a rejection that is over.
-- **Undoing an edit** gives the same marks and size, but not always the same bytes: spaces taken from several padding lines come back on the last one.
+- **Undoing an edit** gives the same marks and size, but not always the same bytes: spaces taken from several padding lines come back on the last one. If an edit used up a small padding, the file also ends a few bytes shorter, because there is no space left to add to.
 - **`end="r"`** (read-only) is ignored, because it is about packets inside other files.
 - **Padding:** the packet keeps its size while there are spaces to use. Without any, the file grows; a sidecar may.
 - **`x:xmpmeta` without an `rdf:RDF` is refused** as `not-xmp`. Nothing says what such a file is.
+- **The first `<?xpacket end?>` counts** if there are several, so an edit that uses up its last space finds the same place again.
+- **Padding stays within the limit for a text.** The file gets shorter instead.
+- **A label edit moves stars that are only in our property into the rating.** Alternative: leave them. Then they are lost if another program drops our property.
+- **HIF is among the other formats**, beyond the review's list, because cameras write HIF and JPEG pairs.
 - **0 stars is written as 0**, so that it also overrides a rating inside the photo.
 
 ## Open questions for the lead
@@ -186,6 +204,22 @@ None.
 | 7, final comparison | One digest for each property and one for the rest. `detail::differOnlyIn` lets a test call it |
 | Four surviving mutations | Each has a test |
 
+## What changed after the second review
+
+| Point | Now |
+|---|---|
+| R2-1, two subjects or two `rdf:RDF` | Never rejected, always `conflicting`. The rule covers every reason for a refusal: `everyRejectionCanBeLifted` |
+| R2-2, `IMG.SRW.jpg` | 28 more formats |
+| R2-3, two protections without a test | Three rows in total for `rdf:RDF` in another document and what a label edit may not remove |
+| 1, rejected and rated | `rejectedWithStars()`, "For C1B" and "Unverified" |
+| 2, another program removed the rating | Our stars count and are kept |
+| 3, a rejection that stars can't end | Not reported as one; `editRefusal` says why |
+| 4, stopping | The figures below. There are two more checks after the parser |
+| 5, `verification-failed` | All four cases fixed. A result past a limit has that limit's reason, so the fuzz target still treats `verification-failed` as a defect |
+| 6, size after undoing | Corrected above |
+| 7, a full group | `incomplete` |
+| 8 | The comment in `cancelsInTheMiddle` is corrected |
+
 ## Verification
 
 Targeted run on Windows, on the code tip:
@@ -194,10 +228,10 @@ Targeted run on Windows, on the code tip:
 $ ctest --test-dir build-claude-c1a-xmp-engine -R '^xmp_engine$'
 100% tests passed out of 1
 $ xmp_engine-results.txt
-Totals: 460 passed, 0 failed, 0 skipped, 0 blacklisted, 12306ms
+Totals: 496 passed, 0 failed, 0 skipped, 0 blacklisted, 21937ms
 ```
 
-No other test was run here; nothing that ships links the library. Hosted CI on `7b61a52` failed in two new rows of `workStaysInProportion` ("many attributes", "spaces for padding"): those documents were over a limit themselves. Later commits have the corrected rows. The results for this head are on the PR.
+No other test was run here; nothing that ships links the library. Hosted CI on `7b61a52` failed in two new rows of `workStaysInProportion` ("many attributes", "spaces for padding"): those documents were over a limit themselves. Later commits have the corrected rows, and all jobs passed on `f794fe1`. The results for this head are on the PR.
 
 **Fail-before.** 90 protections were broken one at a time, with the whole test program run after each. "NEW" are those of this round, "SURVIVOR" the four mutations the reviewer found uncaught, and "EDITOR" a planted error that the final comparison has to catch. The first run of this round left two uncaught (a stop while parsing, an emptied property). Both now have a test and were run again.
 
@@ -296,13 +330,49 @@ No other test was run here; nothing that ships links the library. Hosted CI on `
 
 One survives, "marks after an edit not compared": it is a second net under the plan of an edit, which `rejectionTable` tests directly. No input can reach it while the plan is right.
 
-**Round 3** (a pick of 0): with the old rule put back, exactly the eight rows with rating -1 and pick 0 and `aPickOfZeroLiftsNothing` fail. The mutations of the rules for doubtful files were run again. The others, the fuzz run and the times are from round 2; only `judge()` and the reading of the pick changed since.
+**Round 3** (a pick of 0): with the old rule put back, exactly the eight rows with rating -1 and pick 0 and `aPickOfZeroLiftsNothing` fail. The mutations of the rules for doubtful files were run again. The others and the times are from round 2; only `judge()` and the reading of the pick changed since.
 
-**Fuzzing** on Windows, clang with address and undefined-behaviour checks: 20779 runs in 56 seconds, no finding. The target also stops when the work is out of proportion to the size, and when a photo with new stars still reads as rejected.
+**Round 4.** The new tests against the engine of `ac7fef5`: 46 fail. They are 20 rows of `rejectionTable`, 3 of `keptStars`, 4 of `doubtfulFilesAreNotRejected`, 14 of `everyRejectionCanBeLifted`, and `rejectsOnlyWhatCanBeLifted`, `theFirstEndOfThePacketCounts`, `aLimitIsNoDefect`, `saysWhenAListingCantTell` and `everyPhotoFormatOwnsItsFullName`. The rows for code that was already right (`refuses`, `aLabelKeepsWhatItCantRemove`) fail with that code broken, below. `rejectedWithStars()` is new, so its check doesn't compile there. Earlier mutations were not run again.
+
+| Broken in round 4 | Tests that fail | The first of them |
+|---|---|---|
+| two subjects read as rejected | 5 | `doubtfulFilesAreNotRejected(two subjects, the first rejected)` |
+| two subjects are no conflict | 1 | `doubtfulFilesAreNotRejected(two rdf:RDF, the second rejected)` |
+| a rejection in a form that can't be edited | 3 | `everyRejectionCanBeLifted(a comment in good)` |
+| and why isn't said | 5 | `everyRejectionCanBeLifted(a comment in the rating)` |
+| near a limit, nothing is tried | 8 | `everyRejectionCanBeLifted(attributes, room for the stars only)` |
+| picks aren't tried | 1 | `everyRejectionCanBeLifted(attributes, room for the stars only)` |
+| stars aren't tried | 4 | `everyRejectionCanBeLifted(attributes, room for the stars only)` |
+| tight: attributes | 2 | `everyRejectionCanBeLifted(attributes, room for the stars only)` |
+| tight: comparisons | 1 | `everyRejectionCanBeLifted(comparisons of names)` |
+| tight: prefix | 1 | `everyRejectionCanBeLifted(a longer prefix)` |
+| tight: joined texts | 2 | `everyRejectionCanBeLifted(texts that would join)` |
+| tight: size | 2 | `everyRejectionCanBeLifted(size, no room)` |
+| tight: copied white space | 1 | `everyRejectionCanBeLifted(size, copied white space)` |
+| a rejection that couldn't be ended is made | 1 | `rejectsOnlyWhatCanBeLifted()` |
+| a stop while trying is taken for an answer | 1 | `cancelsInTheMiddle()` |
+| stars left alone don't count | 23 | `keptStars(another program removed the rating)` |
+| they beat a rating that can't be read | 1 | `keptStars(but a rating that can't be read is one)` |
+| an edit drops them | 42 | `keptStars(another program removed the rating)` |
+| a label drops them | 41 | `keptStars(and a label is set)` |
+| hasStars doesn't say so | 20 | `rejectionTable(rating '', pick '', ours '1')` |
+| an rdf:RDF in any document | 1 | `refuses(an xmpmeta that isn't Adobe's)` |
+| an rdf:RDF below any root | 2 | `refuses(RDF in another document)` |
+| a label removes what it can't | 1 | `aLabelKeepsWhatItCantRemove()` |
+| another raw format is missing | 1 | `everyPhotoFormatOwnsItsFullName()` |
+| a full group | 1 | `saysWhenAListingCantTell()` |
+| the last end of the packet counts | 1 | `theFirstEndOfThePacketCounts()` |
+| the same, always | 1 | `aLimitIsNoDefect()` |
+| a limit is called a defect | 4 | `everyRejectionCanBeLifted(texts that would join)` |
+| padding past its limit | 1 | `aLimitIsNoDefect()` |
+
+The two added checks for a stop after the parser have no test of their own: they only make a stop somewhat earlier.
+
+**Fuzzing** on the round 4 code, on Windows, clang with address and undefined-behaviour checks: 13062 runs in 56 seconds, no finding. The target also stops when the work is out of proportion to the size, when a photo with new stars still reads as rejected, and when a photo reads as rejected but an edit that ends the rejection is refused.
 
 ## Speed
 
-Best of five while other builds were running, on the documents that are slowest inside every limit. "Parser alone" is `QXmlStreamReader` reading the document and doing nothing else. "Stop" is the longest of 78 delays between a stop request, at different moments of a read or a rewrite, and the return.
+Measured in round 2, best of five while other builds were running, on the documents that are slowest inside every limit. "Parser alone" is `QXmlStreamReader` reading the document and doing nothing else. "Stop" is the longest of 78 delays between a stop request, at different moments of a read or a rewrite, and the return. The second review's documents were worse: up to 432 ms, with seven attributes of 1 MiB made of character references. The check runs between tokens, and one tag can be 7 MB. The lead accepts that for hostile files.
 
 | Document | Size | Parser alone | `read` | `rewrite` | Stop |
 |---|---|---|---|---|---|
@@ -323,13 +393,14 @@ Best of five while other builds were running, on the documents that are slowest 
 - Every application, as the table says.
 - That names in real sidecars stay under 256 bytes and their work under the budget. The user's files will show it.
 - Fuzzing on Linux: that is PR 68.
+- **A photo rejected here and then rated in a program that drops `RatingBeforeReject`** still reads as rejected, with its stars. The file is the same as after a rejection in Lightroom. `rejectedWithStars()` tells the caller, and C2 has to leave such photos out.
 - Whether Lightroom and Capture One keep `RatingBeforeReject`. If one drops it, the stars of a rejected photo are lost at its next save.
 - Memory was not measured here. The reviewer measured 74 MB to read and 136 MB to rewrite 5.2 MB; the digests are small.
 
 ## Files changed (grant check)
 
 ```
-$ git diff --name-only 76b9467..HEAD
+$ git diff --name-only 55f646d..HEAD
 CMakeLists.txt
 cmake/XmpTests.cmake
 docs/DEP-DECISIONS.md

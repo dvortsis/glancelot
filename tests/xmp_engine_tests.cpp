@@ -215,6 +215,8 @@ private slots:
         row("other XML", "<svg/>", Refusal::NotXmp);
         row("no rdf:RDF", "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>", Refusal::NotXmp);
         row("RDF too deep", "<a><b>" + good + "</b></a>", Refusal::NotXmp);
+        row("RDF in another document", "<a>" + good + "</a>", Refusal::NotXmp);
+        row("an xmpmeta that isn't Adobe's", "<x:xmpmeta xmlns:x=\"other\">" + good + "</x:xmpmeta>", Refusal::NotXmp);
     }
     void refuses() {
         QFETCH(QByteArray, document);
@@ -358,15 +360,17 @@ private slots:
     }
     // Stopped while it runs: a second thread asks once the first is somewhere in the document.
     void cancelsInTheMiddle() {
-        const QByteArray large = described(kXmp + " xmp:Rating=\"3\"", QByteArray("<a b='1234567890'>text</a>").repeated(kMaxElements - 2));
-        for (const bool edit : {false, true}) {
+        const QByteArray content = QByteArray("<a b='1234567890'>text</a>").repeated(kMaxElements - 2), rated = described(kXmp + " xmp:Rating=\"3\"", content);
+        // The last one is near a limit, so most of the time goes into trying out whether the rejection can be ended.
+        const QByteArray joined = described(kXmp + " xmp:Rating=\"-1\"", QByteArray(kMaxValueBytes * 3 / 4, ' ') + content.first(40000 * 26));
+        for (const auto& [large, edit] : {std::pair(rated, false), std::pair(rated, true), std::pair(joined, false)}) {
             int early = 0, late = 0;
             QElapsedTimer whole;
             whole.start();
             QCOMPARE(edit ? rewrite(large, stars(1)).refusal : read(large).refusal, Refusal::None);
             const auto time = std::chrono::nanoseconds(whole.nsecsElapsed());
-            // A stop after a tenth comes during the checks before the parser, one after half of the time while it runs. The
-            // time varies on a busy machine, so each gets several tries.
+            // A stop after a tenth comes early in the first pass, one after half of the time in a later one. Neither shows
+            // which check saw it. The time varies on a busy machine, so each gets several tries.
             for (const int part : {10, 2, 2, 2, 2, 2, 10, 10, 10, 10}) {
                 int& cancelled = part == 2 ? late : early;
                 if (cancelled > 0) continue;
@@ -387,7 +391,7 @@ private slots:
                 other.join();
                 if (refusal != Refusal::Cancelled) continue;
                 ++cancelled;
-                QVERIFY2(done - asked < 2'000'000'000, "far more than the 50 ms it should take, for a busy machine");
+                QVERIFY2(done - asked < 2'000'000'000, "far more than it should take, for a busy machine: a hostile document was measured at 432 ms");
             }
             QVERIFY(early > 0);
             QVERIFY(late > 0);
@@ -503,7 +507,10 @@ private slots:
         row("another program's rating wins", " xmp:Rating=\"2\"" + kept("4"), flag(Flag::None), 0, 2, false);
         row("and is what a new rejection keeps", " xmp:Rating=\"2\"" + kept("4"), flag(Flag::Reject), 0, 0, true);
         row("removed by a write of something else", " xmp:Rating=\"2\"" + kept("4"), label("Red"), 0, 2, false);
-        row("another program removed the rating", kept("4"), flag(Flag::None), 0, 0, false);
+        row("another program removed the rating", kept("4"), flag(Flag::None), 0, 4, false);
+        row("and a label is set", kept("4"), label("Red"), 0, 4, false);
+        row("and the photo is picked", kept("4"), flag(Flag::Pick), 0, 4, false);
+        row("but a rating that can't be read is one", " xmp:Rating=\"3.5\"" + kept("4"), label("Red"), 0, 0, true);
         row("no stars", " xmp:Rating=\"0\"", flag(Flag::Reject), 0, 0, true);
         row("no rating", {}, flag(Flag::Reject), 0, 0, true);
         for (const char* bad : {"0", "6", "-1", "3.5", "x", ""}) QTest::addRow("'%s' is ignored", bad) << QByteArray(rejected + kept(bad)) << flag(Flag::None) << 0 << 0 << false;
@@ -546,7 +553,7 @@ private slots:
         const bool minus = rating == "-1";
         const bool lifted = pick == "1"; // 0 only says that no flag is set
         const bool rejected = minus ? !lifted : pick == "-1" && ours.isEmpty();
-        const int known = minus ? kept : rating.toInt(); // the photo's stars, shown or not
+        const int known = minus || rating.isEmpty() ? kept : rating.toInt(); // the photo's stars, shown or not
         const Flag shown = rejected ? Flag::Reject : pick == "1" ? Flag::Pick : Flag::None;
 
         const ReadResult result = read(document);
@@ -555,6 +562,9 @@ private slots:
         QCOMPARE(result.marks.stars, rejected && minus ? 0 : known);
         QCOMPARE(result.marks.starsBeforeReject, rejected && minus ? kept : 0);
         QCOMPARE(result.conflicting, minus && lifted);
+        QCOMPARE(result.editRefusal, Refusal::None);
+        QCOMPARE(result.hasStars, !rating.isEmpty() || kept > 0);
+        QCOMPARE(result.marks.rejectedWithStars(), rejected && !minus && known > 0);
 
         const auto after = [&](const Edit& edit, int stars, Flag flag, int before) {
             const RewriteResult r = rewrite(document, edit);
@@ -584,6 +594,7 @@ private slots:
         const QByteArray labelled = rewrite(document, label("Red")).bytes;
         QCOMPARE(labelled.contains("RatingBeforeReject"), minus && !ours.isEmpty());
         QCOMPARE(labelled.contains("pick=\"-1\""), pick == "-1" && (minus || ours.isEmpty()));
+        if (rating.isEmpty()) QCOMPARE(labelled.contains("xmp:Rating"), kept > 0); // the stars move there
     }
     void anotherProgramRatesARejectedPhoto() {
         for (const QByteArray& was : {QByteArray(" xmp:Rating=\"4\""), QByteArray()}) {
@@ -622,6 +633,14 @@ private slots:
         QTest::newRow("a pick that can't be read") << described(all + " xmp:Rating=\"-1\" xmpDM:pick=\"x\"");
         QTest::newRow("a rating that can't be read") << described(all + " xmp:Rating=\"x\" xmpDM:pick=\"-1\"");
         QTest::newRow("a rating with a qualifier") << described(all + " xmpDM:pick=\"-1\"", "<xmp:Rating rdf:parseType=\"Resource\"><rdf:value>-1</rdf:value></xmp:Rating>");
+        const QByteArray minus = described(all + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\""), five = described(all + " xmp:Rating=\"5\"");
+        const auto both = [](const QByteArray& a, const QByteArray& b) { return "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">" + a + b + "</x:xmpmeta>"; };
+        const auto subjects = [&](const QByteArray& a, const QByteArray& b) {
+            return "<rdf:RDF " + kRdf + " " + all + "><rdf:Description rdf:about=\"a\" " + a + "/><rdf:Description rdf:about=\"b\" " + b + "/></rdf:RDF>"; };
+        QTest::newRow("two subjects, the first rejected") << subjects("xmp:Rating=\"-1\"", "xmp:Label=\"Red\"");
+        QTest::newRow("two subjects, the second rejected") << subjects("xmp:Rating=\"5\"", "xmpDM:pick=\"-1\"");
+        QTest::newRow("two rdf:RDF, the first rejected") << both(minus, five);
+        QTest::newRow("two rdf:RDF, the second rejected") << both(five, minus);
         QTest::newRow("a good take") << described(all + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\" xmpDM:good=\"True\"");
     }
     void doubtfulFilesAreNotRejected() {
@@ -632,9 +651,82 @@ private slots:
         QVERIFY(result.conflicting);
         for (const Edit& edit : {stars(2), flag(Flag::Reject), flag(Flag::None), label("Red")}) {
             const RewriteResult r = rewrite(document, edit);
-            QVERIFY(r.refusal == Refusal::None || r.refusal == Refusal::UnsupportedForm);
+            QVERIFY(r.refusal == Refusal::None || r.refusal == Refusal::UnsupportedForm || r.refusal == Refusal::SeveralSubjects);
             if (r.refusal != Refusal::None) continue;
             QCOMPARE(read(r.bytes).marks.flag == Flag::Reject, edit.flag == Flag::Reject);
+        }
+    }
+    // Whatever keeps an edit from ending a rejection: then the photo doesn't read as rejected.
+    void everyRejectionCanBeLifted_data() {
+        QTest::addColumn<QByteArray>("document");
+        QTest::addColumn<Refusal>("reason"); // None: it is rejected, and can be lifted
+        const auto row = [](const char* name, const QByteArray& d, Refusal r) { QTest::newRow(name) << d << r; };
+        const QByteArray all = kXmp + " " + kMedia + " " + kOwn, pick = kMedia + " xmpDM:pick=\"-1\"", both = all + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\"";
+        const auto more = [](int count) { QByteArray out; for (int i = 0; i < count; ++i) out += " a" + QByteArray::number(i) + "=''"; return out; };
+        const auto commented = [](const char* name, const char* value) { return "<" + QByteArray(name) + ">" + value + "<!-- mine --></" + name + ">"; };
+        row("ours", described(both + " xmpDM:good=\"false\" glancelot:RatingBeforeReject=\"4\""), Refusal::None);
+        row("by the rating", described(kXmp + " xmp:Rating=\"-1\""), Refusal::None);
+        row("by the pick", described(pick), Refusal::None);
+        row("two subjects", "<rdf:RDF " + kRdf + " " + all + "><rdf:Description rdf:about=\"a\" xmp:Rating=\"-1\"/><rdf:Description rdf:about=\"b\"/></rdf:RDF>", Refusal::SeveralSubjects);
+        row("two rdf:RDF", "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">" + described(both) + described({}) + "</x:xmpmeta>", Refusal::UnsupportedForm);
+        row("a comment in the rating", described(all + " xmpDM:pick=\"-1\"", commented("xmp:Rating", "3")), Refusal::UnsupportedForm);
+        row("a comment in the pick", described(all + " xmp:Rating=\"-1\"", commented("xmpDM:pick", "-1")), Refusal::UnsupportedForm);
+        row("a comment in good", described(both, commented("xmpDM:good", "false")), Refusal::UnsupportedForm);
+        row("a comment in our property", described(both, commented("glancelot:RatingBeforeReject", "4")), Refusal::UnsupportedForm);
+        row("a qualifier on good", described(both, "<xmpDM:good xmlns:q=\"q\" q:by=\"me\">false</xmpDM:good>"), Refusal::UnsupportedForm);
+        // Lightroom's pick alone: stars need an attribute more, and here a namespace.
+        row("attributes, room for all", described(pick + more(kMaxAttributes - 3 - 3)), Refusal::None);
+        row("attributes, room for the stars only", described(pick + more(kMaxAttributes - 3 - 2)), Refusal::TooManyAttributes);
+        row("attributes, no room", described(pick + more(kMaxAttributes - 3)), Refusal::TooManyAttributes);
+        row("attributes, nothing to add but good", described(kXmp + " xmp:Rating=\"-1\" " + pick + more(kMaxAttributes - 5 - 1)), Refusal::None);
+        const QByteArray base = described(pick);
+        const auto sized = [&](qsizetype size) { return base + "<!--" + QByteArray(size - base.size() - 7, 'x') + "-->"; };
+        row("size, some room", sized(kMaxBytes - 200), Refusal::None);
+        row("size, no room", sized(kMaxBytes), Refusal::TooLarge);
+        const QByteArray wide = "xmlns:xmpDM" + QByteArray("=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\"") + QByteArray(kMaxBytes / 3, ' ') + "xmpDM:pick=\"-1\"";
+        row("size, copied white space", described(wide), Refusal::TooLarge);
+        const QByteArray text(600 * 1024, ' ');
+        row("texts that would join", described(both, text + "<xmpDM:good>false</xmpDM:good>" + text), Refusal::ValueTooLong);
+        row("shorter ones", described(both, text + "<xmpDM:good>false</xmpDM:good>"), Refusal::None);
+        const auto prefix = [&](int size) { return described(kMedia + " xmpDM:pick=\"-1\" xmlns:" + QByteArray(size, 'p') + kXmp.sliced(9)); };
+        row("a long prefix", prefix(kMaxNameBytes - 7), Refusal::None);
+        row("a longer prefix", prefix(kMaxNameBytes - 6), Refusal::NameTooLong);
+        row("many elements", described(pick, QByteArray("<a/>").repeated(kMaxElements - 2)), Refusal::None);
+        QByteArray declarations;
+        for (int i = 0; i < 60; ++i) declarations += " xmlns:n" + QByteArray::number(i) + "='u'";
+        row("comparisons of names", described(pick + declarations, QByteArray("<a/>").repeated((kMaxNameWork - 10000) / 62)), Refusal::TooComplex);
+    }
+    void everyRejectionCanBeLifted() {
+        QFETCH(QByteArray, document);
+        QFETCH(Refusal, reason);
+        const ReadResult result = read(document);
+        QCOMPARE(refusalName(result.refusal), "none");
+        QCOMPARE(refusalName(result.editRefusal), refusalName(reason));
+        QCOMPARE(result.marks.flag, reason == Refusal::None ? Flag::Reject : Flag::None);
+        QCOMPARE(result.conflicting, reason != Refusal::None);
+        int refused = 0;
+        for (const Edit& edit : {stars(0), flag(Flag::None), flag(Flag::Pick), Edit{3, Flag::Pick, {}}}) {
+            const RewriteResult lifted = rewrite(document, edit);
+            if (lifted.refusal != Refusal::None) { ++refused; QCOMPARE(refusalName(lifted.refusal), refusalName(reason)); continue; }
+            QCOMPARE(lifted.before, result.marks);
+            QCOMPARE(read(lifted.bytes).marks, lifted.after);
+            QVERIFY(lifted.after.flag != Flag::Reject);
+        }
+        QCOMPARE(refused > 0, reason != Refusal::None);
+    }
+    void rejectsOnlyWhatCanBeLifted() {
+        const QByteArray text(600 * 1024, ' ');
+        const QByteArray document = described(kXmp + " " + kMedia + " xmp:Rating=\"3\"", text + "<xmpDM:good>true</xmpDM:good>" + text);
+        QCOMPARE(refusalName(rewrite(document, flag(Flag::Reject)).refusal), "value-too-long");
+        QCOMPARE(rewrite(document, stars(1)).after.stars, 1);
+    }
+    void aLabelKeepsWhatItCantRemove() { // a rejection that is over, and something in it that would be lost
+        const QByteArray over = kXmp + " " + kMedia + " " + kOwn + " xmp:Rating=\"2\" xmpDM:pick=\"-1\" glancelot:RatingBeforeReject=\"4\"";
+        for (const QByteArray& good : {QByteArray("<xmpDM:good xmlns:q=\"q\" q:by=\"me\">false</xmpDM:good>"), QByteArray("<xmpDM:good>false<!-- mine --></xmpDM:good>")}) {
+            const RewriteResult result = rewrite(described(over, good), label("Red"));
+            QCOMPARE(refusalName(result.refusal), "none");
+            QVERIFY(result.bytes.contains(good));
+            QCOMPARE(result.after, (Marks{2, Flag::None, 0, Label::Red, "Red"}));
         }
     }
     void aLabelLeavesARejectionItCantRead() {
@@ -681,6 +773,27 @@ private slots:
         const RewriteResult result = rewrite(source, stars(1)); // takes every space there is
         QCOMPARE(refusalName(result.refusal), "none");
         QVERIFY(result.bytes.endsWith("<!-- c --><?xpacket end='w'?>"));
+    }
+    void theFirstEndOfThePacketCounts() { // an edit uses up its last space, and then another padding is there
+        const QByteArray end = "<?xpacket end='w'?>", source = "<?xpacket begin='' id=''?>" + described(kXmp) + " " + end + " " + end;
+        const RewriteResult result = rewrite(source, stars(1));
+        QCOMPARE(refusalName(result.refusal), "none");
+        QVERIFY(result.bytes.endsWith("</rdf:RDF>" + end + " " + end));
+        QCOMPARE(refusalName(rewrite(result.bytes, stars(2)).refusal), "none");
+    }
+    void aLimitIsNoDefect() { // results past a limit, of edits that are fine
+        const QByteArray label_ = "<xmp:Label>Red</xmp:Label>", text(600 * 1024, ' ');
+        QCOMPARE(refusalName(rewrite(described(kXmp, text + label_ + text), label({})).refusal), "value-too-long");
+        QCOMPARE(refusalName(rewrite(described("xmlns:" + QByteArray(kMaxNameBytes - 6, 'p') + kXmp.sliced(9)), stars(1)).refusal), "name-too-long");
+        // Padding as long as a text may be: the file gets shorter instead. A comment there doesn't start a new text.
+        const QByteArray packet = "<?xpacket begin='' id=''?>" + described(kXmp, label_) + "\n<!-- c -->";
+        const RewriteResult shorter = rewrite(packet + QByteArray(kMaxValueBytes - 1, ' ') + "<?xpacket end='w'?>", label({}));
+        QCOMPARE(refusalName(shorter.refusal), "none");
+        QCOMPARE(shorter.bytes.size(), packet.size() - label_.size() + kMaxValueBytes - 1 + 19);
+        const qsizetype spaces = kMaxValueBytes - 11 - 19 - 5; // room for five more
+        const RewriteResult some = rewrite(packet + QByteArray(spaces, ' ') + "<?xpacket end='w'?>", label({}));
+        QCOMPARE(refusalName(some.refusal), "none");
+        QCOMPARE(some.bytes.size(), packet.size() - label_.size() + spaces + 5 + 19);
     }
     void paddingAbsorbsTheEdit() {
         const QByteArray source = sample("awkward-packet");
@@ -831,25 +944,40 @@ private slots:
         QVERIFY(sidecarsOf(raw, folder({"IMG.CR2", "IMG.JPG"}, true, true), true).incomplete);
         QVERIFY(sidecarsOf(raw, folder({"IMG.CR2"}, true, true), true).incomplete); // alone, so it is in no group
         QVERIFY(!sidecarsOf(raw, folder({"IMG.CR2"}), false).incomplete);
+        QStringList same{"IMG.CR2"};
+        for (const char* e : {"CR3", "NEF", "NRW", "ARW", "SR2", "RAF", "ORF", "RW2", "PEF", "IIQ", "DNG", "JPG", "JPEG", "HEIC", "HEIF", "AVIF", "CR2.xmp"}) same << QString("IMG.") + e;
+        QCOMPARE(folder(same.first(int(assets::kMaxMembers))).groups.front().members.size(), assets::kMaxMembers);
+        QVERIFY(sidecarsOf(raw, folder(same), false).incomplete); // more than a group holds
+        QVERIFY(sidecarsOf(raw, folder(same.first(int(assets::kMaxMembers))), false).incomplete);
+        QVERIFY(!sidecarsOf(raw, folder(same.first(int(assets::kMaxMembers) - 1)), false).incomplete);
+        QVERIFY(!sidecarsOf(photo("OTHER.CR2", assets::Role::Raw), folder(same + QStringList{"OTHER.CR2", "OTHER.xmp"}), false).incomplete);
         QVERIFY(sidecarsOf(photo("IMG.gif", assets::Role::Other), folder({"IMG.gif", "IMG.gif.xmp"}), false).incomplete); // never grouped
     }
-    // The engine has its own list of photo formats. It must know every format that the grouping and the viewer know.
+    // The engine has its own list of photo formats. It must know every format that the grouping and the viewer know,
+    // and the others named here.
     void everyPhotoFormatOwnsItsFullName() {
         QStringList extensions{"jpeg", "tiff", "webp", "apng", "heic", "heif", "avif"};
         const QString letters = QStringLiteral("abcdefghijklmnopqrstuvwxyz0123456789");
         for (const QChar a : letters) for (const QChar b : letters) for (const QChar c : letters) extensions << QString(a) + b + c;
-        int photos = 0;
+        // Formats that neither opens, but other programs write sidecars for.
+        const QSet<QString> others{"3fr", "ari", "arq", "bay", "cap", "crw", "dcr", "dcs", "drf", "eip", "erf", "fff", "gpr", "hif", "k25", "kdc", "mdc", "mef",
+                                   "mos", "mrw", "psd", "ptx", "raw", "rwl", "rwz", "srf", "srw", "x3f"};
+        int photos = 0, more = 0;
         const assets::GroupingSnapshot nothing = folder({});
         for (const QString& e : extensions) {
             const std::string name = "IMG." + e.toUpper().toStdString();
             // The grouping has a role for it if a file IMG.ext takes IMG.ext.xmp as its full-name sidecar.
             const auto grouped = folder({QString::fromStdString(name), QString::fromStdString(name) + ".xmp"}).groups;
             const bool known = e != "xmp" && (!grouped.empty() || isSupportedImage(fs::path(name)) || e == "mov" || e == "mp4");
+            const bool other = others.contains(e);
+            QVERIFY2(!known || !other, qPrintable(e + " is no longer one of the others"));
+            more += other;
             const auto choice = sidecarsOf(photo((name + ".jpg").c_str(), assets::Role::Rendered), nothing, false);
-            QCOMPARE(QByteArray::fromStdString(choice.create.filename().string()), QByteArray::fromStdString(name + (known ? ".jpg.xmp" : ".xmp")));
+            QCOMPARE(QByteArray::fromStdString(choice.create.filename().string()), QByteArray::fromStdString(name + (known || other ? ".jpg.xmp" : ".xmp")));
             photos += known;
         }
         QVERIFY2(photos >= 25, "the grouping or the viewer reported too little, so this compares nothing");
+        QCOMPARE(more, int(others.size()));
     }
 };
 QTEST_GUILESS_MAIN(XmpEngineTests)

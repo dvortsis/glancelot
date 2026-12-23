@@ -15,14 +15,20 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const QByteArray original(bytes.constData(), bytes.size());
     const ReadResult before = read(bytes);
     // Work in proportion to the size, whatever the document looks like.
-    require(before.work <= 2 * bytes.size() + kMaxNameWork);
+    // Near a limit, a rejection is tried out with two edits.
+    const bool tried = before.marks.flag == Flag::Reject || before.editRefusal != Refusal::None;
+    require(before.work <= (tried ? 66 : 2) * qint64(bytes.size()) + (tried ? 5 : 1) * kMaxNameWork);
+    require(before.marks.flag != Flag::Reject || before.editRefusal == Refusal::None);
     require((before.refusal == Refusal::None) || before.marks == Marks{});
 
     const Edit edits[] = {{4, {}, {}}, {{}, Flag::Reject, {}}, {{}, Flag::Pick, {}}, {0, Flag::None, QString()},
                           {{}, {}, QStringLiteral("Green")}, {{}, {}, QString()}, {5, {}, QStringLiteral("<\"&'>")}};
     for (const Edit& edit : edits) {
         const RewriteResult result = rewrite(bytes, edit);
-        require(result.refusal != Refusal::VerificationFailed); // the engine caught its own mistake
+        // The engine caught its own mistake: a result past a limit has another reason.
+        require(result.refusal != Refusal::VerificationFailed);
+        // What is reported as rejected can be lifted.
+        if (before.marks.flag == Flag::Reject && !edit.label && edit.flag != Flag::Reject) require(result.refusal == Refusal::None);
         if (result.refusal != Refusal::None) {
             require(result.bytes.isEmpty() && !result.changed);
             continue;
