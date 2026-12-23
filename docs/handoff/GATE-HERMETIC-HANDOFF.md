@@ -1,8 +1,8 @@
 # GATE-HERMETIC handoff
 
 - **Branch:** `claude/gate-hermetic`, PR 73. The tip is the PR's head.
-- **Base:** `55f646d` (`origin/main`). Not stacked, and `main` hasn't been merged in since.
-- **State: fixed after review, waiting for the re-review.** All hosted jobs passed on `068b29a`, the runner fixes (run [51397402374](https://github.com/dvortsis/glancelot/actions/runs/51397402374)): Windows 78 tests, Linux 77, no retries, `3 ran, 0 skipped`. The commit after it changes only `tests/pathbar_ui_tests.cpp` and this handoff.
+- **Base:** `55f646d` (`origin/main`). Not stacked. `main` at `7a75bc0` is merged in; the one conflict, two neighbouring include lines in `CMakeLists.txt`, keeps both.
+- **State: fixed after review, waiting for the re-review.** All hosted jobs passed on `068b29a`, the runner fixes (run [51397402374](https://github.com/dvortsis/glancelot/actions/runs/51397402374)): Windows 78 tests, Linux 77, no retries, `3 ran, 0 skipped`. After it come the `pathbar_ui` fix and the merge of `main`.
 
 ## What changed
 

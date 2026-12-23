@@ -33,6 +33,7 @@ Item {
     property int movedCount: 0
     property var failures: []
     property string noticeText: ""
+    property string noticeKind: "info" // "info" (nothing happened, and why), "alert" (something went wrong) or "success"
     // Folders where every requested item was on a read-only volume; the grid disables its action there.
     property var readOnlyFolders: ({})
     readonly property bool compactHeight: host ? host.height < 480 : false
@@ -116,7 +117,7 @@ Item {
     function confirmPlan() {
         if (phase !== "confirm" || replanning || targets.length === 0 || summary.id !== planId) return
         const id = planId
-        if (!fileOperations.confirm(id)) { closeConfirm(); showNotice("That list is out of date. Select the items again."); return }
+        if (!fileOperations.confirm(id)) { closeConfirm(); showNotice("That list is out of date. Select the items again.", "alert"); return }
         executionId = id; planId = 0
         total = targets.length; done = 0
         if (total > 1) { phase = "executing"; secondary.forceActiveFocus(Qt.TabFocusReason) } // Stop takes focus
@@ -132,7 +133,7 @@ Item {
         planId = 0
         if (phase !== "executing") phase = ""
     }
-    function showNotice(text) { noticeText = text; noticeTimer.restart() }
+    function showNotice(text, kind) { noticeKind = kind || "info"; noticeText = text; noticeTimer.restart() }
     Connections {
         target: viewer
         function onViewCommand(id) {
@@ -191,7 +192,7 @@ Item {
             if (id !== flow.planId) return
             flow.planId = 0; flow.phase = ""
             confirmDialog.close()
-            flow.showNotice(message)
+            flow.showNotice(message, "alert")
         }
         function onProgress(id, done, total) { if (id === flow.executionId) { flow.done = done; flow.total = total } }
         function onFinished(id, results) {
@@ -205,7 +206,7 @@ Item {
             flow.phase = ""
             if (confirmDialog.visible) confirmDialog.close()
             if (failed.length === 0)
-                flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName))
+                flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName), "success")
             else resultsDialog.open()
         }
     }
@@ -483,7 +484,7 @@ Item {
         }
     }
 
-    Rectangle { // short success notice on the unobstructed part of the window; it never takes focus
+    Rectangle { // short notice on the unobstructed part of the window; it never takes focus
         objectName: "deleteNotice"
         readonly property string text: flow.noticeText
         readonly property var area: flow.host ? flow.host.workspace._clear : ({ x: 0, y: 0, width: flow.width, height: flow.height })
@@ -501,7 +502,11 @@ Item {
             anchors.centerIn: parent
             width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)
             spacing: Theme.gapSm
-            UiIcon { name: "check"; color: Theme.primary }
+            UiIcon {
+                objectName: "deleteNoticeIcon"
+                name: flow.noticeKind === "success" ? "check" : flow.noticeKind
+                color: flow.noticeKind === "alert" ? Theme.danger : flow.noticeKind === "info" ? Theme.text : Theme.primary
+            }
             Label {
                 textFormat: Text.PlainText
                 text: flow.noticeText
