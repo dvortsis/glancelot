@@ -18,6 +18,11 @@
 #   glancelot_test_labels(<test> [LABELS ui budget native process clipboard] [LOCKS budget clipboard])
 # Configure fails only when a declaration names a test that is not registered, or uses an
 # unknown label or lock.
+#
+# GATE-HERMETIC: finalize also gives every test its own settings and cache folders, <build>/test-home/<test>, so a test
+# neither reads what an earlier run left behind nor writes to the account's folders. Configure empties them, and
+# scripts/ci/ctest_report.py run empties them again before each run. A test that names one of these variables itself
+# keeps its own value.
 include_guard(GLOBAL)
 
 set(GLANCELOT_TEST_LABEL_NAMES ui budget native process clipboard)
@@ -75,6 +80,10 @@ function(glancelot_finalize_test_labels)
     endif()
   endforeach()
 
+  # A fixed name directly under this build directory, so nothing else can be removed.
+  set(test_home "${CMAKE_BINARY_DIR}/test-home")
+  file(REMOVE_RECURSE "${test_home}")
+
   foreach(dir IN LISTS test_dirs)
     if(dir STREQUAL CMAKE_SOURCE_DIR)
       set(in_dir)
@@ -105,6 +114,20 @@ function(glancelot_finalize_test_labels)
       if(is_fast)
         set_property(TEST ${test_name} ${in_dir} APPEND PROPERTY LABELS fast)
       endif()
+
+      # Settings, Qt's cache of compiled QML, and Qt Quick's pipeline cache (which has no path variable, so it is off).
+      # Without these, Qt puts them in the account's local application data, under the test program's name.
+      file(MAKE_DIRECTORY "${test_home}/${test_name}/config")
+      # scripts/ci/ctest_report.py empties only folders with this marker (MARKER there).
+      file(WRITE "${test_home}/${test_name}/.glancelot-test-run" "Made for a test run. The next run deletes this folder.\n")
+      get_property(environment TEST ${test_name} ${in_dir} PROPERTY ENVIRONMENT)
+      foreach(entry IN ITEMS "GLANCELOT_CONFIG_DIR=${test_home}/${test_name}/config"
+          "QML_DISK_CACHE_PATH=${test_home}/${test_name}/qmlcache" "QSG_RHI_DISABLE_DISK_CACHE=1")
+        string(REGEX REPLACE "=.*" "" variable "${entry}")
+        if(NOT ";${environment}" MATCHES ";${variable}=")
+          set_property(TEST ${test_name} ${in_dir} APPEND PROPERTY ENVIRONMENT "${entry}")
+        endif()
+      endforeach()
     endforeach()
   endforeach()
 endfunction()

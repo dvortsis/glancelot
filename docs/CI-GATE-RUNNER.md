@@ -11,12 +11,28 @@ Cloud sessions cannot run `scripts/build.ps1 -Test` themselves. To get a real Wi
 3. Under the machine gate lock, it runs the full Windows gate, and then the Docker gate if the change needs it. `scripts/ci/gate_scope.py` decides, and the run's summary gives its reasons. For a release, start the workflow by hand with `-f docker=always`. If the Docker part passed, write "Docker passed" in the `local-gate` description, because `scripts/lead-merge.ps1` looks for it ([decision](decisions/2026-12-22-docker-gate-scope.md)).
 4. It writes a pass/fail summary and a test report, and uploads the logs, the CTest JUnit XML and the QTest result files.
 
-The gate also runs two opt-in suites that ordinary builds skip:
+**Required opt-in tests.** Three tests need something the machine must offer, so they skip unless a variable is set:
 
-| Variable | Set by | Effect |
+| Variable | Tests | Where they run |
 |---|---|---|
-| `GLANCELOT_TRASH_SMOKE=1` | the workflow | The Recycle Bin smoke tests in `file_operation_service` trash a few generated, GUID-named files. They are printed by name and can be emptied from the Recycle Bin. |
-| `GLANCELOT_CROSS_VOLUME_DIR` | the repository variable of the same name (*Settings → Secrets and variables → Actions → Variables*) | The cross-volume overwrite-move test in `copy_move` runs in a folder on another local volume. Unset, the test skips, and the gate summary says so. |
+| `GLANCELOT_CROSS_VOLUME_DIR`: a writable folder on another local volume than TEMP | `testOverwriteMoveCrossVolume` in `copy_move` | Always in the hosted Windows `viewer` job of `build.yml`. On this PC only if you set the variable (setup step 6) |
+| `GLANCELOT_TRASH_SMOKE=1` | `realTrashSmoke` and `realTrashLockedFileStays` in `file_operation_service` | Always in the hosted Windows `viewer` job. Off on this PC, because they use the owner's Recycle Bin. They trash only files they made, with a GUID in the name |
+
+The list is `REQUIRED_OPT_IN` in `scripts/ci/ctest_report.py`. Every run's report has a line `required opt-in tests: N ran, N skipped`, and names each test with its state:
+
+- **not run here**: the variable isn't set. The run doesn't fail, because the hosted `viewer` job covers the test, and every code change needs that job through `ci-ok`.
+- **skipped**: the variable is set, but the test skipped or left no result. The run fails.
+
+`scripts/build.ps1 -Test -OptIn require` makes them mandatory: a variable that isn't set then fails the run too. The hosted `viewer` job works this way.
+
+**No run depends on an earlier one.** `scripts/build.ps1 -Test`, and so both jobs of this workflow, and the two viewer jobs start ctest through `scripts/ci/ctest_report.py run`:
+
+- TEMP, TMP and TMPDIR name a new folder `glt-<8 hex digits>` in the account's temporary folder. Only the run that created it deletes it. If a program still holds a file in it after 10 seconds, or the run is killed, the folder stays, and its path is in the log. No run deletes another run's folder; do that by hand.
+- Each test has its own settings and QML cache in `test-home/<test>` in the build directory. Every configure and every run empties them.
+- Old result files are deleted first, so a test that never started can't show an old pass.
+- In the build directory it deletes a folder only if it has the marker file `.glancelot-test-run`, which CMake or an earlier run wrote. If a link or junction lies on the way to anything it would delete, or the marker is missing, the run fails, and the log names the path. While it deletes, it works in the build directory and renames `test-home` and `Testing`. If it is stopped then, `<folder>.deleting-<16 hex digits>` stays; configure again. This protects against links, mix-ups and parallel runs, not against a program that attacks the PC on purpose.
+
+**A run fails if it proves less than it seems to:** no test was selected, a selected test never started in the first attempt, or a test passed without proof. Proof is a QTest result file (`-o <build>/<name>-results.txt,txt`) with a `Totals:` line that counts no failure. Programs without QTest are listed in `NO_QTEST` in `scripts/ci/ctest_report.py`; add a new one there. A retry doesn't excuse any of these. Tests disabled in CMake are named in the report and don't count.
 
 The workflow refuses any commit that does not contain merge `334065e` (the Windows native fixture hold).
 
@@ -33,8 +49,9 @@ A failure seen only on the hosted job is triaged against the authoritative **lea
 Every job that runs the viewer suite (the two `build.yml` viewer jobs, Windows and Linux, and both gate jobs) ends with `scripts/ci/ctest_report.py`. It reads every attempt from `Testing/Temporary/LastTest.log` and the QTest result files, and writes to the run summary:
 
 - each failed test, with the QTest functions that failed (also an `::error::` annotation);
-- each test that passed only on a retry (`--repeat until-pass:2` in `build.yml`), as a `::warning::` annotation, so a flake is visible instead of hidden by the retry. The retry overwrites the QTest result file, so the function that failed first is not named;
-- each timing budget missed on a hosted runner, as a `::warning::` annotation.
+- each test that passed only on a retry, with the function that failed first, as a `::warning::` annotation, so a flake is visible instead of hidden by the retry. Only the viewer jobs in `build.yml` retry: they run the failed tests once more and keep the first attempt's logs and result files in `Testing/run/attempt-1`, which is uploaded too. The gate never retries. For a local run there is `scripts/build.ps1 -Test -RetryFailed`;
+- each timing budget missed on a hosted runner, as a `::warning::` annotation;
+- the required opt-in tests, and every other test function that skipped, with its reason.
 
 The JUnit XML (`ctest-junit.xml`), `LastTest.log` and the `*-results.txt` files are uploaded as run artifacts. Evidence in the repository links the run instead of copying raw logs.
 
@@ -74,7 +91,7 @@ The repository is public, so these steps are done by hand.
    ```
 
    It should appear as a run, take the gate lock (check it with `scripts/gate-lock.ps1 -Status`) and finish with a summary.
-6. **Optional: a second volume.** To run the cross-volume test, create an empty folder on another local drive and set the repository variable `GLANCELOT_CROSS_VOLUME_DIR` to it.
+6. **Optional: a second volume.** The hosted `viewer` job already runs the cross-volume test. To run it here as well, create an empty folder on another local drive and set the repository variable `GLANCELOT_CROSS_VOLUME_DIR` to it (*Settings → Secrets and variables → Actions → Variables*). For a local `scripts/build.ps1 -Test`, set the environment variable of the same name. From then on, the gate fails if the test skips.
 
 While a gate runs, avoid starting other full gates or heavy builds on this machine. Several tests have wall-clock budgets.
 
