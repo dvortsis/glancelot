@@ -3,9 +3,10 @@
 - **Branch:** `claude/c1a-xmp-engine`
 - **PR:** [dvortsis/glancelot#66](https://github.com/dvortsis/glancelot/pull/66)
 - **Exact base:** `76b9467a3c19808c45066c78517523d560ede75b`, `main`
-- **Code tip:** `26815b1`, with `main` at `55f646d` merged in. The conflict was in `CMakeLists.txt`: both include lines stay. The commits after it change documents only.
+- **Code tip:** `4bac469`, with `main` at `55f646d` merged in. The conflict was in `CMakeLists.txt`: both include lines stay. The commits after it change documents only.
 - **Round 2:** answers `docs/verification/C1A-REVIEW.md` at `125b365` (review of `499f709`). See "What changed after the review".
 - **Round 4:** answers `docs/verification/C1A-REVIEW-R2.md` at `526c7e5` (review of `ac7fef5`). See "What changed after the second review".
+- **Round 5:** answers `docs/verification/C1A-REVIEW-R3.md` at `9d82849` (review of `879c4c2`). See "What changed after the third review".
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## What it is
@@ -90,7 +91,18 @@ Also **not rejected**, with `conflicting`: two different ratings or picks of whi
 
 - The file is about two subjects or has two `rdf:RDF`. Such a file is always `conflicting`.
 - The rating, the pick, `good` or `RatingBeforeReject` has a qualifier, a comment or a child that an edit would lose.
-- The file is so near a limit that the edit doesn't fit. The engine then tries out stars with no flag, and stars with a pick. This can hide a rejection that "no flag" alone could end; erring that way deletes nothing.
+- The file is so near a limit that the edit might not fit: `near-limit`. Nothing is tried out. The pass that reads the document counts what such an edit can add, and `nearLimit()` compares the sums with the limits. The argument why that is always enough stands beside it.
+
+| Limit | What is reserved |
+|---|---|
+| Size | The bytes of the missing attributes and namespaces, as the edit itself would write them, and what an empty `good` grows by |
+| Attributes | One for each of these, in the tag that gets it |
+| Length of a name | The longest of the new names |
+| Comparisons of names | Exactly what they add in their tag, and for each new namespace one for every element and attribute inside |
+| Length of a text | The texts around `good` and `RatingBeforeReject`, as one |
+| Elements, depth | Nothing: an edit that ends a rejection adds no element |
+
+The reserve doesn't deduct what the same edit removes or takes from the padding, so a rejection can be hidden without need only that close to a limit. It includes "pick", so in a file with 254 attributes in one tag a rejection that "no flag" could still end is hidden.
 
 For the same reason, `rewrite` refuses to reject a photo if it couldn't end the rejection afterwards.
 
@@ -158,7 +170,6 @@ What each action does to any row. "The stars" are those the table gives, shown o
 - `sidecarsOf` needs to know whether the listing was cut off.
 - `changed == false` needs no journal entry.
 - **For C2:** "delete rejected photos" leaves out those with `rejectedWithStars()` unless the user includes them (lead decision).
-- Reading a rejected photo in a file near a limit can take several times as long as in the table under "Speed", because edits are tried out.
 - `Marks::starsBeforeReject` has the stars of a rejected photo, for the UI.
 - `glancelot_xmp` can be linked to the decoder alone, which helps the "no XMP parse in the viewer" test.
 
@@ -220,6 +231,22 @@ None.
 | 7, a full group | `incomplete` |
 | 8 | The comment in `cancelsInTheMiddle` is corrected |
 
+## What changed after the third review
+
+| Point | Now |
+|---|---|
+| R3-1, three texts that join | `nearLimit()` counts them as one. Both files are in the tests |
+| R3-2, slow reading of rejected files | Nothing is tried out, in `read` or in `rewrite`. `aRejectionTakesNoSecondPass` counts it |
+| R3-3, two protections without a test | A row each: 20 bytes below the size limit, and a TIFF beside a full group |
+| Note 1, a pick on many empty `good` | Their growth is counted |
+| Note 3, `editRefusal` without a rejection | Tested |
+
+`nothingRejectedIsStuck` is the property test: random documents just below, at and above each limit. When `read` says rejected, stars, no flag and a pick all succeed. When it hides a rejection, one of them really fails (checked where there are no kept stars). After every rejection by `rewrite`, stars and no flag succeed.
+
+The sums are finished after the pass, not in `screen()`, because only the parser knows which description gets the attributes. `screen()` supplies the counts.
+
+The test program now takes about 45 to 57 s here on a busy machine, because the files at the size limit are 8 MB each. Its time limit went from 120 to 300 s, for slower hosted machines.
+
 ## Verification
 
 Targeted run on Windows, on the code tip:
@@ -228,7 +255,7 @@ Targeted run on Windows, on the code tip:
 $ ctest --test-dir build-claude-c1a-xmp-engine -R '^xmp_engine$'
 100% tests passed out of 1
 $ xmp_engine-results.txt
-Totals: 496 passed, 0 failed, 0 skipped, 0 blacklisted, 21937ms
+Totals: 511 passed, 0 failed, 0 skipped, 0 blacklisted, 57126ms
 ```
 
 No other test was run here; nothing that ships links the library. Hosted CI on `7b61a52` failed in two new rows of `workStaysInProportion` ("many attributes", "spaces for padding"): those documents were over a limit themselves. Later commits have the corrected rows, and all jobs passed on `f794fe1`. The results for this head are on the PR.
@@ -368,7 +395,41 @@ One survives, "marks after an edit not compared": it is a second net under the p
 
 The two added checks for a stop after the parser have no test of their own: they only make a stop somewhat earlier.
 
-**Fuzzing** on the round 4 code, on Windows, clang with address and undefined-behaviour checks: 13062 runs in 56 seconds, no finding. The target also stops when the work is out of proportion to the size, when a photo with new stars still reads as rejected, and when a photo reads as rejected but an edit that ends the rejection is refused.
+**Round 5.** The reserve was broken in these ways. Mutations of the trial, above, no longer apply; the other rows of round 4 were not all repeated. The first runs took the whole test program each, the later ones the five test functions concerned.
+
+Against the engine of `879c4c2`, 19 of the new or changed tests fail: 12 rows of `everyRejectionCanBeLifted`, all five of `nothingRejectedIsStuck`, `rejectsOnlyWhatCanBeLifted` and `aRejectionTakesNoSecondPass`. Most of them fail only because the reason was another one then. Those that show wrong behaviour of the old engine are the three texts that join, the many elements that would grow, and the second pass. The rest is shown by the mutations. The row of the full group and the one for 20 bytes test code that was already right.
+
+| Broken in round 5 | Tests that fail | The first of them |
+|---|---|---|
+| comparisons of the tag itself | 1 | `everyRejectionCanBeLifted(comparisons of names, in one tag)` |
+| weights without attributes | 1 | `everyRejectionCanBeLifted(comparisons of names, of attributes)` |
+| size | 5 | `everyRejectionCanBeLifted(size, 20 bytes of room)` |
+| what is added isn't counted | 4 | `everyRejectionCanBeLifted(size, 20 bytes of room)` |
+| elements that grow | 1 | `everyRejectionCanBeLifted(many elements that would grow)` |
+| a second place | 1 | `nothingRejectedIsStuck(attributes)` |
+| groups that left the photo out | 1 | `saysWhenAListingCantTell()` |
+| editRefusal without a rejection | 1 | `aLabelLeavesARejectionItCantRead()` |
+| a rejection that couldn't be ended is made | 2 | `nothingRejectedIsStuck(texts)` |
+| element between CR and LF | 3 | `editTable(an element between CR and LF is emptied)` |
+| element between ]] and > | 1 | `editTable(and one between ]] and >)` |
+| two subjects read as rejected | 5 | `doubtfulFilesAreNotRejected(two subjects, the first rejected)` |
+| two subjects are no conflict | 1 | `doubtfulFilesAreNotRejected(two rdf:RDF, the second rejected)` |
+| a rejection in a form that can't be edited | 3 | `everyRejectionCanBeLifted(a comment in good)` |
+| and why isn't said | 5 | `everyRejectionCanBeLifted(a comment in the rating)` |
+| the reserve isn't used | 16 | `everyRejectionCanBeLifted(attributes, room for the stars only)` |
+| attributes | 3 | `everyRejectionCanBeLifted(attributes, room for the stars only)` |
+| attributes, one too few | 2 | `everyRejectionCanBeLifted(attributes, room for the stars only)` |
+| attributes, one too many | 3 | `everyRejectionCanBeLifted(attributes, room for all)` |
+| comparisons | 2 | `everyRejectionCanBeLifted(comparisons of names)` |
+| comparisons below it | 2 | `everyRejectionCanBeLifted(comparisons of names)` |
+| joined texts | 4 | `everyRejectionCanBeLifted(texts that would join)` |
+| only two texts join | 3 | `everyRejectionCanBeLifted(three texts that would join)` |
+| every text joins | 3 | `everyRejectionCanBeLifted(texts with an element between them)` |
+| an element that stays joins | 1 | `everyRejectionCanBeLifted(texts with an element that stays)` |
+| text before the end of the description | 4 | `everyRejectionCanBeLifted(texts that would join)` |
+| names | 2 | `everyRejectionCanBeLifted(a longer prefix)` |
+
+**Fuzzing** on the round 5 code, on Windows, clang with address and undefined-behaviour checks: 24857 runs in 56 seconds, no finding. After it, only a check that nothing could reach was removed. The target also stops when the work is out of proportion to the size, when a photo with new stars still reads as rejected, and when a photo reads as rejected but an edit that ends the rejection is refused.
 
 ## Speed
 
@@ -387,6 +448,21 @@ Measured in round 2, best of five while other builds were running, on the docume
 - **The aim of 200 ms at the limit is not met for every document.** The parser alone needs that long for 200,000 elements, and longer with the longest prefixes. A sidecar of a few KB takes well under a millisecond.
 - **Why 2^23:** the budget allows 100,000 elements with two attributes each and 25 namespaces in scope. That is far more than the sidecars known to me; no real one was measured.
 - `workStaysInProportion` counts bytes looked at and names compared for eight such documents. Its time limits (10 and 20 s) are only a net for work that nothing counts.
+
+**Rejected files, before the trial (`ac7fef5`) and now.** Best times of one run each, in the shape of the third review's table but generated here, so smaller. Other builds were running; the row that isn't rejected shows how much that matters.
+
+| File | Size | `read` before | now | `rewrite` to rejected before | now |
+|---|---|---|---|---|---|
+| a few KB, rejected | 2.3 KB | 0.08 ms | 0.09 ms | 0.24 ms | 0.26 ms |
+| 200 settings, 50 history, rejected | 12.1 KB | 0.57 ms | 0.64 ms | 1.48 ms | 1.71 ms |
+| 235 settings, 50 history, rejected | 13.0 KB | 0.68 ms | 0.80 ms | 1.72 ms | 2.03 ms |
+| 200 settings, 5000 history, 60 masks, rejected | 694.6 KB | 20 ms | 23 ms | 58 ms | 65 ms |
+| 215 settings, 2000 history, 1000 masks, rejected | 1078.1 KB | 34 ms | 35 ms | 91 ms | 94 ms |
+| the same with 3 stars, not rejected | 1078.1 KB | 36 ms | 51 ms | 98 ms | 143 ms |
+| 250 longest prefixes, rejected | 7348.7 KB | 565 ms | 607 ms | 685 ms | 745 ms |
+| 199,998 elements, rejected | 5200.1 KB | 459 ms | 401 ms | 1309 ms | 1136 ms |
+
+The file with the longest prefixes can't be rejected, before or now (`too-many-attributes`), so its last two times are those of a refusal.
 
 ## Unverified
 
