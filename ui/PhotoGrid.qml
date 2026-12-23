@@ -100,7 +100,7 @@ Rectangle {
     // The user moved the cursor: a key, type-ahead, a click, or a folder entered from here. Never sent when the grid places it.
     signal cursorMoved()
     property string goTo: ""          // the photo the host wants under the cursor whenever the listing has it
-    property string enteredFolder: "" // the folder the user entered here last, until its first photo or any other navigation
+    property string enteredFolder: "" // the folder the user entered here last, until any other navigation
     property bool showGoTo: false     // it still has to come into view, unless the user scrolls first
     onGoToChanged: { showGoTo = goTo.length > 0; goToPhoto() }
     signal dismissed()
@@ -428,7 +428,8 @@ Rectangle {
     }
     Connections {
         target: fileGrid
-        function onLoadingChanged() { if (panel.visible && !fileGrid.loading) { Qt.callLater(panel.reveal); Qt.callLater(panel.goToPhoto) } }
+        function onLoadingChanged() { if (panel.visible && !fileGrid.loading) Qt.callLater(panel.reveal) }
+        // Also sent at the end of every listing, so a photo that comes with a refresh is found.
         function onSelectionChanged() { if (panel.goTo.length) Qt.callLater(panel.goToPhoto) }
         function onArrivingChanged() {
             panel.arrivalAnchor = null

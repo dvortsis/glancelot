@@ -145,10 +145,10 @@ ApplicationWindow {
             if (viewer.directoryPending) previewDebounce.stop() // a folder change discards a pending preview
             if (viewer.filePath.length === 0) app.previewSource = "cursor"
         }
-        // A folder that the user enters from the grid opens its first photo too, behind the grid's own cursor.
+        // A folder that the user enters from the grid opens its first photo too, behind the grid's own cursor. Nothing has to clear
+        // enteredFolder here: another photo can open by itself in that folder only after a new navigation, which clears it.
         function onPhotoOpened(path, automatic) {
             const entered = photoGrid.enteredFolder
-            photoGrid.enteredFolder = ""
             if (!automatic || entered.length === 0 || app.pathKey(photoGrid.parentOf(path)) !== app.pathKey(entered)) app.previewSource = "opened"
         }
     }

@@ -326,6 +326,11 @@ private slots:
         const QStringList ticked = h.fileGrid.selectedPaths();
         QCOMPARE(ticked.size(), 2);
         QTRY_VERIFY_WITH_TIMEOUT(shown(h) == "p4.png" && settled(h), kWait);
+        h.viewer.trigger("view-preview");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && h.fileGrid.count() == 0, kWait);
+        h.viewer.trigger("view-combined");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && settled(h) && cursor(h) == "p4.png", kWait);
+        QCOMPARE(h.fileGrid.selectedPaths(), ticked);
         h.viewer.trigger("tab-previous");
         QTRY_VERIFY_WITH_TIMEOUT(settled(h) && shown(h) == "p2.png" && state(h).isEmpty(), kWait);
         QCOMPARE(cursor(h), QString("p2.png"));
@@ -418,6 +423,50 @@ private slots:
         QCOMPARE(taken(h), QStringList{"album"});
         call(h, "invoke", QString("next")); // a step after that opens a photo as always
         QTRY_VERIFY_WITH_TIMEOUT(settled(h) && shown(h) == "q2.png" && cursor(h) == "q2.png", kWait);
+    }
+    // Only the first photo of the folder that the user entered from the grid stays behind the grid's cursor. A photo that opens by
+    // itself for another reason is shown like any other.
+    void onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor_data() {
+        QTest::addColumn<QString>("folder");
+        QTest::addColumn<bool>("away");
+        QTest::newRow("the tree opens the same folder") << "b" << false;
+        QTest::newRow("path bar to another folder and back") << "b" << true;
+        QTest::newRow("the entered folder is gone") << "b/empty" << false;
+    }
+    void onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor() {
+        QFETCH(QString, folder); QFETCH(bool, away);
+        TwoFolders files;
+        QVERIFY(QDir(files.path("b")).mkdir("empty"));
+        const QString path = files.path(folder);
+        Harness h;
+        QVERIFY(h.window);
+        startBoth(h, files.path("b/q2.png"));
+        if (QTest::currentTestFailed()) return;
+        focusPane(h, "grid");
+        if (folder == "b") {
+            QTest::keyClick(h.window, Qt::Key_Backspace);
+            QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "b", kWait);
+        } else {
+            moveByKeys(h, h.fileGrid.rowOf(path));
+            if (QTest::currentTestFailed()) return;
+        }
+        QTest::keyClick(h.window, Qt::Key_Return);
+        if (away) {
+            QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png", kWait);
+            h.viewer.navigateDirectory(files.path("a"));
+            QTRY_VERIFY_WITH_TIMEOUT(settled(h) && leaf(h.viewer.filePath()) == "p1.png" && shown(h) == "p1.png", kWait);
+            pickByHand(h, files.path("a/notes.txt")); // so that only the next opening can say "opened"
+            if (QTest::currentTestFailed()) return;
+            h.viewer.navigateDirectory(path);
+        } else if (folder == "b") h.viewer.openFolder(path);
+        else {
+            QTRY_VERIFY_WITH_TIMEOUT(settled(h) && !h.viewer.directoryPending() && leaf(h.fileGrid.directory()) == "empty" && h.viewer.filePath().isEmpty(), kWait);
+            QVERIFY(QDir().rmdir(path));
+            h.viewer.reconcileRemovedPaths({path});
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && leaf(h.viewer.filePath()) == "q1.png" && cursor(h) == "q1.png", kWait);
+        QCOMPARE(shown(h), QString("q1.png"));
+        QCOMPARE(h.window->property("previewSource").toString(), QString("opened"));
     }
     // The tab's photo wins over the cursor that the grid places itself, whenever the new folder's listing arrives: at once, or held
     // back until the photo is open, whole or with some of the other rows first.
@@ -622,7 +671,15 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "q3.png", kWait);
         h.viewer.open(files.path("a/p4.png")); // another folder: the grid places the cursor itself
         QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "p4.png", kWait);
+        h.viewer.trigger("view-preview"); // the grid, alone and beside the photo, starts on the photo in view
+        h.viewer.open(files.path("a/p3.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && !h.viewer.navigating() && h.fileGrid.count() == 0, kWait);
+        h.viewer.trigger("view-grid");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && settled(h) && cursor(h) == "p3.png", kWait);
+        h.viewer.trigger("view-combined");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && settled(h) && cursor(h) == "p3.png", kWait);
         QCOMPARE(moved.size(), 0);
+        focusPane(h, "grid");
         STEP(once("up a folder", [&] { QTest::keyClick(h.window, Qt::Key_Backspace); QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "a", kWait); }));
         STEP(once("into a folder", [&] { QTest::keyClick(h.window, Qt::Key_Return); QTRY_VERIFY_WITH_TIMEOUT(settled(h) && leaf(h.fileGrid.directory()) == "a", kWait); }));
 #undef STEP
