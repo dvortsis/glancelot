@@ -7,6 +7,7 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QtEndian>
+#include "glancelot/animation_controller.hpp"
 #include "glancelot/metadata_parser.hpp"
 #include "image_formats.hpp"
 
@@ -158,6 +159,7 @@ private slots:
     void inkIsScaled();
     void inkIsTurned();
     void inkWithAnotherProfile();
+    void inkOnALatePage();
     void tiffRowsHoldEveryColour();
     void damagedFilesAreAnswered();
 
@@ -291,13 +293,15 @@ void FormatGapsTests::pngIsTurnedOnce() {
 // Info reads only the start of the file for itself.
 void FormatGapsTests::infoSaysHowThePngIsTurned() {
     QFile file(m_folder.filePath("info.png"));
-    QVERIFY(file.open(QIODevice::WriteOnly));
-    file.write(pngWith(m_picture, pngChunk("eXIf", exif({Entry{}})), true));
-    file.close();
-    const auto record = MetadataParser::parse(file.fileName(), 1, 64);
-    QCOMPARE(record.orientationCode, 6);
-    QCOMPARE(QSize(record.storedWidth, record.storedHeight), QSize(12, 8));
-    QCOMPARE(QSize(record.displayWidth, record.displayHeight), QSize(8, 12));
+    for (int orientation = 1; orientation <= 8; ++orientation) {
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(pngWith(m_picture, pngChunk("eXIf", exif({{0x112, 3, 1, quint32(orientation)}})), true));
+        file.close();
+        const auto record = MetadataParser::parse(file.fileName(), 1, 64);
+        QCOMPARE(record.orientationCode, orientation);
+        QCOMPARE(QSize(record.storedWidth, record.storedHeight), QSize(12, 8));
+        QCOMPARE(QSize(record.displayWidth, record.displayHeight), orientation > 4 ? QSize(8, 12) : QSize(12, 8));
+    }
 }
 
 void FormatGapsTests::everyKindOfPngIsTurned_data() {
@@ -437,8 +441,8 @@ void FormatGapsTests::inkWithAnotherProfile() {
 
 // Only the pages whose rows hold whole pixels are read by the reader as they are.
 void FormatGapsTests::tiffRowsHoldEveryColour() {
-    struct Page { quint32 kind, samples, planes; bool whole; };
-    for (const Page& page : {Page{1, 1, 1, true}, Page{1, 1, 2, true}, Page{2, 3, 1, true}, Page{2, 4, 1, true}, Page{5, 4, 1, true}, Page{2, 3, 2, false}, Page{5, 4, 2, false}, Page{2, 1, 1, false}})
+    struct Page { quint32 kind, samples, planes; bool whole; bool floating = false; };
+    for (const Page& page : {Page{1, 1, 1, true, true}, Page{1, 3, 2, true, true}, Page{1, 3, 1, false}, Page{2, 3, 1, true}, Page{2, 4, 1, true}, Page{5, 4, 1, true}, Page{2, 3, 2, false}, Page{5, 4, 2, false}, Page{2, 1, 1, false}, Page{2, 3, 2, false, true}})
         for (const bool big : {false, true})
             for (const int pages : {1, 3}) {
                 QByteArray tiff = (big ? "MM" : "II") + number(42, 2, big) + number(8, 4, big);
@@ -450,9 +454,37 @@ void FormatGapsTests::tiffRowsHoldEveryColour() {
                 }
                 QBuffer source(&tiff);
                 QVERIFY(source.open(QIODevice::ReadOnly));
-                QCOMPARE(detail::tiffRowsAreWhole(source, pages - 1), page.whole);
+                QCOMPARE(detail::tiffRowsAreWhole(source, pages - 1, page.floating), page.whole);
                 QCOMPARE(source.pos(), 0);
             }
+}
+
+// The page view reads the first 64 pages at once, and the others when they are shown.
+void FormatGapsTests::inkOnALatePage() {
+    constexpr int pages = 66;
+    QByteArray tiff = "II" + number(42, 2, false) + number(8, 4, false);
+    for (int n = 1; n <= pages; ++n) {
+        const bool ink = n == pages; // 16 by 16 pixels: grey, or full cyan
+        const quint32 at = quint32(tiff.size()), depths = at + 2 + 9 * 12 + 4, pixels = depths + 8;
+        const Entry entries[] = {{256, 3, 1, 16}, {257, 3, 1, 16}, {258, 3, ink ? 4U : 1U, 8}, {259, 3, 1, 1}, {262, 3, 1, ink ? 5U : 1U}, {273, 4, 1, pixels}, {277, 3, 1, ink ? 4U : 1U}, {278, 3, 1, 16},
+                                 {279, 4, 1, ink ? 1024U : 256U}};
+        tiff += number(9, 2, false);
+        for (const Entry& entry : entries) tiff += number(entry.tag, 2, false) + number(entry.type, 2, false) + number(entry.count, 4, false) + number(entry.count > 1 ? depths : entry.value, 4, false);
+        tiff += number(ink ? 0 : pixels + 256, 4, false) + number(8, 2, false).repeated(4) + (ink ? QByteArray("\xFF\0\0\0", 4).repeated(256) : QByteArray(256, 'g'));
+    }
+    QFile file(m_folder.filePath("pages.tif"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(tiff);
+    file.close();
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(file.fileName(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 1, kDeadline);
+    QCOMPARE(controller.frameCount(), pages);
+    controller.jumpToFrame(pages - 1);
+    QVERIFY(controller.frameImage().format() != QImage::Format_CMYK8888);
+    QCOMPARE(controller.frameImage().size(), QSize(16, 16));
+    QCOMPARE(controller.frameImage().pixel(8, 8), qRgb(0, 255, 255));
 }
 
 // Files cut off at many places: one process answers for all of them, with a picture of the right size or an error.

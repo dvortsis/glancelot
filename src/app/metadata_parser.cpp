@@ -868,9 +868,7 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     record.storedWidth = size.width();
     record.storedHeight = size.height();
 
-    if (transform == QImageIOHandler::TransformationRotate90 ||
-        transform == QImageIOHandler::TransformationRotate270 ||
-        transform == QImageIOHandler::TransformationFlipAndRotate90) {
+    if (transform.testFlag(QImageIOHandler::TransformationRotate90)) { // orientations 5 to 8
         record.displayWidth = size.height();
         record.displayHeight = size.width();
     } else {

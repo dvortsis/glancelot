@@ -193,8 +193,7 @@ inline QImage transformed(QImage image, QImageIOHandler::Transformations turns) 
     return turns.testFlag(QImageIOHandler::TransformationRotate90) ? image.transformed(QTransform().rotate(90)) : image;
 }
 
-// An empty picture for the reader to read into, which it does if the size and format are right. What the file doesn't
-// give stays empty. No picture for one over the size limit: the reader refuses that itself.
+// An empty picture for the reader to read into, which it does if the size and format are right. No picture for one over the size limit: the reader refuses that itself.
 inline QImage emptyPicture(const QImageReader& reader, QImage::Format format) {
     if (format == QImage::Format_Invalid) return {};
     const QSize size = reader.size();
@@ -206,8 +205,8 @@ inline QImage emptyPicture(const QImageReader& reader, QImage::Format format) {
     return picture;
 }
 
-// Whether the rows of a page of a TIFF file hold every colour of a pixel, one pixel after the other.
-inline bool tiffRowsAreWhole(QIODevice& source, int page) {
+// Whether the rows of a page of a TIFF file hold whole pixels, so that the reader gets their colours.
+inline bool tiffRowsAreWhole(QIODevice& source, int page, bool floating) {
     const qint64 position = source.pos();
     const QByteArray header = bytesAt(source, 0, 16);
     const bool big = header.startsWith("MM"), wide = header.size() == 16 && header[big ? 3 : 2] == 43; // BigTIFF
@@ -228,11 +227,11 @@ inline bool tiffRowsAreWhole(QIODevice& source, int page) {
             for (qsizetype at = 0; at + entry < directory.size(); at += entry) {
                 const quint64 tag = number(directory, at, 2);
                 const int bytes = number(directory, at + 2, 2) == 4 ? 4 : 2;
-                if (tag == 262) kind = number(directory, at + 4 + offset, bytes);
+                if (tag == 262) kind = number(directory, at + 4 + offset, bytes); // 2: red, green and blue, 5: ink
                 if (tag == 277) samples = number(directory, at + 4 + offset, bytes);
                 if (tag == 284) planes = number(directory, at + 4 + offset, bytes);
             }
-            whole = (planes != 2 || samples == 1) && (kind != 2 || samples >= 3); // 2: planes of their own, red, green and blue
+            whole = kind == 2 || kind == 5 ? planes != 2 && samples >= 3 : floating; // of grey, the reader takes the first sample, but not as 16-bit numbers
         }
         place = qint64(number(directory, qint64(entries) * entry, offset));
     }
@@ -276,8 +275,7 @@ inline QImage readPage(QImageReader& reader) {
         const QImage::Format pixels = reader.imageFormat();
         const bool direct = pixels == QImage::Format_CMYK8888 || (pixels != QImage::Format_Invalid && QImage::toPixelFormat(pixels).bitsPerPixel() >= 64);
         if (!direct) return reader.read();
-        // The reader copies the rows of these as the file has them.
-        if (!tiffRowsAreWhole(*reader.device(), (std::max)(0, reader.currentImageNumber()))) return {};
+        if (!tiffRowsAreWhole(*reader.device(), (std::max)(0, reader.currentImageNumber()), QImage::toPixelFormat(pixels).typeInterpretation() == QPixelFormat::FloatingPoint)) return {};
         QImage image = emptyPicture(reader, pixels);
         return reader.read(&image) ? inkToRgb(std::move(image)) : QImage();
     }
