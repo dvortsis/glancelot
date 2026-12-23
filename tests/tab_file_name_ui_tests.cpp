@@ -120,20 +120,20 @@ private slots:
                 h.viewer.setTextScale(large ? 2 : 1); h.viewer.setLargeTargets(large);
                 for (const char* kind : {"framed", "frameless", "full screen"}) {
                     h.window->setProperty("frameless", !qstrcmp(kind, "frameless"));
-                    for (const QSize size : {QSize(1180, 780), QSize(760, 600), QSize(540, 360)}) {
-                        if (!qstrcmp(kind, "full screen")) h.window->showFullScreen(); else h.window->showNormal();
-                        if (!sized(h, size)) { failures << "no such size"; continue; }
+                    const bool fullScreen = !qstrcmp(kind, "full screen"); // which has the size of the screen
+                    if (fullScreen) h.window->showFullScreen(); else h.window->showNormal();
+                    for (const QSize size : fullScreen ? QList<QSize>{h.window->screen()->size()} : QList<QSize>{{1180, 780}, {760, 600}, {540, 360}}) {
+                        if (failures.size() >= 4) return; // each takes its full wait
+                        if (!sized(h, size)) { failures << QString("no size %1").arg(size.width()); continue; }
                         const QString where = QString("%1, %2, %3 px%4").arg(tabs, kind).arg(size.width()).arg(large ? ", large" : "");
-                        const auto before = problem(h, h.viewer.fileName());
-                        if (!before.isEmpty()) failures << where + ": " + before;
-                        shot(h, QString(where).replace(", ", "-").replace(' ', '-'));
-                        // Stepping changes the name, and moves nothing in the strip.
+                        // Stepping changes the name.
                         const auto was = h.viewer.fileName();
                         h.viewer.trigger("next");
                         if (!QTest::qWaitFor([&] { return h.viewer.imageReady() && h.viewer.fileName() != was; }, kWait)) { failures << where + ": no next photo"; continue; }
-                        const auto after = problem(h, h.viewer.fileName());
-                        if (!after.isEmpty()) failures << where + ", next photo: " + after;
+                        const auto wrong = problem(h, h.viewer.fileName());
+                        if (!wrong.isEmpty()) failures << where + ": " + wrong;
                         if (!naming(h, was).isEmpty()) failures << where + ": the last photo's name is still there";
+                        shot(h, QString(where).replace(", ", "-").replace(' ', '-'));
                     }
                 }
             }
@@ -150,7 +150,7 @@ private slots:
     // Any name is shown as it is written: elided in its middle, on the side the bar starts, and never read as markup or a shortcut.
     void unusualNamesShowAsWritten() {
         QTemporaryDir root; QVERIFY(root.isValid());
-        const QStringList names{"R&D && more.png", "&lt;b&gt;bold&lt;/b&gt; &amp;.png", QString("a very long name ").repeated(9) + "final.png",
+        const QStringList names{"R&D && more.png", "&lt;b&gt;bold&lt;br&gt; &amp;.png", QString("a very long name ").repeated(9) + "final.png",
             QStringLiteral("\u05ea\u05de\u05d5\u05e0\u05d4 \u05de\u05d4\u05d7\u05d5\u05e3 \u05e9\u05dc \u05d4\u05e7\u05d9\u05e5.png"),
             QStringLiteral("\u0635\u0648\u0631\u0629 \u0645\u0646 \u0627\u0644\u0628\u062d\u0631.png"),
 #ifndef Q_OS_WIN // Windows names cannot hold < or >
@@ -190,8 +190,11 @@ private slots:
         for (const QSize size : {QSize(1180, 780), QSize(700, 700)}) {
             QVERIFY(sized(h, size));
             QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("grid"))));
-            QTest::keyClick(h.window, Qt::Key_Home);
+            auto* view = h.window->findChild<QQuickItem*>("photoGridView"); QVERIFY(view); QTRY_VERIFY_WITH_TIMEOUT(view->hasActiveFocus() && !h.fileGrid.loading(), kWait);
             const QStringList rows{"a folder", "b1.png", "b2.png", "b3.png"};
+            // The last row first, so that Home moves the cursor. The grid takes keys only once it has gone to the opened photo's row.
+            QVERIFY(QTest::qWaitFor([&] { if (h.fileGrid.cursorRow() != 3) QTest::keyClick(h.window, Qt::Key_End); return h.fileGrid.cursorRow() == 3 && naming(h, rows.last()).size() == 1; }, kWait));
+            QTest::keyClick(h.window, Qt::Key_Home);
             for (int row = 0; row < rows.size(); ++row) {
                 if (row) QTest::keyClick(h.window, Qt::Key_Right);
                 QTRY_COMPARE_WITH_TIMEOUT(h.window->property("previewSubject").toString().section('/', -1).section('\\', -1), rows[row], kWait);
