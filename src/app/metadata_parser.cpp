@@ -862,7 +862,7 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
         if (detail::selectFormat(reader, source)) {
             record.fileFormat = QString::fromLatin1(reader.format()).toUpper();
             size = reader.size();
-            transform = reader.transformation();
+            transform = detail::transformation(reader);
         }
     }
     record.storedWidth = size.width();

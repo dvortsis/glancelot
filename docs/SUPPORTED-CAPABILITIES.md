@@ -38,6 +38,7 @@ Every row is tested. A file name is a fixture that `scripts/generate-fixture.py 
 | JPEG | `.jpg` `.jpeg` | Progressive | `jpeg-progressive.jpg` |
 | JPEG | `.jpg` `.jpeg` | ICC profile, converted to sRGB | `jpeg-icc.jpg` |
 | JPEG | `.jpg` `.jpeg` | EXIF orientation | `AcceptanceTests::jpegOrientationApplied` |
+| JPEG | `.jpg` `.jpeg` | CMYK, converted to sRGB by its ICC profile if it has one | `jpeg-cmyk.jpg`, `jpeg-cmyk-plain.jpg`, `jpeg-ycck.jpg`, `jpeg-cmyk-icc.jpg` |
 | PNG | `.png` | Grey: 1, 2, 4, 8 and 16 bits | `png-grey-1.png`, `png-grey-2.png`, `png-grey-4.png`, `png-grey-8.png`, `png-grey-16.png` |
 | PNG | `.png` | Colour: 8 and 16 bits | `png-colour-8.png`, `png-colour-16.png` |
 | PNG | `.png` | Palette: 1, 2, 4 and 8 bits | `png-palette-1.png`, `png-palette-2.png`, `png-palette-4.png`, `png-palette-8.png` |
@@ -45,10 +46,12 @@ Every row is tested. A file name is a fixture that `scripts/generate-fixture.py 
 | PNG | `.png` | Transparent colours without an alpha channel | `png-transparent-palette.png`, `png-transparent-grey.png`, `png-transparent-colour.png` |
 | PNG | `.png` | Interlaced | `png-interlaced.png` |
 | PNG | `.png` | ICC profile, converted to sRGB | `png-icc.png` |
+| PNG | `.png` | EXIF orientation | `png-turned.png`, `png-turned-at-end.png` |
 | BMP | `.bmp` | Palette: 1, 4 and 8 bits | `bmp-palette-1.bmp`, `bmp-palette-4.bmp`, `bmp-palette-8.bmp` |
 | BMP | `.bmp` | Run-length: 8 bits | `bmp-run-length.bmp` |
 | BMP | `.bmp` | Colour: 16, 24 and 32 bits | `bmp-colour-16.bmp`, `bmp-colour-565.bmp`, `bmp-colour-24.bmp`, `bmp-colour-32.bmp` |
 | BMP | `.bmp` | Alpha channel | `bmp-alpha.bmp` |
+| BMP | `.bmp` | Top row first | `bmp-top-down.bmp` |
 | GIF | `.gif` | Still, with and without interlacing | `gif-still.gif`, `gif-interlaced.gif` |
 | GIF | `.gif` | Transparent colour | `gif-transparent.gif` |
 | GIF | `.gif` | Animated | `gif-animated.gif` |
@@ -64,6 +67,8 @@ Every row is tested. A file name is a fixture that `scripts/generate-fixture.py 
 | TIFF | `.tif` `.tiff` | Black and white | `tiff-black-is-zero.tif`, `tiff-white-is-zero.tif` |
 | TIFF | `.tif` `.tiff` | Alpha channel | `tiff-alpha.tif` |
 | TIFF | `.tif` `.tiff` | Orientation | `tiff-turned.tif` |
+| TIFF | `.tif` `.tiff` | CMYK: 8 bits, converted to sRGB by its ICC profile if it has one | `tiff-cmyk.tif`, `tiff-cmyk-icc.tif`, `tiff-cmyk-pages.tif` |
+| TIFF | `.tif` `.tiff` | 8-bit colour, each colour in a plane of its own | `tiff-planes-8.tif` |
 | TIFF | `.tif` `.tiff` | Several pages | `tiff-pages.tiff` |
 | TGA | `.tga` | Uncompressed colour: 16, 24 and 32 bits, version 2 | `FormatTests::testTgaPictures` |
 | RAW | `.dng` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.sr2` `.raf` `.orf` `.rw2` `.pef` `.iiq` | Largest embedded JPEG preview | `raw-preview.dng`, `raw-preview.cr2`, `raw-preview.cr3`, `raw-preview.nef`, `raw-preview.nrw`, `raw-preview.arw`, `raw-preview.sr2`, `raw-preview.raf`, `raw-preview.orf`, `raw-preview.rw2`, `raw-preview.pef`, `raw-preview.iiq`, `raw-one-linked-directory.nef`, `raw-odd-position.raf` |
@@ -75,16 +80,15 @@ These files have a fixture too, and the test expects them to fail until the gap 
 
 | Format | Variant | What happens | Fixture |
 | --- | --- | --- | --- |
-| JPEG | CMYK | Does not open | `jpeg-cmyk.jpg`, `jpeg-ycck.jpg` |
-| PNG | EXIF orientation | Shown as stored, not turned | `png-turned.png` |
-| BMP | Top row first | Does not open | `bmp-top-down.bmp` |
 | APNG | Animated | Only the first picture is shown | `apng-animated.apng` |
-| TIFF | CMYK | Does not open | `tiff-cmyk.tif` |
+| TIFF | CMYK or 16-bit colour, each colour in a plane of its own | Does not open | `tiff-planes-16.tif`, `tiff-planes-cmyk.tif` |
 | TIFF | Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Does not open on Windows | `tiff-tiles-of-768-bytes.tif` |
 
 More about these formats:
 
 - **All fixtures are generated.** No real camera files are tested, so no camera model is named here. The per-camera matrix in FMT-06 is open.
+- **CMYK without a profile:** the colours are those of ideal inks on white paper, so print colours look brighter than on paper. JPEG files with the marker of Adobe's programs hold ink upside down, others as it is.
+- **Known limits that stay for now:** animated APNG, and on Windows the TIFF tiles in the table above.
 - **RAW:** Glancelot shows an embedded JPEG preview, not the developed RAW data (`src/app/raw_preview.cpp`). A file without a preview gives an error (`FormatTests::testRawAbsentPreview`).
 - **TIFF:** read by Qt's plugin, built with libtiff 4.7.2 (`cmake/TiffPlugin.cmake`). JPEG-compressed TIFF is not supported. Pages have no invented timing (`AnimationTests::testMultipageTiffNavigation`).
 - **TGA:** the file needs the version 2 footer. RLE, grey, colour-mapped, right-to-left, interleaved and premultiplied files, and files with an image ID, are refused (`FormatTests::testTgaRefused`).

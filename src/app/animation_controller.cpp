@@ -206,7 +206,7 @@ void AnimationController::jumpToFrame(int frame) {
             detail::openSharedRead(source, d->filePath); // never blocks delete or rename-away (EN-11)
             QImageReader reader;
             if (!detail::isRawFile(d->filePath) && detail::selectFormat(reader, source) && reader.jumpToImage(frame)) {
-                QImage img = reader.read();
+                QImage img = detail::readPage(reader);
                 if (!img.isNull()) {
                     if (frame < d->frameCache.size()) {
                         d->frameCache[frame] = img;
@@ -319,7 +319,7 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
             reader.jumpToImage(i);
             int delay = reader.nextImageDelay();
             if (i < predecodeCount) {
-                QImage frame = i == 0 ? detail::readFirstPicture(reader, copy) : reader.read();
+                QImage frame = i == 0 ? detail::readFirstPicture(reader, copy) : detail::readPage(reader);
                 if (!reader.device()) return showNothing(); // the file can't be read any more
                 if (!frame.isNull()) {
                     if (!frame.colorSpace().isValid()) frame.setColorSpace(QColorSpace::SRgb);

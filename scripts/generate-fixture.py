@@ -139,26 +139,59 @@ def apng(frames, delays):
 
 
 # ---------------------------------------------------------------- colour profile and EXIF
-def linear_profile():
-    """An ICC profile with the primaries of sRGB, whose numbers are in proportion to the light."""
-    def fixed(*values):
-        return b''.join(struct.pack('>i', round(v * 65536)) for v in values)
+WHITE = (0.9642, 1.0, 0.8249)  # of the colour space that profiles meet in
 
-    def xyz(*values):
-        return b'XYZ \0\0\0\0' + fixed(*values)
-    white = (0.9642, 1.0, 0.8249)
-    text = b'Linear light\0'
-    curve = b'curv\0\0\0\0\0\0\0\0'
+
+def fixed(*values):
+    return b''.join(struct.pack('>i', round(v * 65536)) for v in values)
+
+
+def xyz(*values):
+    return b'XYZ \0\0\0\0' + fixed(*values)
+
+
+def icc_profile(name, kind, tags):
+    """`kind`: the profile's class, the colours that go in, and those that it gives."""
+    text = name + b'\0'
     tags = [(b'desc', b'desc\0\0\0\0' + struct.pack('>I', len(text)) + text + bytes(78)), (b'cprt', b'text\0\0\0\0None\0'),
-            (b'wtpt', xyz(*white)), (b'rXYZ', xyz(0.4361, 0.2225, 0.0139)), (b'gXYZ', xyz(0.3851, 0.7169, 0.0971)),
-            (b'bXYZ', xyz(0.1431, 0.0606, 0.7141)), (b'rTRC', curve), (b'gTRC', curve), (b'bTRC', curve)]
+            (b'wtpt', xyz(*WHITE))] + tags
     table, data = struct.pack('>I', len(tags)), b''
     for name, value in tags:
         table += name + struct.pack('>II', 128 + 4 + 12 * len(tags) + len(data), len(value))
         data += value + bytes(-len(value) % 4)
-    header = (struct.pack('>I', 128 + len(table) + len(data)) + bytes(4) + b'\x02\x10\0\0mntrRGB XYZ '
-              + struct.pack('>6H', 2026, 1, 1, 0, 0, 0) + b'acsp' + bytes(28) + fixed(*white))
+    header = (struct.pack('>I', 128 + len(table) + len(data)) + bytes(4) + b'\x02\x10\0\0' + kind
+              + struct.pack('>6H', 2026, 1, 1, 0, 0, 0) + b'acsp' + bytes(28) + fixed(*WHITE))
     return header.ljust(128, b'\0') + table + data
+
+
+def linear_profile():
+    """An ICC profile with the primaries of sRGB, whose numbers are in proportion to the light."""
+    curve = b'curv\0\0\0\0\0\0\0\0'
+    return icc_profile(b'Linear light', b'mntrRGB XYZ ', [
+        (b'rXYZ', xyz(0.4361, 0.2225, 0.0139)), (b'gXYZ', xyz(0.3851, 0.7169, 0.0971)), (b'bXYZ', xyz(0.1431, 0.0606, 0.7141)),
+        (b'rTRC', curve), (b'gTRC', curve), (b'bTRC', curve)])
+
+
+# The Lab colour of white paper, and what each full ink adds to it, as a profile stores them: L from 0 to 255, a and b
+# with 128 for 0. They only add up, so every way to read between the points of the profile's table gives one result.
+PAPER, INKS = (240, 130, 134), ((-70, -30, -34), (-60, 44, -6), (-14, -4, 46), (-80, 2, -6))
+
+
+def ink_profile():
+    points = [bytes(PAPER[n] + sum(INKS[i][n] for i in range(4) if corner >> (3 - i) & 1) for n in range(3)) for corner in range(16)]
+    table = (b'mft1\0\0\0\0\x04\x03\x02\0' + fixed(1, 0, 0, 0, 1, 0, 0, 0, 1) + bytes(range(256)) * 4 + b''.join(points)
+             + bytes(range(256)) * 3)
+    return icc_profile(b'Four inks', b'prtrCMYKLab ', [(b'A2B0', table)])
+
+
+def from_ink_profile(*ink):
+    stored = [PAPER[n] + sum(INKS[i][n] * ink[i] / 255 for i in range(4)) for n in range(3)]
+    middle = (stored[0] / 2.55 + 16) / 116
+    parts = (middle + (stored[1] - 128) / 500, middle, middle - (stored[2] - 128) / 200)
+    x, y, z = (white * (f ** 3 if f > 6 / 29 else (f - 4 / 29) * 108 / 841) for white, f in zip(WHITE, parts))
+    light = (3.1338561 * x - 1.6168667 * y - 0.4906146 * z, -0.9787684 * x + 1.9161415 * y + 0.0334540 * z,
+             0.0719453 * x - 0.2289914 * y + 1.4052427 * z)  # to the primaries of sRGB
+    return from_linear(*(min(max(n, 0), 1) * 255 for n in light), 255)
 
 
 def from_linear(r, g, b, a):
@@ -294,15 +327,22 @@ def ink_scene():
     return ink, convert(ink, lambda c, m, y, k: tuple(round((255 - n) * (255 - k) / 255) for n in (c, m, y)) + (255,))
 
 
-def ink_jpeg(ycck):
-    """Ink as Adobe programs store it: upside down, as it is or with the three colours turned into YCbCr."""
+def ink_jpeg(ycck=False, plain=False, segments=b''):
+    """Ink as Adobe programs store it: upside down, as it is or with the three colours turned into YCbCr. Or the plain ink,
+    without the marker of those programs."""
     ink = ink_scene()[0]
+    if plain:
+        return jpeg([[[pixel[n] for pixel in row] for row in ink] for n in range(4)], segments)
     black = [[255 - pixel[3] for pixel in row] for row in ink]
     if ycck:  # by the standard, the three colours are turned from 255 less what is stored, which is the ink itself
         planes = to_ycc(ink) + [black]
     else:
         planes = [[[255 - pixel[n] for pixel in row] for row in ink] for n in range(3)] + [black]
-    return jpeg(planes, b'\xff\xee\0\x0eAdobe\0\x64\0\0\0\0' + bytes([2 if ycck else 0]))
+    return jpeg(planes, b'\xff\xee\0\x0eAdobe\0\x64\0\0\0\0' + bytes([2 if ycck else 0]) + segments)
+
+
+def jpeg_profile(profile):
+    return b'\xff\xe2' + struct.pack('>H', len(profile) + 16) + b'ICC_PROFILE\0\x01\x01' + profile
 
 
 # ---------------------------------------------------------------- BMP
@@ -648,6 +688,14 @@ def tiff_page(lines, bits, photometric, samples=1, compression=1, width=WIDTH, m
             278: middle, 279: [len(strip) for strip in strips], 284: 1} | TIFF_RESOLUTION | (more or {})
 
 
+def tiff_planes(picture, bits, photometric, samples):
+    """Each colour in a strip of its own."""
+    rows = [[deep(n) if bits == 16 else n for pixel in row for n in pixel[:samples]] for row in picture]
+    planes = [b''.join(struct.pack('<%d%s' % (WIDTH, 'H' if bits == 16 else 'B'), *row[n::samples]) for row in rows) for n in range(samples)]
+    return tiff_page([b''], bits, photometric, samples, more={
+        257: HEIGHT, 273: ('data', planes), 278: HEIGHT, 279: [len(plane) for plane in planes], 284: 2})
+
+
 def tiff_tiles(picture, side):
     """Tiles that reach past the picture are filled with black."""
     def cut(top, left):
@@ -715,16 +763,17 @@ def format_files():
     grey = [[(r + g + b) // 3 for r, g, b, _ in row] for row in colour]
     grey_picture = [[(n, n, n, 255) for n in row] for row in grey]
     lossy = {'tolerance': 3}
-    profile = b'ICC_PROFILE\0\x01\x01' + linear_profile()
     yield 'jpeg-grey.jpg', jpeg([grey]), [grey_picture], lossy
     yield 'jpeg-colour.jpg', jpeg(to_ycc(colour)), [colour], lossy
     yield 'jpeg-colour-420.jpeg', jpeg(to_ycc(steep_scene(), halved=True)), [steep_scene()], lossy | {'tile': TILE}
     yield 'jpeg-progressive.jpg', jpeg(to_ycc(colour), progressive=True), [colour], lossy
-    no_ink = {'now': {'photo': 'Cannot convert source pixels to the SDR working format.', 'thumbnail': 'Cannot convert thumbnail pixels.'}}
-    yield 'jpeg-cmyk.jpg', ink_jpeg(False), [ink_scene()[1]], lossy | no_ink
-    yield 'jpeg-ycck.jpg', ink_jpeg(True), [ink_scene()[1]], lossy | no_ink
-    yield ('jpeg-icc.jpg', jpeg(to_ycc(colour), b'\xff\xe2' + struct.pack('>H', len(profile) + 2) + profile),
-           [convert(colour, from_linear)], {'tolerance': 6})
+    ink, ink_picture = ink_scene()
+    ink_by_profile = convert(ink, from_ink_profile)
+    yield 'jpeg-cmyk.jpg', ink_jpeg(), [ink_picture], lossy
+    yield 'jpeg-cmyk-plain.jpg', ink_jpeg(plain=True), [ink_picture], lossy
+    yield 'jpeg-ycck.jpg', ink_jpeg(ycck=True), [ink_picture], lossy
+    yield 'jpeg-cmyk-icc.jpg', ink_jpeg(segments=jpeg_profile(ink_profile())), [ink_by_profile], lossy
+    yield 'jpeg-icc.jpg', jpeg(to_ycc(colour), jpeg_profile(linear_profile())), [convert(colour, from_linear)], {'tolerance': 6}
 
     # PNG
     for depth in (1, 2, 4, 8):
@@ -754,7 +803,8 @@ def format_files():
     yield 'png-interlaced.png', png(clear, 8, 6, interlaced=True), [clear], exact
     yield ('png-icc.png', png(rgb, 8, 2, png_chunk(b'iCCP', b'linear\0\0' + zlib.compress(linear_profile()))),
            [convert(colour, from_linear)], close)
-    yield 'png-turned.png', png(rgb, 8, 2, png_chunk(b'eXIf', exif_orientation(6))), [quarter_turn(colour)], {'now': colour}
+    yield 'png-turned.png', png(rgb, 8, 2, png_chunk(b'eXIf', exif_orientation(6))), [quarter_turn(colour)], exact
+    yield 'png-turned-at-end.png', png(rgb, 8, 2, after=png_chunk(b'eXIf', exif_orientation(6))), [quarter_turn(colour)], exact
 
     # BMP
     for depth in (1, 4, 8):
@@ -775,8 +825,7 @@ def format_files():
     backwards = [b''.join(bytes(pixel[::-1]) for pixel in row) for row in rgb]
     yield 'bmp-colour-24.bmp', bmp(backwards, 24), [colour], exact
     yield 'bmp-colour-32.bmp', bmp([b''.join(bytes([b, g, r, 0]) for r, g, b in row) for row in rgb], 32), [colour], exact
-    message = 'Invalid or unsupported image dimensions.'
-    yield 'bmp-top-down.bmp', bmp(backwards, 24, top_down=True), [colour], {'now': {'photo': message, 'thumbnail': message}}
+    yield 'bmp-top-down.bmp', bmp(backwards, 24, top_down=True), [colour], exact
     yield ('bmp-alpha.bmp', bmp([b''.join(bytes([b, g, r, a]) for r, g, b, a in row) for row in clear], 32, compression=3,
                                 masks=(0xFF0000, 0xFF00, 0xFF, 0xFF000000), header=108), [clear], exact)
 
@@ -838,8 +887,13 @@ def format_files():
     numbers, picture = grey_scene(2)
     yield 'tiff-black-is-zero.tif', tiff_file([tiff_page(pack(numbers, 1), 1, 1)]), [picture], exact
     yield 'tiff-white-is-zero.tif', tiff_file([tiff_page(pack([[1 - n for n in row] for row in numbers], 1), 1, 0)]), [picture], exact
-    ink, picture = ink_scene()
-    yield 'tiff-cmyk.tif', tiff_file([tiff_page(bytes_of(ink, 4), 8, 5, 4)]), [picture], close | no_ink
+    yield 'tiff-cmyk.tif', tiff_file([tiff_page(bytes_of(ink, 4), 8, 5, 4)]), [ink_picture], close
+    yield 'tiff-cmyk-icc.tif', tiff_file([tiff_page(bytes_of(ink, 4), 8, 5, 4, more={34675: ink_profile()})]), [ink_by_profile], {'tolerance': 2}
+    yield ('tiff-cmyk-pages.tif', tiff_file([tiff_page(lines, 8, 2, 3), tiff_page(bytes_of(ink, 4), 8, 5, 4)]), [colour, ink_picture], close)
+    refused = {'now': {'photo': 'Image decode failed: Unknown error', 'thumbnail': 'Image decode failed: Unknown error'}}
+    yield 'tiff-planes-16.tif', tiff_file([tiff_planes(colour, 16, 2, 3)]), [colour], refused
+    yield 'tiff-planes-cmyk.tif', tiff_file([tiff_planes(ink, 8, 5, 4)]), [ink_picture], refused
+    yield 'tiff-planes-8.tif', tiff_file([tiff_planes(colour, 8, 2, 3)]), [colour], exact
     yield 'tiff-alpha.tif', tiff_file([tiff_page(bytes_of(clear, 4), 8, 2, 4, more={338: 2})]), [clear], {'tolerance': 4}
     yield 'tiff-turned.tif', tiff_file([tiff_page(lines, 8, 2, 3, more={274: 6})]), [quarter_turn(colour)], exact
     small = [row[:48] for row in third[:32]]
