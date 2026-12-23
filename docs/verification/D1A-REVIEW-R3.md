@@ -4,7 +4,7 @@
 
 Reviewed: `a983b2dcf9b2665c70a8e42327364e5693e341ae..3f93aaa4d6cfae313c54571c6c65469d7347e4cb`, the fix diff only. The head had not moved when this was written.
 
-Fresh reviewer, no part in the packet. Windows, MSVC 2022, Qt 6.8.3, offscreen, generated photos only. My probes and the switchable mutations, together with round 2's, are in `D1A-REVIEW-R3-probes.patch`, which applies to the head above.
+Fresh reviewer, no part in the packet. Windows, MSVC 2022, Qt 6.8.3, offscreen, generated photos only. My probes and the switchable mutations, together with round 2's, are in `D1A-REVIEW-R3-probes.patch`, which applies to the head above with `git apply --ignore-whitespace`.
 
 Round 2's four points are closed as it described them. I found no wrong or stale picture, no scaled pixels on the clipboard, no blank canvas and no crash. Two things block: a reference window that still closes about a second after the user opened it, in a neighbouring case of B1, and two protections in the new canvas code that no test covers.
 
@@ -26,7 +26,7 @@ FAIL!  : r3ReferenceBesideAnotherHolder(output held, two of 45 MP, view 2048) ..
 
 - **What the contract says:** "a reference pinned at Fit refines to Full when it arrives, and keeps Fit, labelled, when the budget refuses" (`docs/contracts/DECODE-TIER.md`, acceptance tests, and "Frames held elsewhere"). `refineHeld` already does that. `updatePhoto` doesn't.
 - **What the user sees:** the window opens and closes again, with the advice to open the photo and pin it again. That is then refused. With the ladder off, pinning is refused at once and the message says what to do (`r3WithoutTheLadder`).
-- **Not new in this diff:** the old order lost the reference here too, and round 2 didn't find it. But the new test now makes the loss the expected result.
+- **Not new in this diff:** the old order lost the reference here too (emulated with a switch at this head, not run at `a983b2d`), and round 2 didn't find it. But the new test now makes the loss the expected result.
 - **How often:** any two photos that need more than 256 MiB together, so from about 34 MP each, with the output pinned, held, on its own timing or held after a folder change (`r3ReferenceKeepsItsFirstStep`, all four).
 
 Suggestion: if the whole photo can't stay beside what the output keeps, the reference keeps its first step, as `essentialBytesWith` decides for `refineHeld`. A reference that is the first step of the arriving photo should then not be dropped to make room for that photo. Please change `testReferenceGoesWithTheFrameItShares` to expect the first step wherever it fits.
@@ -57,7 +57,7 @@ Suggestion: if the whole photo can't stay beside what the output keeps, the refe
 
 The condition for hard disks (`aHardDiskHasOneReader`, both rows) and the second check before copying (`aCopyWithoutADecoderLeavesTheClipboard`) were noticed too.
 
-**2. The new order: no worse than the old one, but see C1 and note 1.** Where the old order kept the reference, the new one does too: sharing pixels only makes the sum smaller. I also ran 40 random sequences of 400 steps with pins, a held output, comparisons and budgets of one to three and a half photos. No holder ever had another photo's pixels. The budget was passed in one situation, which `main` has as well (note 1).
+**2. The new order: no worse than the old one, but see C1 and note 1.** Where the old order kept the reference, the new one does too: sharing pixels only makes the sum smaller. I also ran 40 random sequences of 400 steps with pins, a held output, comparisons and budgets of one to three and a half photos. 8 of the 40 runs passed the budget. A run stops there, and all 8 had the same cause, which by reading `main` has as well (note 1). I can't rule out a second cause. Up to that point no holder had another photo's pixels.
 
 **3. `takeEarlyFull`: correct.** The same photo loaded again with new contents, and quick steps away and back, never showed the old contents. With both protections out, both cases did. With only the new check out nothing changes, because `cancel()` comes first. That is a second lock on the same door, as the comment says.
 
@@ -68,7 +68,7 @@ The condition for hard disks (`aHardDiskHasOneReader`, both rows) and the second
 
 **5. The reference beside a held output: closed** for a held output, its own timing and a folder change, whenever both photos fit. Where they don't, C1 applies.
 
-**6. Mutations of my own:** 14, one at a time, 10 noticed.**
+**6. Mutations of my own:** 14, one at a time, 10 noticed.
 
 | Taken out or changed | Result |
 | --- | --- |
@@ -87,7 +87,7 @@ The condition for hard disks (`aHardDiskHasOneReader`, both rows) and the second
 
 ## Not blocking
 
-1. **The budget can still be passed by one photo,** on `main` too. The same photo is pinned on the output and is the reference, the output then mirrors or compares, and the next photo comes. The pin goes, and the reference that shared its pixels stays: 341 MiB kept of 256 (`r3BudgetAfterAPinIsPushedOut`). One more `shedReference()` after `display_manager.cpp:300` would do. The handoff's sentence "so the budget still holds" isn't right for this case.
+1. **The budget can still be passed by one photo,** by reading on `main` too. The same photo is pinned on the output and is the reference, the output then mirrors or compares, and the next photo comes. The pin goes, and the reference that shared its pixels stays: 341 MiB kept of 256 (`r3BudgetAfterAPinIsPushedOut`). One more `shedReference()` after `display_manager.cpp:300` would do. The handoff's sentence "so the budget still holds" isn't right for this case.
 2. **A copy can outlive a failed load.** A copy waits, the same photo is loaded again, and the decoder ends without a picture. The status says "Decoder failed; the previous valid image is preserved." and nothing about the copy. When the photo loads later, the clipboard is overwritten without a new request (`r3CopyAfterAFailedReload`). It's the right photo in full detail. New in this diff: `fail()` clears the request, the branch in `handlers.exited` (`viewer_controller.cpp:1352`) doesn't.
 3. **The new `finishCopy()` for cached photos never runs** (`viewer_controller.cpp:1383`): `cancel()` a few lines earlier has already dropped the request. So "next" in a folder with one photo, in a loop, still says "you moved to another photo first" (`r3CopyAndTheCache`). Nothing wrong is copied.
 4. **Two canvases that share their memory and both wait:** only one tries again by itself, and the other stays soft until its view changes (`r3TriesAgainByItself(two canvases wait)`). The two halves of a comparison each have half the budget, so I found no way to get there except while a window moves.
@@ -115,11 +115,12 @@ round 3, canvas       Totals: 11 passed, 1 failed   (note 4)
 round 3, output       Totals: 35 passed, 12 failed  (C1: 4, note 1: 8 random runs)
 ```
 
-**Scope and texts.** No file outside those the packet already changed. No fixed sleeps in the diff. The hosted `viewer`, `linux-viewer`, `guard` and `ci-ok` jobs are green on the head. The handoff's numbers for the three programs above match. Its only wrong claims are the budget (note 1) and the untested retry (C2).
+**Scope and texts.** No file outside those the packet already changed. No fixed sleeps in the diff. The hosted `viewer`, `linux-viewer`, `guard` and `ci-ok` jobs are green on the head. The handoff's numbers for the three programs above match. Its sentence about the budget is wrong (note 1), and its claim that the canvas tries again by itself is untested (C2) and doesn't hold for two waiting canvases (note 4).
 
 ## Unverified
 
 - A real loss of the graphics device, and a card that is really full. Refusals were simulated.
+- The case that another canvas takes the first step's memory in the middle of a refused swap (`image_canvas.cpp:82`). By reading, the canvas would be blank until there is room.
 - Two real monitors, a real hard disk, network drives, real camera files.
 - Speed. The author measures it again on a quiet PC.
 - The other programs named in the handoff, round 2's probe of the output's view during a swap, Linux on this PC, the full suite, the gate, and the merge with PR 55.
