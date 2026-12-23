@@ -345,6 +345,7 @@ if(GLANCELOT_BUILD_VIEWER)
   if(BUILD_TESTING)
     include(cmake/CommandRoutingTests.cmake) # EN-06; needs the monitor-customization helper above
     include(cmake/CommandHandlersTests.cmake) # EN-07; needs the same helper
+    include(cmake/PerfEnumTests.cmake) # A1 PERF-ENUM + F016
   endif()
   include(cmake/ReferencePinTests.cmake)
   include(cmake/AssetGroupTests.cmake) # B1; also adds src/app/asset_group.cpp to glancelot_platform
@@ -352,14 +353,37 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
   include(cmake/ProvenanceTests.cmake) # REL-01
+  include(cmake/OwnPluginsTests.cmake) # OWN-PLUGINS-FIRST
   include(cmake/ResourceLedgerTests.cmake) # E1
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
+  include(cmake/DiagnosticsTests.cmake) # DIAG
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-  qt_generate_deploy_qml_app_script(TARGET glancelot OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)
+  if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
+    include(cmake/TiffPlugin.cmake)
+  endif()
+  if(WIN32)
+    set(deploy_options DEPLOY_TOOL_OPTIONS --exclude-plugins qicns,qtiff) # qtiff is installed below, from this build
+  endif()
+  qt_generate_deploy_qml_app_script(TARGET glancelot OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR ${deploy_options})
   install(SCRIPT ${deploy_script})
+  if(WIN32 AND TARGET glancelot_qtiff) # the package holds exactly the listed image-format plugins
+    install(FILES "$<TARGET_FILE:glancelot_qtiff>" DESTINATION plugins/imageformats)
+    install(CODE "include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/ImagePlugins.cmake\")
+      glancelot_check_image_plugins(\"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/plugins/imageformats\" \"$<$<CONFIG:Debug>:d>\")
+      file(STRINGS \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/qt.conf\" build_paths REGEX \"^(Plugins|Prefix) *= *[^. ]\")
+      if(build_paths)
+        message(FATAL_ERROR \"The package's qt.conf points outside the package: \${build_paths}\")
+      endif()")
+  endif()
+  if(BUILD_TESTING)
+    add_test(NAME image_plugin_list COMMAND "${CMAKE_COMMAND}" "-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/cmake/ImagePlugins.cmake"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_plugin_list" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/packaging/image_plugins_test.cmake")
+    set_tests_properties(image_plugin_list PROPERTIES TIMEOUT 120)
+    glancelot_test_labels(image_plugin_list LABELS process)
+  endif()
 endif()
 # EN-03: computed fast label and declared labels/locks; must stay the last step.
 if(BUILD_TESTING)
