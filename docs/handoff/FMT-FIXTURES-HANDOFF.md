@@ -3,12 +3,12 @@
 - **Branch:** `claude/fmt-fixtures`
 - **PR:** [dvortsis/glancelot#74](https://github.com/dvortsis/glancelot/pull/74)
 - **Exact base:** `bb02e8efaf60ecbf6310455ceaf7e2e411f7b8b9`, `main`
-- **Code tip:** `ac6d4ad43eb4b8586ce51d312b7411b18f60104d`; the commit after it changes this handoff only
+- **Code tip:** `0f39d30f1c6f267792201abfbca343e1f24d312d`; the commit after it changes this handoff only
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## Known gaps: claimed or expected, but not working
 
-The page no longer claims these. Each has a fixture whose test is an expected failure, so a fix shows up as an unexpected pass. No reader was changed.
+The page no longer claims these. Each has a fixture whose test is an expected failure, which also checks the exact result of today, for the photo and the thumbnail: the error, or the picture that is shown instead. So better and worse both fail the test. No reader was changed.
 
 | What | What happens | Where it comes from |
 | --- | --- | --- |
@@ -16,14 +16,14 @@ The page no longer claims these. Each has a fixture whose test is an expected fa
 | EXIF orientation in PNG | Shown as stored | Qt 6.8.3's PNG reader doesn't report it |
 | BMP with the top row first | Doesn't open: "Invalid or unsupported image dimensions." | The size check in `src/worker/main.cpp` refuses what Qt's reader reports for a negative height |
 | Animated APNG | Only the first picture is shown | Qt's PNG reader sees one picture |
-| TIFF with uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Doesn't open on Windows; works on Linux | A check in libtiff 4.7.2, which it leaves out for files it can map into memory. Tiles of 128 or 256 pixels a side aren't affected |
+| TIFF with uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Doesn't open on Windows; works on Linux | libtiff 4.7.2 compares the size of the tile with that of its read buffer, which it rounds up to 1,024 bytes only when the file isn't mapped into memory. It isn't on Windows, and is on Linux. Tiles of 128 or 256 pixels a side aren't affected |
 | RAW whose largest preview is in the only linked directory (SubIFD) | A smaller preview is shown | `parseIfdPreviews` in `src/app/raw_preview.cpp` takes the directory's place for a list of places when there is just one |
 
 The CMYK TIFF claim rested on `TiffPluginTests::ink`, which reads the file in the test's own process and never converts it.
 
 ## Table of formats
 
-`decodes` and `playsAndPages` are in `tests/format_fixture_tests.cpp`.
+`decodes` and `playsAndPages` are in `tests/format_fixture_tests.cpp`. `everyFixtureIsWhatTheListSays` also covers every fixture.
 
 | Format | Variant | Fixtures | Test |
 | --- | --- | --- | --- |
@@ -72,14 +72,18 @@ The CMYK TIFF claim rested on `TiffPluginTests::ink`, which reads the file in th
 
 ## What is checked where
 
-- **`tests/format_fixture_tests.cpp`** runs everywhere, Docker included. It writes the files with `scripts/generate-fixture.py --formats` and decodes each as a photo and as a thumbnail in the decoder process. Frames and pages go through `AnimationController`, as in the viewer. It also checks that the allowlist and the list hold the same extensions.
-- **`scripts/ci/check_capabilities.py`** runs in the `guard` job on every pull request. It compares the page's two tables with the list, row by row, and checks that each named test exists. A changed heading or column, a row on one side only, a gap that is claimed and a third table are all errors.
-- **`tests/format-fixtures.json`** is the list that both read.
+- **`tests/format_fixture_tests.cpp`** runs everywhere, Docker included. It writes the files with `scripts/generate-fixture.py --formats` and decodes each as a photo and as a thumbnail in the decoder process. Frames and pages go through `AnimationController`, as in the viewer. It reads the format and the variant of each file from its bytes and compares them with the list. It also checks that the allowlist and the list hold the same extensions.
+- **`scripts/ci/check_capabilities.py`** runs in the `guard` job on every pull request. It compares the page's two tables with the list, row by row, and checks that each named test exists. A changed heading or column, a row on one side only, a gap that is claimed and anything else in the section that may be a table are all errors: a `|` outside the two tables, a row without a `|` in front, HTML, a comment or a code block. It reads no prose and no other headings; its description says so.
+- **`tests/format-fixtures.json`** is the list that both read. For each fixture it says what the file holds, such as "TIFF II, 80x48, colour, 8 bits, 2 strips, LZW".
 
 ## Decisions taken
 
 - **All files are written by hand,** lossy ones included: baseline and progressive JPEG, lossless WebP and lossy WebP (flat blocks only). Nothing comes from Qt's writers. The lossy WebP encoder uses ten rows of probabilities from RFC 6386.
 - **Tolerances:** 0 for lossless 8-bit files; 1 where 16-bit or 5-bit colour is rounded; 2 for lossy WebP, 3 for JPEG, 4 for TIFF with alpha (the reader multiplies by alpha and back), 6 for a JPEG with a linear profile, where dark steps grow. Where colour is stored at half resolution, pixels at the edge of a colour tile aren't compared.
+- **The test has its own small parser** for what names a variant: compression, bit depth, tiles or strips, progressive, interlacing, profile, orientation and so on. Qt's readers don't report most of that, and they are what is under test.
+- **One colour JPEG at half resolution has steeper slopes,** so a shift of one pixel is more than the tolerance. `theComparisonSeesDifferences` moves every fixture's picture by one pixel in four directions.
+- **The files aren't the same bytes under every Python version,** because zlib versions pack differently. Only the unpacked content is the same.
+- **ICO and WBMP are listed as not supported,** because folders don't show them. The decoder itself still accepts their content.
 - **JPEG orientation and TGA keep their existing tests,** `AcceptanceTests::jpegOrientationApplied` and `FormatTests::testTgaPictures`. The eight orientations of PR 69 aren't repeated.
 - **`QEXPECT_FAIL` marks a known gap.** The suite had no convention for it. The decoder process must still answer and end normally for these files.
 - **The allowlist has no list to read,** so the test tries every quoted text in `src/core/navigation.cpp` and every extension of up to three characters.
@@ -93,6 +97,7 @@ $ git diff --name-only origin/main...HEAD
 .github/workflows/build.yml
 CMakeLists.txt
 cmake/FormatFixtureTests.cmake
+docs/DOCKER.md
 docs/SUPPORTED-CAPABILITIES.md
 docs/handoff/FMT-FIXTURES-HANDOFF.md
 scripts/ci/check_capabilities.py
@@ -102,7 +107,7 @@ tests/format-fixtures.json
 tests/format_fixture_tests.cpp
 ```
 
-Beyond the row's grant: the two scripts in `scripts/ci` and the step in `build.yml`, granted by the lead during the work; `tests/format-fixtures.json`, the shared list, whose place the lead left to me; and this handoff.
+Beyond the row's grant: the two scripts in `scripts/ci` and the step in `build.yml`, and line 33 of `docs/DOCKER.md`, granted by the lead during the work; `tests/format-fixtures.json`, the shared list, whose place the lead left to me; and this handoff.
 
 ## Fail-before evidence
 
@@ -123,9 +128,25 @@ One part changed at a time, `format_fixture_tests` on Windows. All other tests p
 | A fixture missing from the list | `everyFixtureIsListed` |
 | No fixture for `.tiff` in the list | `everyListedExtensionHasAFixture`, `everyFixtureIsListed` |
 
-Eleven of these ran at `fa2e573`, the smallest preview at `302b338`, which only enlarges the small previews. Hosted Linux at `53cef1b` showed the unexpected pass of `tiff-tiles-of-768-bytes.tif`, before that gap was marked as one on Windows only.
+The table above ran before the review, when the program had 91 results. After it, with one fixture or option of the generator changed at a time (173 results; all others passed):
 
-The page check: `python scripts/ci/test_check_capabilities.py` breaks a sample page in 20 ways and the list in 10. Against the real page at the base, `check_capabilities.py` says:
+| Change | Tests that fail |
+| --- | --- |
+| `jpeg-colour.jpg` or `webp-lossless.webp` holds a PNG | `everyFixtureIsWhatTheListSays`: that file |
+| `tiff-lzw.tif` is uncompressed, `jpeg-progressive.jpg` is baseline, `png-interlaced.png` isn't interlaced, `png-grey-16.png` has 8 bits, `tiff-tiles.tif` has strips, `bmp-run-length.bmp` has no run-length, `gif-interlaced.gif` isn't interlaced, `webp-lossy.webp` is lossless, `raw-preview.cr3` is a plain JPEG | `everyFixtureIsWhatTheListSays`: that file, in each of the nine runs |
+| Gap, worse: `png-turned.png` doesn't open | `decodes`: that file |
+| Gap, worse: the APNG shows another first picture | `decodes`: that file |
+| Gap, worse: the RAW with one linked directory doesn't open | `decodes` and `everyFixtureIsWhatTheListSays`: that file |
+| Gap, worse: `jpeg-cmyk.jpg` or the 768-byte tiles open with a wrong picture | the same two |
+| Gap, better: `png-turned.png` is turned, `jpeg-cmyk.jpg` or the 768-byte tiles open right | the same two, in each of the three runs |
+| A gap without its result | `initTestCase` |
+| The half-resolution JPEG has the flat slopes again | `theComparisonSeesDifferences` |
+
+The runs for the gaps stand in another file for a changed reader. That is why the check of the bytes fails too in most of them.
+
+Eleven of the first twelve ran at `fa2e573`, the smallest preview at `302b338`, which only enlarges the small previews. Hosted Linux at `53cef1b` showed the unexpected pass of `tiff-tiles-of-768-bytes.tif`, before that gap was marked as one on Windows only.
+
+The page check: `python scripts/ci/test_check_capabilities.py` breaks a sample page in 27 ways and the list in 12. On the real page, the script of the reviewed head finds nothing in these five cases, and the new one fails each: a row without a `|` in front, a third table without them, a table in HTML, a quoted table, and the section in a comment. Against the real page at the base, `check_capabilities.py` says:
 
 ```
 "## Image formats" needs the heading "### Formats and variants" once.
@@ -135,7 +156,7 @@ The page check: `python scripts/ci/test_check_capabilities.py` breaks a sample p
 ## Test output
 
 ```
-format_fixture_tests   Totals: 91 passed, 0 failed, 0 skipped, 0 blacklisted, 12001ms   (8 expected failures among them)
+format_fixture_tests   Totals: 173 passed, 0 failed, 0 skipped, 0 blacklisted, 11764ms   (15 expected failures among them)
 
 $ python scripts/ci/test_check_capabilities.py
 Ran 6 tests in 0.002s
@@ -153,4 +174,3 @@ docs/SUPPORTED-CAPABILITIES.md matches tests/format-fixtures.json: 42 variants.
 ## Open questions for the lead
 
 - Which of the known gaps should be fixed for 1.0? CMYK and top-down BMP refuse the file, so they matter most.
-- `docs/DOCKER.md` line 33 still says that neither WebP nor TGA has a decode test. It is outside this packet's grant.
