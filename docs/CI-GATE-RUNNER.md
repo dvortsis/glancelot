@@ -30,6 +30,9 @@ The list is `REQUIRED_OPT_IN` in `scripts/ci/ctest_report.py`. Every run's repor
 - TEMP, TMP and TMPDIR name a new folder `glt-<8 hex digits>` in the account's temporary folder. Only the run that created it deletes it. If a program still holds a file in it after 10 seconds, or the run is killed, the folder stays, and its path is in the log. No run deletes another run's folder; do that by hand.
 - Each test has its own settings and QML cache in `test-home/<test>` in the build directory. Every configure and every run empties them.
 - Old result files are deleted first, so a test that never started can't show an old pass.
+- In the build directory it deletes a folder only if it has the marker file `.glancelot-test-run`, which CMake or an earlier run wrote. If a link or junction lies on the way to anything it would delete, or the marker is missing, the run fails before it deletes anything, and the log names the path.
+
+**A run fails if it proves less than it seems to:** no test was selected, a selected test never started in the first attempt, or a test passed without writing its result file. A retry doesn't excuse any of these. Tests disabled in CMake are named in the report and don't count.
 
 The workflow refuses any commit that does not contain merge `334065e` (the Windows native fixture hold).
 

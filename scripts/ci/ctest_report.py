@@ -9,11 +9,15 @@ Run the suite (scripts/build.ps1 -Test and the viewer jobs of .github/workflows/
 - TEMP, TMP and TMPDIR name a new folder outside the checkout. This run creates it and deletes it afterwards;
   nothing else in the temporary folder is ever deleted.
 - The selected tests' old result files and their folders under <build>/test-home (cmake/TestLabels.cmake) are cleared.
+  A folder is deleted only if it has the marker file that this script or cmake/TestLabels.cmake wrote, and only if no
+  link or junction lies between it and the build directory. Otherwise the run fails before it deletes anything.
 - --retry-failed: failed tests run once more, in a second ctest. The first attempt's result files and logs are kept in
   <build>/Testing/run/attempt-1, so the report can name the function that failed first.
+- Every selected test must have started in the first attempt, and every test that passed must have written its result
+  file. Otherwise, or if no test is selected, the run fails.
 - --opt-in: a test in REQUIRED_OPT_IN that skipped fails the run if the variable it needs is set. With auto (the
   default) it is only named when the variable isn't set; with require (the hosted Windows viewer job) that fails too.
-- The exit code is ctest's (of the retry, if there was one), or 1 when only a required opt-in test is missing.
+- The exit code is ctest's (of the retry, if there was one), or 1 when only one of these checks failed.
 
 Report the last run: python scripts/ci/ctest_report.py --build-dir build --title "Windows viewer". It reads LastTest.log,
 which records every attempt (CTest's JUnit output keeps only the last one), and the QTest result files, and reports:
@@ -38,7 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections import namedtuple
+from collections import Counter, namedtuple
 from pathlib import Path
 
 ATTEMPT = re.compile(r"^\d+/\d+ Testing: (?P<name>\S+)\s*$")
@@ -48,6 +52,8 @@ QTEST_FAIL = re.compile(r"^FAIL!\s*:\s*(?P<function>[^\s(]+\([^)]*\)|\S+)")
 QTEST_SKIP = re.compile(r"^SKIP\s*:\s*(?P<function>[^\s(]+\([^)]*\))\s*(?P<reason>.*)$")
 SUFFIX = "-results.txt"
 NOT_RUN = "Not run"
+MARKER = ".glancelot-test-run"  # cmake/TestLabels.cmake writes it too
+TESTS_FAILED = 8  # ctest's exit code when it ran to the end and tests failed
 
 # Tests that run only where the machine is set up for them (docs/CI-GATE-RUNNER.md). The hosted Windows viewer job, which
 # every code change needs, runs all of them.
@@ -155,22 +161,24 @@ def opt_in_status(build_dir, state, windows=os.name == "nt"):
     for item in REQUIRED_OPT_IN:
         if item.windows_only and not windows:
             continue
-        expected = state["opt_in"] == "require" or item.variable in state["variables"]
+        registered = item.test in state["registered"]  # a core-only build doesn't have these tests
+        expected = state["opt_in"] == "require" or (registered and item.variable in state["variables"])
         relative = state["results"].get(item.test)
         lines = [line for line in (read(Path(build_dir) / relative) if relative else "").splitlines()
                  if re.match(r"^(PASS|FAIL!|SKIP)\s*:\s*" + re.escape(item.function) + r"\(", line)]
         skip = next((QTEST_SKIP.match(line) for line in lines if line.startswith("SKIP")), None)
-        if item.test in state["registered"] and item.test not in state["selected"]:
+        if registered and item.test not in state["selected"]:
             rows.append((item, NOT_SELECTED, "the ctest arguments leave it out"))
         elif lines and not skip:
             rows.append((item, RAN, ""))
         elif expected:
-            reason = (skip.group("reason").strip() if skip else "no result was recorded" if item.test in state["registered"]
+            reason = (skip.group("reason").strip() if skip else "no result was recorded" if registered
                       else f"{item.test} is not in this build")
             is_set = "set" if item.variable in state["variables"] else "not set"
             rows.append((item, SKIPPED, f"{reason} [{item.variable} is {is_set}]"))
         else:
-            rows.append((item, NOT_HERE, f"covered by the hosted viewer job; {item.variable} is not set"))
+            why = f"{item.variable} is not set" if registered else f"{item.test} is not in this build"
+            rows.append((item, NOT_HERE, f"covered by the hosted viewer job; {why}"))
     return rows
 
 
@@ -178,6 +186,24 @@ def opt_in_line(rows):
     count = {status: sum(row[1] == status for row in rows) for status in (RAN, SKIPPED, NOT_HERE, NOT_SELECTED)}
     line = f"required opt-in tests: {count[RAN]} ran, {count[SKIPPED]} skipped"
     return line + "".join(f", {count[status]} {status}" for status in (NOT_HERE, NOT_SELECTED) if count[status])
+
+
+def run_problems(build_dir, state):
+    """Reasons why a run proves less than its exit code says: tests that never started or left no results."""
+    build_dir = Path(build_dir)
+    last_dir, first_dir = build_dir / "Testing" / "Temporary", run_folder(build_dir) / "attempt-1"
+    last = folder_attempts(last_dir)
+    first = folder_attempts(first_dir) if first_dir.is_dir() else last
+    if not state["expected"]:
+        return ["no tests were found"]
+    problems = []
+    for name, count in sorted(state["expected"].items()):
+        if sum(outcome != NOT_RUN for outcome in first.get(name, [])) < count:
+            problems.append(f"{name} was selected but never started" + (" in the first attempt" if first is not last else ""))
+        elif (last.get(name) or first[name])[-1] == "Passed" and name in state["results"]:
+            if not read(build_dir / state["results"][name]).strip():
+                problems.append(f"{name} passed but wrote no results to {state['results'][name]}")
+    return problems
 
 
 # ---- Report
@@ -194,6 +220,8 @@ def report(build_dir, title):
     first_dir = run_folder(build_dir) / "attempt-1"
     runs, first_runs = folder_attempts(log.parent), folder_attempts(first_dir) if first_dir.is_dir() else {}
     runs = {name: first_runs.get(name, []) + runs.get(name, []) for name in {**first_runs, **runs}}
+    for name in state.get("disabled", []):
+        runs.pop(name, None)
     by_stem = {} if state else failed_functions(build_dir)
 
     def last_functions(name):
@@ -206,6 +234,12 @@ def report(build_dir, title):
     retried = sorted(name for name, outcomes in runs.items() if len(outcomes) > 1 and outcomes[-1] == "Passed")
     lines = [f"## {title}", "", f"{len(runs)} tests, {len(failed)} failed, {len(retried)} passed only on a retry.", ""]
     annotations = []
+    problems = run_problems(build_dir, state) if state else []
+    if problems:
+        lines += ["### Not proven by this run", ""] + [f"- {problem}" for problem in problems] + [""]
+        annotations += [f"::error title=Test not run::{problem}" for problem in problems]
+    if state.get("disabled"):
+        lines += [f"Disabled in CMake: {', '.join(state['disabled'])}.", ""]
     if failed:
         lines += ["### Failed", ""]
         for name in failed:
@@ -262,6 +296,52 @@ def is_link(info):
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
 
 
+class Refused(Exception):
+    """Something that this run may not delete. The run fails, and nothing has been deleted."""
+
+
+def check_inside(build_dir, path):
+    """Refuse a path that leaves the resolved build directory, or that has a link or junction anywhere below it."""
+    build_dir, path = Path(build_dir), Path(path)
+    try:
+        parts = path.relative_to(build_dir).parts
+    except ValueError:
+        parts = ()
+    if not parts or ".." in parts:
+        raise Refused(f"{path} is not inside the build directory {build_dir}")
+    step = build_dir
+    for part in parts:
+        step = step / part
+        try:
+            info = os.lstat(extended(step))
+        except FileNotFoundError:
+            break
+        if is_link(info):
+            raise Refused(f"{step} is a link or junction")
+    # The same question asked of the system, in case a kind of redirection isn't seen above.
+    if os.path.normcase(os.path.realpath(path)) != os.path.normcase(os.path.join(os.path.realpath(build_dir), *parts)):
+        raise Refused(f"{path} leads to {os.path.realpath(path)}")
+
+
+def check_owned(build_dir, folder):
+    """Refuse a folder that this script or cmake/TestLabels.cmake didn't make. A missing folder is fine."""
+    check_inside(build_dir, folder)
+    if not os.path.lexists(folder):
+        return
+    try:
+        marked = stat.S_ISREG(os.lstat(Path(folder) / MARKER).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        marked = False
+    if not marked:
+        raise Refused(f"{folder} has no {MARKER} file, so it may not be from a test run. Look at it, delete it by hand "
+                      "and run CMake again")
+
+
+def make_owned(folder):
+    folder.mkdir(parents=True)
+    (folder / MARKER).write_text("Made for a test run. The next run deletes this folder.\n", encoding="utf-8")
+
+
 def remove_tree(path):
     """Delete a folder without following links or junctions, which are removed themselves. Read-only files go too."""
     def forced(action, target):
@@ -274,7 +354,8 @@ def remove_tree(path):
     def clear(folder):
         if os.name != "nt":
             os.chmod(folder, stat.S_IRWXU)
-        for name in os.listdir(folder):
+        # The marker goes last, so that a delete that stops halfway can be repeated.
+        for name in sorted(os.listdir(folder), key=lambda name: name == MARKER):
             child = os.path.join(folder, name)
             info = os.lstat(child)
             if is_link(info):  # never chmod here: that would change the target
@@ -327,20 +408,26 @@ class TemporaryFolder:
 
 
 def listed_tests(ctest, arguments):
-    """Map test name -> its command, for the tests that these ctest arguments select."""
+    """[(name, command, disabled)] for the tests that these ctest arguments select: `ctest -N`, as JSON."""
     output = subprocess.run([*ctest, *arguments, "--show-only=json-v1"], check=True, stdout=subprocess.PIPE).stdout
-    return {test["name"]: test.get("command", []) for test in json.loads(output.decode("utf-8", errors="replace"))["tests"]}
+    return [(test["name"], test.get("command", []),
+             any(item["name"] == "DISABLED" and item["value"] for item in test.get("properties", [])))
+            for test in json.loads(output.decode("utf-8", errors="replace"))["tests"]]
 
 
-def result_file(command, build_dir):
-    """The file in `-o <file>,txt`, relative to the build directory, or None."""
+def result_file(command, *build_dirs):
+    """The file in `-o <file>,txt`, relative to the build directory (given in one or more spellings), or None."""
     for option, value in zip(command, command[1:]):
         name, comma, kind = value.rpartition(",")
         if option == "-o" and comma and kind == "txt" and name != "-":
-            try:
-                return Path(name).resolve().relative_to(build_dir).as_posix()
-            except ValueError:
-                return None
+            # As written first: resolving it would hide a link on the way, which check_inside must see.
+            for path in (Path(os.path.abspath(name)), Path(os.path.realpath(name))):
+                for build_dir in build_dirs:
+                    try:
+                        return path.relative_to(build_dir).as_posix()
+                    except ValueError:
+                        pass
+            raise Refused(f"the result file {name} is outside the build directory")
     return None
 
 
@@ -356,14 +443,27 @@ def split_junit(arguments):
     return rest, junit
 
 
-def clear_test_homes(build_dir, tests):
-    """Empty the tests' settings and cache folders (cmake/TestLabels.cmake creates one per test)."""
+def test_homes(build_dir, tests):
+    """The tests' settings and cache folders that exist (cmake/TestLabels.cmake creates one per test)."""
     home = build_dir / "test-home"
-    for test in tests:
-        folder = home / test
-        if folder.parent == home and folder.is_dir():
+    return [home / test for test in tests if os.path.lexists(home / test)]
+
+
+def clear(build_dir, homes, files, folders=()):
+    """Empty the test homes and delete the files and folders. Everything is checked before anything is deleted."""
+    for folder in [*homes, *folders]:
+        check_owned(build_dir, folder)
+    for path in files:
+        check_inside(build_dir, path)
+    for folder in [*homes, *folders]:
+        if folder.exists():
             remove_tree(folder)
-            (folder / "config").mkdir(parents=True)
+    for folder in homes:
+        make_owned(folder)
+        (folder / "config").mkdir()
+    for path in files:
+        if path.exists():
+            path.unlink()
 
 
 def run(options, arguments):
@@ -373,23 +473,25 @@ def run(options, arguments):
         raise SystemExit("ctest is not on the PATH.")
     ctest = [program, "--test-dir", str(build_dir)] + (["-C", options.config] if options.config else [])
     arguments, junit = split_junit(arguments)
-    registered, selected = listed_tests(ctest, []), listed_tests(ctest, arguments)
-    results = {test: result_file(command, build_dir) for test, command in selected.items()}
-    results = {test: path for test, path in results.items() if path}
+    # Before the first ctest, because even listing the tests rewrites LastTest.log.
+    logs, state_dir = build_dir / "Testing" / "Temporary", run_folder(build_dir)
+    for path in (logs / "LastTest.log", logs / "LastTestsFailed.log", state_dir, build_dir / "test-home"):
+        check_inside(build_dir, path)
+    registered = [name for name, _, _ in listed_tests(ctest, [])]
+    selection = listed_tests(ctest, arguments)
+    selected = sorted({name for name, _, _ in selection})
+    results = {name: result_file(command, build_dir, Path(os.path.abspath(options.build_dir))) for name, command, _ in selection}
+    results = {name: path for name, path in results.items() if path}
 
     # Nothing of an earlier run may count for this one.
-    logs, state_dir = build_dir / "Testing" / "Temporary", run_folder(build_dir)
-    if state_dir.exists():
-        remove_tree(state_dir)
-    state_dir.mkdir(parents=True)
     stale = [build_dir / path for path in results.values()] + [logs / "LastTest.log"]
     if "--rerun-failed" not in arguments:
         stale.append(logs / "LastTestsFailed.log")
-    for path in stale:
-        if path.exists():
-            path.unlink()
-    clear_test_homes(build_dir, selected)
-    state = {"opt_in": options.opt_in, "registered": sorted(registered), "selected": sorted(selected), "results": results,
+    clear(build_dir, test_homes(build_dir, selected), stale, [state_dir])
+    make_owned(state_dir)
+    state = {"opt_in": options.opt_in, "registered": sorted(set(registered)), "selected": selected, "results": results,
+             "expected": Counter(name for name, _, disabled in selection if not disabled),
+             "disabled": sorted({name for name, _, disabled in selection if disabled}),
              "variables": sorted({item.variable for item in REQUIRED_OPT_IN if os.environ.get(item.variable)})}
     (state_dir / "run.json").write_text(json.dumps(state, indent=1), encoding="utf-8")
 
@@ -399,21 +501,23 @@ def run(options, arguments):
 
     def start(extra, junit_file):
         output = ["--output-junit", junit_file] if junit_file else []
-        return subprocess.run([*ctest, *arguments, *extra, *output], env=environment).returncode
+        return subprocess.run([*ctest, "--no-tests=error", *arguments, *extra, *output], env=environment).returncode
 
     try:
         code = start([], junit)
         failed = failed_list(logs)
-        if code and failed and options.retry_failed:
+        if code == TESTS_FAILED and failed and options.retry_failed:  # any other code: ctest itself went wrong
             first = state_dir / "attempt-1"
             first.mkdir()
             for path in [logs / "LastTest.log", logs / "LastTestsFailed.log"]:
                 if path.exists():
                     shutil.copy2(path, first / path.name)
-            for path in {build_dir / results[test] for test in failed if test in results}:
-                if path.exists():  # moved, so a retry that never starts can't show these results as its own
-                    shutil.move(str(path), str(first / path.name))
-            clear_test_homes(build_dir, failed)
+            old = sorted({build_dir / results[test] for test in failed if test in results})
+            for path in old:
+                if path.exists():
+                    shutil.copy2(path, first / path.name)
+            # The copies stay; the originals go, so a retry that writes nothing can't show these results as its own.
+            clear(build_dir, test_homes(build_dir, failed), old)
             print(f"\nRetrying {len(failed)} failed: {', '.join(failed)}", flush=True)
             name, extension = os.path.splitext(junit or "")
             code = start([] if "--rerun-failed" in arguments else ["--rerun-failed"], junit and f"{name}-retry{extension}")
@@ -421,6 +525,10 @@ def run(options, arguments):
         temporary.delete()
 
     print("\n" + "\n".join(report(build_dir, options.title)[0]), flush=True)
+    problems = run_problems(build_dir, state)
+    if problems:
+        print("ERROR: this run does not prove what it should:", *problems, sep="\n  ", flush=True)
+        code = code or 1
     missing = [row for row in opt_in_status(build_dir, state) if row[1] == SKIPPED]
     if missing:
         print("ERROR: a required opt-in test did not run:", flush=True)
@@ -443,7 +551,12 @@ def main(argv=None):
         parser.add_argument("--retry-failed", action="store_true")
         parser.add_argument("--opt-in", choices=("auto", "require"), default="auto")
         at = argv.index("--") if "--" in argv else len(argv)
-        return run(parser.parse_args(argv[1:at]), argv[at + 1:])
+        options = parser.parse_args(argv[1:at])
+        try:
+            return run(options, argv[at + 1:])
+        except Refused as reason:
+            print(f"ERROR: refused to delete old test files, so nothing was deleted: {reason}.", flush=True)
+            return 1
     args = parser.parse_args(argv)
     lines, annotations = report(args.build_dir, args.title)
     for annotation in annotations:

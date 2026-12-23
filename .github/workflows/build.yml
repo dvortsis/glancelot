@@ -75,6 +75,9 @@ jobs:
       - run: cmake -S . -B build -DGLANCELOT_BUILD_VIEWER=OFF -DBUILD_TESTING=ON
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
+      # The guard job runs these on Linux. What the runner may delete also has to hold for junctions.
+      - if: runner.os == 'Windows'
+        run: python scripts/ci/test_ctest_report.py
   viewer:
     needs: guard
     if: ${{ !cancelled() && needs.guard.outputs.code == 'true' && github.event_name != 'workflow_dispatch' }}

@@ -118,6 +118,8 @@ function(glancelot_finalize_test_labels)
       # Settings, Qt's cache of compiled QML, and Qt Quick's pipeline cache (which has no path variable, so it is off).
       # Without these, Qt puts them in the account's local application data, under the test program's name.
       file(MAKE_DIRECTORY "${test_home}/${test_name}/config")
+      # scripts/ci/ctest_report.py empties only folders with this marker (MARKER there).
+      file(WRITE "${test_home}/${test_name}/.glancelot-test-run" "Made for a test run. The next run deletes this folder.\n")
       get_property(environment TEST ${test_name} ${in_dir} PROPERTY ENVIRONMENT)
       foreach(entry IN ITEMS "GLANCELOT_CONFIG_DIR=${test_home}/${test_name}/config"
           "QML_DISK_CACHE_PATH=${test_home}/${test_name}/qmlcache" "QSG_RHI_DISABLE_DISK_CACHE=1")

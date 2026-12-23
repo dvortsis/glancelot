@@ -224,16 +224,20 @@ class Run(unittest.TestCase):
         self.probe = root / "probe.py"
 
     def tests(self, **what):
+        """name="disabled" makes a test with that CTest property. Every other value is for PROBE."""
         lines = []
         for name, action in what.items():
             home = self.build / "test-home" / name / "config"
             home.mkdir(parents=True, exist_ok=True)
+            (home.parent / ctest_report.MARKER).touch()  # as cmake/TestLabels.cmake does
             command = [sys.executable, self.probe, "-o", f"{(self.build / name).as_posix()}-results.txt,txt", self.marks, action]
             if action == "missing":
                 command = [self.build / "no-such-program"]
             quoted = " ".join(f"[==[{part.as_posix() if isinstance(part, Path) else part}]==]" for part in command)
             lines += [f"add_test({name} {quoted})",
                       f'set_tests_properties({name} PROPERTIES ENVIRONMENT "GLANCELOT_CONFIG_DIR={home.as_posix()}")']
+            if action == "disabled":
+                lines.append(f"set_tests_properties({name} PROPERTIES DISABLED TRUE)")
         (self.build / "CTestTestfile.cmake").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def run_suite(self, *options, ctest=(), variables=None):
@@ -286,6 +290,151 @@ class Run(unittest.TestCase):
         code, output = self.run_suite("--retry-failed")
         self.assertNotEqual(code, 0)
         self.assertIn("- `gone` (Not run then Not run)", output)
+        self.assertIn("gone was selected but never started in the first attempt", output)
+
+    def test_a_retry_that_never_starts_shows_no_first_results_as_its_own(self):
+        self.tests(flaky="flaky")
+        real, calls = subprocess.run, []
+
+        def once(command, **options):  # the retry's ctest ends before it does anything
+            if "--rerun-failed" in command and "--show-only=json-v1" not in command:
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 0)
+            return real(command, **options)
+        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", retry_failed=True, title="T")
+        with mock.patch.object(ctest_report.subprocess, "run", once), mock.patch.object(tempfile, "tempdir", str(self.temp)):
+            with contextlib.redirect_stdout(io.StringIO()):
+                ctest_report.run(options, ["-Q"])
+        self.assertEqual(len(calls), 1)
+        self.assertTrue((self.build / "Testing" / "run" / "attempt-1" / "flaky-results.txt").exists())
+        self.assertFalse((self.build / "flaky-results.txt").exists(), "the first attempt's results pass for the retry's")
+
+    # Tests that never ran. Each case with and without a retry.
+
+    def both(self, *ctest):
+        for options in ([], ["--retry-failed"]):
+            with self.subTest(options=options):
+                shutil.rmtree(self.marks)
+                self.marks.mkdir()
+                code, output = self.run_suite(*options, ctest=ctest)
+                yield code, output
+
+    def test_no_tests_found_fails(self):
+        self.tests(good="PASS   : P::good()")
+        for code, output in self.both("-R", "no_such_test"):
+            self.assertNotEqual(code, 0, output)
+            self.assertIn("no tests were found", output)
+        self.tests()
+        for code, output in self.both():
+            self.assertNotEqual(code, 0, output)
+        (self.build / "CTestTestfile.cmake").unlink()
+        for code, output in self.both():
+            self.assertNotEqual(code, 0, output)
+
+    def test_tests_that_were_not_started_fail_even_if_the_retry_passes(self):
+        self.tests(flaky="flaky", later="PASS   : P::later()")
+        for code, output in self.both("--stop-on-failure"):
+            self.assertNotEqual(code, 0, output)
+            self.assertIn("later was selected but never started", output)
+
+    def test_a_test_that_passes_without_results_fails(self):
+        self.tests(good="PASS   : P::good()", silent="silent", empty="")
+        for code, output in self.both():
+            self.assertEqual(code, 1, output)
+            self.assertIn("silent passed but wrote no results to silent-results.txt", output)
+            self.assertIn("empty passed but wrote no results to empty-results.txt", output)
+            self.assertNotIn("good passed but", output)
+
+    def test_a_disabled_test_is_neither_missing_nor_failed(self):
+        self.tests(good="PASS   : P::good()", off="disabled")
+        for code, output in self.both():
+            self.assertEqual(code, 0, output)
+            self.assertIn("1 tests, 0 failed", output)
+            self.assertIn("Disabled in CMake: off.", output)
+
+    # Deletes. In every case something outside the build directory, or not made by a run, must survive.
+
+    def refused(self, *kept, options=()):
+        ran = self.marks / "good-results.txt"
+        before = {path: path.read_text(encoding="utf-8") for path in kept}
+        code, output = self.run_suite(*options)
+        self.assertNotEqual(code, 0, output)
+        self.assertIn("ERROR: refused to delete old test files, so nothing was deleted", output)
+        self.assertFalse(ran.exists(), "the tests ran anyway")
+        for path, text in before.items():
+            self.assertTrue(path.exists(), f"{path} was deleted")
+            self.assertEqual(path.read_text(encoding="utf-8"), text)
+
+    def outside(self, *parts):
+        """A folder outside the build directory that looks like one of a test run, marker included."""
+        folder = self.build.parent.joinpath("outside", *parts)
+        folder.mkdir(parents=True)
+        for name in ("keep.txt", ctest_report.MARKER, "LastTest.log", "good-results.txt"):
+            (folder / name).write_text("keep", encoding="utf-8")
+        return folder
+
+    def replace_with_link(self, place, target):
+        if place.exists():
+            shutil.rmtree(place)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        link_folder(place, target)
+
+    def test_a_link_on_the_way_to_a_deleted_folder_is_refused(self):
+        cases = {"test-home": "good", "test-home/good": "", "Testing": "run", "Testing/run": "", "Testing/Temporary": ""}
+        for place, below in cases.items():
+            with self.subTest(link=place):
+                self.tests(good="PASS   : P::good()")
+                old = self.build / "good-results.txt"
+                old.write_text("old", encoding="utf-8")
+                folder = self.outside(*filter(None, [below]))
+                self.replace_with_link(self.build / place, self.build.parent / "outside")
+                self.refused(*folder.iterdir(), old)
+                (os.rmdir if os.name == "nt" else os.unlink)(self.build / place)
+                shutil.rmtree(self.build.parent / "outside")
+
+    def test_a_link_on_the_way_to_a_result_file_is_refused(self):
+        self.tests(good="PASS   : P::good()")
+        listing = self.build / "CTestTestfile.cmake"
+        text = listing.read_text(encoding="utf-8")
+        listing.write_text(text.replace("/good-results.txt", "/sub/good-results.txt"), encoding="utf-8")
+        folder = self.outside()
+        link_folder(self.build / "sub", folder)
+        self.refused(*folder.iterdir())
+
+    def test_a_result_file_outside_the_build_directory_is_refused(self):
+        self.tests(good="PASS   : P::good()")
+        listing, folder = self.build / "CTestTestfile.cmake", self.outside()
+        text = listing.read_text(encoding="utf-8")
+        listing.write_text(text.replace(self.build.as_posix() + "/good-", folder.as_posix() + "/good-"), encoding="utf-8")
+        self.refused(*folder.iterdir())
+
+    def test_a_folder_without_the_marker_is_refused_and_nothing_else_is_deleted(self):
+        for place in ("test-home/zed", "Testing/run"):
+            with self.subTest(folder=place):
+                self.tests(good="PASS   : P::good()", zed="PASS   : P::zed()")
+                mine, settings = self.build / place / "mine.txt", self.build / "test-home" / "good" / "config" / "old.json"
+                mine.parent.mkdir(parents=True, exist_ok=True)
+                for path in (mine, settings):
+                    path.write_text("keep", encoding="utf-8")
+                (mine.parent / ctest_report.MARKER).unlink(missing_ok=True)
+                self.refused(mine, settings)
+                shutil.rmtree(self.build / place)
+
+    def test_a_link_inside_a_deleted_folder_is_removed_but_not_followed(self):
+        self.tests(good="PASS   : P::good()")
+        folder, link = self.outside(), self.build / "test-home" / "good" / "config" / "link"
+        link_folder(link, folder)
+        code, output = self.run_suite()
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.lexists(link))
+        self.assertEqual(len(list(folder.iterdir())), 4)
+
+    def test_remove_tree_refuses_a_link_itself(self):
+        folder, link = self.outside(), self.build / "link"
+        link_folder(link, folder)
+        with self.assertRaises(OSError):
+            ctest_report.remove_tree(link)
+        self.assertEqual(len(list(folder.iterdir())), 4)
 
     def test_an_old_result_is_no_evidence(self):
         self.tests(copy_move="silent")
