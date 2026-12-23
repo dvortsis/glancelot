@@ -1,7 +1,7 @@
 # B1-FOLLOWUP: what commands act on, the destructive menu rows, closing during a batch and the safe rename. Service cases and the
-# shipped Main.qml, and what the commands act on in a second program so that each stays well inside its time limit; sources and environment mirror asset_group_ui.
+# shipped Main.qml, and what the commands act on and every way a photo opens in two more programs so that each stays well inside its time limit; sources and environment mirror asset_group_ui.
 if(BUILD_TESTING)
-  foreach(b1_suite IN ITEMS b1_followup_ui b1_followup_targets_ui)
+  foreach(b1_suite IN ITEMS b1_followup_ui b1_followup_targets_ui b1_followup_opened_ui)
     qt_add_executable(${b1_suite}_tests tests/${b1_suite}_tests.cpp
       ${GLANCELOT_VIEWER_SOURCES}
       ${GLANCELOT_VIEWER_CONTEXT_SOURCES}

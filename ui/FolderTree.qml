@@ -106,10 +106,9 @@ Rectangle {
         address.modified = false
         viewer.navigateDirectory(address.text)
     }
-    // `lastFocus`: what in the tree had the keys last, for a command chosen in command search, which takes the focus.
-    function currentSelectedFolder(lastFocus) {
+    function currentSelectedFolder() {
         // The row menu opens on the cursor row and holds focus while a command from it runs.
-        if (!(list.activeFocus || rowMenu.visible || lastFocus === list) || list.currentIndex < 0 || !folderTree) return ""
+        if (!(list.activeFocus || rowMenu.visible) || list.currentIndex < 0 || !folderTree) return ""
         const info = folderTree.rowInfo(list.currentIndex)
         return (info && info.depth > 0 && info.path) ? info.path : ""
     }

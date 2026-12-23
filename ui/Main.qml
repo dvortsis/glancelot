@@ -79,7 +79,7 @@ ApplicationWindow {
     onGridModeChanged: { if (gridMode) stopSlideshow(); if (gridMode !== (paneLayout.contentMode === "grid")) paneLayout.setContentMode(gridMode ? "grid" : "preview") }
     onCombinedModeChanged: {
         previewDebounce.stop(); splitDrag = -1
-        if (combinedMode) { previewFollowsCursor = false; focusedPane = "grid" }
+        if (combinedMode) { focusedPane = "grid"; startPreview() }
     }
     Component.onCompleted: syncMode()
     Connections {
@@ -114,14 +114,59 @@ ApplicationWindow {
         if (focusWithin(photoGrid)) focusedPane = "grid"
         else if (inputFocusItem === canvas) focusedPane = "preview"
     }
+    // Both view: whatever opens a photo decides what the preview shows, and the grid's cursor goes to that photo. So the
+    // preview either follows the cursor, or shows the viewer's photo with the cursor on it. Only a photo that the grid
+    // doesn't list (a filter hides it) leaves the two apart, until the cursor is moved by hand or the photo is listed.
+    property string openedKey: ""   // the viewer's photo when it was last looked at
+    property string cursorDue: ""   // the cursor still has to go to the opened photo: "listing" is on its way, or "absent" from it
+    property bool tabMoved: false   // this turn changed the tabs, so opening the same photo again counts too
+    property var gridEnters: null   // while a folder opens: whether the grid itself went there, and so places its own cursor
+    function photoOpened() {
+        if (!combinedMode) return
+        previewDebounce.stop()
+        previewFollowsCursor = viewer.filePath.length === 0 // with no photo there is only the cursor's item to show
+        cursorDue = previewFollowsCursor ? "" : "listing"
+        if (cursorDue.length) cursorMaybeMoved()
+    }
+    function startPreview() { // from the grid, the item under its cursor; from the photo, that photo
+        previewFollowsCursor = fileGrid.cursorRow >= 0 && !isDetached("grid"); cursorDue = ""
+        if (previewFollowsCursor) schedulePreview(); else photoOpened()
+    }
+    function noteOpened() {
+        if (viewer.directoryPending) { if (gridEnters === null) gridEnters = !tabMoved && focusWithin(photoGrid); return }
+        const entered = gridEnters === true, key = pathKey(viewer.filePath)
+        gridEnters = null
+        if (key === openedKey && !(tabMoved && viewer.loading)) return
+        openedKey = key
+        if (!combinedMode) return
+        if (entered) { previewFollowsCursor = true; cursorDue = "" }
+        else if (!previewFollowsCursor || key !== pathKey(fileGrid.pathAt(fileGrid.cursorRow))) photoOpened() // else the preview's own timer
+    }
+    function takeCursor(row) {
+        const at = fileGrid.cursorRow, picked = fileGrid.selectedPaths()
+        // The cursor's own item is selected with it; a selection made of anything else stays as it is.
+        const own = at >= 0 && at !== row && picked.length === 1 && picked[0] === fileGrid.pathAt(at)
+        fileGrid.select(own ? at : row, photoGrid.modeToggle)
+        photoGrid.select(row, photoGrid.modeToggle) // and scrolls to it
+    }
     // A cursor move made in the grid (keys, pointer, entering a folder) drives the preview; a relisting while the
     // preview has focus does not. Multi-selection changes that leave the cursor in place never reach the preview.
     function cursorMaybeMoved() {
-        const key = fileGrid.cursorRow >= 0 ? pathKey(fileGrid.pathAt(fileGrid.cursorRow)) : ""
+        if (cursorDue.length && !photoGrid.placeCursor) {
+            const row = fileGrid.rowOf(viewer.filePath)
+            if (row >= 0) takeCursor(row)
+            if (row >= 0 || cursorDue === "listing") { // the grid's own first cursor in a new folder isn't a move by hand
+                cursorDue = row >= 0 ? "" : "absent"
+                cursorKey = pathKey(fileGrid.pathAt(fileGrid.cursorRow))
+                return
+            }
+        }
+        const key = pathKey(fileGrid.pathAt(fileGrid.cursorRow))
         if (key === cursorKey) return
         cursorKey = key
-        if (!combinedMode || !focusWithin(photoGrid)) return
-        previewFollowsCursor = true
+        if (!combinedMode || !focusWithin(photoGrid) || photoGrid.placeCursor && cursorDue.length) return
+        if (key.length === 0 && !previewFollowsCursor) return // the item went away
+        previewFollowsCursor = true; cursorDue = ""
         schedulePreview()
     }
     // Debounced so a held arrow key issues one decode for the item it stops on; the controller's generation drops
@@ -142,7 +187,8 @@ ApplicationWindow {
     }
     Connections {
         target: viewer
-        function onStateChanged() { if (viewer.directoryPending) previewDebounce.stop() } // a folder change discards a pending preview
+        function onTabsChanged() { app.tabMoved = true; Qt.callLater(() => app.tabMoved = false) }
+        function onStateChanged() { if (viewer.directoryPending) previewDebounce.stop(); app.noteOpened() } // a folder change discards a pending preview
     }
     Timer {
         id: previewDebounce
@@ -483,13 +529,13 @@ ApplicationWindow {
     function invoke(id) {
         if (!routeAllows(id)) { const reason=commandBlockedReason(id); if(reason.length)showSplitMessage(reason); return }
         if (slideshowOn && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) stopSlideshow()
-        if (combinedMode && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) previewFollowsCursor = false
+        if (combinedMode && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) photoOpened() // it steps from the viewer's photo
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
     }
     readonly property bool gridScope: detachedHosts.grid && detachedHosts.grid.active ? true : detachedHosts.preview && detachedHosts.preview.active ? false : gridMode || (combinedMode && focusedPane === "grid")
     function focusContent() { const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
     function showCanvas() {
-        if (combinedMode) { previewFollowsCursor = false; focusPane("preview"); wakeHud(); return } // an explicit open
+        if (combinedMode) { photoOpened(); focusPane("preview"); wakeHud(); return } // an explicit open
         gridMode = false; canvas.forceActiveFocus(); wakeHud()
     }
 
@@ -523,8 +569,8 @@ ApplicationWindow {
     // `paths` is empty when there is nothing to act on; `current` is the one item a command for a single item takes.
     function actionTarget() {
         const none = { origin: "", folder: "", current: "", paths: [] }
-        if (focusRegion === "tree" && treePanel.visible) { // also while command search is open over it
-            const treeFolder = treePanel.currentSelectedFolder(treeFocusItem)
+        if (focusRegion === "tree" && treePanel.visible) {
+            const treeFolder = treePanel.currentSelectedFolder()
             return treeFolder.length > 0 ? { origin: "tree", folder: "", current: treeFolder, paths: [treeFolder] } : none // none: a drive
         }
         if (gridScope) {
@@ -653,7 +699,7 @@ ApplicationWindow {
             const step = pixel !== 0 ? pixel * 2 : delta
             if (wheelRemainder !== 0 && (step > 0) !== (wheelRemainder > 0)) wheelRemainder = 0 // a reversal starts afresh
             wheelRemainder += step
-            if (Math.abs(wheelRemainder) >= 120) { previewFollowsCursor = false; stopSlideshow() }
+            if (Math.abs(wheelRemainder) >= 120) { photoOpened(); stopSlideshow() }
             while (wheelRemainder >= 120) { viewer.previous(); wheelRemainder -= 120 }
             while (wheelRemainder <= -120) { viewer.next(); wheelRemainder += 120 }
         }
