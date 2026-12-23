@@ -9,6 +9,7 @@
 #include <cmath>
 #include <memory>
 #include "image_canvas.hpp"
+#include "picture_compare.hpp"
 
 using glancelot::DecodeTier;
 using glancelot::PhotoImage;
@@ -23,23 +24,7 @@ using glancelot::PhotoImage;
 namespace {
 constexpr QSize kWhole(4000,3000), kScaled(2000,1500);
 
-// Different patches in every corner, a gradient, and dark lines on known positions: a mirror, a turn or a shift shows.
-QImage photo(QSize size) {
-    QImage image(size,QImage::Format_RGBA8888);
-    static const QColor patches[2][3]={{Qt::red,Qt::green,QColor(40,90,200)},{Qt::yellow,QColor(128,128,128),Qt::magenta}};
-    for(int y=0;y<size.height();++y) {
-        auto* line=image.scanLine(y);
-        for(int x=0;x<size.width();++x) {
-            const double u=(x+.5)/size.width(),v=(y+.5)/size.height();
-            const QColor& c=patches[int(v*2)][int(u*3)];
-            const double shade=(u*30+v*30)+(std::abs(u-.23)<.004||std::abs(v-.71)<.004?90:0);
-            const int parts[3]={c.red(),c.green(),c.blue()};
-            for(int i=0;i<3;++i)line[x*4+i]=uchar(qBound(0.0,parts[i]-shade,255.0));
-            line[x*4+3]=255;
-        }
-    }
-    return image;
-}
+using picture::photo;
 struct Difference { double mean{}; int patch{}; };
 // `patch` is the largest difference of a channel after averaging 16 by 16 pixels: what an eye could notice.
 Difference difference(const QImage& a,const QImage& b) {
@@ -104,6 +89,19 @@ private:
     std::unique_ptr<QRhiTextureRenderTarget> target;
     std::unique_ptr<QRhiRenderPassDescriptor> pass;
 };
+// Takes a point of the photo, 0 to 1 both ways, to a pixel of the frame.
+QTransform placeIn(const ImageCanvas& canvas,qreal scale) {
+    const QPointF o=canvas.imagePointAt(0,0),x=canvas.imagePointAt(1,0)-o,y=canvas.imagePointAt(0,1)-o;
+    return QTransform::fromScale(kWhole.width(),kWhole.height())*QTransform(x.x(),x.y(),y.x(),y.y(),o.x(),o.y()).inverted()*QTransform::fromScale(scale,scale);
+}
+// Position to a quarter of a physical pixel, flat areas to 1 of 255, and only edges with a limit of their own.
+#define SAME_PICTURE(before,after,canvas,scale,edges) do { \
+    const auto apart=picture::offsets(before,after,placeIn(canvas,scale));const auto rest=difference(before,after); \
+    const auto text=QString("position %1 px (%2 borders), flat colour %3 (%4 areas), edges: mean %5, largest patch %6").arg(apart.position).arg(apart.borders).arg(apart.colour).arg(apart.areas).arg(rest.mean).arg(rest.patch); \
+    qInfo("%s",qPrintable(text)); \
+    QVERIFY2(apart.borders>=1&&apart.areas>=1,qPrintable(text)); \
+    QVERIFY2(apart.position<0.25,qPrintable(text));QVERIFY2(apart.colour<=1.0,qPrintable(text));QVERIFY2(rest.patch<=edges,qPrintable(text)); } while(false)
+
 // Scaled from the whole one, as the decoder does it.
 PhotoImage scaled(quint64 revision=1){static const QImage pixels=photo(kWhole).scaled(kScaled,Qt::IgnoreAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);return {pixels.copy(),kWhole,7,revision,DecodeTier::Fit};}
 PhotoImage whole(quint64 revision=1){static const QImage pixels=photo(kWhole);return {pixels.copy(),kWhole,7,revision,DecodeTier::Full};}
@@ -139,18 +137,24 @@ private slots:
         for(int i=0;i<turns;++i)other.canvas->rotateClockwise();
         const auto full=other.draw();
         QCOMPARE(other.canvas->viewState(),view);
-        const auto change=difference(fit,full);
-        QVERIFY2(change.mean<=0.5&&change.patch<=10,qPrintable(QString("mean %1, patch %2").arg(change.mean).arg(change.patch)));
-        // The measure is fine enough: a shift by a single pixel is a far larger difference.
-        const auto moved=difference(fit.copy(1,0,fit.width()-1,fit.height()),full.copy(0,0,full.width()-1,full.height()));
-        QVERIFY2(moved.mean>3*change.mean,qPrintable(QString("mean %1, one pixel off %2").arg(change.mean).arg(moved.mean)));
+        SAME_PICTURE(fit,full,*other.canvas,scale,10);
+        // The measure sees a shift by one pixel, and in the right size.
+        const auto moved=picture::offsets(fit.copy(1,1,fit.width()-1,fit.height()-1),full.copy(0,0,full.width()-1,full.height()-1),placeIn(*other.canvas,scale));
+        QVERIFY2(std::abs(moved.position-1)<0.25,qPrintable(QString::number(moved.position)));
     }
 
+    // The moment of the swap: past the size of the scaled photo, by a little and by a lot.
+    void zoomTakesTheFullPhoto_data() {
+        QTest::addColumn<qreal>("scale");QTest::addColumn<qreal>("zoom");
+        for(const qreal scale:{1.0,1.25,2.0})for(const qreal zoom:{0.51,0.75,1.0})
+            QTest::addRow("%d %%, zoom %.2f",int(scale*100),zoom)<<scale<<zoom;
+    }
     void zoomTakesTheFullPhoto() {
-        Stage stage({1600,1000},1.25);
+        QFETCH(qreal,scale);QFETCH(qreal,zoom);
+        Stage stage({1600,1000},scale);
         if(!stage.ready)NO_DEVICE();
         stage.canvas->setPhoto(scaled());stage.draw();
-        stage.canvas->zoomAt(1/stage.canvas->zoom(),300,200);          // 1:1 before the full photo is there
+        stage.canvas->zoomTo(zoom);stage.canvas->centerOn(kWhole.width()*.3,kWhole.height()*.25); // before the full photo is there
         const auto view=stage.canvas->viewState();
         const auto soft=stage.draw();                                   // the same picture, enlarged
         QSignalSpy viewed(stage.canvas,&ImageCanvas::viewChanged);
@@ -159,11 +163,34 @@ private slots:
         QCOMPARE(viewed.count(),0);QCOMPARE(stage.canvas->viewState(),view);
         QCOMPARE(stage.canvas->admittedTextureBytes(),qint64(kWhole.width())*kWhole.height()*4);
         QVERIFY(sharp!=soft);
-        const auto change=difference(soft,sharp);
-        QVERIFY2(change.mean<=0.5&&change.patch<=20,qPrintable(QString("mean %1, patch %2").arg(change.mean).arg(change.patch)));
-        Stage other({1600,1000},1.25);QVERIFY(other.ready);
+        SAME_PICTURE(soft,sharp,*stage.canvas,scale,20);
+        Stage other({1600,1000},scale);QVERIFY(other.ready);
         other.canvas->setPhoto(whole());other.canvas->setViewState(view);
         QCOMPARE(sharp,other.draw());                                   // exactly what a full decode alone would show
+    }
+
+    // At rest the scaled pixels stay only while there is one for every physical pixel that the photo takes up.
+    void aLargerOrDenserViewTakesTheFullPhoto() {
+        const auto bytes=[](QSize size){return qint64(size.width())*size.height()*4;};
+        Stage stage({3000,1600},1.5);
+        if(!stage.ready)NO_DEVICE();
+        stage.canvas->setSize({1000,750});                               // 1500 by 1125 physical pixels
+        stage.canvas->setPhoto(scaled());stage.draw();stage.canvas->setPhoto(whole());stage.draw();
+        QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kScaled));
+        stage.canvas->setSize({1330,1000});stage.draw();                 // 1995: still enough
+        QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kScaled));
+        stage.canvas->setSize({1400,1050});stage.draw();                 // 2100: no longer
+        QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kWhole));
+        Stage loupe({1600,1000},1);QVERIFY(loupe.ready);
+        loupe.canvas->setPhoto(scaled());loupe.draw();loupe.canvas->setPhoto(whole());loupe.draw();
+        loupe.canvas->beginLoupe(300,300);loupe.draw();
+        QCOMPARE(loupe.canvas->admittedTextureBytes(),bytes(kWhole));
+        // The same size in logical pixels takes twice as many on a dense monitor.
+        for(const qreal scale:{1.0,2.0}) {
+            Stage dense({2600,2000},scale);QVERIFY(dense.ready);
+            dense.canvas->setSize({1200,900});dense.canvas->setPhoto(scaled());dense.draw();dense.canvas->setPhoto(whole());dense.draw();
+            QCOMPARE(dense.canvas->admittedTextureBytes(),bytes(scale==1.0?kScaled:kWhole));
+        }
     }
 
     void theLoupeStaysOpen() {

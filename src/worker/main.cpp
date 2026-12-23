@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QPainter>
 #include <QBuffer>
 #include <QElapsedTimer>
 #include "glancelot/contracts.hpp"
@@ -194,6 +195,38 @@ QSize fitSize(const QSize& stored, int edge) {
     return stored.scaled(edge, edge, Qt::KeepAspectRatio).expandedTo({1, 1});
 }
 
+// How much wider and higher than the photo the pixels of a scaled JPEG are. The codec scales by whole eighths, which Qt chooses
+// as here, and rounds the size up: 3997 pixels at five eighths are 2498.125, for which it gives 2499. Scaled on to its target,
+// such a picture would be up to a pixel out of place at the far side, and the photo would move when its full detail comes.
+// 1 by 1 for every size that divides, as nearly all cameras' sizes do.
+QSizeF scaledExcess(const QSize& stored, const QSize& target) {
+    const double ratio = (std::max)(double(target.width()) / stored.width(), double(target.height()) / stored.height());
+    const int eighths = std::clamp(int(std::ceil(8 * ratio)), 1, 8);
+    const auto excess = [eighths](int length) { return double((length * eighths + 7) / 8) * 8 / (double(length) * eighths); };
+    return {excess(stored.width()), excess(stored.height())};
+}
+
+// Stretches such a picture, already turned upright, so that the photo ends where the picture ends. The side that stays in place
+// is the photo's stored left and top.
+QImage withoutExcess(const QImage& image, QSizeF excess, QImageIOHandler::Transformations turned) {
+    bool right = turned.testFlag(QImageIOHandler::TransformationMirror), bottom = turned.testFlag(QImageIOHandler::TransformationFlip);
+    if (turned.testFlag(QImageIOHandler::TransformationRotate90)) { // clockwise, after the mirroring: left goes up, top goes right
+        const bool left = !right;
+        right = !bottom;
+        bottom = !left;
+        excess.transpose();
+    }
+    const QSizeF size(image.width() * excess.width(), image.height() * excess.height());
+    QImage result(image.size(), image.format());
+    QPainter painter(&result);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QRectF({right ? image.width() - size.width() : 0, bottom ? image.height() - size.height() : 0}, size), image);
+    painter.end();
+    result.setColorSpace(image.colorSpace());
+    return result;
+}
+
 int decodePhoto(const PhotoRequest& requested) {
     using glancelot::DecodeTier;
     const QString& path = requested.path;
@@ -230,7 +263,8 @@ int decodePhoto(const PhotoRequest& requested) {
     if (!stored.isValid() || stored.width() > 32768 || stored.height() > 32768)
         return fail(raw ? "Invalid or unsupported RAW preview dimensions." : "Invalid or unsupported image dimensions.");
     const bool scales = reader.format() == "jpeg";
-    const bool turned = reader.transformation().testFlag(QImageIOHandler::TransformationRotate90);
+    const auto transformation = reader.transformation();
+    const bool turned = transformation.testFlag(QImageIOHandler::TransformationRotate90);
     const auto oriented = [turned](const QSize& size) { return turned ? size.transposed() : size; };
     const auto bytesOf = [](const QSize& size) { return qint64(size.width()) * size.height() * 4; };
     const qint64 sourceBytes = bytesOf(stored);
@@ -283,6 +317,10 @@ int decodePhoto(const PhotoRequest& requested) {
     glancelot::detail::keepHdrColorsInRange(image);
     image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
     if (image.isNull() || image.format() != QImage::Format_RGBA8888) return fail("Cannot convert source pixels to the SDR working format.");
+    if (scales && target != stored) {
+        const QSizeF excess = scaledExcess(stored, target);
+        if (excess != QSizeF(1, 1)) image = withoutExcess(image, excess, transformation);
+    }
     const qint64 bytes = qint64(image.width()) * image.height() * 4;
     if (bytes > transfer.size() || bytes != capacity) return fail("Decoded dimensions exceed the admitted transfer.");
     // No lock: the parent maps the buffer but reads it only after the "decoded" message below, so nothing races.

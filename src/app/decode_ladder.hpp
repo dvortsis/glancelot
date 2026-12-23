@@ -12,8 +12,10 @@ struct DecodeLadder {
     // The longest side of the view in physical pixels. 0 asks the open windows; tests set it.
     int viewEdge{};
 
-    // Decode the whole photo beside its Fit, not after it, when memory allows.
-    bool beside{};
+    // Decode the whole photo beside its Fit, not after it, when memory allows (numbers: docs/handoff/D1A-HANDOFF.md).
+    bool beside{true};
+    // The whole photo waits until its photo has been the current one for this long, so quick steps decode Fits only.
+    int settleMs{150};
     // Experiment, off: keep one decoder started ahead for the next photo. It serves one photo and ends, like the others.
     bool standbyWorker{};
 

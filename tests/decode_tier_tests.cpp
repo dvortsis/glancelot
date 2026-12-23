@@ -27,6 +27,7 @@
 #include "transfer_segment.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "../src/render/image_canvas.hpp"
+#include "picture_compare.hpp"
 
 using glancelot::DecodeTier;
 using glancelot::DisplayManager;
@@ -129,6 +130,7 @@ class DecodeTierTests : public QObject {
         int overlaps{},revisions{};
         explicit Bench(bool ladder=true) {
             DecodeLadder::instance().enabled=ladder;DecodeLadder::instance().viewEdge=1024;
+            DecodeLadder::instance().beside=false;DecodeLadder::instance().settleMs=0; // most tests look at one step at a time
             // The free memory of the PC that runs this must not decide the result.
             if(!DecodeLadder::instance().memoryLimit)DecodeLadder::instance().memoryLimit=5*quint64(DecodeClient::kMaxPixelBytes);
             hooks.baselineDeadlineMs=5000;
@@ -243,6 +245,34 @@ private slots:
             const int off=std::max({std::abs(a.red()-b.red()),std::abs(a.green()-b.green()),std::abs(a.blue()-b.blue())});
             QVERIFY2(off<=4,qPrintable(QString("patch %1,%2 is off by %3").arg(row).arg(column).arg(off)));
         }
+    }
+
+    // The decoder's own scaling neither moves nor tints the photo.
+    void aScaledDecodeStaysInPlace_data() {
+        QTest::addColumn<int>("edge");QTest::addColumn<QSize>("size");QTest::addColumn<int>("turned");
+        for(const int edge:{1024,2048})for(const QSize size:{QSize(4000,3000),QSize(6000,4000),QSize(3997,2999)})
+            QTest::addRow("%d by %d to %d",size.width(),size.height(),edge)<<edge<<size<<0;
+        for(int turned=1;turned<8;++turned)QTest::addRow("3997 by 2999 to 2048, orientation %d",turned)<<2048<<QSize(3997,2999)<<turned;
+    }
+    void aScaledDecodeStaysInPlace() {
+        QFETCH(int,edge);QFETCH(QSize,size);QFETCH(int,turned);
+        QTemporaryDir dir;const auto path=dir.filePath("photo.jpg");
+        const auto turn=QImageIOHandler::Transformations(turned);
+        QImageWriter writer(path,"jpeg");writer.setQuality(95);writer.setTransformation(turn);
+        QVERIFY(writer.write(picture::photo(size).convertToFormat(QImage::Format_RGB32)));
+        const auto full=decodeWith({path}),fit=decodeWith({"--tier","fit","--edge",QString::number(edge),path});
+        QVERIFY(!full.pixels.isNull()&&!fit.pixels.isNull());
+        QTransform upright;                                              // where the reader puts a stored point, 0 to 1 both ways
+        if(turn.testFlag(QImageIOHandler::TransformationMirror))upright*=QTransform(-1,0,0,1,1,0);
+        if(turn.testFlag(QImageIOHandler::TransformationFlip))upright*=QTransform(1,0,0,-1,0,1);
+        if(turn.testFlag(QImageIOHandler::TransformationRotate90))upright*=QTransform(0,1,-1,0,1,0);
+        // At the same size, so that both have the same pixel grid.
+        const auto reference=full.pixels.scaled(fit.pixels.size(),Qt::IgnoreAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);
+        const auto apart=picture::offsets(fit.pixels,reference,upright*QTransform::fromScale(fit.pixels.width(),fit.pixels.height()));
+        const auto text=QString("position %1 px (%2 borders), flat colour %3 (%4 areas)").arg(apart.position).arg(apart.borders).arg(apart.colour).arg(apart.areas);
+        qInfo("%s",qPrintable(text));
+        QCOMPARE(apart.areas,6);QCOMPARE(apart.borders,7);
+        QVERIFY2(apart.position<0.25,qPrintable(text));QVERIFY2(apart.colour<=1.0,qPrintable(text));
     }
 
     void onlyTheContractsArgumentsAreARequest_data() {
@@ -407,7 +437,7 @@ private slots:
     // ---- the viewer ----
 
     void ladderOffIsOneFullDecode() {
-        QVERIFY(DecodeLadder{}.enabled);
+        QVERIFY(DecodeLadder{}.enabled&&DecodeLadder{}.beside&&DecodeLadder{}.settleMs>0&&!DecodeLadder{}.standbyWorker);
         Bench bench(false);QVERIFY(bench.start(Bench::large()));
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.idle(),kDeadline);
@@ -451,8 +481,10 @@ private slots:
         QCOMPARE(QSize(bench.viewer->imageWidth(),bench.viewer->imageHeight()),QSize(4096,3072)); // the photo's size, not the buffer's
         QTRY_COMPARE_WITH_TIMEOUT(bench.workers.size(),2,kDeadline);
         QVERIFY(!bench.viewer->imageFinal());
+        const auto fit=bench.viewer->photo();
         QVERIFY(write(bench.control.filePath("go"),"1"));
         QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageFinal(),kDeadline);
+        QVERIFY(bench.viewer->photo().refines(fit));                       // so a canvas at rest keeps the pixels it has
         QCOMPARE(bench.viewer->imageTier(),QString("full"));QCOMPARE(bench.viewer->image().size(),QSize(4096,3072));
         QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));QCOMPARE(bench.viewer->imageWidth(),4096);
         QCOMPARE(bench.applied,(QStringList{"fit","full"}));QCOMPARE(bench.finals,(QList<bool>{false,true}));
@@ -572,6 +604,42 @@ private slots:
     }
 
     // No Full in this test ever ends by itself, so a Fit that waited for the one left behind would never show.
+    // Whoever steps faster than the settling time gets Fits only, side by side or not. The one they stay on gets it all.
+    void quickStepsStartNoFull_data() {
+        QTest::addColumn<bool>("beside");QTest::newRow("one after the other")<<false;QTest::newRow("side by side")<<true;
+    }
+    void quickStepsStartNoFull() {
+        QFETCH(bool,beside);
+        Bench bench;DecodeLadder::instance().beside=beside;DecodeLadder::instance().settleMs=600000; // no step here is slower
+        const auto log=bench.control.filePath("log");
+        const auto fulls=[&]{QFile file(log);return file.open(QIODevice::ReadOnly)?int(file.readAll().count(" full ")):0;};
+        QVERIFY(bench.start(Bench::large({{"logFile",log}})));
+        for(int i=0;i<=30;++i)QVERIFY(write(bench.path(QString("p%1.jpg").arg(i,2,10,QLatin1Char('0'))),"generated"));
+        bench.viewer->open(bench.path("p00.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileCount()==34&&bench.viewer->imageReady(),kDeadline);
+        for(int i=1;i<=30;++i) {
+            if(i==30)DecodeLadder::instance().settleMs=200;
+            bench.viewer->next();
+            const auto name=QString("p%1.jpg").arg(i,2,10,QLatin1Char('0'));
+            QTRY_VERIFY2_WITH_TIMEOUT(bench.viewer->fileName()==name&&bench.viewer->imageReady(),qPrintable(name+": "+bench.viewer->status()),kDeadline);
+            if(i<30)QCOMPARE(bench.viewer->imageTier(),QString("fit"));
+            if(i==29)QCOMPARE(fulls(),0);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageFinal()&&bench.idle(),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("full"));QCOMPARE(fulls(),1);
+    }
+    void fullWaitsForTheSettlingTime() {
+        Bench bench;DecodeLadder::instance().beside=true;DecodeLadder::instance().settleMs=1500;
+        QElapsedTimer clock;QList<qint64> starts;
+        const auto note=bench.hooks.workerStarted;
+        bench.hooks.workerStarted=[&,note](QProcess* process,const QString& purpose,const QString& file){if(purpose=="decode")starts<<clock.elapsed();note(process,purpose,file);};
+        QVERIFY(bench.start(Bench::large()));
+        clock.start();bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal()&&bench.idle(),kDeadline);
+        QCOMPARE(starts.size(),2);QVERIFY2(starts.last()>=1500,qPrintable(QString::number(starts.last())));
+        QCOMPARE(bench.applied,(QStringList{"fit","full"}));
+    }
+
     void thirtyQuickStepsNeverWaitForAFull_data() {
         QTest::addColumn<bool>("beside");QTest::newRow("one after the other")<<false;QTest::newRow("side by side")<<true;
     }
@@ -819,11 +887,14 @@ private slots:
         if(!fullShown)QTRY_VERIFY_WITH_TIMEOUT(IoScheduler::instance().admittedBytes()>1024*768*4,kDeadline); // the held Full has read its script
         QVERIFY(!baseline);
         QVERIFY(bench.script(Bench::large({{"color","blue"}})));
+        QGuiApplication::clipboard()->setText("before");
+        if(!fullShown)QVERIFY(bench.viewer->copyImageBitmap());            // waits, also for the refresh
         bench.applied.clear();
         scan->release.store(true);
         QTRY_VERIFY_WITH_TIMEOUT(baseline,kDeadline);
         QTRY_VERIFY_WITH_TIMEOUT(centre(*bench.viewer)==QColor(Qt::blue)&&bench.viewer->imageFinal()&&bench.idle(),kDeadline);
         QCOMPARE(bench.applied,fullShown?QStringList{"full"}:(QStringList{"fit","full"}));
+        if(!fullShown)QCOMPARE(QGuiApplication::clipboard()->image().pixelColor(2048,1536),QColor(Qt::blue));
         QCOMPARE(bench.workers.size(),decodes+(fullShown?1:2)); // one refresh
         QCOMPARE(bench.overlaps,0);
     }

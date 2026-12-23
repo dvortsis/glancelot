@@ -40,6 +40,7 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QThreadPool>
 #include <QUrl>
@@ -162,6 +163,8 @@ struct ViewerController::Private {
     QString firstTierStatus;              // the status its Fit set; a newer message is never overwritten by the refinement
     enum class Step { First, FullInstead, Refine }; // FullInstead: the Fit failed before anything was shown
     std::optional<glancelot::detail::DecodeClient::Result> earlyFull; // decoded beside its Fit, waiting for its turn
+    std::optional<quint64> earlyWanted;                               // the Fit of this generation runs, and its Full may too
+    QElapsedTimer currentSince;                                       // since the first tier of this generation was asked for
     std::optional<Step> earlyStep;                                    // the turn has come, and it is still being decoded
     bool detailRefused{};                 // the photo on screen is scaled because memory was short, not because it can't be read
     bool detailRetrying{};                // full detail is being tried again after that: a second refusal says nothing new
@@ -707,7 +710,7 @@ struct ViewerController::Private {
         decodeStart.stop();
         quietDecode=false;refinementPending=false;detailRefused=detailRetrying=false;detailRetry.stop();
         if(copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::Dropped; // moved on: the next status says so
-        earlyFull.reset();earlyStep.reset();
+        earlyFull.reset();earlyStep.reset();earlyWanted.reset();
         if(fullClient.active())fullClient.cancel([this]{notifyIoStatsChanged();});
         const auto retiredGeneration=decodeClient.generation();
         decodeClient.cancel([this,retiredGeneration]{
@@ -976,8 +979,9 @@ struct ViewerController::Private {
         });
     }
     void reportDroppedCopy() {
-        if(std::exchange(copyRequest,CopyRequest::None)==CopyRequest::Dropped)
-            status=QCoreApplication::translate("Status","Nothing was copied: you moved to another photo first.");
+        if(copyRequest!=CopyRequest::Dropped)return; // one that still waits for this photo goes on waiting
+        copyRequest=CopyRequest::None;
+        status=QCoreApplication::translate("Status","Nothing was copied: you moved to another photo first.");
     }
     // The Fit stays, and the status says why it is all there is.
     void endRefinement(const QString& reason,bool memory=false) {
@@ -1026,7 +1030,7 @@ struct ViewerController::Private {
     // that the ladder would start next, which then takes it instead of starting a decode (takeEarlyFull). If this one fails or
     // is refused, nobody hears of it: that step runs as if there had been none.
     void startEarlyFull(const QString& file,quint64 token) {
-        if(token!=generation||earlyFull||fullClient.active()||!decodeClient.active()||
+        if(earlyWanted!=token||token!=generation||earlyFull||fullClient.active()||!decodeClient.active()||
            IoScheduler::instance().profile()==glancelot::StorageProfile::Rotational)return; // two readers slow a hard disk down
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Foreground};
         request.tier=wholeKey(file).tier;
@@ -1060,6 +1064,10 @@ struct ViewerController::Private {
 #endif
         fullClient.start(std::move(request),std::move(handlers));
     }
+    int unsettledMs() const {
+        const auto wait=glancelot::detail::DecodeLadder::instance().settleMs;
+        return currentSince.isValid()?int(std::max<qint64>(0,wait-currentSince.elapsed())):0;
+    }
     // True if the whole photo that this step wants is there, and now shown, or on its way.
     bool takeEarlyFull(const QString& file,quint64 token,Step step) {
         if(earlyFull) {
@@ -1075,7 +1083,16 @@ struct ViewerController::Private {
         if(token!=generation||file!=path)return;
         trace("decode:begin");
         cancelLookahead();
-        if(step!=Step::First&&takeEarlyFull(file,token,step))return;
+        if(step!=Step::First) {
+            if(takeEarlyFull(file,token,step))return;
+            earlyWanted.reset();
+        } else if(shownGeneration!=token||image.isNull())currentSince.start();
+        if(step==Step::Refine&&unsettledMs()>0) { // the Fit is on screen; wait to see whether the user stays
+            QTimer::singleShot(unsettledMs(),q,[this,file,token]{
+                if(token==generation&&refinementPending&&!decodeClient.active())decode(file,token,true,Step::Refine);
+            });
+            return;
+        }
         const bool refine=step==Step::Refine;
         // Pixels of this very selection are on screen but not proven current (EN-11): the new ones may replace an equal tier,
         // and never start below it.
@@ -1104,8 +1121,10 @@ struct ViewerController::Private {
             using glancelot::detail::DecodeLadder;
             // A photo that has to be decoded only once is, unless there is memory for the scaled one and none for the whole.
             if(!DecodeLadder::pays(photo))return !photo.scales||photo.size==photo.sourceSize||wholeFits(photo.sourceSize);
-            if(DecodeLadder::instance().beside) // queued: the Fit gets its memory and its answer first
-                QMetaObject::invokeMethod(q,[this,file,token]{startEarlyFull(file,token);},Qt::QueuedConnection);
+            if(DecodeLadder::instance().beside) { // later in any case: the Fit gets its memory and its answer first
+                earlyWanted=token;
+                QTimer::singleShot(unsettledMs(),q,[this,file,token]{startEarlyFull(file,token);});
+            }
             return false;
         };
         handlers.outputReady=[]{trace("decode:message");};
