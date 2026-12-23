@@ -255,9 +255,15 @@ void ReaderLimitsTests::previewSearchEnds_data() {
     linked.add(RawFile::directory({{0x014A, 19, list}}, main));
     linked.first(main);
     QTest::newRow("directories") << linked.bytes << QSize(96, 64);
+    RawFile empty;
+    empty.add(jpeg);
+    const quint32 itself = quint32(empty.bytes.size());
+    empty.add(RawFile::directory({}, itself) + QByteArray(2000, 'R'));
+    empty.first(itself);
+    QTest::newRow("directory without entries") << empty.bytes << QSize(96, 64); // the scan finds it
     const auto starts = [](char marker) { return QByteArray(16, 'R') + (QByteArray("\xFF\xD8\xFF", 3) + marker).repeated(512 * 1024); };
     QTest::newRow("scan") << starts('\xDA') + jpeg + QByteArray(2000, 'R') << QSize(96, 64);
-    QTest::newRow("scan with long headers") << starts('\xE0') + QByteArray(70000, 'R') << QSize(0, 0); // nothing to find
+    QTest::newRow("scan with long headers") << starts('\xE0') + QByteArray(250000, 'R') << QSize(0, 0); // nothing to find
 }
 
 // In a process of its own, so that a search without an end fails here too.
