@@ -417,6 +417,7 @@ private slots:
         QFETCH(QJsonObject,config);QFETCH(bool,raise);QFETCH(int,failure);
         const auto session=run(config,DecodeTier::Fit,1024,raise);
         QCOMPARE(session.failure?int(*session.failure):-1,failure);
+        if(QByteArray(QTest::currentDataTag())=="another tier")QVERIFY(session.asked.isEmpty()); // before any memory is asked for
         if(failure>=0)return;
         QCOMPARE(session.result->tier,raise?DecodeTier::Full:DecodeTier::Fit);
         QCOMPARE(session.result->sourceSize,QSize(4096,3072));
