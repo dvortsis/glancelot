@@ -310,17 +310,12 @@ Rectangle {
     function forgetPresses() { pressedOn = null; clickedOn = null }
     function fileAt(x, y) { return fileGrid.pathAt(grid.indexAt(x + grid.contentX, y + grid.contentY)) }
     // Before the view sees the press. While it moves it would keep the press, and a wheel notch would run on under it.
-    // A finger's press stays with a view it flicked, which stops, and which a second flick then speeds up. That tap selects
-    // nothing, as on any touch screen, but it can be the first of a double-tap.
-    function beginPress(x, y, byTouch) {
-        if (byTouch && grid.flicking) {
-            notePress(x, y)
-            clickedOn = pressedOn ? Object.assign({ cursor: selectedPath }, pressedOn) : null
-            pressedOn = null
-        } else if (grid.moving) {
-            grid.cancelFlick()
-            grid.contentY = grid.contentY // ends a wheel notch, which is no flick
-        }
+    // A finger's press stays with a view it flicked, as on any touch screen: it stops the view and selects nothing, and a
+    // second flick from there goes faster. Qt starts no double-tap with it.
+    function beginPress(byTouch) {
+        if (!grid.moving || (byTouch && grid.flicking)) return
+        grid.cancelFlick()
+        grid.contentY = grid.contentY // ends a wheel notch, which is no flick
     }
     function notePress(x, y) {
         const cell = grid.itemAtIndex(grid.indexAt(x + grid.contentX, y + grid.contentY)), at = cell ? cell.mapToItem(grid, 0, 0) : null
@@ -742,7 +737,6 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         onCountChanged: panel.restoreAfterReset() // after a reset the view announces its count once it has regenerated
         onMovementStarted: panel.settleByUser()
-        onDraggingChanged: if (dragging && presses.active) panel.forgetPresses() // not a touchpad's scroll, which has no press
         keyNavigationEnabled: false
         activeFocusOnTab: true
         enabled: panel.inputEnabled
@@ -1300,8 +1294,7 @@ Rectangle {
         PointHandler {
             id: presses
             acceptedButtons: Qt.LeftButton | Qt.RightButton
-            onActiveChanged: if (active) panel.beginPress(point.position.x, point.position.y, point.device.type === PointerDevice.TouchScreen)
-            onCanceled: panel.forgetPresses()
+            onActiveChanged: if (active) panel.beginPress(point.device.type === PointerDevice.TouchScreen)
         }
     }
 
