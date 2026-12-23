@@ -35,13 +35,27 @@ QStringList DecodeClient::workerArguments(const Request& request) {
     return request.leadingArguments+(request.revisionOnly?QStringList{"--source-revision",request.file}:QStringList{request.file});
 }
 
-quint64 DecodeClient::memoryAllowance() {
-    quint64 allowance=1024ULL*1024*1024;
+quint64 DecodeClient::memoryAllowance(JobPriority priority,const std::optional<MemoryFigures>& memory) {
+    const bool opened=priority==JobPriority::Foreground;
+    const quint64 cap=opened?kOpenAllowance:kPrefetchAllowance;
+    if(!memory)return cap;
+    quint64 room=memory->available*4/10;
+    // Windows frees physical memory for a program that needs it (standby pages, other programs' idle ones), so little free
+    // memory at this moment must not refuse the photo the user opened. What can still be committed is the real limit.
+    if(opened)room=std::max(room,std::min(memory->total/4,memory->committable/2));
+    return std::min(cap,room);
+}
+
+quint64 DecodeClient::memoryAllowance(JobPriority priority) {
+    std::optional<MemoryFigures> memory;
 #ifdef Q_OS_WIN
-    MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
-    if(GlobalMemoryStatusEx(&memory))allowance=std::min(allowance,memory.ullAvailPhys*4/10);
+    MEMORYSTATUSEX status{};status.dwLength=sizeof(status);
+    if(GlobalMemoryStatusEx(&status))memory=MemoryFigures{status.ullTotalPhys,status.ullAvailPhys,status.ullAvailPageFile};
 #endif
-    return allowance;
+#ifdef GLANCELOT_FS_WATCH_TESTING
+    if(testMemory)memory=testMemory;
+#endif
+    return memoryAllowance(priority,memory);
 }
 
 std::optional<QString> DecodeClient::responseSourceToken(const QJsonObject& message) {
@@ -153,7 +167,7 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
         fail(DecodeFailure::InvalidAllocation);return false;
     }
     const auto keep=handlers;
-    if(keep->fits&&!keep->fits(bytes,memoryAllowance())){fail(DecodeFailure::Headroom);return false;}
+    if(keep->fits&&!keep->fits(bytes,memoryAllowance(request.priority))){fail(DecodeFailure::Headroom);return false;}
     auto admission=admitIoJob(request.priority,bytes,request.file);
     if(!current(candidate))return false;
     if(!admission){fail(DecodeFailure::Admission);return false;}
