@@ -125,7 +125,7 @@ None.
 
 ## Part 2: a photo at the size of the window first (PR 69)
 
-- **Branch:** `claude/d1a-fit-first`, stacked on `claude/d1a-decode-tier` at `b82a48d`. Code and tests as of `e6ba1be`; what follows it only adds this document.
+- **Branch:** `claude/d1a-fit-first`, stacked on `claude/d1a-decode-tier` at `91ac1f5`. `main` at `55f646d` came in through it with the merge `7201e1e`: the only conflict was in the include lines of `src/worker/main.cpp`, and all of them were kept. `5e338ad` merges one more test of part 1, without a conflict. Code and tests as of `5e338ad`; what follows it only adds this document.
 - **What the user sees:** a large JPEG or RAW preview appears at the size of the window, then its full detail arrives without a visible change. Zooming past the first picture sharpens it in place.
 
 ### What it does
@@ -136,12 +136,69 @@ None.
 4. Copying the picture waits for full detail and says so. If the user moves on or full detail fails, nothing is copied and the status says why.
 5. If memory is short, the scaled photo stays, the status says why, and the viewer tries again by itself.
 6. Pixels over 8 MiB are copied out of the decoder's buffer on a thread of their own.
+7. A photo that is pinned while it is still scaled (reference window, pin of the output, a held output, a comparison) gets its full detail also after the user has gone on. The photo on screen goes first, then the pinned one, then prefetched neighbours. A step stops that decode twice at most; after that it runs on beside the steps. Zooming the pinned photo puts it first.
 
 ### Files
 
-Against the grant (`git diff --name-only b82a48d..`): the canvas files, `display_manager.cpp`, the three header additions, the image binding in `ui/Main.qml`, the translations and Amendment 2 were granted by the lead's answers; the rest is in the packet. `src/app/decode_ladder.hpp` is explained in part 1. `tests/picture_compare.hpp` and `tests/photo_canvas_tests.cpp` are new.
+Against the grant (`git diff --name-only 91ac1f5..`): the canvas files, `display_manager.cpp`, the three header additions, the image binding in `ui/Main.qml`, the translations and Amendment 2 were granted by the lead's answers; the rest is in the packet. `src/app/decode_ladder.hpp` is explained in part 1. `tests/picture_compare.hpp` and `tests/photo_canvas_tests.cpp` are new.
 
 The old `image` property of the viewer is gone; its only user in QML was the binding in `Main.qml`. The C++ accessor `image()` stays: copying, the first-frame trace in `app/main.cpp` and tests use it.
+
+### Acceptance, item by item
+
+The list "Acceptance tests D1 must pass" of the contract, with the additions of the D1A row. Tests are in `tests/decode_tier_tests.cpp` unless a file is named. "Part 1" means that the test is also in PR 67; everything else is only here, because it needs the ladder.
+
+| Item | State |
+| --- | --- |
+| **Identity:** orientation, difference, hue, colour text and size of the source, JPEG and PNG | `tiersShowTheSamePicture`; `aScaledDecodeStaysInPlace` for all eight EXIF orientations. In part 1 the first of them has no orientation in its file |
+| **Fencing:** a late Fit after the Full is dropped | `theOutputNeverGoesDownATier` for `DisplayManager` (part 1). It can't reach the controller: a session has one tier, and one that was replaced delivers nothing (`aReplacedSessionNeverDeliversItsCopy`) |
+| A Fit of the photo before is dropped | `aStepAwayStopsTheTierInHand` (part 1) |
+| An equal tier that comes twice is dropped; publishing it again is accepted | `aResultThatComesTwiceIsDropped` (part 1), `aFitThatComesTwiceAndNeverEnds`; `theOutputNeverGoesDownATier`, `aFitPublishedAgainIsStillAFit` |
+| A Full without a token refines and is not cached | `anUnprovenFullRefinesAndIsNotCached` (part 1) |
+| New contents start with a new Fit after the old Full | `aRewrittenFileStartsOverOncePerObservation` |
+| **Refresh:** `controllerLateCoalescedBaselineDecodesOnce`, ladder off and on | Unchanged in `tests/fs_watch_tests.cpp`: it runs with the ladder off in part 1 and on here |
+| A late baseline with the Full or the Fit on screen, never lower | `aLateBaselineRefreshesWithoutGoingDown` (part 1), here also side by side |
+| Fit under one token, Full under the next; new dimensions | `aNewerRevisionInFullReplacesTheFit` (part 1) |
+| At most one refresh per observation | `aRewrittenFileStartsOverOncePerObservation` |
+| A late baseline that proves the Fit leaves the refinement alone | `aLateBaselineThatProvesTheFitLeavesFullRunning` (part 1) |
+| **Colour** facts | `colourFactsFollowTheAppliedTier` (part 1) |
+| **Phase 1 state:** ready, final, navigating | `fitFirstThenFull` (part 1) |
+| A slideshow step during refinement | `aSlideshowStepDuringRefinement`: the conditions of `slideshowStep()` in `Main.qml` and its call. The timer itself with the ladder on is not tested |
+| A reference pinned at Fit refines, and stays if the budget refuses | `aPinnedPhotoGetsItsFullDetail` and the tests after it, up to `heldPhotosTakeOnlyTheirOwnPixels` |
+| **Cancellation:** away during Fit and Full; the worker killed | `aStepAwayStopsTheTierInHand`, `besideAStepAwayLeavesNothing`, `aFailedFullKeepsTheFit` |
+| **Failure:** wrong tier, too large, other dimensions | `theClientChecksWhatTheWorkerSays`, `aFailedFullKeepsTheFit`, `aFailedFitGoesOnToFull` (part 1) |
+| A photo over the limit gets no Fit, and the refusal text | `aPhotoOverTheLimitGetsNoTier`, with a BMP and not a PNG |
+| A Fit that is published again keeps its tier and size | `aFitPublishedAgainIsStillAFit` |
+| Full without memory: the Fit stays, labelled scaled | `fullDetailRefusedForMemoryIsSaidAndTriedAgain` |
+| Full over 256 MiB: the Fit stays, labelled scaled | **D1B** by its row (over 64 MP). Such a photo is refused, as before this packet |
+| A truncated JPEG: corrupt or unsupported | **D1B** by its row. That both tiers fail and the photo is refused: `bothTiersFailing` (part 1) |
+| **Cache:** key, dominance, no downgrade, eviction, token, capacity | five tests in `tests/cache_tests.cpp` (part 1) |
+| **Memory:** decodes of one photo never overlap (here: only a Full with its own Fit) | the `overlaps` count in the tests of the ladder; `besideOnlyWithMemoryForBoth` |
+| **D1A row:** a decode started from the decoded handler, 100 rounds | `startFromTheDecodedHandlerLeavesNoWorker` in `tests/decode_client_tests.cpp` (part 1) |
+| Another protocol version is named | `anotherProtocolVersionIsNamed`, same file (part 1) |
+| Launch, probe, decode and copy measured | "Numbers" in both parts measure the whole way from opening to pixels, and the copy. **Launch and probe were not measured apart** |
+| Persistent worker behind a switch | Not taken up; measured as a decoder started ahead, packet DECODER-AHEAD |
+
+Nothing that a user would notice was moved. The two D1B items behave as they did before.
+
+### After the review of part 1
+
+| Note of the review, only with the ladder on | What was done |
+| --- | --- |
+| 2, a decoder that repeats its Fit and hangs | Its deadline stays. `aFitThatComesTwiceAndNeverEnds` |
+| 3, no prefetch after a refinement whose decoder had ended by itself | Fixed. No test of its own |
+| 4, a wake-up lost between two reads | It listens before it looks. No test: the moment can't be forced |
+| 7, memory taken by other jobs | `fullWaitsForTheMemoryOfOtherJobs` takes it for real; the older test had jobs of 1 KiB |
+| 7, tier of a pending frame, and of a RAW prefetch | `aFitPublishedAgainIsStillAFit` covers publishing. A pending frame, and a prefetched RAW file, have no test of their own |
+| 10, a Fit published again | `aFitPublishedAgainIsStillAFit` |
+
+### A pinned photo
+
+- **The file changed since it was pinned:** the scaled pixels stay, and nothing from the new file replaces them (`aPinnedPhotoWhoseFileChangedStaysAsItWas`). The app has no sign for an outdated pin, and none was added.
+- **Files that Windows can't prove unchanged** (several hard links, some network drives) are compared by path, size and time of change, which the decoder now reports as `fileStamp`. Without that, such a pin would have stayed scaled for ever.
+- **No memory or budget:** it stays scaled, zooming says so with the usual message, and it is tried again after 2 seconds, then less and less often, and at every step (`aPinnedPhotoWaitsForMemory`).
+- **Headers:** `DisplayManager::scaledHeld`, `DisplayManager::refineHeld`, `PhotoImage::sourceToken`, agreed with the lead. `scaledHeld` returns a small struct with a third field, `fits`, so that a photo without room is known before it is decoded.
+- **Limit:** on a hard disk, a pinned photo that is decoded beside the steps slows them down. That was not measured.
 
 ### No visible jump
 
@@ -203,26 +260,28 @@ Full detail stays within 24 ms, except where the photo is decoded once anyway. T
 
 ### Test output
 
-Built and run on Windows at `e6ba1be`, offscreen, one program at a time:
+Built and run on Windows, offscreen, one program at a time: the first at `5e338ad`, the others at the merge `7201e1e`, after which only tests in the first were changed:
 
 ```
-decode_tier_tests           Totals: 84 passed, 0 failed, 0 skipped, 0 blacklisted, 151442ms
-photo_canvas_tests          Totals: 23 passed, 0 failed, 0 skipped, 0 blacklisted, 5780ms
-decode_client_tests         Totals: 16 passed, 0 failed, 0 skipped, 0 blacklisted, 12698ms
-cache_tests                 Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 11194ms
-late_baseline_tests         Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 2315ms
-fs_watch_tests              Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 137848ms
-monitor_output_tests        Totals: 40 passed, 0 failed, 2 skipped, 0 blacklisted, 2677ms
+decode_tier_tests           Totals: 111 passed, 0 failed, 0 skipped, 0 blacklisted, 180093ms
+photo_canvas_tests          Totals: 23 passed, 0 failed, 0 skipped, 0 blacklisted, 5377ms
+decode_client_tests         Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 11752ms
+cache_tests                 Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 9412ms
+late_baseline_tests         Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 2068ms
+fs_watch_tests              Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 119322ms
+monitor_output_tests        Totals: 40 passed, 0 failed, 2 skipped, 0 blacklisted, 2570ms
 canvas_tests                Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 10ms
-reference_pin_tests         Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 67264ms
-resource_ledger_tests       Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 243ms
-acceptance_tests            Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 12217ms
-monitor_customization_tests Totals: 36 passed, 0 failed, 0 skipped, 0 blacklisted, 9520ms
-window_slot_tests           Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 50004ms
-format_tests                Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 13863ms
+reference_pin_tests         Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 56972ms
+resource_ledger_tests       Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 249ms
+acceptance_tests            Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 11389ms
+monitor_customization_tests Totals: 36 passed, 0 failed, 0 skipped, 0 blacklisted, 8888ms
+window_slot_tests           Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 32987ms
+format_tests                Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 8761ms
+diagnostics_tests           Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 37986ms
+own_plugins_tests           Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 31371ms
 ```
 
-No baseline failures in these programs. The hosted jobs run the whole suite on the pull request.
+The four skipped tests need a real display or graphics card. No baseline failures in these programs. The hosted jobs run the whole suite on the pull request.
 
 ### Fail-before evidence
 
@@ -253,6 +312,28 @@ Twenty-seven protections were taken out one at a time, and every one was noticed
 
 Four were not noticed at first. Two tests were made stricter, and one check that the code made twice is now made once. The fourth test had a wrong premise: `QImageWriter` turns the pixels and writes no EXIF orientation, so no test had an orientation in the file. **That also holds for the row "JPEG, orientation 6" in part 1.** The tests now write the EXIF entry themselves, and pass.
 
+**After the review of part 1** twenty-four more were taken out, and every one was noticed. The first eight ran at `bb9198e`, the rest at `7201e1e` and `5e338ad`. Three were not noticed at first: a new try when memory is short, the end of the decode of a released photo, and the wait for a decoder that is still ending. The first two tests are strict now, and the third has a test of its own that doesn't depend on luck.
+
+| Taken out | First test that failed |
+| --- | --- |
+| The pinned photo goes before the neighbours | `thePinnedPhotoGoesBeforeTheNeighbours` |
+| A step stops its decode twice at most (never stops it, always stops it) | `thePinnedPhotoGetsThereBetweenSteps` |
+| Zoomed, it goes first (waits, or is stopped by a step) | `zoomingThePinnedPhotoPutsItFirst` |
+| Contents, size and time stamp of the pinned file are compared; one that changed isn't tried again | `aPinnedPhotoWhoseFileChangedStaysAsItWas` |
+| Message and new try when memory is short | `aPinnedPhotoWaitsForMemory` |
+| The photo on screen takes the memory back | `thePhotoOnScreenTakesTheMemory` |
+| Only the pixels of a pinned photo change, and only within the budget | `heldPhotosTakeOnlyTheirOwnPixels` |
+| The decode of a photo that is no longer pinned stops | `aReleasedPhotoIsNotDecodedToTheEnd` |
+| Deadline of a decoder that repeats its Fit | `aFitThatComesTwiceAndNeverEnds` |
+| An equal result is dropped | `aResultThatComesTwiceIsDropped` |
+| A refresh waits for a decoder that is still ending | `aRefreshWaitsForADecoderThatHasDelivered` (part 1) |
+| Full waits for the memory of other jobs | `fullWaitsForTheMemoryOfOtherJobs` |
+| The size of the picture is the one that was admitted | `theClientChecksWhatTheWorkerSays` |
+| A refusal belongs to the session that asked | `aRefusalNeverReachesTheSessionStartedMeanwhile` |
+| A line that is no JSON object | `aLineThatIsNoObjectIsRejected` |
+| `diagnostics::Session` in the decoder's `main()` | `theAppAndTheDecoderAreCovered` in `tests/diagnostics_tests.cpp` |
+| `setLibraryPaths` in the decoder's `main()` | `decoder` in `tests/own_plugins_tests.cpp` |
+
 A fifth problem was in a test only: `aCopyThatNeverGetsFullDetailLeavesTheClipboard` failed on hosted Linux, because its scripted full decode was refused at once and not after the test let it go on.
 
 ### Failure and cancellation cases covered
@@ -273,8 +354,7 @@ None.
 ### Known limits and unverified
 
 - **Part 1's decoder still has the shift of up to a pixel,** so the ladder must stay off until this part is merged.
-- A picture that was pinned or taken as the reference while only the first step was there stays scaled if the user leaves the photo before the full detail comes.
 - When PR 55 is merged, the decode beside the first step should ask for memory with the strict number for background work, not with the one for a photo the user opens. Two photos of 67 MP need PR 55's new limit as well; by the sum they fit, with nothing to spare.
-- Merging: as in part 1. PR 55 conflicts in `viewer_controller.cpp`, `decode_client.{cpp,hpp}` and `CMakeLists.txt`, PR 58 in `src/worker/main.cpp` and `CMakeLists.txt`, PR 61 in `src/worker/main.cpp`, PR 66 in `CMakeLists.txt`.
+- Merging: PRs 58 and 61 are in. PR 55 lands before this one and conflicts in `viewer_controller.cpp`, `decode_client.{cpp,hpp}` and `CMakeLists.txt`, so `main` has to be merged once more.
 - **Only a person can check:** the swap on real monitors with display scaling, and moving the window between two monitors of different density. All pictures here were drawn off screen. Real camera files, a hard disk and a network drive were not tried either.
 - The full suite and the gate were not run here.
