@@ -60,6 +60,38 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
     void releaseTexture() {
         texture.reset();if(admission&&reservedBytes)admission->release(reservedBytes);reservedBytes=0;
     }
+    // Puts a texture for the better tier in place of the one on screen. Without room for it, the one on screen stays.
+    bool takeBetter() {
+        if (!admission) return false;
+        const qint64 bytes=better.sizeInBytes(), before=reservedBytes;
+        const auto admit=[&](qint64 wanted,qint64 instead) {   // together they may be too much, one after the other not
+            if (admission->reserve(wanted,aggregateBudget)) { admission->release(instead); return true; }
+            admission->release(instead);
+            return admission->reserve(wanted,aggregateBudget);
+        };
+        std::unique_ptr<QRhiTexture> next;
+        if (admit(bytes,before)) {
+            next.reset(rhi()->newTexture(QRhiTexture::RGBA8,better.pixels.size()));
+            if (next->create()) {
+                pipeline.reset(); bindings.reset(); texture=std::move(next); reservedBytes=bytes;
+                image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0;
+                return true;
+            }
+            admission->release(bytes);
+        }
+        if (!admission->reserve(before,aggregateBudget)) { reservedBytes=0; texture.reset(); }   // someone else was faster
+        return false;
+    }
+    void retryLater() {
+        const auto target=owner;
+        const auto token=admission;
+        if(target&&token&&retryCount++<10&&token->beginRetry())QMetaObject::invokeMethod(target,[target,token]{
+            if(!target){token->endRetry();return;}
+            // One bounded retry per admission owner. A blocked migration reports a recoverable
+            // error instead of scheduling a permanent 60 Hz polling loop.
+            QTimer::singleShot(100,target,[target,token]{token->endRetry();if(target)target->update();});
+        },Qt::QueuedConnection);
+    }
     void fail(const QString& message) {
         if (error == message) return;
         error = message;
@@ -82,7 +114,7 @@ protected:
         owner=item;
         const auto& next=item->m_photo;
         if (next.cacheKey()!=(better.isNull()?image:better).cacheKey()) {
-            if (better.isNull() && texture && !upload && next.refines(image)) { better=next; image=glancelot::PhotoImage(); }
+            if (better.isNull() && texture && !upload && next.refines(image)) { better=next; image=glancelot::PhotoImage(); retryCount=0; }
             else { image=next; better=glancelot::PhotoImage(); upload=true; retryCount=0; }
         }
         source=next.size();
@@ -110,7 +142,8 @@ protected:
         if (!better.isNull()) {
             // The view shows more pixels than the texture has, or the texture is gone: take the better tier, if it can be drawn.
             const bool wanted=!texture || zoom*source.width()>texture->pixelSize().width()+.5 || zoom*source.height()>texture->pixelSize().height()+.5;
-            if (!texture || (wanted && canDraw(better))) { image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0; }
+            if (texture && wanted && canDraw(better) && !takeBetter()) retryLater();
+            if (!better.isNull() && !texture) { image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0; }
         }
         const bool keepsTexture=!better.isNull();
         bool drawable=keepsTexture || !image.isNull();
@@ -128,14 +161,7 @@ protected:
             if(!admission||!admission->reserve(image.sizeInBytes(),aggregateBudget)) {
                 drawable=false;
                 if(retryCount==10)fail(QStringLiteral("Waiting for the previous window to release image textures. Resize or recover the pane to retry."));
-                const auto target=owner;
-                const auto token=admission;
-                if(target&&token&&retryCount++<10&&token->beginRetry())QMetaObject::invokeMethod(target,[target,token]{
-                    if(!target){token->endRetry();return;}
-                    // One bounded retry per admission owner. A blocked migration reports a recoverable
-                    // error instead of scheduling a permanent 60 Hz polling loop.
-                    QTimer::singleShot(100,target,[target,token]{token->endRetry();if(target)target->update();});
-                },Qt::QueuedConnection);
+                retryLater();
             } else {
                 retryCount=0;reservedBytes=image.sizeInBytes();texture.reset(rhi()->newTexture(QRhiTexture::RGBA8,image.pixels.size()));
                 if (!texture->create()) { releaseTexture(); drawable=false; fail(QStringLiteral("GPU texture allocation failed.")); }

@@ -236,6 +236,22 @@ private slots:
         QCOMPARE(stage.draw(),before);QCOMPARE(stage.canvas->rendererError(),QString());
     }
 
+    // The graphics card has no room for the whole photo yet, for example until another window has let go of its own.
+    void aFullPhotoWithoutRoomYetLeavesTheScaledOne() {
+        const auto bytes=[](QSize size){return qint64(size.width())*size.height()*4;};
+        Stage stage({1600,1000},1);
+        if(!stage.ready)NO_DEVICE();
+        stage.canvas->setPhoto(scaled());stage.canvas->zoomTo(1);
+        const auto before=stage.draw();
+        stage.canvas->setAggregateTextureBudget(bytes(kWhole)-1);
+        stage.canvas->setPhoto(whole());
+        for(int i=0;i<12;++i)QCOMPARE(stage.draw(),before);              // more often than it tries by itself
+        QCOMPARE(stage.canvas->rendererError(),QString());QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kScaled));
+        stage.canvas->setAggregateTextureBudget(bytes(kWhole));          // room for it, but not for both at once
+        QVERIFY(stage.draw()!=before);
+        QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kWhole));QCOMPARE(stage.canvas->rendererError(),QString());
+    }
+
     void clearingAKeptTextureClearsTheView() {
         Stage stage({1600,1000},1);
         if(!stage.ready)NO_DEVICE();
