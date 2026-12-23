@@ -1538,8 +1538,8 @@ tasks:
     title: The gate does not depend on earlier runs on this PC, and reports what it skipped or retried
     requirements: [SYS-05]
     owner: lead
-    state: implementing
-    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately. The second cause of the runner failures, tests kept on efficiency cores, is fixed by scripts/performance-cores.ps1 (PR 40). Take the four non-blocking notes of docs/verification/INTEGRATE-2-REVIEW.md here. Lead, December 23, amends the acceptance: the required opt-in tests (another volume, the real Recycle Bin) run and are mandatory in the hosted Windows viewer job, on the image's own second drive; on the user's PC they are named as not run here and don't fail the gate. Extra grants: scripts/performance-cores.ps1, scripts/ci/test_ctest_report.py, tests/folder_tree_tests.cpp, the pathbar_ui test. The lead runs the two consecutive gates after the review."
+    state: "review"
+    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately. The second cause of the runner failures, tests kept on efficiency cores, is fixed by scripts/performance-cores.ps1 (PR 40). Take the four non-blocking notes of docs/verification/INTEGRATE-2-REVIEW.md here. Lead, December 23, amends the acceptance: the required opt-in tests (another volume, the real Recycle Bin) run and are mandatory in the hosted Windows viewer job, on the image's own second drive; on the user's PC they are named as not run here and don't fail the gate. Extra grants: scripts/performance-cores.ps1, scripts/ci/test_ctest_report.py, tests/folder_tree_tests.cpp, the pathbar_ui test. The lead runs the two consecutive gates after the review. Lead, December 23: the cleanup protects against links, mix-ups and parallel runs, not against a program that attacks the PC on purpose."
     depends: [EN-01]
     wave: 0
     outcome: "Audit F-108: scripts/build.ps1 -Test and both gate jobs set TEMP and TMP to a new folder per run, outside the checkout, and delete it afterwards; cmake/TestLabels.cmake gives every test its own GLANCELOT_CONFIG_DIR under the build directory, cleared at configure time. One-off: the user deletes the leaked test folders in the account's temporary folder and local application data. Audit F-110, the three partial fixes of PR 31: a self-test for tests/budget_assert.hpp; the cross-volume and real-trash variables are set where a second volume is configured, and the report lists required opt-in tests that skipped and fails the gate on them; a retried test keeps its first attempt's result file (run once, copy the results, then rerun the failures)."
@@ -1660,7 +1660,7 @@ tasks:
     requirements: [PERF-04, PERF-06, SYS-02]
     owner: lead
     state: "implementing"
-    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format. Lead, December 23: the photo on screen decodes in full beside the first step, 150 ms after it is shown; copying the image waits for full detail; RAW previews are included, PNG is not; a pinned photo is refined before any prefetch. image_canvas.cpp order: D1A, VIEW-05-07, D3, D4, C3. Lead, December 23: PR 67 and PR 69 land together. The first step stays although full detail of a 24 MP JPEG arrives a little later than with one decode, because the photo is seen sooner; measured again on a quiet PC."
+    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format. Lead, December 23: the photo on screen decodes in full beside the first step, 150 ms after it is shown; copying the image waits for full detail; RAW previews are included, PNG is not; a pinned photo is refined before any prefetch. image_canvas.cpp order: D1A, VIEW-05-07, D3, D4, C3. Lead, December 23: PR 67 and PR 69 land together. The first step stays although full detail of a 24 MP JPEG arrives a little later than with one decode, because the photo is seen sooner; measured again on a quiet PC. Lead, December 23: a pinned photo whose full detail doesn't fit in the image budget keeps its first step and gets sharp when there is room. PR 69 contains PR 67 and goes into the batch in its place."
     depends: [EN-05, PHASE2-CONTRACTS, EN-12, COLOUR-SPACE-DECISION]
     wave: 3
     branch: "claude/d1a-decode-tier"
@@ -1803,8 +1803,8 @@ tasks:
     title: XMP sidecar engine to bytes (read, merge, serialise, conflicts)
     requirements: [META-05, SYS-02]
     owner: lead
-    state: "integration"
-    state_note: "Starts with the round-trip experiment of audit B-09 (about 200 lines), whose result sizes the rest. Open, not with the user yet: the sidecar policy for JPEG, TIFF and DNG (F-134), because some editors may read sidecars only beside proprietary RAW files (unverified). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): made-up sidecars that follow the published schema first; real files from the user before release, never committed. Lead, December 22: sidecars are supported beside every format; which programs ignore one beside JPEG, TIFF or DNG is a documented limit. Lead, December 22 and 23: only the bytes that change are replaced; UTF-16 is refused; a rejection keeps the old stars in RatingBeforeReject, and giving stars ends it; a rating of -1 with a pick of 0 or none is a rejection; a doubtful file never reads as rejected; IMG.CR2.jpg uses IMG.CR2.jpg.xmp. Lead, December 23: a file too close to a limit to take a later change counts as conflicting: it never reads as rejected and can't be rejected. PR 68 carries PR 66 and the lead's CI lines for the fuzz target."
+    state: "done"
+    state_note: "Starts with the round-trip experiment of audit B-09 (about 200 lines), whose result sizes the rest. Open, not with the user yet: the sidecar policy for JPEG, TIFF and DNG (F-134), because some editors may read sidecars only beside proprietary RAW files (unverified). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): made-up sidecars that follow the published schema first; real files from the user before release, never committed. Lead, December 22: sidecars are supported beside every format; which programs ignore one beside JPEG, TIFF or DNG is a documented limit. Lead, December 22 and 23: only the bytes that change are replaced; UTF-16 is refused; a rejection keeps the old stars in RatingBeforeReject, and giving stars ends it; a rating of -1 with a pick of 0 or none is a rejection; a doubtful file never reads as rejected; IMG.CR2.jpg uses IMG.CR2.jpg.xmp. Lead, December 23: a file too close to a limit to take a later change counts as conflicting: it never reads as rejected and can't be rejected. PR 68 carries PR 66 and the lead's CI lines for the fuzz target. Merged December 23, 2026 in PR 80 (88a6479) after the full gate on 60a7f7f: Windows 79 of 79, Docker 78 of 78 (docs/verification/INTEGRATE-8/README.md)."
     depends: [DEP-01-DECISION, PHASE2-CONTRACTS]
     wave: 4
     outcome: "A bounded RDF/XML subset reader and a token-preserving editor as a library: rating, pick or reject, colour label; unknown XML preserved at infoset level; the numeric caps and hard rejections of DEP-01; sidecar naming and collisions per ASSET-GROUP; conflict detection against a sidecar that changed since it was read. No file is written."
@@ -1992,18 +1992,18 @@ tasks:
     title: A fixture test for every advertised format (December 17 F-030)
     requirements: [FMT-01, FMT-02, FMT-03, FMT-06, ADV-06]
     owner: lead
-    state: "implementing"
+    state: "done"
     depends: []
     wave: 5
     outcome: "Generated fixtures and tests for each format and variant the capability page claims: grayscale, RGB and CMYK JPEG; PNG bit depths and transparency; BMP; TGA; TIFF with pages; GIF; still and animated WebP; APNG; the RAW preview path on synthetic containers."
     acceptance: "tests/format_fixture_tests.cpp passes on hosted Windows, hosted Linux and in the Docker gate; a test fails when the navigation allowlist holds an extension with no fixture; docs/SUPPORTED-CAPABILITIES.md claims no variant without a named fixture (the test reads the page's table). Fresh review and a full gate"
     granted_files: [tests/format_fixture_tests.cpp, scripts/generate-fixture.py, cmake/FormatFixtureTests.cmake, "CMakeLists.txt (one include line)", docs/SUPPORTED-CAPABILITIES.md]
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): generated fixtures now; the page names only camera models tested with real files. Lead, December 23: the page is checked by scripts/ci/check_capabilities.py with a self-test, in the guard job (both granted, with docs/DOCKER.md line 33); the Dockerfile stays as it is."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): generated fixtures now; the page names only camera models tested with real files. Lead, December 23: the page is checked by scripts/ci/check_capabilities.py with a self-test, in the guard job (both granted, with docs/DOCKER.md line 33); the Dockerfile stays as it is. Merged December 23, 2026 in PR 80 (88a6479) after the full gate on 60a7f7f: Windows 79 of 79, Docker 78 of 78 (docs/verification/INTEGRATE-8/README.md)."
     branch: "claude/fmt-fixtures"
     pr: 74
   - id: READER-LIMITS
     title: "Limits in the image readers"
-    state: "implementing"
+    state: "review"
     wave: 5
     owner: "track"
     branch: "claude/reader-limits"
@@ -2014,6 +2014,18 @@ tasks:
     acceptance: "tests/reader_limits_tests.cpp, each test failing before the fix; ordinary files decode to the same pixels in the same time. Fresh review and a full gate; docs/handoff/READER-LIMITS-HANDOFF.md"
     granted_files: ["src/app/raw_preview.cpp", "src/app/image_formats.hpp", "src/app/animation_controller.cpp", "tests/reader_limits_tests.cpp", "cmake/ReaderLimitsTests.cmake", "CMakeLists.txt (one include line)", "docs/SUPPORTED-CAPABILITIES.md, tests/format-fixtures.json and scripts/generate-fixture.py (the rows this changes)"]
     state_note: "Lands with FMT-FIXTURES, which goes first."
+  - id: FORMAT-GAPS
+    title: "CMYK photos, top-down BMP and PNG rotation"
+    state: "implementing"
+    wave: 5
+    owner: "track"
+    branch: "claude/format-gaps"
+    depends: ["READER-LIMITS"]
+    requirements: ["FMT-06"]
+    outcome: "CMYK JPEG and TIFF and top-down BMP files open, and a PNG's EXIF orientation is followed as a JPEG's is."
+    acceptance: "Generated samples with expected colours in the format test, failure and cut-off cases, each test failing before the change; ordinary files decode to the same pixels in the same time. Fresh review and a full gate; docs/handoff/FORMAT-GAPS-HANDOFF.md"
+    granted_files: ["src/app/image_formats.*", "the reader code it calls", "tests/format-fixtures.json, scripts/generate-fixture.py and the format tests", "docs/SUPPORTED-CAPABILITIES.md", "cmake (its own file)", "CMakeLists.txt (one include line)"]
+    state_note: "Lead, December 23: animated APNG (first picture only) and some small-tile TIFFs on Windows stay known limits in 1.0."
   # ---------------------------------------------------------------- Wave 5
   - id: F4
     title: Soak and fuzz (PERF-SOAK)

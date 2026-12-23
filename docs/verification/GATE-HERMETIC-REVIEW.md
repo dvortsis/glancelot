@@ -120,3 +120,57 @@ The whole Linux suite on `9c21d70` took 937 s, also within the range. This agree
 - The hosted Windows job on `9c21d70`, still running when this was written. It contains the changed second-volume step.
 - The full suite and the two consecutive gates, which the lead runs after this review.
 - Isolation of the tests I didn't build, and of Linux, which I checked only by reading.
+
+## Confirmation
+
+- **Result: both blocking findings are fixed, and I found nothing new that blocks.** Reviewed: `ff8b452766c177547e9ef94037855edbad38627b`, as `9c21d70..ff8b452` without `main`'s own content
+- **`fresh-review` is not posted, because the fix is not mechanical.** The runner gained new rules: a marker file decides what may be deleted, and a completeness check decides whether a run passes. AGENTS.md asks for a new fresh reviewer in that case. The `pathbar_ui` test and the merge are mechanical
+- **The merge:** `git show --remerge-diff` shows only the two include lines, both kept, and the matching lines in the handoff
+
+### Deleting
+
+A junction in place of `test-home`, `test-home/<test>`, `Testing`, `Testing/run` or `Testing/Temporary` is refused: exit 1, outside file intact, no test started. The same holds for `test-home` with a relative, `..` or `\\?\` build path, and for `Testing` with a `\\?\` path. A folder without the marker and a test named `..` are refused too. A marker copied into a folder that belongs to no test does nothing. A junction inside a test's folder is removed, not followed. Relative and `\\?\` paths, and a build directory reached through a junction, still work when nothing is wrong.
+
+**One gap remains, not blocking.** `clear` checks all folders first and then deletes them all, without looking again at the folders above. I forced a swap in between:
+
+```
+test-home/t swapped after the check: OSError, outside file survives: True
+test-home swapped after the check:   exit 0,  outside file survives: False
+Testing swapped after the check:     exit 0,  outside file survives: False
+```
+
+This takes another program that replaces a folder of the build directory with a junction during those moments, and that holds a folder of the same name. Nothing here does that, and such a program could delete the files itself. So I don't block on it, but the lead may see it differently. Calling `check_owned` again right before each `remove_tree` would shrink the gap to almost nothing. The handoff's "again before each delete" is not accurate: it is once per batch.
+
+### Tests that never ran
+
+| Case | Without retry | With `--retry-failed` |
+| --- | --- | --- |
+| No tests, `-R` without a match, only disabled tests | 8 | 8 |
+| Result file missing or empty | 1 | 1 |
+| One test fails, the next is never started | 8 | 1 |
+| Crash, timeout | 8 | 8 |
+| `ctest` dies, with or without a list of failures | not 0 | not 0 |
+| `ctest` returns 0 but left no log | 1 | 1 |
+| Disabled test, expected failure, `-R`, `-E`, `-L`, `-I`, `-j` | 0 | 0 |
+| Flaky tests, also with `-E`, `-I`, `-j` | 8 | 0 |
+
+`build.ps1 -Test -Package` with a stub project, in PowerShell 7 and 5.1: a good list packages, also with `-CoreOnly`. A failing test, no tests (also with `-RetryFailed`) and a missing result file stop it before packaging.
+
+A retry whose `ctest` returns 0 without doing anything would still pass. I could only cause that with a stand-in, because `--no-tests=error` covers the real case.
+
+### `pathbar_ui`
+
+The author is right, and I correct my first review: my probe measured before the bar was laid out, so its "inside" was wrong. With my own widths and the bar scrolled to its end, the middle of a 12-character parent is about 6 px inside the bar, and that of a 17-character parent about 16 px outside it.
+
+By the code, a user can click any visible part of a breadcrumb. The bar clips at its edges, nothing in the panel lies over it, and the resize strip at the panel's edge ends before the bar and is off in the main window. A breadcrumb that is scrolled out comes back by dragging. The click in the middle of the visible part was tested; every single pixel was not.
+
+The new test passed 5 of 5 times on this PC, three of them with TEMP folder names of 1, 17 and 39 characters, which decided the result before.
+
+### Deliberate errors
+
+35 unit tests pass, none skipped. Both errors that survived before are now caught, and so are three new ones: no path check, no check for tests that never started, no check for an empty selection.
+
+### Unverified
+
+- Hosted CI on `ff8b452`, still queued. `068b29a`, the runner fix, passed all hosted jobs.
+- The full suite and the two gates.
