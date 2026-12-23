@@ -941,7 +941,7 @@ private slots:
         QVERIFY(sidecarsOf(raw, folder({"IMG.CR2"}, true, true), true).incomplete); // alone, so it is in no group
         QVERIFY(!sidecarsOf(raw, folder({"IMG.CR2"}), false).incomplete);
         QStringList same{"IMG.CR2"};
-        for (const char* e : {"CR3", "NEF", "ARW", "RAF", "ORF", "RW2", "PEF", "DNG", "JPG", "JPEG", "HEIC", "HEIF", "AVIF", "JXL", "PNG", "TIF", "CR2.xmp"}) same << QString("IMG.") + e;
+        for (const char* e : {"CR3", "NEF", "NRW", "ARW", "SR2", "RAF", "ORF", "RW2", "PEF", "IIQ", "DNG", "JPG", "JPEG", "HEIC", "HEIF", "AVIF", "CR2.xmp"}) same << QString("IMG.") + e;
         QCOMPARE(folder(same.first(int(assets::kMaxMembers))).groups.front().members.size(), assets::kMaxMembers);
         QVERIFY(sidecarsOf(raw, folder(same), false).incomplete); // more than a group holds
         QVERIFY(sidecarsOf(raw, folder(same.first(int(assets::kMaxMembers))), false).incomplete);
