@@ -1484,6 +1484,44 @@ private slots:
         QCOMPARE(shed.count(),0);
     }
 
+    // The same, and then there is room, or the output takes the photo of the reference, whose whole pixels are there.
+    void aReferenceGetsFullDetailWhenThereIsRoom_data() {
+        QTest::addColumn<QString>("how");
+        for(const char* how:{"unpin","pin the photo on screen","mirror","compare","step on","step on and pin the next"})QTest::newRow(how)<<how;
+    }
+    void aReferenceGetsFullDetailWhenThereIsRoom() {
+        QFETCH(QString,how);
+        Bench bench;const auto go=bench.control.filePath("go");DecodeLadder::instance().memoryRetryMs=100;
+        QVERIFY(bench.start({{"width",8192},{"height",5464},{"scales",true},{"files",QJsonObject{{"c.jpg",QJsonObject{{"width",800},{"height",600},{"sourceToken",token('c')}}},
+            {"b.jpg",QJsonObject{{"color","blue"},{"sourceToken",token('b')},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}}}}}}));
+        auto& manager=*bench.viewer->displayManager();
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg")&&bench.viewer->fileCount()==3,kDeadline);
+        QVERIFY(manager.openPresentation());manager.pinCurrentImage();
+        bench.viewer->next();QTRY_VERIFY_WITH_TIMEOUT(bench.shows("b.jpg"),kDeadline);
+        QVERIFY(bench.viewer->pinReference());QVERIFY(write(go,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
+        QVERIFY(bench.reference().isScaled());QCOMPARE(bench.viewer->imageTier(),QString("full"));
+        if(how=="unpin")manager.unpin();
+        else if(how=="pin the photo on screen")bench.viewer->pinPresentationImage();
+        else if(how=="mirror")manager.setPresentationMode("mirror");
+        else if(how=="compare")manager.compareWithPinnedOrPrevious();
+        else {
+            bench.viewer->next();QTRY_VERIFY_WITH_TIMEOUT(bench.done("c.jpg"),kDeadline);
+            if(how=="step on")manager.unpin();else bench.viewer->pinPresentationImage();
+        }
+        QTRY_VERIFY2_WITH_TIMEOUT(!bench.reference().isNull()&&!bench.reference().isScaled(),"the reference stays soft although there is room",kDeadline);
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.viewer->status().startsWith("The reference shows"),kDeadline);
+        QVERIFY(manager.retainedImageBytes()<=DisplayManager::imageBudgetBytes());
+    }
+
+    // The next photo can't be opened. The pinned one before it still gets its full detail.
+    void aPinnedPhotoBesideOneThatFails() {
+        Bench bench;QVERIFY(bench.pinFitAndLeave({},{{"dieAt","attached"}}));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileName()=="b.jpg"&&!bench.viewer->loading()&&!bench.viewer->imageReady(),kDeadline);
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.referenceIsWhole(),"the pinned photo stays soft",kDeadline);
+    }
+
     // A pinned photo is not on screen, so it waits for memory that is free, also when that is gone by the time it is asked for.
     void aPinnedPhotoTakesOnlySpareMemory_data() {
         QTest::addColumn<bool>("late");QTest::newRow("before it starts")<<false;QTest::newRow("after it started")<<true;

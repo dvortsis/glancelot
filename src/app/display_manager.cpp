@@ -273,6 +273,7 @@ struct DisplayManager::Private {
     // follows it to full detail as soon as the budget has room for that; the holder then shares its pixels. Until then it
     // keeps the first step: no photo goes to make room for its own full detail.
     void enforceBudget(const PhotoImage arriving = {}) {
+        if (arriving.isScaled()) sharePixels(arriving);
         const auto firstStep = [&](const PhotoImage& im) { return arriving.hasMoreDetailThan(im); };
         const auto fits = [&] {
             if (!arriving.isNull() && essentialBytesWith(arriving, arriving.sizeInBytes()) <= s_imageBudgetBytes) giveDetail(arriving);
@@ -343,7 +344,7 @@ struct DisplayManager::Private {
             currentGeneration = (std::max)(currentGeneration, generation); displayedGeneration = generation;
             comparisonGenerationHighWater = (std::max)(comparisonGenerationHighWater, generation);
         }
-        const auto fits = [this] { return retainedBytes() <= s_imageBudgetBytes; };
+        const auto fits = [&] { sharePixels(image); return retainedBytes() <= s_imageBudgetBytes; };
         if (!fits()) { previousImage = PhotoImage(); previousPath.clear(); }
         if (!fits()) { comparisonImage = PhotoImage(); comparisonPath.clear(); comparisonGeneration = 0; }
         if (!fits() && !referenceImage.isNull()) {
@@ -363,6 +364,12 @@ struct DisplayManager::Private {
         QMetaObject::invokeMethod(q, [owner = q] { emit owner->currentImageRequested(); }, Qt::QueuedConnection);
     }
 
+    // Whole pixels of `photo` that are here, its own or those of a holder that stays, serve every holder of it.
+    void sharePixels(const PhotoImage photo) {
+        for (const PhotoImage held : {photo, currentImage, pinnedImage, referenceImage, pendingValid ? pendingImage : PhotoImage()})
+            if (!held.isNull() && !held.isScaled() && (held.cacheKey() == photo.cacheKey() || held.hasMoreDetailThan(photo))
+                && essentialBytesWith(held, held.sizeInBytes()) <= s_imageBudgetBytes) giveDetail(held);
+    }
     bool giveDetail(PhotoImage photo) {
         // The holder stays the photo it was, so every canvas keeps its view.
         const auto follow = [&photo](PhotoImage& holder) {
@@ -877,6 +884,7 @@ bool DisplayManager::setReferenceImage(const QString& path, const PhotoImage& im
     d->referenceGenerationHighWater = generation;
     d->referencePath = path;
     d->referenceImage = image;
+    d->sharePixels(image);
     if (d->retainedBytes() > s_imageBudgetBytes && !previousShown) { d->previousImage = PhotoImage(); d->previousPath.clear(); }
     if (d->retainedBytes() > s_imageBudgetBytes && !comparing) {
         d->comparisonImage = PhotoImage(); d->comparisonPath.clear(); d->comparisonGeneration = 0;

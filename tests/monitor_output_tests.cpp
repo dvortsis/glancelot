@@ -76,6 +76,31 @@ private slots:
         QVERIFY(dm.refineHeld(full));QVERIFY(!dm.referencePhoto().isScaled());
         QCOMPARE(dm.retainedImageBytes(),2*one);
     }
+    // Whole pixels that are held once serve every holder of the photo.
+    void testWholePixelsServeEveryHolder_data() {
+        QTest::addColumn<QString>("last");for(const char* name:{"pin","reference","photo"})QTest::newRow(name)<<name;
+    }
+    void testWholePixelsServeEveryHolder() {
+        QFETCH(QString,last);
+        const qint64 one=400*300*4,limit=glancelot::DisplayManager::imageBudgetBytes();
+        const auto restore=qScopeGuard([limit]{glancelot::DisplayManager::setImageBudgetBytes(limit);});
+        glancelot::DisplayManager::setImageBudgetBytes(one+one/8);
+        glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());
+        auto fit=step({400,300},{100,75},2,"b"),full=step({400,300},{400,300},2,"b");fit.sourceToken=full.sourceToken="b";
+        if(last=="pin") { // an older pin has kept the new photo from being whole
+            dm.updatePhoto("a",step({400,300},{400,300},1,"a"),1);dm.pinCurrentImage();
+            dm.updatePhoto("b",fit,2);QVERIFY(dm.setReferenceImage("b",fit,2));dm.updatePhoto("b",full,2);
+            QCOMPARE(dm.referencePhoto().pixels.width(),100);
+            dm.pinPhoto("b",full,2);
+        } else if(last=="reference") {
+            dm.updatePhoto("b",fit,2);dm.pinCurrentImage();QVERIFY(dm.setReferenceImage("b",full,2));
+        } else {
+            QVERIFY(dm.setReferenceImage("b",full,2));fit.identity=fit.revision=3;dm.updatePhoto("b",fit,3);
+        }
+        auto* window=qobject_cast<glancelot::PresentationWindow*>(dm.presentationWindow());QVERIFY(window);
+        QVERIFY(!dm.referencePhoto().isScaled());QCOMPARE(window->primaryCanvas()->photo().pixels.width(),400);
+        QCOMPARE(dm.retainedImageBytes(),one);QVERIFY(dm.scaledHeld().isEmpty());
+    }
     // One photo on screen may be larger than the budget. Beside it, only first steps stay.
     void testPhotoLargerThanTheBudgetStaysAlone() {
         const qint64 one=400*300*4,first=100*75*4,limit=glancelot::DisplayManager::imageBudgetBytes();
@@ -137,8 +162,11 @@ private slots:
             }
             QVERIFY2(dm.retainedImageBytes()<=budget,qPrintable(QString("step %1, action %2: %3 of %4 bytes, %5").arg(i).arg(act).arg(dm.retainedImageBytes()).arg(budget).arg(dm.presentationModeString())));
             QVERIFY(right(dm.referencePath(),dm.referencePhoto().pixels));
-            if(auto* window=qobject_cast<glancelot::PresentationWindow*>(dm.presentationWindow()))
-                QVERIFY(right(dm.isPinned()?dm.pinnedPath():dm.currentPath(),window->primaryCanvas()->photo().pixels));
+            if(auto* window=qobject_cast<glancelot::PresentationWindow*>(dm.presentationWindow())) {
+                const auto shown=window->primaryCanvas()->photo();
+                QVERIFY(right(dm.isPinned()?dm.pinnedPath():dm.currentPath(),shown.pixels));
+                QVERIFY2(!shown.hasMoreDetailThan(dm.referencePhoto())&&!dm.referencePhoto().hasMoreDetailThan(shown),qPrintable(QString("step %1, action %2: one of two is soft").arg(i).arg(act)));
+            }
         }
     }
     void testUnvisitedOutputStartsWithDefaults() {
