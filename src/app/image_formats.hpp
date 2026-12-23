@@ -1,6 +1,7 @@
 #pragma once
 // The image formats Glancelot reads, for the decoder process and the viewer's own readers (metadata, animation frames).
 #include "glancelot/raw_preview.hpp"
+#include <QBuffer>
 #include <QByteArray>
 #include <QImage>
 #include <QImageReader>
@@ -79,10 +80,43 @@ inline bool selectFormat(QImageReader& reader, QIODevice& source) {
     return false;
 }
 
+// Call after reading the first picture. An animated WebP file's reader fills its canvas before the first frame only if
+// the file says that it has alpha. If the file doesn't, and the first frame leaves part of the canvas open, this starts
+// the reader again on a copy that says so. The rest of the canvas is then transparent, and all frames are to be read from
+// the start. The copy must outlive the reader's use of it. False: nothing to do, as for nearly every file.
+inline bool restartOnFilledCanvas(QImageReader& reader, const QImage& first, QBuffer& copy) {
+    if (reader.format() != "webp" || !reader.device()) return false;
+    if (!first.isNull() && reader.currentImageRect() == QRect(QPoint(), reader.size())) return false;
+    QIODevice& source = *reader.device();
+    source.seek(0);
+    const QByteArray start = source.peek(21); // RIFF, size, WEBP, VP8X, size, flags
+    constexpr char animated = 0x02, alpha = 0x10;
+    if (start.size() < 21 || start.mid(12, 4) != "VP8X" || !(start[20] & animated) || (start[20] & alpha)) return false;
+    QByteArray bytes = source.readAll();
+    if (bytes.size() < 21) return false;
+    bytes[20] = char(bytes[20] | alpha);
+    copy.setData(bytes);
+    if (!copy.open(QIODevice::ReadOnly)) return false;
+    reader.setDevice(&copy);
+    reader.setFormat("webp");
+    return true;
+}
+
 // Reads the picture of a reader that selectFormat set up. Use it in place of QImageReader::read, except where only
-// JPEG (RAW previews) or files with several pictures (the animation bar) are read: this changes TGA and BMP files only.
+// JPEG (RAW previews) or files with several pictures (the animation bar) are read: this changes TGA, BMP and animated
+// WebP files only.
 inline QImage readImage(QImageReader& reader) {
     const QByteArray format = reader.format();
+    if (format == "webp") {
+        QImage first = reader.read();
+        QBuffer copy;
+        QIODevice* source = reader.device();
+        if (!first.isNull() && restartOnFilledCanvas(reader, first, copy)) {
+            first = reader.read();
+            reader.setDevice(source); // the copy ends here
+        }
+        return first;
+    }
     if (format != "tga" && format != "bmp") return reader.read();
     // Scale at the end, when the pixels are right.
     const QSize scaled = reader.scaledSize();

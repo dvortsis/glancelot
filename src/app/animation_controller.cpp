@@ -291,6 +291,7 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
         QFile source;
         const bool raw = detail::isRawFile(filePath);
         if (!raw) detail::openSharedRead(source, filePath);
+        QBuffer filledCanvas; // before the reader that may use it
         QImageReader reader;
         const bool readable = !raw && detail::selectFormat(reader, source);
         const QString fmt = readable ? QString::fromLatin1(reader.format()).toLower() : QString();
@@ -319,6 +320,7 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
             int delay = reader.nextImageDelay();
             if (i < predecodeCount) {
                 QImage frame = reader.read();
+                if (i == 0 && detail::restartOnFilledCanvas(reader, frame, filledCanvas)) frame = reader.read();
                 if (!frame.isNull()) {
                     if (!frame.colorSpace().isValid()) frame.setColorSpace(QColorSpace::SRgb);
                     cache[i] = frame;

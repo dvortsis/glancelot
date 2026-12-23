@@ -357,6 +357,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   include(cmake/DiagnosticsTests.cmake) # DIAG
+  include(cmake/ReaderLimitsTests.cmake) # READER-LIMITS
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
