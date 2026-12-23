@@ -16,8 +16,6 @@ struct DecodeLadder {
     bool beside{true};
     // The whole photo waits until its photo has been the current one for this long, so quick steps decode Fits only.
     int settleMs{150};
-    // Experiment, off: keep one decoder started ahead for the next photo. It serves one photo and ends, like the others.
-    bool standbyWorker{};
 
     // Tests: the memory a decode may use, in bytes. 0 asks the system.
     quint64 memoryLimit{};

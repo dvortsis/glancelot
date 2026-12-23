@@ -135,7 +135,7 @@ Tile                               (region of the Full raster; separate channel,
 ## Ownership, threading and bounds
 
 - **GUI thread:** `ViewerController` owns the ladder, `DecodeCache` and the shown tier. Decoding happens only in the worker process. No tier is decoded or scaled on the GUI or render thread. Scaling for Fit happens in the worker.
-- **Sequential ladder:** at most **one** in-flight decode per selection generation. Full starts after Fit is applied or fails, never concurrently (PERFORMANCE-STRATEGY section 7: no doubled memory). Full admission keeps counting the shown Fit image (`image.sizeInBytes()` is already in the allowance, `viewer_controller.cpp:1020`) until E1 replaces it.
+- **Sequential ladder** (replaced by "Full beside its Fit" in Amendment 2)**:** at most **one** in-flight decode per selection generation. Full starts after Fit is applied or fails, never concurrently (PERFORMANCE-STRATEGY section 7: no doubled memory). Full admission keeps counting the shown Fit image (`image.sizeInBytes()` is already in the allowance, `viewer_controller.cpp:1020`) until E1 replaces it.
 - **Apply rule (the core fence):** the controller applies decode result R only when `R.generation == generation` and one of these holds:
   - nothing is shown for this generation;
   - `tierRank(R.tier) > tierRank(shownTier)`. The decodes of one generation run one at a time, so a result is never older than what's shown, and a different token here simply means a fresher revision (Fit under T1, then Full under T2, applies and ends with `imageFinal` true). An empty token, meaning the revision probe was not `known` on a weak or network filesystem, may still refine the display; it is only not cached;
@@ -228,7 +228,7 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
   - higher insert evicts lower, and a Fit insert evicts other Fit buckets of that source;
   - token mismatch misses every tier;
   - capacity accounting covers all tiers.
-- **Sequential memory:** a hook asserts that no two decode processes for one generation overlap.
+- **Sequential memory** (one Fit and one Full at most since Amendment 2)**:** a hook asserts that no two decode processes for one generation overlap.
 
 ## Amendment 1 (December 22, 2026, D1A)
 
@@ -259,10 +259,10 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
 - **Copying waits.** An action that hands out pixels never hands out a scaled photo. It waits for the last tier; if that does not come, or the user moves on, nothing is handed out and the status says so.
 - **Full detail refused for memory.** The Fit stays and the status says why. Zooming past the Fit shows the usual message about memory. The viewer looks again after 2 seconds and then less and less often, up to once a minute, and whenever someone zooms past the Fit; it starts a decode only if the memory is there.
 - **Full beside its Fit.** This replaces "at most one in-flight decode per selection generation". Once the Fit has its memory and its answer, the whole photo starts beside it, if the decode memory has room for both and the photo is not on a hard disk; otherwise it starts after the Fit, as before. At most these two run for one photo. The result of the Full waits until the Fit has been applied or has failed, so the order of the tiers on screen does not change. If this Full fails, the ladder tries it once more in its normal place, and only that attempt can end the refinement. A step cancels both before the new photo asks for admission. Zooming never starts it again.
-- **Settling.** No Full starts, beside its Fit or after it, before its photo has been the current one for `DecodeLadder::settleMs`. Whoever steps faster than that decodes Fits only.
+- **Settling.** No Full starts, beside its Fit or after it, before its photo has been the current one for `DecodeLadder::settleMs`, 150 ms. Whoever steps faster than that decodes Fits only.
 - **Memory for a small photo.** A photo for which the ladder does not pay is still shown scaled if there is memory for that and none for the whole.
 - **Pixels leave the transfer buffer on a thread of their own** when they are more than 8 MiB, so the interface does not stop for them. The worker's exit is handled after its picture.
-- **Persistent worker: not taken up.** The experiment is a worker started ahead of time (`--standby`, `DecodeLadder::standbyWorker`, off). It loads the codecs, takes one request from its input and ends. No process ever sees two files, so there is no state to reset and no request id.
+- **Persistent worker: not taken up.** A worker never sees two files. A worker that is started ahead of time and serves one photo was measured, and brings the first step 33 to 90 ms sooner; it comes as a packet of its own, DECODER-AHEAD, with a security review.
 
 ## Not covered
 

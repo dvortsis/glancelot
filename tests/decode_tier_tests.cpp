@@ -5,7 +5,7 @@
 #include <QBuffer>
 #include <QColorSpace>
 #include <QImage>
-#include <QImageWriter>
+#include <QImageReader>
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -103,6 +103,18 @@ double meanDifference(const QImage& a,const QImage& b) {
         for(int x=0;x<a.width()*4;++x)sum+=std::abs(int(p[x])-int(q[x]));
     }
     return sum/(double(a.width())*a.height()*4);
+}
+// A JPEG with an orientation in its EXIF data, as a camera writes it. (QImageWriter turns the pixels instead.)
+bool saveTurned(const QString& path,const QImage& image,QImageIOHandler::Transformations turn) {
+    using Handler=QImageIOHandler;
+    static const QMap<int,quint16> exif{{Handler::TransformationNone,1},{Handler::TransformationMirror,2},{Handler::TransformationRotate180,3},{Handler::TransformationFlip,4},
+        {Handler::TransformationMirrorAndRotate90,7},{Handler::TransformationRotate90,6},{Handler::TransformationFlipAndRotate90,5},{Handler::TransformationRotate270,8}};
+    QByteArray jpeg;QBuffer buffer(&jpeg);buffer.open(QIODevice::WriteOnly);
+    if(!image.save(&buffer,"JPEG",95))return false;
+    QByteArray app1;QDataStream stream(&app1,QIODevice::WriteOnly); // one directory with one entry: Orientation
+    stream<<quint16(0xFFE1)<<quint16(34);stream.writeRawData("Exif\0\0MM",8);
+    stream<<quint16(42)<<quint32(8)<<quint16(1)<<quint16(0x112)<<quint16(3)<<quint32(1)<<exif.value(turn.toInt())<<quint16(0)<<quint32(0);
+    return write(path,jpeg.insert(2,app1))&&QImageReader(path).transformation()==turn;
 }
 QByteArray rawFileWith(const QImage& preview) {
     QByteArray jpeg;QBuffer buffer(&jpeg);buffer.open(QIODevice::WriteOnly);preview.save(&buffer,"JPEG");buffer.close();
@@ -216,9 +228,8 @@ private slots:
         QFETCH(QByteArray,format);QFETCH(QSize,size);QFETCH(bool,turnedAndTagged);
         QTemporaryDir dir;const auto path=dir.filePath("photo."+QString::fromLatin1(format));
         QImage picture=photo(size);
-        QImageWriter writer(path,format);writer.setQuality(format=="png"?30:95);
-        if(turnedAndTagged){picture.setColorSpace(QColorSpace::DisplayP3);writer.setTransformation(QImageIOHandler::TransformationRotate90);}
-        QVERIFY2(writer.write(picture),qPrintable(writer.errorString()));
+        if(turnedAndTagged)picture.setColorSpace(QColorSpace::DisplayP3);
+        QVERIFY(format=="png"?picture.save(path,"PNG",70):saveTurned(path,picture,turnedAndTagged?QImageIOHandler::TransformationRotate90:QImageIOHandler::TransformationNone));
 
         const auto full=decodeWith({path}),fit=decodeWith({"--tier","fit","--edge","1024",path});
         QVERIFY2(!full.pixels.isNull(),qPrintable(full.last.value("error").toString()));
@@ -258,8 +269,7 @@ private slots:
         QFETCH(int,edge);QFETCH(QSize,size);QFETCH(int,turned);
         QTemporaryDir dir;const auto path=dir.filePath("photo.jpg");
         const auto turn=QImageIOHandler::Transformations(turned);
-        QImageWriter writer(path,"jpeg");writer.setQuality(95);writer.setTransformation(turn);
-        QVERIFY(writer.write(picture::photo(size).convertToFormat(QImage::Format_RGB32)));
+        QVERIFY(saveTurned(path,picture::photo(size).convertToFormat(QImage::Format_RGB32),turn));
         const auto full=decodeWith({path}),fit=decodeWith({"--tier","fit","--edge",QString::number(edge),path});
         QVERIFY(!full.pixels.isNull()&&!fit.pixels.isNull());
         QTransform upright;                                              // where the reader puts a stored point, 0 to 1 both ways
@@ -334,26 +344,6 @@ private slots:
             QCOMPARE(decodeWith({path},tier).last.value("error").toString(),QString("Invalid tier in the admission request."));
     }
 
-    // The experiment behind DecodeLadder::standbyWorker: a decoder started ahead of time still sees one photo only.
-    void aStandbyWorkerServesOneRequestAndEnds() {
-        QTemporaryDir dir;const auto path=dir.filePath("photo.jpg");
-        QVERIFY(photo({640,480}).save(path,"JPEG"));
-        const auto line=[](const QJsonArray& arguments){return QJsonDocument(QJsonObject{{"arguments",arguments}}).toJson(QJsonDocument::Compact)+'\n';};
-        QProcess process;process.start(QStringLiteral(GLANCELOT_DECODER_PATH),{"--standby"});
-        QVERIFY(process.waitForStarted(kDeadline));
-        process.write(line({"--source-revision",path})+line({"--source-revision",path})); // the second is never read
-        const auto reply=nextMessage(process);
-        QCOMPARE(reply.value("phase").toString(),QString("revision"));
-        QVERIFY(process.waitForFinished(kDeadline));QCOMPARE(process.exitCode(),0);QVERIFY(!process.canReadLine());
-        for(const QByteArray& bad:{QByteArray("nonsense\n"),line({1,2}),line({"--standby"}),line({})}) {
-            QProcess other;other.start(QStringLiteral(GLANCELOT_DECODER_PATH),{"--standby"});QVERIFY(other.waitForStarted(kDeadline));
-            other.write(bad);
-            QCOMPARE(nextMessage(other).value("phase").toString(),QString("error"));QVERIFY(other.waitForFinished(kDeadline));
-        }
-        QProcess unused;unused.start(QStringLiteral(GLANCELOT_DECODER_PATH),{"--standby"});QVERIFY(unused.waitForStarted(kDeadline));
-        unused.closeWriteChannel();QVERIFY(unused.waitForFinished(kDeadline));QCOMPARE(unused.exitCode(),0);
-    }
-
     // ---- the client ----
 
     // Large pixels are copied on another thread. A session that is replaced meanwhile must not deliver them.
@@ -379,7 +369,6 @@ private slots:
     void theClientNeverGivesAWorkerASecondPhoto() {
         QTemporaryDir dir;QStringList paths;
         for(int i=0;i<4;++i){paths<<dir.filePath(QString("%1.png").arg(i));QImage image(300+i,200,QImage::Format_RGB32);image.fill(QColor(50*i,100,200));QVERIFY(image.save(paths.last()));}
-        DecodeLadder::instance().standbyWorker=true;
         QSet<qint64> processes;
         {
             QObject owner;
@@ -417,7 +406,7 @@ private slots:
         QFETCH(QJsonObject,config);QFETCH(bool,raise);QFETCH(int,failure);
         const auto session=run(config,DecodeTier::Fit,1024,raise);
         QCOMPARE(session.failure?int(*session.failure):-1,failure);
-        if(QByteArray(QTest::currentDataTag())=="another tier")QVERIFY(session.asked.isEmpty()); // before any memory is asked for
+        if(QList<QByteArray>{"another tier","larger than the bucket"}.contains(QTest::currentDataTag()))QVERIFY(session.asked.isEmpty()); // before any memory is asked for
         if(failure>=0)return;
         QCOMPARE(session.result->tier,raise?DecodeTier::Full:DecodeTier::Fit);
         QCOMPARE(session.result->sourceSize,QSize(4096,3072));
@@ -438,7 +427,7 @@ private slots:
     // ---- the viewer ----
 
     void ladderOffIsOneFullDecode() {
-        QVERIFY(DecodeLadder{}.enabled&&DecodeLadder{}.beside&&DecodeLadder{}.settleMs>0&&!DecodeLadder{}.standbyWorker);
+        QVERIFY(DecodeLadder{}.enabled&&DecodeLadder{}.beside&&DecodeLadder{}.settleMs>0);
         Bench bench(false);QVERIFY(bench.start(Bench::large()));
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.idle(),kDeadline);
@@ -532,8 +521,13 @@ private slots:
     void besideOnlyWithMemoryForBoth() {
         const quint64 whole=quint64(4096)*3072*4,fit=quint64(1024)*768*4;
         Bench bench;DecodeLadder::instance().beside=true;DecodeLadder::instance().memoryLimit=(whole+fit)*4-1;
-        QVERIFY(bench.start(Bench::large()));
+        const auto go=bench.control.filePath("go"),admitted=bench.control.filePath("admitted");
+        QVERIFY(QDir().mkpath(admitted));                                   // a file for every decode that got its memory
+        QVERIFY(bench.start(Bench::large({{"markerDir",admitted},{"tiers",QJsonObject{{"fit",QJsonObject{{"holdMarker",go}}}}}})));
         bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()==2&&(!bench.workers[1]||bench.workers[1]->state()==QProcess::NotRunning),kDeadline);
+        QCOMPARE(QDir(admitted).entryList(QDir::Files).size(),1);           // asked beside the held Fit, and was refused
+        QVERIFY(write(go,"1"));
         QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal()&&bench.idle(),kDeadline);
         QCOMPARE(bench.applied,(QStringList{"fit","full"}));                 // the full detail came after the Fit instead
     }
@@ -730,9 +724,11 @@ private slots:
         QFETCH(bool,step);
         auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
         Bench bench;const auto go=bench.control.filePath("go");
-        QVERIFY(bench.start(Bench::large({{"files",QJsonObject{{"a.jpg",QJsonObject{{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go},{"echoTier","fit"}}}}}}}}}})));
+        QVERIFY(bench.start(Bench::large({{"files",QJsonObject{{"a.jpg",QJsonObject{{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go},{"decodedSourceWidth",5000}}}}}}}}}})));
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->fileCount()==3,kDeadline);
+        // The full decode is held once it has its memory, and is refused only after that: until then a copy waits.
+        QTRY_VERIFY_WITH_TIMEOUT(IoScheduler::instance().admittedBytes()>1024*768*4,kDeadline);
         QVERIFY(bench.viewer->copyImageBitmap());
         if(step)bench.viewer->next();else QVERIFY(write(go,"1"));
         QTRY_VERIFY2_WITH_TIMEOUT(bench.viewer->status().startsWith("Nothing was copied"),qPrintable(bench.viewer->status()),kDeadline);

@@ -4,7 +4,6 @@
 #include "../worker/decode_protocol.hpp"
 #include <QColorSpace>
 #include <QCoreApplication>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
@@ -76,12 +75,8 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
     cancel(process?ioChanged:std::function<void()>{});
     request=std::move(next);
     handlers=std::make_shared<const Handlers>(std::move(nextHandlers));
-    const bool ready=standby&&standby->state()==QProcess::Running&&request.program.isEmpty()&&request.leadingArguments.isEmpty();
-    if(ready){process=standby;process->disconnect(owner);standby=nullptr;}
-    else {
-        process=new QProcess(owner);
-        process->setStandardErrorFile(QProcess::nullDevice()); // bound memory even if a codec floods diagnostics
-    }
+    process=new QProcess(owner);
+    process->setStandardErrorFile(QProcess::nullDevice()); // bound memory even if a codec floods diagnostics
     auto* candidate=process;
     if(request.admitBeforeStart) {
         auto admission=admitIoJob(request.priority,0,request.file);
@@ -115,15 +110,6 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
         else finish();
     });
     deadline.start();
-    if(ready) {
-        const auto arguments=QJsonArray::fromStringList(workerArguments(request));
-        candidate->write(QJsonDocument(QJsonObject{{"arguments",arguments}}).toJson(QJsonDocument::Compact)+'\n');
-        QMetaObject::invokeMethod(owner,[this,candidate,mine=session] {
-            const auto keep=handlers;
-            if(mine==session&&current(candidate)&&keep->started)keep->started(candidate);
-        },Qt::QueuedConnection);
-        return;
-    }
     candidate->start(request.program.isEmpty()?defaultProgram():request.program,workerArguments(request));
 }
 
@@ -193,7 +179,7 @@ void DecodeClient::readOutput(QProcess* candidate) {
             };
             if(admittedBytes<=kCopyInPlaceBytes) {
                 result.pixels=copy();
-                deliver(candidate,std::move(result));
+                deliver(std::move(result));
                 return;
             }
             copying=true;
@@ -202,7 +188,7 @@ void DecodeClient::readOutput(QProcess* candidate) {
                 copying=false;
                 if(!current(candidate))return;
                 result.pixels=std::move(pixels);
-                deliver(candidate,std::move(result));
+                deliver(std::move(result));
                 if(mine==session&&ended)std::exchange(ended,{})();
             });
             return;
@@ -210,21 +196,10 @@ void DecodeClient::readOutput(QProcess* candidate) {
     }
 }
 
-void DecodeClient::deliver(QProcess* candidate,Result result) {
+void DecodeClient::deliver(Result result) {
     if(!result.pixels.isNull())result.pixels.setColorSpace(QColorSpace::SRgb);
-    if(!current(candidate))return;
     const auto keep=handlers;
     keep->decoded(std::move(result));
-}
-
-void DecodeClient::prepareStandby() {
-    if(!DecodeLadder::instance().standbyWorker||standby||!request.program.isEmpty()||!request.leadingArguments.isEmpty())return;
-    standby=new QProcess(owner);
-    standby->setStandardErrorFile(QProcess::nullDevice());
-    const auto drop=[this,spare=standby]{if(spare&&spare==standby){standby=nullptr;spare->deleteLater();}};
-    QObject::connect(standby,&QProcess::errorOccurred,owner,drop);
-    QObject::connect(standby,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),owner,drop);
-    standby->start(defaultProgram(),{"--standby"});
 }
 
 bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
@@ -260,7 +235,6 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     QJsonObject reply{{"key",transfer->key()}};
     if(edge!=request.edge)reply["tier"]=QLatin1String(decodeTierName(tier).data());
     candidate->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');
-    prepareStandby(); // for the next step, while this worker decodes
     return true;
 }
 

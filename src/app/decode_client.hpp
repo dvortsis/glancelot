@@ -13,7 +13,6 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QProcess>
-#include <QPointer>
 #include <QSize>
 #include <QThreadPool>
 #include <QStringList>
@@ -124,8 +123,7 @@ private:
     bool current(const QProcess* candidate) const { return owns(candidate)&&request.generation==currentGeneration(); }
     void fail(DecodeFailure failure,const QString& detail={});
     void readOutput(QProcess* candidate);
-    void deliver(QProcess* candidate,Result result);
-    void prepareStandby();
+    void deliver(Result result);
     bool probe(QProcess* candidate,const QJsonObject& message);
 
     QObject* owner;
@@ -140,7 +138,6 @@ private:
     quint64 session{};                 // names one start(): a copy that ends after its session is dropped
     bool copying{};                    // the worker is done and its pixels are on the way out of the transfer segment
     std::function<void()> ended;       // the worker's exit, held until the copy is delivered
-    QPointer<QProcess> standby;        // DecodeLadder::standbyWorker: started, codecs loaded, no file seen yet
     QThreadPool copyThread;
     qint64 admittedBytes{};
     DecodeTier admittedTier{DecodeTier::Full};

@@ -337,37 +337,17 @@ int decodePhoto(const PhotoRequest& requested) {
     if (!std::fgets(request, sizeof(request), stdin)) return 1;
     return 0;
 }
-
-int servePhoto(const QStringList& arguments) {
-    if (!arguments.isEmpty() && arguments.at(0) == "--source-revision") {
-        if(arguments.size()!=2||!QDir::isAbsolutePath(arguments.at(1)))return fail("Expected an absolute source path.");
-        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(arguments.at(1))}});
-        return 0;
-    }
-    const auto request = photoRequest(arguments);
-    if (!request) return fail("Expected one image path.");
-    return decodePhoto(*request);
-}
-
-// Started ahead of time, it loads the codecs and waits for one line, {"arguments":[...]}. It serves that one request as if
-// started with those arguments, and ends: no process ever sees two files.
-int standby() {
-    QImageReader::supportedImageFormats();
-    QByteArray line;
-    if (!readRequestLine(line)) return 0; // the viewer closed, or did not need it
-    const auto values = QJsonDocument::fromJson(line).object().value("arguments").toArray();
-    QStringList arguments;
-    for (const auto& value : values) {
-        if (!value.isString()) return fail("Invalid standby request.");
-        arguments << value.toString();
-    }
-    return servePhoto(arguments);
-}
 }
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
-    if (app.arguments().size() == 2 && app.arguments().at(1) == "--standby") return standby();
-    return servePhoto(app.arguments().mid(1));
+    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
+        if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
+        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});
+        return 0;
+    }
+    const auto request = photoRequest(app.arguments().mid(1));
+    if (!request) return fail("Expected one image path.");
+    return decodePhoto(*request);
 }
