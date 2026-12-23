@@ -1,6 +1,7 @@
 # GATE-HERMETIC review, round 3 (PR 73)
 
-- **Verdict: CHANGES REQUIRED.** The new delete code never deleted anything outside its own folder in my probes. But three of its protections have no working test: without each one, files or permissions outside are changed and every unit test I could run still passes. Two are missing tests only; for the third I suggest a small change in the script.
+- **Verdict now: APPROVED** on `efde4bcc17cf241a5363bd2b619726f962429876`, see [Confirmation](#confirmation). The rest of this document describes `ff6e909`.
+- **Verdict on `ff6e909`: CHANGES REQUIRED.** The new delete code never deleted anything outside its own folder in my probes. But three of its protections have no working test: without each one, files or permissions outside are changed and every unit test I could run still passes. Two are missing tests only; for the third I suggest a small change in the script.
 - **Reviewed:** `c3544b8a096307ef80f61c5dd983e43e9a3e6466..ff6e90912ae6b5f45c12d0aa7f323397a9795b17`, the whole script, its tests and the handoff. The head had not moved.
 - **Reviewer:** fresh context, wrote none of it.
 - **Environment:** Windows 11 with Python 3.15.3 and 3.12.10 and ctest 3.31; Ubuntu 24.04 (WSL) with Python 3.12.3, uid 1000, no ctest. Every probe worked in its own throwaway root, link targets included. No build, gate or Docker.
@@ -140,3 +141,26 @@ Unchanged: 40 of 40 pass on Python 3.15.3 and 3.12.10, none skipped. Then 12 cha
 - On Linux, the 24 unit tests that need ctest, with my changes. The hosted jobs run them unchanged.
 - Symbolic links on Windows (this account may not create them) and a mounted volume; by reading, `rmtree` treats both like a junction.
 - A PC without long-path support, and the full gates.
+
+## Confirmation
+
+- **Result: APPROVED.** Reviewed: `ff6e90912ae6b5f45c12d0aa7f323397a9795b17..efde4bcc17cf241a5363bd2b619726f962429876` without `main`'s own content: one commit (`c067a3c`, three files) and a merge of `main` at `88a6479`. `git show --remerge-diff` is empty for the merge, so it holds no hand edits.
+- **Counted as mechanical:** my two tests and my change to the error handler are taken over as written. Besides them there are only the author's two Linux tests for the handler, the line about mounts in the script's description (lead decision) and the handoff.
+
+**The author's two tests** check what they say: links and a hard link in a read-only folder leave the modes outside alone, and a read-only TEMP stays read-only, with a warning.
+
+The unchanged head passes: on Windows all 44 tests, 2 of them skipped because they are for Linux only; on Linux (Python 3.12.3) the 6 for the temporary folder and my 2. Then I changed one protection at a time:
+
+| Changed | Windows | Linux |
+| --- | --- | --- |
+| Build folder not compared with the original | my swap test fails | my swap test fails |
+| `..` and absolute paths allowed | my name test fails | my name test fails |
+| Handler of `ff6e909` | not run | both of the author's tests fail |
+| The same, without its link check | not run | both fail |
+| Handler may change the parent of the top folder | not run | the TEMP test fails |
+| Handler changes the target's mode too | not run | the read-only folder test fails |
+| Handler doesn't make the folder writable | not run | the read-only folder test fails |
+
+WSL has no ctest, so the name test ran there with a small stand-in that only lists the test. The two tests that `main` brings in, `format_fixtures` and `xmp_engine`, write a result file, so `NO_QTEST` needs no entry.
+
+**Unverified:** hosted `viewer` and `linux-viewer` on this head, which show whether every QTest program writes `Totals:` (the lead watches them), and the full gates.
