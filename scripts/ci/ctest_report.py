@@ -449,21 +449,59 @@ def test_homes(build_dir, tests):
     return [home / test for test in tests if os.path.lexists(home / test)]
 
 
+def rename(old, new, seconds=5):
+    """Rename a folder. On Windows that fails while a program has something in it open, so it gets a few seconds."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return os.rename(old, new)
+        except OSError as problem:
+            if time.monotonic() > deadline:
+                raise Refused(f"{old} could not be renamed to {new}: {problem}") from problem
+        time.sleep(0.25)
+
+
+def set_aside(folder):
+    """Give a folder of the build directory a new name that nobody else knows, and return it. A link is renamed itself."""
+    aside = folder.with_name(f"{folder.name}.deleting-{secrets.token_hex(8)}")
+    rename(folder, aside)
+    return aside
+
+
 def clear(build_dir, homes, files, folders=()):
-    """Empty the test homes and delete the files and folders. Everything is checked before anything is deleted."""
+    """Empty the test homes and delete the files and folders. Everything is checked before anything is deleted.
+
+    A folder could still be swapped for a link after that check. So `test-home` and `Testing` are renamed first, checked
+    again under the new name, and only then is anything in them deleted. If that check fails, the renamed folder stays.
+    """
     for folder in [*homes, *folders]:
         check_owned(build_dir, folder)
     for path in files:
         check_inside(build_dir, path)
-    for folder in [*homes, *folders]:
-        if folder.exists():
-            remove_tree(folder)
-    for folder in homes:
-        make_owned(folder)
-        (folder / "config").mkdir()
+        if path.parent != build_dir and path.relative_to(build_dir).parts[0] != "Testing":
+            raise Refused(f"the result file {path} is not directly in the build directory")
+    for top in (build_dir / "test-home", build_dir / "Testing"):
+        if not os.path.lexists(top) or not any(top in path.parents for path in [*homes, *files, *folders]):
+            continue
+        aside = set_aside(top)
+        inside = [[aside / path.relative_to(top) for path in group if top in path.parents] for group in (homes, folders, files)]
+        check_inside(build_dir, aside)
+        for folder in inside[0] + inside[1]:
+            check_owned(build_dir, folder)
+        for path in inside[2]:
+            check_inside(build_dir, path)
+        for folder in inside[0] + inside[1]:
+            if folder.exists():
+                remove_tree(folder)
+        for folder in inside[0]:
+            make_owned(folder)
+            (folder / "config").mkdir()
+        for path in inside[2]:
+            path.unlink(missing_ok=True)
+        rename(aside, top)
     for path in files:
-        if path.exists():
-            path.unlink()
+        if path.parent == build_dir:  # no folder in between, and unlink removes a link itself
+            path.unlink(missing_ok=True)
 
 
 def run(options, arguments):
@@ -555,7 +593,7 @@ def main(argv=None):
         try:
             return run(options, argv[at + 1:])
         except Refused as reason:
-            print(f"ERROR: refused to delete old test files, so nothing was deleted: {reason}.", flush=True)
+            print(f"ERROR: refused to delete old test files: {reason}.", flush=True)
             return 1
     args = parser.parse_args(argv)
     lines, annotations = report(args.build_dir, args.title)

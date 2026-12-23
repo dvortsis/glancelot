@@ -66,7 +66,8 @@ The old test also took its position 50 ms after the tree appeared, and in one me
 
 ## Fixes after the review (`GATE-HERMETIC-REVIEW.md`)
 
-- **Deletes.** Before the first ctest starts, and again before each delete, every path is checked from the build directory down. A link or junction on the way, a path outside, or a folder without the marker `.glancelot-test-run` fails the run before anything is deleted. Links inside a folder are removed, never followed. The check comes before the first ctest because even `ctest -N` rewrites `LastTest.log`, through a junction too.
+- **Deletes.** Before the first ctest starts, and again before each round of deletes, every path is checked from the build directory down. A link or junction on the way, a path outside, or a folder without the marker `.glancelot-test-run` fails the run before anything is deleted. Links inside a folder are removed, never followed. The check comes before the first ctest because even `ctest -N` rewrites `LastTest.log`, through a junction too.
+- **A folder swapped for a link between the check and the delete.** `test-home` and `Testing` get a new random name first, are checked again under it, and only then is anything in them deleted; afterwards they get their name back. The whole top folder is renamed, not the one to delete in it: renaming `test-home/<test>` through a junction would move the outside folder in. Result files must lie directly in the build directory. The test swaps the folder right before the rename, and right before the delete.
 - **Tests that never ran.** No test selected, a selected test that never started in the first attempt, and a passed test without results all fail, with and without `--retry-failed`. Selected means what `ctest -N` lists for the same arguments.
 - **The two changes that weren't caught** (the link check in `remove_tree`, first results copied instead of moved) now have tests.
 - **Non-blocking notes:** the runner's tests also run on Windows in CI (`core`); a test missing from a `-CoreOnly` build is named as that; a disabled test no longer counts as failed. Not changed: a read-only file outside that a test hard-links into TEMP loses its read-only flag. The file itself survives.
@@ -86,7 +87,7 @@ Targeted run on this PC, through the new runner:
 required opt-in tests: 0 ran, 0 skipped, 3 not run here
 ```
 
-Across that run and four runs of five UI tests, nothing changed in the `*_tests*` folders of local application data. `python scripts/ci/test_ctest_report.py`: 35 tests, OK, on Windows with junctions and in the hosted `guard` job with symlinks.
+Across that run and four runs of five UI tests, nothing changed in the `*_tests*` folders of local application data. `python scripts/ci/test_ctest_report.py`: 36 tests, OK, on this PC with junctions. The hosted `guard` job runs them with symlinks.
 
 `build.ps1 -Test` was tried in PowerShell 7 and 5.1 on a scratch copy with the configure and build lines removed and a stand-in test list: `-RetryFailed` and a filtered run in both, `-OptIn require` in 7 only.
 
@@ -113,6 +114,8 @@ That is 3 to 7 s for five tests, runner included. Pair 2 is noisy: most of its d
 The unit tests were run against eleven broken copies of the runner, and each one was caught: no own TEMP, settings not cleared, old results kept, first attempt not kept, settings kept for the retry, skip ignored, missing program counted as passed, links followed, another folder deleted, TEMP inside the checkout allowed, retry result ignored.
 
 After the review, the new unit tests were run against the reviewed runner (`9c21d70`): 11 failures and 11 errors, counting subtests. Eleven more broken copies were each caught: link checks off, marker check off, no check before the first ctest, result files not checked, `remove_tree` following a link, first results left in place, not-started tests ignored, only the retry looked at, empty results accepted, disabled tests counted, inner links followed.
+
+The swap test fails without the second check, without the rename, and without both.
 
 `build.ps1 -Test -Package` on a scratch copy without configure and build, in PowerShell 7 and 5.1:
 

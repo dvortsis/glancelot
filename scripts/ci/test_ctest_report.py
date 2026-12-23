@@ -359,7 +359,7 @@ class Run(unittest.TestCase):
         before = {path: path.read_text(encoding="utf-8") for path in kept}
         code, output = self.run_suite(*options)
         self.assertNotEqual(code, 0, output)
-        self.assertIn("ERROR: refused to delete old test files, so nothing was deleted", output)
+        self.assertIn("ERROR: refused to delete old test files", output)
         self.assertFalse(ran.exists(), "the tests ran anyway")
         for path, text in before.items():
             self.assertTrue(path.exists(), f"{path} was deleted")
@@ -428,6 +428,38 @@ class Run(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertFalse(os.path.lexists(link))
         self.assertEqual(len(list(folder.iterdir())), 4)
+
+    def swapped(self, place, function):
+        """Run with `place` swapped for a link to a look-alike outside, right before `function` is called on it."""
+        real, swaps = getattr(ctest_report, function), []
+
+        def hook(path, *rest):
+            if not swaps and (path == place or place.name in path.parts[-2].split(".")):
+                swaps.append(path)
+                if place.exists():
+                    os.rename(place, self.build / "moved-away")
+                link_folder(place, self.build.parent / "outside")
+            return real(path, *rest)
+        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", retry_failed=False, title="T")
+        with mock.patch.object(ctest_report, function, hook), mock.patch.object(tempfile, "tempdir", str(self.temp)):
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ctest_report.Refused):
+                ctest_report.run(options, ["-Q"])
+        self.assertEqual(len(swaps), 1, "the swap never happened")
+
+    def test_a_folder_swapped_for_a_link_after_the_check_is_not_followed(self):
+        for name, below in (("test-home", "good"), ("Testing", "run"), ("Testing", "Temporary")):
+            for function in ("set_aside", "remove_tree"):  # before the rename, and between the second check and the delete
+                with self.subTest(folder=name, below=below, before=function):
+                    self.tests(good="PASS   : P::good()")
+                    code, output = self.run_suite()
+                    self.assertEqual(code, 0, output)
+                    folder = self.outside(below)
+                    self.swapped(self.build / name, function)
+                    kept = {path.name: path.read_text(encoding="utf-8") for path in folder.iterdir()}
+                    self.assertEqual(kept, dict.fromkeys(("keep.txt", ctest_report.MARKER, "LastTest.log", "good-results.txt"), "keep"))
+                    shutil.rmtree(self.build)  # removes a link in it, without following it
+                    self.build.mkdir()
+                    shutil.rmtree(self.build.parent / "outside")
 
     def test_remove_tree_refuses_a_link_itself(self):
         folder, link = self.outside(), self.build / "link"
