@@ -349,7 +349,8 @@ The new tests against the UI of the last reviewed head, then 20 changes to the U
 53 failures on the old UI: 7 of the 12 stand-alone cases, and 23 of the 29 ways to open a photo for each pane.
 Passing on the old UI, because it was already right there: both starts in the Both view, theGridPlacesItsOwnCursorWhenItChangesFolder and
 theTreeGivesUpTheCommands (2), and the ways: new tab, close another tab, both reloads, rename with the cursor on the photo, and path bar to a
-folder without photos. The changes below show that each of these can fail too; the last three were made for that.
+folder without photos. The changes below show that these can fail too, and the last three were made
+for that. One exception: theTreeGivesUpTheCommands(hidden by focus mode) has no failing run.
 === base bc387c5: its ui/, with the new tests
 FAIL!  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() 'settled(h) && shown(h) == "p2.png" && state(h).isEmpty()' returned FALSE. ()
 FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView() 'view->property("contentY").toDouble() > view->height()' returned FALSE. ()
