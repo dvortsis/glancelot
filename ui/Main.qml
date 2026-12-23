@@ -189,7 +189,6 @@ ApplicationWindow {
     }
     Connections {
         target: viewer
-        function onViewCommand(id) { if (id === "explicit-navigation") app.gridEnters = null }
         function onTabsChanged() { app.tabMoved = true; Qt.callLater(() => app.tabMoved = false) }
         function onStateChanged() { if (viewer.directoryPending) previewDebounce.stop(); app.noteOpened() } // a folder change discards a pending preview
     }

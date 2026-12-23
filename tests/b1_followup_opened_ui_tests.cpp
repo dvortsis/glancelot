@@ -10,13 +10,13 @@
 using namespace glancelot;
 namespace {
 constexpr int kWait = 10000;
-// a/p1..p4.png and a/notes.txt; b/q1..q3.png, b/notes.txt and the folder b/album. Photos are small, so they open quickly.
+// a/p1..p4.png and a/notes.txt; b/q1..q3.png, b/notes.txt and the folder b/album; c/readme.txt and c/second.txt. Photos are small, so they open quickly.
 struct TwoFolders {
     QTemporaryDir root;
     TwoFolders() {
-        for (const char* folder : {"a", "b", "b/album"}) QDir(root.path()).mkdir(folder);
+        for (const char* folder : {"a", "b", "b/album", "c"}) QDir(root.path()).mkdir(folder);
         for (const char* name : {"a/p1", "a/p2", "a/p3", "a/p4", "b/q1", "b/q2", "b/q3"}) paint(path(QString(name) + ".png"), 120);
-        for (const char* name : {"a/notes.txt", "b/notes.txt"}) { QFile file(path(name)); if (file.open(QIODevice::WriteOnly)) file.write("text"); }
+        for (const char* name : {"a/notes.txt", "b/notes.txt", "c/readme.txt", "c/second.txt"}) { QFile file(path(name)); if (file.open(QIODevice::WriteOnly)) file.write("text"); }
     }
     static bool paint(const QString& to, int hue) {
         QImage image(64, 48, QImage::Format_RGB32);
@@ -114,15 +114,15 @@ class B1FollowupOpenedUiTests final : public QObject {
             h.viewer.trigger("refresh");
             QTRY_VERIFY_WITH_TIMEOUT(!images.isEmpty(), kWait);
         };
-        const Way address = [](Harness& h, TwoFolders& f) {
+        const auto address = [](const char* folder) -> Way { return [folder](Harness& h, TwoFolders& f) {
             h.viewer.setTreeVisible(true);
             QQuickItem* field = nullptr;
             QTRY_VERIFY_WITH_TIMEOUT((field = named(h.window, "folderAddress")) && field->isVisible(), kWait);
             field->forceActiveFocus();
             QTRY_VERIFY_WITH_TIMEOUT(field->hasActiveFocus(), kWait);
-            field->setProperty("text", f.path("b"));
+            field->setProperty("text", f.path(folder));
             QTest::keyClick(h.window, Qt::Key_Return);
-        };
+        }; };
         const Way widerScope = [](Harness& h, TwoFolders& f) { // the folders above, so that there is a next folder
             h.viewer.openFolder(f.root.path());
             QTRY_VERIFY_WITH_TIMEOUT(settled(h) && leaf(h.viewer.filePath()) == "p1.png", kWait);
@@ -146,7 +146,8 @@ class B1FollowupOpenedUiTests final : public QObject {
             {"next folder", widerScope, "a/notes.txt", invoke("next-folder"), "q1.png"},
             {"wheel over the preview", none, "a/notes.txt", wheel, "p3.png"},
             {"folder tree", none, "a/notes.txt", [](Harness& h, TwoFolders& f) { h.viewer.openFolder(f.path("b")); }, "q1.png"}, // what a click on its row calls
-            {"path bar", none, "a/notes.txt", address, "q1.png"},
+            {"path bar", none, "a/notes.txt", address("b"), "q1.png"},
+            {"path bar, folder without photos", none, "a/p4.png", address("c"), "readme.txt"}, // nothing opens: the grid's own item
             {"drop, same folder", none, "a/notes.txt", [](Harness& h, TwoFolders& f) { drop(h, f.path("a/p4.png")); }, "p4.png"},
             {"drop, same photo", none, "a/notes.txt", [](Harness& h, TwoFolders& f) { drop(h, f.path("a/p2.png")); }, "p2.png"},
             {"drop, other folder", none, "a/notes.txt", [](Harness& h, TwoFolders& f) { drop(h, f.path("b/q3.png")); }, "q3.png"},
@@ -218,7 +219,10 @@ private slots:
     void cleanup() { qunsetenv("GLANCELOT_CONFIG_DIR"); config.reset(); }
 
     void theOpenedPhotoIsShownAndTakenFromTheGrid_data() { addCases(); }
-    void theOpenedPhotoIsShownAndTakenFromTheGrid() { openAndTake("grid"); }
+    void theOpenedPhotoIsShownAndTakenFromTheGrid() {
+        if (qEnvironmentVariableIsSet("GLANCELOT_B1FU_SPLIT")) QSKIP("runs as its own test, b1_followup_opened_grid_ui");
+        openAndTake("grid");
+    }
     void theOpenedPhotoIsShownAndTakenFromThePreview_data() { addCases(); }
     void theOpenedPhotoIsShownAndTakenFromThePreview() {
         if (qEnvironmentVariableIsSet("GLANCELOT_B1FU_SPLIT")) QSKIP("runs as its own test, b1_followup_opened_preview_ui");
@@ -357,7 +361,7 @@ private slots:
         h.viewer.trigger("view-combined");
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && settled(h) && cursor(h) == "p2.png" && shown(h) == "p2.png", kWait);
         h.viewer.trigger("view-grid");
-        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && settled(h) && h.fileGrid.count() == 5, kWait);
         h.fileGrid.select(h.fileGrid.rowOf(files.path("a/p4.png")));
         h.viewer.trigger("view-combined"); // from the grid: the item under its cursor
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && settled(h) && shown(h) == "p4.png" && state(h).isEmpty(), kWait);
@@ -379,7 +383,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(grid->window() && grid->window() != h.window, kWait);
         h.viewer.trigger("view-preview");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT([&] { if (!h.window->isActive()) h.window->requestActivate(); return h.window->isActive() && !flag(h, "gridScope"); }(), kWait);
+        // The main window counts as active together with its detached pane, so ask which one has the keys.
+        QTRY_VERIFY_WITH_TIMEOUT([&] { if (QGuiApplication::focusWindow() != h.window) h.window->requestActivate(); return QGuiApplication::focusWindow() == h.window && !flag(h, "gridScope"); }(), kWait);
         focusCanvas(h);
         QCOMPARE(cursor(h), QString("notes.txt"));
         QCOMPARE(taken(h), QStringList{"p2.png"});
@@ -398,14 +403,17 @@ private slots:
         h.window->resize(1180, 780);
         h.viewer.setFilmstripVisible(false);
         h.viewer.open(files.path("a/p2.png"));
-        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && settled(h) && activate(h), 15000);
-        h.viewer.setProperty("metadataVisible", true);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && !h.viewer.navigating(), 15000);
+        QVERIFY(activate(h));
+        h.layout.setVisible("metadata", true);
+        h.viewer.setMetadataVisible(true);
         h.viewer.setTreeVisible(true);
         h.viewer.setTreePinned(true);
         h.folders.browseComputer();
         h.folders.sync(h.viewer.snapshot());
         auto *tree = named(h.window, "folderTree"), *list = named(h.window, "folderList"), *details = named(h.window, "metadataHud");
-        QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && details->isVisible() && h.folders.currentRow() > 0, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && h.folders.currentRow() > 0, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(details->isVisible(), kWait);
         QVERIFY(QMetaObject::invokeMethod(tree, "focusList"));
         QTRY_VERIFY_WITH_TIMEOUT(list->hasActiveFocus(), kWait);
         list->setProperty("currentIndex", h.folders.currentRow());
