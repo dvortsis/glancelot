@@ -14,7 +14,7 @@ No findings.
 
 ## The cause
 
-`src/app/operation_journal.cpp:210` prunes in the order (creation time in ms, id). The upper half of the id is random (line 313). If the first operation shares its millisecond with another one, either can be pruned first, so `!ids().contains(oldest)` can fail. The new lines wait until the clock has passed that millisecond, so every later operation has a later time.
+`src/app/operation_journal.cpp:210` prunes in the order (creation time in ms, id). The upper half of the id is random (line 309). If the first operation shares its millisecond with another one, either can be pruned first, so `!ids().contains(oldest)` can fail. The new lines wait until the clock has passed that millisecond, so every later operation has a later time.
 
 Shown on Windows with `pruningKeepsWhatIsNeeded`. In the last two rows, the clock was rounded down to 500 ms steps, in the journal and in the test's wait. That makes equal times normal:
 
