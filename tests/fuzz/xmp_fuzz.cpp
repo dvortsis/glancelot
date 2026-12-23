@@ -35,6 +35,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         const RewriteResult again = rewrite(result.bytes, edit);
         require(again.refusal == Refusal::None && !again.changed && again.bytes == result.bytes);
     }
+    const RewriteResult rejected = rewrite(bytes, {{}, Flag::Reject, {}});
+    if (rejected.refusal == Refusal::None) { // the stars come back
+        const RewriteResult restored = rewrite(rejected.bytes, {{}, Flag::None, {}});
+        require(restored.refusal == Refusal::None && restored.after.stars == (before.marks.stars ? before.marks.stars : before.marks.starsBeforeReject));
+    }
     require(bytes == original);
     return 0;
 }

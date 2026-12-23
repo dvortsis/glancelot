@@ -35,7 +35,7 @@ enum class Refusal : std::uint8_t {
     Encoding,               // UTF-16, UTF-32, or a declaration that names anything but UTF-8
     InvalidText,            // not valid UTF-8, or characters XML does not allow
     Malformed,              // not well-formed XML; a file that was cut off ends here
-    NotXmp,                 // well-formed, without an rdf:RDF that holds an rdf:Description
+    NotXmp,                 // well-formed, without an rdf:RDF
     SeveralSubjects,        // edit only: the descriptions are about different resources
     UnsupportedForm,        // edit only: a value to change has qualifiers, children or comments that would be lost
     InvalidEdit,            // the request itself is not possible
@@ -52,6 +52,7 @@ Label labelFromText(const QString& text);
 struct Marks {
     int stars{};               // 0 to 5
     Flag flag{Flag::None};
+    int starsBeforeReject{};   // 1 to 5 while a rejection by rating -1 hides them and the file still knows them, else 0
     Label label{Label::None};
     QString labelText;         // as the file has it, also for the known names
     bool operator==(const Marks&) const = default;
@@ -68,8 +69,9 @@ struct ReadResult {
 ReadResult read(const QByteArray& document, std::stop_token cancel = {});
 
 // What the user set. An unset member leaves that mark as it is, apart from the two rules below.
-//  - Reject is written as rating -1, the XMP convention, so it replaces the stars: RewriteResult::before still has them.
-//  - Pick, no flag, or stars on a photo rejected that way end the rejection.
+//  - Reject is written as rating -1, the XMP convention, which replaces the stars. The file keeps them in a property of our
+//    own, RatingBeforeReject. It counts only while the rating is -1, and any write removes it when it no longer does.
+//  - Pick or no flag ends such a rejection and brings the stars back. Stars end it too, with the new value.
 struct Edit {
     std::optional<int> stars;        // 0 to 5; more than 0 together with Reject is an InvalidEdit
     std::optional<Flag> flag;

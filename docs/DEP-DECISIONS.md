@@ -62,6 +62,17 @@ Net effect for 1.0: no new library. What follows is the October 22 estimate for 
 - **Numeric caps (proposals C1 must test at, just below and just above):** sidecar size 8 MiB; element nesting depth 64; total elements 200,000; attributes per element 256; any single attribute value or text node 1 MiB; entity expansion limit 0. Each limit fails with a named reason and leaves the sidecar untouched.
 - **Fuzzing.** An F4 libFuzzer target for the reader and for read-then-rewrite (rewrite output must re-parse and must preserve every unknown token).
 
+**Amendment, December 22, 2026 (lead, C1A): the editor replaces bytes and does not use `QXmlStreamWriter`.** Only the bytes of the changed values are replaced, so everything else in the file stays byte-identical. This is stronger than the infoset promise above. Conditions:
+
+- The positions come from one pass in which our own lexer and `QXmlStreamReader` agree on every tag.
+- Adding a value inserts as little as possible, with the file's own white space, and never reuses a prefix that is bound to another namespace.
+- An xpacket's padding shrinks or grows with the edit.
+- The result is parsed again. If anything but the edit differs, the edit is refused and no bytes are returned.
+- UTF-16 and UTF-32 are refused with a reason of their own.
+- Rejecting writes rating -1 and keeps the stars in our own property `RatingBeforeReject`, in the namespace `https://github.com/dvortsis/glancelot/xmp/1.0/`. That is a name only, never opened, and it never changes.
+
+The caveat below describes the writer and no longer applies.
+
 Caveat: output is infoset-identical, not byte-identical (`QXmlStreamWriter` normalises quoting and whitespace inside tags); C1's tests must state that. Notices: none. Change it if: C1 fixtures show the subset is too narrow for real sidecars, in which case Exiv2 0.28.x is the fallback (GPL-compatible, best maintained), accepting data-model-level preservation and documenting it against META-05. If Exiv2 is ever adopted: build it without WebReady/curl (`EXIV2_ENABLE_WEBREADY=OFF`, `EXIV2_ENABLE_CURL=OFF`), which the no-cloud rule requires anyway and which removes the code most of the 2026-08-30 advisories were in, and check the expired tag-signing key against the release attestation before pinning.
 
 ### DEP-02 Lossless JPEG transforms (D7)

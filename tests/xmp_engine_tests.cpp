@@ -20,6 +20,7 @@ namespace {
 const QByteArray kRdf = R"(xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#")";
 const QByteArray kXmp = R"(xmlns:xmp="http://ns.adobe.com/xap/1.0/")";
 const QByteArray kMedia = R"(xmlns:xmpDM="http://ns.adobe.com/xmp/1.0/DynamicMedia/")";
+const QByteArray kOwn = R"(xmlns:glancelot="https://github.com/dvortsis/glancelot/xmp/1.0/")";
 const QByteArray kDarktable = R"(xmlns:darktable="http://darktable.sf.net/")";
 
 QByteArray sample(const QString& name) {
@@ -113,7 +114,7 @@ private slots:
         const QByteArray source = sample("awkward-packet");
         const QByteArray out = rewrite(source, {2, Flag::Pick, QStringLiteral("Blue")}).bytes;
         for (const QByteArray& kept : {QByteArray("\xEF\xBB\xBF<?xpacket begin='\xEF\xBB\xBF' id='W5M0MpCehiHzreSzNTczkc9d'?>\r\n<!-- before -->"),
-                 QByteArray(QByteArray(99, ' ') + "\r\n<?xpacket end='w'?>\r\n<!-- after -->"), QByteArray("tab&#9;nl&#10;cr&#13;end &quot;x&quot; >'"),
+                 QByteArray(QByteArray(99, ' ') + "\r\n"), QByteArray("\r\n<?xpacket end='w'?>\r\n<!-- after -->"), QByteArray("tab&#9;nl&#10;cr&#13;end &quot;x&quot; >'"),
                  QByteArray("cr&#13;ref &amp; &#x41;<![CDATA[<raw> & ]]><!-- in -->"), QByteArray("<def xmlns='urn:default'><inner/></def>")})
             QVERIFY2(out.contains(kept), kept);
         // The file's own prefix for the namespace is used, and no second one is declared.
@@ -205,7 +206,7 @@ private slots:
         row("a rating twice in one tag", described(kXmp + R"( xmp:Rating="3" xmp:Rating="4")"), Refusal::Malformed);
         row("white space only", "  \n", Refusal::Malformed);
         row("other XML", "<svg/>", Refusal::NotXmp);
-        row("no description", "<rdf:RDF " + kRdf + "/>", Refusal::NotXmp);
+        row("no rdf:RDF", R"(<x:xmpmeta xmlns:x="adobe:ns:meta/"/>)", Refusal::NotXmp);
         row("RDF too deep", "<a><b>" + good + "</b></a>", Refusal::NotXmp);
     }
     void refuses() {
@@ -321,8 +322,12 @@ private slots:
         const auto two = [](const QByteArray& a, const QByteArray& b) { return "<rdf:RDF " + kRdf + "><rdf:Description " + a + "/><rdf:Description " + b + "/></rdf:RDF>"; };
         row("the description that has the namespace", two("a=\"\"", kXmp), stars(4), two("a=\"\"", kXmp + R"( xmp:Rating="4")"));
         row("the second description has it", two(kXmp, kXmp + R"( xmp:Rating="1")"), stars(4), two(kXmp, kXmp + R"( xmp:Rating="4")"));
+        row("no description", "<rdf:RDF " + kRdf + ">\r\n</rdf:RDF>", stars(4), "<rdf:RDF " + kRdf + "><rdf:Description rdf:about=\"\" " + kXmp + " xmp:Rating=\"4\"/>\r\n</rdf:RDF>");
+        row("an rdf:RDF that is an empty tag", "<r:RDF " + QByteArray(kRdf).replace("xmlns:rdf", "xmlns:r") + "/>", stars(4), "<r:RDF " + QByteArray(kRdf).replace("xmlns:rdf", "xmlns:r") + "><r:Description r:about=\"\" " + kXmp + " xmp:Rating=\"4\"/></r:RDF>");
+        row("an rdf:RDF without a prefix", "<RDF " + QByteArray(kRdf).replace("xmlns:rdf", "xmlns") + "/>", stars(4), "<RDF " + QByteArray(kRdf).replace("xmlns:rdf", "xmlns") + "><Description " + kXmp + " xmp:Rating=\"4\"/></RDF>");
+        row("the file's own line endings", described("a=''\r\n\tb=''"), stars(4), described("a=''\r\n\tb=''\r\n\t" + kXmp + "\r\n\txmp:Rating=\"4\""));
         // Flags
-        row("reject replaces the stars", described(both + R"( xmp:Rating="4")"), flag(Flag::Reject), described(both + R"( xmp:Rating="-1" xmpDM:pick="-1" xmpDM:good="false")"));
+        row("reject replaces the stars", described(both + R"( xmp:Rating="4")"), flag(Flag::Reject), described(both + R"( xmp:Rating="-1" xmpDM:pick="-1" xmpDM:good="false" )" + kOwn + R"( glancelot:RatingBeforeReject="4")"));
         row("pick keeps the stars", described(both + R"( xmp:Rating="4" xmpDM:pick="0")"), flag(Flag::Pick), described(both + R"( xmp:Rating="4" xmpDM:pick="1" xmpDM:good="true")"));
         row("pick ends a rejection", described(both + R"( xmp:Rating="-1" xmpDM:pick="-1" xmpDM:good="False")"), flag(Flag::Pick), described(both + R"( xmp:Rating="0" xmpDM:pick="1" xmpDM:good="true")"));
         row("no flag, as Lightroom writes it", described(both + R"( xmp:Rating="4" xmpDM:pick="1" xmpDM:good="true")"), flag(Flag::None), described(both + R"( xmp:Rating="4" xmpDM:pick="0")"));
@@ -361,11 +366,73 @@ private slots:
         QVERIFY(!again.changed);
         QCOMPARE(again.bytes, result.bytes);
     }
-    void rejectingStillReportsTheStars() {
-        const RewriteResult result = rewrite(described(kXmp + R"( xmp:Rating="4")"), flag(Flag::Reject));
-        QCOMPARE(result.before.stars, 4);
-        QCOMPARE(result.after.stars, 0);
-        QCOMPARE(result.after.flag, Flag::Reject);
+    // ---- the stars of a rejected photo
+    void rejectedStarsComeBack() {
+        for (const QByteArray& source : {described(kXmp + R"( xmp:Rating="4")"), described(kXmp, "<xmp:Rating>4</xmp:Rating>"), sample("lightroom-attributes")}) {
+            const RewriteResult rejected = rewrite(source, flag(Flag::Reject));
+            QCOMPARE(rejected.before.stars, 4);
+            QCOMPARE(rejected.after.stars, 0);
+            QCOMPARE(rejected.after.starsBeforeReject, 4);
+            // Only the bytes carry it, as after a restart. A label in between changes nothing.
+            const QByteArray labelled = rewrite(rejected.bytes, label("Blue")).bytes;
+            QCOMPARE(read(labelled).marks.starsBeforeReject, 4);
+            QCOMPARE(rewrite(labelled, flag(Flag::Reject)).changed, false);
+            for (const Flag f : {Flag::None, Flag::Pick}) {
+                const RewriteResult back = rewrite(labelled, flag(f));
+                QCOMPARE(back.after.stars, 4);
+                QCOMPARE(back.after.flag, f);
+                QVERIFY(!back.bytes.contains("RatingBeforeReject"));
+            }
+        }
+    }
+    void keptStars_data() {
+        QTest::addColumn<QByteArray>("marks");
+        QTest::addColumn<Edit>("edit");
+        QTest::addColumn<int>("before"); // starsBeforeReject as read
+        QTest::addColumn<int>("stars");  // after the edit
+        QTest::addColumn<bool>("kept");  // the property is there after the edit
+        const auto row = [](const char* name, const QByteArray& m, const Edit& e, int b, int s, bool k) { QTest::newRow(name) << m << e << b << s << k; };
+        const auto kept = [](const char* value) { return " glancelot:RatingBeforeReject=\"" + QByteArray(value) + '"'; };
+        const QByteArray rejected = " xmp:Rating=\"-1\"";
+        row("another program's rating wins", " xmp:Rating=\"2\"" + kept("4"), flag(Flag::None), 0, 2, false);
+        row("and is what a new rejection keeps", " xmp:Rating=\"2\"" + kept("4"), flag(Flag::Reject), 0, 0, true);
+        row("removed by a write of something else", " xmp:Rating=\"2\"" + kept("4"), label("Red"), 0, 2, false);
+        row("another program removed the rating", kept("4"), flag(Flag::None), 0, 0, false);
+        row("no stars, nothing kept", " xmp:Rating=\"0\"", flag(Flag::Reject), 0, 0, false);
+        row("no rating, nothing kept", {}, flag(Flag::Reject), 0, 0, false);
+        row("0 stars and a rejection in one edit", " xmp:Rating=\"4\"", {0, Flag::Reject, {}}, 0, 0, false);
+        for (const char* bad : {"0", "6", "-1", "3.5", "x", ""}) QTest::addRow("'%s' is ignored", bad) << QByteArray(rejected + kept(bad)) << flag(Flag::None) << 0 << 0 << false;
+        row("new stars end the rejection", rejected + kept("4"), stars(2), 4, 2, false);
+        row("so does clearing them", rejected + kept("4"), stars(0), 4, 0, false);
+        row("another program dropped our property", rejected, flag(Flag::None), 0, 0, false);
+        row("rejected again by another program's rating", rejected, flag(Flag::Reject), 0, 0, false);
+    }
+    void keptStars() {
+        QFETCH(QByteArray, marks);
+        QFETCH(Edit, edit);
+        const QByteArray document = described(kXmp + " " + kOwn + marks);
+        QTEST(read(document).marks.starsBeforeReject, "before");
+        const RewriteResult result = rewrite(document, edit);
+        QCOMPARE(refusalName(result.refusal), "none");
+        QTEST(result.after.stars, "stars");
+        QTEST(result.bytes.contains("RatingBeforeReject"), "kept");
+        if (edit.flag == Flag::Reject && read(document).marks.stars == 2) QCOMPARE(result.after.starsBeforeReject, 2);
+        QVERIFY(!rewrite(result.bytes, edit).changed);
+    }
+    void paddingAbsorbsTheEdit() {
+        const QByteArray source = sample("awkward-packet");
+        const RewriteResult longer = rewrite(source, label("Green"));
+        QCOMPARE(longer.bytes.size(), source.size());
+        QVERIFY(longer.bytes.contains("Green") && longer.bytes.endsWith("\r\n<?xpacket end='w'?>\r\n<!-- after -->"));
+        QCOMPARE(rewrite(longer.bytes, label({})).bytes.size(), source.size());
+        // More than the padding has: it is used up, and the file grows.
+        const RewriteResult all = rewrite(source, label(QString(kMaxLabelLength, QChar(0x20AC))));
+        QCOMPARE(all.refusal, Refusal::None);
+        QVERIFY(all.bytes.size() > source.size());
+        QVERIFY(all.bytes.contains("</x:xapmeta>\r\n\r\n\r\n\r\n\r\n<?xpacket end='w'?>"));
+        // White space behind a document without a wrapper is no padding.
+        const QByteArray plain = described(kXmp) + QByteArray(100, ' ') + "\n";
+        QVERIFY(rewrite(plain, stars(1)).bytes.endsWith(QByteArray(100, ' ') + "\n"));
     }
     void refusesAnEditThatWouldLoseSomething_data() {
         QTest::addColumn<QByteArray>("document");
@@ -425,7 +492,7 @@ private slots:
         QVERIFY(result.created && result.changed);
         QCOMPARE(result.before, Marks{});
         const ReadResult made = read(result.bytes);
-        QCOMPARE(made.marks, (Marks{3, Flag::Pick, Label::Green, QStringLiteral("Green")}));
+        QCOMPARE(made.marks, (Marks{3, Flag::Pick, 0, Label::Green, QStringLiteral("Green")}));
         QVERIFY(!infoset(result.bytes).last().startsWith(QStringLiteral("ERROR")));
         const RewriteResult nothing = rewrite({}, label({}));
         QCOMPARE(nothing.refusal, Refusal::None);
