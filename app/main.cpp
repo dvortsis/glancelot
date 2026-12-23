@@ -189,10 +189,10 @@ int main(int argc,char** argv) {
             return startupError(glancelot::startup::codeName(safeEnvironment.status.code),safeEnvironment.status.detail,glancelot::startup::exitCode(safeEnvironment.status.code));
     }
     QGuiApplication app(argc,argv);
-    // Input methods and themes from QT_PLUGIN_PATH are loaded by now; from here on, only the plugins that ship with the app.
-    if(!qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)});
     applicationMetadata();
     const auto settingsNamespace=intent.safeMode?safeEnvironment.context.directory:glancelot::startup::resolveOriginalConfig(originalConfig);
+    // Input methods and themes from QT_PLUGIN_PATH are loaded by now; from here on, only the plugins that ship with the app.
+    if(!qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)});
     QQuickStyle::setStyle("Basic");
     // F054: a translation catalog resource ":/i18n/glancelot_<language>.qm" is installed when one exists for GLANCELOT_LANGUAGE or the
     // system language. QGuiApplication already follows the locale's text direction, which the UI mirrors for right-to-left languages.
