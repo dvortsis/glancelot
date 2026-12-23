@@ -141,7 +141,7 @@ None.
 
 ## Part 2: a photo at the size of the window first (PR 69)
 
-- **Branch:** `claude/d1a-fit-first`, stacked on `claude/d1a-decode-tier` at `91ac1f5`. `main` at `55f646d` came in through it with the merge `7201e1e`: the only conflict was in the include lines of `src/worker/main.cpp`, and all of them were kept. `5e338ad` merges one more test of part 1, without a conflict. Code and tests as of `5e338ad`; what follows it only adds this document.
+- **Branch:** `claude/d1a-fit-first`, stacked on `claude/d1a-decode-tier` at `91ac1f5`. `main` at `55f646d` came in through it with the merge `7201e1e`: the only conflict was in the include lines of `src/worker/main.cpp`, and all of them were kept. `5e338ad` merges one more test of part 1, without a conflict. Code and tests as of `0f78d22`; what follows it only adds this document. The older sections below describe `a983b2d`, and "After the second review" what has changed since.
 - **What the user sees:** a large JPEG or RAW preview appears at the size of the window, then its full detail arrives without a visible change. Zooming past the first picture sharpens it in place.
 
 ### What it does
@@ -352,6 +352,59 @@ Four were not noticed at first. Two tests were made stricter, and one check that
 
 A fifth problem was in a test only: `aCopyThatNeverGetsFullDetailLeavesTheClipboard` failed on hosted Linux, because its scripted full decode was refused at once and not after the test let it go on.
 
+### After the second review
+
+`docs/verification/D1A-REVIEW-R2.md` on `claude/review-d1a-r2` approved part 1 and asked for changes here at `a983b2d`. Every test in the first table failed on the code before the fix.
+
+| Point | What was done |
+| --- | --- |
+| B1, a photo pinned at the first step is lost, or stays soft on the output, when its own full detail comes (61 MP) | The holders take the new pixels before the budget is checked. A reference that shares the pixels of a frame that has to go, goes with it, so the budget still holds. `aPinSurvivesItsOwnFullDetail`, `testPinnedOutputTakesItsOwnFullDetail` |
+| B2, two decoders read from a detected hard disk | `effectiveStorageType(file)` is asked now. `aHardDiskHasOneReader` |
+| B4, a scaled picture on the clipboard | It checks once more after the new attempt. `aCopyWithoutADecoderLeavesTheClipboard` |
+| 1, a reference stays scaled while the output is held or has its own timing | It takes the full detail there too. `testReferenceTakesFullDetailBesideAWaitingOutput` |
+| 3, the wrong message after the photo was loaded again | The copy goes on waiting, because the user never left the photo. `aCopyWaitsForThePhotoThatIsLoadedAgain` |
+| 7, a blank canvas when the graphics card has no room at the swap | The first step stays until the full picture has its texture. It tries again ten times by itself, then whenever the view changes. `aFullPhotoWithoutRoomYetLeavesTheScaledOne` in `tests/photo_canvas_tests.cpp` |
+
+B3, protections without a working test. The code was right, so each was taken out once:
+
+| Taken out | Test that failed |
+| --- | --- |
+| A step away forgets a whole photo that is ready | `besideAStepAwayForgetsAFinishedFull` (the next photo is no longer decoded side by side) |
+| The same, and the check of the photo in `takeEarlyFull` | the same test (the next photo shows the pixels of the one before) |
+| Without a proven identity, the full picture counts as another one | `anUnprovenFullIsAnotherPicture` |
+| The decoder's exit waits until its picture is copied | `aDecoderThatDiesDuringTheCopyDeliversFirst` |
+| The other decoders count in the memory check of a pinned photo | `aPinnedPhotoCountsTheOtherDecoders` |
+| The sides of the correction are swapped for turned photos | `aScaledDecodeStaysInPlace` (4000 by 2999, all four turned orientations, 0.47 pixels) |
+| A reference goes with the frame whose pixels it shares (two places) | `testReferenceGoesWithTheFrameItShares` |
+
+The full detail that waits for its first step also knows its photo now, and is thrown away for any other.
+
+Recorded, not changed:
+
+- **2:** see "Known limits": both the decode beside the first step and that of a pinned photo need the strict memory number of PR 55.
+- **4:** a whole photo that waits for its first step is counted by no memory check once its decoder has ended. It is one photo at most, for as long as the first step takes.
+- **5:** a decoder of the early whole photo that has delivered and never ends has no deadline. Until the next step it keeps neighbours and pinned photos from being decoded. One decoder behaved the same way before.
+- **6:** `DisplayManager` compares only the rank of the tier, so by itself it would take a scaled RAW preview after the whole one. The controller stops that earlier.
+- **8, the full detail of a 24 MP JPEG comes later than with one decode:** the design stays (the lead's decision). It is to be measured again on a quiet PC, also with a settling time under 150 ms. **Not done yet.**
+
+Test output after these changes (Windows, offscreen):
+
+```
+decode_tier_tests           Totals: 126 passed, 0 failed, 0 skipped, 0 blacklisted, 141892ms
+photo_canvas_tests          Totals: 24 passed, 0 failed, 0 skipped, 0 blacklisted, 5364ms
+monitor_output_tests        Totals: 44 passed, 0 failed, 2 skipped, 0 blacklisted, 2649ms
+reference_pin_tests         Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 48408ms
+decode_client_tests         Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 14147ms
+resource_ledger_tests       Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 243ms
+monitor_customization_tests Totals: 36 passed, 0 failed, 0 skipped, 0 blacklisted, 11325ms
+window_slot_tests           Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 44813ms
+late_baseline_tests         Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 3165ms
+acceptance_tests            Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 14489ms
+canvas_tests                Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 9ms
+cache_tests                 Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 7047ms
+fs_watch_tests              Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 110916ms
+```
+
 ### Failure and cancellation cases covered
 
 Those of part 1 with the ladder on, and: thirty quick steps that start no full decode, side by side and one after the other; a step while both decodes run; a full decode that fails beside its first step; no memory for both, or only for the first step, and memory that comes back; a copy that waits while the user moves on, while full detail fails, and while the file is checked again; a result that is still being copied when its photo is gone.
@@ -370,7 +423,7 @@ None.
 ### Known limits and unverified
 
 - **Part 1's decoder still has the shift of up to a pixel,** so the ladder must stay off until this part is merged.
-- When PR 55 is merged, the decode beside the first step should ask for memory with the strict number for background work, not with the one for a photo the user opens. Two photos of 67 MP need PR 55's new limit as well; by the sum they fit, with nothing to spare.
+- When PR 55 is merged, the decode beside the first step and the decode of a pinned photo (`decodeHeld`) must ask for memory with the strict number for background work, not with the one for a photo the user opens. Two photos of 67 MP need PR 55's new limit as well; by the sum they fit, with nothing to spare.
 - Merging: PRs 58 and 61 are in. PR 55 lands before this one and conflicts in `viewer_controller.cpp`, `decode_client.{cpp,hpp}` and `CMakeLists.txt`, so `main` has to be merged once more.
 - **Only a person can check:** the swap on real monitors with display scaling, and moving the window between two monitors of different density. All pictures here were drawn off screen. Real camera files, a hard disk and a network drive were not tried either.
 - The full suite and the gate were not run here.
