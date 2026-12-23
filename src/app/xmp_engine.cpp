@@ -510,8 +510,7 @@ private:
 
 Document walk(const QByteArray& bytes, unsigned ignored, const std::stop_token& cancel, bool added = false) {
     Document refused;
-    if (cancel.stop_requested()) refused.refusal = Refusal::Cancelled;
-    else if (bytes.size() > kMaxBytes) refused.refusal = Refusal::TooLarge;
+    if (bytes.size() > kMaxBytes) refused.refusal = Refusal::TooLarge;
     else if (bytes.startsWith("\xFF\xFE") || bytes.startsWith("\xFE\xFF") || bytes.startsWith(QByteArrayView("<\0", 2)) || bytes.startsWith('\0'))
         refused.refusal = Refusal::Encoding; // UTF-16 or UTF-32, with or without a byte order mark
     if (refused.refusal != Refusal::None) return refused;

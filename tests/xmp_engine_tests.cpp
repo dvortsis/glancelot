@@ -10,6 +10,7 @@
 
 // C1A: the XMP sidecar engine. The samples in tests/fuzz/corpus/xmp are written by hand to the published schema; see the
 // README there. Everything else is built here. Nothing in this file writes a file.
+// No raw strings: moc loses the class behind them.
 using namespace glancelot;
 using namespace glancelot::xmp;
 namespace fs = std::filesystem;
@@ -17,11 +18,11 @@ Q_DECLARE_METATYPE(glancelot::xmp::Refusal)
 Q_DECLARE_METATYPE(glancelot::xmp::Edit)
 
 namespace {
-const QByteArray kRdf = R"(xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#")";
-const QByteArray kXmp = R"(xmlns:xmp="http://ns.adobe.com/xap/1.0/")";
-const QByteArray kMedia = R"(xmlns:xmpDM="http://ns.adobe.com/xmp/1.0/DynamicMedia/")";
-const QByteArray kOwn = R"(xmlns:glancelot="https://github.com/dvortsis/glancelot/xmp/1.0/")";
-const QByteArray kDarktable = R"(xmlns:darktable="http://darktable.sf.net/")";
+const QByteArray kRdf = "xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"";
+const QByteArray kXmp = "xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\"";
+const QByteArray kMedia = "xmlns:xmpDM=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\"";
+const QByteArray kOwn = "xmlns:glancelot=\"https://github.com/dvortsis/glancelot/xmp/1.0/\"";
+const QByteArray kDarktable = "xmlns:darktable=\"http://darktable.sf.net/\"";
 
 QByteArray sample(const QString& name) {
     QFile file(QDir(QStringLiteral(GLANCELOT_XMP_SAMPLES)).filePath(name + QStringLiteral("-handwritten.xmp")));
@@ -135,16 +136,17 @@ private slots:
         row("Lightroom attributes, not the rating in the history", sample("lightroom-attributes"), 4, Flag::Pick, Label::Red, "Red");
         row("Capture One elements in one of two descriptions", sample("capture-one-elements"), 2, Flag::None, Label::Orange, "Orange");
         row("darktable: rejected, a color by number", sample("darktable-list"), 0, Flag::Reject, Label::Blue, "Blue");
-        row("Lightroom rejected with stars", described(kXmp + " " + kMedia + R"( xmp:Rating="4" xmpDM:pick="-1" xmpDM:good="false")"), 4, Flag::Reject, Label::None, "");
-        row("Lightroom unflagged", described(kMedia + R"( xmpDM:pick="0")"), 0, Flag::None, Label::None, "");
-        row("a video's good take is no flag", described(kMedia + R"( xmpDM:good="false")"), 0, Flag::None, Label::None, "");
+        row("Lightroom rejected with stars", described(kXmp + " " + kMedia + " xmp:Rating=\"4\" xmpDM:pick=\"-1\" xmpDM:good=\"false\""), 4, Flag::Reject, Label::None, "");
+        row("Lightroom unflagged", described(kMedia + " xmpDM:pick=\"0\""), 0, Flag::None, Label::None, "");
+        row("a video's good take is no flag", described(kMedia + " xmpDM:good=\"false\""), 0, Flag::None, Label::None, "");
         row("another language", described(kXmp + " xmp:Label=\"Gr\xC3\xBCn\""), 0, Flag::None, Label::Custom, "Gr\xC3\xBCn");
-        row("another case is another text", described(kXmp + R"( xmp:Label="red")"), 0, Flag::None, Label::Custom, "red");
-        row("a real number", described(kXmp + R"( xmp:Rating="3.0")"), 3, Flag::None, Label::None, "");
-        row("a fraction is no rating", described(kXmp + R"( xmp:Rating="3.5")"), 0, Flag::None, Label::None, "");
-        row("too many stars are no rating", described(kXmp + R"( xmp:Rating="6")"), 0, Flag::None, Label::None, "");
+        row("another case is another text", described(kXmp + " xmp:Label=\"red\""), 0, Flag::None, Label::Custom, "red");
+        row("a real number", described(kXmp + " xmp:Rating=\"3.0\""), 3, Flag::None, Label::None, "");
+        row("a fraction is no rating", described(kXmp + " xmp:Rating=\"3.5\""), 0, Flag::None, Label::None, "");
+        row("too many stars are no rating", described(kXmp + " xmp:Rating=\"6\""), 0, Flag::None, Label::None, "");
         row("white space around an element's value", described(kXmp, "<xmp:Rating>\n 3 \n</xmp:Rating>"), 3, Flag::None, Label::None, "");
-        row("another namespace's Rating", described(R"(xmlns:xmp="urn:other" xmp:Rating="3")"), 0, Flag::None, Label::None, "");
+        row("another namespace's Rating", described("xmlns:xmp=\"urn:other\" xmp:Rating=\"3\""), 0, Flag::None, Label::None, "");
+        row("a rating of something inside a list", described(kXmp, "<h><rdf:Bag><rdf:li rdf:parseType=\"Resource\"><xmp:Rating>1</xmp:Rating></rdf:li></rdf:Bag></h>"), 0, Flag::None, Label::None, "");
         row("no marks", described({}), 0, Flag::None, Label::None, "");
         row("an empty file", {}, 0, Flag::None, Label::None, "");
     }
@@ -162,7 +164,7 @@ private slots:
     void saysWhichMarksTheFileHas() {
         const ReadResult none = read(described({}));
         QVERIFY(!none.hasStars && !none.hasFlag && !none.hasLabel);
-        const ReadResult zero = read(described(kXmp + R"( xmp:Rating="0")"));
+        const ReadResult zero = read(described(kXmp + " xmp:Rating=\"0\""));
         QVERIFY(zero.hasStars && !zero.hasFlag && !zero.hasLabel);
         const ReadResult rejected = read(sample("darktable-list"));
         QVERIFY(rejected.hasStars && rejected.hasFlag && rejected.hasLabel);
@@ -178,11 +180,11 @@ private slots:
         QTest::addColumn<QByteArray>("document");
         QTest::addColumn<Refusal>("reason");
         const auto row = [](const char* name, const QByteArray& d, Refusal r) { QTest::newRow(name) << d << r; };
-        const QByteArray good = described(kXmp + R"( xmp:Rating="3")");
+        const QByteArray good = described(kXmp + " xmp:Rating=\"3\"");
         row("doctype", "<!DOCTYPE x>" + good, Refusal::Doctype);
         row("doctype with an entity", "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY a \"b\">]>" + good, Refusal::Doctype);
         row("entity in text", described({}, "<a>&nbsp;</a>"), Refusal::Entity);
-        row("entity in an attribute", described(kXmp + R"( xmp:Label="&nbsp;")"), Refusal::Entity);
+        row("entity in an attribute", described(kXmp + " xmp:Label=\"&nbsp;\""), Refusal::Entity);
         row("processing instruction before the root", "<?xml-stylesheet href='x'?>" + good, Refusal::ProcessingInstruction);
         row("a name that starts like xpacket", "<?xpacket2 x?>" + good, Refusal::ProcessingInstruction);
         row("xpacket inside the root", described({}, "<?xpacket end='w'?>"), Refusal::ProcessingInstruction);
@@ -202,11 +204,11 @@ private slots:
         row("two roots", good + good, Refusal::Malformed);
         row("text behind the root", good + "x", Refusal::Malformed);
         row("crossed tags", described({}, "<a><b></a></b>"), Refusal::Malformed);
-        row("an unknown prefix", described(R"(xmp:Rating="3")"), Refusal::Malformed);
-        row("a rating twice in one tag", described(kXmp + R"( xmp:Rating="3" xmp:Rating="4")"), Refusal::Malformed);
+        row("an unknown prefix", described("xmp:Rating=\"3\""), Refusal::Malformed);
+        row("a rating twice in one tag", described(kXmp + " xmp:Rating=\"3\" xmp:Rating=\"4\""), Refusal::Malformed);
         row("white space only", "  \n", Refusal::Malformed);
         row("other XML", "<svg/>", Refusal::NotXmp);
-        row("no rdf:RDF", R"(<x:xmpmeta xmlns:x="adobe:ns:meta/"/>)", Refusal::NotXmp);
+        row("no rdf:RDF", "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>", Refusal::NotXmp);
         row("RDF too deep", "<a><b>" + good + "</b></a>", Refusal::NotXmp);
     }
     void refuses() {
@@ -246,7 +248,7 @@ private slots:
         QFETCH(int, limit);
         QFETCH(Refusal, reason);
         const auto build = [&](int n) -> QByteArray {
-            const QByteArray rating = kXmp + R"( xmp:Rating="3")";
+            const QByteArray rating = kXmp + " xmp:Rating=\"3\"";
             switch (kind) {
             case 0: { // comments, because no other limit applies to them
                 const QByteArray base = described(rating);
@@ -306,45 +308,46 @@ private slots:
         const QByteArray both = kXmp + " " + kMedia;
         const auto list = [](const QByteArray& items) { return "<darktable:colorlabels><rdf:Seq>" + items + "</rdf:Seq></darktable:colorlabels>"; };
         // Stars
-        row("attribute", described(kXmp + R"( xmp:Rating="1")"), stars(4), described(kXmp + R"( xmp:Rating="4")"));
+        row("attribute", described(kXmp + " xmp:Rating=\"1\""), stars(4), described(kXmp + " xmp:Rating=\"4\""));
         row("element", described(kXmp, "<xmp:Rating>1</xmp:Rating>"), stars(4), described(kXmp, "<xmp:Rating>4</xmp:Rating>"));
         row("element with a language", described(kXmp, "<xmp:Rating xml:lang=\"en\">1</xmp:Rating>"), stars(4), described(kXmp, "<xmp:Rating xml:lang=\"en\">4</xmp:Rating>"));
         row("empty element", described(kXmp, "<xmp:Rating />"), stars(4), described(kXmp, "<xmp:Rating >4</xmp:Rating>"));
         row("CDATA", described(kXmp, "<xmp:Rating><![CDATA[1]]></xmp:Rating>"), stars(4), described(kXmp, "<xmp:Rating>4</xmp:Rating>"));
-        row("both forms at once", described(kXmp + R"( xmp:Rating="1")", "<xmp:Rating>2</xmp:Rating>"), stars(4), described(kXmp + R"( xmp:Rating="4")", "<xmp:Rating>4</xmp:Rating>"));
-        row("stars are cleared as 0", described(kXmp + R"( xmp:Rating="1")"), stars(0), described(kXmp + R"( xmp:Rating="0")"));
-        row("a value that is no rating", described(kXmp + R"( xmp:Rating="x")"), stars(4), described(kXmp + R"( xmp:Rating="4")"));
-        row("no namespace yet", described("a=\"1\""), stars(4), described("a=\"1\" " + kXmp + R"( xmp:Rating="4")"));
-        row("the namespace under another prefix", described(R"(xmlns:xap="http://ns.adobe.com/xap/1.0/")"), stars(4), described(R"(xmlns:xap="http://ns.adobe.com/xap/1.0/" xap:Rating="4")"));
-        row("the usual prefix is taken", described(R"(xmlns:xmp="urn:other" xmp:Rating="9")"), stars(4), described(R"(xmlns:xmp="urn:other" xmp:Rating="9" xmlns:xmp1="http://ns.adobe.com/xap/1.0/" xmp1:Rating="4")"));
-        row("a default namespace is no prefix", described(R"(xmlns="http://ns.adobe.com/xap/1.0/")"), stars(4), described(R"(xmlns="http://ns.adobe.com/xap/1.0/" )" + kXmp + R"( xmp:Rating="4")"));
-        row("a description that is an empty tag", "<rdf:RDF " + kRdf + "><rdf:Description/></rdf:RDF>", stars(4), "<rdf:RDF " + kRdf + "><rdf:Description " + kXmp + R"( xmp:Rating="4"/></rdf:RDF>)");
+        row("both forms at once", described(kXmp + " xmp:Rating=\"1\"", "<xmp:Rating>2</xmp:Rating>"), stars(4), described(kXmp + " xmp:Rating=\"4\"", "<xmp:Rating>4</xmp:Rating>"));
+        row("stars are cleared as 0", described(kXmp + " xmp:Rating=\"1\""), stars(0), described(kXmp + " xmp:Rating=\"0\""));
+        row("a value that is no rating", described(kXmp + " xmp:Rating=\"x\""), stars(4), described(kXmp + " xmp:Rating=\"4\""));
+        row("no namespace yet", described("a=\"1\""), stars(4), described("a=\"1\" " + kXmp + " xmp:Rating=\"4\""));
+        row("the namespace under another prefix", described("xmlns:xap=\"http://ns.adobe.com/xap/1.0/\""), stars(4), described("xmlns:xap=\"http://ns.adobe.com/xap/1.0/\" xap:Rating=\"4\""));
+        row("the usual prefix is taken", described("xmlns:xmp=\"urn:other\" xmp:Rating=\"9\""), stars(4), described("xmlns:xmp=\"urn:other\" xmp:Rating=\"9\" xmlns:xmp1=\"http://ns.adobe.com/xap/1.0/\" xmp1:Rating=\"4\""));
+        row("a default namespace is no prefix", described("xmlns=\"http://ns.adobe.com/xap/1.0/\""), stars(4), described("xmlns=\"http://ns.adobe.com/xap/1.0/\" " + kXmp + " xmp:Rating=\"4\""));
+        row("a default namespace beside a prefix", described("xmlns:xap=\"http://ns.adobe.com/xap/1.0/\" xmlns=\"http://ns.adobe.com/xap/1.0/\""), stars(4), described("xmlns:xap=\"http://ns.adobe.com/xap/1.0/\" xmlns=\"http://ns.adobe.com/xap/1.0/\" xap:Rating=\"4\""));
+        row("a description that is an empty tag", "<rdf:RDF " + kRdf + "><rdf:Description/></rdf:RDF>", stars(4), "<rdf:RDF " + kRdf + "><rdf:Description " + kXmp + " xmp:Rating=\"4\"/></rdf:RDF>");
         const auto two = [](const QByteArray& a, const QByteArray& b) { return "<rdf:RDF " + kRdf + "><rdf:Description " + a + "/><rdf:Description " + b + "/></rdf:RDF>"; };
-        row("the description that has the namespace", two("a=\"\"", kXmp), stars(4), two("a=\"\"", kXmp + R"( xmp:Rating="4")"));
-        row("the second description has it", two(kXmp, kXmp + R"( xmp:Rating="1")"), stars(4), two(kXmp, kXmp + R"( xmp:Rating="4")"));
+        row("the description that has the namespace", two("a=\"\"", kXmp), stars(4), two("a=\"\"", kXmp + " xmp:Rating=\"4\""));
+        row("the second description has it", two(kXmp, kXmp + " xmp:Rating=\"1\""), stars(4), two(kXmp, kXmp + " xmp:Rating=\"4\""));
         row("no description", "<rdf:RDF " + kRdf + ">\r\n</rdf:RDF>", stars(4), "<rdf:RDF " + kRdf + "><rdf:Description rdf:about=\"\" " + kXmp + " xmp:Rating=\"4\"/>\r\n</rdf:RDF>");
         row("an rdf:RDF that is an empty tag", "<r:RDF " + QByteArray(kRdf).replace("xmlns:rdf", "xmlns:r") + "/>", stars(4), "<r:RDF " + QByteArray(kRdf).replace("xmlns:rdf", "xmlns:r") + "><r:Description r:about=\"\" " + kXmp + " xmp:Rating=\"4\"/></r:RDF>");
         row("an rdf:RDF without a prefix", "<RDF " + QByteArray(kRdf).replace("xmlns:rdf", "xmlns") + "/>", stars(4), "<RDF " + QByteArray(kRdf).replace("xmlns:rdf", "xmlns") + "><Description " + kXmp + " xmp:Rating=\"4\"/></RDF>");
         row("the file's own line endings", described("a=''\r\n\tb=''"), stars(4), described("a=''\r\n\tb=''\r\n\t" + kXmp + "\r\n\txmp:Rating=\"4\""));
         // Flags
-        row("reject replaces the stars", described(both + R"( xmp:Rating="4")"), flag(Flag::Reject), described(both + R"( xmp:Rating="-1" xmpDM:pick="-1" xmpDM:good="false" )" + kOwn + R"( glancelot:RatingBeforeReject="4")"));
-        row("pick keeps the stars", described(both + R"( xmp:Rating="4" xmpDM:pick="0")"), flag(Flag::Pick), described(both + R"( xmp:Rating="4" xmpDM:pick="1" xmpDM:good="true")"));
-        row("pick ends a rejection", described(both + R"( xmp:Rating="-1" xmpDM:pick="-1" xmpDM:good="False")"), flag(Flag::Pick), described(both + R"( xmp:Rating="0" xmpDM:pick="1" xmpDM:good="true")"));
-        row("no flag, as Lightroom writes it", described(both + R"( xmp:Rating="4" xmpDM:pick="1" xmpDM:good="true")"), flag(Flag::None), described(both + R"( xmp:Rating="4" xmpDM:pick="0")"));
-        row("no flag ends darktable's rejection", described(kXmp + R"( xmp:Rating="-1")"), flag(Flag::None), described(kXmp + R"( xmp:Rating="0")"));
-        row("no flag, and there was none", described(kXmp + R"( xmp:Rating="2")"), flag(Flag::None), described(kXmp + R"( xmp:Rating="2")"));
-        row("no flag leaves a video's good take", described(kMedia + R"( xmpDM:good="true")"), flag(Flag::None), described(kMedia + R"( xmpDM:good="true")"));
-        row("stars end a rejection", described(both + R"( xmp:Rating="-1" xmpDM:pick="-1" xmpDM:good="false")"), stars(3), described(both + R"( xmp:Rating="3" xmpDM:pick="0")"));
-        row("stars keep Lightroom's rejection", described(both + R"( xmp:Rating="4" xmpDM:pick="-1")"), stars(3), described(both + R"( xmp:Rating="3" xmpDM:pick="-1")"));
+        row("reject replaces the stars", described(both + " xmp:Rating=\"4\""), flag(Flag::Reject), described(both + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\" xmpDM:good=\"false\" " + kOwn + " glancelot:RatingBeforeReject=\"4\""));
+        row("pick keeps the stars", described(both + " xmp:Rating=\"4\" xmpDM:pick=\"0\""), flag(Flag::Pick), described(both + " xmp:Rating=\"4\" xmpDM:pick=\"1\" xmpDM:good=\"true\""));
+        row("pick ends a rejection", described(both + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\" xmpDM:good=\"False\""), flag(Flag::Pick), described(both + " xmp:Rating=\"0\" xmpDM:pick=\"1\" xmpDM:good=\"true\""));
+        row("no flag, as Lightroom writes it", described(both + " xmp:Rating=\"4\" xmpDM:pick=\"1\" xmpDM:good=\"true\""), flag(Flag::None), described(both + " xmp:Rating=\"4\" xmpDM:pick=\"0\""));
+        row("no flag ends darktable's rejection", described(kXmp + " xmp:Rating=\"-1\""), flag(Flag::None), described(kXmp + " xmp:Rating=\"0\""));
+        row("no flag, and there was none", described(kXmp + " xmp:Rating=\"2\""), flag(Flag::None), described(kXmp + " xmp:Rating=\"2\""));
+        row("no flag leaves a video's good take", described(kMedia + " xmpDM:good=\"true\""), flag(Flag::None), described(kMedia + " xmpDM:good=\"true\""));
+        row("stars end a rejection", described(both + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\" xmpDM:good=\"false\""), stars(3), described(both + " xmp:Rating=\"3\" xmpDM:pick=\"0\""));
+        row("stars keep Lightroom's rejection", described(both + " xmp:Rating=\"4\" xmpDM:pick=\"-1\""), stars(3), described(both + " xmp:Rating=\"3\" xmpDM:pick=\"-1\""));
         // Labels
         row("label with quotes in single quotes", described(kXmp + " xmp:Label='Red'"), label("a'b\"c<d&e>"), described(kXmp + " xmp:Label='a&#39;b&quot;c&lt;d&amp;e&gt;'"));
         row("a removed attribute", described(kXmp + "\n  xmp:Label=\"Red\"\n  a=\"\""), label({}), described(kXmp + "\n  a=\"\""));
         row("a removed element", described(kXmp, "<b/>\n<xmp:Label>Red</xmp:Label>\n<c/>"), label({}), described(kXmp, "<b/>\n\n<c/>"));
-        row("darktable's list follows", described(kDarktable, list("<rdf:li>0</rdf:li>")), label("Green"), described(kDarktable + " " + kXmp + R"( xmp:Label="Green")", list("<rdf:li>2</rdf:li>")));
-        row("darktable has no orange", described(kDarktable, list("<rdf:li>0</rdf:li>")), label("Orange"), described(kDarktable + " " + kXmp + R"( xmp:Label="Orange")", list("")));
-        row("a cleared label doesn't come back from the list", described(kDarktable + " " + kXmp + R"( xmp:Label="Red")", list("<rdf:li>0</rdf:li>")), label({}), described(kDarktable + " " + kXmp, list("")));
-        row("darktable's empty list stays", described(kDarktable + " " + kXmp + R"( xmp:Label="Red")", list("")), label("Blue"), described(kDarktable + " " + kXmp + R"( xmp:Label="Blue")", list("")));
-        row("all three", described({}), {5, Flag::Pick, QStringLiteral("Red")}, described(" " + kXmp + R"( xmp:Rating="5" xmp:Label="Red" )" + kMedia + R"( xmpDM:pick="1" xmpDM:good="true")").replace("\"\"  xmlns", "\"\" xmlns"));
+        row("darktable's list follows", described(kDarktable, list("<rdf:li>0</rdf:li>")), label("Green"), described(kDarktable + " " + kXmp + " xmp:Label=\"Green\"", list("<rdf:li>2</rdf:li>")));
+        row("darktable has no orange", described(kDarktable, list("<rdf:li>0</rdf:li>")), label("Orange"), described(kDarktable + " " + kXmp + " xmp:Label=\"Orange\"", list("")));
+        row("a cleared label doesn't come back from the list", described(kDarktable + " " + kXmp + " xmp:Label=\"Red\"", list("<rdf:li>0</rdf:li>")), label({}), described(kDarktable + " " + kXmp, list("")));
+        row("darktable's empty list stays", described(kDarktable + " " + kXmp + " xmp:Label=\"Red\"", list("")), label("Blue"), described(kDarktable + " " + kXmp + " xmp:Label=\"Blue\"", list("")));
+        row("all three", described({}), {5, Flag::Pick, QStringLiteral("Red")}, described(" " + kXmp + " xmp:Rating=\"5\" xmp:Label=\"Red\" " + kMedia + " xmpDM:pick=\"1\" xmpDM:good=\"true\"").replace("\"\"  xmlns", "\"\" xmlns"));
     }
     void editTable() {
         QFETCH(QByteArray, before);
@@ -368,7 +371,7 @@ private slots:
     }
     // ---- the stars of a rejected photo
     void rejectedStarsComeBack() {
-        for (const QByteArray& source : {described(kXmp + R"( xmp:Rating="4")"), described(kXmp, "<xmp:Rating>4</xmp:Rating>"), sample("lightroom-attributes")}) {
+        for (const QByteArray& source : {described(kXmp + " xmp:Rating=\"4\""), described(kXmp, "<xmp:Rating>4</xmp:Rating>"), sample("lightroom-attributes")}) {
             const RewriteResult rejected = rewrite(source, flag(Flag::Reject));
             QCOMPARE(rejected.before.stars, 4);
             QCOMPARE(rejected.after.stars, 0);
@@ -430,9 +433,9 @@ private slots:
         QCOMPARE(all.refusal, Refusal::None);
         QVERIFY(all.bytes.size() > source.size());
         QVERIFY(all.bytes.contains("</x:xapmeta>\r\n\r\n\r\n\r\n\r\n<?xpacket end='w'?>"));
-        // White space behind a document without a wrapper is no padding.
-        const QByteArray plain = described(kXmp) + QByteArray(100, ' ') + "\n";
-        QVERIFY(rewrite(plain, stars(1)).bytes.endsWith(QByteArray(100, ' ') + "\n"));
+        // White space behind a document without a whole wrapper is no padding.
+        for (const QByteArray& end : {QByteArray(100, ' ') + "\n", QByteArray(100, ' ') + "\n<?xpacket end='w'?>"})
+            QVERIFY(rewrite(described(kXmp) + end, stars(1)).bytes.endsWith("</rdf:RDF>" + end));
     }
     void refusesAnEditThatWouldLoseSomething_data() {
         QTest::addColumn<QByteArray>("document");
@@ -440,6 +443,7 @@ private slots:
         QTest::addColumn<Refusal>("reason");
         const auto row = [](const char* name, const QByteArray& d, const Edit& e, Refusal r = Refusal::UnsupportedForm) { QTest::newRow(name) << d << e << r; };
         row("a qualifier", described(kXmp, "<xmp:Rating rdf:parseType=\"Resource\"><rdf:value>3</rdf:value></xmp:Rating>"), stars(1));
+        row("a qualifier as an attribute", described(kXmp, "<xmp:Rating xmlns:q=\"q\" q:by=\"me\">3</xmp:Rating>"), stars(1));
         row("a child element", described(kXmp, "<xmp:Label>Red<b/></xmp:Label>"), label("Blue"));
         row("a comment in the value", described(kXmp, "<xmp:Label>Red<!-- mine --></xmp:Label>"), label("Blue"));
         row("a comment in a value to remove", described(kXmp, "<xmp:Label>Red<!-- mine --></xmp:Label>"), label({}));
@@ -473,16 +477,16 @@ private slots:
         if (reason == Refusal::SeveralSubjects) QCOMPARE(read(document).editRefusal, reason); // known before the user tries
     }
     void anotherMarkCanStillBeEdited() {
-        const QByteArray document = described(kXmp + R"( xmp:Rating="1")", "<xmp:Label>Red<!-- mine --></xmp:Label>");
+        const QByteArray document = described(kXmp + " xmp:Rating=\"1\"", "<xmp:Label>Red<!-- mine --></xmp:Label>");
         QCOMPARE(rewrite(document, stars(2)).bytes, QByteArray(document).replace("\"1\"", "\"2\""));
     }
     void reportsConflicts() {
-        QVERIFY(read(described(kXmp + R"( xmp:Rating="1")", "<xmp:Rating>2</xmp:Rating>")).conflicting);
-        QCOMPARE(read(described(kXmp + R"( xmp:Rating="1")", "<xmp:Rating>2</xmp:Rating>")).marks.stars, 1);
-        QVERIFY(!read(described(kXmp + R"( xmp:Rating="1")", "<xmp:Rating>1</xmp:Rating>")).conflicting);
-        QVERIFY(read(described(kXmp + " " + kMedia + R"( xmp:Rating="-1" xmpDM:pick="1")")).conflicting);
+        QVERIFY(read(described(kXmp + " xmp:Rating=\"1\"", "<xmp:Rating>2</xmp:Rating>")).conflicting);
+        QCOMPARE(read(described(kXmp + " xmp:Rating=\"1\"", "<xmp:Rating>2</xmp:Rating>")).marks.stars, 1);
+        QVERIFY(!read(described(kXmp + " xmp:Rating=\"1\"", "<xmp:Rating>1</xmp:Rating>")).conflicting);
+        QVERIFY(read(described(kXmp + " " + kMedia + " xmp:Rating=\"-1\" xmpDM:pick=\"1\"")).conflicting);
         const QByteArray lists = "<darktable:colorlabels><rdf:Seq><rdf:li>0</rdf:li></rdf:Seq></darktable:colorlabels>";
-        const ReadResult labels = read(described(kXmp + " " + kDarktable + R"( xmp:Label="Blue")", lists));
+        const ReadResult labels = read(described(kXmp + " " + kDarktable + " xmp:Label=\"Blue\"", lists));
         QVERIFY(labels.conflicting); // darktable itself prefers xmp:Label
         QCOMPARE(labels.marks.label, Label::Blue);
     }
@@ -501,7 +505,7 @@ private slots:
 
     // ---- files that changed
     void comparesFingerprints() {
-        const QByteArray three = described(kXmp + R"( xmp:Rating="3")"), four = described(kXmp + R"( xmp:Rating="4")");
+        const QByteArray three = described(kXmp + " xmp:Rating=\"3\""), four = described(kXmp + " xmp:Rating=\"4\"");
         QCOMPARE(three.size(), four.size());
         QCOMPARE(compare(fingerprint(three, 7), fingerprint(three, 7)), Change::Same);
         QCOMPARE(compare(fingerprint(three, 7), fingerprint(three, 8)), Change::Touched);
