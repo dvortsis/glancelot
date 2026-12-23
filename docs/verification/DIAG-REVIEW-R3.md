@@ -4,7 +4,7 @@
 - **Reviewed:** `git diff 7064fc94517d98c927e552aaa917a8924982da0d c2eea77663986aa6a382247c006316fb02e5f96b`
 - **Head:** `25417433474ed2cd3b5fd4602262f4fe956e94f7`. After `c2eea77` it changes only `docs/handoff/DIAG-HANDOFF.md`, as stated
 - **Reviewer:** fresh context; implemented none of this packet and wrote neither earlier review
-- **Verdict: CHANGES REQUIRED**
+- **Verdict on that head: CHANGES REQUIRED. Now APPROVED on `ace02e735624b983f4e8f9697340e23aa0abb4de`**, see "Confirmation" at the end
 
 Three of round 2's four findings are closed, and the start-up cost is gone. R2-1 is fixed for a flood that ends before the crash. If other threads keep logging, the text of the crash is written and then pushed out of the log again. Two limits that this depends on can also be removed without a failing test. Both are small fixes.
 
@@ -139,3 +139,28 @@ Green on the head: `ci-ok`, `guard`, both `core` jobs, `fuzz-smoke`, `linux-view
 - The merged tree, beyond the clean merge and reading both `main()` functions.
 - The Linux clean-up of `.tmp` files, beyond reading and the hosted tests.
 - ARM64, the full gate and `docker build`.
+
+## Confirmation
+
+- **Reviewed:** `git diff 25417433474ed2cd3b5fd4602262f4fe956e94f7 ace02e735624b983f4e8f9697340e23aa0abb4de`, by the same reviewer
+- **Verdict: APPROVED** on `ace02e735624b983f4e8f9697340e23aa0abb4de`
+
+The diff changes only `tests/diagnostics_tests.cpp` and the handoff. No shipped code changed.
+
+**R3-1 is accepted by the lead for 1.0. It is not fixed.** Everything important survives up to 100,000 lines a second, and nothing in the app logs that fast. "Known limits" in the handoff says this correctly for a flood that goes on during a crash. It leaves out two smaller parts of the finding, which don't change the decision:
+
+- A backlog of thousands of errors can push out the crash's reason line, even when nothing logs any more.
+- "The crash file is still written" doesn't hold when the dump itself gets stuck. `docs/DIAGNOSTICS.md` names that case.
+
+**R3-2 is closed.** I removed each limit and ran the new tests on Windows:
+
+| Removed | Result |
+| --- | --- |
+| nothing | all of `diagnostics`: `125 passed, 0 failed, 0 skipped`, 40.9 s |
+| nothing, the two new tests five more times | no failure, 2.1 to 2.3 s each |
+| the 250 ms limit in `waitForLog` | `aStuckLogCostsNoCrashFile` fails in 3 of 3 rows: no crash line |
+| the memory limit for errors | `waitingErrorsHaveAMemoryLimit` fails: no number of missing lines |
+
+**Slow machines.** There is no fixed sleep. The tests hold the log's thread, so the result doesn't depend on speed. The deadlines are 30 s for writing the log and 60 s for a child process. The hosted `linux-viewer` job passed on this head.
+
+**Crash dumps.** After every run, those with a limit removed included, the user's crash dump folder had no new file.
