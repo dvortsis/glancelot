@@ -885,6 +885,20 @@
         <source>Shuffle</source>
         <translation>[Shûfflé]</translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln photos selected</source>
+        <translation>
+            <numerusform>[%Ln phõtõs séléçtéd]</numerusform>
+            <numerusform>[%Ln phõtõs séléçtéd]</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln items selected</source>
+        <translation>
+            <numerusform>[%Ln îtéms séléçtéd]</numerusform>
+            <numerusform>[%Ln îtéms séléçtéd]</numerusform>
+        </translation>
+    </message>
     <message>
         <source>No photo open</source>
         <translation>[Ñõ phõtõ õpéñ]</translation>
