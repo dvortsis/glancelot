@@ -520,10 +520,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "changedPhotoNotice"), kWait);
         h.window->setProperty("changedStatus", "This photo changed on disk, and the new version can't be shown. Glancelot can't reach this file. "
             "Check that it still exists, that its drive is connected and that you have permission to open it."); // the longest one
-        QMetaObject::invokeMethod(h.window, "wakeHud");
         const auto rect = [](QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        const bool overflows = scale > 1 && size.width() < 1000; // 540x360 at 200% has too little room between the bars in either view
         auto* notice = named(h.window, "changedPhotoNotice"); auto* scroller = named(h.window, "changedPhotoScroller"); auto* words = named(h.window, "changedPhotoText");
         const auto problem = [&]() -> QString {
+            QMetaObject::invokeMethod(h.window, "wakeHud"); // the room is what the bars leave, so they stay while it is measured
+            if (!both && !shown(h, "filmstripList")) return "the filmstrip is not back";
+            if ((scroller->property("contentHeight").toReal() > scroller->height() + 0.5) != overflows) return overflows ? "nothing to scroll" : "the text needs scrolling";
             if (words->height() + 0.5 < words->property("contentHeight").toReal() || words->width() + 0.5 < words->property("contentWidth").toReal()) return "the text is clipped";
             if (!QRectF(0, 0, size.width(), rect(button(h, "Info")).top()).contains(rect(notice))) return "the message is under the bottom bar or outside the window";
             if (shown(h, "filmstripList") && rect(notice).intersects(rect(named(h.window, "filmstripList")))) return "the message is under the filmstrip";
@@ -534,8 +537,6 @@ private slots:
             return {};
         };
         QTRY_VERIFY2_WITH_TIMEOUT(problem().isEmpty(), qPrintable(problem()), 10000);
-        const bool overflows = scroller->property("contentHeight").toReal() > scroller->height() + 0.5;
-        QCOMPARE(overflows, scale > 1 && size.width() < 1000); // 540x360 at 200% has too little room in either view
         if (overflows) { // and there it is plain to see that more text follows
             auto* bar = named(h.window, "changedPhotoScrollBar"); QVERIFY(bar);
             auto* thumb = bar->property("contentItem").value<QQuickItem*>(); QVERIFY(thumb);
@@ -545,7 +546,7 @@ private slots:
         QVERIFY(shot(h, QString("changed-") + QTest::currentDataTag()));
         QCOMPARE(scroller->property("interactive").toBool(), overflows);
         if (!overflows) return;
-        scroller->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h.window, Qt::Key_Down); // and without a pointer
+        QMetaObject::invokeMethod(h.window, "wakeHud"); scroller->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h.window, Qt::Key_Down); // and without a pointer
         QTRY_VERIFY_WITH_TIMEOUT(scroller->property("contentY").toReal() > 0, 10000); QCOMPARE(h.viewer.filePath(), QFileInfo(folder.bad).absoluteFilePath());
     }
     void bothViewKeepsItsError() {
