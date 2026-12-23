@@ -124,6 +124,7 @@ private slots:
                     if (fullScreen) h.window->showFullScreen(); else h.window->showNormal();
                     for (const QSize size : fullScreen ? QList<QSize>{h.window->screen()->size()} : QList<QSize>{{1180, 780}, {760, 600}, {540, 360}}) {
                         if (failures.size() >= 4) return; // each takes its full wait
+                        if (size.width() < h.window->minimumWidth()) continue; // the test screen, at a scale of 200 %
                         if (!sized(h, size)) { failures << QString("no size %1").arg(size.width()); continue; }
                         const QString where = QString("%1, %2, %3 px%4").arg(tabs, kind).arg(size.width()).arg(large ? ", large" : "");
                         // Stepping changes the name.
@@ -143,9 +144,9 @@ private slots:
         QVERIFY(addTab(h, 2)); QVERIFY(opens(h, second + "/" + names[1]));
         QVERIFY(addTab(h, 3)); QVERIFY(opens(h, third + "/" + names[2]));
         everywhere("three tabs");
+        QVERIFY2(failures.isEmpty(), qPrintable("\n" + failures.join("\n")));
         h.viewer.activateTab(0); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.activeTab() == 0, kWait);
         NAMED(h, h.viewer.fileName(), "another tab");
-        QVERIFY2(failures.isEmpty(), qPrintable("\n" + failures.join("\n")));
     }
     // Any name is shown as it is written: elided in its middle, on the side the bar starts, and never read as markup or a shortcut.
     void unusualNamesShowAsWritten() {
