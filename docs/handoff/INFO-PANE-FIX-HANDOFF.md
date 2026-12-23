@@ -103,6 +103,8 @@ Neighbours, once each:
 100% tests passed out of 4
 ```
 
+After `main` was merged in, `info_pane_ui` and `metadata` passed again, 2 of 2. The hosted full suite passed on Windows and Linux on `a76c220`, which has the final product code of this branch.
+
 Failure and cancellation cases: a locked and a frozen layout, a detached inspector, a restart with the pane open and closed, a blank keyword ahead of the XMP ones.
 
 ## Grant check
