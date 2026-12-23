@@ -2740,6 +2740,10 @@
         <translation>[Whéél béhàvîõr çhàñgéd fõr thîs séssîõñ; séttîñgs çõûld ñõt bé sàvéd.]</translation>
     </message>
     <message>
+        <source>The part of Glancelot that reads photos is from another version. Install Glancelot again.</source>
+        <translation>[Thé pàrt õf Glàñçélõt thàt réàds phõtõs îs frõm àñõthér vérsîõñ. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
         <source>This tab&apos;s folder is unavailable: %1. Retry when it is back, or open another photo.</source>
         <translation>[Thîs tàb&apos;s fõldér îs ûñàvàîlàblé: %1. Rétrý whéñ ît îs bàçk, õr õpéñ àñõthér phõtõ.]</translation>
     </message>

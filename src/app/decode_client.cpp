@@ -1,5 +1,6 @@
 #include "decode_client.hpp"
 #include "fs_source_token.hpp"
+#include "../worker/decode_protocol.hpp"
 #include <QColorSpace>
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -53,6 +54,8 @@ std::optional<QString> DecodeClient::responseSourceToken(const QJsonObject& mess
 }
 
 void DecodeClient::start(Request next,Handlers nextHandlers) {
+    // Retires what is still running, with its lease and buffers, and forgets output left over from a session that ended.
+    cancel(process?ioChanged:std::function<void()>{});
     request=std::move(next);
     handlers=std::make_shared<const Handlers>(std::move(nextHandlers));
     process=new QProcess(owner);
@@ -64,6 +67,7 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
         if(!admission){fail(DecodeFailure::Admission);return;}
         lease=std::move(admission);
         if(ioChanged)ioChanged();
+        if(!owns(candidate))return;
     }
     QObject::connect(candidate,&QProcess::started,owner,[this,candidate]{
         if(!current(candidate))return;
@@ -78,6 +82,7 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
     });
     QObject::connect(candidate,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),owner,[this,candidate](int code,QProcess::ExitStatus exit){
         if(!current(candidate))return;
+        deadline.stop(); // nothing is left to time out, whether or not the caller is waiting for this session
         lease.reset();
         process=nullptr;transfer.reset();candidate->deleteLater();
         const auto keep=handlers;
@@ -118,6 +123,8 @@ void DecodeClient::readOutput(QProcess* candidate) {
         QJsonParseError parse;
         const auto message=QJsonDocument::fromJson(line,&parse).object();
         if(parse.error!=QJsonParseError::NoError){fail(DecodeFailure::InvalidResponse);return;}
+        // Before anything else, an error included: a worker of another version refuses arguments it doesn't know.
+        if(message.value("protocol").toInt()!=kDecodeProtocolVersion){fail(DecodeFailure::ProtocolMismatch);return;}
         const auto phase=message.value("phase").toString();
         if(phase=="error"){fail(DecodeFailure::WorkerError,message.value("error").toString());return;}
         if(request.revisionOnly) {
@@ -154,11 +161,13 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     }
     const auto keep=handlers;
     if(keep->fits&&!keep->fits(bytes,memoryAllowance())){fail(DecodeFailure::Headroom);return false;}
+    if(!owns(candidate))return false;
     auto admission=admitIoJob(request.priority,bytes,request.file);
     if(!current(candidate))return false;
     if(!admission){fail(DecodeFailure::Admission);return false;}
     lease=std::move(admission);
     if(ioChanged)ioChanged();
+    if(!owns(candidate))return false;
     transfer=std::make_unique<TransferSegment>(newTransferKey());
     if(!transfer->create(bytes)){fail(DecodeFailure::TransferBuffer,transfer->errorString());return false;}
     admittedBytes=bytes;

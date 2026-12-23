@@ -884,6 +884,7 @@ struct ViewerController::Private {
             switch(failure) {
             case DecodeFailure::ControlLimit: fail("Decoder exceeded the control-message limit."); return;
             case DecodeFailure::InvalidResponse: fail("Invalid decoder response."); return;
+            case DecodeFailure::ProtocolMismatch: fail(QCoreApplication::translate("Status","The part of Glancelot that reads photos is from another version. Install Glancelot again.")); return;
             // the decoder process speaks English; the viewer translates its fixed messages
             case DecodeFailure::WorkerError: fail(QCoreApplication::translate("Decoder",detail.toUtf8().constData())); return;
             case DecodeFailure::InvalidRevision: fail("Invalid source revision response."); return;

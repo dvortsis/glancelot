@@ -11,8 +11,10 @@
 #include <cstdlib>
 #include <cstring>
 #include "../src/app/transfer_segment.hpp"
+#include "../src/worker/decode_protocol.hpp"
 
-static bool send(const QJsonObject& object) {
+static bool send(QJsonObject object) {
+    object["protocol"]=glancelot::detail::kDecodeProtocolVersion;
     const auto bytes=QJsonDocument(object).toJson(QJsonDocument::Compact)+'\n';
     return std::fwrite(bytes.constData(),1,size_t(bytes.size()),stdout)==size_t(bytes.size())&&std::fflush(stdout)==0;
 }

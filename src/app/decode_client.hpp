@@ -25,6 +25,7 @@ namespace glancelot::detail {
 enum class DecodeFailure {
     ControlLimit,       // more than kMaxControlBytes of unterminated or buffered control output
     InvalidResponse,    // a line that is not a JSON object
+    ProtocolMismatch,   // the worker is of another version (src/worker/decode_protocol.hpp)
     WorkerError,        // phase "error"; detail is the worker's fixed English message
     InvalidRevision,    // revision mode: not a "revision" reply with a valid token
     InvalidAllocation,  // probe geometry or byte count out of bounds, or a second probe
@@ -81,6 +82,7 @@ public:
     DecodeClient& operator=(const DecodeClient&)=delete;
 
     void setDeadline(int milliseconds) { deadline.setInterval(milliseconds); }
+    // Safe at any time, also from inside a handler: a session that is still live is retired first, as cancel() does.
     void start(Request request,Handlers handlers);
     // Retires the process (kill; the lease and transfer segment are held until it has stopped, then released
     // runs on the owner's thread) and clears this session's buffers. No-op for the process when none runs.

@@ -17,6 +17,7 @@
 #include "../app/hdr_color_range.hpp"
 #include "../app/image_formats.hpp"
 #include "../app/transfer_segment.hpp"
+#include "decode_protocol.hpp"
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <fcntl.h>
@@ -29,7 +30,9 @@ void send(const QJsonObject& value) {
     std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stdout);
     std::fflush(stdout);
 }
-int fail(const QString& message) { send({{"phase", "error"}, {"error", message}}); return 1; }
+// A message of the photo protocol: like every one of them, it names the protocol's version.
+void reply(QJsonObject value) { value["protocol"] = glancelot::detail::kDecodeProtocolVersion; send(value); }
+int fail(const QString& message) { reply({{"phase", "error"}, {"error", message}}); return 1; }
 bool openShared(QFile& file, const QString& path) {
 #ifdef Q_OS_WIN
     HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ,
@@ -158,7 +161,7 @@ int main(int argc, char** argv) {
     if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
     if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
         if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
-        send({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});
+        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});
         return 0;
     }
     if (app.arguments().size() != 2) return fail("Expected one image path.");
@@ -190,7 +193,7 @@ int main(int argc, char** argv) {
         const qint64 capacity = qint64(size.width()) * size.height() * 4;
         if (capacity <= 0 || capacity > 256LL*1024*1024) return fail("RAW preview exceeds the 256 MiB decoded-image limit.");
 
-        send({{"phase", "probe"}, {"width", size.width()}, {"height", size.height()}, {"bytes", double(capacity)}, {"extractUs", double(extractUs)}});
+        reply({{"phase", "probe"}, {"width", size.width()}, {"height", size.height()}, {"bytes", double(capacity)}, {"extractUs", double(extractUs)}});
 
         char request[4096]{};
         if (!std::fgets(request, sizeof(request), stdin)) return fail("Decode was cancelled before memory admission.");
@@ -217,7 +220,7 @@ int main(int argc, char** argv) {
         if(initialRevision.known&&initialRevision!=finalRevision)
             return fail("Source revision changed while decoding; retry when the writer finishes.");
         const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
-        send({{"phase", "decoded"}, {"width", image.width()}, {"height", image.height()}, {"stride", image.width()*4},
+        reply({{"phase", "decoded"}, {"width", image.width()}, {"height", image.height()}, {"stride", image.width()*4},
               {"color", tagged ? "Embedded profile converted to sRGB" : "RAW embedded preview sRGB"},
               {"extractUs", double(extractUs)}, {"sourceToken",verifiedToken}});
         if (!std::fgets(request, sizeof(request), stdin)) return 1;
@@ -237,7 +240,7 @@ int main(int argc, char** argv) {
     if (!size.isValid() || size.width() > 32768 || size.height() > 32768) return fail("Invalid or unsupported image dimensions.");
     const qint64 capacity = qint64(size.width()) * size.height() * 4;
     if (capacity <= 0 || capacity > 256LL*1024*1024) return fail("Image exceeds the 256 MiB decoded-image limit.");
-    send({{"phase", "probe"}, {"width", size.width()}, {"height", size.height()}, {"bytes", double(capacity)}});
+    reply({{"phase", "probe"}, {"width", size.width()}, {"height", size.height()}, {"bytes", double(capacity)}});
     char request[4096]{};
     if (!std::fgets(request, sizeof(request), stdin)) return fail("Decode was cancelled before memory admission.");
     QJsonParseError parseError;
@@ -264,7 +267,7 @@ int main(int argc, char** argv) {
     if(initialRevision.known&&initialRevision!=finalRevision)
         return fail("Source revision changed while decoding; retry when the writer finishes.");
     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
-    send({{"phase", "decoded"}, {"width", image.width()}, {"height", image.height()}, {"stride", image.width()*4},
+    reply({{"phase", "decoded"}, {"width", image.width()}, {"height", image.height()}, {"stride", image.width()*4},
           {"color", tagged ? "Embedded profile converted to sRGB" : "Untagged source assumed sRGB"}, {"sourceToken",verifiedToken}});
     // Parent copies the immutable pixels before acknowledging. No original file handle is held here.
     if (!std::fgets(request, sizeof(request), stdin)) return 1;
