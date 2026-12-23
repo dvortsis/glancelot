@@ -21,20 +21,21 @@ Work only in `explorer-test`.
 1. Drag `photo-01.jpg` from `explorer-test` onto the Glancelot window.
 2. Click the picture once.
 3. Press **G** to show the folder grid.
-4. Click `photo-02.jpg` once.
-5. Check that `photo-02.jpg` is selected, that no other file is, and that the folder shown is `explorer-test`. If not, stop here and note a fail.
-6. Press **Delete** to delete `photo-02.jpg`.
-7. Check that the question names `photo-02.jpg` and nothing else. If not, press **Escape**, stop and note a fail.
-8. Select **Cancel**.
+4. If the folder panel isn't visible, press **Ctrl+B**. The path field at its top shows the open folder.
+5. Click `photo-02.jpg` once.
+6. Check that `photo-02.jpg` is selected, that no other file is, and that the path in the folder panel ends in `explorer-test`. If not, stop here and note a fail.
+7. Press **Delete** to delete `photo-02.jpg`.
+8. Check that the question names `photo-02.jpg` and nothing else. If not, press **Escape**, stop and note a fail.
+9. Select **Cancel**.
 
 **You should see:** the question "Move this file to the Recycle Bin?" and, after Cancel, the file still in Explorer.
 
-9. Click `photo-02.jpg` once and check again that only this file is selected. If not, stop.
-10. Press **Delete** to delete `photo-02.jpg`.
-11. Check that the question names `photo-02.jpg` and nothing else. If not, press **Escape** and stop.
-12. Select **Move to Recycle Bin**.
-13. Open the Recycle Bin on your desktop.
-14. Right-click `photo-02.jpg` there and select **Restore**.
+10. Click `photo-02.jpg` once and check again that only this file is selected. If not, stop.
+11. Press **Delete** to delete `photo-02.jpg`.
+12. Check that the question names `photo-02.jpg` and nothing else. If not, press **Escape** and stop.
+13. Select **Move to Recycle Bin**.
+14. Open the Recycle Bin on your desktop.
+15. Right-click `photo-02.jpg` there and select **Restore**.
 
 **You should see:** the file leaves the grid and is in the Recycle Bin. After Restore it's back in `explorer-test`, and within a few seconds back in the grid. The other files never change.
 

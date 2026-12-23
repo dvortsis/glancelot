@@ -46,21 +46,23 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 1. Drag `photo-11.jpg` from `C:\GlancelotTest\storage` onto the window.
 2. Click the picture once.
-3. Press **G** and click `photo-11.jpg`.
-4. Check that `photo-11.jpg` is selected, that no other file is, and that the folder shown is `storage`. If not, stop here and note a fail.
-5. Press **Ctrl+X** (Cut selected files). This marks `photo-11.jpg` for moving.
-6. Drag `photo-01.jpg` from `glancelot-usb` on the stick onto the window.
-7. Click the picture once.
-8. Check that the picture shows the number 1. Press **G** and check that the grid shows the folder `glancelot-usb`. If not, stop here and note a fail.
-9. Press **Ctrl+V**. This moves `photo-11.jpg` to the stick.
+3. Press **G** for the grid.
+4. If the folder panel isn't visible, press **Ctrl+B**. The path field at its top shows the open folder.
+5. Click `photo-11.jpg`.
+6. Check that `photo-11.jpg` is selected, that no other file is, and that the path in the folder panel ends in `storage`. If not, stop here and note a fail.
+7. Press **Ctrl+X** (Cut selected files). This marks `photo-11.jpg` for moving.
+8. Drag `photo-01.jpg` from `glancelot-usb` on the stick onto the window.
+9. Click the picture once.
+10. Check that the picture shows the number 1. Press **G**, and check that the path in the folder panel ends in `glancelot-usb`. If not, stop here and note a fail.
+11. Press **Ctrl+V**. This moves `photo-11.jpg` to the stick.
 
 **You should see:** `photo-11.jpg` on the stick, and no longer in `storage`. There is no question, because nothing with that name was there.
 
-10. Click `photo-11.jpg` in the grid.
-11. Check that `photo-11.jpg` is selected, that no other file is, and that the folder shown is `glancelot-usb`. If not, stop here and note a fail.
-12. Press **Delete** to delete `photo-11.jpg`.
-13. Check that the question names `photo-11.jpg` and nothing else. If not, press **Escape** and stop.
-14. Select **Move to Recycle Bin**.
+12. Click `photo-11.jpg` in the grid.
+13. Check that `photo-11.jpg` is selected, that no other file is, and that the path in the folder panel ends in `glancelot-usb`. If not, stop here and note a fail.
+14. Press **Delete** to delete `photo-11.jpg`.
+15. Check that the question names `photo-11.jpg` and nothing else. If not, press **Escape** and stop.
+16. Select **Move to Recycle Bin**.
 
 **You should see:** most USB sticks have no Recycle Bin. Then Glancelot says "This drive has no Recycle Bin that can take it, so it was left in place. Nothing was deleted.", and the file is still on the stick. If the stick has a Recycle Bin, the file is in it. A file that is gone for good is a fail.
 
@@ -95,21 +97,22 @@ The rest is for checks 3 and 4 only. It uses copies of about 200 photos of your 
 
 6. Copy `C:\GlancelotTest\storage\photo-12.jpg` into `many` on the share.
 7. In Glancelot, press **G** for the grid. If `photo-12.jpg` isn't there, press **F5**.
-8. Click `photo-12.jpg`.
-9. Check that `photo-12.jpg` is selected, that no other file is, and that the folder shown is `many` on the share. If not, stop here and note a fail.
-10. Press **Delete** to delete `photo-12.jpg`.
-11. Check that the question names `photo-12.jpg` and nothing else. If not, press **Escape** and stop.
-12. Select **Move to Recycle Bin**.
+8. If the folder panel isn't visible, press **Ctrl+B**. The path field at its top shows the open folder.
+9. Click `photo-12.jpg`.
+10. Check that `photo-12.jpg` is selected, that no other file is, and that the path in the folder panel ends in `many`. If not, stop here and note a fail.
+11. Press **Delete** to delete `photo-12.jpg`.
+12. Check that the question names `photo-12.jpg` and nothing else. If not, press **Escape** and stop.
+13. Select **Move to Recycle Bin**.
 
 **You should see:** the same as on the stick: the file is left in place, with a message. A file that is gone for good is a fail.
 
-13. Double-click any photo to go back to the photo view.
-14. Disconnect the network: pull the cable or turn Wi-Fi off.
-15. Press the **Right** arrow key a few times. Wait up to a minute.
+14. Double-click any photo to go back to the photo view.
+15. Disconnect the network: pull the cable or turn Wi-Fi off.
+16. Press the **Right** arrow key a few times. Wait up to a minute.
 
 **You should see:** a message, such as "Opening this photo timed out. Its drive may be slow or disconnected." You can still open Settings and close the window meanwhile.
 
-16. Connect the network again, wait until Explorer shows the share, and press **F5**.
+17. Connect the network again, wait until Explorer shows the share, and press **F5**.
 
 **You should see:** the photos again.
 

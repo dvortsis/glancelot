@@ -39,7 +39,7 @@ Keep 150% and the smallest window.
 1. Press **Ctrl+,** and go through **Appearance**, **Viewing**, **Browsing**, **Controls** and **About**. Scroll to the end of each.
 2. Close Settings with **Escape**.
 3. Press **G** and click `photo-02.jpg`.
-4. Check that `photo-02.jpg` is selected, that no other file is, and that the folder shown is `text-test`. If not, stop here and note a fail.
+4. Check that `photo-02.jpg` is selected, that no other file is, and that the grid holds only `photo-01.jpg` and `photo-02.jpg`. If not, stop here and note a fail.
 5. Press **F2** (Rename). Look at the question for `photo-02.jpg`, and press **Escape**.
 6. Check that only `photo-02.jpg` is still selected. If not, stop.
 7. Press **Delete**. Look at the question for `photo-02.jpg`, and press **Escape**.
