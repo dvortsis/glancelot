@@ -3,33 +3,118 @@
 #include <QAccessibleActionInterface>
 #include <QSignalSpy>
 #include <QTest>
+#include <mutex>
 #include <qpa/qwindowsysteminterface.h>
 
 // A1 F016 in the shipped ui/Main.qml. The folder holds one real photo so the viewer can open it; the seam supplies the
 // grid's rows, arriving backwards so the definitive order really moves every row.
 namespace {
 constexpr int kRows = 3000, kHeldAfter = 1024;
+void runPlacements();
+// Starting the window takes seconds and listing a folder a fraction of one, so the rows of one table share a window. Each
+// row opens a folder of its own in it, as a user would.
+struct TableWindow {
+    struct Source { std::mutex lock; directory_scan::Enumerator list; };
+    static inline std::unique_ptr<TableWindow> current;
+    static inline std::vector<std::unique_ptr<Media>> folders; // kept as long as the window, which watches them
+    const QByteArray table{QTest::currentTestFunction()};
+    const int heldAfter, batchRows;
+    std::shared_ptr<Source> source{std::make_shared<Source>()};
+    SeamScope seam;
+    std::unique_ptr<Harness> h;
+    QVariantMap fresh; // what the window's first row started from
+    TableWindow(int held, int batch) : heldAfter(held), batchRows(batch), seam(nullptr, batch) {
+        directory_scan::testSeam.enumerator = enumerated(source); // which the model takes as it starts
+        h = std::make_unique<Harness>();
+    }
+    static void close() { current.reset(); folders.clear(); }
+    static Media& newFolder() { return *folders.emplace_back(std::make_unique<Media>(1, QSize(64, 48))); }
+    // The seam's source is read once per window. This one asks for the row's folder at each listing.
+    static directory_scan::Enumerator enumerated(const std::shared_ptr<Source>& source) {
+        return [source](const std::filesystem::path& d, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
+            directory_scan::Enumerator list;
+            { const std::lock_guard held(source->lock); list = source->list; }
+            return list(d, hidden, cancel, limit, sink);
+        };
+    }
+    void lists(const FakeFolder& folder) { const std::lock_guard held(source->lock); source->list = folder.enumerator(); }
+    QQuickItem* grid() const { return h->window->findChild<QQuickItem*>("photoGrid"); }
+    QQuickItem* view() const { return h->window->findChild<QQuickItem*>("photoGridView"); }
+    // Undoes what a row can change and a user would have to undo, and leaves the grid, which forgets the rest.
+    bool leaveTheGrid() {
+        QObject* menu = h->object("gridContextMenu");
+        QMetaObject::invokeMethod(menu, "close");
+        if (h->window->property("modalOpen").toBool()) QTest::keyClick(h->window, Qt::Key_Escape);
+        QMetaObject::invokeMethod(view(), "cancelFlick");
+        h->fileGrid.clearFilter(); h->fileGrid.setFilterPersistent(false);
+        for (const char* name : {"details", "bucketIndex"}) grid()->setProperty(name, fresh.value(QString("photoGrid.") + name));
+        const auto left = [&] { return !h->window->property("modalOpen").toBool() && !menu->property("visible").toBool() && !grid()->isVisible() && h->fileGrid.count() == 0; };
+        if (!QTest::qWaitFor([&] { return !h->window->property("modalOpen").toBool(); }, 10000)) return false;
+        if (grid()->isVisible()) h->viewer.trigger("grid");
+        const bool done = QTest::qWaitFor(left, 10000);
+        runPlacements();
+        return done;
+    }
+    // Every plain property of the grid, its view, its model and the window, and whether the grid's object properties are
+    // set. `folder` is written as "<folder>". Left out are counters, which only go up, and a flag that is up for a moment.
+    QVariantMap state(const QString& folder) const {
+        static const QStringList leftOut{"fileGrid.epoch", "photoGrid.pressCount", "window.monitorGeneration", "window.viewportSyncQueued"};
+        QVariantMap all;
+        for (const auto& [name, object] : {std::pair<QString, QObject*>{"photoGrid", grid()}, {"view", view()}, {"window", h->window}, {"fileGrid", &h->fileGrid}}) {
+            const QMetaObject* meta = object->metaObject();
+            for (int i = 0; i < meta->propertyCount(); ++i) {
+                const QString key = name + '.' + meta->property(i).name();
+                if (leftOut.contains(key)) continue;
+                const QVariant value = meta->property(i).read(object);
+                if (value.canConvert<QJSValue>()) all[key] = value.value<QJSValue>().isNull() || value.value<QJSValue>().isUndefined() ? "null" : "set";
+                else if (value.canConvert<QString>()) all[key] = value.toString().replace(folder, "<folder>");
+            }
+        }
+        return all;
+    }
+    // A row must not lean on the one before it.
+    bool isLikeNew(const QString& folder) const {
+        QStringList different;
+        const bool same = QTest::qWaitFor([&] {
+            different.clear();
+            const QVariantMap now = state(folder);
+            for (auto it = fresh.cbegin(); it != fresh.cend(); ++it) if (now.value(it.key()) != it.value()) different << it.key() + ": " + now.value(it.key()).toString() + ", not " + it.value().toString();
+            return different.isEmpty();
+        }, 10000);
+        if (!same) qWarning().noquote() << "left over from an earlier row:" << different.join("; ");
+        return same;
+    }
+};
 struct ArrivalFixture {
-    Media media{1, QSize(64, 48)};
+    Media& media{TableWindow::newFolder()};
     FakeFolder folder;
     int photoAt{2500}; // arrival position of the real photo's row
     int heldAfter{kHeldAfter}, batchRows{64}, total{kRows};
     std::function<QString(int)> customName;
-    std::unique_ptr<SeamScope> seam;
-    std::unique_ptr<Harness> h;
+    Harness* h{};
     bool start() {
         folder.total = total; folder.heldAfter = folder.steps ? -1 : heldAfter;
         folder.name = [photo = photoAt](int i) { return i == photo ? QString("p1.png") : QString("f%1.txt").arg(kRows - i, 5, 10, QChar('0')); };
         if (customName) folder.name = customName;
-        seam = std::make_unique<SeamScope>(&folder, batchRows);
-        h = std::make_unique<Harness>();
-        if (!h->window) return false;
+        auto& window = TableWindow::current;
+        const bool reused = window && window->table == QTest::currentTestFunction() && window->heldAfter == heldAfter && window->batchRows == batchRows;
+        if (!reused) { window.reset(); window = std::make_unique<TableWindow>(heldAfter, batchRows); }
+        h = window->h.get();
+        if (!h->window || (reused && !window->leaveTheGrid())) return false;
+        window->lists(folder);
         h->window->resize(1180, 780);
         h->viewer.setFilmstripVisible(false);
         h->viewer.open(media.path(0));
         h->viewer.trigger("grid");
         h->window->requestActivate();
-        return QTest::qWaitFor([&] { return h->viewer.imageReady() && h->fileGrid.count() == heldAfter && h->fileGrid.loading() && view() && view()->property("count").toInt() == heldAfter; }, 15000);
+        const auto listed = [&] {
+            return h->viewer.filePath() == media.path(0) && h->viewer.imageReady() && h->fileGrid.directory() == media.dir.path()
+                && h->fileGrid.count() == heldAfter && h->fileGrid.loading() && view() && view()->property("count").toInt() == heldAfter;
+        };
+        if (!QTest::qWaitFor(listed, 15000)) return false;
+        if (reused) return window->isLikeNew(media.dir.path());
+        window->fresh = window->state(media.dir.path());
+        return true;
     }
     // Rows then arrive only as step() lets them. Each step of 64 brings `foldersPerStep` folders, which go above every file.
     bool startStepped(int foldersPerStep, int photo = 2999) {
@@ -237,13 +322,6 @@ struct RowsMove {
     int folders; // that one tick brings, or 0 for the definitive order
     int scroll;
     bool filter;
-    static void rows() {
-        QTest::addColumn<int>("folders"); QTest::addColumn<int>("scroll"); QTest::addColumn<bool>("filter");
-        for (const int scroll : {0, 600}) {
-            for (const int n : {1, 3, 6, 10}) QTest::addRow("tick of %d folders, row %d", n, scroll) << n << scroll << false;
-            for (const bool filter : {false, true}) QTest::addRow("definitive order, row %d%s", scroll, filter ? ", filter" : "") << 0 << scroll << filter;
-        }
-    }
     bool prepare(ArrivalFixture& f) const {
         if (!f.startStepped(folders) || !f.readyForInput()) return false;
         if (filter) f.h->fileGrid.setFilter("0", true); // every name but the photo's
@@ -266,6 +344,9 @@ class PerfEnumUiTests : public QObject {
     Q_OBJECT
     QTemporaryDir config;
 private slots:
+    void init() { if (TableWindow::current && TableWindow::current->table != QTest::currentTestFunction()) TableWindow::close(); }
+    void cleanup() { if (QTest::currentTestFailed()) TableWindow::close(); }
+    void cleanupTestCase() { TableWindow::close(); }
     void initTestCase() {
         QVERIFY(config.isValid()); qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
         QQuickStyle::setStyle("Basic");
@@ -1128,65 +1209,38 @@ private slots:
         probes.released->store(true);
         QTRY_VERIFY_WITH_TIMEOUT(!h.fileGrid.loading(), 10000);
     }
-    // R5-B1: rows that move under a still pointer must not change which file a click acts on.
-    void aClickSelectsTheFileThatWasPressed_data() { RowsMove::rows(); }
-    void aClickSelectsTheFileThatWasPressed() {
-        QFETCH(int, folders); QFETCH(int, scroll); QFETCH(bool, filter);
-        const RowsMove rows{folders, scroll, filter};
-        ArrivalFixture f; QVERIFY(rows.prepare(f));
-        Mouse mouse(f);
-        const QPoint at = mouse.inView(0.42, 0.45);
-        const QString pressed = mouse.fileAt(at); QVERIFY(!pressed.isEmpty());
-        mouse.press(at);
-        QVERIFY(rows.happens(f));
-        if (folders != 6) QVERIFY(mouse.fileAt(at) != pressed); // or this proves nothing; six fill a line, so nothing moves
-        mouse.move(at + QPoint(1, 0)); // a hand is never quite still
-        mouse.release(at + QPoint(1, 0));
-        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{pressed});
-        QCOMPARE(f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow()), pressed);
+    // R5-B1: rows that move under a still pointer must not change which file a click acts on, or a double-click opens. The
+    // definitive order at the top without a filter is in aPressDecides.
+    void movingRowsDoNotChangeTheFile_data() {
+        QTest::addColumn<int>("folders"); QTest::addColumn<int>("scroll"); QTest::addColumn<bool>("filter"); QTest::addColumn<bool>("twice");
+        for (const bool twice : {false, true}) for (const int scroll : {0, 600}) {
+            const char* act = twice ? "double-click" : "click";
+            for (const int n : {1, 3, 6, 10}) QTest::addRow("tick of %d folders, row %d, %s", n, scroll, act) << n << scroll << false << twice;
+            for (const bool filter : {false, true}) if (scroll || filter)
+                QTest::addRow("definitive order, row %d%s, %s", scroll, filter ? ", filter" : "", act) << 0 << scroll << filter << twice;
+        }
     }
-    void aDoubleClickOpensTheFileOfItsFirstClick_data() { RowsMove::rows(); }
-    void aDoubleClickOpensTheFileOfItsFirstClick() {
-        QFETCH(int, folders); QFETCH(int, scroll); QFETCH(bool, filter);
+    void movingRowsDoNotChangeTheFile() {
+        QFETCH(int, folders); QFETCH(int, scroll); QFETCH(bool, filter); QFETCH(bool, twice);
         const RowsMove rows{folders, scroll, filter};
         ArrivalFixture f; QVERIFY(rows.prepare(f));
         Mouse mouse(f);
         QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
         const QPoint at = mouse.inView(0.42, 0.45);
-        const QString clicked = mouse.fileAt(at); QVERIFY(!clicked.isEmpty());
-        mouse.click(at);
-        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{clicked});
+        const QString file = mouse.fileAt(at); QVERIFY(!file.isEmpty());
+        if (twice) { mouse.click(at); QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{file}); } else mouse.press(at);
         QVERIFY(rows.happens(f));
-        if (folders != 6) QVERIFY(mouse.fileAt(at) != clicked);
-        mouse.click(at);
-        QCOMPARE(opened.size(), 1);
-        QCOMPARE(opened.first().first().toString(), clicked);
-    }
-    // Ctrl adds the pressed file, and Shift reaches from the anchor to it.
-    void modifiersApplyToTheFileThatWasPressed_data() {
-        QTest::addColumn<bool>("range");
-        QTest::newRow("Ctrl") << false;
-        QTest::newRow("Shift") << true;
-    }
-    void modifiersApplyToTheFileThatWasPressed() {
-        QFETCH(bool, range);
-        const RowsMove rows{0, 0, false}; // the definitive order
-        ArrivalFixture f; QVERIFY(rows.prepare(f));
-        Mouse mouse(f);
-        const QPoint first = mouse.inView(0.08, 0.1), second = mouse.inView(0.42, 0.45);
-        const QString anchor = mouse.fileAt(first), pressed = mouse.fileAt(second);
-        QVERIFY(!anchor.isEmpty() && !pressed.isEmpty() && anchor != pressed);
-        mouse.click(first);
-        const auto mods = range ? Qt::ShiftModifier : Qt::ControlModifier;
-        mouse.press(second, Qt::LeftButton, mods);
-        QVERIFY(rows.happens(f));
-        QVERIFY(mouse.fileAt(second) != pressed);
-        mouse.release(second, Qt::LeftButton, mods);
-        const auto& grid = f.h->fileGrid;
-        const int from = grid.rowOf(anchor), to = grid.rowOf(pressed);
-        QStringList expected;
-        for (int row = std::min(from, to); row <= std::max(from, to); ++row) if (range || row == from || row == to) expected << grid.pathAt(row);
-        QCOMPARE(grid.selectedPaths(), expected);
+        if (folders != 6) QVERIFY(mouse.fileAt(at) != file); // or this proves nothing; six fill a line, so nothing moves
+        if (twice) {
+            mouse.click(at);
+            QCOMPARE(opened.size(), 1);
+            QCOMPARE(opened.first().first().toString(), file);
+            return;
+        }
+        mouse.move(at + QPoint(1, 0)); // a hand is never quite still
+        mouse.release(at + QPoint(1, 0));
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{file});
+        QCOMPARE(f.h->fileGrid.pathAt(f.h->fileGrid.cursorRow()), file);
     }
     // The pressed or clicked file can leave the listing meanwhile. Another one now has its place, and must be left alone.
     void aFileThatHasGoneIsNotReplacedByAnother_data() {
@@ -1363,6 +1417,7 @@ private slots:
             QVERIFY(onlyStops ? !f.view()->property("flicking").toBool() : !moving());
             if (when == "before" && moves != "rows") { QTest::qWait(50); QCOMPARE(f.contentY(), y); } // sleep-ok: the view must stay where the press stopped it
             if (when == "during") QVERIFY(move());
+            if (act == "click") mouse.move(at += QPoint(1, 0)); // a hand is never quite still
             if (tap) mouse.touch(at, QEventPoint::Released); else mouse.release(at, button, mods);
             if (twice) {
                 QCOMPARE(grid.selectedPaths(), QStringList{file});
@@ -1383,7 +1438,9 @@ private slots:
                 for (int row = from; row <= to; ++row) if (act == "shift" || row == from || row == to) expected << grid.pathAt(row);
             }
             QVERIFY2(grid.selectedPaths() == expected, qPrintable(act + ": " + grid.selectedPaths().join(' ') + ", not " + expected.join(' ')));
+            QCOMPARE(grid.pathAt(grid.cursorRow()), file);
             if (act == "right") {
+                QVERIFY(menu->property("visible").toBool());
                 QCOMPARE(menuTargets(menu), expected);
                 QMetaObject::invokeMethod(menu, "close");
                 QTRY_VERIFY_WITH_TIMEOUT(!menu->property("visible").toBool(), 10000);
@@ -1598,9 +1655,9 @@ private slots:
         mouse.release(at);
         QVERIFY(f.h->fileGrid.selectedPaths().isEmpty());
     }
+    // The definitive order at the top is in aPressDecides.
     void aRightClickActsOnTheFileThatWasPressed_data() {
         QTest::addColumn<int>("folders"); QTest::addColumn<int>("scroll"); QTest::addColumn<bool>("gone");
-        QTest::newRow("definitive order") << 0 << 0 << false;
         QTest::newRow("definitive order, scrolled") << 0 << 600 << false;
         QTest::newRow("tick, scrolled") << 1 << 600 << false;
         QTest::newRow("the file has gone") << 0 << 0 << true;
@@ -1613,13 +1670,14 @@ private slots:
         const QPoint at = mouse.inView(0.42, 0.45);
         const QString pressed = mouse.fileAt(at); QVERIFY(gone ? pressed.contains("f029") : !pressed.isEmpty());
         QObject* menu = f.h->object("gridContextMenu"); QVERIFY(menu);
+        const QStringList before = menuTargets(menu);
         mouse.press(at, Qt::RightButton);
         if (gone) { f.h->fileGrid.setFilter("f028", true); f.layOut(); QTRY_VERIFY_WITH_TIMEOUT(mouse.fileAt(at).contains("f028"), 10000); }
         else { QVERIFY(rows.happens(f)); QVERIFY(mouse.fileAt(at) != pressed); }
         mouse.release(at, Qt::RightButton);
         QCOMPARE(menu->property("visible").toBool(), !gone);
         QCOMPARE(f.h->fileGrid.selectedPaths(), gone ? QStringList() : QStringList{pressed});
-        QCOMPARE(menuTargets(menu), gone ? QStringList() : QStringList{pressed});
+        QCOMPARE(menuTargets(menu), gone ? before : QStringList{pressed});
     }
     // R8-N2: a tick's rows are in the model at once and in the view a frame later. Until then the view's row numbers name
     // other files, for the Recycle Bin too, than the ones on screen. Only at the top does nothing lay the view out at once.
