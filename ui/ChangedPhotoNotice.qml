@@ -30,7 +30,7 @@ Rectangle {
         interactive: notice.overflows
         boundsBehavior: Flickable.StopAtBounds
         activeFocusOnTab: notice.overflows
-        ScrollBar.vertical: UiScrollBar { policy: notice.overflows ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff } // in the text's right margin
+        ScrollBar.vertical: UiScrollBar { objectName: "changedPhotoScrollBar"; policy: notice.overflows ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff } // in the text's right margin
         function scrollBy(step) { contentY = Math.max(0, Math.min(contentHeight - height, contentY + step)) }
         Keys.onShortcutOverride: event => event.accepted = notice.overflows && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)
         Keys.onUpPressed: scrollBy(-Theme.textSmall * 2)

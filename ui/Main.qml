@@ -80,9 +80,9 @@ ApplicationWindow {
     property string changedStatus: ""
     readonly property bool changedUnread: changedPath.length > 0 && changedPath === viewer.filePath && !viewer.imageReady && viewer.imageWidth > 0
     property real keptZoom: 0 // zoom lock: the magnification from before a failed open, for the next photo that opens
-    readonly property bool pictureShown: viewer.imageWidth > 0 // the zoom, Fit and Rotate buttons, keys and command search share this
     readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual"]
-    function needsPicture(id) { return !pictureShown && pictureCommands.indexOf(id) >= 0 }
+    // Only after a failed open: while a photo loads, or with none open, keys and chords work as always.
+    function needsPicture(id) { return openFailed && pictureCommands.indexOf(id) >= 0 }
     function plainStatus(text) { return text.replace(/^Safe mode · /, "") }
     function noteFailure() { failureStatus = viewer.status; failurePath = viewer.filePath }
     Connections {
@@ -2140,13 +2140,13 @@ ApplicationWindow {
                 visible: !app.gridMode
                 text: viewer.imageWidth > 0 ? qsTr("%1%").arg(Math.round(canvas.zoom*100)) : "–"
                 font.features: { "tnum": 1 }
-                enabled: app.pictureShown
+                enabled: viewer.imageWidth > 0
                 onClicked: app.invoke("actual")
                 tip: app.withShortcut(qsTr("Actual size: one image pixel per display pixel"), "actual")
                 Accessible.name: viewer.imageWidth > 0 ? qsTr("Zoom %1 percent. Show actual size").arg(Math.round(canvas.zoom*100)) : qsTr("Actual size")
             }
-            UiButton { text: qsTr("Fit"); visible: !app.gridMode; enabled: app.pictureShown; onClicked: app.invoke("fit"); tip: app.withShortcut(qsTr("Fit without enlarging"), "fit") }
-            UiButton { text: qsTr("Rotate"); visible: !app.gridMode && app.width > 680; enabled: app.pictureShown; onClicked: app.invoke("rotate"); tip: app.withShortcut(qsTr("Rotate the view clockwise"), "rotate") }
+            UiButton { text: qsTr("Fit"); visible: !app.gridMode; enabled: viewer.imageWidth > 0; onClicked: app.invoke("fit"); tip: app.withShortcut(qsTr("Fit without enlarging"), "fit") }
+            UiButton { text: qsTr("Rotate"); visible: !app.gridMode && app.width > 680; enabled: viewer.imageWidth > 0; onClicked: app.invoke("rotate"); tip: app.withShortcut(qsTr("Rotate the view clockwise"), "rotate") }
             UiButton {
                 text: qsTr("Info")
                 visible: !app.gridMode

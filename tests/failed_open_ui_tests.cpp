@@ -201,7 +201,7 @@ private slots:
         QFETCH(QString, name); QFETCH(QByteArray, bytes); QFETCH(QString, reason);
         Folder folder(name, bytes);
         Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); focusCanvas(h);
-        QVERIFY(!sizeLabel(h).isEmpty()); QVERIFY(button(h, "Fit")->isEnabled());
+        QVERIFY(!sizeLabel(h).isEmpty()); QVERIFY(button(h, "Fit")->isEnabled()); QVERIFY(allowed(h, "hold-actual"));
         QSignalSpy pictures(&h.viewer, &ViewerController::imageChanged);
         QTest::keyClick(h.window, Qt::Key_Right);
         VERIFY_ERROR(h, folder.bad, reason);
@@ -504,6 +504,7 @@ private slots:
         h.viewer.next(); VERIFY_ERROR(h, folder.bad, "Something went wrong");
         h.viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!worker.of("p3.png").isEmpty(), kWait);
         QVERIFY(h.viewer.loading()); QVERIFY(!shown(h, "previewState"));
+        for (const auto* id : {"fit", "zoom-in", "rotate", "zoom-50", "hold-actual"}) QVERIFY2(allowed(h, id), id); // loading is not failing
     }
     void theChangedMessageFits_data() {
         QTest::addColumn<qreal>("scale"); QTest::addColumn<QSize>("size"); QTest::addColumn<bool>("both");
@@ -533,8 +534,15 @@ private slots:
             return {};
         };
         QTRY_VERIFY2_WITH_TIMEOUT(problem().isEmpty(), qPrintable(problem()), 10000);
-        QVERIFY(shot(h, QString("changed-") + QTest::currentDataTag()));
         const bool overflows = scroller->property("contentHeight").toReal() > scroller->height() + 0.5;
+        QCOMPARE(overflows, scale > 1 && size.width() < 1000); // 540x360 at 200% has too little room in either view
+        if (overflows) { // and there it is plain to see that more text follows
+            auto* bar = named(h.window, "changedPhotoScrollBar"); QVERIFY(bar);
+            auto* thumb = bar->property("contentItem").value<QQuickItem*>(); QVERIFY(thumb);
+            QTRY_VERIFY2_WITH_TIMEOUT(bar->isVisible() && thumb->opacity() >= 0.49 && thumb->width() > 0 && thumb->height() > 0 && thumb->height() < scroller->height(),
+                qPrintable(QString("opacity %1, %2 x %3").arg(thumb->opacity()).arg(thumb->width()).arg(thumb->height())), 10000);
+        }
+        QVERIFY(shot(h, QString("changed-") + QTest::currentDataTag()));
         QCOMPARE(scroller->property("interactive").toBool(), overflows);
         if (!overflows) return;
         scroller->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h.window, Qt::Key_Down); // and without a pointer
