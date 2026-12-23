@@ -1555,6 +1555,17 @@ private slots:
         if (touch) mouse.touch(start, QEventPoint::Released); else mouse.release(start);
         QVERIFY(f.h->fileGrid.selectedPaths().isEmpty());
     }
+    // The area that takes the clicks lies over the items, which still show the pointer: their hover colour and tool tip.
+    void anItemUnderTheClickAreaIsHovered() {
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(600);
+        Mouse mouse(f);
+        const QPoint at = mouse.inView(0.42, 0.45);
+        QQuickItem* cell = cellForRow(f.view(), f.h->fileGrid.rowOf(mouse.fileAt(at))); QVERIFY(cell);
+        QVERIFY(!cell->property("hovered").toBool());
+        mouse.send(at, Qt::NoButton, Qt::NoButton, QEvent::MouseMove, {});
+        QTRY_VERIFY_WITH_TIMEOUT(cell->property("hovered").toBool(), 10000);
+    }
     // A press let go on another item chooses neither.
     void aReleaseOnAnotherItemSelectsNothing() {
         ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput());
