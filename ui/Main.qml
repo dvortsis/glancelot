@@ -2256,7 +2256,8 @@ ApplicationWindow {
         anchors.centerIn: parent
         width: Math.min(800, app.width - 2 * Theme.gapLg)
         height: Math.min(640, app.height - 2 * Theme.gapLg)
-        onClosed: app.focusContent()
+        // Command search closes before it runs a command, so the tree gets the keys back: the command acts on its folder.
+        onClosed: if (app.focusRegion === "tree" && treePanel.visible && app.treeFocusItem) app.treeFocusItem.forceActiveFocus(Qt.PopupFocusReason); else app.focusContent()
     }
     ShortcutCheatSheet {
         id: shortcutsCheatSheet
