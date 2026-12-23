@@ -1308,6 +1308,8 @@ private slots:
                     QTest::addRow("%s, %s %d, %s, %s", details ? "details" : "tiles", moves, folders, when, act) << details << QString(moves) << folders << QString(when) << acts;
                 };
                 if (!one) add("double", {"double"});
+                // Ticks leave folders at the top, and a double-click on one opens no photo: it gets a fixture of its own.
+                else if (folders && QString(moves) == "rows" && QString(when) == "during") { add("single", all.first(5)); add("double", {"double"}); }
                 else if (folders) add("all", all);
                 else for (const QString& act : all) add(qPrintable(act), {act}); // the definitive order comes once
             }
@@ -1464,10 +1466,10 @@ private slots:
         mouse.click(at);
         QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{next});
     }
-    // The first click is forgotten when the grid is left, shows another folder or was behind a dialog.
+    // The first click is forgotten when the grid is left, shows another folder or a dialog, or when a touch is cancelled.
     void aClickIsForgotten_data() {
         QTest::addColumn<QString>("when");
-        for (const char* when : {"left and opened again", "another folder", "dialog"}) QTest::newRow(when) << QString(when);
+        for (const char* when : {"left and opened again", "another folder", "dialog", "touch cancelled"}) QTest::newRow(when) << QString(when);
     }
     void aClickIsForgotten() {
         QFETCH(QString, when);
@@ -1475,7 +1477,7 @@ private slots:
         f.userScrollsTo(600);
         Mouse mouse(f);
         QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
-        const QPoint at = mouse.inView(0.42, 0.45);
+        QPoint at = mouse.inView(0.42, 0.45);
         mouse.click(at);
         QCOMPARE(f.h->fileGrid.selectedPaths().size(), 1);
         if (when == "dialog") {
@@ -1485,6 +1487,16 @@ private slots:
             mouse.click(at); // on the dialog, and the first of two for Qt
             QTest::keyClick(f.h->window, Qt::Key_Escape);
             QTRY_VERIFY_WITH_TIMEOUT(!f.h->window->property("modalOpen").toBool(), 10000);
+        } else if (when == "touch cancelled") {
+            mouse.clock += 5000;
+            at = mouse.inView(0.42, 0.75);
+            mouse.touch(at, QEventPoint::Pressed); // for Qt, the first of two
+            mouse.cancelTouch();
+            const QString second = mouse.fileAt(at); QVERIFY(!second.isEmpty());
+            mouse.tap(at);
+            QCOMPARE(opened.size(), 0);
+            QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{second});
+            return;
         } else if (when == "another folder") {
             f.h->fileGrid.setDirectory(QDir::cleanPath(f.media.dir.path() + "/.."));
             QTRY_VERIFY_WITH_TIMEOUT(f.settled() && !f.placing(), 10000);

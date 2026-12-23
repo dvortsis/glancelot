@@ -314,8 +314,7 @@ Rectangle {
     // second flick from there goes faster. Qt starts no double-tap with it.
     function beginPress(byTouch) {
         if (!grid.moving || (byTouch && grid.flicking)) return
-        grid.cancelFlick()
-        grid.contentY = grid.contentY // ends a wheel notch, which is no flick
+        grid.cancelFlick() // ends a wheel notch too
     }
     function notePress(x, y) {
         const cell = grid.itemAtIndex(grid.indexAt(x + grid.contentX, y + grid.contentY)), at = cell ? cell.mapToItem(grid, 0, 0) : null
