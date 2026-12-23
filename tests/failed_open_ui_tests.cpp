@@ -571,13 +571,15 @@ private slots:
         const auto state = [&] { return h.window->property("previewState").toString(); };
         QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.rowOf(folder.path("notes.txt")) >= 0 && h.fileGrid.rowOf(folder.path("a-folder")) >= 0, 10000);
         QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("grid"))));
+        bool opened = false; const auto watch = connect(&h.viewer, &ViewerController::stateChanged, h.window, [&] { opened |= h.viewer.loading(); });
         for (const auto& [name, kind] : {std::pair{"a-folder", "folder"}, std::pair{"notes.txt", "unsupported"}}) {
             pointAt(name); QTRY_COMPARE_WITH_TIMEOUT(state(), QString(kind), 10000);
             QVERIFY2(!notice->isVisible(), name); QCOMPARE(h.viewer.filePath(), QFileInfo(folder.bad).absoluteFilePath());
             pointAt("p2.png"); QTRY_VERIFY2_WITH_TIMEOUT(notice->isVisible(), name, 10000);
             QTest::qWait(400); // sleep-ok: asserts that coming back does not open the photo again, past the preview's 120 ms delay
-            QVERIFY(notice->isVisible()); QCOMPARE(h.canvas()->image().size(), QSize(32, 24)); QCOMPARE(state(), QString());
+            QVERIFY2(!opened, name); QVERIFY(notice->isVisible()); QCOMPARE(h.canvas()->image().size(), QSize(32, 24)); QCOMPARE(state(), QString());
         }
+        disconnect(watch);
         h.fileGrid.setFilter("nothing-has-this-name"); QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.count() == 0 && !state().isEmpty(), 10000);
         QVERIFY2(!notice->isVisible(), qPrintable(state())); // an empty panel
         h.fileGrid.clearFilter(); QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.rowOf(folder.bad) >= 0, 10000);
@@ -701,6 +703,7 @@ private slots:
         press(Qt::Key_Tab); QVERIFY(!scroller->hasActiveFocus());
         if (both) { // the message sits between the photo and the split handle, in both directions
             QCOMPARE(presses, 1); QVERIFY(named(h.window, "contentSplitHandle")->hasActiveFocus());
+            h.window->setProperty("focusedPane", "grid"); // as when the handle was reached from the grid
             press(Qt::Key_Backtab); QVERIFY(scroller->hasActiveFocus()); QCOMPARE(h.window->property("focusedPane").toString(), QString("preview"));
             press(Qt::Key_Backtab); QVERIFY(h.canvas()->hasActiveFocus());
         }
