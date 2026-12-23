@@ -3,13 +3,13 @@
 - **Branch:** `claude/reader-limits`
 - **PR:** [dvortsis/glancelot#75](https://github.com/dvortsis/glancelot/pull/75)
 - **Exact base:** `bb02e8efaf60ecbf6310455ceaf7e2e411f7b8b9`, `main`
-- **Code tip:** `f773f81c473b8f0ad68dc5a77e7146b2a5bfdd15`; the commit after it adds this handoff
+- **Code tip:** `d6cc102d00526a9ac6d87f36c650682f7b58f977`; the commit after it changes this handoff only
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## What changed
 
-- **RAW previews** (`src/app/raw_preview.cpp`): the search reads each directory once, up to 256 directories and 16,384 entries. The scan for JPEG pictures searches no byte twice for an end marker, and reading the previews' headers has a limit for the whole file. The search keeps the largest preview it has seen, not a list.
-- **Animated WebP** (`src/app/image_formats.hpp`, `src/app/animation_controller.cpp`): the reader fills its canvas only for files that say they have alpha. If a file doesn't, and its first frame doesn't cover the canvas or can't be read, the file is read again from a copy in memory that says so. The rest of the canvas is then transparent. The file on disk isn't touched.
+- **RAW previews** (`src/app/raw_preview.cpp`): the search reads each directory once, up to 256 directories and 16,384 entries. The scan for JPEG pictures has a limit for the whole file on reading headers and on bytes searched in vain. The search keeps the largest preview it has seen, not a list.
+- **Animated WebP** (`src/app/image_formats.hpp`, `src/app/animation_controller.cpp`): the canvas is transparent where no frame covers it, as it already was for files with alpha. For the other files whose first frame doesn't cover the canvas, the reader works on a copy in memory that is marked as having alpha. The file on disk isn't touched.
 
 ## Decisions taken
 
@@ -19,7 +19,8 @@
 - **The limit of 10 levels of directories is gone.** The number of directories limits the work now, so a preview deep in a chain is found.
 - **Limits equal to the metadata parser's,** 256 directories and 16,384 entries. The metadata parser already reads each directory once, and its loops have limits, so nothing changes there.
 - **Cancelling needs no check in the search.** It runs only in the decoder process, which is ended on cancel (`retireIoProcess`).
-- **Other formats need no change.** GIF, APNG, TIFF, ICO, BMP, PNG, JPEG and still WebP files, whole and shortened (402 files, 158 of them shown), gave the same thumbnail each time, whatever was decoded before them.
+- **Other formats need no change.** GIF, APNG, TIFF, ICO, BMP, PNG, JPEG and still WebP were checked with 402 generated files.
+- **A RAW file that is still being copied keeps its small preview.** If the large picture has no end yet, the scan goes on inside it, as before.
 
 ## Files changed (grant check)
 
@@ -42,11 +43,13 @@ One part changed at a time, `reader_limits_tests` on Windows. All other rows pas
 
 | Change | Tests that fail |
 | --- | --- |
-| `raw_preview.cpp` as at the base | `previewSearchEnds`: directories, scan, scan with long headers; `directoriesAreLimited`: up to the limit |
+| `raw_preview.cpp` as at the base | `previewSearchEnds`: directories, scan, scan without ends, scan with long headers; `directoriesAreLimited`: up to the limit |
+| `raw_preview.cpp` as in the first version of this branch | `previewSearchEnds`: scan of a file cut off |
 | Each directory may be read again | `previewSearchEnds`: directory without entries |
 | No limit on directories | `directoriesAreLimited`: over the limit |
 | Limit of 255 directories | `directoriesAreLimited`: up to the limit |
 | No limit on reading headers | `previewSearchEnds`: scan with long headers |
+| No limit on missed bytes | `previewSearchEnds`: scan without ends |
 | The canvas is never filled | `thumbnailCanvasIsFilled`, `pictureCanvasIsFilled`, both rows of `playedCanvasIsFilled` |
 | Not filled in the animation bar | both rows of `playedCanvasIsFilled` |
 | An unreadable first frame isn't looked at | `playedCanvasIsFilled`: unreadable first frame |
@@ -56,14 +59,14 @@ One part changed at a time, `reader_limits_tests` on Windows. All other rows pas
 ## Test output
 
 ```
-reader_limits_tests   Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 815ms
+reader_limits_tests   Totals: 17 passed, 0 failed, 0 skipped, 0 blacklisted, 1383ms
 ```
 
 `format` and `animation` passed with the same readers.
 
 ## Ordinary files
 
-- 922 files (the 82 of FMT-FIXTURES in PR 74, and 840 changed copies of its RAW files) gave the same thumbnail or the same kind of error with the decoder before and after.
+- 1,222 files (the 82 of FMT-FIXTURES in PR 74, 840 changed copies of its RAW files, and 300 with one picture inside another, half of them cut off) gave the same thumbnail or the same kind of error with the decoder before and after.
 - No measurable slowdown. Thumbnails of a 480 by 320 WebP file, best of 14 runs of 200, in ms per picture: animated 3.74 before and 3.59 after, still 3.55 and 3.40. The machine was busy, and the "before" decoder was a build of another branch that has the same readers.
 
 ## Unverified
