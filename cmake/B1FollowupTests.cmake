@@ -26,6 +26,8 @@ if(BUILD_TESTING)
     set_tests_properties(${b1_suite} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 400)
     glancelot_test_labels(${b1_suite} LABELS ui process)
   endforeach()
+  # A1's seam for listings that arrive row by row.
+  target_compile_definitions(b1_followup_opened_ui_tests PRIVATE GLANCELOT_PERF_ENUM_TESTING)
   # The long table of ways a photo opens is a test of its own for each pane, with one tab and with one more.
   set_property(TEST b1_followup_opened_ui APPEND PROPERTY ENVIRONMENT "GLANCELOT_B1FU_SPLIT=1")
   foreach(b1_run IN ITEMS Grid:1 Grid:2 Preview:1 Preview:2)
