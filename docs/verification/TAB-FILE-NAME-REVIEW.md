@@ -2,12 +2,13 @@
 
 **Verdict: CHANGES REQUIRED**
 
-- **PR:** [#78](https://github.com/dvortsis/glancelot/pull/78), head `96d923e567da1da7f878c94ce92865a84a6615a6`
-- **Compared with:** `origin/main` `ae63f0558cf7a29762f4fbb64b61e964b8cfbe45` (`git diff origin/main...96d923e`)
+- **PR:** [#78](https://github.com/dvortsis/glancelot/pull/78), head `61303d6468216f772c7aafaf947c2378482e8863`
+- **Compared with:** `origin/main` `ae63f0558cf7a29762f4fbb64b61e964b8cfbe45`
+- **Built and tested:** `96d923e567da1da7f878c94ce92865a84a6615a6`. The head moved during the review. `git diff 96d923e 61303d6` changes only the handoff, so every result below holds for the head.
 - **Reviewer:** fresh session that worked on neither the packet nor its base. Windows 11, Qt 6.8.3, MSVC 2022, offscreen platform, software renderer.
 - **Read:** `AGENTS.md`, the queue row, the handoff, the diff and its neighbours, and the design-review, application-interface, responsive, spacing, typography, icon and geometry skills.
 
-The top bar's layout is solid: in 1,080 combinations of window, tabs, text size and lock nothing overlaps and the active tab is always in view. What blocks is which file is named, and three situations in which no useful name shows.
+The top bar's layout is solid: in 1,080 combinations of window, tabs, text size and lock nothing overlaps and the active tab is always in view. What blocks is that the bar can name the wrong file (1, 2) and that the name can disappear (3, 4).
 
 ## Blocking
 
@@ -44,7 +45,7 @@ slideshow in both: photo b.png | bar a.png | state loading
 
 ### 3. With the top bar hidden, the name disappears in narrower windows with larger text
 
-`statusBarTitle`, line 2204, gets only the room left over. The Review layout hides the top bar. Name of 68 characters, Photo view:
+`statusBarTitle`, line 2205, gets only the room left over. The Review layout hides the top bar. Name of 68 characters, Photo view:
 
 ```text
 text 150 %, 540 px: name 28 px "…"
@@ -58,7 +59,7 @@ At 200 % the Both view is similar (49 px at 760 and 900 px). A framed window sti
 
 ### 4. A turn of the wheel over the tabs removes the name, and it stays away
 
-When the active tab carries the name, the strip still scrolls (`WheelHandler`, line 1926). At 700 px with three tabs:
+When the active tab carries the name, the strip still scrolls (`WheelHandler`, line 1927). At 700 px with three tabs:
 
 ```text
 wheel: NONE
@@ -72,11 +73,12 @@ It returns with the next photo or another change of state. **Fix:** bring the ac
 ## Not blocking
 
 1. **Commands that lose their button have no shortcut.** In the narrowest layout (`yieldLevel` 2) New tab and every tab's close button go (lines 1975 and 1988). The handoff says "their commands and shortcuts stay", but `tab-new` and `tab-close` have no default key (`src/app/command_registry.cpp:130`). Command search still runs them, so they can be reached.
-2. **The accessible text has no test.** Without `Accessible.description` on the tab (line 1966) all 8 cases still pass. The tab's description is the only place where the tab itself tells a screen reader the file.
+2. **The accessible text has no test.** Without `Accessible.description` on the tab (line 1967) all 8 cases still pass. The tab's description is the only place where the tab itself tells a screen reader the file.
 3. **`if (!interactive) { contentX = 0; return }`** (line 1908) has no effect that I could find. Without it both programs pass, and scrolling while narrow and then widening to 1180, 1400, 1700 and 1900 px gives the same positions. Remove it, or show what needs it.
 4. **"Keeps its extension" has an exception:** 540 px, frameless, large targets, layout locked. The name is 82 px wide there, not 96. At 200 % text it reads "A …ng".
-5. **A new warning in the log:** `horizontalStretchFactor requires fillWidth to also be set to true` (line 1880), when a side or hidden top bar comes and goes. `Layout.fillWidth` follows `visible` there.
-6. In a narrow bar the tab's child text and its description both hold the name (roles 41 and 37). A screen reader that reads children may say it twice. In a wide bar it is there once.
+5. **A new warning in the log:** `horizontalStretchFactor requires fillWidth to also be set to true` (the tab strip, line 1888), when a side or hidden top bar comes and goes. `Layout.fillWidth` follows `visible` there.
+6. **The second tab can be out of view.** At 1180 px frameless with short folder names the bar keeps Sort and "Show frame" and hides the second tab. The updated handoff says so and asks (question 3). The tab can be reached by the wheel, the keyboard and the tab commands. I would let Sort give way first.
+7. In a narrow bar the tab's child text and its description both hold the name (roles 41 and 37). A screen reader that reads children may say it twice. In a wide bar it is there once.
 
 ## The questions asked
 
@@ -124,7 +126,7 @@ Mutations of `ui/Main.qml`, each on its own:
 
 ## Fit with the other pull requests (`git merge-tree`)
 
-- With PR 79 (`b63ea5fcc0bff2655ec453949b304bfd9ca84777`): one conflict, the include line in `CMakeLists.txt`. Both lines stay.
+- With PR 79 (`73788b063d8c26dbccfe002004db8a9a9b417ae2`): one conflict, the include line in `CMakeLists.txt`. Both lines stay.
 - With PR 59 (`f0fa213a2918d0251bfe762aff73603a719d7afc`) and with `main`: none. After PR 59 `shownFile` can use `previewItem`, as the handoff says.
 
 ## Unverified
