@@ -156,6 +156,12 @@ struct ViewerController::Private {
     bool rereading{},reloadTold{};
     QString shortOfMemory; // the file whose open failed for lack of memory: it is read again at the same pace, under its error
     int reloadTries{};
+    // A decoder that was stopped keeps its share of the decode memory until its process has ended. A photo that is refused
+    // while one of them ends waits for that, and is tried at once then. It fails only if the end doesn't come.
+    static constexpr int kEndingWaitMs=5000;
+    int endingDecoders{};
+    std::function<void()> afterEnding;
+    QTimer endingWait;
     std::optional<fs_watch::Revision> observedFile; // the current file as the watcher last saw it; no value until it reports
     bool observedGone{};
     QTimer decodeStart;
@@ -408,6 +414,8 @@ struct ViewerController::Private {
             decodeAwaitingBaseline=false;decodeStartedWithoutBaseline=true;decode(path,generation);
         });
         reloadSettle.setSingleShot(true);
+        endingWait.setSingleShot(true);endingWait.setInterval(kEndingWaitMs);
+        QObject::connect(&endingWait,&QTimer::timeout,q,[this]{fail(memoryReason(),false,true,true);});
         QObject::connect(&reloadSettle,&QTimer::timeout,q,[this]{rereadShown();});
         fs_watch::MonitorOptions monitorOptions;
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -669,11 +677,19 @@ struct ViewerController::Private {
         });
         *deferred=true;return accepted;
     }
+    void retire(glancelot::detail::DecodeClient& client,std::function<void()> released={}) {
+        if(client.active())++endingDecoders;
+        client.cancel([this,released=std::move(released)]{
+            --endingDecoders;notifyIoStatsChanged();
+            if(released)released();
+            if(endingDecoders==0&&afterEnding){endingWait.stop();std::exchange(afterEnding,{})();}
+        });
+    }
     void cancelLookahead() {
         lookaheadStop.request_stop();
         pendingLookahead.reset();
         lookaheadCandidate.clear();
-        prefetchClient.cancel([this]{notifyIoStatsChanged();});
+        retire(prefetchClient);
         notifyIoStatsChanged();
     }
     void cancel(std::uint8_t traceFlags = glancelot::perf::Cancelled) {
@@ -683,9 +699,9 @@ struct ViewerController::Private {
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
         decodeStart.stop();
         quietDecode=rereading=false;
+        endingWait.stop();afterEnding={};
         const auto retiredGeneration=decodeClient.generation();
-        decodeClient.cancel([this,retiredGeneration]{
-            notifyIoStatsChanged();
+        retire(decodeClient,[this,retiredGeneration]{
             if(retiredGeneration==generation&&!loading&&imageReady&&navigationReady)scheduleLookahead();
         });
         notifyIoStatsChanged();
@@ -988,9 +1004,15 @@ struct ViewerController::Private {
             glancelot::perf::detail::finish(glancelot::perf::Stage::DecodeQueue,token,perfQueued,perfFlags);
             perfQueued = -1; perfDecoding = glancelot::perf::detail::begin();
         };
-        handlers.failed=[this](glancelot::detail::DecodeFailure failure,const QString& detail) {
+        handlers.failed=[this,file,token,fresh](glancelot::detail::DecodeFailure failure,const QString& detail) {
             using glancelot::detail::DecodeFailure;
             trace(qPrintable("failure detail: "+QString::number(int(failure))+" "+detail));
+            if(failure==DecodeFailure::Admission&&endingDecoders>0) {
+                afterEnding=[this,file,token,fresh]{decode(file,token,fresh);};
+                endingWait.start();
+                retire(decodeClient);
+                return;
+            }
             switch(failure) {
             case DecodeFailure::WorkerError: fail(workerReason(detail),true,workerCanPass(detail)); return;
             case DecodeFailure::Headroom:

@@ -433,6 +433,44 @@ private slots:
         h.viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(shows(Qt::red) && h.viewer.isCurrentImage(folder.good(3)), qPrintable(h.viewer.status()), 30000);
         QCOMPARE(refusals.join(" | "), QString()); // so that a failure tells which message it was
     }
+    void aPhotoWaitsForTheDecoderBeforeIt_data() {
+        QTest::addColumn<QString>("then");
+        for (const char* then : {"it ends", "it hangs", "another photo"}) QTest::newRow(then) << then;
+    }
+    // The photo is opened again while its decoder still runs, as when the watcher's first look comes late. The stopped process
+    // seems alive until the test says so. Both together need more than the 256 MiB of reads that may run at once.
+    void aPhotoWaitsForTheDecoderBeforeIt() {
+        QFETCH(QString, then);
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        FIXTURE_WINDOW(h); const MemoryScope memory(kBusyPc); QVERIFY(start(h, folder));
+        QVERIFY(worker.set(R"({"p2.png":{"width":8000,"height":6000}})"));
+        auto& scheduler = glancelot::IoScheduler::instance(); QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(), 0, 10000);
+        QStringList refusals; connect(&h.viewer, &ViewerController::viewCommand, here.get(), [&](const QString& id) { if (id.endsWith("-failed")) refusals << id + ": " + h.viewer.status(); });
+        QPointer<QProcess> first; bool again = false;
+        const auto end = [&] { if (!first || !first->signalsBlocked()) return; first->blockSignals(false); emit first->finished(9, QProcess::CrashExit); };
+        const auto restore = qScopeGuard(end);
+        connect(&h.viewer, &ViewerController::imageChanged, here.get(), [&] {
+            if (again || !h.viewer.imageReady() || worker.of("p2.png").isEmpty()) return;
+            again = true; first = worker.of("p2.png").last().process; first->blockSignals(true);
+            h.viewer.open(folder.bad);
+        });
+        QSignalSpy refused(&scheduler, &glancelot::IoScheduler::admissionThrottled);
+        h.viewer.open(folder.bad);
+        QTRY_VERIFY_WITH_TIMEOUT(first && worker.of("p2.png").size() == 2 && refused.count() > 0, kWait);
+        QCOMPARE(refusals.join(" | "), QString()); QVERIFY(h.viewer.loading());
+        QTRY_VERIFY_WITH_TIMEOUT(!first || first->state() == QProcess::NotRunning, 10000); QVERIFY(first);
+        if (then == "it hangs") { VERIFY_ERROR(h, folder.bad, "enough free memory"); QCOMPARE(refusals.size(), 1); } // told after a while
+        if (then == "another photo") {
+            h.viewer.open(folder.good(3)); QVERIFY(ready(h, folder.good(3))); QVERIFY(h.viewer.imageReady());
+            end(); QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(), 0, 10000);
+            QVERIFY(h.viewer.isCurrentImage(folder.good(3))); QCOMPARE(worker.of("p2.png").size(), 2); // nobody waits any more
+        } else {
+            end();
+            QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.imageReady() && h.canvas()->image().size() == QSize(8000, 6000), qPrintable(h.viewer.status()), kWait); // by itself
+        }
+        QCOMPARE(refusals.size(), then == "it hangs" ? 1 : 0); QVERIFY(!shown(h, "previewState"));
+        QTRY_COMPARE_WITH_TIMEOUT(scheduler.admittedBytes(), qint64(0), 10000); // no share is left behind
+    }
     void theLargestPhotoNeedsExactlyTheWholeAllowance() { // after another one of that size: 5 x 256 MiB
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         constexpr quint64 whole = 1280 * kMiB;
