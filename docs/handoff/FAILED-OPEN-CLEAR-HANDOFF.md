@@ -35,7 +35,8 @@ The ui-design-skills were read before the QML edits (application-interface-desig
 
 - `ViewerController::fail()` is the only place that clears. It announces a failed open through the existing `viewCommand` signal (`"open-failed"`; `"reload-failed"` for the other case), so no shared header changed. `Main.qml` keeps the reason, because any later note replaces `viewer.status`.
 - **Open or reload.** An automatic re-read of the path whose pixels are on screen is a reload. Everything else is an open: another photo, a first load, F5, or opening the same file again.
-- **Settled rule for a reload.** Each failed re-read restarts one 3-second timer, and any `open()` stops it. When it fires, the message shows only if the path is still the one shown, nothing is loading and the photo isn't ready. Three seconds covers the watcher's longest debounce (500 ms) plus its poll (2 s).
+- **Settled rule for a reload** (changed in round 2). Each failed re-read restarts one 3-second timer, and any `open()` stops it. When it fires, the file is read once more, and the message shows only if that read fails too. Three seconds covers the watcher's longest debounce (500 ms) plus its poll (2 s).
+- **Retries under the message** (round 2). A cause that can pass without the file changing (locked, unreachable, gone, changed while reading, timeout, low memory) is tried again after 2 s, 5 s, then every 15 s. Other causes wait for a change to the file. A retry keeps the generation, `loading` and the picture, so nothing flickers. It waits while a step of the user's is pending or no window is visible, and any `open()` cancels it.
 - `imageReady` stays false for a kept picture, so commands that act on the file follow the rules they had.
 
 ## Decisions taken
@@ -133,3 +134,65 @@ Offscreen, not committed: 32 theme, contrast, text size, window size and view co
 1. **A JPEG cut in its pixel data opens with the part that arrived.** Qt's reader accepts it, so no error is shown. The same can happen for a moment when another program saves a JPEG in two halves. Refusing it needs a check in the worker, which this packet doesn't own. Should D1B, or a follow-up, take it?
 2. The worker uses one message for "size unreadable" and "over 32,768 pixels". Two messages would allow two exact reasons.
 
+# Round 2: the review's findings
+
+Review: `docs/verification/FAILED-OPEN-CLEAR-REVIEW.md` on `claude/review-failed-open-clear` (`dd15cf2`), of `9ff5ffc`. Fix range: `9ff5ffc..84e9cc9ae25c30bedf394f64d26a72be5d3ef775`, which starts with a merge of `main` (`ff56b6c`) without conflicts. Where this section and the text above differ, this section holds.
+
+| Finding | Fix |
+| --- | --- |
+| 1 message over a readable file | One more read before the message, then the retries above. |
+| 2 settling rule untested | `aChangeThatStaysUnreadableKeepsThePicture` measures the time from the last failed read to the message. |
+| 3 message cut off | It wraps and grows to the room between the bars. Only if that is too small does the rest scroll, by wheel, drag, or Up and Down after Tab. |
+| 4 command search | `openFailed` now blocks all nine commands as keys and in the command search, where the reason is "No photo is shown". While a photo loads, or with none open, keys and chords work as before. (`4208d47` blocked them then too, which hosted `folder_grid` and `input_ui` caught.) |
+| 5 refused pastes | `TransferFlow` sends only refusals through that signal, so they pass "info". |
+| 6 `malformedRevisionReply` | It also asserts the trace line of the revision check. |
+| Minor: output after two bad files | The output now gets the second file's path. |
+
+The review's other minor points (pinning a kept picture, a rename inside Glancelot, the "Opening" pill before the message) are unchanged.
+
+**Decision taken.** `showNotice` now defaults to "info", and the one success passes "success". Before, the default was success. A forgotten argument can no longer give a refusal the check mark, and `git merge-tree` against PR 59 (`1da9976`) has no conflict; with the old default it had one in `DeleteFlow.qml`.
+
+## Mutations
+
+Each row is one change to the fixed code, run against the test named.
+
+```
+M1  reopen() skips "is this photo on screen"      aChangeWhileLoadingIsStillAnOpen           caught
+M6  a renamed photo is not recorded as shown      aRenamedPhotoKeepsItsPicture               caught
+M7  a passing failure in a background check       aBackgroundCheckThatFailsKeepsThePhoto     caught
+M11 the settling time is 0 ms                     aChangeThatStaysUnreadableKeepsThePicture  caught (told after 75 ms)
+Q1  openFailed does not compare the file          theErrorIsNotShownUnderTheNextName         caught
+Q2  the message is not reset after a good read    aFileHeldByAnotherProgramHealsByItself     caught
+Q7  no error if it failed before the window       failedBeforeTheWindowLoaded                caught
+N1  no retries                                    aFileHeldByAnotherProgramHealsByItself     caught
+N2  every cause is retried                        aCauseThatStaysIsNotRetried                caught
+N3  a hidden window still reads                   retriesSlowDownAndOnlyRunForAVisibleWindow caught
+N4  the retries do not slow down                  retriesSlowDownAndOnlyRunForAVisibleWindow caught
+N5  no second read before the message             aFileHeldByAnotherProgramHealsByItself     caught
+R1  the command search ignores the state          unlistedExtensionAsTheFirstOpen            caught
+R2  zoom-50/200/400 and hold-actual left out      unlistedExtensionAsTheFirstOpen            caught
+R3  a refused paste gets the check mark           refusalsNeverCarryTheCheckMark             caught
+R4  the message's height has no limit             theChangedMessageFits, both 200% 540x360   caught
+```
+
+Survivors, and why they have no test:
+
+- **M4** (`open()` does not stop the timer) and **M5** (the timer's handler does not check the state) cover for each other, so removing one changes nothing the user sees.
+- **M12** (the "on screen" check in `fail()`): a reload starts only when the photo is on screen, and every way to another photo goes through `open()`, which ends the reload. The check is a second barrier.
+
+Not tested: the 15-second step itself, only that the second pause is longer than the first; low memory as a retried cause; and the wait for a pending step, because the test of a step during a hanging retry covers only the cancel.
+
+## Test results, round 2
+
+Local, Windows, on `4208d47`. After it, only when picture commands are blocked, one object name, and `failed_open_ui_tests.cpp` changed.
+
+```
+failed_open_ui 75 passed      fs_watch 82 passed            asset_group_ui 70 passed
+literal_text_ui 79 passed     command_handlers_ui 35 passed input_ui 35 passed, 1 skipped
+stack_confirm_ui 30 passed, 1 skipped    reference_pin 19 passed, 2 skipped
+high_contrast_ui 11 passed    translation_coverage_ui 10 passed
+command_routing 7 passed      late_baseline 6 passed        fs_watch_ui 3 passed
+0 failed in each
+```
+
+Hosted, full suite, on `5b6fd4d`, the final product code: Windows 69 of 69, Linux 68 of 68, `folder_grid` and `input_ui` included. On Linux, `failed_open_ui` passed only on its retry: `theChangedMessageFits(200-540)` measured the room before the bars were back. The last test commit waits for them. That commit has not run on this PC, because a full gate held it; the hosted run on the PR's head covers it.
