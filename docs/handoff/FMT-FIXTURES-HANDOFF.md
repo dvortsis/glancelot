@@ -3,7 +3,7 @@
 - **Branch:** `claude/fmt-fixtures`
 - **PR:** [dvortsis/glancelot#74](https://github.com/dvortsis/glancelot/pull/74)
 - **Exact base:** `bb02e8efaf60ecbf6310455ceaf7e2e411f7b8b9`, `main`
-- **Code tip:** `0f39d30f1c6f267792201abfbca343e1f24d312d`; the commit after it changes this handoff only
+- **Code tip:** `57ec125ffaf065c3adf6dc4710bf92cb53a010fb`; the commit after it changes this handoff only
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## Known gaps: claimed or expected, but not working
@@ -73,7 +73,7 @@ The CMYK TIFF claim rested on `TiffPluginTests::ink`, which reads the file in th
 ## What is checked where
 
 - **`tests/format_fixture_tests.cpp`** runs everywhere, Docker included. It writes the files with `scripts/generate-fixture.py --formats` and decodes each as a photo and as a thumbnail in the decoder process. Frames and pages go through `AnimationController`, as in the viewer. It reads the format and the variant of each file from its bytes and compares them with the list. It also checks that the allowlist and the list hold the same extensions.
-- **`scripts/ci/check_capabilities.py`** runs in the `guard` job on every pull request. It compares the page's two tables with the list, row by row, and checks that each named test exists. A changed heading or column, a row on one side only, a gap that is claimed and anything else in the section that may be a table are all errors: a `|` outside the two tables, a row without a `|` in front, HTML, a comment or a code block. It reads no prose and no other headings; its description says so.
+- **`scripts/ci/check_capabilities.py`** runs in the `guard` job on every pull request. It compares the page's two tables with the list, row by row, and checks that each named test exists. A changed heading or column, a row on one side only, a gap that is claimed and anything else in the section that may be a table are all errors: a `|` outside the two tables, a row without a `|` in front, HTML, a comment, a code block or a table with one column. HTML before the section counts too. It reads no prose and no other headings; its description says so.
 - **`tests/format-fixtures.json`** is the list that both read. For each fixture it says what the file holds, such as "TIFF II, 80x48, colour, 8 bits, 2 strips, LZW".
 
 ## Decisions taken
@@ -141,12 +141,13 @@ The table above ran before the review, when the program had 91 results. After it
 | Gap, better: `png-turned.png` is turned, `jpeg-cmyk.jpg` or the 768-byte tiles open right | the same two, in each of the three runs |
 | A gap without its result | `initTestCase` |
 | The half-resolution JPEG has the flat slopes again | `theComparisonSeesDifferences` |
+| Either APNG has no `acTL` chunk, or one with another count | `everyFixtureIsWhatTheListSays`: both APNG files |
 
 The runs for the gaps stand in another file for a changed reader. That is why the check of the bytes fails too in most of them.
 
 Eleven of the first twelve ran at `fa2e573`, the smallest preview at `302b338`, which only enlarges the small previews. Hosted Linux at `53cef1b` showed the unexpected pass of `tiff-tiles-of-768-bytes.tif`, before that gap was marked as one on Windows only.
 
-The page check: `python scripts/ci/test_check_capabilities.py` breaks a sample page in 27 ways and the list in 12. On the real page, the script of the reviewed head finds nothing in these five cases, and the new one fails each: a row without a `|` in front, a third table without them, a table in HTML, a quoted table, and the section in a comment. Against the real page at the base, `check_capabilities.py` says:
+The page check: `python scripts/ci/test_check_capabilities.py` breaks a sample page in 33 ways and the list in 12. The last six are from the second review; with the script as it was then, exactly these six fail. On the real page, the script of the reviewed head finds nothing in these five cases, and the new one fails each: a row without a `|` in front, a third table without them, a table in HTML, a quoted table, and the section in a comment. Against the real page at the base, `check_capabilities.py` says:
 
 ```
 "## Image formats" needs the heading "### Formats and variants" once.
@@ -156,7 +157,7 @@ The page check: `python scripts/ci/test_check_capabilities.py` breaks a sample p
 ## Test output
 
 ```
-format_fixture_tests   Totals: 173 passed, 0 failed, 0 skipped, 0 blacklisted, 11764ms   (15 expected failures among them)
+format_fixture_tests   Totals: 173 passed, 0 failed, 0 skipped, 0 blacklisted, 15993ms   (15 expected failures among them)
 
 $ python scripts/ci/test_check_capabilities.py
 Ran 6 tests in 0.002s
