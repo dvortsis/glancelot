@@ -264,6 +264,7 @@ file: ui/Main.qml
 edit: onClosed: if (app.focusRegion === "tree"  ->  onClosed: if (false && app.focusRegion === "tree"
 FAIL!  : B1FollowupTargetsUiTests::aCommandChosenOverTheTreeActsOnItsFolder() Compared values are not the same
 Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 7842ms
+(On the current code the same change is "return widest" -> "return 368"; the edit quoted here is from before 2d19762.)
 === mutation menu-width-fixed
 file: ui/CommandMenuItem.qml
 edit: return Math.min(widest, room)  ->  return 368
@@ -342,3 +343,186 @@ FAIL!  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpe
 Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3633ms
 open-photo-behind, grid-first and photo-first pass this test: after the removal the preview shows nothing, or what the grid and the open photo
 also are. The table above catches them.
+
+PART 6: the second fix round (Windows, December 23, 2026)
+The new tests against the UI of the last reviewed head, then 20 changes to the UI at b51b6c1, each caught. Long lines are cut.
+53 failures on the old UI: 7 of the 12 stand-alone cases, and 23 of the 29 ways to open a photo for each pane.
+Passing on the old UI, because it was already right there: both starts in the Both view, theGridPlacesItsOwnCursorWhenItChangesFolder and
+theTreeGivesUpTheCommands (2), and the ways: new tab, close another tab, both reloads, rename with the cursor on the photo, and path bar to a
+folder without photos. The changes below show that each of these can fail too; the last three were made for that.
+=== base bc387c5: its ui/, with the new tests
+FAIL!  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() 'settled(h) && shown(h) == "p2.png" && state(h).isEmpty()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView() 'view->property("contentY").toDouble() > view->height()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) 'settled(h) && h.viewer.imageReady() && leaf(h.viewer.filePath()) == "p2.png" && cursor(h) == own' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() 'flag(h, "combinedMode") && settled(h) && cursor(h) == "p2.png" && shown(h) == "p2.png"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() '[&] { if (QGuiApplication::focusWindow() != h.window) h.window->requestActivate(); return QGuiApplication::focusWindow() == h.window && !flag(h,
+FAIL!  : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid() 'QGuiApplication::focusWindow() == h.window && flag(h, "gridScope")' returned FALSE. ()
+Totals: 7 passed, 7 failed, 0 skipped, 0 blacklisted, 226047ms
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 8 passed, 23 failed, 0 skipped, 0 blacklisted, 949550ms
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 8 passed, 23 failed, 0 skipped, 0 blacklisted, 963087ms
+=== mutation cursor-not-moved
+file: ui/Main.qml
+edit: if (row >= 0) takeCursor(row)  ->  if (false) takeCursor(row)
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 80945ms
+=== mutation same-photo-in-another-tab-ignored
+file: ui/Main.qml
+edit:  && !(tabMoved && viewer.loading)  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 79555ms
+=== mutation selection-replaced
+file: ui/Main.qml
+edit: photoGrid.select(row, photoGrid.modeToggle) // and scrolls to it  ->  photoGrid.select(row)
+FAIL!  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2745ms
+=== mutation single-selection-left-behind
+file: ui/Main.qml
+edit: fileGrid.select(own ? at : row,  ->  fileGrid.select(row,
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3020ms
+=== mutation not-scrolled
+file: ui/Main.qml
+edit: photoGrid.select(row, photoGrid.modeToggle) // and  ->  fileGrid.select(row, photoGrid.modeToggle) // and
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView() 'view->property("contentY").toDouble() > view->height()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2746ms
+=== mutation first-cursor-counts-as-by-hand
+file: ui/Main.qml
+edit: if (row >= 0 || cursorDue === "listing") {  ->  if (row >= 0) {
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared values are not the same
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 4693ms
+=== mutation grid-entry-ignored
+file: ui/Main.qml
+edit: if (entered) {  ->  if (false) {
+FAIL!  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder() 'settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png"' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 39481ms
+=== mutation grid-entry-forgotten-early
+file: ui/Main.qml
+edit: if (!viewer.navigating || key !== openedKey) gridEnters = null  ->  gridEnters = null
+FAIL!  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder() 'settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png"' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 40485ms
+=== mutation no-photo-still-shown
+file: ui/Main.qml
+edit: previewFollowsCursor = viewer.filePath.length === 0 //  ->  previewFollowsCursor = false //
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos) '[&] { look(); return settled(h) && shown(h) == way.after; }()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 79625ms
+=== mutation both-view-starts-from-the-photo
+file: ui/Main.qml
+edit: if (!leavesGrid) {  ->  if (true) {
+FAIL!  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() 'flag(h, "combinedMode") && settled(h) && shown(h) == "p4.png" && state(h).isEmpty()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 40123ms
+=== mutation both-view-starts-from-the-cursor
+file: ui/Main.qml
+edit: if (!leavesGrid) {  ->  if (false) {
+FAIL!  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() 'flag(h, "combinedMode") && settled(h) && cursor(h) == "p2.png" && shown(h) == "p2.png"' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 40042ms
+=== mutation vanished-item-counts-as-by-hand
+file: ui/Main.qml
+edit: if (key.length === 0 && !previewFollowsCursor) return  ->  (removed)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 9715ms
+=== mutation explicit-open-keeps-the-cursor
+file: ui/Main.qml
+edit: if (combinedMode) { photoOpened(); focusPane("preview")  ->  if (combinedMode) { previewFollowsCursor = false; focusPane("preview")
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo) Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 42329ms
+=== mutation details-keep-the-tree
+file: ui/Main.qml
+edit:  || focusWithin(metadataPanel)) focusRegion  ->  ) focusRegion
+FAIL!  : B1FollowupOpenedUiTests::theTreeGivesUpTheCommands(keys in the details) Compared lists have different sizes.
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 7187ms
+=== mutation photo-view-follows-the-cursor
+file: ui/Main.qml
+edit: previewSubject: combinedMode && previewFollowsCursor  ->  previewSubject: previewFollowsCursor
+FAIL!  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() Compared lists differ at index 0.
+Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 10719ms
+=== mutation active-window-has-the-keys
+file: ui/Main.qml
+edit: && host.active && host.activeFocusItem !== null  ->  && host.active
+FAIL!  : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid() 'QGuiApplication::focusWindow() == h.window && flag(h, "gridScope")' returned FALSE. ()
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 44906ms
+=== mutation a-dialog-takes-the-keys
+file: ui/Main.qml
+edit: else if (!modalOpen && (  ->  else if ((
+FAIL!  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3631ms
+=== mutation loading-never-ends
+file: ui/Main.qml
+edit:         if (viewer.loading) return "loading"  ->          return "loading"
+FAIL!  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(saved session) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(started with a file) Compared values are not the same
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown) 'shown(h) == leaf(path) && settled(h) && state(h) != "loading"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo) 'shown(h) == leaf(path) && settled(h) && state(h) != "loading"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown) 'shown(h) == leaf(path) && settled(h) && state(h) != "loading"' returned FALSE. ()
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo) 'shown(h) == leaf(path) && settled(h) && state(h) != "loading"' returned FALSE. ()
+Totals: 8 passed, 6 failed, 0 skipped, 0 blacklisted, 190201ms
+=== mutation grid-takes-another-item
+file: ui/Main.qml
+edit: paths: picked } : none  ->  paths: [picked[0] + "x"] } : none
+FAIL!  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(saved session) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(started with a file) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo) Compared lists differ at index 0.
+Totals: 2 passed, 7 failed, 0 skipped, 0 blacklisted, 23278ms
+=== mutation preview-takes-another-item
+file: ui/Main.qml
+edit: current: previewItem, paths: [previewItem]  ->  current: previewItem, paths: [previewItem + "x"]
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown) Compared lists differ at index 0.
+FAIL!  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo) Compared lists differ at index 0.
+Totals: 2 passed, 5 failed, 0 skipped, 0 blacklisted, 21226ms
