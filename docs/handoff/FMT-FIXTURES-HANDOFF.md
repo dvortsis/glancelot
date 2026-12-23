@@ -16,7 +16,7 @@ The page no longer claims these. Each has a fixture whose test is an expected fa
 | EXIF orientation in PNG | Shown as stored | Qt 6.8.3's PNG reader doesn't report it |
 | BMP with the top row first | Doesn't open: "Invalid or unsupported image dimensions." | The size check in `src/worker/main.cpp` refuses what Qt's reader reports for a negative height |
 | Animated APNG | Only the first picture is shown | Qt's PNG reader sees one picture |
-| TIFF with uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Doesn't open | A check in libtiff 4.7.2. Tiles of 128 or 256 pixels a side aren't affected |
+| TIFF with uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Doesn't open on Windows; works on Linux | A check in libtiff 4.7.2, which it leaves out for files it can map into memory. Tiles of 128 or 256 pixels a side aren't affected |
 | RAW whose largest preview is in the only linked directory (SubIFD) | A smaller preview is shown | `parseIfdPreviews` in `src/app/raw_preview.cpp` takes the directory's place for a list of places when there is just one |
 
 The CMYK TIFF claim rested on `TiffPluginTests::ink`, which reads the file in the test's own process and never converts it.
@@ -67,7 +67,7 @@ The CMYK TIFF claim rested on `TiffPluginTests::ink`, which reads the file in th
 | BMP | Top row first | `bmp-top-down.bmp` | `decodes` (expected failure: does not open) |
 | APNG | Animated | `apng-animated.apng` | `decodes` and `playsAndPages` (expected failure: only the first picture is shown) |
 | TIFF | CMYK | `tiff-cmyk.tif` | `decodes` (expected failure: does not open) |
-| TIFF | Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | `tiff-tiles-of-768-bytes.tif` | `decodes` (expected failure: does not open) |
+| TIFF | Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | `tiff-tiles-of-768-bytes.tif` | `decodes` (expected failure on Windows only) |
 | RAW | Largest preview in the only linked directory (SubIFD) | `raw-one-linked-directory.nef` | `decodes` (expected failure: a smaller preview is shown) |
 
 ## What is checked where
@@ -83,7 +83,7 @@ The CMYK TIFF claim rested on `TiffPluginTests::ink`, which reads the file in th
 - **JPEG orientation and TGA keep their existing tests,** `AcceptanceTests::jpegOrientationApplied` and `FormatTests::testTgaPictures`. The eight orientations of PR 69 aren't repeated.
 - **`QEXPECT_FAIL` marks a known gap.** The suite had no convention for it. The decoder process must still answer and end normally for these files.
 - **The allowlist has no list to read,** so the test tries every quoted text in `src/core/navigation.cpp` and every extension of up to three characters.
-- **The platform columns are gone from the page.** Windows and Docker had the same answer in every row.
+- **The platform columns are gone from the page.** Windows and Docker have the same answer in every row but one, which names Windows. The list marks that gap with `"system": "windows"`, so the test expects the file to work elsewhere.
 - **RAW containers** follow the layout of each camera family, with a second, smaller preview of another picture in 9 of the 12. They hold no sensor data and no camera's name but the signatures.
 
 ## Files changed (grant check)

@@ -138,11 +138,16 @@ void FormatFixtureTests::initTestCase() {
     m_list = QJsonDocument::fromJson(contents(QStringLiteral(GLANCELOT_SOURCE_DIR "/tests/format-fixtures.json")), &parse).array();
     QVERIFY2(parse.error == QJsonParseError::NoError && !m_list.isEmpty(), qPrintable(parse.errorString()));
     QHash<QString, QString> gaps;
-    for (const QJsonValue& entry : std::as_const(m_list))
+    for (const QJsonValue& entry : std::as_const(m_list)) {
+        bool here = true; // some gaps are there on Windows only
+#ifndef Q_OS_WIN
+        here = entry["system"].toString() != "windows";
+#endif
         for (const QJsonValue& name : entry["fixtures"].toArray()) {
             m_listed << name.toString();
-            gaps[name.toString()] = entry["gap"].toString();
+            gaps[name.toString()] = here ? entry["gap"].toString() : QString();
         }
+    }
 
     QProcess generator;
     generator.setProcessChannelMode(QProcess::MergedChannels);

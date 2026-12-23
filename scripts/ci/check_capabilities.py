@@ -18,7 +18,7 @@ LIST = "tests/format-fixtures.json"
 SECTION = "## Image formats"
 TABLES = {"### Formats and variants": "| Format | Extensions | Variant | Fixture or test |",
           "### Known gaps": "| Format | Variant | What happens | Fixture |"}
-KEYS = {"format", "variant", "fixtures", "tests", "extensions", "gap"}
+KEYS = {"format", "variant", "fixtures", "tests", "extensions", "gap", "system"}
 
 
 def names_of(entry):
@@ -41,6 +41,8 @@ def list_problems(entries, read):
             problems.append(f"{name}: no fixture and no test.")
         if "gap" in entry and (not entry["gap"] or not entry.get("fixtures") or entry.get("tests")):
             problems.append(f"{name}: a gap needs a text and fixtures.")
+        if "system" in entry and (entry["system"] != "windows" or not entry.get("gap", "").endswith(" on Windows")):
+            problems.append(f'{name}: a system is "windows", for a gap whose text ends in "on Windows".')
         for fixture in entry.get("fixtures", []):
             if fixture in seen:
                 problems.append(f"{fixture}: listed twice.")

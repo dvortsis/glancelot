@@ -25,7 +25,7 @@ Each format needs a Qt image plugin:
 - **Hosted advisory Windows job.** The hosted job in `windows-gate.yml` installs `qtimageformats` too (EN-01, with EN-02's integration).
 - **Docker.** Since EN-02 the image installs `qtimageformats` with `qtbase`, `qtdeclarative`, `qtshadertools` and ICU (`Dockerfile`, `qt` stage), the `qt-runtime` stage checks the plugins against the same list, and the runtime stage checks that their libraries are present. `AnimationTests::testMultipageTiffNavigation` passes in the Docker build stage (`docs/verification/EN-02-REVIEW.md` on `claude/review-en-02`).
 
-The two tables below hold for Windows and for the Docker browser desktop alike.
+The two tables below hold for Windows and for the Docker browser desktop alike, unless a row names one of them.
 
 ### Formats and variants
 
@@ -80,7 +80,7 @@ These files have a fixture too, and the test expects them to fail until the gap 
 | BMP | Top row first | Does not open | `bmp-top-down.bmp` |
 | APNG | Animated | Only the first picture is shown | `apng-animated.apng` |
 | TIFF | CMYK | Does not open | `tiff-cmyk.tif` |
-| TIFF | Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Does not open | `tiff-tiles-of-768-bytes.tif` |
+| TIFF | Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Does not open on Windows | `tiff-tiles-of-768-bytes.tif` |
 | RAW | Largest preview in the only linked directory (SubIFD) | A smaller preview is shown | `raw-one-linked-directory.nef` |
 
 More about these formats:

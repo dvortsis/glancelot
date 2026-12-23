@@ -39,6 +39,6 @@
   {"format": "BMP", "variant": "Top row first", "fixtures": ["bmp-top-down.bmp"], "gap": "Does not open"},
   {"format": "APNG", "variant": "Animated", "fixtures": ["apng-animated.apng"], "gap": "Only the first picture is shown"},
   {"format": "TIFF", "variant": "CMYK", "fixtures": ["tiff-cmyk.tif"], "gap": "Does not open"},
-  {"format": "TIFF", "variant": "Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes", "fixtures": ["tiff-tiles-of-768-bytes.tif"], "gap": "Does not open"},
+  {"format": "TIFF", "variant": "Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes", "fixtures": ["tiff-tiles-of-768-bytes.tif"], "gap": "Does not open on Windows", "system": "windows"},
   {"format": "RAW", "variant": "Largest preview in the only linked directory (SubIFD)", "fixtures": ["raw-one-linked-directory.nef"], "gap": "A smaller preview is shown"}
 ]

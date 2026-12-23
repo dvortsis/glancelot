@@ -106,6 +106,8 @@ class List(unittest.TestCase):
                 ([{"format": "JPEG", "variant": "Grey"}], "no fixture and no test"),
                 ([grey | {"note": "x"}], "may hold"),
                 ([grey | {"gap": ""}], "a gap needs a text"),
+                ([grey | {"system": "windows"}], 'a system is "windows"'),
+                ([ENTRIES[3] | {"system": "windows"}], 'a system is "windows"'),
                 ([{"format": "A", "variant": "B", "tests": ["tests/a.cpp ATests::gone"]}], "has no test ATests::gone"),
                 ([{"format": "A", "variant": "B", "tests": ["tests/b.cpp ATests::tga"]}], "has no test ATests::tga")):
             with self.subTest(words=words):
