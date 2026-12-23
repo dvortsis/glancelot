@@ -1,4 +1,5 @@
 #include "glancelot/animation_controller.hpp"
+#include "image_formats.hpp"
 #include "shared_file_read.hpp"
 #include <QImageReader>
 #include <QThreadPool>
@@ -204,7 +205,7 @@ void AnimationController::jumpToFrame(int frame) {
             QFile source;
             detail::openSharedRead(source, d->filePath); // never blocks delete or rename-away (EN-11)
             QImageReader reader(&source);
-            if (reader.jumpToImage(frame)) {
+            if (!detail::isRawFile(d->filePath) && detail::selectListedFormat(reader) && reader.jumpToImage(frame)) {
                 QImage img = reader.read();
                 if (!img.isNull()) {
                     if (frame < d->frameCache.size()) {
@@ -286,12 +287,14 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
         if (!self) return;
 
         // Frames are read for a while; a shared-delete handle never blocks delete or rename-away (EN-11).
+        // A RAW file or one in an unlisted format is a still image here.
         QFile source;
-        detail::openSharedRead(source, filePath);
+        const bool raw = detail::isRawFile(filePath);
+        if (!raw) detail::openSharedRead(source, filePath);
         QImageReader reader(&source);
-        reader.setDecideFormatFromContent(true);
-        const QString fmt = QString::fromLatin1(reader.format()).toLower();
-        const int count = reader.imageCount();
+        const bool readable = !raw && detail::selectListedFormat(reader);
+        const QString fmt = readable ? QString::fromLatin1(reader.format()).toLower() : QString();
+        const int count = readable ? reader.imageCount() : 0;
 
         if (count <= 1) {
             QMetaObject::invokeMethod(self.data(), [self, token]() {

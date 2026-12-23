@@ -6,6 +6,9 @@
 #include <QBuffer>
 #include "glancelot/metadata_model.hpp"
 #include "glancelot/metadata_parser.hpp"
+#include "metadata_payload.hpp"
+#include <QLocale>
+#include <QScopeGuard>
 
 class MetadataTests : public QObject {
     Q_OBJECT
@@ -22,6 +25,18 @@ private slots:
     void testOrientationMapping();
     void testClipboardHelpers();
     void testGenerationValidation();
+    void xmpFromPrograms_data();
+    void xmpFromPrograms();
+    void xmpForms_data();
+    void xmpForms();
+    void xmpLanguage_data();
+    void xmpLanguage();
+    void xmpPrecedence();
+    void xmpRowsInTheModel();
+    void rawFiles_data();
+    void rawFiles();
+    void formatsByContent_data();
+    void formatsByContent();
 
 private:
     std::unique_ptr<QTemporaryDir> tempDir_;
@@ -529,6 +544,373 @@ void MetadataTests::testGenerationValidation() {
     rec2.cameraModel = QStringLiteral("Newer Model");
     model.setRecord(rec2);
     QCOMPARE(model.cameraSummary(), QStringLiteral("Newer Model"));
+}
+
+// XMP-NESTED-TEXT: the forms in which programs write a title, creators, keywords, rights and a description.
+static QByteArray jpegSegment(char marker, const QByteArray& data) {
+    const qsizetype size = data.size() + 2;
+    return QByteArray("\xFF", 1) + marker + char(size >> 8) + char(size & 0xFF) + data;
+}
+static QByteArray xmpSegment(const QByteArray& xmp) { return jpegSegment('\xE1', QByteArray("http://ns.adobe.com/xap/1.0/\0", 29) + xmp); }
+static QByteArray iptcSegment(std::initializer_list<std::pair<int, QByteArray>> values) {
+    QByteArray data("Photoshop 3.0\0", 14);
+    for (const auto& [dataset, value] : values) data += QByteArray("\x1C\x02", 2) + char(dataset) + char(value.size() >> 8) + char(value.size() & 0xFF) + value;
+    return jpegSegment('\xED', data);
+}
+static QByteArray jpegWith(const QByteArray& segments) { return QByteArray("\xFF\xD8", 2) + segments + QByteArray("\xFF\xD9", 2); }
+static glancelot::MetadataRecord readSegments(const QByteArray& segments) {
+    glancelot::MetadataRecord record;
+    glancelot::detail::parseMetadataHeader(jpegWith(segments), record);
+    return record;
+}
+// Every row, so an extra or empty one shows up: "Title=A | Keywords=b, c".
+static QString rowsOf(const glancelot::MetadataRecord& record) {
+    QStringList rows;
+    for (const auto& item : record.items) rows << item.label + QLatin1Char('=') + item.value;
+    return rows.join(QStringLiteral(" | "));
+}
+static QByteArray packet(const QByteArray& descriptions) {
+    return "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"XMP Core\">\n"
+           " <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n" + descriptions + " </rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>";
+}
+static const QByteArray kDescription = "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\""
+                                       " xmlns:xmpMM=\"http://ns.adobe.com/xap/1.0/mm/\" xmlns:stRef=\"http://ns.adobe.com/xap/1.0/sType/ResourceRef#\"";
+static QByteArray properties(const QByteArray& inner) { return packet(kDescription + ">\n" + inner + "\n</rdf:Description>\n"); }
+static QByteArray alt(const QByteArray& text) { return "<rdf:Alt><rdf:li xml:lang=\"x-default\">" + text + "</rdf:li></rdf:Alt>"; }
+
+void MetadataTests::xmpFromPrograms_data() {
+    QTest::addColumn<QByteArray>("xmp");
+    QTest::addColumn<QString>("order");
+    const QByteArray title = "   <dc:title>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">Harbour at dawn</rdf:li>\n    </rdf:Alt>\n   </dc:title>\n";
+    const QByteArray creator = "   <dc:creator>\n    <rdf:Seq>\n     <rdf:li>Ana Example</rdf:li>\n     <rdf:li>Ben Example</rdf:li>\n    </rdf:Seq>\n   </dc:creator>\n";
+    const QByteArray subject = "   <dc:subject>\n    <rdf:Bag>\n     <rdf:li>harbour</rdf:li>\n     <rdf:li>dawn</rdf:li>\n     <rdf:li>boats</rdf:li>\n    </rdf:Bag>\n   </dc:subject>\n";
+    const QByteArray rights = "   <dc:rights>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">\xC2\xA9 2026 Example</rdf:li>\n    </rdf:Alt>\n   </dc:rights>\n";
+    const QByteArray description = "   <dc:description>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">Boats &amp; gulls</rdf:li>\n    </rdf:Alt>\n   </dc:description>\n";
+    const QByteArray history = "   <xmpMM:History>\n    <rdf:Seq>\n     <rdf:li rdf:parseType=\"Resource\"><stEvt:action>saved</stEvt:action></rdf:li>\n"
+                               "     <rdf:li stEvt:action=\"derived\"/>\n    </rdf:Seq>\n   </xmpMM:History>\n   <xmpMM:DerivedFrom stRef:instanceID=\"xmp.iid:1\"/>\n";
+    const QByteArray event = " xmlns:stEvt=\"http://ns.adobe.com/xap/1.0/sType/ResourceEvent#\"";
+
+    QTest::newRow("Lightroom and Camera Raw") << packet("  " + kDescription + event + "\n    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n   xmp:Rating=\"3\"\n   crs:Exposure2012=\"+0.35\">\n"
+        + history + title + creator + rights + description + subject
+        + "   <crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li></rdf:Seq></crs:ToneCurvePV2012>\n  </rdf:Description>\n") << "TCRDK";
+    QTest::newRow("Photoshop") << packet("  " + kDescription + event + "\n   dc:format=\"image/jpeg\">\n" + creator + title + description + subject + rights + history + "  </rdf:Description>\n") << "CTDKR";
+    // One description for each schema, and single quotes.
+    const auto own = [](const QByteArray& inner) { return "  " + kDescription + ">\n" + inner + "  </rdf:Description>\n"; };
+    QTest::newRow("ExifTool") << packet(own(creator + description + rights) + own("   <xmp:Rating>3</xmp:Rating>\n") + own(subject + title)).replace("\"", "'").replace("begin='\xEF\xBB\xBF'", "begin=\"\xEF\xBB\xBF\"") << "CDRKT";
+    // The container declares its namespace again.
+    QByteArray windows = own(title) + own(creator) + own(subject) + own(rights) + own(description);
+    for (const char* kind : {"Alt", "Seq", "Bag"})
+        windows.replace("<rdf:" + QByteArray(kind) + ">", "<rdf:" + QByteArray(kind) + " xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">");
+    QTest::newRow("Windows") << packet(windows) << "TCKRD";
+    QByteArray otherPrefix = packet(own(title + creator + subject + rights + description));
+    otherPrefix.replace("xmlns:dc=", "xmlns:d=").replace("<dc:", "<d:").replace("</dc:", "</d:");
+    QTest::newRow("another prefix") << otherPrefix << "TCKRD";
+}
+
+void MetadataTests::xmpFromPrograms() {
+    QFETCH(QByteArray, xmp);
+    QFETCH(QString, order);
+    const auto record = readSegments(xmpSegment(xmp));
+    QStringList expected;
+    for (const QChar c : order) {
+        switch (c.unicode()) {
+        case 'T': expected << QStringLiteral("Title=Harbour at dawn"); break;
+        case 'C': expected << QStringLiteral("Creator=Ana Example, Ben Example"); break;
+        case 'K': expected << QStringLiteral("Keywords=harbour, dawn, boats"); break;
+        case 'R': expected << QString::fromUtf8("Copyright=\xC2\xA9 2026 Example"); break;
+        case 'D': expected << QStringLiteral("Description=Boats & gulls"); break;
+        }
+    }
+    QCOMPARE(rowsOf(record), expected.join(QStringLiteral(" | ")));
+    QCOMPARE(record.iptcTitle, QStringLiteral("Harbour at dawn"));
+    QCOMPARE(record.iptcCreator, QStringLiteral("Ana Example, Ben Example"));
+    QCOMPARE(record.iptcKeywords, (QStringList{QStringLiteral("harbour"), QStringLiteral("dawn"), QStringLiteral("boats")}));
+    QCOMPARE(record.iptcCopyright, QString::fromUtf8("\xC2\xA9 2026 Example"));
+    QCOMPARE(record.iptcDescription, QStringLiteral("Boats & gulls"));
+}
+
+void MetadataTests::xmpForms_data() {
+    QTest::addColumn<QByteArray>("xmp");
+    QTest::addColumn<QString>("rows");
+    const QByteArray title = "<dc:title>" + alt("Kept") + "</dc:title>";
+    const QByteArray rights = "<dc:rights>" + alt("Mine") + "</dc:rights>";
+
+    QTest::newRow("plain text") << properties("<dc:title>A</dc:title><dc:creator>B</dc:creator><dc:subject>C</dc:subject><dc:rights>D</dc:rights><dc:description>E</dc:description>")
+                                << "Title=A | Creator=B | Keywords=C | Copyright=D | Description=E";
+    QTest::newRow("attributes") << packet(kDescription + " dc:title=\"A\" dc:creator=\"B\" dc:subject=\"C\" dc:rights=\"D\" dc:description=\" E \"/>")
+                                << "Title=A | Creator=B | Keywords=C | Copyright=D | Description=E";
+    QTest::newRow("attributes and lists") << packet(kDescription + " dc:creator=\"B\" dc:rights=\"\" xmp:Label=\"Red\">" + title + rights + "</rdf:Description>")
+                                          << "Creator=B | Title=Kept | Copyright=Mine";
+    QTest::newRow("markup stays text") << properties("<dc:title>" + alt("&lt;b&gt;A&lt;/b&gt; <![CDATA[<i>]]>") + "</dc:title>") << "Title=<b>A</b> <i>";
+
+    QTest::newRow("empty values") << properties("<dc:title/><dc:creator></dc:creator><dc:subject><rdf:Bag/></dc:subject><dc:description>" + alt(" \n ") + "</dc:description>" + rights)
+                                  << "Copyright=Mine";
+    QTest::newRow("empty attributes") << packet(kDescription + " dc:title=\"\" dc:subject=\" \"/>") << "";
+    QTest::newRow("empty entries") << properties("<dc:subject><rdf:Bag><rdf:li/><rdf:li>a</rdf:li><rdf:li> </rdf:li><rdf:li>b</rdf:li></rdf:Bag></dc:subject>") << "Keywords=a, b";
+    QTest::newRow("empty, then a value") << properties("<dc:title/>" + title) << "Title=Kept";
+    QTest::newRow("a second value") << properties(title + "<dc:title>" + alt("Later") + "</dc:title>" + rights) << "Title=Kept | Copyright=Mine";
+
+    QTest::newRow("unknown structure first") << properties("<xmp:Thumbnails><rdf:Alt><rdf:li rdf:parseType=\"Resource\"><xmp:a><xmp:b><xmp:c>1</xmp:c></xmp:b></xmp:a></rdf:li></rdf:Alt></xmp:Thumbnails>" + title)
+                                             << "Title=Kept";
+    QTest::newRow("another image's title first") << properties("<xmpMM:Pantry><rdf:Bag><rdf:li><rdf:Description><dc:title>" + alt("Other") + "</dc:title></rdf:Description></rdf:li></rdf:Bag></xmpMM:Pantry>" + title)
+                                                 << "Title=Kept";
+    QTest::newRow("another schema's title first") << properties("<xmp:title>Other</xmp:title>" + title) << "Title=Kept";
+    QTest::newRow("unknown child of a property") << properties("<dc:title><xmp:a>x<xmp:b/></xmp:a>" + alt("Kept") + "</dc:title>" + rights) << "Title=Kept | Copyright=Mine";
+    QTest::newRow("only unknown children") << properties("<dc:title><xmp:a>x</xmp:a></dc:title>" + rights) << "Copyright=Mine";
+    QTest::newRow("unknown child of a list") << properties("<dc:subject><rdf:Bag><xmp:a>x</xmp:a><rdf:li>a</rdf:li></rdf:Bag></dc:subject>" + rights) << "Keywords=a | Copyright=Mine";
+    QTest::newRow("structure as an entry") << properties("<dc:creator><rdf:Seq><rdf:li rdf:parseType=\"Resource\"><xmp:a>x</xmp:a></rdf:li><rdf:li>B</rdf:li></rdf:Seq></dc:creator>" + rights)
+                                           << "Creator=B | Copyright=Mine";
+
+    // A packet that ends early keeps what was complete.
+    const auto cut = [&](const QByteArray& inner) { return "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" + kDescription + ">" + inner; };
+    QTest::newRow("cut after a property") << cut(title + "<dc:cre") << "Title=Kept";
+    QTest::newRow("cut in a list") << cut(title + "<dc:subject><rdf:Bag><rdf:li>a</rdf:li><rdf:li>b</rdf:li><rdf:li>hal") << "Title=Kept | Keywords=a, b";
+    QTest::newRow("cut in a title") << cut(rights + "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Hal") << "Copyright=Mine";
+    QTest::newRow("cut in plain text") << cut(rights + "<dc:title>Hal") << "Copyright=Mine";
+    QTest::newRow("cut in an entry's end tag") << cut(rights + "<dc:subject><rdf:Bag><rdf:li>a</rdf:li><rdf:li>hal</rdf") << "Copyright=Mine | Keywords=a";
+    QTest::newRow("cut in a property's end tag") << cut(rights + "<dc:title>Hal</dc") << "Copyright=Mine";
+}
+
+void MetadataTests::xmpForms() {
+    QFETCH(QByteArray, xmp);
+    QFETCH(QString, rows);
+    QCOMPARE(rowsOf(readSegments(xmpSegment(xmp))), rows);
+}
+
+void MetadataTests::xmpLanguage_data() {
+    QTest::addColumn<QString>("uiLanguage");
+    QTest::addColumn<QStringList>("languages"); // each entry's text is its language
+    QTest::addColumn<QString>("shown");
+    const QString none = QStringLiteral("x-default");
+    QTest::newRow("exact") << "de_AT" << QStringList{none, "de-DE", "de-AT", "fr-FR"} << "de-AT";
+    QTest::newRow("exact, other case") << "de_AT" << QStringList{none, "de-de", "DE-at"} << "DE-at";
+    QTest::newRow("the language without a region") << "de_AT" << QStringList{none, "de-DE", "de"} << "de";
+    QTest::newRow("another region") << "de_AT" << QStringList{none, "fr-FR", "de-DE"} << "de-DE";
+    QTest::newRow("default") << "de_AT" << QStringList{"fr-FR", none, "it-IT"} << none;
+    QTest::newRow("a longer code is another language") << "de_AT" << QStringList{"den", none} << none;
+    QTest::newRow("no default: the first") << "de_AT" << QStringList{"fr-FR", "it-IT"} << "fr-FR";
+    QTest::newRow("no language: the first") << "de_AT" << QStringList{"", "it-IT"} << "";
+}
+
+void MetadataTests::xmpLanguage() {
+    QFETCH(QString, uiLanguage);
+    QFETCH(QStringList, languages);
+    QFETCH(QString, shown);
+    QByteArray entries;
+    for (const QString& language : std::as_const(languages))
+        entries += "<rdf:li" + (language.isEmpty() ? QByteArray() : " xml:lang=\"" + language.toUtf8() + "\"") + ">[" + language.toUtf8() + "]</rdf:li>";
+    // An empty entry in the interface language doesn't hide the others.
+    const QByteArray xmp = properties("<dc:title><rdf:Alt><rdf:li xml:lang=\"de-AT\"/>" + entries + "</rdf:Alt></dc:title>");
+    const QString expected = QStringLiteral("Title=[%1]").arg(shown);
+
+    const QLocale before;
+    const bool wasSet = qEnvironmentVariableIsSet("GLANCELOT_LANGUAGE");
+    const QByteArray requested = qgetenv("GLANCELOT_LANGUAGE");
+    const auto restore = qScopeGuard([&] {
+        QLocale::setDefault(before);
+        if (wasSet) qputenv("GLANCELOT_LANGUAGE", requested);
+        else qunsetenv("GLANCELOT_LANGUAGE");
+    });
+    qunsetenv("GLANCELOT_LANGUAGE");
+    QLocale::setDefault(QLocale(uiLanguage));
+    QCOMPARE(rowsOf(readSegments(xmpSegment(xmp))), expected);
+    // The variable that picks the translation comes before the system's language.
+    QLocale::setDefault(QLocale(QStringLiteral("it_IT")));
+    qputenv("GLANCELOT_LANGUAGE", uiLanguage.toUtf8());
+    QCOMPARE(rowsOf(readSegments(xmpSegment(xmp))), expected);
+}
+
+void MetadataTests::xmpPrecedence() {
+    const QByteArray xmp = xmpSegment(properties("<dc:title>" + alt("X title") + "</dc:title><dc:subject><rdf:Bag><rdf:li>x1</rdf:li><rdf:li>x2</rdf:li></rdf:Bag></dc:subject>"));
+    const QByteArray iptc = iptcSegment({{5, "I title"}, {25, "i1"}, {25, "i2"}});
+    // The first block in the file fills the field; IPTC still adds its rows.
+    const auto xmpFirst = readSegments(xmp + iptc);
+    QCOMPARE(xmpFirst.iptcTitle, QStringLiteral("X title"));
+    QCOMPARE(xmpFirst.iptcKeywords, (QStringList{QStringLiteral("x1"), QStringLiteral("x2")}));
+    QCOMPARE(rowsOf(xmpFirst), QStringLiteral("Title=X title | Keywords=x1, x2 | Title=I title | Keyword=i1 | Keyword=i2"));
+    const auto iptcFirst = readSegments(iptc + xmp);
+    QCOMPARE(iptcFirst.iptcTitle, QStringLiteral("I title"));
+    QCOMPARE(iptcFirst.iptcKeywords, (QStringList{QStringLiteral("i1"), QStringLiteral("i2")}));
+    QCOMPARE(rowsOf(iptcFirst), QStringLiteral("Title=I title | Keyword=i1 | Keyword=i2"));
+
+    // EXIF artist, inline: a main directory with one entry.
+    const QByteArray exif = jpegSegment('\xE1', QByteArray("Exif\0\0II\x2A\0\x08\0\0\0\x01\0\x3B\x01\x02\0\x04\0\0\0Eve\0\0\0\0\0", 32));
+    const QByteArray creators = xmpSegment(properties("<dc:creator><rdf:Seq><rdf:li>A</rdf:li><rdf:li>B</rdf:li></rdf:Seq></dc:creator>"));
+    QCOMPARE(rowsOf(readSegments(exif + creators)), QStringLiteral("Artist=Eve"));
+    const auto creatorsFirst = readSegments(creators + exif);
+    QCOMPARE(creatorsFirst.iptcCreator, QStringLiteral("A, B"));
+    QCOMPARE(rowsOf(creatorsFirst), QStringLiteral("Creator=A, B | Artist=Eve"));
+}
+
+void MetadataTests::xmpRowsInTheModel() {
+    const QString path = tempDir_->filePath("xmp_photo.jpg");
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(jpegWith(xmpSegment(properties("<dc:title>" + alt("Kept") + "</dc:title><dc:subject><rdf:Bag><rdf:li>a</rdf:li><rdf:li>b</rdf:li></rdf:Bag></dc:subject>"))));
+    f.close();
+    MetadataModel model;
+    model.setRecord(glancelot::MetadataParser::parse(path, 20));
+    model.setCategoryFilter(QStringLiteral("IPTC"));
+    QCOMPARE(model.count(), 2);
+    QCOMPARE(model.get(0).value("value").toString(), QStringLiteral("Kept"));
+    QCOMPARE(model.copyTag(QStringLiteral("XMP.dc.subject")), QStringLiteral("a, b"));
+}
+
+// READER-FORMATS: RAW-shaped files, built in the directory layout each camera maker uses. No camera wrote them.
+namespace {
+struct TiffEntry {
+    quint16 tag, type;
+    quint32 count, value;
+    int directory = -1;  // the value is the offset of this directory
+    QByteArray data = {}; // the value is these bytes, or their offset if there are more than four
+};
+using TiffDirectory = QList<TiffEntry>;
+
+// The directories follow each other; next[i] is the directory chained to directory i, or -1. Values are LONG or SHORT.
+QByteArray tiffFile(const QList<TiffDirectory>& directories, const QList<int>& next, const char* order = "II") {
+    const bool little = order[0] == 'I';
+    QByteArray out, data;
+    const auto put = [&](QByteArray& to, quint32 v, int size) {
+        for (int i = 0; i < size; ++i) to += char(v >> (little ? i * 8 : (size - 1 - i) * 8));
+    };
+    QList<quint32> offsets;
+    quint32 end = 8;
+    for (const auto& d : directories) { offsets << end; end += quint32(2 + d.size() * 12 + 4); }
+    out += order;
+    put(out, 42, 2);
+    put(out, 8, 4);
+    for (qsizetype i = 0; i < directories.size(); ++i) {
+        put(out, quint32(directories[i].size()), 2);
+        for (const TiffEntry& e : directories[i]) {
+            put(out, e.tag, 2);
+            put(out, e.type, 2);
+            put(out, e.count, 4);
+            if (e.directory >= 0) put(out, offsets[e.directory], 4);
+            else if (!e.data.isEmpty() && e.data.size() <= 4) out += e.data + QByteArray(4 - e.data.size(), '\0');
+            else if (!e.data.isEmpty()) { put(out, end + quint32(data.size()), 4); data += e.data + QByteArray(e.data.size() % 2, '\0'); }
+            else if (e.type == 3 && e.count == 1) { put(out, e.value, 2); put(out, 0, 2); }
+            else put(out, e.value, 4);
+        }
+        put(out, next[i] < 0 ? 0 : offsets[next[i]], 4);
+    }
+    return out + data + QByteArray(65536, '\0'); // stands in for the pixels
+}
+TiffEntry text(quint16 tag, const QByteArray& value) { return {tag, 2, quint32(value.size() + 1), 0, -1, value + '\0'}; }
+TiffEntry number(quint16 tag, quint32 value) { return {tag, 4, 1, value}; }
+TiffEntry small(quint16 tag, quint16 value) { return {tag, 3, 1, value}; }
+TiffEntry directory(quint16 tag, int index) { return {tag, 4, 1, 0, index}; }
+QByteArray le32s(std::initializer_list<quint32> values) {
+    QByteArray out;
+    for (const quint32 v : values) for (int i = 0; i < 4; ++i) out += char(v >> (i * 8));
+    return out;
+}
+// An uncompressed image of 8-bit grey or RGB pixels.
+TiffDirectory image(quint32 width, quint32 height, quint16 samples) {
+    return {number(0x0100, width), number(0x0101, height), small(0x0102, 8), small(0x0103, 1), small(0x0106, samples == 3 ? 2 : 1),
+            number(0x0111, 4096), small(0x0115, samples), number(0x0116, height), number(0x0117, width * height * samples)};
+}
+} // namespace
+
+void MetadataTests::rawFiles_data() {
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QByteArray>("bytes");
+    QTest::addColumn<QString>("camera");
+    QTest::addColumn<QSize>("stored");
+    QTest::addColumn<QSize>("display");
+    QTest::addColumn<int>("orientation");
+    const QSize none(-1, -1);
+
+    // A small RGB image first, then a JPEG preview and the photo below it. The camera was turned.
+    const auto nikon = [](const char* order) {
+        QByteArray offsets(8, '\0'); // filled in below: the two directories below the first
+        TiffDirectory first = TiffDirectory{number(0x00FE, 1)} + image(160, 120, 3) + TiffDirectory{text(0x010F, "NIKON CORPORATION"), text(0x0110, "NIKON Z 8"), small(0x0112, 6)};
+        first << TiffEntry{0x014A, 4, 2, 0, -1, offsets} << directory(0x8769, 3);
+        const QList<TiffDirectory> all{first, {number(0x00FE, 1), number(0x0201, 4096), number(0x0202, 2048)}, TiffDirectory{number(0x00FE, 0)} + image(8280, 5520, 1), {small(0x8827, 400)}};
+        quint32 at = 8;
+        QList<quint32> starts;
+        for (const auto& d : all) { starts << at; at += quint32(2 + d.size() * 12 + 4); }
+        const bool little = order[0] == 'I';
+        for (int i = 0; i < 2; ++i) for (int b = 0; b < 4; ++b) offsets[i * 4 + b] = char(starts[1 + i] >> (little ? b * 8 : 24 - b * 8));
+        QList<TiffDirectory> filled = all;
+        for (TiffEntry& e : filled[0]) if (e.tag == 0x014A) e.data = offsets;
+        return tiffFile(filled, {-1, -1, -1, -1}, order);
+    };
+    QTest::newRow("NEF") << "a.nef" << nikon("II") << "NIKON CORPORATION NIKON Z 8 400" << QSize(8280, 5520) << QSize(5520, 8280) << 6;
+    QTest::newRow("NEF, big-endian") << "b.NEF" << nikon("MM") << "NIKON CORPORATION NIKON Z 8 400" << QSize(8280, 5520) << QSize(5520, 8280) << 6;
+    // The first directory is the full-size preview, a thumbnail follows, and Exif has the size.
+    QTest::newRow("CR2") << "a.cr2" << tiffFile({image(5472, 3648, 3) + TiffDirectory{text(0x010F, "Canon"), text(0x0110, "Canon EOS 6D"), small(0x0112, 1), directory(0x8769, 2)},
+                                                 {number(0x0201, 4096), number(0x0202, 2048)}, {small(0x8827, 200), number(0xA002, 5472), number(0xA003, 3648)}}, {1, -1, -1})
+                         << "Canon Canon EOS 6D 200" << QSize(5472, 3648) << QSize(5472, 3648) << 1;
+    // The recorded image has a border; Exif has the size without it.
+    QTest::newRow("ARW") << "a.arw" << tiffFile({TiffDirectory{number(0x00FE, 1)} + image(1616, 1080, 3) + TiffDirectory{text(0x010F, "SONY"), text(0x0110, "ILCE-7M4"), small(0x0112, 8), directory(0x014A, 1), directory(0x8769, 2)},
+                                                 TiffDirectory{number(0x00FE, 0)} + image(7040, 4688, 1), {small(0x8827, 100), number(0xA002, 7008), number(0xA003, 4672)}}, {-1, -1, -1})
+                         << "SONY ILCE-7M4 100" << QSize(7008, 4672) << QSize(4672, 7008) << 8;
+    QTest::newRow("DNG") << "a.dng" << tiffFile({TiffDirectory{number(0x00FE, 1)} + image(256, 171, 3) + TiffDirectory{text(0x010F, "Leica"), text(0x0110, "Q3"), small(0x0112, 1), directory(0x014A, 1)},
+                                                 TiffDirectory{number(0x00FE, 0)} + image(9536, 6336, 1) + TiffDirectory{{0xC620, 5, 2, 0, -1, le32s({9520, 1, 6336, 1})}}}, {-1, -1})
+                         << "Leica Q3 " << QSize(9520, 6336) << QSize(9520, 6336) << 1;
+    QTest::newRow("PEF") << "a.pef" << tiffFile({image(7424, 4960, 1) + TiffDirectory{text(0x010F, "PENTAX"), text(0x0110, "K-1"), small(0x0112, 1)}}, {-1}, "MM")
+                         << "PENTAX K-1 " << QSize(7424, 4960) << QSize(7424, 4960) << 1;
+    // Only a preview's size is known, so no size is shown.
+    QTest::newRow("only a preview") << "p.nef" << tiffFile({TiffDirectory{number(0x00FE, 1)} + image(160, 120, 3) + TiffDirectory{text(0x0110, "Cam")}}, {-1}) << " Cam " << none << none << 1;
+
+    // Not TIFF, or with a signature of their own: the header reader knows none of these, as before.
+    const QByteArray rest(65536, '\0');
+    QTest::newRow("ORF") << "a.orf" << QByteArray("IIRO\x08\0\0\0", 8) + rest << "  " << none << none << 1;
+    QTest::newRow("RW2") << "a.rw2" << QByteArray("IIU\0\x18\0\0\0", 8) + rest << "  " << none << none << 1;
+    QTest::newRow("RAF") << "a.raf" << "FUJIFILMCCD-RAW 0201" + rest << "  " << none << none << 1;
+    QTest::newRow("CR3") << "a.cr3" << QByteArray("\0\0\0\x18" "ftypcrx ", 12) + rest << "  " << none << none << 1;
+}
+
+void MetadataTests::rawFiles() {
+    QFETCH(QString, name);
+    QFETCH(QByteArray, bytes);
+    QFETCH(QString, camera);
+    QFETCH(QSize, stored);
+    QFETCH(QSize, display);
+    QFETCH(int, orientation);
+    const QString path = tempDir_->filePath(name);
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(bytes);
+    f.close();
+    const auto record = glancelot::MetadataParser::parse(path, 30);
+    const auto sizeText = [](int w, int h) { return QStringLiteral("%1x%2").arg(w).arg(h); };
+    const QString all = QStringLiteral("%1 | %2 | stored %3 | display %4 | orientation %5");
+    QCOMPARE(all.arg(record.fileFormat, record.cameraMake + ' ' + record.cameraModel + ' ' + record.isoRating, sizeText(record.storedWidth, record.storedHeight),
+                     sizeText(record.displayWidth, record.displayHeight)).arg(record.orientationCode),
+             all.arg(name.section('.', -1).toUpper(), camera, sizeText(stored.width(), stored.height()), sizeText(display.width(), display.height())).arg(orientation));
+    const bool row = std::any_of(record.items.cbegin(), record.items.cend(), [](const auto& item) { return item.key == QStringLiteral("Image.Dimensions"); });
+    QCOMPARE(row, stored.isValid());
+}
+
+void MetadataTests::formatsByContent_data() {
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QByteArray>("format"); // what the file holds
+    QTest::addColumn<QString>("shown");
+    QTest::addColumn<QSize>("size");
+    QTest::newRow("PNG") << "c1.png" << QByteArray("PNG") << "PNG" << QSize(40, 30);
+    QTest::newRow("JPEG named PNG") << "c2.png" << QByteArray("JPG") << "JPEG" << QSize(40, 30);
+    QTest::newRow("BMP") << "c3.bmp" << QByteArray("BMP") << "BMP" << QSize(40, 30);
+    QTest::newRow("TIFF") << "c4.tif" << QByteArray("TIFF") << "TIFF" << QSize(40, 30);
+    QTest::newRow("unlisted format named PNG") << "c5.png" << QByteArray("PPM") << "" << QSize(-1, -1);
+    QTest::newRow("PNG named NEF") << "c6.nef" << QByteArray("PNG") << "NEF" << QSize(-1, -1);
+    QTest::newRow("JPEG named DNG") << "c7.dng" << QByteArray("JPG") << "DNG" << QSize(-1, -1);
+}
+
+void MetadataTests::formatsByContent() {
+    QFETCH(QString, name);
+    QFETCH(QByteArray, format);
+    QFETCH(QString, shown);
+    QFETCH(QSize, size);
+    const QString path = tempDir_->filePath(name);
+    QImage picture(40, 30, QImage::Format_RGB32);
+    picture.fill(Qt::darkCyan);
+    QVERIFY(picture.save(path, format.constData()));
+    const auto record = glancelot::MetadataParser::parse(path, 31);
+    QVERIFY(record.valid);
+    QCOMPARE(record.fileFormat, shown);
+    QCOMPARE(QSize(record.storedWidth, record.storedHeight), size);
+    QCOMPARE(record.items.first().key, QStringLiteral("File.Name"));
 }
 
 QTEST_MAIN(MetadataTests)

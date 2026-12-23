@@ -1,6 +1,7 @@
 #pragma once
 #include <QString>
 #include <QtGlobal>
+#include <atomic>
 #include <functional>
 
 // COPY-SAFETY-01: Overwrite never destroys the existing target.
@@ -25,6 +26,12 @@ bool isTemporaryName(const QString& fileName);
 enum class FileIdentityMatch { Different, Same, Unknown };
 FileIdentityMatch compareFileIdentity(const QString& pathA, const QString& pathB);
 
+// Whether something has the name `path`; a link counts, wherever it points. Gone is only said when it is proven: nothing has the
+// name, and the folder it stood in still opens. A drive, share or folder that can't be reached, and a file that is still being
+// deleted, are Unknown, and Unknown is never treated as either of the others.
+enum class Presence { Present, Gone, Unknown };
+Presence presenceOf(const QString& path);
+
 // Replaces (or creates) `targetPath` with `replacementPath`, which must be on the same volume. The result keeps
 // the replaced target's protection:
 // - Windows: ReplaceFileW with a backup name, which keeps the target's attributes (hidden, system,
@@ -42,6 +49,16 @@ FileIdentityMatch compareFileIdentity(const QString& pathA, const QString& pathB
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error = nullptr,
                            bool* originalDisplaced = nullptr);
 
+// Renames `from` (a file, folder or link) to `to` on the same volume, and never replaces anything that stands there, whenever
+// it appeared: the system checks and renames in one step. False when the name is taken, and on any other error, including a
+// filesystem that has no such rename; nothing has changed then. QFile::rename checks first and, when the name is taken after
+// that, copies over it. Windows: MoveFileExW with no flags, long paths included. Linux: renameat2 with RENAME_NOREPLACE; where the
+// filesystem has none, a folder is renamed over an empty one made for it, and a file isn't renamed.
+bool renameNoReplace(const QString& from, const QString& to);
+
+// Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
+bool createNewFolder(const QString& path);
+
 // Removes leftover temporaries (isTemporaryName) in `directory` that no copy in this process is writing,
 // e.g. after a crash. Never touches any other file. Returns how many it removed.
 int removeStaleTemporaries(const QString& directory);
@@ -53,8 +70,20 @@ enum class FaultPoint {
     Read,        // before each chunk read of the source (bytes = source bytes read so far)
     Write,       // before each chunk write (bytes = bytes written so far)
     AfterChunk,  // after each chunk was written; returning true is ignored (use it to cancel or inspect)
-    Sync,        // flush/fsync of the written temporary (simulates a full volume at flush)
+    Sync,        // flush/fsync of an Overwrite's temporary, or of a move's new file (simulates a full volume at flush)
+    SyncFolder,  // the sync of a folder's entries, before a move removes its source; returning true is ignored
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
+    BeforeOpen,  // before a new (non-Overwrite) target is created; returning true is ignored (use it to take the name)
+    BeforeRename, // inside renameNoReplace, right before the system call; true makes the rename fail (use it to take the name,
+                  // or to send a same-volume move through the file-by-file copy that another volume needs)
+    NoReplaceUnsupported, // Linux only, inside renameNoReplace: true makes the filesystem have no no-replace rename
+    ListFolder,  // when a source folder is opened for listing, and after each entry (bytes = entries read so far); true makes it fail
+    ReadState,   // reading a file's or folder's state, or whether it is there; true makes it unknown
+    Identify,    // reading a file's or folder's identity; true makes it unknown
+    BeforeCreateFolder, // inside createNewFolder, right before the system call; returning true is ignored
+    SelfCheck,   // the check that a folder isn't copied into itself; true makes it find nothing (an alias it can't see)
+    RemoveSource, // a move's removal of its source after a verified cross-volume copy (simulates a locked original); before
+                  // the last look at the source and the copy
     // Windows only, inside replaceFileAtomically:
     ReplaceUnsupported,  // ReplaceFileW reports ERROR_NOT_SUPPORTED, so the MoveFileExW fallback runs
     ReplacePartial,      // ReplaceFileW renamed the target to its backup name, then failed (error 1177)
@@ -62,5 +91,14 @@ enum class FaultPoint {
 };
 using FaultHook = std::function<bool(FaultPoint point, const QString& path, qint64 bytes)>;
 void setFaultHookForTesting(FaultHook hook);
+
+// Test-only: a hook that returns true for a path makes its volume look like one that reports no file index, as some network
+// redirectors do. Set before the work starts, clear it after. The operation journal asks; compareFileIdentity does not yet.
+using NoFileIndexHook = bool (*)(const QString& path);
+inline std::atomic<NoFileIndexHook> noFileIndexHookForTesting{nullptr};
+inline bool reportsNoFileIndex(const QString& path) {
+    const NoFileIndexHook hook = noFileIndexHookForTesting.load();
+    return hook && hook(path);
+}
 
 } // namespace glancelot::copy_safety

@@ -435,7 +435,7 @@ ApplicationWindow {
     function paneState(id) { return workspace._state[id] }
 
     readonly property bool editingText: inputFocusItem !== null && typeof inputFocusItem.selectAll === "function" && typeof inputFocusItem.text === "string"
-    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal)
+    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal
     property real pointerX: width / 2
     property real pointerY: height / 2
     property real wheelRemainder: 0
@@ -781,7 +781,7 @@ ApplicationWindow {
         else if (id === "view-preview" || id === "view-grid" || id === "view-combined") setContentMode(id.slice(5))
         // toggle-metadata, animation-* and presentation-* run once in ViewerController::trigger; here they only end the loupe.
         // EN-07: so do the ids a feature component handles in its own Connections on this signal: PhotoGrid, FolderTree (including
-        // navigate-back/-forward), DeleteFlow, RenameFlow, TransferHud and the exportFlow Loader.
+        // navigate-back/-forward), DeleteFlow, RenameFlow, TransferFlow and the exportFlow Loader.
         else if (id === "combined-orientation") toggleOrientation()
         // F040
         else if (id === "reference-pin") {
@@ -1984,10 +1984,20 @@ ApplicationWindow {
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
     }
+    TransferFlow { // ASSET-GROUP (F022) the copy and move confirmation behind Paste; owns cut, copy and paste
+        id: transferFlow
+        objectName: "transferFlow"
+        host: app
+        gridPane: photoGrid; treePane: treePanel
+        service: viewer.copyMoveService
+        anchors.fill: parent
+        z: 26
+        onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
+        onNoticeRequested: text => deleteFlow.showNotice(text)
+    }
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud
         objectName: "transferHud"
-        host: app; gridPane: photoGrid; treePane: treePanel
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.gapXl

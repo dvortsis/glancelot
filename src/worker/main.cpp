@@ -14,6 +14,7 @@
 #include <cstring>
 #include <QDateTime>
 #include "../app/fs_source_token.hpp"
+#include "../app/image_formats.hpp"
 #include "../app/transfer_segment.hpp"
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -97,10 +98,8 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     QFile source;
     if (!openShared(source, path)) { error = "Cannot read this file."; return {}; }
     QImageReader reader(&source);
-    reader.setDecideFormatFromContent(true);
     reader.setAutoTransform(true);
-    const auto format = reader.format().toLower();
-    if (format != "jpeg" && format != "jpg" && format != "png" && format != "gif" && format != "webp" && format != "tiff" && format != "tif" && format != "bmp" && format != "tga" && format != "wbmp" && format != "ico") { error = "Unsupported format for thumbnails."; return {}; }
+    if (!glancelot::detail::selectListedFormat(reader)) { error = "Unsupported format for thumbnails."; return {}; }
     // Scale in the stored orientation; the EXIF transform is applied after decoding, so the final
     // aspect ratio is correct even when the orientation swaps the axes.
     const QSize stored = reader.size();
@@ -226,10 +225,8 @@ int main(int argc, char** argv) {
     if (!openShared(source, path)) return fail("Cannot read this file. Check that it exists and is accessible.");
     QImageReader::setAllocationLimit(256);
     QImageReader reader(&source);
-    reader.setDecideFormatFromContent(true);
     reader.setAutoTransform(true);
-    const auto format = reader.format().toLower();
-    if (format != "jpeg" && format != "jpg" && format != "png" && format != "gif" && format != "webp" && format != "tiff" && format != "tif" && format != "bmp" && format != "tga" && format != "wbmp" && format != "ico") return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, and TGA images.");
+    if (!glancelot::detail::selectListedFormat(reader)) return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, and TGA images.");
     const QSize size = reader.size();
     if (!size.isValid() || size.width() > 32768 || size.height() > 32768) return fail("Invalid or unsupported image dimensions.");
     const qint64 capacity = qint64(size.width()) * size.height() * 4;
