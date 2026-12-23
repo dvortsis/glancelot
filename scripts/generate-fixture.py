@@ -648,7 +648,7 @@ def tiff_tiles(picture, side):
 # ---------------------------------------------------------------- RAW: containers laid out like the cameras' own, with no sensor data
 def raw_files():
     """Name, bytes and picture. Nearly every file holds a small preview of another picture as well."""
-    large_picture, small_picture = scene(96, 64, seed=7), scene(64, 32, seed=2)
+    large_picture, small_picture = scene(96, 64, seed=7), scene(64, 64, seed=2)
     large, small = photo(large_picture), photo(small_picture)
     sensor = bytes(n * 7 % 251 for n in range(600))
 
@@ -663,7 +663,7 @@ def raw_files():
         return struct.pack('>I', len(data) + 8) + kind + data
     name = bytes(range(16))
     canon = (box(b'ftyp', b'crx \0\0\0\x01crx isom')
-             + box(b'moov', box(b'uuid', name + box(b'THMB', bytes(4) + struct.pack('>HHIHH', 64, 32, len(small), 1, 0) + small)))
+             + box(b'moov', box(b'uuid', name + box(b'THMB', bytes(4) + struct.pack('>HHIHH', 64, 64, len(small), 1, 0) + small)))
              + box(b'uuid', name[::-1] + bytes(8) + box(b'PRVW', bytes(4) + struct.pack('>HHHHI', 1, 96, 64, 1, len(large)) + large))
              + box(b'mdat', sensor))
     fuji = b'FUJIFILMCCD-RAW 0201FF000000'.ljust(84, b'\0') + struct.pack('>II', 148, len(large))
