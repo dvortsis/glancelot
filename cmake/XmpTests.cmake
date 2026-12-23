@@ -1,0 +1,17 @@
+# C1A: the XMP sidecar engine. Its own library with Qt Core only, so C1B can link it to the decoder and not to the viewer.
+add_library(glancelot_xmp STATIC EXCLUDE_FROM_ALL src/app/xmp_engine.cpp src/app/xmp_engine.hpp)
+target_include_directories(glancelot_xmp PUBLIC include src/app)
+target_link_libraries(glancelot_xmp PUBLIC Qt6::Core)
+if(MSVC)
+  target_compile_options(glancelot_xmp PRIVATE /W4)
+else()
+  target_compile_options(glancelot_xmp PRIVATE -Wall -Wextra)
+endif()
+if(BUILD_TESTING)
+  qt_add_executable(xmp_engine_tests tests/xmp_engine_tests.cpp)
+  target_compile_definitions(xmp_engine_tests PRIVATE GLANCELOT_XMP_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/corpus/xmp")
+  # glancelot_platform only for assets::groupListing, which the naming tests feed.
+  target_link_libraries(xmp_engine_tests PRIVATE glancelot_xmp glancelot_platform Qt6::Test)
+  add_test(NAME xmp_engine COMMAND xmp_engine_tests -o "${CMAKE_CURRENT_BINARY_DIR}/xmp_engine-results.txt,txt" -o -,txt)
+  set_tests_properties(xmp_engine PROPERTIES TIMEOUT 300)
+endif()
