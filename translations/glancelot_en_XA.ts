@@ -2744,6 +2744,18 @@
         <translation>[Thé pàrt õf Glàñçélõt thàt réàds phõtõs îs frõm àñõthér vérsîõñ. Îñstàll Glàñçélõt àgàîñ.]</translation>
     </message>
     <message>
+        <source>the photo could not be read in full detail.</source>
+        <translation>[thé phõtõ çõûld ñõt bé réàd îñ fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>there isn&apos;t enough free memory for full detail.</source>
+        <translation>[théré îsñ&apos;t éñõûgh fréé mémõrý fõr fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>Scaled preview: %1</source>
+        <translation>[Sçàléd prévîéw: %1]</translation>
+    </message>
+    <message>
         <source>This tab&apos;s folder is unavailable: %1. Retry when it is back, or open another photo.</source>
         <translation>[Thîs tàb&apos;s fõldér îs ûñàvàîlàblé: %1. Rétrý whéñ ît îs bàçk, õr õpéñ àñõthér phõtõ.]</translation>
     </message>

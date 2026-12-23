@@ -6,6 +6,8 @@ Status: **frozen** by PHASE2-CONTRACTS. Code references are at `b1d57cd`. D1 sta
 
 Let the viewer show a fast, honestly labelled lower-fidelity image first, then refine it to full detail. Orientation, colour and geometry stay identical across tiers, and a late lower tier can never replace a higher one.
 
+**Amended December 22, 2026 (D1A, approved by the lead):** the amendments are listed in [Amendment 1](#amendment-1-december-22-2026-d1a). They add to the wire protocol and change none of the rules above it.
+
 ## Consumers
 
 | Consumer | Uses |
@@ -227,6 +229,24 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
   - token mismatch misses every tier;
   - capacity accounting covers all tiers.
 - **Sequential memory:** a hook asserts that no two decode processes for one generation overlap.
+
+## Amendment 1 (December 22, 2026, D1A)
+
+- **Protocol version.** Every message of the photo protocol carries `"protocol"`, the number `kDecodeProtocolVersion` in `src/worker/decode_protocol.hpp`. The viewer checks it before anything else, and a missing or different number fails the request with a text of its own that names the cause. Any change of the messages or arguments raises the number.
+- **Raising a Fit in the reply.** The viewer's reply to `probe` may add `"tier": "full"`, so that a photo for which the ladder does not pay is decoded once, by the process that is already there. The rules:
+  - only upwards: it is accepted for a Fit request only, and any other value or any other request is refused with an error;
+  - the viewer makes the memory check, the lease and the transfer buffer for the full size before it replies;
+  - `decoded` echoes the tier that was admitted, and any other echo is an invalid decoder response.
+- **`scales`.** `probe` says whether the codec scales while it decodes. The ladder needs that as well as the 2x rule: the other codecs decode the whole photo before they scale it, so the ladder would do that work twice.
+- **`tagged`.** `decoded` says whether the photo carried a colour profile. `imageColour.tagged` comes from it and not from the status text.
+- **RAW previews** report 0 by 0 as the size of the source, because the viewer cannot know the size of the sensor image from the preview.
+- **Cache.** `reuse` also returns the facts that belong to the pixels (source size and `imageColour`), and `hit` names the whole key, bucket included, because a refresh of a reused Fit starts at its bucket.
+- **Priority.** This replaces the sentence of "Ownership, threading and bounds" that runs refinement at `Visible`. Every tier of the photo on screen runs at `Foreground`, because the scheduler refuses `Visible` while two background jobs run (one on a hard disk), and the photo would stay scaled. The conditions:
+  - the Fit of a newly opened photo goes before any Full;
+  - a step cancels the Full it leaves behind before the new photo asks for admission;
+  - at most one Full decode runs per visible canvas;
+  - prefetched neighbours keep their present priority.
+- **Admission of a refinement.** A Full that the shared decode memory refuses only because other jobs hold it waits for one of them to end. It ends the ladder only when memory is short whatever the other jobs do.
 
 ## Not covered
 

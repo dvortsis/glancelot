@@ -1,4 +1,5 @@
 #pragma once
+#include "contracts.hpp"
 #include <QObject>
 #include <QString>
 #include <QRect>
@@ -125,7 +126,12 @@ public:
 
     // Image routing. Every producer uses the controller's monotonic selection-generation
     // space (including pin/comparison requests), never an independent per-producer counter.
-    void updateImage(const QString& path, const QImage& image, quint64 generation);
+    // Same generation: rejected only when tierRank(tier) < tierRank(current tier) (a late lower tier). A refresh is never
+    // lower than what's shown, so it needs nothing more here. An equal tier is accepted: idempotent re-publishes stay valid
+    // (the currentImageRequested handler, timed publishing, the clears). A newer generation always resets the tier floor,
+    // and so does a clear (a null image). The defaults keep callers without tiers unchanged.
+    void updateImage(const QString& path, const QImage& image, quint64 generation,
+                     DecodeTier tier = DecodeTier::Full, QSize sourceSize = {});
     // MONITOR-CUSTOM-01: validated coordinator policy. One bounded latest-frame
     // slot for independent presentation cadence; no independent decode/scan.
     void setRoutingPolicy(const QVariantMap& policy);

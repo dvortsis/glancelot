@@ -98,6 +98,9 @@ struct DisplayManager::Private {
     QImage pendingImage;
     QString pendingPath,followFolder;
     quint64 pendingGeneration{};
+    DecodeTier pendingTier{DecodeTier::Full};
+    QSize pendingSourceSize;
+    int tierFloor{};                  // DECODE-TIER: tierRank of the newest image of currentGeneration; 0 when it was a clear
     bool folderHeld{},publishingTimed{},pendingValid{};
 
     QString pinnedPath;
@@ -196,8 +199,8 @@ struct DisplayManager::Private {
         cadence.setInterval(3000);cadence.setSingleShot(true);
         QObject::connect(&cadence,&QTimer::timeout,q,[this]{
             if(!active||!pendingValid)return;
-            const auto image=pendingImage;const auto path=pendingPath;const auto generation=pendingGeneration;
-            pendingValid=false;pendingImage={};pendingPath.clear();publishingTimed=true;q->updateImage(path,image,generation);publishingTimed=false;
+            const auto image=pendingImage;const auto path=pendingPath;const auto generation=pendingGeneration;const auto tier=pendingTier;const auto size=pendingSourceSize;
+            pendingValid=false;pendingImage={};pendingPath.clear();publishingTimed=true;q->updateImage(path,image,generation,tier,size);publishingTimed=false;
         });
     }
     void status(const QString& value){if(routeStatus==value)return;routeStatus=value;emit q->routingStatusChanged();}
@@ -662,13 +665,15 @@ void DisplayManager::setMode(PresentationMode mode) {
     d->restoreWithheldCurrent();
 }
 
-void DisplayManager::updateImage(const QString& path, const QImage& image, quint64 generation) {
+void DisplayManager::updateImage(const QString& path, const QImage& image, quint64 generation, DecodeTier tier, QSize sourceSize) {
     Private::LedgerSync ledgerSync{*d};   // E1
     if (d->capturingWithheld) {   // pinCurrentImage() asked for the withheld frame; it is admitted there, not routed
         if (generation >= d->currentGeneration) { d->capturedPath = path; d->capturedImage = image; d->capturedGeneration = generation; }
         return;
     }
     if (generation < d->currentGeneration) return;
+    if (generation == d->currentGeneration && !image.isNull() && tierRank(tier) < d->tierFloor) return;   // a late lower tier
+    d->tierFloor = image.isNull() ? 0 : tierRank(tier);
 
     if(d->active&&d->mode!=PresentationMode::Pinned&&!d->publishingTimed) {
         const auto folder=QFileInfo(path).absolutePath();
@@ -680,11 +685,11 @@ void DisplayManager::updateImage(const QString& path, const QImage& image, quint
             else d->followFolder=folder;
         }
         if(d->active&&(!d->routingPolicy.value("followSelection",true).toBool()||d->folderHeld)) {
-            d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingImage=image;d->pendingPath=path;d->pendingValid=true;
+            d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingImage=image;d->pendingPath=path;d->pendingTier=tier;d->pendingSourceSize=sourceSize;d->pendingValid=true;
             d->status(d->folderHeld?QStringLiteral("Output held after folder change; choose Follow to resume."):QStringLiteral("Output held; enable Follow controller selection to resume."));d->enforceBudget();return;
         }
         if(d->active&&d->routingPolicy.value("slideshowTiming")=="independent") {
-            d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingPath=path;d->pendingImage=image;d->pendingValid=true;
+            d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingPath=path;d->pendingImage=image;d->pendingTier=tier;d->pendingSourceSize=sourceSize;d->pendingValid=true;
             d->status("Latest image pending independent presentation timing; viewport linking waits for matching images.");d->enforceBudget();if(d->pendingValid&&!d->cadence.isActive())d->cadence.start();return;
         }
     }
@@ -721,7 +726,7 @@ void DisplayManager::setRoutingPolicy(const QVariantMap& policy) {
     if(d->active&&next.value("followSelection").toBool()) {
         if(d->pendingValid) {
             if(next.value("slideshowTiming")=="independent")d->cadence.start();
-            else {const auto image=d->pendingImage;const auto path=d->pendingPath;const auto generation=d->pendingGeneration;d->pendingValid=false;d->pendingImage={};d->pendingPath.clear();d->publishingTimed=true;updateImage(path,image,generation);d->publishingTimed=false;}
+            else {const auto image=d->pendingImage;const auto path=d->pendingPath;const auto generation=d->pendingGeneration;const auto tier=d->pendingTier;const auto size=d->pendingSourceSize;d->pendingValid=false;d->pendingImage={};d->pendingPath.clear();d->publishingTimed=true;updateImage(path,image,generation,tier,size);d->publishingTimed=false;}
         }else emit currentImageRequested();
     }
 }

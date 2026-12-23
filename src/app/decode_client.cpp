@@ -14,6 +14,18 @@
 #endif
 
 namespace glancelot::detail {
+namespace {
+bool echoes(const QJsonObject& message,DecodeTier tier) {
+    return message.value("tier").toString()==QLatin1String(decodeTierName(tier).data());
+}
+// The whole photo's size, or nothing if it is out of bounds. Only a Preview may leave it unknown, as 0 by 0.
+std::optional<QSize> sourceSize(const QJsonObject& message,DecodeTier tier) {
+    const qint64 width=message.value("sourceWidth").toInteger(-1),height=message.value("sourceHeight").toInteger(-1);
+    if(width==0&&height==0&&tier==DecodeTier::Preview)return QSize(0,0);
+    if(width<=0||height<=0||width>DecodeClient::kMaxEdge||height>DecodeClient::kMaxEdge)return std::nullopt;
+    return QSize(int(width),int(height));
+}
+}
 
 DecodeClient::DecodeClient(QObject* owner,std::function<quint64()> generation,std::function<void()> ioChanged)
     : owner(owner),currentGeneration(std::move(generation)),ioChanged(std::move(ioChanged)) {
@@ -33,7 +45,10 @@ QString DecodeClient::defaultProgram() {
 }
 
 QStringList DecodeClient::workerArguments(const Request& request) {
-    return request.leadingArguments+(request.revisionOnly?QStringList{"--source-revision",request.file}:QStringList{request.file});
+    if(request.revisionOnly)return request.leadingArguments+QStringList{"--source-revision",request.file};
+    if(request.tier==DecodeTier::Fit)return request.leadingArguments+QStringList{"--tier","fit","--edge",QString::number(request.edge),request.file};
+    if(request.tier==DecodeTier::Preview)return request.leadingArguments+QStringList{"--tier","preview",request.file};
+    return request.leadingArguments+QStringList{request.file};
 }
 
 quint64 DecodeClient::memoryAllowance() {
@@ -139,15 +154,21 @@ void DecodeClient::readOutput(QProcess* candidate) {
             const auto source=responseSourceToken(message);
             if(!source){fail(DecodeFailure::InvalidSourceToken);return;}
             const int width=message.value("width").toInt(),height=message.value("height").toInt(),stride=message.value("stride").toInt();
+            const auto whole=sourceSize(message,admittedTier);
+            if(transfer&&(!echoes(message,admittedTier)||!whole||*whole!=admittedSource||message.value("final").toBool(admittedTier==DecodeTier::Fit)!=(admittedTier!=DecodeTier::Fit)||
+               (admittedTier==DecodeTier::Fit&&std::max(width,height)>request.edge))) {
+                fail(DecodeFailure::InvalidTier);return;
+            }
             if(!transfer||width<=0||height<=0||width>kMaxEdge||height>kMaxEdge||stride!=width*4||
-               qint64(stride)*height!=admittedBytes||admittedBytes>transfer->size()) {
+               qint64(stride)*height!=admittedBytes||admittedBytes>transfer->size()||
+               (admittedTier==DecodeTier::Full&&QSize(width,height)!=admittedSource)) {
                 fail(DecodeFailure::InvalidGeometry);return;
             }
             // The worker finished writing before it sent this message, so there is nothing to lock (see transfer_segment.hpp).
             const QImage view(static_cast<const uchar*>(transfer->constData()),width,height,stride,QImage::Format_RGBA8888);
             QImage owned=view.copy();
             if(!owned.isNull())owned.setColorSpace(QColorSpace::SRgb);
-            keep->decoded(Result{std::move(owned),*source,message});
+            keep->decoded(Result{std::move(owned),*source,message,admittedTier,admittedTier==DecodeTier::Fit?request.edge:0,admittedSource});
             return;
         } else {fail(DecodeFailure::UnknownResponse);return;}
     }
@@ -155,11 +176,22 @@ void DecodeClient::readOutput(QProcess* candidate) {
 
 bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     const qint64 width=message.value("width").toInteger(),height=message.value("height").toInteger();
-    const qint64 bytes=message.value("bytes").toInteger();
+    qint64 bytes=message.value("bytes").toInteger();
     if(transfer||width<=0||height<=0||width>kMaxEdge||height>kMaxEdge||bytes!=width*height*4||bytes>kMaxPixelBytes) {
         fail(DecodeFailure::InvalidAllocation);return false;
     }
+    const auto whole=sourceSize(message,request.tier);
+    if(!echoes(message,request.tier)||!whole||(request.tier==DecodeTier::Fit&&std::max(width,height)>request.edge)) {
+        fail(DecodeFailure::InvalidTier);return false;
+    }
     const auto keep=handlers;
+    auto tier=request.tier;
+    if(tier==DecodeTier::Fit&&keep->raiseToFull&&keep->raiseToFull(Probe{QSize(int(width),int(height)),*whole,message.value("scales").toBool()})) {
+        if(!owns(candidate))return false;
+        bytes=qint64(whole->width())*whole->height()*4;
+        if(bytes>kMaxPixelBytes){fail(DecodeFailure::InvalidAllocation);return false;}
+        tier=DecodeTier::Full;
+    }
     if(keep->fits&&!keep->fits(bytes,memoryAllowance())){fail(DecodeFailure::Headroom);return false;}
     if(!owns(candidate))return false;
     auto admission=admitIoJob(request.priority,bytes,request.file);
@@ -170,8 +202,10 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     if(!owns(candidate))return false;
     transfer=std::make_unique<TransferSegment>(newTransferKey());
     if(!transfer->create(bytes)){fail(DecodeFailure::TransferBuffer,transfer->errorString());return false;}
-    admittedBytes=bytes;
-    candidate->write(QJsonDocument(QJsonObject{{"key",transfer->key()}}).toJson(QJsonDocument::Compact)+'\n');
+    admittedBytes=bytes;admittedTier=tier;admittedSource=*whole;
+    QJsonObject reply{{"key",transfer->key()}};
+    if(tier!=request.tier)reply["tier"]=QLatin1String(decodeTierName(tier).data());
+    candidate->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');
     return true;
 }
 

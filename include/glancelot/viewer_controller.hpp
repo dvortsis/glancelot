@@ -33,6 +33,13 @@ class ViewerController : public QObject {
     Q_PROPERTY(int fileCount READ fileCount NOTIFY stateChanged)
     Q_PROPERTY(int imageWidth READ imageWidth NOTIFY imageChanged)
     Q_PROPERTY(int imageHeight READ imageHeight NOTIFY imageChanged)
+    // DECODE-TIER: "preview" | "fit" | "full"; "" when no image. imageWidth/imageHeight keep meaning source size (equal to the
+    // buffer for Full, so unchanged today); when the source size is unknown (sourceWidth == 0, e.g. a RAW Preview)
+    // they and all viewport geometry fall back to the buffer size. imageFinal is false while a refinement is pending.
+    Q_PROPERTY(QString imageTier READ imageTier NOTIFY imageChanged)
+    Q_PROPERTY(bool imageFinal READ imageFinal NOTIFY imageChanged)
+    // {"tagged":bool, "description":string} for the applied image; empty when none. Set with imageTier under the apply rule.
+    Q_PROPERTY(QVariantMap imageColour READ imageColour NOTIFY imageChanged)
     Q_PROPERTY(QVariantList commands READ commands NOTIFY bindingsChanged)
     Q_PROPERTY(QString boundaryMode READ boundaryMode WRITE setBoundaryMode NOTIFY stateChanged)
     Q_PROPERTY(QString wheelMode READ wheelMode WRITE setWheelMode NOTIFY stateChanged)
@@ -90,6 +97,7 @@ public:
     Q_INVOKABLE bool isCurrentImage(const QString& path) const;
     bool loading() const; int currentIndex() const; int fileCount() const;
     int imageWidth() const; int imageHeight() const;
+    QString imageTier() const; bool imageFinal() const; QVariantMap imageColour() const;
     QVariantList commands() const;
     QString boundaryMode() const; QString wheelMode() const;
     Q_INVOKABLE void open(const QString& file);

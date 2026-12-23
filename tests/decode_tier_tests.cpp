@@ -1,0 +1,608 @@
+// D1A: a photo is decoded at the size of the window first and in full after that (docs/contracts/DECODE-TIER.md).
+// Three layers: the real decoder process on generated photos; DecodeClient against a scripted worker that breaks the
+// protocol; and ViewerController against the same scripted worker, where every order of events is forced and not timed.
+#include <QtTest>
+#include <QBuffer>
+#include <QColorSpace>
+#include <QImage>
+#include <QImageWriter>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointer>
+#include <QProcess>
+#include <QScopeGuard>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <atomic>
+#include <memory>
+#include "decode_cache.hpp"
+#include "decode_client.hpp"
+#include "decode_ladder.hpp"
+#include "fs_monitor.hpp"
+#include "fs_revision.hpp"
+#include "fs_source_token.hpp"
+#include "transfer_segment.hpp"
+#include "glancelot/viewer_controller.hpp"
+
+using glancelot::DecodeTier;
+using glancelot::DisplayManager;
+using glancelot::IoScheduler;
+using glancelot::JobPriority;
+using glancelot::detail::DecodeClient;
+using glancelot::detail::DecodeFailure;
+using glancelot::detail::DecodeLadder;
+
+namespace {
+constexpr int kDeadline=20000;
+
+bool write(const QString& path,const QByteArray& bytes) {
+    QFile file(path);return file.open(QIODevice::WriteOnly)&&file.write(bytes)==bytes.size();
+}
+QString fixtureProgram() {
+    return QCoreApplication::applicationDirPath()+"/fs_watch_decoder_fixture"+
+#ifdef Q_OS_WIN
+        ".exe";
+#else
+        "";
+#endif
+}
+QString token(char fill) { return "r1:"+QString(64,QLatin1Char(fill)); }
+
+// The real decoder, driven as the viewer drives it but free to break the rules.
+struct Reply { QJsonObject probe,last; QImage pixels; };
+QJsonObject nextMessage(QProcess& process) {
+    while(!process.canReadLine()&&process.waitForReadyRead(kDeadline)){}
+    return QJsonDocument::fromJson(process.readLine()).object();
+}
+Reply decodeWith(const QStringList& arguments,const QString& admit=QString()) {
+    Reply reply;
+    QProcess process;process.start(QStringLiteral(GLANCELOT_DECODER_PATH),arguments);
+    reply.last=reply.probe=nextMessage(process);
+    if(reply.probe.value("phase").toString()=="probe") {
+        const bool raised=!admit.isEmpty();
+        const qint64 bytes=raised?qint64(reply.probe["sourceWidth"].toInt())*reply.probe["sourceHeight"].toInt()*4:reply.probe["bytes"].toInteger();
+        glancelot::detail::TransferSegment memory(glancelot::detail::newTransferKey());
+        if(memory.create(bytes)) {
+            QJsonObject admission{{"key",memory.key()}};
+            if(raised)admission["tier"]=admit;
+            process.write(QJsonDocument(admission).toJson(QJsonDocument::Compact)+'\n');
+            reply.last=nextMessage(process);
+            if(reply.last.value("phase").toString()=="decoded")
+                reply.pixels=QImage(static_cast<const uchar*>(memory.constData()),reply.last["width"].toInt(),reply.last["height"].toInt(),QImage::Format_RGBA8888).copy();
+        }
+    }
+    process.write("ok\n");process.closeWriteChannel();process.waitForFinished(kDeadline);
+    return reply;
+}
+
+// Large patches of saturated and neutral colours, each different, plus a gradient: a turn, a mirror, a shift or a change
+// of colour shows in the mean difference. No hard edges between far colours inside a patch.
+QImage photo(QSize size) {
+    QImage image(size,QImage::Format_RGB32);
+    static const QColor patches[3][4]={{Qt::red,Qt::green,Qt::blue,Qt::white},{Qt::cyan,Qt::magenta,Qt::yellow,Qt::black},
+                                       {QColor(200,120,40),QColor(40,90,200),QColor(120,200,90),QColor(128,128,128)}};
+    for(int y=0;y<size.height();++y) {
+        auto* line=reinterpret_cast<QRgb*>(image.scanLine(y));
+        for(int x=0;x<size.width();++x) {
+            const QColor& c=patches[y*3/size.height()][x*4/size.width()];
+            const int shade=x*40/size.width()+y*20/size.height();
+            line[x]=qRgb(qMax(0,c.red()-shade),qMax(0,c.green()-shade),qMax(0,c.blue()-shade));
+        }
+    }
+    return image;
+}
+double meanDifference(const QImage& a,const QImage& b) {
+    double sum=0;
+    for(int y=0;y<a.height();++y) {
+        const uchar* p=a.constScanLine(y);const uchar* q=b.constScanLine(y);
+        for(int x=0;x<a.width()*4;++x)sum+=std::abs(int(p[x])-int(q[x]));
+    }
+    return sum/(double(a.width())*a.height()*4);
+}
+QByteArray rawFileWith(const QImage& preview) {
+    QByteArray jpeg;QBuffer buffer(&jpeg);buffer.open(QIODevice::WriteOnly);preview.save(&buffer,"JPEG");buffer.close();
+    if(jpeg.size()<1024)jpeg.append(QByteArray(1024-jpeg.size(),'\0'));
+    QByteArray bytes;QDataStream stream(&bytes,QIODevice::WriteOnly);stream.setByteOrder(QDataStream::LittleEndian);
+    stream.writeRawData("II",2);stream<<quint16(42)<<quint32(8)<<quint16(2)<<quint16(0x201)<<quint16(4)<<quint32(1)<<quint32(38)
+        <<quint16(0x202)<<quint16(4)<<quint32(1)<<quint32(jpeg.size())<<quint32(0);
+    return bytes+jpeg;
+}
+}
+
+class DecodeTierTests : public QObject {
+    Q_OBJECT
+    struct Gate { std::atomic_bool entered{},release{}; };
+
+    // A viewer, three photos and a scripted worker. "tiers":{"fit":{...},"full":{...}} scripts one tier.
+    struct Bench {
+        QTemporaryDir media,control;
+        fs_watch::ControllerTestHooks hooks;
+        const fs_watch::ControllerTestHooks* previous{fs_watch::controllerTestHooks};
+        std::unique_ptr<ViewerController> viewer;
+        QStringList applied;          // imageTier at each imageChanged
+        QList<bool> finals;
+        QList<QPointer<QProcess>> workers;
+        int overlaps{},revisions{};
+        explicit Bench(bool ladder=true) {
+            DecodeLadder::instance().enabled=ladder;DecodeLadder::instance().viewEdge=1024;
+            hooks.baselineDeadlineMs=5000;
+            hooks.decoderProgram=fixtureProgram();
+            hooks.decoderArguments={"--fixture-config",control.filePath("worker.json")};
+            hooks.workerStarted=[this](QProcess* process,const QString& purpose,const QString&) {
+                if(purpose=="revision")++revisions;
+                if(purpose!="decode")return;
+                for(const auto& other:workers)if(other&&other->state()!=QProcess::NotRunning)++overlaps;
+                workers.append(process);
+            };
+        }
+        ~Bench(){viewer.reset();fs_watch::controllerTestHooks=previous;DecodeLadder::instance()={};}
+        static QJsonObject large(QJsonObject more={}) { // the source of a Fit that pays: 4096x3072 through a 1024 bucket
+            QJsonObject config{{"width",4096},{"height",3072},{"scales",true}};
+            for(auto it=more.begin();it!=more.end();++it)config[it.key()]=it.value();
+            return config;
+        }
+        bool script(const QJsonObject& config) { return write(control.filePath("worker.json"),QJsonDocument(config).toJson(QJsonDocument::Compact)); }
+        QString path(const QString& name) const { return media.filePath(name); }
+        bool start(const QJsonObject& config) {
+            for(const char* name:{"a.jpg","b.jpg","c.jpg"})if(!write(path(name),QByteArray("generated ")+name))return false;
+            if(!script(config))return false;
+            fs_watch::controllerTestHooks=&hooks;
+            viewer=std::make_unique<ViewerController>();
+            viewer->setBoundaryMode("stop");
+            QObject::connect(viewer.get(),&ViewerController::imageChanged,viewer.get(),[this]{applied<<viewer->imageTier();finals<<viewer->imageFinal();});
+            return true;
+        }
+        bool decodeRunning() const { for(const auto& worker:workers)if(worker&&worker->state()!=QProcess::NotRunning)return true; return false; }
+        bool idle() const { return !decodeRunning()&&IoScheduler::instance().activeJobCount()==0; }
+    };
+    static QColor centre(const ViewerController& viewer) {
+        const auto image=viewer.image();return image.isNull()?QColor():image.pixelColor(image.width()/2,image.height()/2);
+    }
+    static fs_watch::ControllerTestHooks& holdFirstScan(fs_watch::ControllerTestHooks& hooks,std::shared_ptr<Gate> gate,const QString& folder) {
+        hooks.baselineDeadlineMs=0; // the production fallback: decode without the baseline after 100 ms
+        hooks.options.read=[gate,folder](const QString& path,std::stop_token stop){
+            if(path==folder) {
+                gate->entered.store(true);
+                while(!gate->release.load()&&!stop.stop_requested())QThread::msleep(2); // sleep-ok: a gate the test opens
+            }
+            return fs_watch::snapshot(path,stop);
+        };
+        return hooks;
+    }
+
+    // One session of the client against the scripted worker.
+    struct Session { std::optional<DecodeFailure> failure; std::optional<DecodeClient::Result> result; QList<qint64> asked; };
+    Session run(const QJsonObject& config,DecodeTier tier,int edge,bool raise=false) {
+        Session session;
+        QTemporaryDir control;const auto script=control.filePath("worker.json");
+        if(!write(script,QJsonDocument(config).toJson(QJsonDocument::Compact)))return session;
+        QObject owner;
+        DecodeClient client(&owner,[]{return quint64(1);});
+        DecodeClient::Request request{control.filePath("photo.jpg"),1,JobPriority::Foreground};
+        request.program=fixtureProgram();request.leadingArguments={"--fixture-config",script};request.tier=tier;request.edge=edge;
+        DecodeClient::Handlers handlers;
+        handlers.raiseToFull=[raise](const DecodeClient::Probe&){return raise;};
+        handlers.fits=[&](qint64 bytes,quint64){session.asked<<bytes;return true;};
+        handlers.failed=[&](DecodeFailure failure,const QString&){session.failure=failure;client.cancel();};
+        handlers.decoded=[&](DecodeClient::Result result){session.result=std::move(result);client.acknowledge();client.cancel();};
+        client.start(request,std::move(handlers));
+        [&]{QTRY_VERIFY_WITH_TIMEOUT(session.failure||session.result,kDeadline);}();
+        [&]{QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(),0,kDeadline);}();
+        return session;
+    }
+    QTemporaryDir config;
+
+private slots:
+    void initTestCase() { QVERIFY(config.isValid());qputenv("GLANCELOT_CONFIG_DIR",config.path().toUtf8()); }
+    void cleanup() { DecodeLadder::instance()={};QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(),0,kDeadline); }
+
+    // ---- the decoder process ----
+
+    void tiersShowTheSamePicture_data() {
+        QTest::addColumn<QByteArray>("format");QTest::addColumn<QSize>("size");QTest::addColumn<bool>("turnedAndTagged");
+        QTest::newRow("JPEG, orientation 6, Display P3")<<QByteArray("jpeg")<<QSize(4000,3000)<<true;
+        QTest::newRow("JPEG, size not a multiple of 8")<<QByteArray("jpeg")<<QSize(3997,2999)<<false;
+        QTest::newRow("PNG, untagged")<<QByteArray("png")<<QSize(4000,3000)<<false;
+    }
+    void tiersShowTheSamePicture() {
+        QFETCH(QByteArray,format);QFETCH(QSize,size);QFETCH(bool,turnedAndTagged);
+        QTemporaryDir dir;const auto path=dir.filePath("photo."+QString::fromLatin1(format));
+        QImage picture=photo(size);
+        QImageWriter writer(path,format);writer.setQuality(format=="png"?30:95);
+        if(turnedAndTagged){picture.setColorSpace(QColorSpace::DisplayP3);writer.setTransformation(QImageIOHandler::TransformationRotate90);}
+        QVERIFY2(writer.write(picture),qPrintable(writer.errorString()));
+
+        const auto full=decodeWith({path}),fit=decodeWith({"--tier","fit","--edge","1024",path});
+        QVERIFY2(!full.pixels.isNull(),qPrintable(full.last.value("error").toString()));
+        QVERIFY2(!fit.pixels.isNull(),qPrintable(fit.last.value("error").toString()));
+        const QSize shown=turnedAndTagged?size.transposed():size;
+        QCOMPARE(full.pixels.size(),shown);
+        QCOMPARE(full.last.value("tier").toString(),QString("full"));QCOMPARE(fit.last.value("tier").toString(),QString("fit"));
+        QCOMPARE(full.last.value("final").toBool(),true);QCOMPARE(fit.last.value("final").toBool(true),false);
+        for(const auto& message:{full.probe,full.last,fit.probe,fit.last})
+            QCOMPARE(QSize(message["sourceWidth"].toInt(),message["sourceHeight"].toInt()),shown);
+        QCOMPARE(QSize(fit.probe["width"].toInt(),fit.probe["height"].toInt()),fit.pixels.size());
+        QCOMPARE(fit.probe.value("scales").toBool(),format=="jpeg");
+        // At most the bucket, and no more than one JPEG step (an eighth of the photo) under it.
+        const int longest=std::max(fit.pixels.width(),fit.pixels.height());
+        QVERIFY2(longest<=1024&&longest>=1024-500,qPrintable(QString::number(longest)));
+        QCOMPARE(fit.pixels.width()<fit.pixels.height(),turnedAndTagged);
+        QCOMPARE(fit.last.value("tagged").toBool(),turnedAndTagged);QCOMPARE(fit.last.value("color"),full.last.value("color"));
+
+        const QImage reference=full.pixels.scaled(fit.pixels.size(),Qt::IgnoreAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);
+        const double difference=meanDifference(fit.pixels,reference);
+        QVERIFY2(difference<=2.0,qPrintable(QString::number(difference)));
+        for(int row=0;row<3;++row)for(int column=0;column<4;++column) { // the middle of each patch: no change of hue
+            const QPoint at=turnedAndTagged?QPoint(fit.pixels.width()*(2*row+1)/6,fit.pixels.height()*(2*column+1)/8)
+                                           :QPoint(fit.pixels.width()*(2*column+1)/8,fit.pixels.height()*(2*row+1)/6);
+            const QColor a=fit.pixels.pixelColor(at),b=reference.pixelColor(at);
+            const int off=std::max({std::abs(a.red()-b.red()),std::abs(a.green()-b.green()),std::abs(a.blue()-b.blue())});
+            QVERIFY2(off<=4,qPrintable(QString("patch %1,%2 is off by %3").arg(row).arg(column).arg(off)));
+        }
+    }
+
+    void onlyTheContractsArgumentsAreARequest_data() {
+        QTest::addColumn<QStringList>("arguments");
+        QTest::newRow("no path")<<QStringList{};
+        QTest::newRow("two paths")<<QStringList{"PHOTO","PHOTO"};
+        QTest::newRow("edge not a bucket")<<QStringList{"--tier","fit","--edge","1000","PHOTO"};
+        QTest::newRow("edge too large")<<QStringList{"--tier","fit","--edge","16384","PHOTO"};
+        QTest::newRow("edge too small")<<QStringList{"--tier","fit","--edge","256","PHOTO"};
+        QTest::newRow("no edge")<<QStringList{"--tier","fit","PHOTO"};
+        QTest::newRow("full by name")<<QStringList{"--tier","full","PHOTO"};
+        QTest::newRow("preview of a JPEG")<<QStringList{"--tier","preview","PHOTO"};
+        QTest::newRow("fit of a RAW file")<<QStringList{"--tier","fit","--edge","1024","RAW"};
+    }
+    void onlyTheContractsArgumentsAreARequest() {
+        QFETCH(QStringList,arguments);
+        QTemporaryDir dir;const auto path=dir.filePath("photo.jpg"),raw=dir.filePath("photo.dng");
+        QVERIFY(photo({640,480}).save(path,"JPEG"));QVERIFY(write(raw,rawFileWith(photo({640,480}))));
+        arguments.replaceInStrings("PHOTO",path);arguments.replaceInStrings("RAW",raw);
+        const auto reply=decodeWith(arguments);
+        QCOMPARE(reply.last.value("phase").toString(),QString("error"));
+        QCOMPARE(reply.last.value("protocol").toInt(),glancelot::detail::kDecodeProtocolVersion);
+    }
+
+    void aRawFileIsItsPreview() {
+        QTemporaryDir dir;const auto raw=dir.filePath("photo.dng");
+        QVERIFY(write(raw,rawFileWith(photo({640,480}))));
+        const auto reply=decodeWith({"--tier","preview",raw});
+        QCOMPARE(reply.last.value("tier").toString(),QString("preview"));QCOMPARE(reply.last.value("final").toBool(),true);
+        QCOMPARE(reply.last.value("sourceWidth").toInt(-1),0);QCOMPARE(reply.last.value("sourceHeight").toInt(-1),0);
+        QCOMPARE(reply.pixels.size(),QSize(640,480));
+        QCOMPARE(reply.last.value("color").toString(),QString("RAW embedded preview sRGB"));
+    }
+
+    void theAdmissionMayOnlyRaiseAFit() {
+        QTemporaryDir dir;const auto path=dir.filePath("photo.jpg");
+        QVERIFY(photo({2048,1536}).save(path,"JPEG"));
+        const auto raised=decodeWith({"--tier","fit","--edge","512",path},"full");
+        QCOMPARE(raised.last.value("phase").toString(),QString("decoded"));
+        QCOMPARE(raised.last.value("tier").toString(),QString("full"));QCOMPARE(raised.last.value("final").toBool(),true);
+        QCOMPARE(raised.pixels,decodeWith({path}).pixels);
+        for(const char* tier:{"fit","preview","tile","FULL","huge"})
+            QCOMPARE(decodeWith({"--tier","fit","--edge","512",path},tier).last.value("error").toString(),QString("Invalid tier in the admission request."));
+        for(const char* tier:{"full","fit"})
+            QCOMPARE(decodeWith({path},tier).last.value("error").toString(),QString("Invalid tier in the admission request."));
+    }
+
+    // ---- the client ----
+
+    void theClientChecksWhatTheWorkerSays_data() {
+        QTest::addColumn<QJsonObject>("config");QTest::addColumn<bool>("raise");QTest::addColumn<int>("failure"); // -1: none
+        const auto large=[](QJsonObject more){return Bench::large(more);};
+        const int tier=int(DecodeFailure::InvalidTier);
+        QTest::newRow("a Fit")<<large({})<<false<<-1;
+        QTest::newRow("raised to Full")<<large({})<<true<<-1;
+        QTest::newRow("another tier")<<large({{"echoTier","full"}})<<false<<tier;
+        QTest::newRow("raised, but still Fit")<<large({{"tiers",QJsonObject{{"full",QJsonObject{{"echoTier","fit"}}}}}})<<true<<tier;
+        QTest::newRow("larger than the bucket")<<large({{"resultWidth",2048},{"resultHeight",1536}})<<false<<tier;
+        QTest::newRow("another photo after the probe")<<large({{"decodedSourceWidth",5000}})<<false<<tier;
+        QTest::newRow("a photo out of bounds")<<large({{"width",40000}})<<false<<tier;
+        QTest::newRow("raised over the limit")<<large({{"width",16384},{"height",16384}})<<true<<int(DecodeFailure::InvalidAllocation);
+    }
+    void theClientChecksWhatTheWorkerSays() {
+        QFETCH(QJsonObject,config);QFETCH(bool,raise);QFETCH(int,failure);
+        const auto session=run(config,DecodeTier::Fit,1024,raise);
+        QCOMPARE(session.failure?int(*session.failure):-1,failure);
+        if(failure>=0)return;
+        QCOMPARE(session.result->tier,raise?DecodeTier::Full:DecodeTier::Fit);
+        QCOMPARE(session.result->sourceSize,QSize(4096,3072));
+        QCOMPARE(session.result->pixels.size(),raise?QSize(4096,3072):QSize(1024,768));
+        // Memory is asked for once, for what will really be decoded.
+        QCOMPARE(session.asked,QList<qint64>{raise?qint64(4096)*3072*4:qint64(1024)*768*4});
+    }
+
+    void theLadderPaysOnlyForLargePhotosThatScale() {
+        QVERIFY(DecodeLadder::pays({{3750,2500},{6000,4000},true}));
+        QVERIFY(!DecodeLadder::pays({{3750,2500},{6000,4000},false}));  // PNG: the whole photo is decoded either way
+        QVERIFY(!DecodeLadder::pays({{3500,2625},{4000,3000},true}));
+        QVERIFY(!DecodeLadder::pays({{800,600},{800,600},true}));
+        QCOMPARE(DecodeLadder::bucketFor(100),512);QCOMPARE(DecodeLadder::bucketFor(1024),1024);
+        QCOMPARE(DecodeLadder::bucketFor(1025),2048);QCOMPARE(DecodeLadder::bucketFor(3840),4096);QCOMPARE(DecodeLadder::bucketFor(20000),8192);
+    }
+
+    // ---- the viewer ----
+
+    void ladderOffIsOneFullDecode() {
+        QVERIFY(!DecodeLadder{}.enabled);
+        Bench bench(false);QVERIFY(bench.start(Bench::large()));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.idle(),kDeadline);
+        QCOMPARE(bench.applied,QStringList{"full"});QCOMPARE(bench.workers.size(),1);QVERIFY(bench.viewer->imageFinal());
+        QCOMPARE(bench.viewer->image().size(),QSize(4096,3072));QCOMPARE(bench.viewer->imageWidth(),4096);
+    }
+
+    void aRawFileIsAFinalPreview() {
+        Bench bench;QVERIFY(bench.start({}));
+        QVERIFY(write(bench.path("raw.dng"),"generated"));
+        bench.viewer->open(bench.path("raw.dng"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.idle(),kDeadline);
+        QCOMPARE(bench.applied,QStringList{"preview"});QCOMPARE(bench.workers.size(),1);QVERIFY(bench.viewer->imageFinal());
+    }
+
+    void fitFirstThenFull() {
+        Bench bench;
+        QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"fit",QJsonObject{{"color","red"}}},{"full",QJsonObject{{"color","blue"},{"holdMarker",bench.control.filePath("go")}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QVERIFY(!bench.viewer->imageReady());QCOMPARE(bench.viewer->imageTier(),QString());
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady(),kDeadline);
+        // The first tier is a photo to look at and to work with, though not the last.
+        QCOMPARE(bench.viewer->imageTier(),QString("fit"));QVERIFY(!bench.viewer->imageFinal());QVERIFY(!bench.viewer->loading());
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.viewer->navigating(),kDeadline); // without waiting for the full tier, which is held
+        QCOMPARE(bench.viewer->image().size(),QSize(1024,768));QCOMPARE(centre(*bench.viewer),QColor(Qt::red));
+        QCOMPARE(QSize(bench.viewer->imageWidth(),bench.viewer->imageHeight()),QSize(4096,3072)); // the photo's size, not the buffer's
+        QTRY_COMPARE_WITH_TIMEOUT(bench.workers.size(),2,kDeadline);
+        QVERIFY(!bench.viewer->imageFinal());
+        QVERIFY(write(bench.control.filePath("go"),"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageFinal(),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("full"));QCOMPARE(bench.viewer->image().size(),QSize(4096,3072));
+        QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));QCOMPARE(bench.viewer->imageWidth(),4096);
+        QCOMPARE(bench.applied,(QStringList{"fit","full"}));QCOMPARE(bench.finals,(QList<bool>{false,true}));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.idle(),kDeadline);
+        QCOMPARE(bench.overlaps,0);QCOMPARE(bench.workers.size(),2);
+        QCOMPARE(bench.viewer->decodedCacheCount(),1); // the full tier took the place of the Fit
+    }
+
+    void aPhotoTooSmallToPayIsDecodedOnce() {
+        Bench bench;QVERIFY(bench.start({{"width",1200},{"height",900},{"scales",true}}));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.idle(),kDeadline);
+        QCOMPARE(bench.applied,QStringList{"full"});QCOMPARE(bench.workers.size(),1);QCOMPARE(bench.viewer->image().size(),QSize(1200,900));
+    }
+
+    void aStepAwayStopsTheTierInHand_data() {
+        QTest::addColumn<bool>("duringFull");QTest::newRow("during Fit")<<false;QTest::newRow("during Full")<<true;
+    }
+    void aStepAwayStopsTheTierInHand() {
+        QFETCH(bool,duringFull);
+        Bench bench;const auto held=QJsonObject{{"holdMarker",bench.control.filePath("never")},{"color","red"}};
+        const auto tiers=duringFull?QJsonObject{{"full",held}}:QJsonObject{{"fit",held}};
+        QVERIFY(bench.start(Bench::large({{"color","green"},{"files",QJsonObject{{"a.jpg",QJsonObject{{"tiers",tiers}}},{"b.jpg",QJsonObject{{"color","blue"}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.workers.size(),duringFull?2:1,kDeadline);
+        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->fileCount(),3,kDeadline);
+        // Its probe was admitted, so it holds a lease for its pixels.
+        QTRY_VERIFY_WITH_TIMEOUT(IoScheduler::instance().admittedBytes()>0,kDeadline);
+        const QPointer<QProcess> left=bench.workers.last();
+        const auto before=bench.applied;
+        bench.viewer->next();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileName()=="b.jpg"&&bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
+        QTRY_VERIFY_WITH_TIMEOUT(left.isNull()&&bench.idle(),kDeadline);
+        QCOMPARE(bench.applied,before+QStringList({"fit","full"}));
+        QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));
+        QCOMPARE(IoScheduler::instance().admittedBytes(),0);
+    }
+
+    // Other work never keeps the photo on screen from its full detail.
+    void backgroundJobsDoNotHoldBackFull_data() {
+        QTest::addColumn<int>("profile");QTest::addColumn<int>("jobs");
+        QTest::newRow("SSD, two jobs")<<int(glancelot::StorageProfile::Ssd)<<2;
+        QTest::newRow("hard disk, one job")<<int(glancelot::StorageProfile::Rotational)<<1;
+    }
+    void backgroundJobsDoNotHoldBackFull() {
+        QFETCH(int,profile);QFETCH(int,jobs);
+        auto& scheduler=IoScheduler::instance();
+        const auto before=scheduler.profile();
+        constexpr quint64 firstJob=quint64(1)<<60;
+        const auto restore=qScopeGuard([&]{for(int i=0;i<=jobs;++i)scheduler.release(firstJob+quint64(i));scheduler.setProfile(before);});
+        scheduler.setProfile(glancelot::StorageProfile(profile));
+        Bench bench;QVERIFY(bench.start(Bench::large()));
+        for(int i=0;i<jobs;++i)QVERIFY(scheduler.tryAdmit(firstJob+quint64(i),JobPriority::Background,1024,bench.path("a.jpg")));
+        QVERIFY(!scheduler.tryAdmit(firstJob+quint64(jobs),JobPriority::Visible,0,bench.path("a.jpg"))); // the limit is reached
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
+        QCOMPARE(bench.applied,(QStringList{"fit","full"}));
+    }
+
+    // No Full in this test ever ends by itself, so a Fit that waited for the one left behind would never show.
+    void thirtyQuickStepsNeverWaitForAFull() {
+        Bench bench;
+        QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",bench.control.filePath("never")}}}}}})));
+        for(int i=0;i<=30;++i)QVERIFY(write(bench.path(QString("p%1.jpg").arg(i,2,10,QLatin1Char('0'))),"generated"));
+        bench.viewer->open(bench.path("p00.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileCount()==34&&bench.viewer->imageReady(),kDeadline);
+        for(int i=1;i<=30;++i) {
+            QTRY_VERIFY_WITH_TIMEOUT(bench.workers.last()&&IoScheduler::instance().admittedBytes()>=qint64(4096)*3072*4,kDeadline); // a Full is in hand
+            const QPointer<QProcess> full=bench.workers.last();
+            bench.viewer->next();
+            const auto name=QString("p%1.jpg").arg(i,2,10,QLatin1Char('0'));
+            QTRY_VERIFY2_WITH_TIMEOUT(bench.viewer->fileName()==name&&bench.viewer->imageReady(),qPrintable(name+": "+bench.viewer->status()),kDeadline);
+            QCOMPARE(bench.viewer->imageTier(),QString("fit"));
+            QTRY_VERIFY_WITH_TIMEOUT(full.isNull(),kDeadline);
+        }
+        QVERIFY(!bench.applied.contains("full"));
+        bench.viewer.reset();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.idle(),kDeadline);
+    }
+
+    void aFailedFullKeepsTheFit_data() {
+        QTest::addColumn<QJsonObject>("full");
+        QTest::newRow("killed")<<QJsonObject{{"dieAt","attached"}};
+        QTest::newRow("wrong tier")<<QJsonObject{{"echoTier","fit"}};
+        QTest::newRow("another size under the same token")<<QJsonObject{{"width",4000}};
+        QTest::newRow("no source token")<<QJsonObject{{"omitSourceToken",true}};
+    }
+    void aFailedFullKeepsTheFit() {
+        QFETCH(QJsonObject,full);
+        Bench bench;QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",full}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("fit"));QCOMPARE(bench.viewer->image().size(),QSize(1024,768));
+        QVERIFY(!bench.viewer->loading());
+        QVERIFY2(bench.viewer->status().startsWith("Scaled preview: "),qPrintable(bench.viewer->status()));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.idle(),kDeadline);
+        QCOMPARE(bench.workers.size(),2);
+    }
+
+    void aFailedFitGoesOnToFull_data() {
+        QTest::addColumn<QJsonObject>("fit");
+        QTest::newRow("killed")<<QJsonObject{{"dieAt","attached"}};
+        QTest::newRow("wrong tier")<<QJsonObject{{"echoTier","full"}};
+        QTest::newRow("larger than the bucket")<<QJsonObject{{"resultWidth",2048},{"resultHeight",1536}};
+    }
+    void aFailedFitGoesOnToFull() {
+        QFETCH(QJsonObject,fit);
+        Bench bench;QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"fit",fit}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.idle(),kDeadline);
+        QCOMPARE(bench.applied,QStringList{"full"});QVERIFY(bench.viewer->imageFinal());QCOMPARE(bench.workers.size(),2);QCOMPARE(bench.overlaps,0);
+    }
+
+    void bothTiersFailing() {
+        Bench bench;QVERIFY(bench.start(Bench::large({{"dieAt","attached"}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.viewer->loading()&&bench.idle(),kDeadline);
+        QVERIFY(!bench.viewer->imageReady());QVERIFY(bench.viewer->imageFinal());QCOMPARE(bench.workers.size(),2);
+    }
+
+    void anUnprovenFullRefinesAndIsNotCached() {
+        Bench bench;QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",QJsonObject{{"sourceToken",""},{"color","blue"}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("full"));QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));
+        QCOMPARE(bench.viewer->decodedCacheCount(),0);
+    }
+
+    void aNewerRevisionInFullReplacesTheFit() {
+        // Fit under one token, Full under the next, with another size: a fresher revision and not an invalid answer.
+        Bench bench;QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",QJsonObject{{"sourceToken",token('b')},{"width",3000},{"height",2000}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("full"));QCOMPARE(bench.viewer->imageWidth(),3000);QCOMPARE(bench.viewer->decodedCacheCount(),1);
+    }
+
+    void aRevisitShowsTheCachedFitAndThenFull() {
+        Bench bench;const auto go=bench.control.filePath("never");
+        QVERIFY(bench.start(Bench::large({{"files",QJsonObject{{"a.jpg",QJsonObject{{"color","red"},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.workers.size(),2,kDeadline); // a's Full is held, so only its Fit is cached
+        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->fileCount(),3,kDeadline);
+        bench.viewer->next();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileName()=="b.jpg"&&bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
+        bench.applied.clear();bench.finals.clear();const auto decodes=bench.workers.size();
+        QVERIFY(write(go,"1"));
+        bench.viewer->previous();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileName()=="a.jpg"&&bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
+        QCOMPARE(bench.applied,(QStringList{"fit","full"}));QCOMPARE(bench.finals,(QList<bool>{false,true}));
+        QCOMPARE(bench.revisions,1);QCOMPARE(bench.workers.size(),decodes+1); // the Fit came from the cache
+        QVERIFY(bench.viewer->isLastDecodeCacheHit());
+        // And b, cached in full, needs no decode at all.
+        bench.applied.clear();
+        bench.viewer->next();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileName()=="b.jpg"&&bench.viewer->imageReady(),kDeadline);
+        QCOMPARE(bench.applied,QStringList{"full"});QVERIFY(bench.viewer->imageFinal());QCOMPARE(bench.workers.size(),decodes+1);
+    }
+
+    void colourFactsFollowTheAppliedTier() {
+        Bench bench;QVERIFY(bench.start(Bench::large({{"files",QJsonObject{
+            {"a.jpg",QJsonObject{{"tagged",true},{"description","tagged photo"}}},
+            {"b.jpg",QJsonObject{{"description","untagged photo"}}},
+            {"c.jpg",QJsonObject{{"tagged",true},{"description","never applied"},{"holdMarker",bench.control.filePath("never")}}}}}})));
+        QVERIFY(bench.viewer->imageColour().isEmpty());
+        const auto show=[&](const char* name){bench.viewer->open(bench.path(name));return QTest::qWaitFor([&]{return bench.viewer->imageReady()&&bench.viewer->imageFinal();},kDeadline);};
+        QVERIFY(show("a.jpg"));
+        QCOMPARE(bench.viewer->imageColour(),(QVariantMap{{"tagged",true},{"description","tagged photo"}}));
+        QVERIFY(show("b.jpg"));
+        QCOMPARE(bench.viewer->imageColour(),(QVariantMap{{"tagged",false},{"description","untagged photo"}}));
+        const auto decodes=bench.workers.size();
+        bench.viewer->open(bench.path("c.jpg"));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.workers.size(),decodes+1,kDeadline);
+        QVERIFY(show("b.jpg")); // c's result was fenced off
+        QCOMPARE(bench.viewer->imageColour().value("description").toString(),QString("untagged photo"));
+    }
+
+    // EN-11: the first scan of the folder comes after the decode, and does not prove the pixels on screen (the scripted
+    // tokens match no file). One refresh follows, which never shows less than there was.
+    void aLateBaselineRefreshesWithoutGoingDown_data() {
+        QTest::addColumn<bool>("fullShown");QTest::newRow("Full on screen")<<true;QTest::newRow("Fit on screen")<<false;
+    }
+    void aLateBaselineRefreshesWithoutGoingDown() {
+        QFETCH(bool,fullShown);
+        Bench bench;const auto go=bench.control.filePath("go");
+        auto scan=std::make_shared<Gate>();
+        holdFirstScan(bench.hooks,scan,bench.media.path());
+        const auto unblock=qScopeGuard([scan]{scan->release.store(true);});
+        bool baseline=false;bench.hooks.pending=[&](const fs_watch::Observation& value){baseline=baseline||value.baseline;};
+        auto config=Bench::large({{"color","red"}});
+        if(!fullShown)config["tiers"]=QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}};
+        QVERIFY(bench.start(config));
+        bench.viewer->open(bench.path("a.jpg"));
+        const int decodes=2;
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.workers.size()==decodes&&bench.viewer->imageFinal()==fullShown,kDeadline);
+        if(!fullShown)QTRY_VERIFY_WITH_TIMEOUT(IoScheduler::instance().admittedBytes()>1024*768*4,kDeadline); // the held Full has read its script
+        QVERIFY(!baseline);
+        QVERIFY(bench.script(Bench::large({{"color","blue"}})));
+        bench.applied.clear();
+        scan->release.store(true);
+        QTRY_VERIFY_WITH_TIMEOUT(baseline,kDeadline);
+        QTRY_VERIFY_WITH_TIMEOUT(centre(*bench.viewer)==QColor(Qt::blue)&&bench.viewer->imageFinal()&&bench.idle(),kDeadline);
+        QCOMPARE(bench.applied,fullShown?QStringList{"full"}:(QStringList{"fit","full"}));
+        QCOMPARE(bench.workers.size(),decodes+(fullShown?1:2)); // one refresh
+        QCOMPARE(bench.overlaps,0);
+    }
+
+    void aLateBaselineThatProvesTheFitLeavesFullRunning() {
+        Bench bench;const auto go=bench.control.filePath("go");
+        auto scan=std::make_shared<Gate>();
+        holdFirstScan(bench.hooks,scan,bench.media.path());
+        const auto unblock=qScopeGuard([scan]{scan->release.store(true);});
+        bool baseline=false;bench.hooks.pending=[&](const fs_watch::Observation& value){baseline=baseline||value.baseline;};
+        QVERIFY(bench.start({}));
+        const auto real=fs_watch::sourceToken(fs_watch::probe(fs_watch::native(bench.path("a.jpg"))));
+        if(real.isEmpty())QSKIP("This file system gives files no identity, so nothing can be proven.");
+        QVERIFY(bench.script(Bench::large({{"sourceToken",real},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.workers.size(),2,kDeadline);
+        const QPointer<QProcess> full=bench.workers.last();
+        scan->release.store(true);
+        QTRY_VERIFY_WITH_TIMEOUT(baseline,kDeadline);
+        QCOMPARE(bench.workers.size(),2);QVERIFY(full&&full->state()==QProcess::Running);
+        QVERIFY(write(go,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageFinal(),kDeadline);
+        QCOMPARE(bench.applied,(QStringList{"fit","full"}));QCOMPARE(bench.workers.size(),2);
+    }
+
+    // ---- the second display ----
+
+    void theOutputNeverGoesDownATier() {
+        DisplayManager manager;QSignalSpy routed(&manager,&DisplayManager::imageRouted);
+        QImage small(8,6,QImage::Format_RGBA8888),large(80,60,QImage::Format_RGBA8888);small.fill(Qt::red);large.fill(Qt::blue);
+        manager.updateImage("a",small,5,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),1);
+        manager.updateImage("a",large,5,DecodeTier::Full,{80,60});QCOMPARE(routed.count(),2);
+        manager.updateImage("a",small,5,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),2);  // late
+        manager.updateImage("a",large,5,DecodeTier::Full,{80,60});QCOMPARE(routed.count(),3); // published again
+        manager.updateImage("b",small,6,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),4);  // a new photo starts over
+        manager.updateImage("a",large,5,DecodeTier::Full,{80,60});QCOMPARE(routed.count(),4);
+        manager.updateImage({},{},6);QCOMPARE(routed.count(),5);                               // cleared, then tried again
+        manager.updateImage("b",small,6,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),6);
+    }
+};
+
+int main(int argc,char** argv) {
+    qputenv("QT_QPA_PLATFORM","offscreen");
+    QGuiApplication app(argc,argv);
+    DecodeTierTests tests;
+    return QTest::qExec(&tests,argc,argv);
+}
+#include "decode_tier_tests.moc"

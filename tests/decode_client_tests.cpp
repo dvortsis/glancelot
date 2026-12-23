@@ -38,6 +38,12 @@ bool send(QJsonObject object,int protocol=glancelot::detail::kDecodeProtocolVers
     if(protocol)object["protocol"]=protocol;
     return send(QJsonDocument(object).toJson(QJsonDocument::Compact)+'\n');
 }
+// The fields that name the tier; the photo is as large as the tier unless given otherwise.
+QJsonObject tiered(QJsonObject message,const char* tier="full",QSize whole={kWidth,kHeight}) {
+    message["tier"]=tier;message["sourceWidth"]=whole.width();message["sourceHeight"]=whole.height();
+    message["final"]=std::strcmp(tier,"fit")!=0;
+    return message;
+}
 QByteArray receive() {
     char buffer[8194]{};
     if(!std::fgets(buffer,sizeof(buffer),stdin))return {};
@@ -60,7 +66,7 @@ int fakeWorker(int argc,char** argv) {
     if(scenario=="revision")return revisionMode&&send(QJsonObject{{"phase","revision"},{"sourceToken",kToken}})?0:3;
     if(revisionMode||argc!=4)return 2;
     // The decode scenarios: probe, then the admission key.
-    if(!send(QJsonObject{{"phase","probe"},{"width",kWidth},{"height",kHeight},{"bytes",kWidth*kHeight*4}}))return 3;
+    if(!send(tiered({{"phase","probe"},{"width",kWidth},{"height",kHeight},{"bytes",kWidth*kHeight*4}})))return 3;
     const auto key=QJsonDocument::fromJson(receive()).object().value("key").toString();
     if(key.isEmpty())return 3;
     if(scenario=="hang")return waitForParent();
@@ -70,8 +76,8 @@ int fakeWorker(int argc,char** argv) {
     const auto colour=scenario.section(':',1,1);
     QImage image(kWidth,kHeight,QImage::Format_RGBA8888);image.fill(QColor(colour));
     std::memcpy(memory.data(),image.constBits(),size_t(image.sizeInBytes()));
-    if(!send(QJsonObject{{"phase","decoded"},{"width",kWidth},{"height",kHeight},{"stride",kWidth*4},
-                         {"color",colour},{"sourceToken",kToken}}))return 3;
+    if(!send(tiered({{"phase","decoded"},{"width",kWidth},{"height",kHeight},{"stride",kWidth*4},
+                     {"color",colour},{"sourceToken",kToken}})))return 3;
     if(scenario.startsWith("noack:"))return 0;
     return receive()=="ok\n"?0:4;
 }
