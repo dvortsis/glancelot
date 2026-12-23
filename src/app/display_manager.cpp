@@ -280,14 +280,18 @@ struct DisplayManager::Private {
             return !im.isNull() && (im.cacheKey() == currentImage.cacheKey() || im.cacheKey() == pinnedImage.cacheKey()
                 || (pendingValid && im.cacheKey() == pendingImage.cacheKey()));
         };
-        if (!referenceImage.isNull() && !kept(referenceImage)) {
+        const auto shedReference = [&] {
+            if (referenceImage.isNull() || kept(referenceImage)) return;
             const auto shed=referencePath;
             referenceImage = PhotoImage(); referencePath.clear();
             emit q->referenceShed(shed);
             emit q->referenceChanged();
-            if (fits()) return done();
-        }
+        };
+        shedReference();
+        if (fits()) return done();
         if(pendingValid){pendingValid=false;pendingImage=PhotoImage();pendingPath.clear();status("Output holds its last photo: the latest photo doesn't fit in image memory.");}
+        if (fits()) return done();
+        shedReference();   // it may have shared the pixels of the frame that just went
         if (fits()) return done();
         comparisonImage = PhotoImage(); comparisonPath.clear(); comparisonGeneration = 0;
         if (fits()) return done();
@@ -301,6 +305,7 @@ struct DisplayManager::Private {
         if (holdingPin && !pinnedImage.isNull() && !currentImage.isNull() && currentImage.cacheKey() != pinnedImage.cacheKey()) {
             currentImage = PhotoImage(); currentWithheld = true;
             status("Output keeps its pinned photo: the newer photo doesn't fit in image memory.");
+            if (!fits()) shedReference();   // the same
         }
         done();
     }
@@ -350,9 +355,10 @@ struct DisplayManager::Private {
     }
 
     // A pin, a reference or a comparison taken while the photo was still scaled follows it to full detail. The holder then
-    // shares the pixels of the current frame, so that costs no memory. A current frame that was withheld refines nothing.
-    void refineHolders() {
-        if (!currentImage.isNull()) giveDetail(currentImage);
+    // shares the pixels of the new frame, so that costs no memory. It has to happen before the budget is checked: counted
+    // beside the whole photo, the scaled pixels of the same photo can be the ones that don't fit.
+    void refineHolders(const PhotoImage& frame) {
+        if (!frame.isNull()) giveDetail(frame);
     }
     bool giveDetail(PhotoImage photo) {
         // The holder stays the photo it was, so every canvas keeps its view.
@@ -723,11 +729,11 @@ void DisplayManager::updatePhoto(const QString& path, const PhotoImage& photo, q
         }
         if(d->active&&(!d->routingPolicy.value("followSelection",true).toBool()||d->folderHeld)) {
             d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingImage=photo;d->pendingPath=path;d->pendingValid=true;
-            d->status(d->folderHeld?QStringLiteral("Output held after folder change; choose Follow to resume."):QStringLiteral("Output held; enable Follow controller selection to resume."));d->enforceBudget();return;
+            d->status(d->folderHeld?QStringLiteral("Output held after folder change; choose Follow to resume."):QStringLiteral("Output held; enable Follow controller selection to resume."));d->refineHolders(photo);d->enforceBudget();return;
         }
         if(d->active&&d->routingPolicy.value("slideshowTiming")=="independent") {
             d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingPath=path;d->pendingImage=photo;d->pendingValid=true;
-            d->status("Latest image pending independent presentation timing; viewport linking waits for matching images.");d->enforceBudget();if(d->pendingValid&&!d->cadence.isActive())d->cadence.start();return;
+            d->status("Latest image pending independent presentation timing; viewport linking waits for matching images.");d->refineHolders(photo);d->enforceBudget();if(d->pendingValid&&!d->cadence.isActive())d->cadence.start();return;
         }
     }
 
@@ -742,8 +748,8 @@ void DisplayManager::updatePhoto(const QString& path, const PhotoImage& photo, q
     d->currentGeneration = generation;
     d->displayedGeneration=generation;
     d->comparisonGenerationHighWater = (std::max)(d->comparisonGenerationHighWater, generation);
+    d->refineHolders(photo);
     d->enforceBudget();
-    d->refineHolders();
 
     if (d->mode == PresentationMode::Mirror || d->mode == PresentationMode::Comparison) {
         d->applyImagesToWindow();

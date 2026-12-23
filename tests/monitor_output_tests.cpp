@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QColorSpace>
 #include <QColorTransform>
@@ -21,6 +22,51 @@ class MonitorOutputTests : public QObject {
     }
 
 private slots:
+    static glancelot::PhotoImage step(QSize whole,QSize pixels,quint64 id,const char* contents) {
+        glancelot::PhotoImage photo(createTestImage(pixels.width(),pixels.height(),Qt::red),whole,id,id,pixels==whole?glancelot::DecodeTier::Full:glancelot::DecodeTier::Fit);
+        photo.sourceToken=contents;return photo;
+    }
+    // Pinned on the output at the first step: at 61 MP the whole photo and the scaled one don't fit together.
+    void testPinnedOutputTakesItsOwnFullDetail() {
+        glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());
+        const QSize whole(9504,6336);
+        dm.updatePhoto("a",step(whole,{4096,2731},2,"a"),2);dm.pinCurrentImage();
+        dm.updatePhoto("a",step(whole,whole,2,"a"),2);
+        auto* window=qobject_cast<glancelot::PresentationWindow*>(dm.presentationWindow());QVERIFY(window);
+        QVERIFY2(!window->primaryCanvas()->photo().isScaled(),qPrintable(dm.routingStatus()));
+        QCOMPARE(dm.routingStatus(),QString("Reference pinned"));QVERIFY(dm.retainedImageBytes()<=glancelot::DisplayManager::imageBudgetBytes());
+    }
+    // The output shows something else, held or on a timing of its own; the reference window gets the full detail all the same.
+    void testReferenceTakesFullDetailBesideAWaitingOutput_data() {
+        QTest::addColumn<QVariantMap>("policy");
+        QTest::newRow("held")<<QVariantMap{{"followSelection",false}};
+        QTest::newRow("own timing")<<QVariantMap{{"slideshowTiming","independent"}};
+    }
+    void testReferenceTakesFullDetailBesideAWaitingOutput() {
+        QFETCH(QVariantMap,policy);
+        glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());
+        dm.updatePhoto("z",step({80,60},{80,60},1,"z"),1);dm.setRoutingPolicy(policy);
+        dm.updatePhoto("a",step({400,300},{100,75},2,"a"),2);QVERIFY(dm.setReferenceImage("a",step({400,300},{100,75},2,"a"),2));
+        dm.updatePhoto("a",step({400,300},{400,300},2,"a"),2);
+        QVERIFY(!dm.referencePhoto().isScaled());QCOMPARE(dm.currentPath(),QString("z"));
+    }
+    // No room for the output's photo and a new one: the one that waits goes, and the reference that shared its pixels with it.
+    void testReferenceGoesWithTheFrameItShares() {
+        const qint64 one=400*300*4,limit=glancelot::DisplayManager::imageBudgetBytes();
+        const auto restore=qScopeGuard([limit]{glancelot::DisplayManager::setImageBudgetBytes(limit);});
+        for(const bool pinned:{false,true}) {
+            glancelot::DisplayManager::setImageBudgetBytes(limit);
+            glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());
+            dm.updatePhoto("z",step({400,300},{400,300},1,"z"),1);
+            if(pinned)dm.pinCurrentImage();else dm.setRoutingPolicy({{"followSelection",false}});
+            dm.updatePhoto("a",step({400,300},{100,75},2,"a"),2);QVERIFY(dm.setReferenceImage("a",step({400,300},{100,75},2,"a"),2));
+            glancelot::DisplayManager::setImageBudgetBytes(2*one-1);
+            QSignalSpy shed(&dm,&glancelot::DisplayManager::referenceShed);
+            dm.updatePhoto("a",step({400,300},{400,300},2,"a"),2);
+            QCOMPARE(shed.count(),1);QVERIFY(dm.referencePhoto().isNull());
+            QCOMPARE(dm.retainedImageBytes(),one);                          // the output keeps its own
+        }
+    }
     void testUnvisitedOutputStartsWithDefaults() {
         glancelot::PresentationWindow window; window.resize(800,600); window.setComparisonMode(true);
         window.setPrimaryImage(createTestImage(640,480,Qt::red)); window.setSecondaryImage(createTestImage(640,480,Qt::blue));
