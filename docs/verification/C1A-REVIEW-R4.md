@@ -1,6 +1,7 @@
 # C1A review, round 4: the XMP sidecar engine
 
-- **Verdict for PR 66: CHANGES REQUIRED** (two findings; the fixes are one line of code and three test rows)
+- **Verdict after the fix: APPROVED**, PR 66 at `a24da39552e6de441f73bc0bae8c2d5411633531` and PR 68 at `d325a3e28a6ed72dddd0d13bcb8d3e64273ac24f`. See "Confirmation" at the end.
+- **First verdict for PR 66: CHANGES REQUIRED** (two findings; the fixes are one line of code and three test rows)
 - **PR 68:** it is PR 66's head plus the CI lines already approved, nothing else. Those lines stay approved. No status is posted, because its head carries PR 66's code.
 - **Reviewed head, PR 66:** `74493f7055d9c64651b2236e861b0f8217a17af8`
 - **Fix diff:** `879c4c2ad2141454d734b1195ffcca713678fcd6..74493f7055d9c64651b2236e861b0f8217a17af8`
@@ -119,3 +120,71 @@ Both tests for R3-3 work. The sources were restored and matched the reviewed hea
 - The mutations in the handoff were not repeated, and the fuzz target was not run.
 - The file with the 250 longest prefixes was not timed.
 - The suggested fix was not run against the author's suite.
+
+## Confirmation
+
+**APPROVED.** Same reviewer, December 23, 2026, only the diff `74493f7055d9c64651b2236e861b0f8217a17af8..a24da39552e6de441f73bc0bae8c2d5411633531` (3 files, 72 lines added, 25 removed).
+
+**Is it mechanical?** Yes, in my view. It goes further than the one line I proposed, because the counts are now handed over instead of made twice. But it only removes a second count: no limit, rule or edit changes, except that names like `xmlnsa` are no longer namespaces.
+
+**R4-1, closed.**
+
+- *The same document's counts?* Yes. Each pass has its own list, filled by `screen()` from the text that the same pass then parses, one entry for each start tag. The parser and the lexer have to agree on every tag, so entry n is element n. `rewrite` judges its result with the counts of the second pass, over the result itself.
+- *Another pair that counts differently?* I found none. Attributes, namespaces in scope and weights have one source now. The formula for comparisons, the size of a text, and the bytes of the new attributes were shared already. The parser's own list of namespaces only serves to find prefixes.
+- *My small file:* 77891 bytes, before and after:
+
+```
+74493f7: 8378037 comparisons of 8388608
+  read: none flag=2 edit=none | stars=5 -> too-complex | none -> none | pick -> none | stars with pick -> too-complex
+a24da39: 1254497 comparisons of 8388608
+  read: none flag=2 edit=none | stars=5 -> none | none -> none | pick -> none | stars with pick -> none
+```
+
+This builds it, byte for byte:
+
+```python
+def names(count, prefix): return "".join(f" {prefix}{i}=''" for i in range(count))
+rdf = 'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"'
+media = 'xmlns:xmpDM="http://ns.adobe.com/xmp/1.0/DynamicMedia/"'
+document = ('<x:xmpmeta xmlns:x="adobe:ns:meta/"' + names(250, "xmlnsa") + "><rdf:RDF " + rdf + names(250, "xmlnsa")
+            + '><rdf:Description rdf:about="" ' + media + ' xmpDM:pick="-1"' + names(240, "xmlnsa") + ">"
+            + ("<a" + names(255, "b") + "/>") * 35 + "<a/>" * 167 + "</rdf:Description></rdf:RDF></x:xmpmeta>")
+```
+
+**R4-2, closed.** My two mutations again, against the same five test functions:
+
+| Broken | Tests that fail |
+|---|---|
+| namespaces of a second property in the same tag | 2: `comparisons of names, two namespaces more` and `one namespace more` |
+| `inside` for the copies in `withPrefix` | 1: `comparisons of names, one namespace more` |
+
+The author's suite, unchanged: `Totals: 516 passed, 0 failed, 0 skipped, 0 blacklisted, 42426ms`. The sources were restored and matched the head. Nothing was downloaded.
+
+**Random files.** Whatever reads as rejected could be lifted with stars and "no flag" (HOLES 0) and with stars and a pick (pickNo 0). The same holds for stars and "no flag" after every rejection by `rewrite` (STUCK 0).
+
+```
+seed 3404, attributes named xmlns...: no, 42778 ms
+kind           docs   read reject hidden needless  HOLES  pickNo |   made  refus  STUCK |  verif plainlost
+attributes      645    598    235     14        0      0       0 |    511     87      0 |      0         0
+comparisons      23     23      8      0        0      0       0 |     21      2      0 |      0         0
+plain          3898   3898   1608      0        0      0       0 |   3898      0      0 |      0         0
+prefix         4730   3156   1234      9        0      0       0 |   2743    413      0 |      0         0
+size              6      6      2      0        0      0       0 |      3      3      0 |      0         0
+texts            53     39     10      1        1      0       0 |     35      4      0 |      0         0
+seed 3405, attributes named xmlns...: yes, 40586 ms
+kind           docs   read reject hidden needless  HOLES  pickNo |   made  refus  STUCK |  verif plainlost
+attributes      782    709    270     27        0      0       0 |    586    123      0 |      0         0
+comparisons      17     17      5      1        0      0       0 |     16      1      0 |      0         0
+plain          4505   4505   1881      0        0      0       0 |   4505      0      0 |      0         0
+prefix         5347   3685   1474     10        0      0       0 |   3228    457      0 |      0         0
+size              6      6      2      0        0      0       0 |      6      0      0 |      0         0
+texts            55     43     17      2        0      0       0 |     39      4      0 |      0         0
+```
+
+The author's remark that `good` without a pick can hide a rejection without need is right, and it is the safe side: it takes more than 1 MiB of text around it.
+
+**Not blocking:** the comment "The limits and the hard refusals, before the XML parser sees anything" now stands above `declaresNamespace()` instead of `screen()` (`src/app/xmp_engine.cpp:144`).
+
+**PR 68: APPROVED** at `d325a3e28a6ed72dddd0d13bcb8d3e64273ac24f`. `a24da39` is its ancestor, and `git diff a24da39 d325a3e` touches only `.github/workflows/build.yml` and `cmake/SafetyTests.cmake`. That diff is byte for byte the one approved before.
+
+**Unverified:** read times were not measured again. The rest of "Unverified" above still holds, except the last line.
