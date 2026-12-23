@@ -1,0 +1,120 @@
+# C1A review, round 4: the XMP sidecar engine
+
+- **Verdict for PR 66: CHANGES REQUIRED** (one finding; the fix is one line and a test row)
+- **PR 68:** it is PR 66's head plus the CI lines already approved, nothing else. Those lines stay approved. No status is posted, because its head carries PR 66's code.
+- **Reviewed head, PR 66:** `74493f7055d9c64651b2236e861b0f8217a17af8`
+- **Fix diff:** `879c4c2ad2141454d734b1195ffcca713678fcd6..74493f7055d9c64651b2236e861b0f8217a17af8`
+- **Reviewed head, PR 68:** `b5e407979d4d8c331e55040bc94d68e3b893272e`
+- **Date:** December 23, 2026. Fresh reviewer, local, Windows 11, MSVC 2022, Qt 6.8.3, Release. Other builds were running, so times are upper bounds.
+
+Counting instead of trying is right, and the three findings of round 3 are closed. One of the sums is too small for one kind of attribute, so the promise can still be broken.
+
+## Blocking
+
+### R4-1. A photo reads as rejected although giving stars is refused: two counts of the namespaces in scope disagree
+
+`src/app/xmp_engine.cpp:204`: `screen()` takes every attribute whose name starts with `xmlns` for a namespace, so also `xmlnsa1=""`. That is an ordinary attribute, and the parser accepts it as one. `placeHere()` (`:523`) counts only the namespaces the parser reports. `nearLimit()` (`:1075`) uses the second count to foresee what the first will say after the edit. Each attribute that the edit adds costs one comparison for every such name in scope, and that is missing from the reserve.
+
+With 250 such attributes on `rdf:RDF`, one description with only `xmpDM:pick="-1"`, and `<a/>` as filler:
+
+```
+prefix 'xmlnsa' pick -1: 252 comparisons per filler, n=32908, inScope counted for the place 2
+  HOLE (134443 bytes, 8355442 comparisons of 8388608)
+  read: none flag=2 edit=none | stars=5 -> too-complex | none -> none | pick -> none
+  rejected 191, hidden/refused 130, HOLES 2
+small file (77891 bytes, 8378037 comparisons of 8388608)
+  read: none flag=2 edit=none | stars=5 -> too-complex | none -> none | pick -> none
+small: HOLES 2 of 60
+```
+
+`flag=2` is Reject and `edit=none` is `editRefusal`. "No flag" still works, and I found no rejection made by `rewrite` that is stuck this way: after one, the rating and the pick are there, so stars add nothing. No real sidecar looks like this. The window is about 500 comparisons wide. But it is the promise itself, in the same class as R3-1.
+
+**Fix:** in `screen()`, `const bool declares = name == "xmlns" || name.startsWith("xmlns:");`. Then both counts mean the same, and such names no longer use up the budget. I built this in a copy: no hole in the same searches, and none in 40 s of random documents with such names. Add a row to `everyRejectionCanBeLifted`. With the fix, the files above are far from the limit, so the row has to use a sum near the limit that comes from other elements, or simply check that such a file reads as rejected and takes stars.
+
+## Not blocking
+
+1. **Two parts of the count have no test that can fail.** Both matter only for stars with a pick, not for stars or "no flag", so the promise holds without them. Since a round is needed anyway, add one row: the pick as an element that declares its own namespace (`<m:pick xmlns:m="...">-1</m:pick>`), with the comparisons just below the limit, once with `xmp` declared on the description and once without.
+
+   | Broken | Tests that fail | Rejected files on which stars with a pick are then refused |
+   |---|---|---|
+   | `:856`, namespaces of a second property in the same tag | **0** | 68 of 79, and 68 of 149 |
+   | `:483`, `inside` for the copies in `withPrefix` | **0** | 0 of 11, and 67 of 148 |
+   | shipped | | 0 of 11, and 0 of 81 |
+
+   In each pair, the first number is for a description without `xmp` and the second for one with it.
+2. **A label can hide a rejection.** On a rejected file 160 bytes below the size limit, a label of 100 characters is written and the photo then reads as not rejected. `rewrite` says so in `after`. That is the safe side, but the header says a label leaves the other marks alone. One sentence there would do.
+
+## The questions of this round
+
+**1. Is every limit counted?** By reading, for attributes, elements, several descriptions, repeated marks and the padding:
+
+| Limit | Result |
+|---|---|
+| Size | Right. New attributes are built by the function that the edit uses, with their copied white space. Empty and short `good` are counted. The byte order mark is in the size. Padding never makes a file larger than before or than this sum |
+| Attributes of a tag | Right, also when two properties go into the same tag |
+| Comparisons | **Too small with names like `xmlnsa`: R4-1.** Otherwise exact |
+| Text between tags | Right. Comments and CDATA are counted as `screen()` counts them. An element that stays behind a CR or `]` ends the run, in the edit too. Text behind the root element is bounded separately |
+| Length of names | Right, in bytes, also for non-ASCII prefixes. A new prefix is always short |
+| Elements, depth | Nothing is added: a rejected photo always has a description |
+| Overflow | None possible: `inside` stays below about 2.2 million, the sums are 64-bit |
+| Off by one | None found. Every comparison is "greater than", as in `screen()` and `walk()` |
+
+**2. Random documents.** My program builds up to three descriptions, with the three namespaces on `rdf:RDF`, on any description or missing; marks as attributes and elements, repeated, with CDATA, `xml:lang`, comments, CR and `]` beside them; prefixes of up to 256 bytes, also non-ASCII, or already in use for something else; padding, and a byte order mark. HOLES: `read` says rejected, and stars or "no flag" fail. STUCK: the same after a rejection by `rewrite`. "verif" counts `verification-failed`.
+
+```
+seed 1404, attributes named xmlns...: no, 100000 ms
+kind           docs   read reject hidden needless  HOLES  pickNo |   made  refus  STUCK |  verif plainlost
+attributes     1162   1052    386     40        1      0       0 |    872    180      0 |      0         0
+comparisons      28     28     11      1        0      0       0 |     25      3      0 |      0         0
+plain          6339   6339   2619      0        0      0       0 |   6339      0      0 |      0         0
+prefix         7729   5300   2175     20        0      0       0 |   4626    674      0 |      0         0
+size              8      8      5      1        0      0       0 |      6      2      0 |      0         0
+texts            66     58     25      2        0      0       0 |     52      6      0 |      0         0
+```
+
+A second run of 60 s with names like `xmlnsq1` found no hole either; the window of R4-1 is too narrow to hit by chance. Comparisons and size have few documents, because each takes long.
+
+**3. Is the reserve tight?** Yes. `needless` above are files where all three edits would have worked: 1 of 64. None of the 6339 ordinary documents lost its rejection.
+
+- The smallest file I found that is refused only because of the reserve has 2078 bytes: a rating of -1 and 254 attributes in that one tag. Stars and "no flag" would work, a pick would not (`too-many-attributes`). With 253 attributes it reads as rejected. The handoff says so.
+- By size, a file 100 bytes below 8 MiB with only `xmp:Rating="-1"` is still rejected. At exactly the limit it is hidden, although stars and "no flag" would fit.
+- 199,998 elements, 1000 masks with 2000 history entries, and 1500 masks with 8000 entries (3.4 MB, 56% of the comparisons) all read as rejected, and every edit works.
+
+**4. Read times** are back to those of `ac7fef5`. Best times. The first run of the new engine was slower by up to a third, because of other builds; this is the second one.
+
+| File | Size | `read`, `ac7fef5` | now | reject, `ac7fef5` | now |
+|---|---|---|---|---|---|
+| a few KB, rejected | 1.9 KB | 0.06 ms | 0.07 ms | 0.18 ms | 0.18 ms |
+| 200 settings, 50 history, rejected | 17 KB | 0.44 ms | 0.44 ms | 1.23 ms | 1.23 ms |
+| 235 settings, 50 history, rejected | 17 KB | 0.47 ms | 0.49 ms | 1.28 ms | 1.37 ms |
+| 200 settings, 5000 history, 60 masks, rejected | 1.1 MB | 22 ms | 23 ms | 61 ms | 60 ms |
+| 215 settings, 2000 history, 1000 masks, rejected | 1.5 MB | 39 ms | 40 ms | 103 ms | 107 ms |
+| the same with 3 stars, not rejected | 1.5 MB | 39 ms | 41 ms | 104 ms | 111 ms |
+| 199,998 elements, rejected | 5.0 MB | 432 ms | 398 ms | 1241 ms | 1218 ms |
+
+**5. Tests.** The author's suite, unchanged: `Totals: 511 passed, 0 failed, 0 skipped, 0 blacklisted, 57079ms`. The configure step downloaded nothing.
+
+Six mutations, against the five test functions concerned:
+
+| Broken | Tests that fail |
+|---|---|
+| R3-3: what an edit adds isn't counted in the size | 4, among them the new row `size, 20 bytes of room` |
+| R3-3: `sameStem` removed | 1, `saysWhenAListingCantTell` |
+| attributes of a second property in the same tag | 2 |
+| the name in what an empty `good` grows by | 1 |
+| namespaces of a second property in the same tag | **0**, see "Not blocking" |
+| `inside` only for the first description's own record | **0**, see "Not blocking" |
+
+Both tests for R3-3 work. The sources were restored and matched the reviewed head.
+
+## PR 68
+
+`git diff 879c4c2 1199644` and `git diff 74493f7 b5e4079` are byte for byte the same: `.github/workflows/build.yml` and `cmake/SafetyTests.cmake`. The reviewed head of PR 66 is an ancestor of `b5e4079`. Nothing is open there except PR 66's fix.
+
+## Unverified
+
+- Real sidecars from Lightroom, Capture One or darktable.
+- Linux, the full suite and the gate.
+- The mutations in the handoff were not repeated, and the fuzz target was not run.
+- The file with the 250 longest prefixes was not timed.
+- The suggested fix was not run against the author's suite.
