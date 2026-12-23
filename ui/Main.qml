@@ -95,6 +95,9 @@ ApplicationWindow {
         }
         function onStateChanged() { if (app.changedPath.length && (viewer.imageReady || viewer.filePath !== app.changedPath)) app.changedPath = "" }
     }
+    // The message belongs to that photo. In the Both view the preview may show another item, or none. A re-read of the photo
+    // ("loading") keeps the message, so it does not blink.
+    readonly property bool changedShown: changedUnread && paneAvailable("preview") && (previewState === "" || (previewState === "loading" && pathKey(previewSubject) === pathKey(changedPath)))
     readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
     function pathKey(path) { const p = String(path).replace(/\\/g, "/"); return Qt.platform.os === "windows" ? p.toLowerCase() : p }
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
@@ -130,15 +133,16 @@ ApplicationWindow {
         const go = () => { if (!app.combinedMode) return; if (name === "grid") photoGrid.focusGrid(); else canvas.forceActiveFocus(Qt.TabFocusReason) }
         go(); Qt.callLater(go)
     }
+    function focusAfterPreview() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
             if (focusWithin(treePanel)) focusRegion = "tree"
             else if (focusWithin(photoGrid)) focusRegion = "grid"
-            else if (inputFocusItem === canvas || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel)) focusRegion = "canvas"
+            else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel)) focusRegion = "canvas"
         }
         if (!combinedMode || !inputFocusItem) return
         if (focusWithin(photoGrid)) focusedPane = "grid"
-        else if (inputFocusItem === canvas) focusedPane = "preview"
+        else if (inputFocusItem === canvas || focusWithin(changedNotice)) focusedPane = "preview"
     }
     // A cursor move made in the grid (keys, pointer, entering a folder) drives the preview; a relisting while the
     // preview has focus does not. Multi-selection changes that leave the cursor in place never reach the preview.
@@ -157,9 +161,11 @@ ApplicationWindow {
         return combinedMode && previewFollowsCursor && paneAvailable("grid") && !viewer.directoryPending && row >= 0
             && row < fileGrid.count && fileGrid.kindAt(row) === "image" ? fileGrid.pathAt(row) : ""
     }
+    // Also a photo whose changed file can't be read: its picture is still there, and opening it again would drop it.
+    function previewHolds(path) { return pathKey(viewer.filePath) === pathKey(path) && (viewer.loading || viewer.imageReady || viewer.imageWidth > 0) }
     function schedulePreview() {
         const path = cursorImage()
-        if (path.length && !(pathKey(viewer.filePath) === pathKey(path) && (viewer.loading || viewer.imageReady))) previewDebounce.restart()
+        if (path.length && !previewHolds(path)) previewDebounce.restart()
         else previewDebounce.stop()
     }
     Connections {
@@ -176,7 +182,7 @@ ApplicationWindow {
         interval: 120
         onTriggered: {
             const path = app.cursorImage()
-            if (path.length && !(app.pathKey(viewer.filePath) === app.pathKey(path) && (viewer.loading || viewer.imageReady))) viewer.open(path)
+            if (path.length && !app.previewHolds(path)) viewer.open(path)
         }
     }
     Timer { id: splitMessageTimer; interval: 5000; onTriggered: app.splitMessage = "" }
@@ -1027,7 +1033,7 @@ ApplicationWindow {
             }
             Keys.onTabPressed: event => {
                 if (app.combinedMode) {
-                    if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else app.focusPane("grid")
+                    if (!changedNotice.focusText(Qt.TabFocusReason)) app.focusAfterPreview()
                     event.accepted = true; return
                 }
                 if (viewer.filmstripVisible && filmstrip.count > 0) {
@@ -1233,6 +1239,7 @@ ApplicationWindow {
             }
         }
         ChangedPhotoNotice {
+            id: changedNotice
             readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
             x: area.x + (area.width - width) / 2
             readonly property real y0: area.height < 200 * Theme.textScale ? Theme.gapXs : Theme.gapLg
@@ -1241,7 +1248,9 @@ ApplicationWindow {
             availableWidth: area.width - 2 * Theme.gapMd
             availableHeight: area.height - 2 * y0
             text: app.plainStatus(app.changedStatus)
-            visible: app.changedUnread && app.paneAvailable("preview")
+            visible: app.changedShown
+            ownTabOrder: app.combinedMode
+            onLeft: forward => { if (forward) app.focusAfterPreview(); else canvas.forceActiveFocus(Qt.BacktabFocusReason) }
         }
         Rectangle { // with no photo there is nothing to protect, so the empty state sits on the interface background
             id: previewEmptyBackground
@@ -1552,7 +1561,7 @@ ApplicationWindow {
             else if (step !== undefined) { commit(ratio + (split.gridFirst ? step : -step)); event.accepted = true }
         }
         Keys.onTabPressed: event => { app.focusPane("grid"); event.accepted = true }
-        Keys.onBacktabPressed: event => { app.focusPane("preview"); event.accepted = true }
+        Keys.onBacktabPressed: event => { if (!changedNotice.focusText(Qt.BacktabFocusReason)) app.focusPane("preview"); event.accepted = true }
         Rectangle { // the divider itself; a grip and the focus ring appear when it can be used
             x: splitHandle.horizontal ? (parent.width - width) / 2 : 0
             y: splitHandle.horizontal ? 0 : (parent.height - height) / 2

@@ -6,6 +6,7 @@ import Glancelot
 // FAILED-OPEN-CLEAR: over a picture whose file changed on disk into something that can't be read. The picture stays usable
 // below, so this takes no pointer input and no focus, and it stays until the photo can be read again or another one opens.
 // With large text in a small window it grows to the room there is; only then does the rest scroll, by wheel, drag or keys.
+// Tab reaches it only then, and Tab or Escape leaves it.
 Rectangle {
     id: notice
     objectName: "changedPhotoNotice"
@@ -13,6 +14,12 @@ Rectangle {
     property real availableWidth: 0
     property real availableHeight: 0
     readonly property bool overflows: row.implicitHeight > scroller.height + 0.5
+    property bool ownTabOrder: false // the Both view has its own Tab order; elsewhere Tab and Shift+Tab follow the window's
+    signal left(bool forward)        // the keyboard leaves the text: on to the next stop, or back to the photo
+    function focusText(reason) { if (!visible || !overflows) return false; scroller.forceActiveFocus(reason); return true }
+    onVisibleChanged: if (!visible) { scroller.contentY = 0; if (scroller.activeFocus) left(false) }
+    onOverflowsChanged: if (!overflows) scroller.contentY = 0
+    onTextChanged: scroller.contentY = 0
     readonly property real verticalPadding: Theme.gapSm + Theme.gapXxs / 2
     width: Math.max(0, Math.min(availableWidth, row.implicitWidth + 2 * Theme.gapLg))
     height: Math.max(0, Math.min(availableHeight, row.implicitHeight + 2 * verticalPadding))
@@ -32,7 +39,13 @@ Rectangle {
         activeFocusOnTab: notice.overflows
         ScrollBar.vertical: UiScrollBar { objectName: "changedPhotoScrollBar"; policy: notice.overflows ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff } // in the text's right margin
         function scrollBy(step) { contentY = Math.max(0, Math.min(contentHeight - height, contentY + step)) }
-        Keys.onShortcutOverride: event => event.accepted = notice.overflows && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)
+        Keys.onShortcutOverride: event => event.accepted = notice.overflows && (event.key === Qt.Key_Up || event.key === Qt.Key_Down) || event.key === Qt.Key_Escape
+        Keys.onEscapePressed: notice.left(false)
+        Keys.onTabPressed: event => { event.accepted = notice.ownTabOrder; if (event.accepted) notice.left(true) }
+        Keys.onBacktabPressed: event => { event.accepted = notice.ownTabOrder; if (event.accepted) notice.left(false) }
+        Accessible.role: Accessible.StaticText
+        Accessible.name: notice.text
+        Accessible.focusable: notice.overflows
         Keys.onUpPressed: scrollBy(-Theme.textSmall * 2)
         Keys.onDownPressed: scrollBy(Theme.textSmall * 2)
         RowLayout {
