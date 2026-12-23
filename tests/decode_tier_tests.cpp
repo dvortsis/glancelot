@@ -1003,6 +1003,7 @@ private slots:
         QVERIFY(bench.script(Bench::large()));
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+        QVERIFY2(!bench.viewer->status().startsWith("Nothing was copied"),qPrintable(bench.viewer->status())); // said once
         QVERIFY(clipboard->image().isNull());QCOMPARE(clipboard->text(),QString("before"));
     }
 
