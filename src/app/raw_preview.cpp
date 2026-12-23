@@ -40,7 +40,9 @@ struct TiffReader {
 // Far more than ordinary files need: a RAW file has some ten directories, a preview's size stands in its first headers.
 constexpr int kMaxDirectories = 256;
 constexpr int kMaxEntries = 16384;
-constexpr qint64 kMaxHeaderSteps = 64 * 1024 * 1024; // for all previews of a file together
+// For all previews of a file together: steps through their headers, and bytes searched in vain for their ends.
+constexpr qint64 kMaxHeaderSteps = 64 * 1024 * 1024;
+constexpr qint64 kMaxMissedBytes = 512 * 1024 * 1024;
 
 struct Preview {
     qint64 offset{0};
@@ -71,20 +73,23 @@ public:
     // Every JPEG picture of at least 64 by 64 pixels, wherever it is.
     void scan() {
         qint64 pos = 0;
-        qint64 end = 0; // of the last end marker looked at
-        while (pos + 1024 < m_size) {
+        qint64 missed = 0;
+        while (pos + 1024 < m_size && missed < kMaxMissedBytes) {
             if (m_data[pos] == 0xFF && m_data[pos + 1] == 0xD8 && m_data[pos + 2] == 0xFF) {
                 const qint64 limit = std::min(m_size, pos + 32 * 1024 * 1024); // at most 32 MB per preview
                 Preview preview{pos};
                 const qint64 header = readSize(pos, limit - pos, preview);
                 if (header > 0 && preview.width >= 64 && preview.height >= 64) {
-                    // The first end marker after the header. The places only go up, so no byte is searched twice.
-                    end = std::max(end, pos + std::max<qint64>(1024, header - 2));
-                    while (end + 1 < m_size && !(m_data[end] == 0xFF && m_data[end + 1] == 0xD9)) ++end;
+                    // The first end marker after the header
+                    const qint64 from = pos + std::max<qint64>(1024, header - 2);
+                    qint64 end = from;
+                    while (end + 1 < limit && !(m_data[end] == 0xFF && m_data[end + 1] == 0xD9)) ++end;
                     if (end + 1 < limit) {
                         preview.length = end + 2 - pos;
                         keep(preview);
                         pos = end + 2;
+                    } else {
+                        missed += std::max<qint64>(0, end - from);
                     }
                 }
             }

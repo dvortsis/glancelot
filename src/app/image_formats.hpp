@@ -80,10 +80,10 @@ inline bool selectFormat(QImageReader& reader, QIODevice& source) {
     return false;
 }
 
-// Call after reading the first picture. An animated WebP file's reader fills its canvas before the first frame only if
-// the file says that it has alpha. If the file doesn't, and the first frame leaves part of the canvas open, this starts
-// the reader again on a copy that says so. The rest of the canvas is then transparent, and all frames are to be read from
-// the start. The copy must outlive the reader's use of it. False: nothing to do, as for nearly every file.
+// Call after reading the first picture. The canvas of an animated WebP file is transparent where no frame covers it.
+// The reader does that for files that say they have alpha. For another file whose first frame doesn't cover the canvas,
+// this starts the reader again on a copy that says so, and all frames are to be read from the start. The copy must
+// outlive the reader's use of it. False: nothing to do, as for nearly every file.
 inline bool restartOnFilledCanvas(QImageReader& reader, const QImage& first, QBuffer& copy) {
     if (reader.format() != "webp" || !reader.device()) return false;
     if (!first.isNull() && reader.currentImageRect() == QRect(QPoint(), reader.size())) return false;

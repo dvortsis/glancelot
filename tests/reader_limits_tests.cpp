@@ -159,7 +159,7 @@ QList<QImage> ReaderLimitsTests::thumbnails(const QStringList& paths) {
     return images;
 }
 
-// The same file after two photos, and again after two others: the pixels that no frame covers have one fixed colour.
+// The pixels that no frame covers have one fixed colour.
 void ReaderLimitsTests::thumbnailCanvasIsFilled() {
     QStringList paths;
     for (int round = 0; round < 2; ++round) {
@@ -263,10 +263,18 @@ void ReaderLimitsTests::previewSearchEnds_data() {
     QTest::newRow("directory without entries") << empty.bytes << QSize(96, 64); // the scan finds it
     const auto starts = [](char marker) { return QByteArray(16, 'R') + (QByteArray("\xFF\xD8\xFF", 3) + marker).repeated(512 * 1024); };
     QTest::newRow("scan") << starts('\xDA') + jpeg + QByteArray(2000, 'R') << QSize(96, 64);
+    // A picture without its end, with a whole one in its first segment: a file that was cut off.
+    const QByteArray outer = saved(scene({200, 160}, 6), "jpg"), segment = "Exif" + QByteArray(2, '\0') + jpeg;
+    QByteArray size(2, '\0');
+    qToBigEndian(quint16(segment.size() + 2), size.data());
+    QTest::newRow("scan of a file cut off") << QByteArray(16, 'R') + outer.left(2) + QByteArray("\xFF\xE1", 2) + size + segment + outer.sliced(2, outer.size() / 2)
+                                            << QSize(96, 64);
+    const QByteArray header("\xFF\xD8\xFF\xC0\0\x08\x08\0\x64\0\x64\x01", 12);
+    QTest::newRow("scan without ends") << QByteArray(16, 'R') + header.repeated(1024 * 1024) << QSize(0, 0);
     QTest::newRow("scan with long headers") << starts('\xE0') + QByteArray(250000, 'R') << QSize(0, 0); // nothing to find
 }
 
-// In a process of its own, so that a search without an end fails here too.
+// In a decoder process, with a deadline.
 void ReaderLimitsTests::previewSearchEnds() {
     QFETCH(QByteArray, raw);
     QFETCH(QSize, size);
