@@ -17,9 +17,11 @@ I swapped the build folder, or the folder above it, for a junction to a look-ali
 swapped   before         exit  deleted outside
 build     set_aside      8     Testing/run/keep.txt, good-results.txt, test-home/good/keep.txt
 build     check_inside   8     Testing/run/keep.txt
+build     remove_tree    error nothing
 build     last unlink    error good-results.txt
 parent    set_aside      8     Testing/run/keep.txt, good-results.txt, test-home/good/keep.txt
 parent    check_inside   8     Testing/run/keep.txt
+parent    remove_tree    error nothing
 parent    last unlink    error good-results.txt
 ```
 
@@ -46,7 +48,9 @@ runner exit 0
 
 The same with a stub, with and without `--retry-failed`: a file cut off in the middle of a line, 500 NUL bytes, and a file with a `FAIL!` line all give exit 0. Through `build.ps1 -Test -Package`, the cut-off file reaches packaging in both PowerShell versions. `main` has this gap too, but this packet adds the rule "a run fails if it proves less than it seems to", and the brief names damaged files.
 
-**Fix:** for a passed test with a result file, require a line that starts with `Totals:`. QTest always writes it last. The four real tests I ran have it, and so do the 13 result files in another worktree. A `FAIL!` line alone must not fail the run, because `budget_selftest_strict` is expected to fail.
+**How likely:** unlikely today. I forced the exit from outside, and found no `exit(0)` in `src`, `app` or `tests`. It takes a bug or a library that ends the program that way. I block because the brief names damaged result files and any wrong pass.
+
+**Fix:** for a passed test with a result file, require a line that starts with `Totals:`. QTest writes it last. The four real tests I ran have it, both budget self-tests included, and so do the 13 result files in another worktree. I didn't check the others, so please confirm it for every test with `-o`. A `FAIL!` line alone must not fail the run, because `budget_selftest_strict` is expected to fail.
 
 **Fix together with it:** the runner can print "1 failed" and still return 0. I could cause that only with a stand-in for ctest that returns 0 without doing anything (as the retry, or after a failed test). Returning at least 1 whenever the report counts a failed test closes it:
 
@@ -68,7 +72,7 @@ Both work today. Each needs one test.
 ## Not blocking
 
 1. **A gap of an instant remains, and no path-based delete can close it.** If a folder is swapped between `lstat` and `listdir` inside `remove_tree`, or `test-home.deleting-<random>` right after its check, files outside are lost; my hooks showed both. It takes a program that finds the random name within that moment. The lead may see this differently.
-2. **After a crash, `<folder>.deleting-<random>` stays for good.** Nothing outside is touched, and later runs work. But a run without a new configure then has no `test-home`. If a test makes its folder itself, the next run is refused until someone deletes it or configures again. `build.ps1` always configures, so the gate isn't affected. The document mentions leftovers only for a failed check.
+2. **After a crash, `<folder>.deleting-<random>` stays for good.** Nothing outside is touched. But a run without a new configure then has no `test-home`. A test that expects its settings folder fails (exit 8 with a stub), and if a test makes the folder itself, the next run is refused until someone deletes it or configures again. `build.ps1` always configures, so the gate isn't affected. The document mentions leftovers only for a failed check.
 3. **A refusal can come after some deletes.** If a file in `Testing` is open, `test-home` has already been emptied. Only the run's own files are affected, but "nothing has been deleted" (line 300) isn't always true.
 4. **An open file or a shell inside `Testing` or `test-home` now stops the run,** loudly, after a wait of 5 seconds. With `--retry-failed`, a leftover program that holds a file of any test stops the retry, not only one that holds a file of the failed test.
 5. **Other errors show a Python traceback** instead of the "refused" message, for example a result file that is open elsewhere. The exit code is still 1.
@@ -79,12 +83,12 @@ Both work today. Each needs one test.
 
 - **Marker deleted last** (line 357-358): an interrupted delete is now never repeated, because it is under a random name. No test notices its removal.
 - **`check_inside(build_dir, aside)`** (line 488): the next two loops check the same step.
-- **`--no-tests=error`** (line 542): the check for an empty selection covers it. Removing either alone passes the tests, removing both fails.
-- **The `realpath` comparison** (line 321-323): no test covers it, and I found no case that only it catches. Keep it only with such a case.
+- **Not `--no-tests=error`** (line 542), although the unit tests pass without it. For the first attempt, the check for an empty selection covers it. For a retry that selects nothing, it is the only protection until the runner returns at least 1 for every failed test it reports (blocking finding 2). I couldn't make the real ctest select nothing on a retry: with the failed list gone, empty or damaged it ran the test again.
+- **The `realpath` comparison** (line 321-323): no test covers it, and I found no case that only it catches. So removing it loses no protection I could show, and it doesn't block.
 
 ## What was checked
 
-**Deleting.** A junction in place of `test-home`, `test-home/<test>`, `Testing`, `Testing/run`, `Testing/Temporary` or a result file is refused, and nothing outside is lost. A junction inside a test's folder is left out or removed, never followed. Swaps of `test-home` and `Testing` themselves: covered by the PR's own test, which fails without the second check and without the rename. A folder with its own `Testing` and `test-home`, like a checkout given as build folder, is refused and keeps every file. Relative, `..`, upper-case, short (8.3), empty (the current folder) and trailing-separator paths work. Test names `..`, `.` and `../../outside/...` are refused. Build paths of 150 to 235 characters work; this PC allows long paths. Read-only files go. A build folder that is a junction all the time works. For a drive root I called only the check functions.
+**Deleting.** A junction in place of `test-home`, `test-home/<test>`, `Testing`, `Testing/run`, `Testing/Temporary` or a result file is refused, and nothing outside is lost. A junction inside a test's folder is removed, never followed. Swaps of `test-home` and `Testing` themselves: covered by the PR's own test, which fails without the second check and without the rename. A folder with its own `Testing` and `test-home`, like a checkout given as build folder, is refused and keeps every file. Relative, `..`, upper-case, short (8.3), empty (the current folder) and trailing-separator paths work. Test names `..`, `.` and `../../outside/...` are refused. Build paths of 150 to 235 characters work; this PC allows long paths. Read-only files go. A build folder that is a junction all the time works. For a drive root I called only the check functions.
 
 **Crashes.** Six points, each followed by two runs: five leave a renamed folder and the next runs pass. A crash between making `Testing/run` and writing its marker leads to a refusal that says what to delete.
 
@@ -113,7 +117,7 @@ Both work today. Each needs one test.
 
 | Caught (11) | Survived (10) |
 | --- | --- |
-| all second checks off; no rename; junctions not seen as links; `config` not made again; never-started check off; empty-result check off; problems don't set the exit code; `Testing/run` needs no marker; no check before the first ctest; both empty-selection checks off; identity of the temporary folder ignored | **blocking 3:** result files in subfolders, retry after any exit code. **Covered by another check:** second check of folders, of files, of the renamed folder (each alone), `--no-tests=error`. **Other:** `realpath` comparison, marker last, rename not retried, marker may be a folder |
+| all second checks off; no rename; junctions not seen as links; `config` not made again; never-started check off; empty-result check off; problems don't set the exit code; `Testing/run` needs no marker; no check before the first ctest; both empty-selection checks off; identity of the temporary folder ignored | **blocking 3:** result files in subfolders, retry after any exit code. **Covered by another check:** second check of folders, of files, of the renamed folder (each alone), and `--no-tests=error` for the first attempt. **No protection against a wrong delete or a wrong pass that I could show:** `realpath` comparison, marker last, rename not retried (it only makes a run stop sooner), marker may be a folder (someone would have to make one with that name) |
 
 **The merge.** `git show --remerge-diff` shows one conflict in `CMakeLists.txt`; both include lines are kept.
 
@@ -124,4 +128,5 @@ Both work today. Each needs one test.
 - Hosted `viewer`, `linux-viewer` and `core (ubuntu-24.04)` on `c3544b8`: still pending. `guard`, `core (windows-2022)` and `fuzz-smoke` passed.
 - Everything on Linux, including the suggested fix there. I tested on Windows only.
 - A PC without long-path support, and a real `-CoreOnly` build.
+- The gate lock around `build.ps1 -Test`: my runs on the copy skipped it, to leave the shared lock folder alone.
 - The full suite and the two consecutive gates.
