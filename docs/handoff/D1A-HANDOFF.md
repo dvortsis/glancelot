@@ -358,12 +358,12 @@ A fifth problem was in a test only: `aCopyThatNeverGetsFullDetailLeavesTheClipbo
 
 | Point | What was done |
 | --- | --- |
-| B1, a photo pinned at the first step is lost, or stays soft on the output, when its own full detail comes (61 MP) | The holders take the new pixels before the budget is checked. A reference that shares the pixels of a frame that has to go, goes with it, so the budget still holds. `aPinSurvivesItsOwnFullDetail`, `testPinnedOutputTakesItsOwnFullDetail` |
+| B1, a photo pinned at the first step is lost, or stays soft on the output, when its own full detail comes (61 MP) | The holders take the new pixels where the budget has room for them (see "After the third review"). `aPinSurvivesItsOwnFullDetail`, `testPinnedOutputTakesItsOwnFullDetail` |
 | B2, two decoders read from a detected hard disk | `effectiveStorageType(file)` is asked now. `aHardDiskHasOneReader` |
 | B4, a scaled picture on the clipboard | It checks once more after the new attempt. `aCopyWithoutADecoderLeavesTheClipboard` |
 | 1, a reference stays scaled while the output is held or has its own timing | It takes the full detail there too. `testReferenceTakesFullDetailBesideAWaitingOutput` |
 | 3, the wrong message after the photo was loaded again | The copy goes on waiting, because the user never left the photo. `aCopyWaitsForThePhotoThatIsLoadedAgain` |
-| 7, a blank canvas when the graphics card has no room at the swap | The first step stays until the full picture has its texture. It tries again ten times by itself, then whenever the view changes. `aFullPhotoWithoutRoomYetLeavesTheScaledOne` in `tests/photo_canvas_tests.cpp` |
+| 7, a blank canvas when the graphics card has no room at the swap | The first step stays until the full picture has its texture. It tries again ten times by itself, 100 ms apart, then whenever the view changes. If two canvases wait for the same memory, only one of them may try by itself; the other follows with its next frame. `aFullPhotoWithoutRoomYetLeavesTheScaledOne` in `tests/photo_canvas_tests.cpp` |
 
 B3, protections without a working test. The code was right, so each was taken out once:
 
@@ -375,13 +375,13 @@ B3, protections without a working test. The code was right, so each was taken ou
 | The decoder's exit waits until its picture is copied | `aDecoderThatDiesDuringTheCopyDeliversFirst` |
 | The other decoders count in the memory check of a pinned photo | `aPinnedPhotoCountsTheOtherDecoders` |
 | The sides of the correction are swapped for turned photos | `aScaledDecodeStaysInPlace` (4000 by 2999, all four turned orientations, 0.47 pixels) |
-| A reference goes with the frame whose pixels it shares (two places) | `testReferenceGoesWithTheFrameItShares` |
+| A reference goes with the frame whose pixels it shares | `testReferenceGoesWithTheFrameItShares`, replaced after the third review |
 
 The full detail that waits for its first step also knows its photo now, and is thrown away for any other.
 
 Recorded, not changed:
 
-- **2:** see "Known limits": both the decode beside the first step and that of a pinned photo need the strict memory number of PR 55.
+- **2:** done with the merge of PR 55, see below.
 - **4:** a whole photo that waits for its first step is counted by no memory check once its decoder has ended. It is one photo at most, for as long as the first step takes.
 - **5:** a decoder of the early whole photo that has delivered and never ends has no deadline. Until the next step it keeps neighbours and pinned photos from being decoded. One decoder behaved the same way before.
 - **6:** `DisplayManager` compares only the rank of the tier, so by itself it would take a scaled RAW preview after the whole one. The controller stops that earlier.
@@ -405,6 +405,84 @@ cache_tests                 Totals: 15 passed, 0 failed, 0 skipped, 0 blackliste
 fs_watch_tests              Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 110916ms
 ```
 
+### The merge with PR 55
+
+`main` at 32cd4c5 is merged, with PR 55 (FAILED-OPEN-CLEAR). Conflicts, and how they were solved:
+
+| File | Solution |
+| --- | --- |
+| `CMakeLists.txt`, `decode_client.hpp` | Both sides |
+| `decode_client.cpp` | The raise to full detail and its checks stay; the allowance is PR 55's `memoryAllowance(request.priority)` |
+| `viewer_controller.cpp` | PR 55's `fail()`, its reasons and retries, for the steps that show the opened photo. A refused or failed full detail after a first step never gets there: the photo stays, scaled |
+
+- **The strict memory number** holds for the full decode beside the first step and for a pinned photo (`strictAllowance()`), although both have the priority of the photo on screen. The first step, the full detail that follows it, and every new try of that use the larger number.
+- **A quiet check that fails** (PR 55 keeps the photo then) had also stopped the full detail of a scaled photo. That now starts again, and a waiting copy goes on waiting.
+- **One message is new:** "There isn't enough free memory for full detail. Close other programs, and it will appear by itself." It shows when somebody zooms into a photo that is scaled for lack of memory. PR 55 replaced the old text, "Insufficient memory headroom for this image…", everywhere else.
+
+New tests, and what was taken out to see each one fail:
+
+| Test in `decode_tier_tests` | Fails when |
+| --- | --- |
+| `besideOnlyInSpareMemory` | the decode beside the first step gets the larger number |
+| `aPinnedPhotoTakesOnlySpareMemory` | the check before a pinned photo's decode, or the one in it, gets the larger number |
+| `aBusyPcShowsTheFirstStepAndThenFullDetail` | the new try gets the strict number; the message is not replaced |
+| `aPhotoWithoutRoomForItsFirstStepOpensLater` | there is no new try |
+| `aScaledPhotoWhoseFileChanges` | the photo on screen isn't known to be the file that changed |
+| `aRefreshThatFailsLeavesFullToCome` | full detail is not started again; a decoder that dies in such a check is ignored |
+
+### After the third review
+
+`docs/verification/D1A-REVIEW-R3.md` on `claude/review-d1a-r3` asked for two changes at `3f93aaa`.
+
+| Point | What was done |
+| --- | --- |
+| C1, a reference is lost to its own full detail when both don't fit | The budget is counted with the whole photo in place of its first step, shared pixels once, and only then does a holder take it. Without room it keeps its first step, and it is never closed to make room for its own full detail. When room is freed (the output is unpinned or follows again), it gets the full detail by itself |
+| 341 of 256 MiB held after a pin went (note 1) | A reference that shared the pixels of that pin goes too |
+| C2, two protections of the canvas without a test | `aFullPhotoThatWaitsTriesAgainByItself`, `aTextureTheCardRefusesCostsNothing`. The second has a switch in `ImageCanvas` that only this test program is built with |
+| A copy that waits while the photo is loaded again and that fails | It ends, and the status says that nothing was copied. The clipboard isn't touched later either |
+| 3, the copy of a photo that comes from the cache again | It goes on waiting, like one that is decoded again |
+
+- **One photo on screen may still be larger than the budget by itself.** Beside it, a reference of the same photo keeps its first step, which comes on top.
+- **One text is new:** "The reference shows a smaller version of this photo. There isn't enough image memory for full detail." It goes away with the reason for it.
+
+What was taken out, once each, to see the tests fail:
+
+```
+taken out                                                 failed
+a first step may be closed for its own full detail        testReferenceKeepsItsFirstStepWithoutRoom (4 of 4), testBudgetHoldsInAnyOrder, 10 cases in all
+a holder takes full detail without counting               testReferenceKeepsItsFirstStepWithoutRoom, testPhotoLargerThanTheBudgetStaysAlone, 5 cases in all
+the reference of a pin that goes stays                    testReferenceOfAPinThatGoesIsNotKeptBeyondTheBudget, testBudgetHoldsInAnyOrder, 6 cases in all
+the canvas doesn't try again by itself                    aFullPhotoThatWaitsTriesAgainByItself
+the memory of a refused texture isn't given back          aTextureTheCardRefusesCostsNothing
+the message that nothing was copied                       aCopyEndsWithAFailedReload
+the copy of a photo from the cache                        aCopyWaitsForThePhotoFromTheCache
+the note about the smaller reference                      aReferenceKeepsItsFirstStepBesideTheOutput (2 of 2)
+```
+
+One removal went unnoticed: `fail()` clearing a waiting copy before `cancel()` does. The clipboard is safe without it, because `cancel()` drops the copy as well; only a wrong message would come later. `aCopyEndsWithAFailedReload` now checks for that message too. It passes, but the removal was not tried again, because the gate needed the PC.
+
+`own_plugins_tests`, `perf_enum_tests`, `translation_coverage_ui_tests` and `command_handlers_ui_tests` were not finished here for the same reason; the hosted `viewer` job runs them.
+
+Test output after these changes and the merge (Windows, offscreen):
+
+```
+decode_tier_tests           Totals: 143 passed, 0 failed, 0 skipped, 0 blacklisted, 223624ms
+photo_canvas_tests          Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 6557ms
+monitor_output_tests        Totals: 69 passed, 0 failed, 2 skipped, 0 blacklisted, 3303ms
+reference_pin_tests         Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 56534ms
+failed_open_ui_tests        Totals: 88 passed, 0 failed, 0 skipped, 0 blacklisted, 285727ms
+decode_client_tests         Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 14243ms
+cache_tests                 Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 10599ms
+late_baseline_tests         Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 2710ms
+fs_watch_tests              Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 121651ms
+window_slot_tests           Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 34402ms
+acceptance_tests            Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 10937ms
+resource_ledger_tests       Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 235ms
+monitor_customization_tests Totals: 36 passed, 0 failed, 0 skipped, 0 blacklisted, 9166ms
+format_tests                Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 9431ms
+diagnostics_tests           Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 39932ms
+```
+
 ### Failure and cancellation cases covered
 
 Those of part 1 with the ladder on, and: thirty quick steps that start no full decode, side by side and one after the other; a step while both decodes run; a full decode that fails beside its first step; no memory for both, or only for the first step, and memory that comes back; a copy that waits while the user moves on, while full detail fails, and while the file is checked again; a result that is still being copied when its photo is gone.
@@ -423,7 +501,6 @@ None.
 ### Known limits and unverified
 
 - **Part 1's decoder still has the shift of up to a pixel,** so the ladder must stay off until this part is merged.
-- When PR 55 is merged, the decode beside the first step and the decode of a pinned photo (`decodeHeld`) must ask for memory with the strict number for background work, not with the one for a photo the user opens. Two photos of 67 MP need PR 55's new limit as well; by the sum they fit, with nothing to spare.
-- Merging: PRs 58 and 61 are in. PR 55 lands before this one and conflicts in `viewer_controller.cpp`, `decode_client.{cpp,hpp}` and `CMakeLists.txt`, so `main` has to be merged once more.
+- **The speed of the merged code is not measured yet**, nor a settling time under 150 ms. Both need a quiet PC.
 - **Only a person can check:** the swap on real monitors with display scaling, and moving the window between two monitors of different density. All pictures here were drawn off screen. Real camera files, a hard disk and a network drive were not tried either.
 - The full suite and the gate were not run here.
