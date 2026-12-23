@@ -144,7 +144,8 @@ int child(int argc, char** argv) {
         return 0;
     }
     if (mode == "flood-errors") {
-        for (int i = 0; i < 10000; ++i) qCCritical(lcFiles, "error %d %s", i, QByteArray(300, 'x').constData());
+        // Less than the 2 million characters that may wait, more than the log holds.
+        for (int i = 0; i < 6000; ++i) qCCritical(lcFiles, "error %d %s", i, QByteArray(300, 'x').constData());
         return detail::flush(30000) ? 0 : 9;
     }
     if (mode == "flood-then") { // and then a crash, or a normal end
@@ -373,20 +374,20 @@ private slots:
     void namesAndFoldersAreRemoved_data() {
         QTest::addColumn<QString>("text");
         QTest::addColumn<QString>("expected");
-        const auto row = [](const char* name, const char* text, const char* expected) { QTest::newRow(name) << QString::fromUtf8(text) << QString::fromUtf8(expected); };
+        QTest::addColumn<QString>("elsewhere"); // than on Windows
+        const auto rows = [](const char* name, const char* text, const char* expected, const char* elsewhere) {
+            QTest::newRow(name) << QString::fromUtf8(text) << QString::fromUtf8(expected) << QString::fromUtf8(elsewhere);
+        };
+        const auto row = [&rows](const char* name, const char* text, const char* expected) { rows(name, text, expected, expected); };
         const char* all = "[text removed]";
         row("no path", "Unable to assign [undefined] to int", "Unable to assign [undefined] to int");
         row("version", "Glancelot 0.1.0 with Qt 6.8.3. Ready", "Glancelot 0.1.0 with Qt 6.8.3. Ready");
         row("times", "at 12:30:05 in 3 steps", "at 12:30:05 in 3 steps");
         row("own marker", "Cannot open <path jpg>: denied", "Cannot open <path jpg>: denied");
         // A drive and a backslash are certain only on Windows. Elsewhere a name can hold them.
-#ifdef Q_OS_WIN
-        const char* drive = "Cannot open [rest removed]";
-#else
-        const char* drive = all;
-#endif
-        row("windows", "Cannot open C:\\Users\\Ann\\a.jpg: denied", drive);
-        row("forward slashes", "Cannot open C:/Users/Ann/a", drive);
+        const char* rest = "Cannot open [rest removed]";
+        rows("windows", "Cannot open C:\\Users\\Ann\\a.jpg: denied", rest, all);
+        rows("forward slashes", "Cannot open C:/Users/Ann/a", rest, all);
         row("drive only", "Cannot open D:Ann", all);
         row("drive and folder", "Cannot open D:Ann\\x", all);
         row("drive after a sign", "path=C:Secret", all);
@@ -396,17 +397,14 @@ private slots:
         row("drive first in a name", "Failed: B:final Secret.jpg", all);
         row("other scheme", "Cannot open Secret trip:/x", all);
         row("no drive", "T::x and QObject::connect", "T::x and QObject::connect");
-#ifndef Q_OS_WIN
-        row("backslash in a name", "Failed: Secret \\x.jpg", all);
-        row("backslash in a name, no extension", "Failed: Secret \\x", all);
-        row("drive and separator in a name", "Failed: Secret plan B:\\final.jpg", all);
-#endif
-        row("quoted", "Cannot open \"C:\\\\Users\\\\Ann\\\\x y\" now", drive);
+        rows("backslash in a name", "Failed: Secret \\x.jpg", "Failed: Secret [rest removed]", all);
+        rows("drive and separator in a name", "Failed: Secret plan B:\\final", "Failed: Secret plan [rest removed]", all);
+        rows("quoted", "Cannot open \"C:\\\\Users\\\\Ann\\\\x y\" now", rest, all);
         row("apostrophe in folder", "Cannot open '/home/ann/Ben's trip/x' now", "Cannot open [rest removed]");
-        row("unc", "Cannot open \\\\server\\Ann\\a", drive);
-        row("long form", "Cannot open \\\\?\\C:\\Ann\\a", drive);
-        row("one backslash", "Cannot open \\Users\\Ann\\x", drive);
-        row("device", "Cannot open \\Device\\HarddiskVolume3\\Ann", drive);
+        rows("unc", "Cannot open \\\\server\\Ann\\a", rest, all);
+        rows("long form", "Cannot open \\\\?\\C:\\Ann\\a", rest, all);
+        rows("one backslash", "Cannot open \\Users\\Ann\\x", rest, all);
+        rows("device", "Cannot open \\Device\\HarddiskVolume3\\Ann", rest, all);
         row("posix", "open (/home/ann/x) failed", "open [rest removed]");
         row("home", "open ~/Ann/x", "open [rest removed]");
         row("file url", "at file:///C:/Users/Ann/My%20Photos: no", "at [rest removed]");
@@ -441,8 +439,16 @@ private slots:
     void namesAndFoldersAreRemoved() {
         QFETCH(QString, text);
         QFETCH(QString, expected);
+        QFETCH(QString, elsewhere);
+        QCOMPARE(detail::reducePaths(text, true), expected);
+        QCOMPARE(detail::reducePaths(text, false), elsewhere);
+        QCOMPARE(detail::reducePaths(expected, true), expected);
+        QCOMPARE(detail::reducePaths(elsewhere, false), elsewhere);
+#ifdef Q_OS_WIN
         QCOMPARE(reducePaths(text), expected);
-        QCOMPARE(reducePaths(expected), expected);
+#else
+        QCOMPARE(reducePaths(text), elsewhere);
+#endif
     }
     // Every format the app opens, from its own list: each extension of up to four letters and digits, and "x.<extension>".
     void everyFormatIsRecognised() {
@@ -461,9 +467,9 @@ private slots:
                 for (const auto& extension : {format, format.toUpper()}) {
                     const QString file = name + '.' + extension;
                     for (const char* text : {"Failed: %1", "%1", "\"%1\" could not be read", "Cannot open '%1': denied", "copy %1 to x"})
-                        QCOMPARE(reducePaths(QString(text).arg(file)), QString("[text removed]"));
+                        for (const bool windows : {true, false}) QCOMPARE(detail::reducePaths(QString(text).arg(file), windows), QString("[text removed]"));
                     for (const char* text : {"Cannot open /home/Ann/%1: denied", "Cannot open \"/home/Ann/%1\"", "Cannot open file:///home/%1"})
-                        QCOMPARE(reducePaths(QString(text).arg(file)), QString("Cannot open [rest removed]"));
+                        for (const bool windows : {true, false}) QCOMPARE(detail::reducePaths(QString(text).arg(file), windows), QString("Cannot open [rest removed]"));
                     QCOMPARE(forLog("/home/Ann/" + file), QString("<path %1>").arg(format));
                 }
     }
@@ -534,25 +540,27 @@ private slots:
         const auto result = runChild(dir.path(), "flood-then", kind);
         if (kind == "exit") QCOMPARE(result.code, 0u); else QVERIFY(sameCrash(result, kind));
         const auto log = content(dir.path() + "/diagnostics/glancelot.log");
-        QStringList order;
+        QStringList warnings, others;
         static const QRegularExpression shape("^\\S+ app \\d+ (\\w) (\\S+): (.*)$");
-        int warnings = 0;
+        int leftOut = 0;
+        bool fatalSeen = false;
         for (const auto& line : log.trimmed().split('\n')) {
             const auto match = shape.match(QString::fromUtf8(line));
             QVERIFY2(match.hasMatch(), line.constData());
-            if (match.captured(3).startsWith("warning ")) { ++warnings; order.append(match.captured(3)); }
-            else if (match.captured(1) != "F" || match.captured(2) != "glancelot.crash") order.append(match.captured(3));
+            const auto text = match.captured(3);
+            if (text.endsWith(" lines left out")) leftOut += text.section(' ', 0, 0).toInt();
+            else if (match.captured(1) == "W") { QVERIFY2(!fatalSeen, "after the fatal message"); warnings.append(text); }
+            else others.append(text);
+            fatalSeen = fatalSeen || text == "deliberate test crash";
         }
-        order.removeFirst(); // the versions
-        const int more = kind == "fatal" ? 1 : 0;
-        QCOMPARE(order.value(order.size() - 1 - more), QString("the last warning"));
-        if (more) QCOMPARE(order.last(), QString("deliberate test crash"));
-        QCOMPARE(order.value(order.size() - 2 - more), QString("an error"));
-        QCOMPARE(order.value(order.size() - 3 - more), QString("warning 299"));
-        // 50 of the newest, the last warning included, and one line with the number of those that are missing.
-        QVERIFY2(warnings >= 149 && warnings < 160, qPrintable(QString::number(warnings)));
-        QCOMPARE(order.filter("lines left out"), QStringList(QString("%1 lines left out").arg(300 - warnings)));
-        QCOMPARE(order.indexOf(QString("%1 lines left out").arg(300 - warnings)), warnings - 49);
+        QVERIFY(others.contains("an error"));
+        QCOMPARE(others.contains("deliberate test crash"), kind == "fatal");
+        // The newest 50 in order. Together with the number of those left out, none is missing.
+        QCOMPARE(warnings.takeLast(), QString("the last warning"));
+        for (int i = 0; i < 49; ++i) QCOMPARE(warnings.value(warnings.size() - 1 - i), QString("warning %1").arg(299 - i));
+        QCOMPARE(warnings.value(0), QString("warning 0"));
+        QCOMPARE(int(warnings.size()) + leftOut, 300);
+        QVERIFY2(leftOut > 100, qPrintable(QString::number(leftOut)));
     }
     void errorsHaveNoLimit() {
         QTemporaryDir dir;
@@ -560,8 +568,8 @@ private slots:
         const auto lines = (content(dir.path() + "/diagnostics/glancelot.1.log") + content(dir.path() + "/diagnostics/glancelot.log")).trimmed().split('\n');
         // None is missing among those the two files hold.
         for (qsizetype i = 0; i < lines.size(); ++i)
-            QVERIFY2(lines[i].contains(" E glancelot.files: error " + QByteArray::number(10000 - lines.size() + i) + " x"), lines[i].constData());
-        QVERIFY(lines.size() > 2000);
+            QVERIFY2(lines[i].contains(" E glancelot.files: error " + QByteArray::number(6000 - lines.size() + i) + " x"), lines[i].constData());
+        QVERIFY(lines.size() > 1000);
     }
     void theDecodersLogIsSmaller() {
         QTemporaryDir dir;

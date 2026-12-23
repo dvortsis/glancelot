@@ -64,6 +64,9 @@ inline constexpr int kDecoderCrashFiles = 3;
 inline constexpr qint64 kMaxCrashFileBytes = 2 * 1024 * 1024;
 
 namespace detail {
+// The rule for one system. Windows allows no ":" and "\\" in a name, so what follows them there is a path. Elsewhere they
+// can be anywhere in one.
+QString reducePaths(const QString& text, bool windowsNames);
 // How many lines a process may write: a burst, then a steady rate. Time in milliseconds, from any start.
 class LineLimit {
 public:

@@ -874,21 +874,14 @@ bool opensAt(QStringView text, qsizetype at) {
     return QStringView(u"\"'`([<").contains(text[at - 1]) && (at == 1 || text[at - 2].isSpace());
 }
 
-// Windows allows no ":" and "\\" in a name, so what follows them there is a path. Elsewhere they can be anywhere in one.
-#ifdef Q_OS_WIN
-constexpr bool kWindowsNames = true;
-#else
-constexpr bool kWindowsNames = false;
-#endif
-
 struct Place { bool found = false; qsizetype start = -1; }; // start -1: it is unclear where the name starts
 
 // Whether a path, address or file name shows itself at `at`: by a separator, a drive, percent-encoding or an extension.
-Place placeAt(QStringView text, qsizetype at) {
+Place placeAt(QStringView text, qsizetype at, bool windowsNames) {
     const QChar c = text[at];
     if (isSlash(c)) {
         qsizetype start = at;
-        bool certain = kWindowsNames || c == u'/';
+        bool certain = windowsNames || c == u'/';
         if (at > 0 && text[at - 1] == u'~') start = at - 1;
         if (at > 0 && text[at - 1] == u':') { // the scheme of a web or file address
             for (start = at - 1; start > 0 && isWordCharacter(text[start - 1]); --start) {}
@@ -901,7 +894,7 @@ Place placeAt(QStringView text, qsizetype at) {
     // A drive. Without a separator after it, it could as well be in the middle of a name ("plan B:final").
     if (c.isLetter() && at + 2 < text.size() && text[at + 1] == u':' && !text[at + 2].isSpace() && text[at + 2] != u':'
         && (at == 0 || !isWordCharacter(text[at - 1])))
-        return {true, kWindowsNames && isSlash(text[at + 2]) && opensAt(text, at) ? at : -1};
+        return {true, windowsNames && isSlash(text[at + 2]) && opensAt(text, at) ? at : -1};
     const auto isHex = [&](qsizetype i) { return i < text.size() && QStringView(u"0123456789abcdefABCDEF").contains(text[i]); };
     if (c == u'%' && isHex(at + 1) && isHex(at + 2)) return {true, -1};
     // Any extension with a letter in it, so every format the app opens, now or later, and those it doesn't. Not "6.8.3".
@@ -1087,6 +1080,7 @@ void enqueue(State* s, QtMsgType type, const char* category, const QString& text
         s->countTime = now + kHeldBackMs;
         ++pendingLines;
     }
+    if (type == QtFatalMsg) writeNow = true; // the process ends now: the lines held back go first, in the same step
     if (!s->threadStarted) {
         s->threadStarted = true;
         try { std::thread(logThread, s).detach(); }
@@ -1119,7 +1113,15 @@ void setVariable(const char* name, const QString& value) {
 }
 } // namespace
 
-QString reducePaths(const QString& message) {
+QString reducePaths(const QString& text) {
+#ifdef Q_OS_WIN
+    return detail::reducePaths(text, true);
+#else
+    return detail::reducePaths(text, false);
+#endif
+}
+
+QString detail::reducePaths(const QString& message, bool windowsNames) {
     const QStringView text(message);
     QString kept;        // up to `from`
     qsizetype from = 0, at = 0;
@@ -1130,7 +1132,7 @@ QString reducePaths(const QString& message) {
             from = at = end;
             continue;
         }
-        place = placeAt(text, at);
+        place = placeAt(text, at, windowsNames);
         if (place.found) break;
         ++at;
     }

@@ -38,7 +38,7 @@ If the folder can't be written, because the disk is full or the folder is read-o
 
 It takes the messages of Glancelot, of Qt and of the interface files. The first line of each process that writes anything gives the version of Glancelot, Qt and the operating system.
 
-A process writes at most 100 warnings at once and 10 a second after that. The same warning again within 10 seconds is not written. Of the warnings over the limit, the newest 50 are kept in memory. They are written when the flood is over, when Glancelot closes, and before a crash, so the last lines are there when they matter. A line such as `49 lines left out` gives the number of those that are missing. Errors and the text of a crash are always written.
+A process writes at most 100 warnings at once and 10 a second after that. The same warning again within 10 seconds is not written. Of the warnings over the limit, the newest 50 are kept in memory. They are written when the flood is over, when Glancelot closes, and before a crash, so the last lines are there when they matter. A line such as `49 lines left out` gives the number of those that are missing. They keep their own time and can stand after a later error. Errors and the text of a crash have no such limit. Only when the disk can't keep up, and 2 million characters are waiting, do errors count as warnings here.
 
 Only warnings and worse are written. For more detail, start Glancelot with the environment variable `QT_LOGGING_RULES` set, for example to `glancelot.*=true`. The log then takes the details of Glancelot's own categories. Details from Qt can hold names that no rule recognises, such as the title of the window with the folder in it. They only go to the console, whatever the variable says.
 
