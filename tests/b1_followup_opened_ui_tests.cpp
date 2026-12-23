@@ -468,9 +468,9 @@ private slots:
         QTest::addColumn<QString>("after");
         QTest::newRow("dropped before the folder opened") << "b" << "at once" << "q3.png";
         QTest::newRow("dropped before the listing arrived") << "b" << "held" << "q3.png";
-        QTest::newRow("only subfolders, a step") << "d" << "next" << "s1.png";
+        QTest::newRow("only subfolders, a step to the next folder") << "d" << "next" << "s1.png";
         QTest::newRow("only subfolders, a drop from one") << "d" << "drop" << "s1.png";
-        QTest::newRow("only subfolders, a drop of a new photo") << "d" << "new" << "new.png";
+        QTest::newRow("only subfolders, a drop of a photo the grid lacks") << "d" << "new" << "new.png";
     }
     void aPhotoNamedInAFolderJustEnteredIsShown() {
         QFETCH(QString, folder); QFETCH(QString, way); QFETCH(QString, after);
@@ -499,11 +499,20 @@ private slots:
             listing.release();
         } else {
             QTRY_VERIFY_WITH_TIMEOUT(entered() && settled(h) && cursor(h) == "e" && shown(h) == "e", kWait);
-            if (way == "next") call(h, "invoke", QString("next"));
+            if (way == "next") { // the first finds no photo here and stays
+                call(h, "invoke", QString("next"));
+                call(h, "invoke", QString("next-folder"));
+            }
             else if (way == "drop") drop(h, files.path("d/e/s1.png"));
             else {
                 QVERIFY(TwoFolders::paint(files.path("d/new.png"), 40));
                 drop(h, files.path("d/new.png"));
+                // Nobody watched this folder, so the grid doesn't have the photo yet. The preview does, and the cursor follows with the row.
+                QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && shown(h) == after, kWait);
+                QCOMPARE(h.fileGrid.rowOf(files.path("d/new.png")), -1);
+                focusPane(h, "preview");
+                QCOMPARE(taken(h), QStringList{after});
+                h.viewer.trigger("refresh");
             }
         }
         QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && shown(h) == after && cursor(h) == after, kWait);
@@ -598,7 +607,7 @@ private slots:
         STEP(once("Shift+Left", [&] { QTest::keyClick(h.window, Qt::Key_Left, Qt::ShiftModifier); }));
         STEP(once("click", [&] { click(h, 1); }));
         STEP(once("Ctrl+click", [&] { click(h, 2, Qt::ControlModifier); }));
-        STEP(once("type-ahead", [&] { QTest::keyClick(h.window, 'n'); }));
+        STEP(once("type-ahead", [&] { QTest::keyClick(h.window, 'o'); }));
         QCOMPARE(cursor(h), QString("notes.txt"));
         QTest::keyClick(h.window, Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(settled(h), kWait);

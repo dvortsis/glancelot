@@ -14,7 +14,7 @@ class B1FollowupTargetsUiTests final : public QObject {
     std::unique_ptr<QTemporaryDir> config;
     // As a key or a click in the grid does: it tells the window that the user moved the cursor.
     static void pickRow(Harness& h, const QString& path, const QVariant& mode = {}) {
-        QVERIFY(QMetaObject::invokeMethod(named(h.window, "photoGrid"), "select", Q_ARG(QVariant, h.fileGrid.rowOf(path)), Q_ARG(QVariant, mode)));
+        QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QQuickItem*>("photoGrid"), "select", Q_ARG(QVariant, h.fileGrid.rowOf(path)), Q_ARG(QVariant, mode)));
     }
     // The combined view with p1 and p4 selected in the grid, and the preview, which has the keys, stepped to p3.
     void stepThePreview(Harness& h, const Media& media) {

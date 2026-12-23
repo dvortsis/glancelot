@@ -428,7 +428,7 @@ Rectangle {
     }
     Connections {
         target: fileGrid
-        function onLoadingChanged() { if (panel.visible && !fileGrid.loading) Qt.callLater(panel.reveal) }
+        function onLoadingChanged() { if (panel.visible && !fileGrid.loading) { Qt.callLater(panel.reveal); Qt.callLater(panel.goToPhoto) } }
         function onSelectionChanged() { if (panel.goTo.length) Qt.callLater(panel.goToPhoto) }
         function onArrivingChanged() {
             panel.arrivalAnchor = null
