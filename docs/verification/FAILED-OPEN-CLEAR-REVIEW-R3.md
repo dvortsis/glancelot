@@ -1,6 +1,6 @@
 # FAILED-OPEN-CLEAR review, round 3
 
-**Verdict: CHANGES REQUIRED** (tests only; the shipped code needs no change)
+**Verdict: APPROVED** at `22cfb8980476a83f92a447df6ac064495737762c`, see "Confirmation" at the end. The review below is of `58d84b7`, where the verdict was CHANGES REQUIRED (tests only; the shipped code needed no change).
 
 | | |
 | --- | --- |
@@ -178,3 +178,26 @@ The three blocking survivors, one of the name changes and the two transfer chang
 - A network drive that goes away; a renamed folder stood in for it.
 - A real GPU, a real screen reader and physical displays.
 - The log files themselves; their code was only read where it meets this packet.
+
+## Confirmation
+
+**APPROVED** at `22cfb8980476a83f92a447df6ac064495737762c`. Only `58d84b7..22cfb89` was read. It changes `tests/failed_open_ui_tests.cpp` and the handoff, nothing else. The same reviewer confirmed it.
+
+One review build, Windows, offscreen, with a switch for the changes below. With all switches off, both new tests pass (3 rows). Each change was then run alone:
+
+| Change to the shipped code | Result |
+| --- | --- |
+| 1 Prefetch asks as the opened photo | caught by `prefetchingKeepsTheSmallerAllowance(little free memory)`: 2 cached, expected 1 |
+| 2 A refused open doesn't wait for a visible window | caught by `eachRefusedPhotoStartsItsOwnRetries`: read while hidden |
+| 2a Only the hidden condition removed | caught: read while hidden |
+| 2b Only the minimised condition removed | caught: read while minimised, alone and after another case |
+| 3 The pace isn't reset for a new refusal | caught by the same test: 15000 ms, expected 2000 |
+| 4 The opened photo's part of the rule removed, 48 MP row run alone | caught; it passed before the fix |
+
+So the minimised condition has its own working check, which the handoff left open.
+
+**Finding 4 is closed.** The seven memory rows each pass when run alone, `theLargestPhotoNeedsExactlyTheWholeAllowance` included, which failed alone before.
+
+**Retries:** the lead decided that they use the larger allowance. The handoff records it.
+
+Not run here: the whole `failed_open_ui` on this head; the author reports 88 passed. Hosted CI had not finished: `guard` and `core` on Windows had passed, the other jobs were pending.
