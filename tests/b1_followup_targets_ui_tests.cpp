@@ -12,6 +12,10 @@ bool write(const QString& path) { QFile file(path); return file.open(QIODevice::
 class B1FollowupTargetsUiTests final : public QObject {
     Q_OBJECT
     std::unique_ptr<QTemporaryDir> config;
+    // As a key or a click in the grid does: it tells the window that the user moved the cursor.
+    static void pickRow(Harness& h, const QString& path, const QVariant& mode = {}) {
+        QVERIFY(QMetaObject::invokeMethod(named(h.window, "photoGrid"), "select", Q_ARG(QVariant, h.fileGrid.rowOf(path)), Q_ARG(QVariant, mode)));
+    }
     // The combined view with p1 and p4 selected in the grid, and the preview, which has the keys, stepped to p3.
     void stepThePreview(Harness& h, const Media& media) {
         h.window->resize(1180, 780);
@@ -20,8 +24,8 @@ class B1FollowupTargetsUiTests final : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && h.fileGrid.count() == media.count && !named(h.window, "photoGrid")->property("placeCursor").toBool(), kWait);
         QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("grid"))));
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridScope"), kWait);
-        h.fileGrid.select(h.fileGrid.rowOf(media.path(3)));
-        h.fileGrid.select(h.fileGrid.rowOf(media.path(0)), DirectoryEntryModel::Toggle);
+        pickRow(h, media.path(3));
+        pickRow(h, media.path(0), DirectoryEntryModel::Toggle);
         const QStringList picked = h.fileGrid.selectedPaths();
         QCOMPARE(picked.size(), 2);
         QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("preview"))));
@@ -188,7 +192,7 @@ private slots:
         const auto pick = [&] {
             QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.count(), media.count + 3, kWait); // the grid lists its folder once it is on screen,
             QTRY_VERIFY_WITH_TIMEOUT(!grid->property("placeCursor").toBool() && h.fileGrid.cursorRow() == h.fileGrid.rowOf(media.path(1)), kWait); // then puts its cursor on the open photo
-            if (!subject.isEmpty()) h.fileGrid.select(h.fileGrid.rowOf(media.dir.filePath(subject)));
+            if (!subject.isEmpty()) pickRow(h, media.dir.filePath(subject));
         };
         std::function<void()> focus;
         if (view == "grid" || view == "details") {
@@ -232,8 +236,8 @@ private slots:
                 QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridScope") && grid->isVisible(), kWait);
                 pick();
                 if (view == "both, preview, nothing under the cursor") { // a filter that leaves nothing, set while the preview follows
-                    h.fileGrid.select(h.fileGrid.rowOf(media.path(0)));
-                    QTRY_COMPARE_WITH_TIMEOUT(h.viewer.fileName(), QString("p1.png"), kWait);
+                    pickRow(h, media.dir.filePath("notes.txt")); // a photo would stay in the preview
+                    QTRY_COMPARE_WITH_TIMEOUT(shownName(h), QString("notes.txt"), kWait);
                     h.fileGrid.setFilter("no-such-name", false);
                     QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.count(), 0, kWait);
                 } else {
@@ -302,7 +306,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridScope"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.count() == media.count + 3 && !named(h.window, "photoGrid")->property("placeCursor").toBool() && h.fileGrid.cursorRow() == h.fileGrid.rowOf(media.path(1)), kWait);
         const QString path = media.dir.filePath(subject);
-        h.fileGrid.select(h.fileGrid.rowOf(path));
+        pickRow(h, path);
         QTRY_COMPARE_WITH_TIMEOUT(shownName(h), subject, kWait);
         const std::function<void()> focus = [&] {
             QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("preview"))));

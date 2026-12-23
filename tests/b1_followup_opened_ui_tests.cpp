@@ -10,12 +10,13 @@
 using namespace glancelot;
 namespace {
 constexpr int kWait = 10000;
-// a/p1..p4.png and a/notes.txt; b/q1..q3.png, b/notes.txt and the folder b/album; c/readme.txt and c/second.txt. Photos are small, so they open quickly.
+// a/p1..p4.png and a/notes.txt; b/q1..q3.png, b/notes.txt and b/album/r1.png; c/readme.txt and c/second.txt; d/e/s1.png and nothing else in d.
+// Photos are small, so they open quickly.
 struct TwoFolders {
     QTemporaryDir root;
     TwoFolders() {
-        for (const char* folder : {"a", "b", "b/album", "c"}) QDir(root.path()).mkdir(folder);
-        for (const char* name : {"a/p1", "a/p2", "a/p3", "a/p4", "b/q1", "b/q2", "b/q3"}) paint(path(QString(name) + ".png"), 120);
+        for (const char* folder : {"a", "b", "b/album", "c", "d", "d/e"}) QDir(root.path()).mkdir(folder);
+        for (const char* name : {"a/p1", "a/p2", "a/p3", "a/p4", "b/q1", "b/q2", "b/q3", "b/album/r1", "d/e/s1"}) paint(path(QString(name) + ".png"), 120);
         for (const char* name : {"a/notes.txt", "b/notes.txt", "c/readme.txt", "c/second.txt"}) { QFile file(path(name)); if (file.open(QIODevice::WriteOnly)) file.write("text"); }
     }
     static bool paint(const QString& to, int hue) {
@@ -51,12 +52,26 @@ class B1FollowupOpenedUiTests final : public QObject {
         call(h, "focusPane", pane);
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridScope") == (pane == "grid") && (pane == "grid" || h.canvas()->hasActiveFocus()), kWait);
     }
+    // Real keys: only what the user does counts as a move by hand.
+    static void moveByKeys(Harness& h, int row) {
+        QTest::keyClick(h.window, Qt::Key_Home);
+        for (int i = 0; i < row; ++i) QTest::keyClick(h.window, Qt::Key_Right);
+        QCOMPARE(h.fileGrid.cursorRow(), row);
+    }
+    static void click(Harness& h, int row, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QQuickItem* tile = nullptr;
+        for (QQuickItem* item : qvariant_cast<QQuickItem*>(named(h.window, "photoGridView")->property("contentItem"))->childItems())
+            if (item->isVisible() && item->property("index").isValid() && item->property("index").toInt() == row) tile = item;
+        QVERIFY(tile);
+        QTest::mouseClick(h.window, Qt::LeftButton, modifiers, sceneCenter(tile));
+    }
     // Moves the grid's cursor by hand and waits for the preview to follow it.
     static void pickByHand(Harness& h, const QString& path) {
         focusPane(h, "grid");
         if (QTest::currentTestFailed()) return;
         QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.fileGrid.rowOf(path) >= 0, kWait);
-        h.fileGrid.select(h.fileGrid.rowOf(path));
+        moveByKeys(h, h.fileGrid.rowOf(path));
+        if (QTest::currentTestFailed()) return;
         QTRY_VERIFY_WITH_TIMEOUT(shown(h) == leaf(path) && settled(h) && state(h) != "loading", kWait);
         QCOMPARE(taken(h), QStringList{leaf(path)});
     }
@@ -157,14 +172,17 @@ class B1FollowupOpenedUiTests final : public QObject {
             {"reload of the photo shown", none, "a/p2.png", rewrite, "p2.png"},
             {"gone from the disk", none, "a/p2.png", vanish, "p3.png"},
             {"rename of the open photo", none, "a/p2.png", rename, "p2x.png"},
-            {"rename of the open photo, cursor elsewhere", none, "a/notes.txt", rename, "p2x.png"},
+            {"rename of the open photo, cursor elsewhere", none, "a/notes.txt", rename, "notes.txt"}, // the user put the cursor there
             {"delete, the next photo opens", none, "a/p2.png", remove, "p3.png"},
         };
     }
     static void addCases() {
         QTest::addColumn<int>("index");
+        QTest::addColumn<int>("tabs");
         const auto all = cases();
-        for (int i = 0; i < all.size(); ++i) QTest::newRow(all[i].name) << i;
+        const int only = qEnvironmentVariableIntValue("GLANCELOT_B1FU_TABS"); // one CTest entry for each number of tabs
+        for (int tabs : {1, 2}) if (only == 0 || only == tabs)
+            for (int i = 0; i < all.size(); ++i) QTest::addRow("%s%s", all[i].name, tabs == 1 ? "" : ", one more tab") << i << tabs;
     }
     void openAndTake(const QString& pane) {
         QFETCH(int, index);
@@ -174,6 +192,8 @@ class B1FollowupOpenedUiTests final : public QObject {
         QVERIFY(h.window);
         startBoth(h, files.path("a/p2.png"));
         if (QTest::currentTestFailed()) return;
+        QFETCH(int, tabs);
+        if (tabs == 2) QVERIFY(h.viewer.newTab()); // with two tabs the controller repeats tabsChanged after every change of state
         way.prepare(h, files);
         if (QTest::currentTestFailed()) return;
         pickByHand(h, files.path(way.before));
@@ -205,7 +225,8 @@ class B1FollowupOpenedUiTests final : public QObject {
         // Moving the cursor by hand makes the preview follow it again.
         const QString other = h.fileGrid.pathAt(h.fileGrid.cursorRow() == 0 ? 1 : 0);
         focusPane(h, "grid");
-        h.fileGrid.select(h.fileGrid.rowOf(other));
+        moveByKeys(h, h.fileGrid.rowOf(other));
+        if (QTest::currentTestFailed()) return;
         QTRY_COMPARE_WITH_TIMEOUT(shown(h), leaf(other), kWait);
         QCOMPARE(taken(h), QStringList{leaf(other)});
     }
@@ -220,12 +241,12 @@ private slots:
 
     void theOpenedPhotoIsShownAndTakenFromTheGrid_data() { addCases(); }
     void theOpenedPhotoIsShownAndTakenFromTheGrid() {
-        if (qEnvironmentVariableIsSet("GLANCELOT_B1FU_SPLIT")) QSKIP("runs as its own test, b1_followup_opened_grid_ui");
+        if (qEnvironmentVariableIsSet("GLANCELOT_B1FU_SPLIT")) QSKIP("runs as its own tests, b1_followup_opened_grid_*");
         openAndTake("grid");
     }
     void theOpenedPhotoIsShownAndTakenFromThePreview_data() { addCases(); }
     void theOpenedPhotoIsShownAndTakenFromThePreview() {
-        if (qEnvironmentVariableIsSet("GLANCELOT_B1FU_SPLIT")) QSKIP("runs as its own test, b1_followup_opened_preview_ui");
+        if (qEnvironmentVariableIsSet("GLANCELOT_B1FU_SPLIT")) QSKIP("runs as its own tests, b1_followup_opened_preview_*");
         openAndTake("preview");
     }
     // Start-up: a saved session, and a start with a file (each start of the program has its own window).
@@ -263,8 +284,9 @@ private slots:
         newTabWith(h, files.path("a/p4.png"));
         if (QTest::currentTestFailed()) return;
         focusPane(h, "grid");
-        h.fileGrid.select(h.fileGrid.rowOf(files.path("a/p1.png")));
-        h.fileGrid.select(h.fileGrid.rowOf(files.path("a/p4.png")), DirectoryEntryModel::Toggle);
+        click(h, h.fileGrid.rowOf(files.path("a/p1.png")));
+        click(h, h.fileGrid.rowOf(files.path("a/p4.png")), Qt::ControlModifier);
+        if (QTest::currentTestFailed()) return;
         const QStringList ticked = h.fileGrid.selectedPaths();
         QCOMPARE(ticked.size(), 2);
         QTRY_VERIFY_WITH_TIMEOUT(shown(h) == "p4.png" && settled(h), kWait);
@@ -335,12 +357,19 @@ private slots:
         QCOMPARE(taken(h), QStringList{"p2.png"});
     }
     // A folder entered or left in the grid is a move by hand: the grid places the cursor, and the preview follows it.
+    void theGridPlacesItsOwnCursorWhenItChangesFolder_data() {
+        QTest::addColumn<int>("tabs");
+        QTest::newRow("one tab") << 1;
+        QTest::newRow("two tabs") << 2;
+    }
     void theGridPlacesItsOwnCursorWhenItChangesFolder() {
+        QFETCH(int, tabs);
         TwoFolders files;
         Harness h;
         QVERIFY(h.window);
         startBoth(h, files.path("b/q2.png"));
         if (QTest::currentTestFailed()) return;
+        if (tabs == 2) QVERIFY(h.viewer.newTab());
         focusPane(h, "grid");
         QTest::keyClick(h.window, Qt::Key_Backspace);
         QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "b", kWait);
@@ -351,6 +380,199 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "album" && leaf(h.viewer.filePath()) == "q1.png", kWait);
         QTRY_COMPARE_WITH_TIMEOUT(shown(h), QString("album"), kWait);
         QCOMPARE(taken(h), QStringList{"album"});
+        call(h, "invoke", QString("next")); // a step after that opens a photo as always
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && shown(h) == "q2.png" && cursor(h) == "q2.png", kWait);
+    }
+    // The tab's photo wins over the cursor that the grid places itself, whenever the new folder's listing arrives. While the grid is
+    // inactive it lists nothing, so `held` decides the order: the photo is open before the listing starts.
+    void aTabInAnotherFolderShowsItsPhoto_data() {
+        QTest::addColumn<QString>("target");
+        QTest::addColumn<QString>("from");
+        QTest::addColumn<bool>("held");
+        for (bool held : {false, true}) {
+            const char* order = held ? "listing held back" : "listing at once";
+            QTest::addRow("parent, %s", order) << "b/q2.png" << "b/album/r1.png" << held;
+            QTest::addRow("child, %s", order) << "b/album/r1.png" << "b/q2.png" << held;
+            QTest::addRow("sibling, %s", order) << "a/p2.png" << "b/q2.png" << held;
+        }
+    }
+    void aTabInAnotherFolderShowsItsPhoto() {
+        QFETCH(QString, target); QFETCH(QString, from); QFETCH(bool, held);
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        startBoth(h, files.path(target));
+        if (QTest::currentTestFailed()) return;
+        newTabWith(h, files.path(from));
+        if (QTest::currentTestFailed()) return;
+        pickByHand(h, files.path(from));
+        if (QTest::currentTestFailed()) return;
+        if (held) h.fileGrid.setActive(false);
+        h.viewer.trigger("tab-previous");
+        if (held) {
+            QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && !h.viewer.navigating() && h.fileGrid.directory() == h.viewer.directory(), kWait);
+            QCOMPARE(shown(h), leaf(target));
+            h.fileGrid.setActive(true);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && cursor(h) == leaf(target), kWait);
+        QCoreApplication::processEvents(); // whatever the listing queued
+        QCOMPARE(cursor(h), leaf(target));
+        QCOMPARE(shown(h), leaf(target));
+        QCOMPARE(state(h), QString());
+        QCOMPARE(taken(h), QStringList{leaf(target)});
+    }
+    // Entering a folder from the grid leaves the cursor to the grid, but a photo that someone names there is still shown.
+    void aPhotoNamedInAFolderJustEnteredIsShown_data() {
+        QTest::addColumn<QString>("folder");
+        QTest::addColumn<QString>("way");
+        QTest::addColumn<QString>("after");
+        QTest::newRow("dropped before the folder opened") << "b" << "at once" << "q3.png";
+        QTest::newRow("dropped before the listing arrived") << "b" << "held" << "q3.png";
+        QTest::newRow("only subfolders, a step") << "d" << "next" << "s1.png";
+        QTest::newRow("only subfolders, a drop from one") << "d" << "drop" << "s1.png";
+        QTest::newRow("only subfolders, a drop of a new photo") << "d" << "new" << "new.png";
+    }
+    void aPhotoNamedInAFolderJustEnteredIsShown() {
+        QFETCH(QString, folder); QFETCH(QString, way); QFETCH(QString, after);
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        startBoth(h, files.path("a/p2.png"));
+        if (QTest::currentTestFailed()) return;
+        focusPane(h, "grid");
+        QTest::keyClick(h.window, Qt::Key_Backspace);
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "a", kWait);
+        moveByKeys(h, h.fileGrid.rowOf(files.path(folder)));
+        if (QTest::currentTestFailed()) return;
+        QTest::keyClick(h.window, Qt::Key_Return);
+        const auto entered = [&] { return !h.viewer.directoryPending() && !h.viewer.navigating() && leaf(h.fileGrid.directory()) == folder; };
+        if (way == "at once") drop(h, files.path("b/q3.png"));
+        else if (way == "held") {
+            h.fileGrid.setActive(false);
+            QTRY_VERIFY_WITH_TIMEOUT(entered() && leaf(h.viewer.filePath()) == "q1.png", kWait);
+            drop(h, files.path("b/q3.png"));
+            QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && !h.viewer.navigating() && shown(h) == after, kWait);
+            h.fileGrid.setActive(true);
+        } else {
+            QTRY_VERIFY_WITH_TIMEOUT(entered() && settled(h) && cursor(h) == "e" && shown(h) == "e", kWait);
+            if (way == "next") call(h, "invoke", QString("next"));
+            else if (way == "drop") drop(h, files.path("d/e/s1.png"));
+            else {
+                QVERIFY(TwoFolders::paint(files.path("d/new.png"), 40));
+                drop(h, files.path("d/new.png"));
+            }
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && shown(h) == after && cursor(h) == after, kWait);
+        QCoreApplication::processEvents(); // whatever the listing queued
+        QCOMPARE(shown(h), after);
+        for (const char* pane : {"grid", "preview"}) {
+            focusPane(h, pane);
+            if (QTest::currentTestFailed()) return;
+            QCOMPARE(taken(h), QStringList{after});
+        }
+    }
+    // The controller says it once for every photo that someone opens, and never for one that is only read again or renamed.
+    void theControllerSaysThatAPhotoWasOpened() {
+        TwoFolders files;
+        ViewerController viewer;
+        QSignalSpy opened(&viewer, &ViewerController::photoOpened);
+        const auto check = [&](const char* what, const QString& photo, bool automatic, const std::function<void()>& act) {
+            opened.clear();
+            act();
+            const bool done = QTest::qWaitFor([&] { return !viewer.navigating() && !viewer.loading() && leaf(viewer.filePath()) == photo && viewer.imageReady(); }, kWait);
+            QVERIFY2(done, what);
+            QVERIFY2(opened.size() == 1, qPrintable(QString("%1: sent %2 times").arg(what).arg(opened.size())));
+            QCOMPARE(leaf(opened[0][0].toString()), photo);
+            QVERIFY2(opened[0][1].toBool() == automatic, what);
+        };
+        const auto quiet = [&](const char* what, const QString& photo, const std::function<void()>& act) {
+            opened.clear();
+            QSignalSpy images(&viewer, &ViewerController::imageChanged);
+            act();
+            const bool done = QTest::qWaitFor([&] { return !images.isEmpty() && !viewer.navigating() && !viewer.loading() && leaf(viewer.filePath()) == photo && viewer.imageReady(); }, kWait);
+            QVERIFY2(done, what);
+            QVERIFY2(opened.isEmpty(), what);
+        };
+#define STEP(...) __VA_ARGS__; if (QTest::currentTestFailed()) return
+        STEP(check("open", "p2.png", false, [&] { viewer.open(files.path("a/p2.png")); }));
+        STEP(check("open the same photo", "p2.png", false, [&] { viewer.open(files.path("a/p2.png")); }));
+        STEP(check("next", "p3.png", false, [&] { viewer.next(); }));
+        STEP(check("previous", "p2.png", false, [&] { viewer.previous(); }));
+        for (int tabs : {1, 2}) {
+            if (tabs == 2) { opened.clear(); QVERIFY(viewer.newTab()); QVERIFY(opened.isEmpty()); }
+            STEP(quiet("F5", "p2.png", [&] { viewer.trigger("refresh"); }));
+            STEP(quiet("changed on disk", "p2.png", [&] { QVERIFY(TwoFolders::paint(files.path("a/p2.png"), 200 + tabs * 40)); viewer.trigger("refresh"); }));
+        }
+        STEP(check("tab switch, same photo", "p2.png", false, [&] { QVERIFY(viewer.activateTab(0)); }));
+        STEP(check("folder, by name", "q1.png", true, [&] { viewer.navigateDirectory(files.path("b")); }));
+        STEP(check("tab switch", "p2.png", false, [&] { QVERIFY(viewer.activateTab(1)); }));
+        STEP(check("close the tab", "q1.png", false, [&] { QVERIFY(viewer.closeTab(1)); }));
+        STEP(check("folder, from the tree", "p1.png", true, [&] { viewer.openFolder(files.path("a")); }));
+        STEP(quiet("renamed here", "p0.png", [&] { QVERIFY(QFile::rename(files.path("a/p1.png"), files.path("a/p0.png"))); viewer.reconcileRenamedPath(files.path("a/p1.png"), files.path("a/p0.png")); }));
+        STEP(quiet("renamed by another program", "p00.png", [&] { QVERIFY(QFile::rename(files.path("a/p0.png"), files.path("a/p00.png"))); viewer.trigger("refresh"); }));
+        STEP(check("deleted, so the next one opens", "p2.png", false, [&] { QVERIFY(QFile::remove(files.path("a/p00.png"))); viewer.reconcileRemovedPaths({files.path("a/p00.png")}); }));
+    }
+    void aRestoredWindowSaysThatItsPhotoWasOpened_data() {
+        QTest::addColumn<QString>("image");
+        QTest::addColumn<QString>("photo");
+        QTest::addColumn<bool>("automatic");
+        QTest::newRow("its photo") << "a/p3.png" << "p3.png" << false;
+        QTest::newRow("its photo is gone") << "a/gone.png" << "p1.png" << true;
+        QTest::newRow("only a folder") << "" << "p1.png" << true;
+    }
+    void aRestoredWindowSaysThatItsPhotoWasOpened() {
+        QFETCH(QString, image); QFETCH(QString, photo); QFETCH(bool, automatic);
+        TwoFolders files;
+        QVERIFY(updateSettings([&](QJsonObject& s) { s["windows"] = QJsonObject{{"9", QJsonObject{{"folder", files.path("a")}, {"image", image.isEmpty() ? QString() : files.path(image)}}}}; }).ok());
+        ViewerController viewer;
+        QSignalSpy opened(&viewer, &ViewerController::photoOpened);
+        viewer.setWindowSlot(9);
+        viewer.restoreWindow();
+        QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady() && !viewer.navigating(), kWait);
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(leaf(opened[0][0].toString()), photo);
+        QCOMPARE(opened[0][1].toBool(), automatic);
+    }
+    // The grid says that the user moved the cursor, and stays quiet when it places the cursor itself.
+    void theGridSaysThatTheUserMovedTheCursor() {
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        startBoth(h, files.path("b/q2.png"));
+        if (QTest::currentTestFailed()) return;
+        focusPane(h, "grid");
+        QSignalSpy moved(named(h.window, "photoGrid"), SIGNAL(cursorMoved()));
+        QVERIFY(moved.isValid());
+        const auto once = [&](const char* what, const std::function<void()>& act) {
+            moved.clear();
+            act();
+            QVERIFY2(moved.size() == 1, qPrintable(QString("%1: sent %2 times").arg(what).arg(moved.size())));
+        };
+        for (Qt::Key key : {Qt::Key_Home, Qt::Key_Right, Qt::Key_Left, Qt::Key_End, Qt::Key_Up, Qt::Key_Down, Qt::Key_PageUp, Qt::Key_PageDown}) {
+            STEP(once(qPrintable(QKeySequence(key).toString()), [&] { QTest::keyClick(h.window, key); }));
+        }
+        STEP(once("Shift+Left", [&] { QTest::keyClick(h.window, Qt::Key_Left, Qt::ShiftModifier); }));
+        STEP(once("click", [&] { click(h, 1); }));
+        STEP(once("Ctrl+click", [&] { click(h, 2, Qt::ControlModifier); }));
+        STEP(once("type-ahead", [&] { QTest::keyClick(h.window, 'n'); }));
+        QCOMPARE(cursor(h), QString("notes.txt"));
+        QTest::keyClick(h.window, Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h), kWait);
+        moved.clear();
+        QTest::keyClick(h.window, Qt::Key_A, Qt::ControlModifier);
+        h.fileGrid.setFilter("q", false);
+        h.fileGrid.clearFilter();
+        QSignalSpy listed(&h.fileGrid, &DirectoryEntryModel::loadingChanged);
+        h.viewer.trigger("refresh");
+        QTRY_VERIFY_WITH_TIMEOUT(listed.size() >= 2 && settled(h), kWait);
+        h.viewer.open(files.path("b/q3.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "q3.png", kWait);
+        h.viewer.open(files.path("a/p4.png")); // another folder: the grid places the cursor itself
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "p4.png", kWait);
+        QCOMPARE(moved.size(), 0);
+        STEP(once("up a folder", [&] { QTest::keyClick(h.window, Qt::Key_Backspace); QTRY_VERIFY_WITH_TIMEOUT(settled(h) && cursor(h) == "a", kWait); }));
+        STEP(once("into a folder", [&] { QTest::keyClick(h.window, Qt::Key_Return); QTRY_VERIFY_WITH_TIMEOUT(settled(h) && leaf(h.fileGrid.directory()) == "a", kWait); }));
+#undef STEP
     }
     void theBothViewStartsFromWhatWasShown() {
         TwoFolders files;
@@ -365,9 +587,17 @@ private slots:
         QCOMPARE(shown(h), QString("p2.png"));
         h.viewer.trigger("view-combined");
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && settled(h) && cursor(h) == "p2.png" && shown(h) == "p2.png", kWait);
+        QCOMPARE(state(h), QString());
+        for (const char* pane : {"grid", "preview"}) {
+            focusPane(h, pane);
+            if (QTest::currentTestFailed()) return;
+            QCOMPARE(taken(h), QStringList{"p2.png"});
+        }
         h.viewer.trigger("view-grid");
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && settled(h) && h.fileGrid.count() == 5, kWait);
-        h.fileGrid.select(h.fileGrid.rowOf(files.path("a/p4.png")));
+        QTRY_VERIFY_WITH_TIMEOUT(named(h.window, "photoGridView")->hasActiveFocus(), kWait);
+        moveByKeys(h, h.fileGrid.rowOf(files.path("a/p4.png")));
+        if (QTest::currentTestFailed()) return;
         h.viewer.trigger("view-combined"); // from the grid: the item under its cursor
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && settled(h) && shown(h) == "p4.png" && state(h).isEmpty(), kWait);
         focusPane(h, "grid");
@@ -424,6 +654,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == h.window && flag(h, "gridScope"), kWait);
         h.fileGrid.selectAll();
         QCOMPARE(taken(h).size(), 5); // the grid's selection, not the photo beside it
+        // The main window can show the grid alone while the photo stays detached: the window with the keys still decides.
+        h.viewer.trigger("view-grid");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && settled(h) && h.canvas()->window() != h.window, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT([&] { if (QGuiApplication::focusWindow() != h.canvas()->window()) h.canvas()->window()->requestActivate(); focusCanvas(h); return QGuiApplication::focusWindow() == h.canvas()->window() && !flag(h, "gridScope"); }(), kWait);
+        QCOMPARE(taken(h), QStringList{"p2.png"});
     }
     // The tree gives up the commands once the keys go to the photo's details, and when focus mode hides it.
     void theTreeGivesUpTheCommands_data() {
