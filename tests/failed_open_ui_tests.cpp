@@ -161,9 +161,23 @@ using glancelot::detail::DecodeClient;
 constexpr quint64 kMiB = 1024 * 1024, kGiB = 1024 * kMiB;
 constexpr DecodeClient::MemoryFigures kBusyPc{16 * kGiB, 512 * kMiB, 8 * kGiB}; // little is free now, but Windows can make room
 constexpr DecodeClient::MemoryFigures kFullPc{16 * kGiB, 256 * kMiB, 256 * kMiB}; // and here it can't
-struct MemoryScope { // the figures the viewer sees instead of this PC's
+struct MemoryScope { // the figures the viewer sees instead of this PC's; declared after the window, whose first use clears them
     explicit MemoryScope(DecodeClient::MemoryFigures figures) { DecodeClient::testMemory = figures; }
     ~MemoryScope() { DecodeClient::testMemory.reset(); }
+};
+struct FiredTimers : QObject { // the one-shot timers that went off after 2 s, the first step of the retry pace
+    QList<QPointer<QTimer>> found;
+    FiredTimers() { qApp->installEventFilter(this); }
+    bool eventFilter(QObject* object, QEvent* event) override {
+        if (event->type() != QEvent::Timer) return false;
+        if (auto* timer = qobject_cast<QTimer*>(object); timer && timer->isSingleShot() && timer->interval() == 2000 && !found.contains(timer)) found << timer;
+        return false;
+    }
+    QTimer* waiting(int ms) const { // the only one that now waits this long
+        QTimer* one = nullptr;
+        for (const auto& timer : found) if (timer && timer->isActive() && timer->interval() == ms) { if (one) return nullptr; one = timer; }
+        return one;
+    }
 };
 // Everything a case can leave behind that a later one could see: the values of the window and of what it is made of.
 using State = QMap<QString, QString>;
@@ -388,8 +402,8 @@ private slots:
     }
     void theLargestPhotoWaitsForAThumbnail() { // both count against the 256 MiB of reads that may run at once
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
-        const MemoryScope memory(kBusyPc); // enough for the photo itself
-        FIXTURE_WINDOW(h); QVERIFY(start(h, folder)); QVERIFY(worker.set(R"({"p2.png":{"width":8192,"height":8192}})"));
+        FIXTURE_WINDOW(h); const MemoryScope memory(kBusyPc); // enough for the photo itself
+        QVERIFY(start(h, folder)); QVERIFY(worker.set(R"({"p2.png":{"width":8192,"height":8192}})"));
         auto& scheduler = glancelot::IoScheduler::instance(); QCOMPARE(scheduler.memoryLimit(), qint64(DecodeClient::kMaxPixelBytes));
         QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(), 0, 10000);
         const auto thumbnail = glancelot::allocateIoJobId(); const auto restore = qScopeGuard([&] { scheduler.release(thumbnail); });
@@ -409,8 +423,7 @@ private slots:
         QFETCH(QSize, size);
         const auto photo = [&](int colour) { QImage image(size, QImage::Format_Mono); image.setColorTable({qRgb(255, 0, 0), qRgb(0, 0, 255)}); image.fill(colour); return encoded(image, "PNG"); };
         Folder folder("p2.png", photo(0)); QVERIFY(write(folder.good(3), photo(1)));
-        const MemoryScope memory(kBusyPc);
-        PHOTO_WINDOW(h); QVERIFY(start(h, folder));
+        PHOTO_WINDOW(h); const MemoryScope memory(kBusyPc); QVERIFY(start(h, folder));
         QStringList refusals; connect(&h.viewer, &ViewerController::viewCommand, here.get(), [&](const QString& id) { if (id.endsWith("-failed")) refusals << id + ": " + h.viewer.status(); });
         const auto shows = [&](const QColor& colour) { return h.viewer.imageReady() && h.canvas()->image().size() == size && h.canvas()->image().pixelColor(5, 5) == colour; };
         h.viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(shows(Qt::red), qPrintable(h.viewer.status()), 30000);
@@ -424,8 +437,8 @@ private slots:
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         constexpr quint64 whole = 1280 * kMiB;
         static_assert(DecodeClient::kOpenAllowance == whole);
-        MemoryScope memory({4 * whole - 4, 0, 64 * kGiB}); // a quarter of it is one byte short
-        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
+        FIXTURE_WINDOW(h); const MemoryScope memory({4 * whole - 4, 0, 64 * kGiB}); // a quarter of it is one byte short
+        QVERIFY(start(h, folder));
         QVERIFY(worker.set(R"({"p2.png":{"width":8192,"height":8192},"p3.png":{"width":8192,"height":8192}})"));
         h.viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.imageReady() && h.canvas()->image().size() == QSize(8192, 8192), qPrintable(h.viewer.status()), 30000);
         h.viewer.next(); QVERIFY(failed(h, folder.good(3))); QVERIFY2(h.viewer.status().contains("enough free memory"), qPrintable(h.viewer.status()));
@@ -441,8 +454,7 @@ private slots:
         QFETCH(bool, reload);
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         const QByteArray large = R"({"p2.png":{"width":8000,"height":6000,"color":"blue"}})";
-        MemoryScope memory(kBusyPc);
-        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
+        FIXTURE_WINDOW(h); const MemoryScope memory(kBusyPc); QVERIFY(start(h, folder));
         if (reload) { h.viewer.open(folder.bad); QVERIFY(ready(h, folder.bad)); QVERIFY(h.viewer.imageReady()); }
         QStringList told; int blinks = 0;
         connect(&h.viewer, &ViewerController::viewCommand, here.get(), [&](const QString& id) { if (id.endsWith("-failed")) told << id; });
@@ -459,6 +471,49 @@ private slots:
         DecodeClient::testMemory = kBusyPc;
         QTRY_COMPARE_WITH_TIMEOUT(h.canvas()->image().size(), QSize(8000, 6000), 30000);
         QVERIFY(h.viewer.imageReady()); QVERIFY(!message->isVisible()); QCOMPARE(told.size(), 1); QCOMPARE(blinks, 0);
+    }
+    void eachRefusedPhotoStartsItsOwnRetries() { // the retry timer is read and set off by hand, so only the first 2 s are real
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        FIXTURE_WINDOW(h); if (auto& other = sharedWindow(false); other && other->h->window) other->h->window->hide(); // no other window may count as seen
+        const MemoryScope memory(kFullPc); QVERIFY(start(h, folder));
+        QVERIFY(worker.set(R"({"p2.png":{"width":8000,"height":6000},"p3.png":{"width":8000,"height":6000}})"));
+        const FiredTimers fired; QTimer* retry = nullptr;
+        h.viewer.open(folder.bad); VERIFY_ERROR(h, folder.bad, "enough free memory");
+        QTRY_VERIFY_WITH_TIMEOUT((retry = fired.waiting(5000)), 20000); // refused again after 2 s: the next step of the pace
+        int first = -1; // the delay at the moment the next photo's refusal is told
+        connect(&h.viewer, &ViewerController::viewCommand, here.get(), [&](const QString& id) { if (id == "open-failed") first = retry->isActive() ? retry->interval() : -2; });
+        h.viewer.open(folder.good(3)); VERIFY_ERROR(h, folder.good(3), "enough free memory");
+        QCOMPARE(first, 2000);
+        DecodeClient::testMemory = kBusyPc; // from here on a read would succeed
+        for (const bool minimised : {false, true}) {
+            if (minimised) { h.window->showMinimized(); QVERIFY(h.window->isVisible()); } else h.window->hide();
+            QTRY_VERIFY_WITH_TIMEOUT(retry->isActive(), 10000); // a read that had begun is over
+            const auto before = worker.of("p3.png").size();
+            retry->start(0);
+            QTRY_VERIFY_WITH_TIMEOUT(worker.of("p3.png").size() > before || (retry->isActive() && retry->interval() == 2000), 10000);
+            QVERIFY2(worker.of("p3.png").size() == before && !h.viewer.imageReady(), minimised ? "read while minimised" : "read while hidden");
+        }
+        h.window->showNormal(); retry->start(0);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.isCurrentImage(folder.good(3)) && h.viewer.imageReady(), kWait);
+    }
+    void prefetchingKeepsTheSmallerAllowance_data() {
+        QTest::addColumn<bool>("ample");
+        QTest::newRow("little free memory") << false; QTest::newRow("ample memory") << true;
+    }
+    void prefetchingKeepsTheSmallerAllowance() { // the controller alone; the neighbour is in the next folder
+        QFETCH(bool, ample);
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        QVERIFY(QDir(folder.dir.path()).mkdir("next")); const QString next = folder.path("next/z.png"); QVERIFY(plain({64, 48}, Qt::blue).save(next));
+        Worker worker; QVERIFY(worker.set(R"({"z.png":{"width":4000,"height":3000}})"));
+        worker.hooks.discover = [next](int, std::stop_token) { return std::optional<std::filesystem::path>(next.toStdU16String()); };
+        bool begun = false; QPointer<QProcess> prefetch;
+        worker.hooks.workerStarted = [&](QProcess* process, const QString& purpose, const QString&) { if (purpose == "prefetch") { begun = true; prefetch = process; } };
+        const MemoryScope memory({16 * kGiB, ample ? 8 * kGiB : 200 * kMiB, 8 * kGiB}); // an opened photo of this size has room in both
+        HookScope scope(worker.hooks); ViewerController viewer; viewer.setBoundaryMode("continue"); viewer.open(folder.good(1));
+        QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady() && !viewer.loading(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(begun && (!prefetch || prefetch->state() == QProcess::NotRunning), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(glancelot::IoScheduler::instance().activeJobCount(), 0, 10000);
+        QCOMPARE(viewer.decodedCacheCount(), ample ? 2 : 1);
     }
     void unlistedExtensionAsTheFirstOpen() {
         QTemporaryDir dir; const QString file = dir.filePath("notes.txt"); QVERIFY(write(file, "just some notes"));
