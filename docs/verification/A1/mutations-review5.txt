@@ -1,0 +1,196 @@
+A1 fifth review (R5) fix: fail-before evidence. Windows, offscreen, performance cores, in a build slot.
+
+## 1. The new tests without the fix
+
+ui/PhotoGrid.qml as reviewed at 5530197, with main's changes to it (PR 48) merged in. The cases that pass there are guards, which the mutations below cover, and ticks of six folders, which fill a line and move nothing.
+
+PASS   : PerfEnumUiTests::initTestCase()
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 1 folders, row 0) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 3 folders, row 0) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 6 folders, row 0) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 10 folders, row 0) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 0) Compared lists differ at index 0.
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 0, filter) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 1 folders, row 600) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 3 folders, row 600) Compared lists have different sizes.
+PASS   : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 6 folders, row 600)
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 10 folders, row 600) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600, filter) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 1 folders, row 0) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 3 folders, row 0) Compared values are not the same
+PASS   : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 6 folders, row 0)
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 10 folders, row 0) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 0) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 0, filter) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 1 folders, row 600) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 3 folders, row 600) Compared values are not the same
+PASS   : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 6 folders, row 600)
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 10 folders, row 600) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 600) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 600, filter) Compared values are not the same
+FAIL!  : PerfEnumUiTests::modifiersApplyToTheFileThatWasPressed(Ctrl) Compared lists have different sizes.
+FAIL!  : PerfEnumUiTests::modifiersApplyToTheFileThatWasPressed(Shift) Compared lists have different sizes.
+PASS   : PerfEnumUiTests::aFileThatHasGoneIsNotReplacedByAnother(press and release)
+FAIL!  : PerfEnumUiTests::aFileThatHasGoneIsNotReplacedByAnother(double-click) Compared values are not the same
+FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(scrolled) Compared values are not the same
+FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(Page Down) Compared values are not the same
+FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(pressed between the items) Compared values are not the same
+PASS   : PerfEnumUiTests::aReleaseOnAnotherItemSelectsNothing()
+PASS   : PerfEnumUiTests::aDragSelectsNothing()
+FAIL!  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(definitive order) Compared lists differ at index 0.
+FAIL!  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(definitive order, scrolled) Compared lists differ at index 0.
+FAIL!  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(tick, scrolled) Compared lists differ at index 0.
+FAIL!  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(the file has gone) Compared lists have different sizes.
+PASS   : PerfEnumUiTests::keysActFromTheCursorsFile()
+PASS   : PerfEnumUiTests::cleanupTestCase()
+Totals: 9 passed, 31 failed, 0 skipped, 0 blacklisted, 120172ms
+
+## 2. One mutation per guard
+
+r5-right-gone-opens-menu survived its first run. The test now checks whether the menu opened, and the mutation was rerun.
+
+### r5-click-by-index [ui/PhotoGrid.qml] -> aClickSelectsTheFileThatWasPressed modifiersApplyToTheFileThatWasPressed
+  - const row = fileGrid.rowOf(target.path)
+  + const row = grid.indexAt(x + grid.contentX, y + grid.contentY)
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 1 folders, row 0) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 3 folders, row 0) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 6 folders, row 0) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 10 folders, row 0) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 0) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 0, filter) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 1 folders, row 600) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 3 folders, row 600) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 10 folders, row 600) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600, filter) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::modifiersApplyToTheFileThatWasPressed(Ctrl) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::modifiersApplyToTheFileThatWasPressed(Shift) Compared lists have different sizes.
+  Totals: 3 passed, 13 failed, 0 skipped, 0 blacklisted, 41853ms
+### r5-place-ignored [ui/PhotoGrid.qml] -> aClickSelectsTheFileThatWasPressed
+  - return (x >= target.x
+  + return false && (x >= target.x
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 1 folders, row 0) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 3 folders, row 0) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 6 folders, row 0) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 10 folders, row 0) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 0) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 0, filter) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 1 folders, row 600) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 3 folders, row 600) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 10 folders, row 600) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600, filter) Compared lists have different sizes.
+  Totals: 3 passed, 11 failed, 0 skipped, 0 blacklisted, 34702ms
+### r5-any-release-counts [ui/PhotoGrid.qml] -> aReleaseOnAnotherItemSelectsNothing
+  - if (!stillOn(target, x, y)) return
+  + (removed)
+  FAIL!  : PerfEnumUiTests::aReleaseOnAnotherItemSelectsNothing() 'f.h->fileGrid.selectedPaths().isEmpty()' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3606ms
+### r5-destroyed-item-loses-click [ui/PhotoGrid.qml] -> aClickSelectsTheFileThatWasPressed modifiersApplyToTheFileThatWasPressed
+  - if (panel.pressedCell || (point
+  + if (true || (point
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 0, filter) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600, filter) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::modifiersApplyToTheFileThatWasPressed(Ctrl) Compared lists have different sizes.
+  FAIL!  : PerfEnumUiTests::modifiersApplyToTheFileThatWasPressed(Shift) Compared lists have different sizes.
+  Totals: 11 passed, 5 failed, 0 skipped, 0 blacklisted, 49139ms
+### r5-drag-is-a-click [ui/PhotoGrid.qml] -> aDragSelectsNothing
+  - onMovementStarted: { panel.pressedOn = null;
+  + onMovementStarted: {
+  FAIL!  : PerfEnumUiTests::aDragSelectsNothing() 'f.h->fileGrid.selectedPaths().isEmpty()' returned FALSE. ()
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3436ms
+### r5-gone-click-takes-first-row [ui/PhotoGrid.qml] -> aFileThatHasGoneIsNotReplacedByAnother
+  - const row = fileGrid.rowOf(target.path)
+  + const row = Math.max(0, fileGrid.rowOf(target.path))
+  FAIL!  : PerfEnumUiTests::aFileThatHasGoneIsNotReplacedByAnother(press and release) Compared lists have different sizes.
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 4633ms
+### r5-double-by-index [ui/PhotoGrid.qml] -> aDoubleClickOpensTheFileOfItsFirstClick
+  - select(row) /         activate()
+  + select(grid.indexAt(x + grid.contentX, y + grid.contentY)) /         activate()
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 1 folders, row 0) Compared values are not the same
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 3 folders, row 0) Compared values are not the same
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 10 folders, row 0) Compared values are not the same
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 0) Compared values are not the same
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 0, filter) Compared values are not the same
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 1 folders, row 600) Compared values are not the same
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 3 folders, row 600) Compared values are not the same
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 10 folders, row 600) Compared values are not the same
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 600) Compared values are not the same
+  FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 600, filter) Compared values are not the same
+  Totals: 4 passed, 10 failed, 0 skipped, 0 blacklisted, 33539ms
+### r5-gone-double-takes-first-row [ui/PhotoGrid.qml] -> aFileThatHasGoneIsNotReplacedByAnother
+  - row = first ? fileGrid.rowOf(first.path) : -1
+  + row = first ? Math.max(0, fileGrid.rowOf(first.path)) : -1
+  FAIL!  : PerfEnumUiTests::aFileThatHasGoneIsNotReplacedByAnother(double-click) Compared lists have different sizes.
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 5751ms
+### r5-gone-double-clicks-the-other [ui/PhotoGrid.qml] -> aFileThatHasGoneIsNotReplacedByAnother
+  - if (!first || !stillOn(first, x, y) || (row >= 0
+  + if (!first || row < 0 || !stillOn(first, x, y) || (row >= 0
+  FAIL!  : PerfEnumUiTests::aFileThatHasGoneIsNotReplacedByAnother(double-click) Compared lists have different sizes.
+  Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 6987ms
+### r5-scroll-between-ignored [ui/PhotoGrid.qml] -> twoClicksOnTwoFilesOpenNothing
+  - panel.clickedOn = null; panel.settle
+  + panel.settle
+  FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(scrolled) Compared values are not the same
+  Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 15813ms
+### r5-key-between-ignored [ui/PhotoGrid.qml] -> twoClicksOnTwoFilesOpenNothing
+  - || (row >= 0 && row !== fileGrid.cursorRow)) return
+  + ) return
+  FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(Page Down) Compared values are not the same
+  Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 13604ms
+### r5-gap-press-ignored [ui/PhotoGrid.qml] -> twoClicksOnTwoFilesOpenNothing
+  - onActiveChanged: if (active) panel.clickedOn = null
+  + (removed)
+  FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(pressed between the items) Compared values are not the same
+  Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 8249ms
+### r5-right-by-index [ui/PhotoGrid.qml] -> aRightClickActsOnTheFileThatWasPressed
+  - const row = pressedPath.length ? fileGrid.rowOf(pressedPath) : -1
+  + const row = rowUnder(point)
+  FAIL!  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(definitive order) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(definitive order, scrolled) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(tick, scrolled) Compared lists differ at index 0.
+  FAIL!  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(the file has gone) Compared values are not the same
+  Totals: 2 passed, 4 failed, 0 skipped, 0 blacklisted, 9183ms
+### r5-right-gone-opens-menu [ui/PhotoGrid.qml] -> aRightClickActsOnTheFileThatWasPressed
+  - if (pressedPath.length && row < 0) return // gone
+  + (removed)
+  FAIL!  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(the file has gone) Compared values are not the same
+  Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 8238ms
+### r5-keys-from-the-view [ui/PhotoGrid.qml] -> keysActFromTheCursorsFile
+  - let next = fileGrid.cursorRow
+  + let next = grid.indexAt(4, grid.contentY + 4)
+  FAIL!  : PerfEnumUiTests::keysActFromTheCursorsFile() Compared values are not the same
+  Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4059ms
+
+## 3. The fourth review's mutations, run again on this round's code
+
+r2b2-restore-deferred: caught. Totals: 6 passed, 4 failed, 0 skipped, 0 blacklisted, 30270ms
+r3b1-restore-deferred: caught. Totals: 8 passed, 2 failed, 0 skipped, 0 blacklisted, 33093ms
+r3b1-reset-layout-not-forced: SURVIVED. Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 25845ms
+b1-no-hold-zero-slack: caught. Totals: 5 passed, 2 failed, 0 skipped, 0 blacklisted, 50903ms
+b1-no-hold: caught. Totals: 3 passed, 11 failed, 0 skipped, 0 blacklisted, 30279ms
+b1-chosen-afresh-every-tick: caught. Totals: 3 passed, 5 failed, 0 skipped, 0 blacklisted, 18593ms
+b1-chosen-afresh-after-every-scroll: caught. Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 6702ms
+b1-scroll-not-followed: caught. Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 16045ms
+b1-kept-when-out-of-view: caught. Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5521ms
+b1-cursor-change-ignored: caught. Totals: 4 passed, 1 failed, 0 skipped, 0 blacklisted, 12627ms
+b1-cursor-at-top-not-held: caught. Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 6195ms
+b1-layout-ignored: caught. Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4107ms
+b1-not-clamped: caught. Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3187ms
+b1-definitive-ignores-anchor: caught. Totals: 9 passed, 4 failed, 0 skipped, 0 blacklisted, 35683ms
+b1-top-not-exempt: caught. Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 6350ms
+b1-scrolled-to-top-followed: caught. Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 4948ms
+b1-flick-not-exempt: caught. Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2254ms
+b1-wheel-exempt-too: caught. Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 6530ms
+b1-bar-not-exempt: caught. Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 5200ms
+b1-press-not-exempt: caught. Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 4167ms
+b1-place-forgotten-under-a-press: caught. Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 4752ms
+b1-bar-release-applied: caught. Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 6321ms
+b1-bar-drag-undone: caught. Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2537ms
+b1-drift-taken-for-a-scroll: caught. Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 4132ms
+i1-no-guard: caught. Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 4449ms
+n2-selected: caught. Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 39606ms
+n2-index: caught. Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 39812ms
+n2-count: caught. Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 40381ms

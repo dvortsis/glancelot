@@ -4,11 +4,13 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QPainter>
+#include <QLibraryInfo>
 #include <QBuffer>
 #include <QElapsedTimer>
 #include "glancelot/contracts.hpp"
 #include "glancelot/raw_preview.hpp" 
 #include <QJsonArray>
+#include "../app/diagnostics.hpp"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
@@ -341,7 +343,9 @@ int decodePhoto(const PhotoRequest& requested) {
 }
 
 int main(int argc, char** argv) {
+    const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
+    QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
     if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
     if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
         if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
