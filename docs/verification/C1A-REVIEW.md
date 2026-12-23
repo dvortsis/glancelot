@@ -6,7 +6,7 @@
 - **Reviewed head:** `499f709e490a870b8038dbb692c918e81147f89d`
 - **Date:** December 23, 2026. Fresh reviewer, local, Windows 11, MSVC 2022, Qt 6.8.3, Release. Other builds were running, so times are upper bounds.
 
-The byte editing itself held up: no edit damaged or lost anything outside the marks in about 140,000 random edits. The three blocking findings are about what the marks mean after another program's edit, the cost of hostile files, and one file name.
+The byte editing itself held up: 46,647 random single edits gave exactly the expected bytes, and 93,294 more in sequences gave the expected marks. The three blocking findings are about what the marks mean after another program's edit, the cost of hostile files, and one file name.
 
 ## Blocking
 
@@ -14,7 +14,7 @@ The byte editing itself held up: no edit damaged or lost anything outside the ma
 
 `src/app/xmp_engine.cpp:566`, `:602`; test gap in `keptStars` (`tests/xmp_engine_tests.cpp:391`).
 
-Reject writes three marks: rating -1, `xmpDM:pick="-1"` and `good="false"`. A program that knows only the rating (darktable and Capture One, by the handoff's own table) replaces the -1 and leaves the pick. The engine then still reports a rejection, and giving stars in Glancelot doesn't end it:
+Reject writes three marks: rating -1, `xmpDM:pick="-1"` and `good="false"`. A program that changes the rating and keeps properties it doesn't know replaces the -1 and leaves the pick. By the handoff's table darktable is one; for Capture One this is unknown. The engine then still reports a rejection, and giving stars in Glancelot doesn't end it:
 
 ```
 rejected by us: stars=0 flag=Reject kept=4
@@ -26,7 +26,7 @@ no stars before, other sets 3: stars=3 flag=Reject kept=0 conflict=0
 This breaks two of the lead's rules: another program's newer rating wins, and giving stars ends the rejection. The result matters because C2 deletes the filtered rejects: a photo with five stars would be among them. The tests miss it because no `keptStars` row has the `pick="-1"` that the engine itself writes.
 
 The handoff keeps stars and rejection together for a real Lightroom rejection. That can stay for reading, but the two cases must be told apart. Suggested:
-- A stars edit without a flag always ends a rejection, whichever mark holds it. This is the lead's rule as written. If Lightroom's form is meant to be an exception, the lead has to say so.
+- A stars edit without a flag always ends a rejection, whichever mark holds it. This is the lead's rule as written. The existing row "stars keep Lightroom's rejection" (`editTable`) asserts the opposite, so **the lead has to decide** whether Lightroom's form is an exception.
 - When reading, a rating of 0 to 5 beside our out-of-date `RatingBeforeReject` means that our rejection was lifted. A rejection without earlier stars leaves no such trace, so that case needs a marker too, or `conflicting`.
 - The reverse is also open: `pick="0"` or `"1"` beside our -1 (a program that knows only the pick) reads as a rejection. With `"0"`, `conflicting` isn't set either.
 
@@ -76,7 +76,8 @@ In the first case, rating the JPEG rates the RAW file, and the JPEG doesn't find
 4. **A label edit can drop the kept stars** when the rating of -1 is in a form the engine doesn't read (a qualifier or a comment). `RatingBeforeReject="4"` is removed although the rating is still -1. Rare.
 5. **Several darktable colors.** darktable can put more than one color on a photo. Setting a label replaces the whole list. `conflicting` is set, but the handoff should say that the other colors go.
 6. **Undoing an edit across padding lines** gives the same size, but not the same bytes: the spaces come back on another line. Harmless. The handoff should not suggest more.
-7. **Known limit to write down:** if another program sets a rating and later rejects again with -1, our older kept stars count again. The file can't show this.
+7. **The final comparison doesn't cover every mark.** A stars edit leaves pick and good out of the digest (`touched` in `rewrite`), and the check after it looks only at properties the edit planned. I broke the editor so that a stars edit also deletes the pick, and called it directly: it returned `none` (success) with the pick gone. The current editor doesn't do this, and the author's tests catch that change. But DEP-01's amendment says that an edit is refused if anything else differs. Leave out only what the plan changes, and test it. Declarations of the three edited namespaces are left out in the same way.
+8. **Known limit to write down:** if another program sets a rating and later rejects again with -1, our older kept stars count again. The file can't show this.
 
 ## What was tried and held
 
