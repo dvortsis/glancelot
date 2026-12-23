@@ -360,12 +360,16 @@ private slots:
     void cancelsInTheMiddle() {
         const QByteArray large = described(kXmp + " xmp:Rating=\"3\"", QByteArray("<a b='1234567890'>text</a>").repeated(kMaxElements - 2));
         for (const bool edit : {false, true}) {
+            int early = 0, late = 0;
             QElapsedTimer whole;
             whole.start();
             QCOMPARE(edit ? rewrite(large, stars(1)).refusal : read(large).refusal, Refusal::None);
             const auto time = std::chrono::nanoseconds(whole.nsecsElapsed());
-            int cancelled = 0;
-            for (const int part : {2, 4, 8, 16}) { // of the whole time; a busy machine may miss some of them
+            // A stop after a tenth comes during the checks before the parser, one after half of the time while it runs. The
+            // time varies on a busy machine, so each gets several tries.
+            for (const int part : {10, 2, 2, 2, 2, 2, 10, 10, 10, 10}) {
+                int& cancelled = part == 2 ? late : early;
+                if (cancelled > 0) continue;
                 std::stop_source stop;
                 std::promise<void> started;
                 std::atomic<qint64> asked{0};
@@ -385,7 +389,8 @@ private slots:
                 ++cancelled;
                 QVERIFY2(done - asked < 2'000'000'000, "far more than the 50 ms it should take, for a busy machine");
             }
-            QVERIFY(cancelled > 0);
+            QVERIFY(early > 0);
+            QVERIFY(late > 0);
         }
     }
 
@@ -623,6 +628,15 @@ private slots:
         const RewriteResult result = rewrite(document, label("Red"));
         QCOMPARE(result.refusal, Refusal::None);
         QVERIFY(result.bytes.contains("RatingBeforeReject=\"4\""));
+    }
+    void anEmptiedPropertyIsNone() { // what an edit leaves behind a CR
+        const QByteArray document = described(kXmp + " " + kMedia + " " + kOwn + " xmp:Rating=\"2\"", "\r<glancelot:RatingBeforeReject>4</glancelot:RatingBeforeReject>\n");
+        const QByteArray left = rewrite(document, flag(Flag::None)).bytes;
+        QVERIFY(left.contains("\r<glancelot:RatingBeforeReject></glancelot:RatingBeforeReject>\n"));
+        QVERIFY(!rewrite(left, flag(Flag::None)).changed);
+        // So a later rejection by Lightroom counts.
+        const QByteArray rejected = QByteArray(left).replace("xmp:Rating=\"2\"", "xmp:Rating=\"2\" xmpDM:pick=\"-1\"");
+        QCOMPARE(read(rejected).marks, (Marks{2, Flag::Reject, 0, Label::None, {}}));
     }
     void aRejectionTakesTheStarsOfThePhotoItself() {
         const RewriteResult rejected = rewrite({}, {4, Flag::Reject, {}});
