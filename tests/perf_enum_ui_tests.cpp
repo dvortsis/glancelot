@@ -1300,16 +1300,16 @@ private slots:
     void aPressDecides_data() {
         QTest::addColumn<bool>("details"); QTest::addColumn<QString>("moves"); QTest::addColumn<int>("folders");
         QTest::addColumn<QString>("when"); QTest::addColumn<QStringList>("acts");
-        const QStringList single{"click", "ctrl", "shift", "right", "tap"}, twice{"double"};
+        const QStringList all{"click", "ctrl", "shift", "right", "tap", "double"};
         for (const bool details : {false, true}) for (const auto& [moves, folders] : {std::pair{"rows", 0}, {"rows", 12}, {"rows", 24}, {"wheel", 1}, {"flick", 1}})
             for (const char* when : {"before", "during", "between", "second"}) {
                 const bool one = QString(when) == "before" || QString(when) == "during";
                 const auto add = [&, moves = moves, folders = folders](const char* act, const QStringList& acts) {
                     QTest::addRow("%s, %s %d, %s, %s", details ? "details" : "tiles", moves, folders, when, act) << details << QString(moves) << folders << QString(when) << acts;
                 };
-                if (one && folders) add("single", single);
-                if (one && !folders) for (const QString& act : single) add(qPrintable(act), {act}); // the definitive order comes once
-                add("double", twice);
+                if (!one) add("double", {"double"});
+                else if (folders) add("all", all);
+                else for (const QString& act : all) add(qPrintable(act), {act}); // the definitive order comes once
             }
     }
     void aPressDecides() {
@@ -1403,9 +1403,8 @@ private slots:
         mouse.touch(at, QEventPoint::Pressed);
         QVERIFY(!f.view()->property("flicking").toBool());
         if (drags) {
-            const qreal y = f.contentY();
             for (int i = 1; i < 6; ++i) mouse.touch(at - QPoint(0, 15 * i), QEventPoint::Updated);
-            QTRY_VERIFY_WITH_TIMEOUT(f.contentY() > y + 30, 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(f.view()->property("dragging").toBool(), 10000);
             for (int i = 4; i >= 0; --i) mouse.touch(at - QPoint(0, 15 * i), QEventPoint::Updated);
         }
         mouse.touch(at, QEventPoint::Released);
@@ -1519,18 +1518,27 @@ private slots:
         }
     }
     // A press that becomes a drag is not a click, even when its item is gone by the release.
+    void aDragSelectsNothing_data() {
+        QTest::addColumn<bool>("touch");
+        QTest::newRow("mouse") << false;
+        QTest::newRow("touch") << true;
+    }
     void aDragSelectsNothing() {
+        QFETCH(bool, touch);
         ArrivalFixture f; QVERIFY(f.startStepped(10)); QVERIFY(f.readyForInput());
         f.userScrollsTo(600);
         Mouse mouse(f);
         QPoint at = mouse.inView(0.42, 0.8);
         const QPoint start = at;
-        mouse.press(at);
-        for (int i = 0; i < 6; ++i) mouse.move(at -= QPoint(0, 15));
+        const qreal y = f.contentY();
+        const auto move = [&](QPoint to) { if (touch) mouse.touch(to, QEventPoint::Updated); else mouse.move(to); };
+        if (touch) mouse.touch(at, QEventPoint::Pressed); else mouse.press(at);
+        for (int i = 0; i < 6; ++i) move(at -= QPoint(0, 15));
         QTRY_VERIFY_WITH_TIMEOUT(f.view()->property("dragging").toBool(), 10000);
-        mouse.move(start);
+        QTRY_VERIFY_WITH_TIMEOUT(f.contentY() > y + 30, 10000);
+        move(start);
         QVERIFY(f.finish());
-        mouse.release(start);
+        if (touch) mouse.touch(start, QEventPoint::Released); else mouse.release(start);
         QVERIFY(f.h->fileGrid.selectedPaths().isEmpty());
     }
     // A press let go on another item chooses neither.
