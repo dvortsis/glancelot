@@ -1,6 +1,8 @@
 # READER-LIMITS review, round 2: PR 75
 
-**Verdict: CHANGES REQUIRED** at `9a6264cd5ebc379b41edeee676e44c24c4a24f45`. Two findings block. The three findings of round 1 are closed.
+**Verdict: APPROVED** at `15792eb6d69b5497d8849cb5ef204b9c2dead8f3`, see [Confirmation](#confirmation). The review below is of the head before:
+
+**CHANGES REQUIRED** at `9a6264cd5ebc379b41edeee676e44c24c4a24f45`. Two findings block. The three findings of round 1 are closed.
 
 - **Reviewer:** a fresh-context local Opus subagent on the lead's Windows PC. I implemented none of this packet and didn't write round 1.
 - **Reviewed:** `git diff dbdc82f19e1d94e88c73cac116f44cc0ccb2619d..9a6264cd5ebc379b41edeee676e44c24c4a24f45`; the fixes are what changed after `2b4553ff4a06e754a00a868fbf003cc2a65f8678`. `raw_preview.cpp` and `image_formats.hpp` read in full.
@@ -91,3 +93,33 @@ One change at a time, restored afterwards. `reader_limits_tests` after each.
 | Directories read again | none fails (N-3) |
 | A directory's entries need not fit into the file | none fails; every read has its own check (N-4) |
 | Animation bar goes on without a device | none fails; the frames are then empty (N-4) |
+
+## Confirmation
+
+**APPROVED** at `15792eb6d69b5497d8849cb5ef204b9c2dead8f3` (code tip `013b1588efc34b41f211a6e17f1adbd93fb2f120`). I read the diff since `9a6264cd5ebc379b41edeee676e44c24c4a24f45` without the content of `main`, which is merged in at `ae63f0558cf7a29762f4fbb64b61e964b8cfbe45` without conflicts or edits. The only change to the app is one line in `keep`; the rest is tests and the handoff. These are the fixes described above, so they count as mechanical.
+
+| Finding | Result |
+| --- | --- |
+| B-1 | Closed. The eight files of the table above now all show the 640 by 480 preview, with one linked directory and with two. `sensorDataIsNoPreview` covers both |
+| B-2 | Closed. Each check of a stated length has its own test, which fails when only that check is removed. The test makes sure that the long file is sparse, and removes it after a failure too |
+| N-1 | Named in the handoff |
+| N-2 | Open, not blocking |
+| N-3 | Closed: `previewSearchEnds` fails if directories are read again |
+| N-4 | The order of directories now has a test, `linkedDirectoriesComeFirst`. The other two do no harm |
+
+Ordinary files: 40,000 generated RAW files without damage give the same preview as at `9a6264c`. Of 40,000 damaged ones none is worse and 21 are better. The WebP code didn't change. The times are as before: over 80 MiB, 5.6 to 19.3 ms, with the base 17.0 to 22.2 ms; still WebP 5.70 ms and a plain read 5.65 ms, animated 1.55 ms both.
+
+`reader_limits_tests` passed 20 of 20 runs with 72 tests each, none skipped. `format_fixture_tests` passed with 175 and `format_tests` with 94.
+
+| Change | Result |
+| --- | --- |
+| A picture without a size is kept | both rows of `sensorDataIsNoPreview` fail |
+| No upper limit on a stated length | `statedLengthHasALimit` fails |
+| A stated length isn't compared with the file's size | `statedLengthFitsIntoTheFile` fails |
+| Directories read again | `previewSearchEnds` fails |
+| Next directory read before the linked ones | `linkedDirectoriesComeFirst` fails |
+| Copy without the alpha flag, 20 runs | the same 6 tests fail in every run |
+| The canvas is never filled, 20 runs | the same 7 tests fail in every run |
+| First picture returned when the second read fails, 20 runs | `fileThatCannotBeReadGivesNoPicture` fails in every run |
+
+Not checked: Linux, where the test of the long file skips itself if the file system can't make a sparse file.
