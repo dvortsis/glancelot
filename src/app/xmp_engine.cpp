@@ -306,7 +306,7 @@ private:
         hash_.addData(waiting_);
         waiting_.resize(0); // keeps the memory
     }
-    QCryptographicHash hash_{QCryptographicHash::Sha256};
+    QCryptographicHash hash_{QCryptographicHash::Blake2b_256}; // the fastest of the strong ones, and it is never stored
     QByteArray waiting_;
     qint64 bytes_{};
     bool inText_{};
@@ -395,7 +395,7 @@ private:
     bool isRdf(QLatin1StringView name) const { return xml_.name() == name && xml_.namespaceUri() == kRdfUri; }
 
     void start() {
-        if (depth_ <= 3) // the deepest rdf:Description of interest: x:xmpmeta, rdf:RDF, rdf:Description
+        if (rdf_ == 0 ? depth_ <= 2 : inRdf_ && depth_ == rdf_ + 1) // what a description can see: x:xmpmeta, rdf:RDF, its own
             for (const auto& d : xml_.namespaceDeclarations()) bindings_.push_back({depth_, d.prefix().toString(), d.namespaceUri().toString()});
         if (open_ != NoProperty) insideProperty();
         else if (inDescription_ && depth_ == rdf_ + 2) startProperty();
@@ -534,7 +534,8 @@ private:
         found.whole.begin = tag_.begin;
         found.name = xml_.qualifiedName().toUtf8();
         if (property != ColorList) found.value.begin = found.emptyTag ? tag_.begin : tag_.end;
-        for (const auto& a : xml_.attributes()) // a language changes nothing about these values; anything else is a qualifier
+        const auto attributes = xml_.attributes();
+        for (const auto& a : attributes) // a language changes nothing about these values; anything else is a qualifier
             if (a.qualifiedName() != QLatin1StringView("xml:lang")) found.simple = false;
         out_.found.push_back(std::move(found));
     }

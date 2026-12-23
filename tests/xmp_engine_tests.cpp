@@ -313,16 +313,16 @@ private slots:
         QTest::newRow("many elements") << fill(start + ">", "<a b='1234567890123456'>text text</a>", kMaxElements - 2, stop);
         QTest::newRow("one long text after another") << fill(start + ">", "<a>" + QByteArray(kMaxValueBytes - 100, 'x') + "</a>", kMaxElements, stop);
         QTest::newRow("a long namespace on every name") << fill(start + " xmlns:n='" + longest + "'>", "<n:a n:b='' n:c=''/>", kMaxElements - 2, stop);
-        QTest::newRow("many namespaces") << fill(start + declare(250, longest) + ">", "<n0:a/>", 65000, stop);
+        QTest::newRow("many namespaces") << fill(start + declare(250, longest) + ">", "<n0:a/>", 32000, stop);
         QByteArray attributes, same;
         for (int i = 0; i < 250; ++i) attributes += " a" + QByteArray::number(1000 + i) + "=''";
-        QTest::newRow("many attributes") << fill(start + ">", "<a" + attributes + "/>", 535, stop);
+        QTest::newRow("many attributes") << fill(start + ">", "<a" + attributes + "/>", 264, stop);
         for (int i = 0; i < 120; ++i) same += " xmlns:n" + QByteArray::number(i) + "='" + QByteArray(kMaxNameBytes - 3, 'u') + QByteArray::number(100 + i) + "' n" + QByteArray::number(i) + ":a=''";
-        QTest::newRow("the same name in many namespaces") << fill(start + ">", "<a" + same + "/>", 280, stop);
+        QTest::newRow("the same name in many namespaces") << fill(start + ">", "<a" + same + "/>", 140, stop);
         // Every prefix means XMP outside and something else inside, and every description declares one of its own.
         QTest::newRow("descriptions with a namespace each") << fill("<x:xmpmeta xmlns:x='adobe:ns:meta/'" + declare(250, kXmp.sliced(11).chopped(1)) + "><rdf:RDF " + kRdf + declare(250, "u") + ">",
-            "<rdf:Description xmlns:z='z'/>", 16000, "</rdf:RDF></x:xmpmeta>");
-        QTest::newRow("spaces for padding") << "<?xpacket begin='' id=''?>" + fill(start + ">" + stop, " \n", int(kMaxBytes), "<?xpacket end='w'?>");
+            "<rdf:Description xmlns:z='z'/>", 8000, "</rdf:RDF></x:xmpmeta>");
+        QTest::newRow("spaces for padding") << fill("<?xpacket begin='' id=''?>" + start + ">" + stop, " \n", 500000, "<?xpacket end='w'?>");
     }
     void workStaysInProportion() {
         QFETCH(QByteArray, document);
@@ -682,6 +682,7 @@ private slots:
         row("a comment in darktable's list", described(kDarktable, "<darktable:colorlabels><rdf:Seq><!-- mine --><rdf:li>0</rdf:li></rdf:Seq></darktable:colorlabels>"), label("Blue"));
         row("darktable's list in an unknown form", described(kDarktable, "<darktable:colorlabels>0</darktable:colorlabels>"), label("Blue"));
         row("two resources", "<rdf:RDF " + kRdf + "><rdf:Description rdf:about=\"a\"/><rdf:Description rdf:about=\"b\"/></rdf:RDF>", stars(1), Refusal::SeveralSubjects);
+        row("two resources in the older form", "<rdf:RDF " + kRdf + "><rdf:Description about=\"a\"/><rdf:Description about=\"b\"/></rdf:RDF>", stars(1), Refusal::SeveralSubjects);
         row("two rdf:RDF", "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF " + kRdf + "><rdf:Description/></rdf:RDF><rdf:RDF " + kRdf + "><rdf:Description/></rdf:RDF></x:xmpmeta>", stars(1));
         QByteArray full = kXmp;
         for (int i = 2; i < kMaxAttributes; ++i) full += " a" + QByteArray::number(i) + "=''";

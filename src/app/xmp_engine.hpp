@@ -25,7 +25,7 @@ inline constexpr qsizetype kMaxValueBytes = 1024 * 1024;   // one attribute valu
 inline constexpr qsizetype kMaxNameBytes = 256;            // the name of an element, an attribute or a namespace
 // Comparisons of names that a document makes the parser do: for each element, the namespaces in scope times the names to
 // look up, and every two of its attributes, which must not have the same name.
-inline constexpr qint64 kMaxNameWork = qint64(1) << 24;
+inline constexpr qint64 kMaxNameWork = qint64(1) << 23;
 inline constexpr qsizetype kMaxLabelLength = 256;          // a label this engine writes
 
 enum class Refusal : std::uint8_t {
