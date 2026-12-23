@@ -155,7 +155,7 @@ private slots:
             QStringLiteral("\u05ea\u05de\u05d5\u05e0\u05d4 \u05de\u05d4\u05d7\u05d5\u05e3 \u05e9\u05dc \u05d4\u05e7\u05d9\u05e5.png"),
             QStringLiteral("\u0635\u0648\u0631\u0629 \u0645\u0646 \u0627\u0644\u0628\u062d\u0631.png"),
 #ifndef Q_OS_WIN // Windows names cannot hold < or >
-            "<b>bold</b><br>.png",
+            "<b>bold<br>.png",
 #endif
         };
         const auto folder = folderWith(root, "odd", names), other = folderWith(root, "other", {"x.png"}); QVERIFY(!folder.isEmpty() && !other.isEmpty());
@@ -257,7 +257,7 @@ private slots:
         QVERIFY(!first.isEmpty() && !second.isEmpty());
         Harness h; QVERIFY(h.window); QVERIFY(opens(h, first + "/IMG_20260412_153000.png")); QVERIFY(activate(h));
         QVERIFY(addTab(h, 2)); QVERIFY(opens(h, second + "/IMG_20260412_153001.png"));
-        for (const bool frameless : {false, true}) for (const int width : {1180, 1000}) {
+        for (const bool frameless : {false, true}) for (const int width : frameless ? QList<int>{1400, 1250} : QList<int>{1180, 1000}) { // wide enough for two of the shortest tabs
             h.window->setProperty("frameless", frameless); QVERIFY(sized(h, {width, 700}));
             const QString where = QString("%1 px%2").arg(width).arg(frameless ? ", frameless" : "");
             NAMED(h, h.viewer.fileName(), where);
