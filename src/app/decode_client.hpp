@@ -48,6 +48,12 @@ public:
     static constexpr qint64 kMaxPixelBytes=256LL*1024*1024;
     static constexpr int kDefaultDeadlineMs=15000;
     static constexpr qint64 kCopyInPlaceBytes=8LL*1024*1024; // a larger picture is copied on a thread of its own
+    // One decode holds the picture up to four times: the decoder's source and converted buffers, the transfer segment and
+    // the viewer's copy. The opened photo may also have the picture on screen beside it, so the largest allowed picture can
+    // always replace another one of that size.
+    static constexpr quint64 kBuffersPerDecode=4;
+    static constexpr quint64 kPrefetchAllowance=kBuffersPerDecode*quint64(kMaxPixelBytes);
+    static constexpr quint64 kOpenAllowance=(kBuffersPerDecode+1)*quint64(kMaxPixelBytes);
 
     // One worker launch. workerArguments() is the one place that maps a request to argv.
     struct Request {
@@ -116,7 +122,13 @@ public:
 
     static QString defaultProgram();
     static QStringList workerArguments(const Request& request);
-    static quint64 memoryAllowance();
+    struct MemoryFigures { quint64 total,available,committable; }; // physical, physical free now, commit left to this process
+    static quint64 memoryAllowance(JobPriority priority);
+    // Without figures (not Windows) only the cap applies.
+    static quint64 memoryAllowance(JobPriority priority,const std::optional<MemoryFigures>& memory);
+#ifdef GLANCELOT_FS_WATCH_TESTING
+    static inline std::optional<MemoryFigures> testMemory; // replaces the PC's own figures
+#endif
     static std::optional<QString> responseSourceToken(const QJsonObject& message);
 
 private:

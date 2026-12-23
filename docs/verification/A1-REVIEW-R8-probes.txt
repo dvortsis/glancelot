@@ -1,0 +1,97 @@
+private:
+    static QQuickItem* onScreenAt(ArrivalFixture& f, QPoint s) { // the item drawn there, whatever the view's index says
+        auto* content = f.view()->property("contentItem").value<QQuickItem*>();
+        for (auto* c : content->childItems()) if (c->objectName() == "photoGridCell" && c->isVisible() && c->contains(c->mapFromScene(QPointF(s)))) return c;
+        return nullptr;
+    }
+    static QPoint mid(ArrivalFixture& f, P& p, qreal x, qreal y) { return snap(f, p, p.in(x, y)); }
+private slots:
+    void q1Race_data() { QTest::addColumn<bool>("right"); QTest::addColumn<int>("scroll"); QTest::newRow("left top") << false << 0; QTest::newRow("right top") << true << 0; QTest::newRow("left 600") << false << 600; QTest::newRow("right 600") << true << 600; }
+    void q1Race() {
+        QFETCH(bool, right); QFETCH(int, scroll); ArrivalFixture f; QVERIFY(f.startStepped(4)); QVERIFY(f.readyForInput()); f.userScrollsTo(scroll); P p(f);
+        const QPoint at = mid(f, p, 0.42, 0.45); QString drawn; bool fired = false; QObject ctx; const auto b = right ? Qt::RightButton : Qt::LeftButton;
+        QObject::connect(&f.h->fileGrid, &QAbstractItemModel::rowsInserted, &ctx, [&] { QMetaObject::invokeMethod(&ctx, [&] { if (fired) return; fired = true; if (auto* c = onScreenAt(f, at)) drawn = c->property("path").toString(); p.press(at, b); }, Qt::QueuedConnection); });
+        f.folder.steps->store(kHeldAfter + 64); QTRY_VERIFY_WITH_TIMEOUT(fired, 10000); QVERIFY(f.step(kHeldAfter + 64)); p.release(at, b);
+        qInfo().noquote() << "Q1" << QTest::currentDataTag() << "drawn" << nm(drawn) << "selected" << p.sel() << "targets" << menuTargets(f.h->object("gridContextMenu"));
+        QCOMPARE(p.sel(), QStringList{nm(drawn)});
+    }
+    void q2Tap() {
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput()); QVERIFY(f.finish()); f.userScrollsTo(600); P p(f);
+        QSignalSpy menus(f.photoGrid(), SIGNAL(contextRequested(double,double,int)));
+        const QPoint at = mid(f, p, 0.42, 0.45); touch(p, at, QEventPoint::Pressed); touch(p, at, QEventPoint::Released); QTest::qWait(100);
+        qInfo().noquote() << "Q2 menus" << menus.size() << "visible" << f.h->object("gridContextMenu")->property("visible").toBool() << "sel" << p.sel();
+        QCOMPARE(menus.size(), 0);
+    }
+    void q3Stuck_data() { QTest::addColumn<QString>("w"); QTest::addColumn<bool>("right"); for (bool r : {false, true}) for (const char* w : {"hide", "folder", "focus", "dialog", "filter", "outside"}) QTest::addRow("%s %s", w, r ? "right" : "left") << w << r; }
+    void q3Stuck() {
+        QFETCH(QString, w); QFETCH(bool, right); ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput()); if (w != "filter") QVERIFY(f.finish()); f.userScrollsTo(600); P p(f); const auto b = right ? Qt::RightButton : Qt::LeftButton;
+        QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString))), menus(f.photoGrid(), SIGNAL(contextRequested(double,double,int)));
+        QPoint at = mid(f, p, 0.42, 0.45); const QString x = p.at(at); p.press(at, b); const bool held = f.photoGrid()->property("pressIsHeld").toBool(); QPoint end = at;
+        if (w == "hide") { f.h->viewer.trigger("grid"); QTRY_VERIFY_WITH_TIMEOUT(!f.photoGrid()->isVisible(), 10000); }
+        if (w == "folder") { f.h->fileGrid.setDirectory(QDir::cleanPath(f.media.dir.path() + "/..")); QTRY_VERIFY_WITH_TIMEOUT(f.settled() && !f.placing(), 10000); f.userScrollsTo(600); }
+        if (w == "focus") { QWindowSystemInterface::handleFocusWindowChanged<QWindowSystemInterface::SynchronousDelivery>(nullptr); QTest::qWait(50); QWindowSystemInterface::handleFocusWindowChanged<QWindowSystemInterface::SynchronousDelivery>(p.w()); }
+        if (w == "dialog") { f.h->fileGrid.select(3); f.h->viewer.trigger("rename"); QTRY_VERIFY_WITH_TIMEOUT(f.h->window->property("modalOpen").toBool(), 10000); }
+        if (w == "filter") { f.h->fileGrid.setFilter("0", true); QTest::qWait(200); f.layOut(); }
+        if (w == "outside") end = QPoint(5, 5);
+        p.release(end, b); const bool after = f.photoGrid()->property("pressIsHeld").toBool(); const QStringList one = p.sel();
+        if (w == "hide") { f.h->viewer.trigger("grid"); QTRY_VERIFY_WITH_TIMEOUT(f.photoGrid()->isVisible() && !f.placing(), 10000); QTest::qWait(300); f.userScrollsTo(600); }
+        if (w == "dialog") { QTest::keyClick(p.w(), Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!f.h->window->property("modalOpen").toBool(), 10000); QTest::qWait(200); }
+        QMetaObject::invokeMethod(f.h->object("gridContextMenu"), "close"); QTest::qWait(300);
+        const bool stirred = stirs(f, p, "wheel", at); at = mid(f, p, 0.42, 0.45); P::clock += 5000; p.press(at); const bool mv = vmoving(f); const QString y = p.at(at); p.release(at);
+        qInfo().noquote() << "Q3" << QTest::currentDataTag() << "x" << nm(x) << "held" << held << "after" << after << "sel" << one << "menus" << menus.size() << "| next: stirred" << stirred << "moving under press" << mv << "y" << nm(y) << "sel" << p.sel() << "opened" << what(opened);
+        QVERIFY(!after); QCOMPARE(p.sel(), QStringList{nm(y)});
+    }
+    void q5Pushed_data() { QTest::addColumn<QString>("m"); QTest::newRow("tiles") << "tiles"; QTest::newRow("details") << "details"; }
+    void q5Pushed() {
+        QFETCH(QString, m); ArrivalFixture f; QVERIFY(f.startStepped(64)); QVERIFY(f.readyForInput()); QVERIFY(mode(f, m)); f.userScrollsTo(0); P p(f); QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
+        const QPoint at = mid(f, p, 0.42, 0.45); const QString x = p.at(at); p.press(at); QVERIFY(f.step(kHeldAfter + 64)); const bool gone = !cellForRow(f.view(), f.h->fileGrid.rowOf(x)); p.release(at);
+        QVariant t; QMetaObject::invokeMethod(f.photoGrid(), "deletionTargets", Q_RETURN_ARG(QVariant, t)); QStringList del; for (auto& s : t.canConvert<QJSValue>() ? t.value<QJSValue>().toVariant().toStringList() : t.toStringList()) del << nm(s);
+        const QStringList one = p.sel(); QVERIFY(f.step(kHeldAfter + 128)); const QStringList two = p.sel(); QTest::keyClick(p.w(), Qt::Key_Return);
+        qInfo().noquote() << "Q5" << m << "x" << nm(x) << "itemgone" << gone << "sel" << one << "delete" << del << "after a tick" << two << "Enter opens" << what(opened);
+        QCOMPARE(one, QStringList{nm(x)}); QCOMPARE(del, one); QCOMPARE(two, one); QCOMPARE(what(opened), nm(x));
+    }
+    void q6MenuTwice() {
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput()); QVERIFY(f.finish()); f.userScrollsTo(600); P p(f); QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString))); QObject* menu = f.h->object("gridContextMenu");
+        const QPoint a = mid(f, p, 0.1, 0.12); const QString x = p.at(a); p.click(a); P::clock += 5000; p.press(a, Qt::RightButton); p.release(a, Qt::RightButton); QTRY_VERIFY_WITH_TIMEOUT(menu->property("opened").toBool(), 10000);
+        QQuickItem* all = nullptr; QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, all), Q_ARG(int, 2)); QVERIFY(all); const QPoint at = all->mapToScene(QPointF(all->width() / 2, all->height() / 2)).toPoint(); P::clock += 5000;
+        p.click(at); QTRY_VERIFY_WITH_TIMEOUT(!menu->property("visible").toBool(), 10000); const int n = p.sel().size(); const QString y = p.at(at); p.click(at);
+        qInfo().noquote() << "Q6 x" << nm(x) << "under the menu item" << nm(y) << "after item" << n << "opened" << what(opened) << "sel" << p.sel().size() << p.sel().mid(0, 2);
+        QVERIFY(what(opened) != nm(x));
+    }
+    void q7TapStopTap() {
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput()); QVERIFY(f.finish()); f.userScrollsTo(600); P p(f); QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
+        const QPoint at = mid(f, p, 0.42, 0.45); const QString x = p.at(at); touch(p, at, QEventPoint::Pressed); touch(p, at, QEventPoint::Released); const QStringList one = p.sel();
+        QVERIFY(stirs(f, p, "flick", at)); QTest::qWait(150); touch(p, at, QEventPoint::Pressed); touch(p, at, QEventPoint::Released); const QStringList two = p.sel(); const QString y = p.at(at);
+        touch(p, at, QEventPoint::Pressed); touch(p, at, QEventPoint::Released); qInfo().noquote() << "Q7 x" << nm(x) << one << "stop" << two << "y" << nm(y) << "opened" << what(opened) << "sel" << p.sel();
+        QVERIFY(what(opened) != nm(x) || x == y);
+    }
+    void q8Access() {
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput()); QVERIFY(f.finish()); f.userScrollsTo(600); P p(f); QAccessible::setActive(true); const QPoint at = mid(f, p, 0.42, 0.45);
+        QAccessibleInterface* v = QAccessible::queryAccessibleInterface(f.view()); QVERIFY(v); const QPoint g = p.w()->mapToGlobal(at); auto* c = v->childAt(g.x(), g.y());
+        qInfo().noquote() << "Q8 child" << (c ? c->text(QAccessible::Name) : QString("none")) << "under" << nm(p.at(at)) << "children" << v->childCount(); QVERIFY(c && c->text(QAccessible::Name).startsWith(nm(p.at(at))));
+    }
+    void q9Bar() {
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput()); QVERIFY(f.finish()); f.userScrollsTo(600); P p(f); const QStringList before = p.sel(); QVERIFY(stirs(f, p, "flick", p.in(0.42, 0.45)));
+        const QPoint at = f.view()->mapToScene(QPointF(f.view()->width() - 3, f.view()->height() * 0.8)).toPoint(); p.press(at); const bool mv = vmoving(f); p.release(at); QTest::qWait(200);
+        qInfo().noquote() << "Q9 moving under bar press" << mv << "held" << f.photoGrid()->property("pressIsHeld").toBool() << "sel same" << (p.sel() == before); QCOMPARE(p.sel(), before);
+    }
+    void sSpeed() {
+        const int n = qEnvironmentVariableIntValue("A1R8_N"); const QString real = qEnvironmentVariable("A1R8_DIR"); if (!n) QSKIP("speed only");
+        Media media{1, QSize(64, 48)}; FakeFolder folder; folder.total = n; folder.name = [n](int i) { return (i % 50 == 7 ? QString("dir%1") : QString("f%1.dat")).arg(n - i, 7, 10, QChar('0')); };
+        SeamScope seam(real.isEmpty() ? &folder : nullptr, 2048); if (!real.isEmpty()) directory_scan::testSeam = {};
+        Harness h; QVERIFY(h.window); h.window->resize(1180, 780); h.viewer.setFilmstripVisible(false); h.viewer.open(media.path(0)); h.viewer.trigger("grid"); h.window->requestActivate();
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && !h.fileGrid.loading(), 60000); QTest::qWait(300);
+        const QString where = real.isEmpty() ? QDir::cleanPath(media.dir.path() + "/..") : real;
+        QElapsedTimer t, last, beat; qint64 firstRows = -1, frameGap = 0, beatGap = 0; int frames = 0, ticks = 0; QTimer timer; timer.setInterval(0);
+        QObject::connect(h.window, &QQuickWindow::frameSwapped, h.window, [&] { if (frames++) frameGap = std::max(frameGap, last.elapsed()); last.start(); });
+        QObject::connect(&timer, &QTimer::timeout, h.window, [&] { beatGap = std::max(beatGap, beat.elapsed()); beat.start(); });
+        QObject::connect(&h.fileGrid, &QAbstractItemModel::rowsInserted, h.window, [&] { ++ticks; if (firstRows < 0) firstRows = t.elapsed(); });
+        t.start(); last.start(); beat.start(); timer.start(); h.fileGrid.setDirectory(where);
+        QVERIFY(QTest::qWaitFor([&] { return !h.fileGrid.loading() && !h.fileGrid.arriving() && h.fileGrid.count() > 0 && h.fileGrid.directory().size(); }, 170000)); const qint64 done = t.elapsed(); timer.stop();
+        std::fprintf(stderr, "SPEED n=%d rows=%d first=%lld done=%lld longestBeat=%lld ticks=%d frames=%d\n", n, int(h.fileGrid.count()), firstRows, done, beatGap, ticks, frames);
+        qInfo() << "SPEED n" << n << "rows" << h.fileGrid.count() << "first" << firstRows << "done" << done << "longestBeat" << beatGap << "ticks" << ticks << "frames" << frames;
+    }
+    void q0Time() {
+        for (int i = 0; i < 4; ++i) { QElapsedTimer t; t.start(); { qint64 a, b, c, d; { ArrivalFixture f; QVERIFY(f.startStepped(1)); a = t.elapsed(); QVERIFY(f.readyForInput()); b = t.elapsed(); QVERIFY(f.finish()); c = t.elapsed(); f.userScrollsTo(600); P p(f); p.click(mid(f, p, 0.42, 0.45)); d = t.elapsed(); }
+            qInfo() << "Q0 start" << a << "input" << b - a << "finish" << c - b << "click" << d - c << "teardown" << t.elapsed() - d; } }
+    }

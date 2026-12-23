@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -175,6 +176,38 @@ private slots:
         QCOMPARE(ioChanges,2);                          // the launch lease, then the probe's
         QVERIFY(!client.active());
         QCOMPARE(activeJobs(),0);
+    }
+
+    void memoryAllowanceFollowsThePriority_data() {
+        constexpr quint64 M=1024*1024,G=1024*M;
+        QTest::addColumn<bool>("known");QTest::addColumn<quint64>("total");QTest::addColumn<quint64>("available");QTest::addColumn<quint64>("committable");
+        QTest::addColumn<quint64>("opened");QTest::addColumn<quint64>("prefetch");
+        QTest::newRow("no figures")<<false<<quint64(0)<<quint64(0)<<quint64(0)<<1280*M<<1024*M;
+        QTest::newRow("plenty")<<true<<32*G<<16*G<<32*G<<1280*M<<1024*M;
+        QTest::newRow("little free now")<<true<<16*G<<500*M<<8*G<<1280*M<<200*M;
+        QTest::newRow("small PC, little free")<<true<<4*G<<500*M<<8*G<<1024*M<<200*M;
+        QTest::newRow("commit low too")<<true<<16*G<<500*M<<600*M<<300*M<<200*M;
+        QTest::newRow("commit lower than the free share")<<true<<16*G<<2000*M<<600*M<<800*M<<800*M;
+        QTest::newRow("nothing left")<<true<<16*G<<quint64(0)<<quint64(0)<<quint64(0)<<quint64(0);
+    }
+    void memoryAllowanceFollowsThePriority() {
+        QFETCH(bool,known);QFETCH(quint64,total);QFETCH(quint64,available);QFETCH(quint64,committable);QFETCH(quint64,opened);QFETCH(quint64,prefetch);
+        const auto figures=known?std::optional(DecodeClient::MemoryFigures{total,available,committable}):std::nullopt;
+        QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Foreground,figures),opened);
+        QCOMPARE(DecodeClient::memoryAllowance(JobPriority::Prefetch,figures),prefetch);
+    }
+    void theProbeAsksForItsOwnPriority() { // the caller's check gets the allowance of the request that is running
+        for(const auto priority:{JobPriority::Foreground,JobPriority::Prefetch}) {
+            QObject owner;quint64 generation=1,offered=0;
+            DecodeClient client(&owner,[&]{return generation;});
+            DecodeClient::testMemory=DecodeClient::MemoryFigures{quint64(16)<<30,quint64(500)<<20,quint64(8)<<30};
+            const auto restore=qScopeGuard([]{DecodeClient::testMemory.reset();});
+            Record record;auto handlers=recording(client,record);
+            handlers.fits=[&](qint64,quint64 allowance){offered=allowance;return true;};
+            client.start(request("noack:red",1,priority),std::move(handlers));
+            QTRY_VERIFY_WITH_TIMEOUT(record.exitCode.has_value(),10000);
+            QCOMPARE(offered,priority==JobPriority::Foreground?quint64(1280)<<20:quint64(200)<<20);
+        }
     }
 
     void malformedLineIsRejected() {

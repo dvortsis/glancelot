@@ -16,6 +16,7 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QWindow>
 #include <atomic>
 #include <QtEndian>
 #include <memory>
@@ -81,6 +82,16 @@ Reply decodeWith(const QStringList& arguments,const QString& admit=QString()) {
     return reply;
 }
 
+const QString kNoRoomForFull=QStringLiteral("There isn't enough free memory for full detail. Close other programs, and it will appear by itself.");
+// Figures that the viewer sees instead of this PC's. The photo on screen may count on what Windows frees for it; a decode
+// beside it, or of a photo that is not on screen, may not.
+constexpr quint64 kMiB=1024*1024,kGiB=1024*kMiB;
+constexpr DecodeClient::MemoryFigures kAmplePc{16*kGiB,12*kGiB,12*kGiB},kBusyPc{16*kGiB,256*kMiB,8*kGiB},kFullPc{16*kGiB,256*kMiB,256*kMiB};
+struct MemoryScope { // declared after the Bench, whose own number it takes away
+    explicit MemoryScope(DecodeClient::MemoryFigures figures){DecodeLadder::instance().memoryLimit=0;DecodeClient::testMemory=figures;}
+    ~MemoryScope(){DecodeClient::testMemory.reset();}
+};
+
 // Large patches of saturated and neutral colours, each different, plus a gradient: a turn, a mirror, a shift or a change
 // of colour shows in the mean difference. No hard edges between far colours inside a patch.
 QImage photo(QSize size) {
@@ -142,6 +153,7 @@ class DecodeTierTests : public QObject {
         QList<QPointer<QProcess>> workers;
         int overlaps{},revisions{};
         QList<QStringList> arguments; // of each decode
+        std::function<void(const QString& purpose)> starting;
         QStringList purposes;QList<QPointer<QProcess>> held; // every process in order; those for a pinned photo
         explicit Bench(bool ladder=true) {
             DecodeLadder::instance().enabled=ladder;DecodeLadder::instance().viewEdge=1024;
@@ -153,6 +165,7 @@ class DecodeTierTests : public QObject {
             hooks.decoderArguments={"--fixture-config",control.filePath("worker.json")};
             hooks.workerStarted=[this](QProcess* process,const QString& purpose,const QString&) {
                 purposes<<purpose;
+                if(starting)starting(purpose);
                 if(purpose=="held")held.append(process);
                 if(purpose=="revision")++revisions;
                 if(purpose!="decode")return;
@@ -241,7 +254,7 @@ class DecodeTierTests : public QObject {
 
 private slots:
     void initTestCase() { QVERIFY(config.isValid());qputenv("GLANCELOT_CONFIG_DIR",config.path().toUtf8()); }
-    void cleanup() { DecodeLadder::instance()={};QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(),0,kDeadline); }
+    void cleanup() { DecodeClient::testMemory.reset();DecodeLadder::instance()={};QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(),0,kDeadline); }
 
     // ---- the decoder process ----
 
@@ -601,6 +614,94 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal()&&bench.idle(),kDeadline);
         QCOMPARE(bench.applied,(QStringList{"fit","full"}));                 // the full detail came after the Fit instead
     }
+    // PR 55 lets the photo on screen use memory that Windows would have to free. The decode beside its Fit must not.
+    void besideOnlyInSpareMemory_data() {
+        QTest::addColumn<bool>("busy");QTest::newRow("ample memory")<<false;QTest::newRow("little free memory")<<true;
+    }
+    void besideOnlyInSpareMemory() {
+        QFETCH(bool,busy);
+        Bench bench;DecodeLadder::instance().beside=true;const MemoryScope memory(busy?kBusyPc:kAmplePc);
+        const auto go=bench.control.filePath("go"),admitted=bench.control.filePath("admitted");
+        QVERIFY(QDir().mkpath(admitted));                                   // a file for every decode that got its memory
+        QVERIFY(bench.start(Bench::large({{"markerDir",admitted},{"tiers",QJsonObject{{"fit",QJsonObject{{"holdMarker",go}}}}}})));
+        const auto decodes=[&]{return QDir(admitted).entryList(QDir::Files).size();};
+        bench.viewer->open(bench.path("a.jpg"));
+        if(busy)QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()==2&&(!bench.workers[1]||bench.workers[1]->state()==QProcess::NotRunning),kDeadline);
+        else QTRY_COMPARE_WITH_TIMEOUT(decodes(),2,kDeadline);
+        QCOMPARE(decodes(),busy?1:2);
+        QVERIFY(write(go,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);             // on a busy PC too, by the larger allowance
+        QCOMPARE(bench.applied,(QStringList{"fit","full"}));QCOMPARE(decodes(),2);
+        QVERIFY2(!bench.viewer->status().contains("memory"),qPrintable(bench.viewer->status()));
+    }
+
+    // The first step shows, full detail is refused, and it comes with the allowance of an opened photo once that is enough.
+    void aBusyPcShowsTheFirstStepAndThenFullDetail_data() {
+        QTest::addColumn<bool>("beside");QTest::newRow("in turn")<<false;QTest::newRow("side by side")<<true;
+    }
+    void aBusyPcShowsTheFirstStepAndThenFullDetail() {
+        QFETCH(bool,beside);
+        Bench bench;DecodeLadder::instance().beside=beside;DecodeLadder::instance().memoryRetryMs=50;const MemoryScope memory(kFullPc);
+        QStringList told;
+        QVERIFY(bench.start(Bench::large()));
+        QObject::connect(bench.viewer.get(),&ViewerController::viewCommand,bench.viewer.get(),[&](const QString& id){if(id.endsWith("-failed"))told<<id;});
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("fit"));QCOMPARE(bench.viewer->image().size(),QSize(1024,768));
+        QCOMPARE(bench.viewer->status(),QString("Scaled preview: there isn't enough free memory for full detail."));
+        ImageCanvas canvas;canvas.setSize({800,600});canvas.setPhoto(bench.viewer->photo());canvas.zoomTo(1);
+        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->status(),kNoRoomForFull,kDeadline);
+        DecodeClient::testMemory=kBusyPc;                                    // still too little for the strict number
+        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->imageTier(),QString("full"),kDeadline);
+        QVERIFY2(!bench.viewer->status().contains("memory"),qPrintable(bench.viewer->status()));
+        QCOMPARE(told,QStringList());                                       // a scaled photo is never a failed open
+    }
+
+    // Its file changes while the photo on screen is scaled for lack of memory.
+    void aScaledPhotoWhoseFileChanges_data() {
+        QTest::addColumn<bool>("readable");QTest::newRow("a new version")<<true;QTest::newRow("a version that can't be read")<<false;
+    }
+    void aScaledPhotoWhoseFileChanges() {
+        QFETCH(bool,readable);
+        Bench bench;DecodeLadder::instance().memoryRetryMs=50;const MemoryScope memory(kFullPc);
+        bool looked=false;bench.hooks.pending=[&](const fs_watch::Observation&){looked=true;};
+        QVERIFY(bench.start(Bench::large({{"color","red"}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg")&&looked,kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("fit"));
+        QVERIFY(bench.script(readable?Bench::large({{"color","blue"},{"sourceToken",token('b')}}):Bench::large({{"dieAt","attached"}})));
+        QVERIFY(write(bench.path("a.jpg"),"another version"));
+        if(readable)QTRY_VERIFY_WITH_TIMEOUT(centre(*bench.viewer)==QColor(Qt::blue)&&bench.done("a.jpg"),kDeadline);
+        else {
+            QTRY_VERIFY2_WITH_TIMEOUT(bench.viewer->status().startsWith("This photo changed on disk"),qPrintable(bench.viewer->status()),kDeadline);
+            QCOMPARE(centre(*bench.viewer),QColor(Qt::red));QVERIFY(!bench.viewer->imageReady()); // the old picture stays
+        }
+        QCOMPARE(bench.viewer->imageTier(),QString("fit"));
+        DecodeClient::testMemory=kAmplePc;
+        if(!readable) { // full detail of the old version can't come any more; the next version starts over
+            QVERIFY(bench.script(Bench::large({{"color","blue"},{"sourceToken",token('c')}})));
+            QVERIFY(write(bench.path("a.jpg"),"a third version, which can be read"));
+        }
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.viewer->imageTier()=="full"&&bench.done("a.jpg"),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));QCOMPARE(bench.viewer->image().size(),QSize(4096,3072));
+        QVERIFY2(!bench.viewer->status().contains("memory")&&!bench.viewer->status().contains("changed on disk"),qPrintable(bench.viewer->status()));
+    }
+
+    // Not even the first step has room: the error shows, and the photo then opens by itself, in both steps.
+    void aPhotoWithoutRoomForItsFirstStepOpensLater() {
+        Bench bench;const MemoryScope memory({16*kGiB,8*kMiB,8*kMiB});
+        QWindow window;window.resize(200,100);window.show();                 // off screen; nothing is read for a window that nobody sees
+        QVERIFY(bench.start(Bench::large()));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.viewer->loading()&&bench.idle(),kDeadline);
+        QVERIFY(!bench.viewer->imageReady());QVERIFY(bench.viewer->image().isNull());QCOMPARE(bench.applied,QStringList());
+        QVERIFY2(bench.viewer->status().contains("it will open by itself"),qPrintable(bench.viewer->status()));
+        DecodeClient::testMemory=kBusyPc;
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+        QCOMPARE(bench.applied,(QStringList{"fit","full"}));
+        QVERIFY2(!bench.viewer->status().contains("memory"),qPrintable(bench.viewer->status()));
+    }
+
     void besideAStepAwayLeavesNothing() {
         Bench bench;DecodeLadder::instance().beside=true;
         const auto held=QJsonObject{{"holdMarker",bench.control.filePath("never")}};
@@ -819,12 +920,12 @@ private slots:
         QVERIFY(bench.viewer->status().startsWith("Scaled preview"));     // the view has all the pixels it needs
         const auto workers=bench.workers.size();
         canvas.zoomTo(1);
-        QTRY_VERIFY2_WITH_TIMEOUT(bench.viewer->status().startsWith("Insufficient memory"),qPrintable(bench.viewer->status()),kDeadline);
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.viewer->status()==kNoRoomForFull,qPrintable(bench.viewer->status()),kDeadline);
         QCOMPARE(bench.workers.size(),workers);                            // there is no more memory yet: nothing was started
         ladder.memoryLimit=whole*4+fit;
         canvas.zoomTo(1.5);
         QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->imageTier(),QString("full"),kDeadline);
-        QVERIFY2(!bench.viewer->status().startsWith("Insufficient"),qPrintable(bench.viewer->status()));
+        QVERIFY2(!bench.viewer->status().contains("free memory"),qPrintable(bench.viewer->status()));
     }
 
     void copyWaitsForFullDetail() {
@@ -1055,6 +1156,43 @@ private slots:
         QVERIFY(bench.overlaps<=(beside?2:0)); // side by side, each Full meets its own Fit and nothing else
     }
 
+    // That refresh took the place of the full detail. When it fails, the photo stays, and its full detail comes after all.
+    void aRefreshThatFailsLeavesFullToCome_data() {
+        QTest::addColumn<bool>("memory");QTest::newRow("no memory")<<true;QTest::newRow("the decoder dies")<<false;
+    }
+    void aRefreshThatFailsLeavesFullToCome() {
+        QFETCH(bool,memory);
+        Bench bench;const auto go=bench.control.filePath("go");auto scan=std::make_shared<Gate>();
+        holdFirstScan(bench.hooks,scan,bench.media.path());
+        const auto unblock=qScopeGuard([scan]{scan->release.store(true);});
+        DecodeLadder::instance().memoryRetryMs=600000;
+        const MemoryScope figures(memory?kAmplePc:kFullPc);                  // or full detail was refused, and nothing is on its way
+        QVERIFY(bench.start(Bench::large({{"color","red"},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        if(memory)QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.workers.size()==2&&IoScheduler::instance().admittedBytes()>1024*768*4,kDeadline);
+        else QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("fit"));QCOMPARE(bench.workers.size(),2);
+        QGuiApplication::clipboard()->setText("before");
+        if(memory)QVERIFY(bench.viewer->copyImageBitmap());
+        const auto good=Bench::large({{"color","blue"}});
+        const auto begun=bench.control.filePath("begun");QVERIFY(QDir().mkpath(begun));
+        if(memory) {
+            QVERIFY(bench.script(good));
+            DecodeClient::testMemory=DecodeClient::MemoryFigures{16*kGiB,8*kMiB,8*kMiB};
+            bench.starting=[&](const QString&){if(bench.workers.size()==3)DecodeClient::testMemory=kAmplePc;}; // the one after the refresh
+        } else QVERIFY(bench.script(Bench::large({{"tiers",QJsonObject{{"fit",QJsonObject{{"dieAt","attached"}}},
+            {"full",QJsonObject{{"markerDir",begun},{"holdMarker",bench.control.filePath("never")}}}}}})));
+        if(!memory)DecodeClient::testMemory=kAmplePc;
+        bench.applied.clear();scan->release.store(true);
+        if(!memory) { // the refresh's Fit dies, and then the full decode that takes its place
+            QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()==4&&QDir(begun).entryList(QDir::Files).size()==1,kDeadline);
+            QVERIFY(bench.script(good));bench.workers[3]->kill();
+        }
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.done("a.jpg")&&bench.viewer->imageTier()=="full",qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));QCOMPARE(bench.applied,QStringList{"full"});
+        if(memory)QCOMPARE(QGuiApplication::clipboard()->image().size(),QSize(4096,3072)); // and the copy that waited for it
+    }
+
     // A decoder that has delivered the full photo but lives on: the refresh starts when it is gone, and never beside it.
     void aRefreshWaitsForADecoderThatHasDelivered() {
         Bench bench;auto scan=std::make_shared<Gate>();
@@ -1264,7 +1402,7 @@ private slots:
         ImageCanvas canvas;canvas.setSize({600,400});canvas.setPhoto(bench.reference());
         const auto status=bench.viewer->status();
         canvas.actualSize();
-        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->status(),QString("Insufficient memory headroom for this image. Close other images or try a smaller file."),kDeadline);
+        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->status(),kNoRoomForFull,kDeadline);
         // The attempt that the zoom asked for runs first, and is refused. Only a new try can bring the photo after that.
         bool attempted=false;QTimer::singleShot(0,bench.viewer.get(),[&]{attempted=true;});
         QTRY_VERIFY_WITH_TIMEOUT(attempted,kDeadline);
@@ -1272,6 +1410,25 @@ private slots:
         if(budget)DisplayManager::setImageBudgetBytes(limit);else ladder.memoryLimit=plenty;
         QTRY_VERIFY_WITH_TIMEOUT(bench.referenceIsWhole(),kDeadline); // by itself
         QCOMPARE(bench.viewer->status(),status);
+    }
+
+    // A pinned photo is not on screen, so it waits for memory that is free, also when that is gone by the time it is asked for.
+    void aPinnedPhotoTakesOnlySpareMemory_data() {
+        QTest::addColumn<bool>("late");QTest::newRow("before it starts")<<false;QTest::newRow("after it started")<<true;
+    }
+    void aPinnedPhotoTakesOnlySpareMemory() {
+        QFETCH(bool,late);
+        Bench bench;DecodeLadder::instance().memoryRetryMs=50;const MemoryScope memory(late?kAmplePc:kBusyPc);
+        if(late)bench.starting=[](const QString& purpose){if(purpose=="held")DecodeClient::testMemory=kBusyPc;};
+        QVERIFY(bench.pinFitAndLeave());
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);QCOMPARE(bench.viewer->imageTier(),QString("full")); // enough for this one
+        if(late)QTRY_VERIFY_WITH_TIMEOUT(bench.purposes.contains("held")&&!bench.heldRunning(),kDeadline);
+        ImageCanvas canvas;canvas.setSize({600,400});canvas.setPhoto(bench.reference());canvas.actualSize();
+        QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->status(),kNoRoomForFull,kDeadline);
+        QCOMPARE(bench.purposes.count("held"),late?1:0);QVERIFY(bench.reference().isScaled());
+        bench.starting={};DecodeClient::testMemory=kAmplePc;
+        QTRY_VERIFY_WITH_TIMEOUT(bench.referenceIsWhole(),kDeadline);        // by itself, and the message goes
+        QVERIFY2(!bench.viewer->status().contains("memory"),qPrintable(bench.viewer->status()));
     }
 
     // The photo on screen takes the memory back from a pinned one that runs on beside it.
