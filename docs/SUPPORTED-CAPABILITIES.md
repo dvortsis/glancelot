@@ -25,20 +25,73 @@ Each format needs a Qt image plugin:
 - **Hosted advisory Windows job.** The hosted job in `windows-gate.yml` installs `qtimageformats` too (EN-01, with EN-02's integration).
 - **Docker.** Since EN-02 the image installs `qtimageformats` with `qtbase`, `qtdeclarative`, `qtshadertools` and ICU (`Dockerfile`, `qt` stage), the `qt-runtime` stage checks the plugins against the same list, and the runtime stage checks that their libraries are present. `AnimationTests::testMultipageTiffNavigation` passes in the Docker build stage (`docs/verification/EN-02-REVIEW.md` on `claude/review-en-02`).
 
-The Windows and Docker columns below therefore match for formats.
+The two tables below hold for Windows and for the Docker browser desktop alike.
 
-| Format | Extensions | Windows | Docker browser desktop | Evidence and limits |
-| --- | --- | --- | --- | --- |
-| JPEG, PNG | `.jpg` `.jpeg` `.png` | Yes | Yes | EXIF orientation applied; embedded ICC profile converted to sRGB. Decoder acceptance (DECODE-01, state `integration`); Linux package smoke used PNG and JPEG. |
-| BMP | `.bmp` | Yes | Yes | `FormatTests::testBmpDecode` (`tests/format_tests.cpp`). |
-| GIF, still and animated | `.gif` | Yes | Yes | Playback with per-frame delays, speed 0.1x to 4x, loop and frame stepping: `AnimationTests::testAnimatedGifPlayback` (`tests/animation_tests.cpp`). |
-| WebP, still and animated | `.webp` | Expected (plugin present); **no decode test** | Expected (plugin present); **no decode test** | The extension is listed and the decoder allows it. No WebP fixture is decoded in any test. Animated WebP playback goes through the same code path as GIF but is **unverified**. |
-| APNG | `.apng` | **Unverified** | **Unverified** | The extension is listed. Qt's PNG reader decodes it, but no test shows that more than the first frame plays. |
-| TIFF, including multipage | `.tif` `.tiff` | Yes | Yes | Read by Qt's plugin, built with libtiff 4.7.2 (`cmake/TiffPlugin.cmake`): `tests/tiff_plugin_tests.cpp` covers uncompressed, LZW, ZIP and PackBits files, 8 and 16 bits, black and white, and CMYK. JPEG-compressed TIFF is not supported. Multipage TIFF opens as pages with no invented timing: `AnimationTests::testMultipageTiffNavigation`, which runs on Windows and in the Docker build. |
-| TGA | `.tga` | Expected (plugin present); **no decode test** | Expected (plugin present); **no decode test** | Extension and allowlist only. |
-| RAW camera files (embedded preview only) | `.dng` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.sr2` `.raf` `.orf` `.rw2` `.pef` `.iiq` | Yes, preview only | Yes, preview only | Glancelot shows the largest embedded JPEG preview, not the developed RAW data (`src/app/raw_preview.cpp`). Tests use synthetic TIFF-structured and scanned fixtures, plus missing-preview and malformed inputs (`tests/format_tests.cpp`; `docs/verification/FORMAT-02.md`). No real camera files are tested; the per-camera matrix in FMT-06 is open. |
-| ICO, WBMP | `.ico` `.wbmp` | **No** | **No** | The decoder accepts the content, but the extensions are not on the navigation allowlist, so these files do not appear in folders, the grid or the filmstrip. Opening one directly is untested. |
-| HEIC, AVIF, JPEG XL, QOI, EXR, PSD, archives, video | — | No | No | Not implemented (FMT-04, FMT-05 and later rows in REQUIREMENTS.md). |
+### Formats and variants
+
+Every row is tested. A file name is a fixture that `scripts/generate-fixture.py --formats` writes. `tests/format_fixture_tests.cpp` decodes it in the decoder process, as a photo and as a thumbnail, and checks its size and pixels. It also checks every frame, delay and page the way the viewer plays them. The other names are tests in `tests/`. `scripts/ci/check_capabilities.py` compares both tables with `tests/format-fixtures.json` on every pull request.
+
+| Format | Extensions | Variant | Fixture or test |
+| --- | --- | --- | --- |
+| JPEG | `.jpg` `.jpeg` | Grey | `jpeg-grey.jpg` |
+| JPEG | `.jpg` `.jpeg` | Colour, full and half colour resolution | `jpeg-colour.jpg`, `jpeg-colour-420.jpeg` |
+| JPEG | `.jpg` `.jpeg` | Progressive | `jpeg-progressive.jpg` |
+| JPEG | `.jpg` `.jpeg` | ICC profile, converted to sRGB | `jpeg-icc.jpg` |
+| JPEG | `.jpg` `.jpeg` | EXIF orientation | `AcceptanceTests::jpegOrientationApplied` |
+| PNG | `.png` | Grey: 1, 2, 4, 8 and 16 bits | `png-grey-1.png`, `png-grey-2.png`, `png-grey-4.png`, `png-grey-8.png`, `png-grey-16.png` |
+| PNG | `.png` | Colour: 8 and 16 bits | `png-colour-8.png`, `png-colour-16.png` |
+| PNG | `.png` | Palette: 1, 2, 4 and 8 bits | `png-palette-1.png`, `png-palette-2.png`, `png-palette-4.png`, `png-palette-8.png` |
+| PNG | `.png` | Alpha channel: grey and colour, 8 and 16 bits | `png-alpha-8.png`, `png-alpha-16.png`, `png-grey-alpha-8.png`, `png-grey-alpha-16.png` |
+| PNG | `.png` | Transparent colours without an alpha channel | `png-transparent-palette.png`, `png-transparent-grey.png`, `png-transparent-colour.png` |
+| PNG | `.png` | Interlaced | `png-interlaced.png` |
+| PNG | `.png` | ICC profile, converted to sRGB | `png-icc.png` |
+| BMP | `.bmp` | Palette: 1, 4 and 8 bits | `bmp-palette-1.bmp`, `bmp-palette-4.bmp`, `bmp-palette-8.bmp` |
+| BMP | `.bmp` | Run-length: 8 bits | `bmp-run-length.bmp` |
+| BMP | `.bmp` | Colour: 16, 24 and 32 bits | `bmp-colour-16.bmp`, `bmp-colour-565.bmp`, `bmp-colour-24.bmp`, `bmp-colour-32.bmp` |
+| BMP | `.bmp` | Alpha channel | `bmp-alpha.bmp` |
+| GIF | `.gif` | Still, with and without interlacing | `gif-still.gif`, `gif-interlaced.gif` |
+| GIF | `.gif` | Transparent colour | `gif-transparent.gif` |
+| GIF | `.gif` | Animated | `gif-animated.gif` |
+| WebP | `.webp` | Lossless, with and without alpha | `webp-lossless.webp`, `webp-lossless-alpha.webp` |
+| WebP | `.webp` | Lossy, with and without alpha | `webp-lossy.webp`, `webp-lossy-alpha.webp` |
+| WebP | `.webp` | Animated | `webp-animated.webp` |
+| APNG | `.apng` | First picture only, as a still | `apng-first-picture.apng` |
+| TIFF | `.tif` `.tiff` | Uncompressed, LZW, ZIP and PackBits | `tiff-uncompressed.tif`, `tiff-lzw.tif`, `tiff-lzw-predictor.tif`, `tiff-zip.tif`, `tiff-packbits.tif` |
+| TIFF | `.tif` `.tiff` | Tiles | `tiff-tiles.tif` |
+| TIFF | `.tif` `.tiff` | Grey: 8 and 16 bits | `tiff-grey-8.tif`, `tiff-grey-16-little-endian.tif`, `tiff-grey-16-big-endian.tif` |
+| TIFF | `.tif` `.tiff` | Colour: 16 bits | `tiff-colour-16-little-endian.tif`, `tiff-colour-16-big-endian.tif` |
+| TIFF | `.tif` `.tiff` | Palette: 8 bits | `tiff-palette.tif` |
+| TIFF | `.tif` `.tiff` | Black and white | `tiff-black-is-zero.tif`, `tiff-white-is-zero.tif` |
+| TIFF | `.tif` `.tiff` | Alpha channel | `tiff-alpha.tif` |
+| TIFF | `.tif` `.tiff` | Orientation | `tiff-turned.tif` |
+| TIFF | `.tif` `.tiff` | Several pages | `tiff-pages.tiff` |
+| TGA | `.tga` | Uncompressed colour: 16, 24 and 32 bits, version 2 | `FormatTests::testTgaPictures` |
+| RAW | `.dng` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.sr2` `.raf` `.orf` `.rw2` `.pef` `.iiq` | Largest embedded JPEG preview | `raw-preview.dng`, `raw-preview.cr2`, `raw-preview.cr3`, `raw-preview.nef`, `raw-preview.nrw`, `raw-preview.arw`, `raw-preview.sr2`, `raw-preview.raf`, `raw-preview.orf`, `raw-preview.rw2`, `raw-preview.pef`, `raw-preview.iiq` |
+| RAW | `.dng` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.sr2` `.raf` `.orf` `.rw2` `.pef` `.iiq` | EXIF orientation of the preview | `raw-preview-turned.arw` |
+
+### Known gaps
+
+These files have a fixture too, and the test expects them to fail until the gap is closed.
+
+| Format | Variant | What happens | Fixture |
+| --- | --- | --- | --- |
+| JPEG | CMYK | Does not open | `jpeg-cmyk.jpg`, `jpeg-ycck.jpg` |
+| PNG | EXIF orientation | Shown as stored, not turned | `png-turned.png` |
+| BMP | Top row first | Does not open | `bmp-top-down.bmp` |
+| APNG | Animated | Only the first picture is shown | `apng-animated.apng` |
+| TIFF | CMYK | Does not open | `tiff-cmyk.tif` |
+| TIFF | Uncompressed tiles whose size is not a multiple of 1,024 bytes | Does not open | `tiff-tiles-of-768-bytes.tif` |
+| RAW | Largest preview in the only linked directory (SubIFD) | A smaller preview is shown | `raw-one-linked-directory.nef` |
+
+More about these formats:
+
+- **All fixtures are generated.** No real camera files are tested, so no camera model is named here. The per-camera matrix in FMT-06 is open.
+- **RAW:** Glancelot shows an embedded JPEG preview, not the developed RAW data (`src/app/raw_preview.cpp`). A file without a preview gives an error (`FormatTests::testRawAbsentPreview`).
+- **TIFF:** read by Qt's plugin, built with libtiff 4.7.2 (`cmake/TiffPlugin.cmake`). JPEG-compressed TIFF is not supported. Pages have no invented timing (`AnimationTests::testMultipageTiffNavigation`).
+- **TGA:** the file needs the version 2 footer. RLE, grey, colour-mapped, right-to-left, interleaved and premultiplied files, and files with an image ID, are refused (`FormatTests::testTgaRefused`).
+- **Playback:** speed from 0.1x to 4x, loop and frame stepping (`tests/animation_tests.cpp`).
+- **ICO and WBMP** (`.ico`, `.wbmp`) are not supported: they do not appear in folders, the grid or the filmstrip.
+- **HEIC, AVIF, JPEG XL, QOI, EXR, PSD, archives and video** are not implemented (FMT-04, FMT-05 and later rows in REQUIREMENTS.md).
 
 Known format limits, from the UX audit of `6cc87ee` (`docs/verification/AUDIT-UX-6cc87ee.md`):
 
@@ -134,7 +187,7 @@ See [DOCKER.md](DOCKER.md) for setup.
 - **Settings.** Settings and each window's last folder and photo live in the `glancelot-config` volume. Resume after recreating the container is unverified.
 - **One shared desktop.** All browser clients share one desktop and one viewer session. Browser file upload and drag-in are not implemented.
 - **Fixed desktop size.** The remote desktop has a fixed size (`GLANCELOT_DESKTOP_SIZE`, 560x400 to 3840x2160) and renders with Mesa software OpenGL. Physical-pixel zoom, colour accuracy and refresh rate are not meaningful through this route.
-- **WebP, TIFF and TGA.** The image includes Qt's `qtimageformats` module (EN-02); multipage TIFF is tested in the Docker build, WebP and TGA have no decode test on any platform. See [Image formats](#image-formats).
+- **WebP, TIFF and TGA.** The image includes Qt's `qtimageformats` module (EN-02); all three are tested in the Docker build. See [Image formats](#image-formats).
 - **Authentication.** Only classic VNC password authentication is offered. It does not encrypt traffic. Use a trusted LAN or VPN, or a reverse proxy with authenticated HTTPS.
 - **Unverified container behaviour.** Not verified: pixel-level browser clicks, `docker compose` itself, resume after container recreation, Unraid, ARM and GPU acceleration (DOCKER-BROWSER-01 in the work queue; `docs/verification/DOCKER-BROWSER.md`).
 
