@@ -1,6 +1,5 @@
 #include "diagnostics.hpp"
 #include "file_lock.hpp"
-#include "glancelot/navigation.hpp"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -1146,10 +1145,15 @@ QString detail::reducePaths(const QString& message, bool windowsNames) {
     return kept.isEmpty() ? QStringLiteral("[text removed]") : kept + QStringLiteral(" [rest removed]");
 }
 
+// The same as isSupportedImage(), which a test checks. Its library would add the 2.5 MB buffer of the performance trace to
+// the decoder, and about 3 ms to every start of it.
+constexpr QStringView kPhotoTypes[] = {
+    u"gif", u"webp", u"apng", u"jpg", u"jpeg", u"png", u"bmp", u"tga", u"tif", u"tiff", u"dng", u"cr2", u"cr3",
+    u"nef", u"nrw", u"arw", u"sr2", u"raf", u"orf", u"rw2", u"pef", u"iiq"};
+
 QString forLog(const QString& path) {
     const QString type = path.mid(path.lastIndexOf(u'.') + 1).toLower();
-    for (const QChar c : type) if (c.unicode() > 127 || !c.isLetterOrNumber()) return QStringLiteral("<path>");
-    if (type.size() == path.size() || !isSupportedImage("x." + type.toStdString())) return QStringLiteral("<path>");
+    if (type.size() == path.size() || std::find(std::begin(kPhotoTypes), std::end(kPhotoTypes), type) == std::end(kPhotoTypes)) return QStringLiteral("<path>");
     return QStringLiteral("<path %1>").arg(type); // no dot, or reducePaths() takes it for a name
 }
 

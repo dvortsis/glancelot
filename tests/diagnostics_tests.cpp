@@ -452,13 +452,16 @@ private slots:
     }
     // Every format the app opens, from its own list: each extension of up to four letters and digits, and "x.<extension>".
     void everyFormatIsRecognised() {
-        QStringList formats;
+        QStringList formats, different;
         const QString characters = "abcdefghijklmnopqrstuvwxyz0123456789";
         std::function<void(const std::string&)> visit = [&](const std::string& start) {
-            if (!start.empty() && glancelot::isSupportedImage("x." + start)) formats.append(QString::fromStdString(start));
+            const bool supported = !start.empty() && glancelot::isSupportedImage("x." + start);
+            if (supported) formats.append(QString::fromStdString(start));
+            if (supported != (forLog("x." + QString::fromStdString(start)) != "<path>")) different.append(QString::fromStdString(start));
             if (start.size() < 4) for (const QChar c : characters) visit(start + c.toLatin1());
         };
         visit({});
+        QCOMPARE(different, QStringList()); // forLog() has a list of its own
         for (const char* known : {"jpg", "apng", "webp", "tiff", "cr3", "sr2"}) QVERIFY2(formats.contains(known), known);
         const QStringList names{"Secret", "Ben's cat", "Secret plan B:final", "my Secret holiday", "Secret.trip.2024", "Trip: Secret", QString::fromUtf8("Käthe 配置 Жук"),
             "Secret 'n' roll", "First\nSecret half", "Secret " + QString(5000, 'x'), "Secret (1)", "100% Secret"};
@@ -570,6 +573,12 @@ private slots:
         for (qsizetype i = 0; i < lines.size(); ++i)
             QVERIFY2(lines[i].contains(" E glancelot.files: error " + QByteArray::number(6000 - lines.size() + i) + " x"), lines[i].constData());
         QVERIFY(lines.size() > 1000);
+    }
+    // The code of the performance trace costs 3 ms at each start of the decoder, so it must not come in through this library.
+    void theDecoderStaysSmall() {
+        const auto bytes = content(GLANCELOT_DECODER_PATH);
+        QVERIFY(bytes.contains("GLANCELOT_DIAGNOSTICS_DIR"));
+        QVERIFY(!bytes.contains("GLANCELOT_PERF_TRACE"));
     }
     void theDecodersLogIsSmaller() {
         QTemporaryDir dir;

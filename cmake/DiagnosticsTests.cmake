@@ -1,8 +1,9 @@
 # DIAG: the local log and crash file (docs/DIAGNOSTICS.md) and their tests. Included from the root CMakeLists.txt inside
-# the GLANCELOT_BUILD_VIEWER block. A library of its own, so any target can use the log categories.
+# the GLANCELOT_BUILD_VIEWER block. A library of its own, so any target can use the log categories. Not linked to
+# glancelot_core, which slows down every start of the decoder.
 add_library(glancelot_diagnostics STATIC src/app/diagnostics.cpp src/app/diagnostics.hpp)
 target_include_directories(glancelot_diagnostics PUBLIC src/app)
-target_link_libraries(glancelot_diagnostics PUBLIC Qt6::Core PRIVATE glancelot_core Threads::Threads)
+target_link_libraries(glancelot_diagnostics PUBLIC Qt6::Core PRIVATE Threads::Threads)
 if(MSVC)
   target_compile_options(glancelot_diagnostics PRIVATE /W4 /permissive- /utf-8)
 else()
