@@ -447,16 +447,12 @@ private slots:
         QTemporaryDir dir;
         LogFile log(dir.path() + "/diagnostics");
         const QString path = dir.path() + "/diagnostics/glancelot.log";
+        const QString full = dir.path() + "/diagnostics/glancelot.1.log";
+        // Fill it with lines until it moves on, one by one near the end, and put the full file back in its place.
         const QByteArray line = QByteArray(99, 'x') + '\n';
-        qint64 size = 0;
-        do { size = QFileInfo(path).size(); QVERIFY(log.append(QList<QByteArray>(20, line))); } while (QFileInfo(path).size() > size);
-        // It moved on. Fill the new one with single lines, up to the last that fits.
-        while (!QFileInfo::exists(dir.path() + "/diagnostics/glancelot.2.log")) {
-            const qint64 now = QFileInfo(path).size();
-            if (now + 2 * line.size() > LogLimits{}.fileBytes - 1024) break;
-            QVERIFY(log.append(QList<QByteArray>(std::min<qint64>(20, (LogLimits{}.fileBytes - 1024 - now) / line.size()), line)));
-        }
-        QVERIFY(QFileInfo(path).size() > LogLimits{}.fileBytes - 1024 - 200);
+        while (!QFileInfo::exists(full)) QVERIFY(log.append(QList<QByteArray>(QFileInfo(path).size() < LogLimits{}.fileBytes - 8192 ? 40 : 1, line)));
+        QVERIFY(QFile::remove(path) && QFile::rename(full, path));
+        QVERIFY(QFileInfo(path).size() > LogLimits{}.fileBytes - 8192);
         QVERIFY(sameCrash(runChild(dir.path(), "crash-address", kAddress), "access"));
         QVERIFY2(lastLine(dir.path()).contains(": details in app-crash-1."), lastLine(dir.path()).constData());
         QVERIFY(QFileInfo(path).size() <= LogLimits{}.fileBytes);
