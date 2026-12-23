@@ -399,6 +399,9 @@ private slots:
         QTest::newRow("raised, but still Fit")<<large({{"tiers",QJsonObject{{"full",QJsonObject{{"echoTier","fit"}}}}}})<<true<<tier;
         QTest::newRow("larger than the bucket")<<large({{"resultWidth",2048},{"resultHeight",1536}})<<false<<tier;
         QTest::newRow("another photo after the probe")<<large({{"decodedSourceWidth",5000}})<<false<<tier;
+        QTest::newRow("another \"final\" than its tier")<<large({{"decodedFinal",true}})<<false<<tier;
+        QTest::newRow("a Fit on its side")<<large({{"decodedSwapped",true}})<<false<<int(DecodeFailure::InvalidGeometry);
+        QTest::newRow("a Full on its side")<<large({{"decodedSwapped",true}})<<true<<int(DecodeFailure::InvalidGeometry);
         QTest::newRow("a photo out of bounds")<<large({{"width",40000}})<<false<<tier;
         QTest::newRow("raised over the limit")<<large({{"width",16384},{"height",16384}})<<true<<int(DecodeFailure::InvalidAllocation);
     }
@@ -433,6 +436,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.idle(),kDeadline);
         QCOMPARE(bench.applied,QStringList{"full"});QCOMPARE(bench.workers.size(),1);QVERIFY(bench.viewer->imageFinal());
         QCOMPARE(bench.viewer->image().size(),QSize(4096,3072));QCOMPARE(bench.viewer->imageWidth(),4096);
+    }
+
+    void aResultThatComesTwiceIsDropped() {
+        Bench bench(false);QVERIFY(bench.start(Bench::large({{"color","red"},{"repeatColor","blue"}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.idle(),kDeadline); // it ends after the second was answered
+        QCOMPARE(bench.applied,QStringList{"full"});QCOMPARE(centre(*bench.viewer),QColor(Qt::red));QCOMPARE(bench.workers.size(),1);
     }
 
     void aRawFileIsAFinalPreview() {

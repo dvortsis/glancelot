@@ -143,6 +143,7 @@ private:
     DecodeTier admittedTier{DecodeTier::Full};
     int admittedEdge{};
     QSize admittedSource;
+    QSize admittedSize;                // of the picture itself
     QByteArray output;
     QTimer deadline;
 };

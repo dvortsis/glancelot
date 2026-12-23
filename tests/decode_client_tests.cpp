@@ -56,6 +56,7 @@ int fakeWorker(int argc,char** argv) {
     QCoreApplication app(argc,argv);
     const QString scenario=QString::fromLocal8Bit(argv[2]);
     if(scenario=="malformed"){send(QByteArray("this is not json\n"));return waitForParent();}
+    if(scenario=="array"){send(QByteArray("[1,2]\n"));return waitForParent();}
     if(scenario=="oversized"){send(QByteArray(int(DecodeClient::kMaxControlBytes)+1,'x')+'\n');return waitForParent();}
     // A worker from before the protocol had a version, given arguments it doesn't know; and one from a later version.
     if(scenario=="unversioned"){send(QJsonObject{{"phase","error"},{"error","Expected one image path."}},0);return 1;}
@@ -187,6 +188,15 @@ private slots:
         QVERIFY(!client.active());
     }
 
+    void aLineThatIsNoObjectIsRejected() {
+        QObject owner;
+        DecodeClient client(&owner,[]{return quint64(1);});
+        Record record;
+        client.start(request("array",1),recording(client,record));
+        QTRY_VERIFY_WITH_TIMEOUT(record.failure.has_value(),10000);
+        QCOMPARE(int(*record.failure),int(DecodeFailure::InvalidResponse));
+    }
+
     void oversizedLineIsRejected() {
         QObject owner;quint64 generation=1;
         DecodeClient client(&owner,[&]{return generation;});
@@ -313,7 +323,20 @@ private slots:
         QCOMPARE(int(workers.size()),kRounds);
         QTRY_VERIFY_WITH_TIMEOUT(std::all_of(workers.begin(),workers.end(),[](const Watched& w){return w.gone();}),10000);
         QTRY_COMPARE_WITH_TIMEOUT(owner.findChildren<QProcess*>().size(),0,10000);
-        QCOMPARE(activeJobs(),0);
+        QTRY_COMPARE_WITH_TIMEOUT(activeJobs(),0,10000); // each lease goes back when the event loop hears of its process's end
+    }
+
+    // The refusal belongs to the session that asked. The one that the handler started must not hear of it.
+    void aRefusalNeverReachesTheSessionStartedMeanwhile() {
+        QObject owner;
+        DecodeClient client(&owner,[]{return quint64(1);});
+        Record first,next;
+        auto handlers=recording(client,first);
+        handlers.fits=[&](qint64,quint64){client.start(request("decode:red",1),recording(client,next));return false;};
+        client.start(request("decode:blue",1),std::move(handlers));
+        QTRY_VERIFY_WITH_TIMEOUT(next.pixels.has_value()||next.failure.has_value(),10000);
+        QVERIFY(!next.failure);QCOMPARE(next.colour,QString("red"));QCOMPARE(first.calls,0);
+        QTRY_VERIFY_WITH_TIMEOUT(next.exitCode.has_value(),10000);
     }
 
     void anotherProtocolVersionIsNamed_data() {

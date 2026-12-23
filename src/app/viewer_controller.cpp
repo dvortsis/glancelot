@@ -453,10 +453,17 @@ struct ViewerController::Private {
                             quietDecode=background;decode(path,token);
                         };
                         cacheReuseAllowed=false;
-                        if(refinementPending&&decodeClient.active()) { // its Full first gives back its memory
-                            decodeClient.cancel([this,refresh]{notifyIoStatsChanged();refresh();});
-                            cancel();refinementPending=true;copyRequest=copying;
-                        } else {cancel();copyRequest=copying;refresh();}
+                        // The decoders before it end first, also one that has delivered its picture and is only on its way
+                        // out: a refresh never runs beside what it replaces.
+                        const auto left=std::make_shared<int>(0);
+                        const bool refining=refinementPending;
+                        for(auto* client:{&decodeClient,&fullClient}) {
+                            if(!client->active())continue;
+                            ++*left;
+                            client->cancel([this,refresh,left]{notifyIoStatsChanged();if(--*left==0)refresh();});
+                        }
+                        cancel();refinementPending=refining;copyRequest=copying;
+                        if(*left==0)refresh();
                     }
                 }
             }

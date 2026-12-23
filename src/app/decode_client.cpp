@@ -143,8 +143,9 @@ void DecodeClient::readOutput(QProcess* candidate) {
         const auto newline=output.indexOf('\n');
         const auto line=output.left(newline);output.remove(0,newline+1);
         QJsonParseError parse;
-        const auto message=QJsonDocument::fromJson(line,&parse).object();
-        if(parse.error!=QJsonParseError::NoError){fail(DecodeFailure::InvalidResponse);return;}
+        const auto document=QJsonDocument::fromJson(line,&parse);
+        const auto message=document.object();
+        if(parse.error!=QJsonParseError::NoError||!document.isObject()){fail(DecodeFailure::InvalidResponse);return;}
         // Before anything else, an error included: a worker of another version refuses arguments it doesn't know.
         if(message.value("protocol").toInt()!=kDecodeProtocolVersion){fail(DecodeFailure::ProtocolMismatch);return;}
         const auto phase=message.value("phase").toString();
@@ -169,7 +170,7 @@ void DecodeClient::readOutput(QProcess* candidate) {
             }
             if(!transfer||width<=0||height<=0||width>kMaxEdge||height>kMaxEdge||stride!=width*4||
                qint64(stride)*height!=admittedBytes||admittedBytes>transfer->size()||
-               (admittedEdge==0&&QSize(width,height)!=admittedSource)) {
+               QSize(width,height)!=admittedSize) {
                 fail(DecodeFailure::InvalidGeometry);return;
             }
             // The worker finished writing before it sent this message, so there is nothing to lock (see transfer_segment.hpp).
@@ -214,15 +215,21 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     }
     const auto keep=handlers;
     auto tier=request.tier;int edge=request.edge;
-    if(edge>0&&keep->raiseToFull&&keep->raiseToFull(Probe{QSize(int(width),int(height)),*whole,message.value("scales").toBool()})) {
-        if(!owns(candidate))return false;
+    bool raised=false;
+    if(edge>0&&keep->raiseToFull) {
+        const bool raise=keep->raiseToFull(Probe{QSize(int(width),int(height)),*whole,message.value("scales").toBool()});
+        if(!owns(candidate))return false; // the handler ended this session
+        raised=raise;
+    }
+    if(raised) {
         bytes=qint64(whole->width())*whole->height()*4;
         if(bytes>kMaxPixelBytes){fail(DecodeFailure::InvalidAllocation);return false;}
         if(tier==DecodeTier::Fit)tier=DecodeTier::Full;
         edge=0;
     }
-    if(keep->fits&&!keep->fits(bytes,memoryAllowance())){fail(DecodeFailure::Headroom);return false;}
-    if(!owns(candidate))return false;
+    const bool fits=!keep->fits||keep->fits(bytes,memoryAllowance());
+    if(!owns(candidate))return false; // so is a refusal: it belongs to the session that asked
+    if(!fits){fail(DecodeFailure::Headroom);return false;}
     auto admission=admitIoJob(request.priority,bytes,request.file);
     if(!current(candidate))return false;
     if(!admission){fail(DecodeFailure::Admission);return false;}
@@ -232,6 +239,7 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     transfer=std::make_unique<TransferSegment>(newTransferKey());
     if(!transfer->create(bytes)){fail(DecodeFailure::TransferBuffer,transfer->errorString());return false;}
     admittedBytes=bytes;admittedTier=tier;admittedEdge=edge;admittedSource=*whole;
+    admittedSize=raised?*whole:QSize(int(width),int(height));
     QJsonObject reply{{"key",transfer->key()}};
     if(edge!=request.edge)reply["tier"]=QLatin1String(decodeTierName(tier).data());
     candidate->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');
