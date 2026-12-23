@@ -1,0 +1,891 @@
+diff --git a/include/glancelot/photo_image.hpp b/include/glancelot/photo_image.hpp
+index 2141670..3d55c45 100644
+--- a/include/glancelot/photo_image.hpp
++++ b/include/glancelot/photo_image.hpp
+@@ -37,12 +37,12 @@ struct PhotoImage {
+     bool refines(const PhotoImage& other) const {
+         // A RAW file has two steps of the same tier: its preview scaled, and the whole preview.
+         const bool more = tierRank(tier) > tierRank(other.tier) || (tier == other.tier && pixels.width() > other.pixels.width());
+-        return more && samePhoto(other) && revision != 0 && revision == other.revision;
++        return more && samePhoto(other) && (qEnvironmentVariableIntValue("D1A_MUT")==13 || (revision != 0 && revision == other.revision));
+     }
+     bool isScaled() const { return !isNull() && pixels.width() < size().width(); }
+     // The same picture with more pixels, also if it was decoded for a later selection.
+     bool hasMoreDetailThan(const PhotoImage& other) const {
+-        const bool contents = !sourceToken.isEmpty() && sourceToken == other.sourceToken;
++        const bool contents = qEnvironmentVariableIntValue("D1A_MUT")==14 || (!sourceToken.isEmpty() && sourceToken == other.sourceToken);
+         return refines(other) || (contents && !isNull() && !other.isNull() && size() == other.size() && pixels.width() > other.pixels.width());
+     }
+ };
+diff --git a/src/app/decode_client.cpp b/src/app/decode_client.cpp
+index 799912a..4751c88 100644
+--- a/src/app/decode_client.cpp
++++ b/src/app/decode_client.cpp
+@@ -106,7 +106,7 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
+             const auto keep=handlers;
+             if(keep->exited)keep->exited(code,exit);
+         };
+-        if(copying)ended=finish; // it had already finished its picture, which comes first
++        if(copying&&d1aMut()!=4)ended=finish; // it had already finished its picture, which comes first
+         else finish();
+     });
+     deadline.start();
+@@ -145,7 +145,7 @@ void DecodeClient::readOutput(QProcess* candidate) {
+         QJsonParseError parse;
+         const auto document=QJsonDocument::fromJson(line,&parse);
+         const auto message=document.object();
+-        if(parse.error!=QJsonParseError::NoError||!document.isObject()){fail(DecodeFailure::InvalidResponse);return;}
++        if(parse.error!=QJsonParseError::NoError||(d1aMut()!=10&&!document.isObject())){fail(DecodeFailure::InvalidResponse);return;}
+         // Before anything else, an error included: a worker of another version refuses arguments it doesn't know.
+         if(message.value("protocol").toInt()!=kDecodeProtocolVersion){fail(DecodeFailure::ProtocolMismatch);return;}
+         const auto phase=message.value("phase").toString();
+@@ -170,7 +170,7 @@ void DecodeClient::readOutput(QProcess* candidate) {
+             }
+             if(!transfer||width<=0||height<=0||width>kMaxEdge||height>kMaxEdge||stride!=width*4||
+                qint64(stride)*height!=admittedBytes||admittedBytes>transfer->size()||
+-               QSize(width,height)!=admittedSize) {
++               (d1aMut()!=9&&QSize(width,height)!=admittedSize)) {
+                 fail(DecodeFailure::InvalidGeometry);return;
+             }
+             // The worker finished writing before it sent this message, so there is nothing to lock (see transfer_segment.hpp).
+@@ -228,7 +228,7 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
+         edge=0;
+     }
+     const bool fits=!keep->fits||keep->fits(bytes,memoryAllowance());
+-    if(!owns(candidate))return false; // so is a refusal: it belongs to the session that asked
++    if(d1aMut()!=11&&!owns(candidate))return false; // so is a refusal: it belongs to the session that asked
+     if(!fits){fail(DecodeFailure::Headroom);return false;}
+     auto admission=admitIoJob(request.priority,bytes,request.file);
+     if(!current(candidate))return false;
+diff --git a/src/app/display_manager.cpp b/src/app/display_manager.cpp
+index ba986c2..583b03a 100644
+--- a/src/app/display_manager.cpp
++++ b/src/app/display_manager.cpp
+@@ -291,7 +291,7 @@ struct DisplayManager::Private {
+         if (fits()) return done();
+         if(pendingValid){pendingValid=false;pendingImage=PhotoImage();pendingPath.clear();status("Output holds its last photo: the latest photo doesn't fit in image memory.");}
+         if (fits()) return done();
+-        shedReference();   // it may have shared the pixels of the frame that just went
++        if(qEnvironmentVariableIntValue("D1A_MUT")!=25&&qEnvironmentVariableIntValue("D1A_MUT")!=200)shedReference();   // it may have shared the pixels of the frame that just went
+         if (fits()) return done();
+         comparisonImage = PhotoImage(); comparisonPath.clear(); comparisonGeneration = 0;
+         if (fits()) return done();
+@@ -305,7 +305,7 @@ struct DisplayManager::Private {
+         if (holdingPin && !pinnedImage.isNull() && !currentImage.isNull() && currentImage.cacheKey() != pinnedImage.cacheKey()) {
+             currentImage = PhotoImage(); currentWithheld = true;
+             status("Output keeps its pinned photo: the newer photo doesn't fit in image memory.");
+-            if (!fits()) shedReference();   // the same
++            if (qEnvironmentVariableIntValue("D1A_MUT")!=26&&qEnvironmentVariableIntValue("D1A_MUT")!=200&&!fits()) shedReference();   // the same
+         }
+         done();
+     }
+@@ -358,7 +358,7 @@ struct DisplayManager::Private {
+     // shares the pixels of the new frame, so that costs no memory. It has to happen before the budget is checked: counted
+     // beside the whole photo, the scaled pixels of the same photo can be the ones that don't fit.
+     void refineHolders(const PhotoImage& frame) {
+-        if (!frame.isNull()) giveDetail(frame);
++        if (qEnvironmentVariableIntValue("D1A_MUT")!=21 && !frame.isNull()) giveDetail(frame);
+     }
+     bool giveDetail(PhotoImage photo) {
+         // The holder stays the photo it was, so every canvas keeps its view.
+@@ -729,11 +729,11 @@ void DisplayManager::updatePhoto(const QString& path, const PhotoImage& photo, q
+         }
+         if(d->active&&(!d->routingPolicy.value("followSelection",true).toBool()||d->folderHeld)) {
+             d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingImage=photo;d->pendingPath=path;d->pendingValid=true;
+-            d->status(d->folderHeld?QStringLiteral("Output held after folder change; choose Follow to resume."):QStringLiteral("Output held; enable Follow controller selection to resume."));d->refineHolders(photo);d->enforceBudget();return;
++            d->status(d->folderHeld?QStringLiteral("Output held after folder change; choose Follow to resume."):QStringLiteral("Output held; enable Follow controller selection to resume."));if(qEnvironmentVariableIntValue("D1A_MUT")!=23&&qEnvironmentVariableIntValue("D1A_MUT")!=200)d->refineHolders(photo);d->enforceBudget();return;
+         }
+         if(d->active&&d->routingPolicy.value("slideshowTiming")=="independent") {
+             d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingPath=path;d->pendingImage=photo;d->pendingValid=true;
+-            d->status("Latest image pending independent presentation timing; viewport linking waits for matching images.");d->refineHolders(photo);d->enforceBudget();if(d->pendingValid&&!d->cadence.isActive())d->cadence.start();return;
++            d->status("Latest image pending independent presentation timing; viewport linking waits for matching images.");if(qEnvironmentVariableIntValue("D1A_MUT")!=24&&qEnvironmentVariableIntValue("D1A_MUT")!=200)d->refineHolders(photo);d->enforceBudget();if(d->pendingValid&&!d->cadence.isActive())d->cadence.start();return;
+         }
+     }
+ 
+@@ -748,8 +748,9 @@ void DisplayManager::updatePhoto(const QString& path, const PhotoImage& photo, q
+     d->currentGeneration = generation;
+     d->displayedGeneration=generation;
+     d->comparisonGenerationHighWater = (std::max)(d->comparisonGenerationHighWater, generation);
+-    d->refineHolders(photo);
++    if(qEnvironmentVariableIntValue("D1A_MUT")!=22&&qEnvironmentVariableIntValue("D1A_MUT")!=200)d->refineHolders(photo);
+     d->enforceBudget();
++    if(qEnvironmentVariableIntValue("D1A_MUT")==200)d->refineHolders(d->currentImage);
+ 
+     if (d->mode == PresentationMode::Mirror || d->mode == PresentationMode::Comparison) {
+         d->applyImagesToWindow();
+diff --git a/src/app/viewer_controller.cpp b/src/app/viewer_controller.cpp
+index 9256098..3ce23ce 100644
+--- a/src/app/viewer_controller.cpp
++++ b/src/app/viewer_controller.cpp
+@@ -475,7 +475,7 @@ struct ViewerController::Private {
+                             client->cancel([this,refresh,left]{notifyIoStatsChanged();if(--*left==0)refresh();});
+                         }
+                         cancel();refinementPending=refining;copyRequest=copying;
+-                        if(*left==0)refresh();
++                        if(*left==0||glancelot::detail::d1aMut()==8)refresh();
+                     }
+                 }
+             }
+@@ -739,7 +739,7 @@ struct ViewerController::Private {
+         decodeStart.stop();
+         quietDecode=false;refinementPending=false;detailRefused=detailRetrying=false;detailRetry.stop();
+         if(copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::Dropped; // moved on: the next status says so
+-        earlyFull.reset();earlyStep.reset();earlyWanted.reset();
++        if(glancelot::detail::d1aMut()!=1&&glancelot::detail::d1aMut()!=31)earlyFull.reset();earlyStep.reset();earlyWanted.reset();
+         if(fullClient.active())fullClient.cancel([this]{notifyIoStatsChanged();});
+         heldBackoff=heldSaidMemory=false;
+         // The next photo goes first. But somebody who compares many photos with a pinned one steps all the time, so a decode
+@@ -850,7 +850,7 @@ struct ViewerController::Private {
+         });
+         futureWatcher->setFuture(future);
+     }
+-    void fail(const QString& message) { trace(qPrintable("failure: "+message)); if(copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::None; cancel(glancelot::perf::Failed); loading=false; imageReady=false; metadataModel.clear(); status=message; emit q->stateChanged(); heldChanged(); }
++    void fail(const QString& message) { trace(qPrintable("failure: "+message)); if(glancelot::detail::d1aMut()!=35&&copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::None; cancel(glancelot::perf::Failed); loading=false; imageReady=false; metadataModel.clear(); status=message; emit q->stateChanged(); heldChanged(); }
+     void observe(bool restart=false) {
+         monitor->setScope(path.isEmpty()?displayPath(nav.snapshot().directory):QFileInfo(path).absolutePath(),path,restart);
+     }
+@@ -958,7 +958,7 @@ struct ViewerController::Private {
+         return tierRank(tier)>tierRank(shownTier)||(tier==shownTier&&bucket==0&&shownBucket>0);
+     }
+     bool mayApply(DecodeTier tier,int bucket,bool refresh) const {
+-        if(shownGeneration!=generation||image.isNull())return true;
++        if(shownGeneration!=generation||image.isNull()||glancelot::detail::d1aMut()==16)return true;
+         return better(tier,bucket)||(refresh&&tier==shownTier&&bucket==shownBucket);
+     }
+     glancelot::PhotoImage photo() const {
+@@ -1046,7 +1046,7 @@ struct ViewerController::Private {
+         glancelot::detail::DecodeClient::Handlers handlers;
+         handlers.fits=[this](qint64 bytes,quint64 allowance) {
+             allowance=glancelot::detail::DecodeLadder::instance().allowance(allowance);
+-            const qint64 others=(decodeClient.active()?decodeClient.admitted():0)+(fullClient.active()?fullClient.admitted():0);
++            const qint64 others=glancelot::detail::d1aMut()==7?0:(decodeClient.active()?decodeClient.admitted():0)+(fullClient.active()?fullClient.admitted():0);
+             const quint64 needed=quint64(bytes+others)*4+quint64(image.sizeInBytes());
+             if(needed>allowance)return false;
+             if(needed+quint64(cache.bytes())>allowance){cache.clear();notifyCacheChanged();}
+@@ -1102,7 +1102,7 @@ struct ViewerController::Private {
+         QTimer::singleShot(unsettledMs(),q,[this,token=generation]{if(token==generation&&!loading&&unsettledMs()==0)startHeld(true);});
+     }
+     void show(QImage pixels,DecodeTier tier,int bucket,const glancelot::detail::DecodeFacts& about,const QString& sourceToken,const QString& contents) {
+-        if(shownGeneration!=generation||shownToken.isEmpty()||shownToken!=sourceToken||!better(tier,bucket))++shownRevision;
++        if(shownGeneration!=generation||(glancelot::detail::d1aMut()!=3&&shownToken.isEmpty())||shownToken!=sourceToken||!better(tier,bucket))++shownRevision;
+         image=std::move(pixels);shownTier=tier;shownBucket=bucket;shownSource=about.sourceSize;shownColour=about.colour;
+         shownToken=sourceToken;shownContents=contents;shownGeneration=generation;refinementPending=bucket>0;
+     }
+@@ -1189,7 +1189,7 @@ struct ViewerController::Private {
+     // is refused, nobody hears of it: that step runs as if there had been none.
+     void startEarlyFull(const QString& file,quint64 token) {
+         if(earlyWanted!=token||token!=generation||earlyFull||fullClient.active()||heldClient.active()||!decodeClient.active()||
+-           IoScheduler::instance().effectiveStorageType(file)==glancelot::StorageDeviceType::Rotational)return; // two readers slow a hard disk down
++           (glancelot::detail::d1aMut()!=2&&IoScheduler::instance().effectiveStorageType(file)==glancelot::StorageDeviceType::Rotational))return; // two readers slow a hard disk down
+         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Foreground};
+         request.tier=wholeKey(file).tier;
+         const auto over=[this,file,token]{
+@@ -1228,7 +1228,7 @@ struct ViewerController::Private {
+     }
+     // True if the whole photo that this step wants is there, and now shown, or on its way.
+     bool takeEarlyFull(const QString& file,quint64 token,Step step) {
+-        if(earlyFull&&earlyFull->generation!=token)earlyFull.reset(); // cancel() has done that already: never another photo's pixels
++        if(glancelot::detail::d1aMut()!=30&&glancelot::detail::d1aMut()!=31&&earlyFull&&earlyFull->generation!=token)earlyFull.reset(); // cancel() has done that already: never another photo's pixels
+         if(earlyFull) {
+             auto early=std::move(*std::exchange(earlyFull,std::nullopt));
+             apply(std::move(early.result),token,wholeKey(file).source,step==Step::Refine,false);
+@@ -1380,7 +1380,7 @@ struct ViewerController::Private {
+             if(token==generation)scheduleLookahead();
+             if(token==generation)loadMetadata(path,token);
+             if(token==generation&&refinementPending&&!decodeClient.active())decode(file,token,true,Step::Refine);
+-            else if(token==generation&&!refinementPending)finishCopy();
++            else if(glancelot::detail::d1aMut()!=36&&token==generation&&!refinementPending)finishCopy();
+         };
+         handlers.decoded=[this,token,key,refine,refresh](glancelot::detail::DecodeClient::Result result) {
+             apply(std::move(result),token,key.source,refine,refresh);
+@@ -1801,8 +1801,8 @@ bool ViewerController::copyImageBitmap() {
+         emit stateChanged();
+         return false;
+     }
+-    if (d->shownBucket > 0 && !d->refinementPending) d->retryDetail(); // the new attempt may be over when this returns
+-    if (d->shownBucket > 0 && !d->refinementPending) { // scaled, and there is no more to come
++    const bool tried = d->shownBucket > 0 && !d->refinementPending && d->retryDetail(); // the new attempt may be over when this returns
++    if (d->shownBucket > 0 && !d->refinementPending && !(tried && glancelot::detail::d1aMut()==32)) { // scaled, and there is no more to come
+         d->status = QCoreApplication::translate("Status", "Nothing was copied: %1").arg(d->detailRefused ? Private::noMemoryForFull() : Private::noFull());
+         emit stateChanged();
+         return false;
+@@ -2040,7 +2040,7 @@ void ViewerController::open(const QString& value){
+         }
+     }
+     d->removedPaths.clear();
+-    const bool copyWaits=path==d->path&&d->copyRequest==Private::CopyRequest::Waiting;
++    const bool copyWaits=glancelot::detail::d1aMut()!=34&&(path==d->path||glancelot::detail::d1aMut()==33)&&d->copyRequest==Private::CopyRequest::Waiting;
+     ++d->generation; d->cancel(); ++d->openSerial; // F015: a tab switch settles only on an image opened after it began
+     if(copyWaits)d->copyRequest=Private::CopyRequest::Waiting; // the photo that is loaded again is still the one to copy
+     d->cacheReuseAllowed=fromNavigation;
+diff --git a/src/render/image_canvas.cpp b/src/render/image_canvas.cpp
+index 7e08713..38724b8 100644
+--- a/src/render/image_canvas.cpp
++++ b/src/render/image_canvas.cpp
+@@ -65,21 +65,21 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
+         if (!admission) return false;
+         const qint64 bytes=better.sizeInBytes(), before=reservedBytes;
+         const auto admit=[&](qint64 wanted,qint64 instead) {   // together they may be too much, one after the other not
+-            if (admission->reserve(wanted,aggregateBudget)) { admission->release(instead); return true; }
++            if (admission->reserve(wanted,aggregateBudget)) { if(qEnvironmentVariableIntValue("D1A_MUT")!=43)admission->release(instead); return true; }
+             admission->release(instead);
+-            return admission->reserve(wanted,aggregateBudget);
++            return qEnvironmentVariableIntValue("D1A_MUT")!=44 && admission->reserve(wanted,aggregateBudget);
+         };
+         std::unique_ptr<QRhiTexture> next;
+         if (admit(bytes,before)) {
+             next.reset(rhi()->newTexture(QRhiTexture::RGBA8,better.pixels.size()));
+-            if (next->create()) {
++            if (!qEnvironmentVariableIsSet("D1A_NOCREATE") && next->create()) {
+                 pipeline.reset(); bindings.reset(); texture=std::move(next); reservedBytes=bytes;
+                 image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0;
+                 return true;
+             }
+-            admission->release(bytes);
++            if(qEnvironmentVariableIntValue("D1A_MUT")!=41)admission->release(bytes);
+         }
+-        if (!admission->reserve(before,aggregateBudget)) { reservedBytes=0; texture.reset(); }   // someone else was faster
++        if (qEnvironmentVariableIntValue("D1A_MUT")!=42 && !admission->reserve(before,aggregateBudget)) { reservedBytes=0; texture.reset(); }   // someone else was faster
+         return false;
+     }
+     void retryLater() {
+@@ -142,7 +142,7 @@ protected:
+         if (!better.isNull()) {
+             // The view shows more pixels than the texture has, or the texture is gone: take the better tier, if it can be drawn.
+             const bool wanted=!texture || zoom*source.width()>texture->pixelSize().width()+.5 || zoom*source.height()>texture->pixelSize().height()+.5;
+-            if (texture && wanted && canDraw(better) && !takeBetter()) retryLater();
++            if (texture && wanted && canDraw(better) && !takeBetter() && qEnvironmentVariableIntValue("D1A_MUT")!=40) retryLater();
+             if (!better.isNull() && !texture) { image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0; }
+         }
+         const bool keepsTexture=!better.isNull();
+@@ -323,7 +323,7 @@ void ImageCanvas::setImageValue(const QVariant& value) {
+ }
+ void ImageCanvas::askForDetail() {
+     const auto ask=m_photo.moreDetail; // a copy: the answer may be another photo
+-    if (ask && m_zoom*sourceSize().width()>m_photo.pixels.width()+.5) ask();
++    if (qEnvironmentVariableIntValue("D1A_MUT")!=17 && ask && m_zoom*sourceSize().width()>m_photo.pixels.width()+.5) ask();
+ }
+ void ImageCanvas::setPhoto(const glancelot::PhotoImage& value) {
+     if (value.cacheKey()==m_photo.cacheKey()) return;
+diff --git a/src/render/presentation_window.cpp b/src/render/presentation_window.cpp
+index 5896556..9a4b4a9 100644
+--- a/src/render/presentation_window.cpp
++++ b/src/render/presentation_window.cpp
+@@ -142,7 +142,7 @@ void PresentationWindow::setComparisonMode(bool comparison) {
+ 
+ void PresentationWindow::setPrimaryPhoto(const PhotoImage& image) {
+     if (m_canvasA) {
+-        if (image.samePhoto(m_canvasA->photo())) { m_canvasA->setPhoto(image); return; } // a better tier: the view stays
++        if (qEnvironmentVariableIntValue("D1A_MUT")!=5 && image.samePhoto(m_canvasA->photo())) { m_canvasA->setPhoto(image); return; } // a better tier: the view stays
+         const auto previous=m_canvasA->image();
+         const auto state=previous.isNull()?m_pendingPrimary:m_canvasA->viewState();
+         if (!previous.isNull()) m_pendingPrimary=state;
+diff --git a/src/worker/decode_protocol.hpp b/src/worker/decode_protocol.hpp
+index 1c181ee..21efe60 100644
+--- a/src/worker/decode_protocol.hpp
++++ b/src/worker/decode_protocol.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ // What the viewer and the decoder process must agree on. Both sides include this file; nothing else does.
+ #include "../../include/glancelot/contracts.hpp"
++#include <QtGlobal>
+ 
+ namespace glancelot::detail {
+ 
+@@ -8,6 +9,7 @@ namespace glancelot::detail {
+ // "protocol", errors too, so a viewer paired with a worker of another version can say so. Workers up to December 2026 sent
+ // none. Raise it with every change to the arguments, to a message or to the reply. The thumbnail server is separate.
+ inline constexpr int kDecodeProtocolVersion = 2;
++inline int d1aMut() { static const int value = qEnvironmentVariableIntValue("D1A_MUT"); return value; }
+ 
+ // The long edges a Fit decode may ask for: the powers of two from kFitBucketMinEdge to kFitBucketMaxEdge.
+ constexpr bool isFitBucket(int edge) {
+diff --git a/src/worker/main.cpp b/src/worker/main.cpp
+index e00163e..d396b61 100644
+--- a/src/worker/main.cpp
++++ b/src/worker/main.cpp
+@@ -216,7 +216,7 @@ QImage withoutExcess(const QImage& image, QSizeF excess, QImageIOHandler::Transf
+         const bool left = !right;
+         right = !bottom;
+         bottom = !left;
+-        excess.transpose();
++        if (glancelot::detail::d1aMut() != 12) excess.transpose();
+     }
+     const QSizeF size(image.width() * excess.width(), image.height() * excess.height());
+     QImage result(image.size(), image.format());
+diff --git a/tests/decode_tier_tests.cpp b/tests/decode_tier_tests.cpp
+index d1b21e6..4fbb79e 100644
+--- a/tests/decode_tier_tests.cpp
++++ b/tests/decode_tier_tests.cpp
+@@ -13,6 +13,7 @@
+ #include <QJsonObject>
+ #include <QPointer>
+ #include <QProcess>
++#include <QRandomGenerator>
+ #include <QScopeGuard>
+ #include <QSignalSpy>
+ #include <QTemporaryDir>
+@@ -1390,6 +1391,398 @@ private slots:
+         QCOMPARE(int(photo.tier),int(DecodeTier::Fit));QCOMPARE(photo.size(),QSize(4096,3072));QCOMPARE(photo.pixels.size(),QSize(1024,768));
+     }
+ 
++    // ==== review probes ====
++    // A's whole photo is finished and waits for its Fit when the user steps on.
++    void probeStaleEarlyFull() {
++        Bench bench;DecodeLadder::instance().beside=true;const auto never=bench.control.filePath("never");
++        QVERIFY(bench.start(Bench::large({{"color","blue"},{"files",QJsonObject{{"a.jpg",QJsonObject{{"color","red"},{"tiers",QJsonObject{{"fit",QJsonObject{{"holdMarker",never}}}}}}}}}})));
++        bool wrong=false;
++        connect(bench.viewer.get(),&ViewerController::imageChanged,bench.viewer.get(),[&]{if(bench.viewer->fileName()=="b.jpg"&&bench.viewer->imageReady()&&centre(*bench.viewer)!=QColor(Qt::blue))wrong=true;});
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()==2&&bench.viewer->fileCount()==3&&(!bench.workers[1]||bench.workers[1]->state()==QProcess::NotRunning),kDeadline);
++        QVERIFY(bench.applied.isEmpty());
++        bench.viewer->next();
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
++        QVERIFY2(!wrong&&centre(*bench.viewer)==QColor(Qt::blue),"another file's pixels under this name");
++        QCOMPARE(bench.applied,(QStringList{"fit","full"}));
++    }
++    // The photo lies on a hard disk, which the "automatic" profile finds out by its path.
++    void probeHardDisk_data(){QTest::addColumn<bool>("automatic");QTest::newRow("setting: hard disk")<<false;QTest::newRow("setting: automatic, detected")<<true;}
++    void probeHardDisk() {
++        QFETCH(bool,automatic);
++        auto& scheduler=IoScheduler::instance();const auto before=scheduler.profile();
++        const auto restore=qScopeGuard([&]{scheduler.clearPathOverrides();scheduler.setProfile(before);});
++        Bench bench;DecodeLadder::instance().beside=true;
++        QVERIFY(bench.start(Bench::large({{"decodeDelayMs",300}})));
++        if(automatic){scheduler.setProfile(glancelot::StorageProfile::Auto);scheduler.setPathOverride(bench.media.path(),glancelot::StorageDeviceType::Rotational);}
++        else scheduler.setProfile(glancelot::StorageProfile::Rotational);
++        QCOMPARE(int(scheduler.effectiveStorageType(bench.path("a.jpg"))),int(glancelot::StorageDeviceType::Rotational));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
++        QCOMPARE(bench.applied,(QStringList{"fit","full"}));
++        QCOMPARE(bench.overlaps,0);
++    }
++    // Pinned while scaled; then the whole photo of the same file arrives.
++    void probePinSurvivesItsOwnFull_data() {
++        QTest::addColumn<QSize>("size");QTest::addColumn<int>("edge");
++        QTest::newRow("45 MP, view 3840")<<QSize(8192,5464)<<3840;QTest::newRow("61 MP, view 1900")<<QSize(9504,6336)<<1900;
++        QTest::newRow("61 MP, view 3840")<<QSize(9504,6336)<<3840;
++    }
++    void probePinSurvivesItsOwnFull() {
++        QFETCH(QSize,size);QFETCH(int,edge);
++        Bench bench;DecodeLadder::instance().viewEdge=edge;const auto go=bench.control.filePath("go");
++        QVERIFY(bench.start({{"width",size.width()},{"height",size.height()},{"scales",true},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}}));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.workers.size()==2,kDeadline);
++        QVERIFY(bench.viewer->pinReference());QVERIFY(bench.reference().isScaled());
++        QSignalSpy shed(bench.viewer->displayManager(),&DisplayManager::referenceShed);
++        QVERIFY(write(go,"1"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
++        QCOMPARE(bench.viewer->imageTier(),QString("full"));
++        QVERIFY2(shed.isEmpty()&&bench.reference().pixels.size()==size,qPrintable(QString("notices %1, reference %2 x %3").arg(shed.count()).arg(bench.reference().pixels.width()).arg(bench.reference().pixels.height())));
++    }
++    void probeUnprovenFullIsAnotherPicture() {
++        Bench bench;const auto go=bench.control.filePath("go");
++        QVERIFY(bench.start(Bench::large({{"sourceToken",""},{"tiers",QJsonObject{{"fit",QJsonObject{{"color","red"}}},{"full",QJsonObject{{"color","blue"},{"holdMarker",go}}}}}})));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg"),kDeadline);
++        const auto fit=bench.viewer->photo();QVERIFY(write(go,"1"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
++        QVERIFY2(!bench.viewer->photo().refines(fit),"a canvas at rest would go on showing the old contents");
++    }
++    void probeControlPinOfAFull() { // the same photo pinned a moment later
++        Bench bench;DecodeLadder::instance().viewEdge=3840;
++        QVERIFY(bench.start({{"width",9504},{"height",6336},{"scales",true}}));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
++        QVERIFY(bench.viewer->pinReference());QCOMPARE(bench.reference().pixels.width(),9504);
++    }
++    // No decoder can be started when a copy asks for full detail again.
++    void probeCopyWhenNoDecoderStarts() {
++        const quint64 whole=quint64(4096)*3072*4,fit=quint64(1024)*768*4;
++        QGuiApplication::clipboard()->setText("before");
++        Bench bench;auto& ladder=DecodeLadder::instance();ladder.memoryLimit=whole*4;ladder.memoryRetryMs=600000;
++        const auto own=bench.control.filePath("own.exe");QVERIFY(QFile::copy(fixtureProgram(),own));bench.hooks.decoderProgram=own;
++        QVERIFY(bench.start(Bench::large()));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg")&&bench.viewer->imageTier()=="fit",kDeadline);
++        ladder.memoryLimit=whole*4+fit;QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(own)||QFile::remove(own),kDeadline);
++        const bool said=bench.viewer->copyImageBitmap();
++        qInfo("returned %d, status: %s",int(said),qPrintable(bench.viewer->status()));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageFinal(),kDeadline);
++        QVERIFY2(QGuiApplication::clipboard()->image().isNull(),qPrintable(QString("scaled pixels on the clipboard: %1 wide").arg(QGuiApplication::clipboard()->image().width())));
++    }
++    void probeCopyThenReload() {
++        QGuiApplication::clipboard()->setText("before");
++        Bench bench;const auto go=bench.control.filePath("go");
++        QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}})));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg"),kDeadline);
++        QVERIFY(bench.viewer->copyImageBitmap());
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg"),kDeadline);
++        qInfo("same photo loaded again: %s",qPrintable(bench.viewer->status()));
++        QVERIFY(write(go,"1"));
++    }
++    // The decoder dies while its picture is being copied: the picture first, then the exit.
++    void probeDiesDuringTheCopy() {
++        for(int round=0;round<30;++round) {
++            QTemporaryDir control;const auto script=control.filePath("worker.json");
++            QVERIFY(write(script,QJsonDocument(QJsonObject{{"width",8000},{"height",6000},{"color","red"}}).toJson(QJsonDocument::Compact)));
++            QObject owner;DecodeClient client(&owner,[]{return quint64(1);});
++            DecodeClient::Request request{control.filePath("a.jpg"),1,JobPriority::Foreground};request.program=fixtureProgram();request.leadingArguments={"--fixture-config",script};
++            QStringList order;int messages=0;QColor shown;
++            DecodeClient::Handlers handlers;
++            handlers.outputReady=[&]{if(++messages==2)if(auto process=client.runningProcess())process->kill();};
++            handlers.decoded=[&](DecodeClient::Result result){order<<"decoded";shown=result.pixels.pixelColor(7999,5999);client.acknowledge();};
++            handlers.failed=[&](DecodeFailure,const QString&){order<<"failed";};
++            handlers.processError=[&](QProcess::ProcessError){order<<"error";};
++            handlers.exited=[&](int,QProcess::ExitStatus){order<<"exited";};
++            client.start(request,std::move(handlers));
++            QTRY_VERIFY_WITH_TIMEOUT(order.contains("exited"),kDeadline);
++            QVERIFY2(order.indexOf("decoded")>=0&&order.indexOf("decoded")<order.indexOf("exited")&&order.last()=="exited",qPrintable(order.join(' ')));
++            QCOMPARE(shown,QColor(Qt::red));QVERIFY(!client.active());
++            QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(),0,kDeadline);
++        }
++    }
++    void probeZoomingAPinWhoseFileChanged() {
++        Bench bench;QVERIFY(bench.pinFitAndLeave({{"sourceToken",token('b')},{"color","green"}}));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.held.size()==1&&bench.done("b.jpg"),kDeadline);
++        ImageCanvas canvas;canvas.setSize({600,400});canvas.setPhoto(bench.reference());canvas.actualSize();
++        for(int i=0;i<20;++i){canvas.panBy(1,0);QTRY_VERIFY_WITH_TIMEOUT(bench.idle(),kDeadline);QCoreApplication::processEvents();QTRY_VERIFY_WITH_TIMEOUT(bench.idle(),kDeadline);}
++        qInfo("whole decodes of the changed file after 20 small moves: %d",int(bench.held.size()));
++        QCOMPARE(bench.reference().pixels.pixelColor(500,300),QColor(Qt::red));
++    }
++    // Random steps with every random thing at once. The first letter of a colour table is the file; any pixel of another file is an error.
++    void probeRandomSteps_data(){QTest::addColumn<int>("seed");for(int i=1;i<=6;++i)QTest::addRow("seed %d",i)<<i;}
++    void probeRandomSteps() {
++        QFETCH(int,seed);QRandomGenerator random(seed);
++        Bench bench;bench.hooks.baselineDeadlineMs=0;auto& ladder=DecodeLadder::instance();ladder.beside=true;ladder.settleMs=20;ladder.memoryRetryMs=30;
++        const QStringList names{"a.jpg","b.jpg","c.jpg","d.jpg","e.jpg","f.jpg"};
++        const QList<QColor> colours{Qt::red,Qt::green,Qt::blue,Qt::yellow,Qt::magenta,Qt::cyan};
++        QJsonObject files;
++        for(int i=0;i<names.size();++i) {
++            QJsonObject one{{"color",colours[i].name()},{"sourceToken",token(char('1'+i))},{"decodeDelayMs",int(random.bounded(60))}};
++            QJsonObject tiers;
++            if(i==1)tiers["full"]=QJsonObject{{"dieAt","attached"}};
++            if(i==2)tiers["fit"]=QJsonObject{{"dieAt","attached"}};
++            if(i==3)tiers["fit"]=QJsonObject{{"decodeDelayMs",200}};
++            if(i==4)one["sourceToken"]="";
++            if(!tiers.isEmpty())one["tiers"]=tiers;
++            files[names[i]]=one;
++        }
++        QVERIFY(bench.start(Bench::large({{"files",files}})));
++        for(const auto& name:names)QVERIFY(write(bench.path(name),QByteArray("generated ")+name.toUtf8()));
++        QString wrong;int most=0,shown=0,rank=0;QString last;quint64 identity=0;
++        const auto colourOf=[&](const QString& path){return colours.value(names.indexOf(QFileInfo(path).fileName()));};
++        auto& manager=*bench.viewer->displayManager();
++        const auto look=[&] {
++            const auto photo=bench.viewer->photo();
++            if(bench.viewer->imageReady()&&!photo.isNull()) {
++                ++shown;
++                if(centre(*bench.viewer)!=colourOf(bench.viewer->filePath()))wrong+=" screen:"+bench.viewer->fileName();
++                const int now=tierRank(photo.tier)*2+(photo.isScaled()?0:1);
++                if(photo.identity==identity&&now<rank)wrong+=" down:"+bench.viewer->fileName();
++                identity=photo.identity;rank=now;
++            }
++            const auto held=manager.referencePhoto();
++            if(!held.isNull()&&held.pixels.pixelColor(held.pixels.width()/2,held.pixels.height()/2)!=colourOf(manager.referencePath()))wrong+=" reference";
++            int running=0;for(const auto& worker:bench.workers+bench.held)if(worker&&worker->state()!=QProcess::NotRunning)++running;
++            most=std::max(most,running);
++        };
++        connect(bench.viewer.get(),&ViewerController::imageChanged,bench.viewer.get(),look);
++        connect(bench.viewer.get(),&ViewerController::referenceChanged,bench.viewer.get(),look);
++        ladder.memoryLimit=quint64(4096)*3072*4*6;
++        bench.viewer->open(bench.path("a.jpg"));bench.viewer->setBoundaryMode("loop");
++        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileCount()==6,kDeadline);
++        for(int i=0;i<150;++i) {
++            if(random.bounded(3))bench.viewer->next();else bench.viewer->previous();
++            if(random.bounded(3)==0)QTest::qWaitFor([&]{return bench.viewer->imageReady();},2000);
++            if(random.bounded(4)==0)bench.viewer->pinReference();
++            if(random.bounded(25)==0)bench.viewer->clearReference();
++            if(random.bounded(20)==0)QVERIFY(write(bench.path(names[random.bounded(6)]),QByteArray(20+random.bounded(50),'x')));
++            if(random.bounded(10)==0)bench.viewer->open(bench.path(names[random.bounded(6)]));
++            const int wait=random.bounded(4)?random.bounded(300):random.bounded(1200);
++            QElapsedTimer clock;clock.start();while(clock.elapsed()<wait)QCoreApplication::processEvents(QEventLoop::AllEvents,5);
++            look();
++        }
++        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal()&&bench.idle(),30000);
++        look();
++        QVERIFY2(wrong.isEmpty(),qPrintable(wrong.left(300)));
++        qInfo("%d pictures, %d decodes, %d held decodes, at most %d decoders seen at once, %d left",shown,int(bench.workers.size()),int(bench.held.size()),most,int(bench.viewer->findChildren<QProcess*>().size()));
++        QCOMPARE(IoScheduler::instance().admittedBytes(),0);
++    }
++    // The real decoder, real files, real tokens; files are rewritten in another colour while the user steps.
++    void probeRealDecoder() {
++        QRandomGenerator random(77);
++        Bench bench;auto& ladder=DecodeLadder::instance();ladder.beside=true;ladder.settleMs=30;ladder.viewEdge=1024;
++        QVERIFY(bench.start({}));bench.viewer.reset();
++        bench.hooks.decoderProgram=QStringLiteral(GLANCELOT_DECODER_PATH);bench.hooks.decoderArguments={};
++        const QStringList names{"a.jpg","b.jpg","c.jpg","d.jpg","e.jpg"};
++        const QList<QColor> palette{QColor(220,30,30),QColor(30,200,40),QColor(30,60,220),QColor(230,220,40),QColor(200,40,200),QColor(40,210,210),QColor(120,120,120),QColor(240,130,20)};
++        QHash<QString,QColor> now;int used=0;
++        const auto save=[&](const QString& name){QImage image(3000+random.bounded(40),2000+random.bounded(40),QImage::Format_RGB32);now[name]=palette[used++%palette.size()];image.fill(now[name]);
++            const auto temporary=bench.control.filePath("t.jpg");if(!image.save(temporary,"JPEG",90))return false;QFile from(temporary);return from.open(QIODevice::ReadOnly)&&write(bench.path(name),from.readAll());};
++        for(const auto& name:names)QVERIFY(save(name));
++        bench.viewer=std::make_unique<ViewerController>();bench.viewer->setBoundaryMode("loop");
++        const auto alike=[](QColor a,QColor b){return std::abs(a.red()-b.red())+std::abs(a.green()-b.green())+std::abs(a.blue()-b.blue())<20;};
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileCount()==5,kDeadline);
++        for(int round=0;round<25;++round) {
++            for(int i=random.bounded(5);i>=0;--i) {
++                if(random.bounded(2))bench.viewer->next();else bench.viewer->previous();
++                QElapsedTimer clock;clock.start();const int wait=random.bounded(150);while(clock.elapsed()<wait)QCoreApplication::processEvents(QEventLoop::AllEvents,5);
++            }
++            if(random.bounded(2))QVERIFY(save(random.bounded(2)&&!bench.viewer->fileName().isEmpty()?bench.viewer->fileName():names[random.bounded(5)]));
++            const auto right=[&]{return bench.viewer->imageReady()&&bench.viewer->imageFinal()&&bench.idle()&&!bench.viewer->navigating()&&alike(centre(*bench.viewer),now[bench.viewer->fileName()])&&bench.viewer->image().width()>=3000;};
++            QTRY_VERIFY2_WITH_TIMEOUT(right(),qPrintable(QString("round %1, %2: %3, shown %4, want %5").arg(round).arg(bench.viewer->fileName(),bench.viewer->status(),centre(*bench.viewer).name(),now[bench.viewer->fileName()].name())),kDeadline);
++        }
++    }
++    void probeRealSizes() { // position of the first step for sizes the author's test doesn't have
++        QRandomGenerator random(5);double worst=0;
++        for(int i=0;i<24;++i) {
++            const int turned=i%8;const int edge=i%3==0?512:i%3==1?1024:2048;
++            const QSize size(2600+random.bounded(3000),2300+random.bounded(2500));
++            QTemporaryDir dir;const auto path=dir.filePath("photo.jpg");const auto turn=QImageIOHandler::Transformations(turned);
++            QVERIFY(saveTurned(path,picture::photo(size).convertToFormat(QImage::Format_RGB32),turn));
++            const auto full=decodeWith({path}),fit=decodeWith({"--tier","fit","--edge",QString::number(edge),path});
++            QVERIFY(!full.pixels.isNull()&&!fit.pixels.isNull());
++            QTransform upright;
++            if(turn.testFlag(QImageIOHandler::TransformationMirror))upright*=QTransform(-1,0,0,1,1,0);
++            if(turn.testFlag(QImageIOHandler::TransformationFlip))upright*=QTransform(1,0,0,-1,0,1);
++            if(turn.testFlag(QImageIOHandler::TransformationRotate90))upright*=QTransform(0,1,-1,0,1,0);
++            const auto reference=full.pixels.scaled(fit.pixels.size(),Qt::IgnoreAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);
++            const auto apart=picture::offsets(fit.pixels,reference,upright*QTransform::fromScale(fit.pixels.width(),fit.pixels.height()));
++            const auto text=QString("%1x%2 to %3 turn %4: position %5, colour %6").arg(size.width()).arg(size.height()).arg(edge).arg(turned).arg(apart.position).arg(apart.colour);
++            worst=std::max(worst,apart.position);
++            QVERIFY2(apart.areas==6&&apart.borders>=6&&apart.position<0.25&&apart.colour<=1.0,qPrintable(text));
++        }
++        qInfo("largest shift %g",worst);
++    }
++    void probeSpeed_data() {
++        QTest::addColumn<QByteArray>("format");QTest::addColumn<QSize>("size");
++        QTest::newRow("JPEG 1.2 MP")<<QByteArray("jpg")<<QSize(1280,960);QTest::newRow("JPEG 6 MP")<<QByteArray("jpg")<<QSize(3000,2000);
++        QTest::newRow("JPEG 24 MP")<<QByteArray("jpg")<<QSize(6000,4000);QTest::newRow("PNG 6 MP")<<QByteArray("png")<<QSize(3000,2000);
++    }
++    void probeSpeed() {
++        QFETCH(QByteArray,format);QFETCH(QSize,size);
++        Bench bench;auto& ladder=DecodeLadder::instance();ladder={};ladder.viewEdge=2048;ladder.memoryLimit=5*quint64(DecodeClient::kMaxPixelBytes);
++        bench.hooks.decoderProgram=QStringLiteral(GLANCELOT_DECODER_PATH);bench.hooks.decoderArguments={};bench.hooks.baselineDeadlineMs=0;
++        const auto path=bench.path(QString("s.")+format);
++        QImage image=photo(size);for(int y=0;y<size.height();++y){auto* line=reinterpret_cast<QRgb*>(image.scanLine(y));for(int x=0;x<size.width();++x)line[x]^=QRandomGenerator::global()->generate()&0x0f0f0f;}
++        QVERIFY(image.save(path));
++        fs_watch::controllerTestHooks=&bench.hooks;
++        QList<double> times[3];
++        for(int i=0;i<16;++i) {
++            const bool on=i%2;ladder.enabled=on;
++            bench.viewer=std::make_unique<ViewerController>();
++            QElapsedTimer clock;double first=0;clock.start();
++            connect(bench.viewer.get(),&ViewerController::imageChanged,bench.viewer.get(),[&]{if(!first&&bench.viewer->imageReady())first=clock.nsecsElapsed()/1e6;});
++            bench.viewer->open(path);
++            QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
++            const double all=clock.nsecsElapsed()/1e6;
++            if(i>1){if(on){times[1]<<first;times[2]<<all;}else times[0]<<first;}
++            bench.viewer.reset();QTRY_VERIFY_WITH_TIMEOUT(bench.idle(),kDeadline);
++        }
++        for(auto& list:times)std::sort(list.begin(),list.end());
++        qInfo("off %.0f (%.0f-%.0f), on: first %.0f (%.0f-%.0f), whole %.0f (%.0f-%.0f) ms",times[0][3],times[0].first(),times[0].last(),times[1][3],times[1].first(),times[1].last(),times[2][3],times[2].first(),times[2].last());
++    }
++
++    // ==== round 3 ====
++    static QColor colourOf(const QImage& image) { return image.isNull()?QColor():image.pixelColor(image.width()/2,image.height()/2); }
++    // The output holds one photo, the reference window gets the next one at its first step. Both fit. Then the whole one comes, which doesn't.
++    void r3ReferenceBesideAnotherHolder_data() {
++        QTest::addColumn<bool>("pinned");QTest::addColumn<QSize>("size");QTest::addColumn<int>("edge");
++        for(const int edge:{2048,3840}) {
++            QTest::addRow("output pinned, two of 45 MP, view %d",edge)<<true<<QSize(8192,5464)<<edge;
++            QTest::addRow("output held, two of 45 MP, view %d",edge)<<false<<QSize(8192,5464)<<edge;
++        }
++        QTest::newRow("output pinned, two of 24 MP")<<true<<QSize(6000,4000)<<2048;
++    }
++    void r3ReferenceBesideAnotherHolder() {
++        QFETCH(bool,pinned);QFETCH(QSize,size);QFETCH(int,edge);
++        Bench bench;DecodeLadder::instance().viewEdge=edge;const auto go=bench.control.filePath("go");
++        QVERIFY(bench.start({{"width",size.width()},{"height",size.height()},{"scales",true},{"files",QJsonObject{{"b.jpg",QJsonObject{{"color","blue"},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}}}}}}));
++        auto& manager=*bench.viewer->displayManager();
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg")&&bench.viewer->fileCount()==3,kDeadline);
++        QVERIFY(manager.openPresentation());
++        if(pinned)manager.pinCurrentImage();else manager.setRoutingPolicy({{"followSelection",false}});
++        bench.viewer->next();
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("b.jpg"),kDeadline);
++        const bool taken=bench.viewer->pinReference();
++        QVERIFY(taken);QVERIFY(bench.reference().isScaled());
++        QSignalSpy shed(&manager,&DisplayManager::referenceShed);
++        QVERIFY(write(go,"1"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
++        QTest::qWaitFor([&]{return shed.count()>0;},1500);
++        qInfo("notices %d, reference %d wide, retained %lld MiB, status %s",int(shed.count()),bench.reference().pixels.width(),manager.retainedImageBytes()>>20,qPrintable(manager.routingStatus()));
++        QVERIFY2(shed.isEmpty()&&!bench.reference().isNull(),"the reference was closed");
++    }
++    void r3WithoutTheLadder() { // what the same user gets when photos are decoded once
++        Bench bench(false);
++        QVERIFY(bench.start({{"width",8192},{"height",5464},{"scales",true}}));
++        auto& manager=*bench.viewer->displayManager();
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg")&&bench.viewer->fileCount()==3,kDeadline);
++        QVERIFY(manager.openPresentation());manager.pinCurrentImage();
++        bench.viewer->next();QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
++        const bool taken=bench.viewer->pinReference();
++        qInfo("taken %d, status %s",int(taken),qPrintable(bench.viewer->status()));
++    }
++    // The file changes while a copy waits. Only the new contents may be copied.
++    void r3CopyAfterAChange_data(){QTest::addColumn<bool>("beside");QTest::newRow("one after the other")<<false;QTest::newRow("side by side")<<true;}
++    void r3CopyAfterAChange() {
++        QFETCH(bool,beside);
++        auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
++        Bench bench;DecodeLadder::instance().beside=beside;const auto go=bench.control.filePath("go"),never=bench.control.filePath("never");
++        QVERIFY(bench.start(Bench::large({{"color","red"},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",never}}}}}})));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg"),kDeadline);
++        QVERIFY(bench.viewer->copyImageBitmap());
++        QVERIFY(bench.script(Bench::large({{"color","blue"},{"sourceToken",token('b')},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}})));
++        QVERIFY(write(bench.path("a.jpg"),"new contents of the file"));
++        if(bench.applied.size()<2)bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&centre(*bench.viewer)==QColor(Qt::blue),kDeadline);
++        QCOMPARE(clipboard->text(),QString("before"));
++        QVERIFY(write(go,"1"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg")&&!clipboard->image().isNull(),kDeadline);
++        QCOMPARE(clipboard->image().size(),QSize(4096,3072));QCOMPARE(colourOf(clipboard->image()),QColor(Qt::blue));
++    }
++    // Loaded again, then the user moves on before it is there; also a photo of the same name in another folder.
++    void r3CopyNeverTakesTheNextPhoto() {
++        auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
++        Bench bench;const auto never=bench.control.filePath("never");
++        QVERIFY(bench.start(Bench::large({{"color","blue"},{"files",QJsonObject{{"a.jpg",QJsonObject{{"color","red"},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",never}}}}}}}}}})));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.viewer->fileCount()==3,kDeadline);
++        QVERIFY(bench.viewer->copyImageBitmap());
++        bench.viewer->open(bench.path("a.jpg"));bench.viewer->open(bench.path("b.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
++        QVERIFY(clipboard->image().isNull());QCOMPARE(clipboard->text(),QString("before"));
++        qInfo("%s",qPrintable(bench.viewer->status()));
++        QTemporaryDir other;const auto same=other.filePath("b.jpg");QVERIFY(write(same,"x"));
++        QVERIFY(bench.script(Bench::large({{"color","green"}})));
++        bench.viewer->open(bench.path("a.jpg"));bench.viewer->copyImageBitmap();bench.viewer->open(same);
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg")&&bench.viewer->filePath()==same,kDeadline);
++        QVERIFY(clipboard->image().isNull()||colourOf(clipboard->image())!=QColor(Qt::green));
++    }
++    // The photo is loaded again and can't be read. Later it can. Is the old copy still waiting?
++    void r3CopyAfterAFailedReload_data() {
++        QTest::addColumn<QString>("how");QTest::newRow("no picture")<<"dies";QTest::newRow("answer refused")<<"refused";
++    }
++    void r3CopyAfterAFailedReload() {
++        QFETCH(QString,how);
++        auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
++        Bench bench;const auto never=bench.control.filePath("never");
++        QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",never}}}}}})));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg"),kDeadline);
++        QVERIFY(bench.viewer->copyImageBitmap());
++        QVERIFY(bench.script(Bench::large(how=="dies"?QJsonObject{{"dieAt","attached"}}:QJsonObject{{"echoTier","nonsense"}})));
++        const int before=int(bench.workers.size());
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()>before&&!bench.viewer->loading()&&bench.idle(),kDeadline);
++        qInfo("after the failure: %s",qPrintable(bench.viewer->status()));
++        QVERIFY(bench.script(Bench::large()));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
++        qInfo("after the next load: %s, clipboard %s",qPrintable(bench.viewer->status()),clipboard->image().isNull()?"untouched":"overwritten");
++        QVERIFY2(clipboard->image().isNull(),"a copy that nobody waits for any more");
++    }
++    // The only photo of a folder, in a loop: "next" loads it again from the cache.
++    void r3CopyAndTheCache() {
++        auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
++        Bench bench;const auto go=bench.control.filePath("go");
++        QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}})));
++        QVERIFY(QFile::remove(bench.path("b.jpg"))&&QFile::remove(bench.path("c.jpg")));bench.viewer->setBoundaryMode("loop");
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.viewer->fileCount()==1&&!bench.viewer->navigating(),kDeadline);
++        QVERIFY(bench.viewer->copyImageBitmap());
++        const int before=bench.revisions;bench.viewer->next();
++        QTest::qWaitFor([&]{return bench.revisions>before&&bench.shows("a.jpg");},5000);
++        qInfo("read from the cache %d times, status: %s",bench.revisions-before,qPrintable(bench.viewer->status()));
++        QVERIFY(write(go,"1"));QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
++        qInfo("then: %s, clipboard %s",qPrintable(bench.viewer->status()),clipboard->image().isNull()?"untouched":"copied");
++    }
++    // A finished whole photo waits; its file changes and it is loaded again, and quick steps go away and back.
++    void r3EarlyFullOfTheSamePhoto_data(){QTest::addColumn<bool>("steps");QTest::newRow("loaded again")<<false;QTest::newRow("away and back")<<true;}
++    void r3EarlyFullOfTheSamePhoto() {
++        QFETCH(bool,steps);
++        Bench bench;DecodeLadder::instance().beside=true;const auto never=bench.control.filePath("never");
++        const auto held=QJsonObject{{"fit",QJsonObject{{"holdMarker",never}}}};
++        QVERIFY(bench.start(Bench::large({{"color","red"},{"tiers",held}})));
++        bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()==2&&bench.viewer->fileCount()==3&&(!bench.workers[1]||bench.workers[1]->state()==QProcess::NotRunning),kDeadline);
++        bool old=false;
++        QVERIFY(bench.script(Bench::large({{"color","blue"},{"sourceToken",token('b')}})));
++        connect(bench.viewer.get(),&ViewerController::imageChanged,bench.viewer.get(),[&]{if(centre(*bench.viewer)==QColor(Qt::red))old=true;});
++        if(steps){bench.viewer->next();QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->fileName()=="b.jpg",kDeadline);bench.viewer->previous();}
++        else bench.viewer->open(bench.path("a.jpg"));
++        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
++        QVERIFY2(!old,"the old contents were shown");QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));QCOMPARE(bench.viewer->imageTier(),QString("full"));
++    }
++
+     // ---- the second display ----
+ 
+     void theOutputNeverGoesDownATier() {
+diff --git a/tests/monitor_output_tests.cpp b/tests/monitor_output_tests.cpp
+index db667f2..2deea30 100644
+--- a/tests/monitor_output_tests.cpp
++++ b/tests/monitor_output_tests.cpp
+@@ -2,6 +2,7 @@
+ #include <QGuiApplication>
+ #include <QScreen>
+ #include <QScopeGuard>
++#include <QRandomGenerator>
+ #include <QSignalSpy>
+ #include <QColorSpace>
+ #include <QColorTransform>
+@@ -67,6 +68,72 @@ private slots:
+             QCOMPARE(dm.retainedImageBytes(),one);                          // the output keeps its own
+         }
+     }
++    // ==== round 3: a second step for every holder, in random order and with small budgets ====
++    void r3RandomHolders_data(){QTest::addColumn<int>("seed");for(int i=1;i<=40;++i)QTest::addRow("%d",i)<<i;}
++    void r3RandomHolders() {
++        QFETCH(int,seed);QRandomGenerator random(seed);
++        const qint64 limit=glancelot::DisplayManager::imageBudgetBytes();
++        const auto restore=qScopeGuard([limit]{glancelot::DisplayManager::setImageBudgetBytes(limit);});
++        const qint64 budget=qint64(400*300*4)*(100+random.bounded(250))/100;     // one to three and a half photos
++        glancelot::DisplayManager::setImageBudgetBytes(budget);
++        glancelot::DisplayManager dm;if(random.bounded(4))QVERIFY(dm.openPresentation());
++        const QColor colours[]{Qt::red,Qt::green,Qt::blue,Qt::yellow,Qt::cyan};
++        const auto make=[&](int file,bool full,quint64 id){const QSize whole(400,300),size=full?whole:whole*(1+random.bounded(3))/4;
++            glancelot::PhotoImage p(createTestImage(size.width(),size.height(),colours[file]),whole,id,id,full?glancelot::DecodeTier::Full:glancelot::DecodeTier::Fit);p.sourceToken=QString::number(file);return p;};
++        const auto right=[&](const QString& path,const QImage& image){return image.isNull()||image.pixelColor(image.width()/2,image.height()/2)==colours[path.toInt()];};
++        QStringList history;int sheds=0,both=0;quint64 id=0;int file=0;glancelot::PhotoImage now;
++        connect(&dm,&glancelot::DisplayManager::referenceShed,this,[&]{++sheds;});
++        for(int i=0;i<400;++i) {
++            const auto name=QString::number(file);
++            const int op=random.bounded(9);history<<QString("%1:%2 %3 cur=%4 ref=%5 pin=%6 keep=%7K %8").arg(i).arg(op).arg(dm.presentationModeString(),dm.currentPath(),dm.referencePath(),dm.pinnedPath()).arg(dm.retainedImageBytes()/1000).arg(dm.routingStatus().left(30));if(history.size()>7)history.removeFirst();
++            switch(op) {
++            case 0:case 1:file=random.bounded(5);now=make(file,random.bounded(4)==0,++id);dm.updatePhoto(QString::number(file),now,id);break;
++            case 2:case 3:if(!now.isNull()&&now.isScaled()){now=make(file,true,id);dm.updatePhoto(name,now,id);}break;
++            case 4:if(!now.isNull())dm.setReferenceImage(name,now,id);break;
++            case 5:if(dm.isPresentationActive()&&!now.isNull())dm.pinPhoto(name,now,id);break;
++            case 6:if(random.bounded(2))dm.unpin();else dm.setPresentationMode(random.bounded(2)?"comparison":"mirror");break;
++            case 7:dm.setRoutingPolicy({{"followSelection",random.bounded(2)==0},{"slideshowTiming",random.bounded(3)?"shared":"independent"}});break;
++            case 8:for(const auto& one:dm.scaledHeld())if(one.fits&&random.bounded(2)){auto p=make(one.path.toInt(),true,one.photo.identity);p.revision=one.photo.revision;dm.refineHeld(p);break;}break;
++            }
++            QVERIFY2(dm.retainedImageBytes()<=budget,qPrintable(QString("step %1: %2 of %3 ").arg(i).arg(dm.retainedImageBytes()).arg(budget)+QString("now %1 cur=%2 ref=%3 pin=%4 | ").arg(dm.presentationModeString(),dm.currentPath(),dm.referencePath(),dm.pinnedPath())+history.join(" | ")));
++            QVERIFY(right(dm.referencePath(),dm.referencePhoto().pixels));
++            if(auto* window=qobject_cast<glancelot::PresentationWindow*>(dm.presentationWindow()))QVERIFY(right(dm.isPinned()?dm.pinnedPath():dm.currentPath(),window->primaryCanvas()->photo().pixels));
++            Q_UNUSED(both);
++        }
++        qInfo("references lost: %d",sheds);
++    }
++    // The first step of a reference fits beside what the output keeps; its full detail does not. The contract keeps the first step.
++    void r3ReferenceKeepsItsFirstStep_data() {
++        QTest::addColumn<QString>("output");for(const char* name:{"pinned","held","own timing","folder"})QTest::newRow(name)<<name;
++    }
++    void r3ReferenceKeepsItsFirstStep() {
++        QFETCH(QString,output);
++        glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());const QSize p(8192,5464),a(9504,6336);
++        dm.updatePhoto("p/p",step(p,p,1,"p"),1);
++        if(output=="pinned")dm.pinCurrentImage();else if(output=="held")dm.setRoutingPolicy({{"followSelection",false}});
++        else if(output=="folder")dm.setRoutingPolicy({{"folderChange","hold"}});else dm.setRoutingPolicy({{"slideshowTiming","independent"}});
++        const auto fit=step(a,{4096,2731},2,"a");
++        dm.updatePhoto("a/a",fit,2);QVERIFY(dm.setReferenceImage("a/a",fit,2));
++        QSignalSpy shed(&dm,&glancelot::DisplayManager::referenceShed);
++        dm.updatePhoto("a/a",step(a,a,2,"a"),2);
++        qInfo("%s: notices %d, reference %d wide, %lld MiB kept, %s",qPrintable(output),int(shed.count()),dm.referencePhoto().pixels.width(),dm.retainedImageBytes()>>20,qPrintable(dm.routingStatus()));
++        QVERIFY2(!dm.referencePhoto().isNull(),"the reference was closed");
++    }
++    // Pinned on the output and as the reference, then the output follows again. The next photo pushes the pin out; the reference shared its pixels.
++    void r3BudgetAfterAPinIsPushedOut() {
++        glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());const QSize p(8192,5464);
++        const auto first=step(p,p,1,"p");dm.updatePhoto("p/p",first,1);dm.pinCurrentImage();QVERIFY(dm.setReferenceImage("p/p",first,1));
++        dm.setPresentationMode("mirror");dm.updatePhoto("p/a",step(p,p,2,"a"),2);
++        qInfo("%lld MiB kept of %lld",dm.retainedImageBytes()>>20,glancelot::DisplayManager::imageBudgetBytes()>>20);
++        QVERIFY(dm.retainedImageBytes()<=glancelot::DisplayManager::imageBudgetBytes());
++    }
++    void r3FolderHoldRefinesTheReference() {
++        glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());dm.setRoutingPolicy({{"folderChange","hold"}});
++        dm.updatePhoto("p/z",step({80,60},{80,60},1,"z"),1);
++        const auto fit=step({400,300},{100,75},2,"a");dm.updatePhoto("q/a",fit,2);QVERIFY(dm.setReferenceImage("q/a",fit,2));
++        dm.updatePhoto("q/a",step({400,300},{400,300},2,"a"),2);
++        QCOMPARE(dm.currentPath(),QString("p/z"));QVERIFY(!dm.referencePhoto().isScaled());
++    }
+     void testUnvisitedOutputStartsWithDefaults() {
+         glancelot::PresentationWindow window; window.resize(800,600); window.setComparisonMode(true);
+         window.setPrimaryImage(createTestImage(640,480,Qt::red)); window.setSecondaryImage(createTestImage(640,480,Qt::blue));
+diff --git a/tests/photo_canvas_tests.cpp b/tests/photo_canvas_tests.cpp
+index dfea40f..4176fb0 100644
+--- a/tests/photo_canvas_tests.cpp
++++ b/tests/photo_canvas_tests.cpp
+@@ -2,6 +2,8 @@
+ // without touching the view. Frames are drawn off screen and read back.
+ #include <QtTest>
+ #include <QQuickRenderControl>
++#include <QScopeGuard>
++#include <QSignalSpy>
+ #include <QQuickRenderTarget>
+ #include <QQuickWindow>
+ #include <QQuickItem>
+@@ -252,6 +254,66 @@ private slots:
+         QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kWhole));QCOMPARE(stage.canvas->rendererError(),QString());
+     }
+ 
++    // ==== round 3 ====
++    static qint64 bytesOf(QSize size){return qint64(size.width())*size.height()*4;}
++    void r3NoTextureFromTheCard() {
++        Stage stage({1600,1000},1);if(!stage.ready)NO_DEVICE();
++        const auto restore=qScopeGuard([]{qunsetenv("D1A_NOCREATE");});
++        stage.canvas->setPhoto(scaled());stage.canvas->zoomTo(1);const auto before=stage.draw();
++        qputenv("D1A_NOCREATE","1");stage.canvas->setPhoto(whole());
++        for(int i=0;i<15;++i){stage.canvas->update();QCOMPARE(stage.draw(),before);}
++        QCOMPARE(stage.canvas->admittedTextureBytes(),bytesOf(kScaled));
++        stage.canvas->panBy(5,0);const auto moved=stage.draw();QVERIFY(moved!=before); // still alive
++        stage.canvas->panBy(-5,0);qunsetenv("D1A_NOCREATE");
++        const auto after=stage.draw();QVERIFY(after!=before);QCOMPARE(stage.canvas->admittedTextureBytes(),bytesOf(kWhole));
++        Stage other({1600,1000},1);other.canvas->setPhoto(whole());other.canvas->setViewState(stage.canvas->viewState());QCOMPARE(after,other.draw());
++    }
++    // Another canvas has the memory and lets go. Nobody touches this one: it has to try again by itself.
++    void r3TriesAgainByItself_data(){QTest::addColumn<int>("waiting");QTest::newRow("one canvas waits")<<1;QTest::newRow("two canvases wait")<<2;}
++    void r3TriesAgainByItself() {
++        QFETCH(int,waiting);
++        Stage stage({1600,1000},1);if(!stage.ready)NO_DEVICE();
++        QList<ImageCanvas*> canvases{stage.canvas};
++        const auto add=[&]{auto* c=new ImageCanvas(stage.window->contentItem());c->setSize({800,500});c->shareTextureAdmissionWith(stage.canvas);return std::unique_ptr<ImageCanvas>(c);};
++        std::unique_ptr<ImageCanvas> second,occupant=add();if(waiting==2){second=add();canvases<<second.get();}
++        for(auto* c:canvases){c->setPhoto(scaled());c->zoomTo(1);}
++        auto big=whole();big.identity=99;occupant->setPhoto(big);stage.draw();
++        const qint64 all=waiting*bytesOf(kWhole);
++        for(auto* c:canvases+QList<ImageCanvas*>{occupant.get()})c->setAggregateTextureBudget(std::max(all,waiting*bytesOf(kScaled)+bytesOf(kWhole)));
++        QCOMPARE(stage.canvas->admittedTextureBytes(),waiting*bytesOf(kScaled)+bytesOf(kWhole));
++        for(auto* c:canvases)c->setPhoto(whole());
++        stage.draw();QCOMPARE(stage.canvas->admittedTextureBytes(),waiting*bytesOf(kScaled)+bytesOf(kWhole));
++        occupant->setImage({});stage.draw();
++        QElapsedTimer clock;clock.start();
++        while(clock.elapsed()<3000&&stage.canvas->admittedTextureBytes()!=all)stage.draw();
++        qInfo("%lld of %lld bytes after %lld ms",stage.canvas->admittedTextureBytes(),all,clock.elapsed());
++        QCOMPARE(stage.canvas->admittedTextureBytes(),all);
++    }
++    // While the whole photo waits for room: resize, zoom out, another photo, none, another window.
++    void r3WaitingForRoom_data(){QTest::addColumn<QString>("then");for(const char* n:{"resize","zoom out","another photo","another photo that doesn't fit","none","another window","card removed"})QTest::newRow(n)<<n;}
++    void r3WaitingForRoom() {
++        QFETCH(QString,then);
++        Stage other({1600,1000},1);Stage stage({1600,1000},1);if(!stage.ready)NO_DEVICE();
++        const QImage empty=stage.draw();
++        stage.canvas->setPhoto(scaled());stage.canvas->zoomTo(1);const auto before=stage.draw();
++        stage.canvas->setAggregateTextureBudget(bytesOf(kWhole)-1);stage.canvas->setPhoto(whole());QCOMPARE(stage.draw(),before);
++        if(then=="resize"){stage.canvas->setSize({1500,900});const auto now=stage.draw();QVERIFY(difference(now,empty).mean>20);QCOMPARE(stage.canvas->admittedTextureBytes(),bytesOf(kScaled));}
++        else if(then=="zoom out"){stage.canvas->fit("fit");QVERIFY(difference(stage.draw(),empty).mean>20);QCOMPARE(stage.canvas->admittedTextureBytes(),bytesOf(kScaled));}
++        else if(then=="another photo"){PhotoImage next(QImage(kScaled,QImage::Format_RGBA8888),kWhole,8,2,DecodeTier::Fit);next.pixels.fill(Qt::blue);stage.canvas->setPhoto(next);QCOMPARE(stage.draw().pixelColor(800,500),QColor(Qt::blue));}
++        else if(then=="another photo that doesn't fit"){auto next=whole(2);next.identity=8;next.pixels.fill(Qt::blue);stage.canvas->setPhoto(next);
++            const auto now=stage.draw();QVERIFY(difference(now,before).mean>5);QCOMPARE(now,empty);QCOMPARE(stage.canvas->admittedTextureBytes(),0);
++            stage.canvas->setAggregateTextureBudget(bytesOf(kWhole));QCOMPARE(stage.draw().pixelColor(800,500),QColor(Qt::blue));}
++        else if(then=="none"){stage.canvas->setImage({});QCOMPARE(stage.draw(),empty);QCOMPARE(stage.canvas->admittedTextureBytes(),0);}
++        else if(then=="another window") {
++            stage.canvas->setParentItem(other.window->contentItem());stage.canvas->setAggregateTextureBudget(bytesOf(kWhole));
++            stage.draw();for(int i=0;i<20&&stage.canvas->admittedTextureBytes()!=bytesOf(kWhole);++i){other.draw();QTest::qWait(60);stage.draw();}
++            QCOMPARE(stage.canvas->admittedTextureBytes(),bytesOf(kWhole));QVERIFY(difference(other.draw(),empty).mean>20);
++            stage.canvas->setParentItem(stage.window->contentItem());other.draw();
++        }
++        else { // the window gives up its device: everything the canvas held on the card must be given back
++            stage.window->releaseResources();stage.draw();QVERIFY(stage.canvas->admittedTextureBytes()<=bytesOf(kWhole));
++        }
++    }
+     void clearingAKeptTextureClearsTheView() {
+         Stage stage({1600,1000},1);
+         if(!stage.ready)NO_DEVICE();

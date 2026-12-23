@@ -358,8 +358,10 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
+  include(cmake/XmpTests.cmake) # C1A
   include(cmake/DiagnosticsTests.cmake) # DIAG
   include(cmake/TabFileNameTests.cmake) # TAB-FILE-NAME
+  include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

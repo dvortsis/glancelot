@@ -2,6 +2,7 @@
 
 - **Branch:** `claude/tab-file-name`, PR [#78](https://github.com/dvortsis/glancelot/pull/78). The tip is the head of the PR.
 - **Base:** `origin/main` `7a75bc0`, not stacked.
+- **Merged in:** `origin/main` `ae63f05`. The only conflict was the include line in `CMakeLists.txt`, where both lines stay.
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022.
 
 ## What the change does
