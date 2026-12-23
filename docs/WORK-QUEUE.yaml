@@ -15,7 +15,7 @@ operating_model: "AGENTS.md (October 22, 2026): lead plus track and fresh-contex
 phase0_memory_action: act_mvk70jg4_e555f0e2e57c
 current_cycle: "docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 slot_holds:
-  B3-FOLLOWUPS: "File conflict with running slices: its Export item for the context menu needs ui/PhotoGrid.qml, which A1-FOLLOWUP (PR 71) and B1-FOLLOWUP (PR 59) are changing. Starts when both have merged."
+  B3-FOLLOWUPS: "File conflict with running slices: its Export item for the context menu needs ui/PhotoGrid.qml, which B1-FOLLOWUP (PR 59) is changing. Starts when it has merged."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
 release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
@@ -1395,7 +1395,7 @@ tasks:
     acceptance: "Fresh re-review of the fix diff and a full Windows and Docker gate on the integrated commit"
   - id: A1-FOLLOWUP
     title: "Clicks and menus while a folder is loading"
-    state: "implementing"
+    state: "done"
     wave: 2
     owner: "track"
     branch: "claude/a1-followup"
@@ -1405,6 +1405,7 @@ tasks:
     outcome: "A right-click while rows are arriving takes the photo under the pointer, a double-click on a menu entry never opens an earlier photo, and perf_enum_ui takes about 200 s or less."
     acceptance: "The open points of docs/verification/A1-REVIEW-R8.md, each with a test that fails before the fix. Fresh review and a full gate; docs/handoff/A1-FOLLOWUP-HANDOFF.md"
     granted_files: ["ui/PhotoGrid.qml", "tests/perf_enum_ui_tests.cpp", "tests/perf_enum_test_support.hpp", "cmake/PerfEnumTests.cmake"]
+    state_note: "Merged December 23, 2026 in PR 76 (32cd4c5) after the full gate on c8e659c: Windows 77 of 77, Docker 76 of 76 (docs/verification/INTEGRATE-7/README.md)."
   - id: B1
     title: ASSET-GROUP in copy, move, rename and delete
     owner: lead
@@ -1538,12 +1539,14 @@ tasks:
     requirements: [SYS-05]
     owner: lead
     state: implementing
-    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately. The second cause of the runner failures, tests kept on efficiency cores, is fixed by scripts/performance-cores.ps1 (PR 40). Take the four non-blocking notes of docs/verification/INTEGRATE-2-REVIEW.md here."
+    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately. The second cause of the runner failures, tests kept on efficiency cores, is fixed by scripts/performance-cores.ps1 (PR 40). Take the four non-blocking notes of docs/verification/INTEGRATE-2-REVIEW.md here. Lead, December 23, amends the acceptance: the required opt-in tests (another volume, the real Recycle Bin) run and are mandatory in the hosted Windows viewer job, on the image's own second drive; on the user's PC they are named as not run here and don't fail the gate. Extra grants: scripts/performance-cores.ps1, scripts/ci/test_ctest_report.py, tests/folder_tree_tests.cpp, the pathbar_ui test. The lead runs the two consecutive gates after the review."
     depends: [EN-01]
     wave: 0
     outcome: "Audit F-108: scripts/build.ps1 -Test and both gate jobs set TEMP and TMP to a new folder per run, outside the checkout, and delete it afterwards; cmake/TestLabels.cmake gives every test its own GLANCELOT_CONFIG_DIR under the build directory, cleared at configure time. One-off: the user deletes the leaked test folders in the account's temporary folder and local application data. Audit F-110, the three partial fixes of PR 31: a self-test for tests/budget_assert.hpp; the cross-volume and real-trash variables are set where a second volume is configured, and the report lists required opt-in tests that skipped and fails the gate on them; a retried test keeps its first attempt's result file (run once, copy the results, then rerun the failures)."
     acceptance: "docs/verification/GATE-HERMETIC/README.md shows, for two consecutive full scripts/build.ps1 -Test runs on this PC: no folder matching *_tests* under local application data with a newer write time, no new *_tests-* folder in the account's temporary folder, and a non-default setting written on purpose by filter_tests in run 1 absent in run 2. The budget self-test is in the suite twice: strict, it fails on a missed budget (registered as expected to fail); with GLANCELOT_BUDGET_ADVISORY=1, it passes. The gate summary has the line 'required opt-in tests: N ran, 0 skipped', and a run with the variable unset exits non-zero. A test forced to fail on its first attempt shows its function name in the summary. Fresh review and a full gate"
     granted_files: [scripts/build.ps1, scripts/ci/ctest_report.py, .github/workflows/windows-gate.yml, .github/workflows/build.yml, cmake/TestLabels.cmake, tests/budget_assert_selftest.cpp, cmake/BudgetSelfTest.cmake, "CMakeLists.txt (one include line)", docs/CI-GATE-RUNNER.md, docs/TESTING.md]
+    branch: "claude/gate-hermetic"
+    pr: 73
   - id: WAVE0-EXIT
     title: Wave 0 exit checks
     requirements: [SYS-05]
@@ -1599,7 +1602,7 @@ tasks:
     requirements: [UX-15, FS-02, META-07, SYS-06]
     owner: lead
     state: "implementing"
-    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines. From the visual audit (VIS-5, reports not yet published): V1-08, and the observation that a right-click on empty grid space offers the destructive row for the current selection. The rest of VIS-5 is MENU-COMPONENT. Leaving linked folders alone in a move went into B1 round 4 (lead, December 22). Started December 22 on batch 4. The grid menu's cases moved to MENU-TARGET. Lead, December 23, after round 3: the viewer says that a photo was opened and the grid says that the user moved the cursor; nothing deduces it. Opening a photo decides what the preview shows; a reload or a rename doesn't."
+    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines. From the visual audit (VIS-5, reports not yet published): V1-08, and the observation that a right-click on empty grid space offers the destructive row for the current selection. The rest of VIS-5 is MENU-COMPONENT. Leaving linked folders alone in a move went into B1 round 4 (lead, December 22). Started December 22 on batch 4. The grid menu's cases moved to MENU-TARGET. Lead, December 23, after round 3: the viewer says that a photo was opened and the grid says that the user moved the cursor; nothing deduces it. Opening a photo decides what the preview shows; a reload or a rename doesn't. Lead, December 23, after round 4: in the Both view a command given in the grid takes the file the preview names, or nothing and says so; ticked files count as ticked."
     depends: [B1]
     wave: 2
     outcome: "Audit F-113: one shared action-target rule for delete, rename, cut and copy, so that in the combined view with the preview focused the target is the opened photo. A context menu follows the same rule: it acts on the item under the pointer, and a right-click on empty grid space offers no row that acts on the selection. Every destructive menu row shows its verb and destination in full at the menu's width, eliding only the name, and follows a separator, in the canvas, grid and folder-row menus. F-114: closing the window during a copy, move or Recycle Bin batch asks first, and the service waits for its worker. F-116: rename uses the no-replace primitive B1 adds, reports the real error, and says where the file is if a case-only rename cannot be finished or rolled back."
@@ -1618,7 +1621,7 @@ tasks:
     outcome: "In a multi-selection, one-file commands act on the file under the pointer and the others on the whole selection, with a count. Empty grid space offers no row that acts on the selection. The menu gains Rename, Show in folder and Copy path. A command whose file has gone says so."
     acceptance: "tests/menu_target_ui_tests.cpp, shown to fail on the base. Fresh review and a full gate; docs/handoff/MENU-TARGET-HANDOFF.md"
     granted_files: ["ui/PhotoGrid.qml", "ui/Main.qml (the grid menu)", "tests/menu_target_ui_tests.cpp", "cmake/MenuTargetTests.cmake", "CMakeLists.txt (one include line)", "translations/*"]
-    state_note: "Found in A1-REVIEW-R6.md; older than PR 7. Paused until PR 7 and B1-FOLLOWUP merge. Also Copy path, Copy file, Show in folder and Export, by key and by command: they act on what the focused pane shows, with B1-FOLLOWUP's helper."
+    state_note: "Found in A1-REVIEW-R6.md; older than PR 7. Paused until PR 7 and B1-FOLLOWUP merge. Also Copy path, Copy file, Show in folder and Export, by key and by command: they act on what the focused pane shows, with B1-FOLLOWUP's helper. From A1-FOLLOWUP-REVIEW.md: when the photo leaves the folder while its menu is open, Move to the Recycle Bin must not ask about the previewed photo (ui/DeleteFlow.qml, granted); a double-click works while another finger or the right button is down."
   - id: FILE-SAFETY-02
     title: Links and shortcuts in transfers, long and odd Windows paths, delete planning, settings import
     requirements: [FS-01, META-07, NAV-08, SYS-03, SYS-06]
@@ -1657,7 +1660,7 @@ tasks:
     requirements: [PERF-04, PERF-06, SYS-02]
     owner: lead
     state: "implementing"
-    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format. Lead, December 23: the photo on screen decodes in full beside the first step, 150 ms after it is shown; copying the image waits for full detail; RAW previews are included, PNG is not; a pinned photo is refined before any prefetch. image_canvas.cpp order: D1A, VIEW-05-07, D3, D4, C3."
+    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format. Lead, December 23: the photo on screen decodes in full beside the first step, 150 ms after it is shown; copying the image waits for full detail; RAW previews are included, PNG is not; a pinned photo is refined before any prefetch. image_canvas.cpp order: D1A, VIEW-05-07, D3, D4, C3. Lead, December 23: PR 67 and PR 69 land together. The first step stays although full detail of a 24 MP JPEG arrives a little later than with one decode, because the photo is seen sooner; measured again on a quiet PC."
     depends: [EN-05, PHASE2-CONTRACTS, EN-12, COLOUR-SPACE-DECISION]
     wave: 3
     branch: "claude/d1a-decode-tier"
@@ -1666,6 +1669,16 @@ tasks:
     granted_files: [src/worker/*, src/app/decode_cache.*, src/app/decode_client.hpp, src/app/decode_client.cpp, "src/app/viewer_controller.{cpp,hpp} (decode request and result region)", "include/glancelot/* (the frozen DECODE-TIER diffs only)", cmake/DecodeTierTests.cmake, "CMakeLists.txt (one include line)", tests/*]
     pr: 67
     stacked: "PR 69 on claude/d1a-fit-first; both land together"
+  - id: OPEN-BEFORE-THUMBNAILS
+    title: "The photo the user opens goes before thumbnail work"
+    state: "planned"
+    wave: 3
+    owner: "track"
+    depends: ["D1A"]
+    requirements: ["PERF-04"]
+    outcome: "Opening a large photo isn't slowed down by thumbnails being made, and thumbnail work counts in the memory rule."
+    acceptance: "A photo of about 67 MP opened while 60 thumbnails are being made takes at most a quarter longer than on its own (8 s in the review of FAILED-OPEN-CLEAR), with a test for the order that needs no timing. Fresh review and a full gate; docs/handoff/OPEN-BEFORE-THUMBNAILS-HANDOFF.md"
+    granted_files: ["agreed with the lead at the start"]
   - id: DECODER-AHEAD
     title: "Start a decoder ahead of the next photo"
     state: "planned"
@@ -1790,14 +1803,15 @@ tasks:
     title: XMP sidecar engine to bytes (read, merge, serialise, conflicts)
     requirements: [META-05, SYS-02]
     owner: lead
-    state: "implementing"
-    state_note: "Starts with the round-trip experiment of audit B-09 (about 200 lines), whose result sizes the rest. Open, not with the user yet: the sidecar policy for JPEG, TIFF and DNG (F-134), because some editors may read sidecars only beside proprietary RAW files (unverified). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): made-up sidecars that follow the published schema first; real files from the user before release, never committed. Lead, December 22: sidecars are supported beside every format; which programs ignore one beside JPEG, TIFF or DNG is a documented limit. Lead, December 22 and 23: only the bytes that change are replaced; UTF-16 is refused; a rejection keeps the old stars in RatingBeforeReject, and giving stars ends it; a rating of -1 with a pick of 0 or none is a rejection; a doubtful file never reads as rejected; IMG.CR2.jpg uses IMG.CR2.jpg.xmp."
+    state: "integration"
+    state_note: "Starts with the round-trip experiment of audit B-09 (about 200 lines), whose result sizes the rest. Open, not with the user yet: the sidecar policy for JPEG, TIFF and DNG (F-134), because some editors may read sidecars only beside proprietary RAW files (unverified). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): made-up sidecars that follow the published schema first; real files from the user before release, never committed. Lead, December 22: sidecars are supported beside every format; which programs ignore one beside JPEG, TIFF or DNG is a documented limit. Lead, December 22 and 23: only the bytes that change are replaced; UTF-16 is refused; a rejection keeps the old stars in RatingBeforeReject, and giving stars ends it; a rating of -1 with a pick of 0 or none is a rejection; a doubtful file never reads as rejected; IMG.CR2.jpg uses IMG.CR2.jpg.xmp. Lead, December 23: a file too close to a limit to take a later change counts as conflicting: it never reads as rejected and can't be rejected. PR 68 carries PR 66 and the lead's CI lines for the fuzz target."
     depends: [DEP-01-DECISION, PHASE2-CONTRACTS]
     wave: 4
     outcome: "A bounded RDF/XML subset reader and a token-preserving editor as a library: rating, pick or reject, colour label; unknown XML preserved at infoset level; the numeric caps and hard rejections of DEP-01; sidecar naming and collisions per ASSET-GROUP; conflict detection against a sidecar that changed since it was read. No file is written."
     acceptance: "tests/xmp_engine_tests.cpp: the experiment's rules (output re-parses to the same infoset; a second rewrite is byte-identical to the first; the xpacket wrapper and padding, prefixes, comments and character references survive; a rating held as an attribute is not duplicated as an element); each DEP-01 cap at, just below and just above; a document with a DOCTYPE is refused; one fixture per property per application from the source the user decision names, labelled hand-authored where it is; source hashes unchanged after every test. A libFuzzer target for read and for read-then-rewrite, in the fuzz-smoke job. Fresh review and a full gate; docs/handoff/C1A-HANDOFF.md"
     granted_files: [src/app/xmp_engine.*, tests/xmp_engine_tests.cpp, tests/fuzz/xmp_fuzz.cpp, tests/fuzz/corpus/*, cmake/XmpTests.cmake, "CMakeLists.txt (one include line)"]
     branch: "claude/c1a-xmp-engine"
+    pr: 66
   - id: C1B
     title: Journaled sidecar writes through the worker
     requirements: [META-05, SYS-02, SYS-06]
@@ -1978,13 +1992,28 @@ tasks:
     title: A fixture test for every advertised format (December 17 F-030)
     requirements: [FMT-01, FMT-02, FMT-03, FMT-06, ADV-06]
     owner: lead
-    state: ready
+    state: "implementing"
     depends: []
     wave: 5
     outcome: "Generated fixtures and tests for each format and variant the capability page claims: grayscale, RGB and CMYK JPEG; PNG bit depths and transparency; BMP; TGA; TIFF with pages; GIF; still and animated WebP; APNG; the RAW preview path on synthetic containers."
     acceptance: "tests/format_fixture_tests.cpp passes on hosted Windows, hosted Linux and in the Docker gate; a test fails when the navigation allowlist holds an extension with no fixture; docs/SUPPORTED-CAPABILITIES.md claims no variant without a named fixture (the test reads the page's table). Fresh review and a full gate"
     granted_files: [tests/format_fixture_tests.cpp, scripts/generate-fixture.py, cmake/FormatFixtureTests.cmake, "CMakeLists.txt (one include line)", docs/SUPPORTED-CAPABILITIES.md]
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): generated fixtures now; the page names only camera models tested with real files."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): generated fixtures now; the page names only camera models tested with real files. Lead, December 23: the page is checked by scripts/ci/check_capabilities.py with a self-test, in the guard job (both granted, with docs/DOCKER.md line 33); the Dockerfile stays as it is."
+    branch: "claude/fmt-fixtures"
+    pr: 74
+  - id: READER-LIMITS
+    title: "Limits in the image readers"
+    state: "implementing"
+    wave: 5
+    owner: "track"
+    branch: "claude/reader-limits"
+    pr: 75
+    depends: ["READER-FOLLOWUP"]
+    requirements: ["SYS-02", "FMT-06"]
+    outcome: "The RAW preview search is bounded and finds a preview at any position in the file, the largest one first. The canvas of animated images is filled."
+    acceptance: "tests/reader_limits_tests.cpp, each test failing before the fix; ordinary files decode to the same pixels in the same time. Fresh review and a full gate; docs/handoff/READER-LIMITS-HANDOFF.md"
+    granted_files: ["src/app/raw_preview.cpp", "src/app/image_formats.hpp", "src/app/animation_controller.cpp", "tests/reader_limits_tests.cpp", "cmake/ReaderLimitsTests.cmake", "CMakeLists.txt (one include line)", "docs/SUPPORTED-CAPABILITIES.md, tests/format-fixtures.json and scripts/generate-fixture.py (the rows this changes)"]
+    state_note: "Lands with FMT-FIXTURES, which goes first."
   # ---------------------------------------------------------------- Wave 5
   - id: F4
     title: Soak and fuzz (PERF-SOAK)
@@ -2098,8 +2127,8 @@ tasks:
     title: A photo that cannot be opened never leaves the previous photo on screen
     requirements: [SYS-05]
     owner: lead
-    state: "review"
-    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Extended by the visual addendum, VIS-1: V1-02, V1-06, V1-40 (reports not yet published). Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording; the worker's own message stays D1B's. Lead, December 22: a failed automatic reload keeps the picture, never flashes an error, and leaves a message only if the new version still can't be read. Granted for it: two tests in tests/fs_watch_tests.cpp and the notice block of ui/DeleteFlow.qml. Lead, December 22: the memory cap is 1.25 GiB; the photo the user opened may use max(40 % of free physical memory, min(25 % of total, 50 % of available commit)) under that cap; prefetch keeps 40 % of free."
+    state: "done"
+    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Extended by the visual addendum, VIS-1: V1-02, V1-06, V1-40 (reports not yet published). Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording; the worker's own message stays D1B's. Lead, December 22: a failed automatic reload keeps the picture, never flashes an error, and leaves a message only if the new version still can't be read. Granted for it: two tests in tests/fs_watch_tests.cpp and the notice block of ui/DeleteFlow.qml. Lead, December 22: the memory cap is 1.25 GiB; the photo the user opened may use max(40 % of free physical memory, min(25 % of total, 50 % of available commit)) under that cap; prefetch keeps 40 % of free. Merged December 23, 2026 in PR 76 (32cd4c5) after the full gate on c8e659c: Windows 77 of 77, Docker 76 of 76 (docs/verification/INTEGRATE-7/README.md). Lead, December 23: a photo refused for memory is retried with the larger allowance, because it is the photo the user opened."
     depends: [EN-12, SAFETY-02]
     wave: 1
     outcome: "Every failed open, whether the file is empty, cut short or has dimensions the decoder refuses, clears the canvas and the size label, disables zoom, fit and rotate, and shows an error state on the canvas that names the file and gives the reason, in the design the Both view already has. The error state does not hide with the bars; the status pill is kept for passing notes. For a file whose extension is supported, the error never repeats the worker's 'This alpha supports...' sentence. A notice that refuses an action carries an information or alert icon, never the success check mark."
