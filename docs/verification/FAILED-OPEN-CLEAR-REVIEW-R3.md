@@ -39,7 +39,7 @@ with the edit  prefetches 1, cache bytes 48009216   (prefetched anyway)
 
 ### 2. Nothing tests that a refused open waits for a visible window
 
-`src/app/viewer_controller.cpp:810`, `reloadTold=true` in the memory branch of `fail()`. `retriesSlowDownAndOnlyRunForAVisibleWindow` covers only a photo that changed on disk. The retry after a refused *open* is new in this round.
+`src/app/viewer_controller.cpp:811`, `reloadTold=true` in the memory branch of `fail()`. `retriesSlowDownAndOnlyRunForAVisibleWindow` covers only a photo that changed on disk. The retry after a refused *open* is new in this round.
 
 Without that assignment the packet's suite passes, 85 of 85. In a review probe the hidden window then read the large photo twice in 9 seconds. The shipped code read it 0 times, hidden or minimised.
 
@@ -47,7 +47,7 @@ Without that assignment the packet's suite passes, 85 of 85. In a review probe t
 
 ### 3. Nothing tests that each refused photo starts at the 2-second pace
 
-`src/app/viewer_controller.cpp:805`, `if(!again)reloadTries=0;`. Without it the suite passes, 85 of 85. A photo refused after another one that had been retried a few times then opened by itself after 15.3 s, instead of 2.4 s.
+`src/app/viewer_controller.cpp:806`, `if(!again)reloadTries=0;`. Without it the suite passes, 85 of 85. A photo refused after another one that had been retried a few times then opened by itself after 15.3 s, instead of 2.4 s.
 
 **Fix:** one more step in an existing case.
 
@@ -61,7 +61,7 @@ Without that assignment the packet's suite passes, 85 of 85. In a review probe t
 the "opened photo" part of the rule removed, 48 MP row:
   run alone                                    passed   (should fail)
   after failsWhileTheBarsAreHidden             failed   (right)
-unmodified code:
+shipped behaviour (review build, all switches off):
   theLargestPhotoNeedsExactlyTheWholeAllowance, run alone   failed
 ```
 
@@ -71,15 +71,15 @@ unmodified code:
 
 - **The retry uses the larger allowance.** `rereadShown()` and the late-baseline check go through `decode()`, which always asks as the opened photo. That is right, because it is the same photo, and with the smaller allowance a refused photo could not open. The brief lists "retry" as background work, so the lead should know.
 - **A photo of the largest size among many thumbnails.** With 60 thumbnails of 8192x8192 JPEGs being made, such a photo was refused at once, told twice, and opened by itself after about 8.2 s, not the 2 s the handoff names. The advice to close other programs is not true in this case. By calculation this concerns only photos above about 66.98 megapixels, because two running thumbnails take 512 KiB of the 256 MiB. Before this PR such a photo stayed refused. The fix belongs in `io_scheduler.cpp`.
-- **Two decodes at once.** The rule counts one decode, the picture on screen and the cache. It doesn't count thumbnail processes, or a cancelled decoder in the moment before it ends. `PERFORMANCE-STRATEGY.md` says that thumbnail processes still need shared accounting. The scheduler keeps a cancelled decoder's bytes reserved until its process has ended.
-- **An empty file can be called "not a photo" for a moment** when stepping every 350 ms. This is decision 7 in the handoff. The text then corrects itself.
+- **Two decodes at once can use more than the rule allows,** by reading. A thumbnail process works on the source photo, but the scheduler counts only up to 256 KiB for it, and the rule doesn't count it at all. A cancelled decoder also lives for a moment longer; the scheduler keeps its bytes reserved until then. This doesn't block: at most two thumbnail processes run, their accounting is older than this PR, and `PERFORMANCE-STRATEGY.md` names it as open. A prefetch never runs beside the opened photo's decode.
+- **An empty file can be called "not a photo" for a moment** when stepping every 350 ms. This is decision 7 in the handoff. It says the text then corrects itself, and `bothViewKeepsItsError` waits for that; the probe didn't.
 - `RESOURCE-LEDGER.md`, "Foreground headroom", still says that 1 GiB fits the largest decode "as it does today". The opened photo may now have 1.25 GiB.
 - The message's "loading" condition compares the file (`ui/Main.qml:100`). Removing that comparison is not caught. By reading, the message could then stay for the 120 ms before the next photo starts to open.
 - When the window grows and the text no longer needs scrolling, the focus stays on the message. Tab leaves it, in both views.
 
 ## Not from this PR
 
-**In the Both view, opening a photo in a folder that was visited before can show the folder's first photo.** Steps: Both view, keyboard in the grid, open `p2.png`, go to another folder, open `p2.png` again. The app ends on `p1.png`, in 3 of 3 repeats. The result is the same with `main`'s `ui` folder, so this PR doesn't cause it. It needs its own task.
+**In the Both view, opening a photo in a folder that was visited before can show the folder's first photo.** Steps: Both view, keyboard in the grid, open `p2.png`, go to another folder, open `p2.png` again. The app ends on `p1.png`, in 3 of 3 repeats. The result is the same with `main`'s `ui` folder and this PR's C++. The grid model is unchanged from `main`, and nothing in the controller's diff touches a successful open. So, by reading, this PR is not the cause. `main` itself was not built. It needs its own task.
 
 ```
 round 0: on p2.png, cursor p2.png, follows 1, focus photoGridView
@@ -144,7 +144,7 @@ Hosted CI on the head when this was written: `core`, `guard`, `fuzz-smoke` and `
 
 ## Mutations
 
-One change each unless noted. The window tests ran after another case in the same shared window, with the switch for the C++ changes built in and off for the probes.
+One change each unless noted. Most window tests ran after another case in the same shared window, with the switch for the C++ changes built in and off for the probes.
 
 | Change | Result |
 | --- | --- |
