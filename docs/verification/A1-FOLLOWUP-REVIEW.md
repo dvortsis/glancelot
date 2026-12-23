@@ -26,7 +26,7 @@ filter, tiles, row 600         f02393               f02394         f02393
 sort, tiles, row 600           f00518               f02517         f00518
 ```
 
-**Right-clicks while folders arrive.** 54 right-clicks in tiles and details, with rows arriving before the release and again while the menu was open, some with two other files ticked: 0 wrong targets, both in the menu and in what the delete command would take.
+**Right-clicks while folders arrive.** 51 right-clicks on files, in tiles and details, with rows arriving before the release and again while the menu was open, some with two other files ticked: 0 wrong targets, both in the menu and in what the delete command would take.
 
 **Then the choice in the menu.** With the menu open I filtered, sorted, let the definitive order come, and listed the folder again without the file, for a right-click and for the menu key. I chose "Move … to the Recycle Bin" and read the paths handed to the confirmation, then pressed Escape. Where the file was still listed, it was that file, 6 of 6. Where it had gone, no dialog opened, 4 of 4.
 
@@ -45,7 +45,7 @@ A press counts once for a mouse, a finger and a pen.
 
 ## Mutations
 
-15 of my own. All 25 cases of the short list pass without a mutation.
+15 of my own. All 23 cases of the short list pass without a mutation.
 
 | Mutation | Result |
 | --- | --- |
@@ -67,7 +67,7 @@ A press counts once for a mouse, a finger and a pen.
 
 ## The shared window
 
-**No case leans on the one before.** I ran `m03`, `m04` and `m05` over the 91 rows of `aPressDecides`, `movingRowsDoNotChangeTheFile` and `aRightClickActsOnTheFileThatWasPressed` twice: with the shared window, and with a new window for every row.
+**No case leans on the one before.** I ran `m03`, `m04` and `m05` over the 89 rows of `aPressDecides`, `movingRowsDoNotChangeTheFile` and `aRightClickActsOnTheFileThatWasPressed` twice: with the shared window, and with a new window for every row.
 
 ```text
         fail, shared window   fail, own window   different rows
@@ -111,7 +111,7 @@ Click photo A, then press in a detached pane that lies over the grid, and press 
 
 - With two files ticked, right-click the first and choose "Open": the file ticked last opens (`grid-open` uses the cursor).
 - A right-click in the gap between tiles takes the tile beside it. A left click there takes none.
-- **By reading, not run:** in the combined view, when the menu's file has gone and "Move … to the Recycle Bin" is chosen, `ui/DeleteFlow.qml:149` falls back to the photo in the preview. The confirmation asks about that photo, not the one the menu named. Worth a task of its own, since it concerns deleting.
+- **By reading, not run:** in the combined view, when the menu's file has gone and "Move … to the Recycle Bin" is chosen, `ui/DeleteFlow.qml:150` falls back to the photo in the preview. The confirmation asks about that photo, not the one the menu named. Worth a task of its own, since it concerns deleting.
 - After a right press whose release never came, the next right-click opens no menu.
 
 ### N5. Small test gaps
