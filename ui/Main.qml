@@ -70,11 +70,11 @@ ApplicationWindow {
         return viewer.imageReady ? "" : "failed"
     }
     readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
-    // What a file command may act on when the preview is the target: the item the preview shows or names, never the photo that was
-    // opened before it. Empty while the preview shows no item. The canvas menu, the commands and the preview itself all read this.
-    readonly property string previewItem: ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(previewState) >= 0 ? "" : previewSubject
     function pathKey(path) { const p = String(path).replace(/\\/g, "/"); return Qt.platform.os === "windows" ? p.toLowerCase() : p }
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
+    // What a file command acts on when the preview is the target: the item the preview shows or names, never the photo opened
+    // before it. Empty while the preview shows no item. It is built from what the preview panel itself draws from.
+    readonly property string previewItem: ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(previewState) >= 0 ? "" : previewSubject
     function syncMode() { gridMode = paneLayout.contentMode === "grid" }
     onGridModeChanged: { if (gridMode) stopSlideshow(); if (gridMode !== (paneLayout.contentMode === "grid")) paneLayout.setContentMode(gridMode ? "grid" : "preview") }
     onCombinedModeChanged: {

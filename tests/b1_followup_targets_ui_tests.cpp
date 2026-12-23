@@ -57,7 +57,8 @@ class B1FollowupTargetsUiTests final : public QObject {
         QCOMPARE(rename->property("modal").toBool(), !expected.isEmpty());
         if (!expected.isEmpty()) {
             QCOMPARE(QFileInfo(rename->property("renameTargetPath").toString()).fileName(), expected);
-            QVERIFY(activate(h)); // the dialog is in the main window, also when the command came from a detached pane
+            h.window->requestActivate(); // the dialog is in the main window, also when the command came from a detached pane
+            QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == h.window && h.window->activeFocusItem() && h.window->activeFocusItem()->property("selectedText").isValid(), kWait);
             QTest::keyClick(h.window, Qt::Key_Escape);
             QTRY_VERIFY_WITH_TIMEOUT(!rename->property("modal").toBool(), kWait);
         }
