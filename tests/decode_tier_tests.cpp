@@ -404,12 +404,15 @@ private slots:
         QFETCH(int,profile);QFETCH(int,jobs);
         auto& scheduler=IoScheduler::instance();
         const auto before=scheduler.profile();
-        constexpr quint64 firstJob=quint64(1)<<60;
-        const auto restore=qScopeGuard([&]{for(int i=0;i<=jobs;++i)scheduler.release(firstJob+quint64(i));scheduler.setProfile(before);});
+        QList<quint64> running;
+        const auto restore=qScopeGuard([&]{for(const auto id:running)scheduler.release(id);scheduler.setProfile(before);});
         scheduler.setProfile(glancelot::StorageProfile(profile));
         Bench bench;QVERIFY(bench.start(Bench::large()));
-        for(int i=0;i<jobs;++i)QVERIFY(scheduler.tryAdmit(firstJob+quint64(i),JobPriority::Background,1024,bench.path("a.jpg")));
-        QVERIFY(!scheduler.tryAdmit(firstJob+quint64(jobs),JobPriority::Visible,0,bench.path("a.jpg"))); // the limit is reached
+        for(int i=0;i<jobs;++i) {
+            running<<glancelot::allocateIoJobId();
+            QVERIFY(scheduler.tryAdmit(running.last(),JobPriority::Thumbnail,1024,bench.path("a.jpg")));
+        }
+        QVERIFY(!scheduler.tryAdmit(glancelot::allocateIoJobId(),JobPriority::Thumbnail,0,bench.path("a.jpg"))); // no room for more
         bench.viewer->open(bench.path("a.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
         QCOMPARE(bench.applied,(QStringList{"fit","full"}));

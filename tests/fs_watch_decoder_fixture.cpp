@@ -99,7 +99,7 @@ int main(int argc,char** argv) {
     if(config.value("holdLock").toBool())holdLegacyLock();
     pause("decodeDelayMs");
     // Waits until the test creates this file, or until the viewer kills the process.
-    if(config.contains("holdMarker"))while(!QFile::exists(config.value("holdMarker").toString()))QThread::msleep(5);
+    if(config.contains("holdMarker"))while(!QFile::exists(config.value("holdMarker").toString()))QThread::msleep(5); // sleep-ok: polls for the file, and the test kills this process
     QImage image(width,height,QImage::Format_RGBA8888);
     image.fill(QColor(config.value("color").toString("red")));
     if(memory.size()<image.sizeInBytes())return 3;

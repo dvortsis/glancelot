@@ -241,7 +241,7 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
 - **`tagged`.** `decoded` says whether the photo carried a colour profile. `imageColour.tagged` comes from it and not from the status text.
 - **RAW previews** report 0 by 0 as the size of the source, because the viewer cannot know the size of the sensor image from the preview.
 - **Cache.** `reuse` also returns the facts that belong to the pixels (source size and `imageColour`), and `hit` names the whole key, bucket included, because a refresh of a reused Fit starts at its bucket.
-- **Priority.** This replaces the sentence of "Ownership, threading and bounds" that runs refinement at `Visible`. Every tier of the photo on screen runs at `Foreground`, because the scheduler refuses `Visible` while two background jobs run (one on a hard disk), and the photo would stay scaled. The conditions:
+- **Priority.** This replaces the sentence of "Ownership, threading and bounds" that runs refinement at `Visible`. Every tier of the photo on screen runs at `Foreground`, because `IoScheduler` has no `Visible` priority, and refuses every priority below `Foreground` while two background jobs run (one on a hard disk). The photo would stay scaled. The conditions:
   - the Fit of a newly opened photo goes before any Full;
   - a step cancels the Full it leaves behind before the new photo asks for admission;
   - at most one Full decode runs per visible canvas;
