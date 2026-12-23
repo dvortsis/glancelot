@@ -253,6 +253,6 @@ None.
 - **Part 1's decoder still has the shift of up to a pixel,** so the ladder must stay off until this part is merged.
 - A picture that was pinned or taken as the reference while only the first step was there stays scaled if the user leaves the photo before the full detail comes.
 - When PR 55 is merged, the decode beside the first step should ask for memory with the strict number for background work, not with the one for a photo the user opens. Two photos of 67 MP need PR 55's new limit as well; by the sum they fit, with nothing to spare.
-- Merging: as in part 1. PRs 55, 58 and 61 conflict in `viewer_controller.cpp`, `src/worker/main.cpp` or `CMakeLists.txt`.
+- Merging: as in part 1. PR 55 conflicts in `viewer_controller.cpp`, `decode_client.{cpp,hpp}` and `CMakeLists.txt`, PR 58 in `src/worker/main.cpp` and `CMakeLists.txt`, PR 61 in `src/worker/main.cpp`, PR 66 in `CMakeLists.txt`.
 - **Only a person can check:** the swap on real monitors with display scaling, and moving the window between two monitors of different density. All pictures here were drawn off screen. Real camera files, a hard disk and a network drive were not tried either.
 - The full suite and the gate were not run here.
