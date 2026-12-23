@@ -1025,7 +1025,7 @@ private slots:
         Bench bench;QVERIFY(bench.pinFitAndLeave({{"holdMarker",bench.control.filePath("never")}}));
         QTRY_VERIFY_WITH_TIMEOUT(bench.heldRunning()&&bench.viewer->imageFinal(),kDeadline);
         bench.viewer->clearReference();
-        QTRY_VERIFY_WITH_TIMEOUT(!bench.heldRunning()&&bench.done("b.jpg"),kDeadline);
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.heldRunning()&&bench.done("b.jpg"),10000); // well before the decoder's own deadline of 15 s
         QCOMPARE(bench.held.size(),1);
     }
 
@@ -1102,6 +1102,9 @@ private slots:
         const auto status=bench.viewer->status();
         canvas.actualSize();
         QTRY_COMPARE_WITH_TIMEOUT(bench.viewer->status(),QString("Insufficient memory headroom for this image. Close other images or try a smaller file."),kDeadline);
+        // The attempt that the zoom asked for runs first, and is refused. Only a new try can bring the photo after that.
+        bool attempted=false;QTimer::singleShot(0,bench.viewer.get(),[&]{attempted=true;});
+        QTRY_VERIFY_WITH_TIMEOUT(attempted,kDeadline);
         QVERIFY(bench.held.isEmpty());QVERIFY(bench.reference().isScaled());
         if(budget)DisplayManager::setImageBudgetBytes(limit);else ladder.memoryLimit=plenty;
         QTRY_VERIFY_WITH_TIMEOUT(bench.referenceIsWhole(),kDeadline); // by itself
