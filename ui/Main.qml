@@ -145,8 +145,9 @@ ApplicationWindow {
             if (viewer.directoryPending) previewDebounce.stop() // a folder change discards a pending preview
             if (viewer.filePath.length === 0) app.previewSource = "cursor"
         }
-        // A folder that the user enters from the grid opens its first photo too, behind the grid's own cursor. Nothing has to clear
-        // enteredFolder here: another photo can open by itself in that folder only after a new navigation, which clears it.
+        // A folder that the user enters from the grid opens its first photo too, behind the grid's own cursor. This doesn't clear
+        // enteredFolder: if a photo opens there by itself again without a navigation (a subfolder stepped into is deleted), the
+        // preview stays on the cursor's item too. Shown and taken agree either way.
         function onPhotoOpened(path, automatic) {
             const entered = photoGrid.enteredFolder
             if (!automatic || entered.length === 0 || app.pathKey(photoGrid.parentOf(path)) !== app.pathKey(entered)) app.previewSource = "opened"
@@ -539,10 +540,13 @@ ApplicationWindow {
         }
         if (gridScope) {
             const picked = paneAvailable("grid") ? photoGrid.deletionTargets() : []
-            return picked.length > 0 ? { origin: "command", folder: fileGrid.directory, current: photoGrid.selectedPath.length > 0 ? photoGrid.selectedPath : picked[0], paths: picked } : none
+            // Several ticked files and a cursor that isn't on the opened photo: there is no one item.
+            const one = photoGrid.targetPath().length > 0 ? photoGrid.targetPath() : photoGrid.awaitsPhoto() && picked.length > 1 ? "" : picked[0]
+            return picked.length > 0 ? { origin: "command", folder: fileGrid.directory, current: one, paths: picked } : none
         }
         return paneAvailable("preview") && previewItem.length > 0 ? { origin: "command", folder: viewer.directory, current: previewItem, paths: [previewItem] } : none
     }
+    function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {
         if (commandBlockedReason(id).length) return false
@@ -1405,7 +1409,7 @@ ApplicationWindow {
         tabHandler: app.combinedMode ? (() => app.focusPane("preview")) : null
         Keys.onPressed: event => { if (app.combinedMode && event.key === Qt.Key_F6) { app.focusPane("preview"); event.accepted = true } }
         deleteBlocked: deleteFlow.isReadOnly(fileGrid.directory)
-        onDeleteRequested: paths => deleteFlow.request(paths, "grid", fileGrid.directory)
+        onDeleteRequested: paths => { if (paths.length) deleteFlow.request(paths, "grid", fileGrid.directory); else app.nothingToTake() }
     }
     // ---- INPUT-02 context menus (F055): canvas and grid here; the tree row and path bar menus live in FolderTree.
     // Every row is a registered command with its live binding. Right click, the Menu key and Shift+F10 open them.
@@ -1440,7 +1444,7 @@ ApplicationWindow {
     // first, like a file manager, so "Move to the Recycle Bin" always names what it will move.
     function openGridMenu(x, y, row) {
         if (modalOpen) return
-        if (row >= 0 && fileGrid.selectedPaths().indexOf(fileGrid.pathAt(row)) < 0) photoGrid.select(row)
+        if (row >= 0) photoGrid.chooseForMenu(row)
         photoGrid.focusGrid()
         gridMenu.row = row
         gridMenu.targets = photoGrid.deletionTargets()

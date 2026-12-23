@@ -5,7 +5,7 @@
 #include "copy_safety_test_support.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/mutation_service.hpp"
-#include "ui_test_support.hpp"
+#include "b1_followup_test_folder.hpp"
 #include <QSignalSpy>
 #include <atomic>
 #include <filesystem>
@@ -110,6 +110,7 @@ class B1FollowupUiTests final : public QObject {
     }
 private slots:
     void initTestCase() {
+        b1_followup::testFolder.use();
         QQuickStyle::setStyle(QStringLiteral("Basic"));
         for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
             QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));

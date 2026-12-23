@@ -47,9 +47,8 @@ Item {
         function onViewCommand(id) {
             if (id === "rename") {
                 const target = root.host.actionTarget().current
-                if (target.length > 0) {
-                    root.openRename(target)
-                }
+                if (target.length > 0) root.openRename(target)
+                else root.host.nothingToTake()
             }
             else if (id === "new-folder") {
                 let folder = ""

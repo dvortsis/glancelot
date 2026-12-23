@@ -237,7 +237,7 @@ Item {
         function onViewCommand(id) {
             if (id === "cut-selection" || id === "copy-selection") {
                 const targets = flow.host.actionTarget().paths
-                if (targets.length === 0) return
+                if (targets.length === 0) { flow.host.nothingToTake(); return }
                 if (id === "cut-selection") flow.markCut(targets)
                 else flow.markCopy(targets)
             } else if (id === "paste") {

@@ -1,6 +1,6 @@
 // B1-FOLLOWUP: which file delete, rename, cut and copy act on: what the pane with the keys shows, by key and by command (F-113).
 // Runs the shipped ui/Main.qml on generated files; nothing is confirmed, so nothing is moved.
-#include "ui_test_support.hpp"
+#include "b1_followup_test_folder.hpp"
 #include <functional>
 
 using namespace glancelot;
@@ -47,7 +47,7 @@ class B1FollowupTargetsUiTests final : public QObject {
         QObject *transfer = h.object("transferFlow"), *remove = h.object("deleteFlow"), *rename = h.object("renameFlow");
         const auto run = [&](const char* command, int key, Qt::KeyboardModifiers modifiers) {
             focus();
-            if (QTest::currentTestFailed()) return;
+            if (QTest::currentTestFailed() || !b1_followup::testFolder.allows(h)) return;
             if (!byKey) { h.viewer.trigger(command); return; }
             QTRY_VERIFY_WITH_TIMEOUT(flag(h, "keysLive"), kWait);
             QTest::keyClick(QGuiApplication::focusWindow() ? QGuiApplication::focusWindow() : h.window, Qt::Key(key), modifiers);
@@ -90,6 +90,7 @@ class B1FollowupTargetsUiTests final : public QObject {
     QString shownName(Harness& h) { return QFileInfo(h.window->property("previewItem").toString()).fileName(); }
 private slots:
     void initTestCase() {
+        b1_followup::testFolder.use();
         QQuickStyle::setStyle(QStringLiteral("Basic"));
         for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
             QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
@@ -106,10 +107,12 @@ private slots:
         stepThePreview(h, media);
         if (QTest::currentTestFailed()) return;
         const QString third = QDir::cleanPath(media.path(2));
+        QVERIFY(b1_followup::testFolder.allows(h));
         h.viewer.trigger("delete-selection");
         QTRY_COMPARE_WITH_TIMEOUT(h.object("deleteFlow")->property("phase").toString(), QString("confirm"), kWait);
         QCOMPARE(deletePlan(h), QStringList{third});
         QVERIFY(QMetaObject::invokeMethod(h.object("deleteFlow"), "closeConfirm"));
+        QVERIFY(b1_followup::testFolder.allows(h));
         h.viewer.trigger("rename");
         QCOMPARE(QDir::cleanPath(h.object("renameFlow")->property("renameTargetPath").toString()), third);
         QTest::keyClick(h.window, Qt::Key_Escape);
@@ -131,6 +134,7 @@ private slots:
         h.fileGrid.selectAll();
         h.viewer.trigger("copy-selection");
         QCOMPARE(h.object("transferFlow")->property("clipboardPaths").toStringList().size(), 4);
+        QVERIFY(b1_followup::testFolder.allows(h));
         h.viewer.trigger("delete-selection");
         QTRY_COMPARE_WITH_TIMEOUT(h.object("deleteFlow")->property("phase").toString(), QString("confirm"), kWait);
         QCOMPARE(deletePlan(h).size(), 4);
@@ -155,7 +159,9 @@ private slots:
         QCOMPARE(QDir::cleanPath(h.object("transferFlow")->property("clipboardPaths").toStringList().value(0)), QDir::cleanPath(media.dir.path()));
         h.object("transferFlow")->setProperty("clipboardPaths", QStringList());
         list->setProperty("currentIndex", 0);
+        QVERIFY(b1_followup::testFolder.allows(h));
         h.viewer.trigger("cut-selection");
+        QVERIFY(b1_followup::testFolder.allows(h));
         h.viewer.trigger("rename");
         QVERIFY(h.object("transferFlow")->property("clipboardPaths").toStringList().isEmpty());
         QVERIFY(!h.object("renameFlow")->property("modal").toBool());
@@ -278,12 +284,14 @@ private slots:
             focus();
             auto* row = h.object("canvasContextMenu")->findChild<QQuickItem*>("menuItem-delete-current-file");
             QVERIFY(row->property("text").toString().contains(expected));
+            QVERIFY(b1_followup::testFolder.allows(h));
             h.viewer.trigger("delete-current-file");
             QTRY_COMPARE_WITH_TIMEOUT(h.object("deleteFlow")->property("phase").toString(), QString("confirm"), kWait);
             QCOMPARE(QFileInfo(h.object("deleteFlow")->property("requestPaths").toStringList().value(0)).fileName(), expected);
         }
         if (expected.isEmpty()) {
             QVERIFY(!h.object("canvasContextMenu")->findChild<QQuickItem*>("menuItem-delete-current-file")->isEnabled());
+            QVERIFY(b1_followup::testFolder.allows(h));
             h.viewer.trigger("delete-current-file");
             QCOMPARE(h.object("deleteFlow")->property("phase").toString(), QString());
         }

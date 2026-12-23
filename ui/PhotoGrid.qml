@@ -111,11 +111,21 @@ Rectangle {
     signal deleteRequested(var paths)
     property bool deleteBlocked: false // every item here is on a read-only drive
     readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
-    // The selected paths, or the cursor item when nothing is selected.
-    function deletionTargets() {
-        const selected = fileGrid.selectedPaths()
-        return selected.length ? selected : (selectedPath.length ? [selectedPath] : [])
+    // Whether the preview names an opened photo that the cursor isn't on: its row hasn't arrived, or a filter hides it. Then the
+    // cursor's item is one that nobody chose, and no command takes it until the user moves the cursor or clicks.
+    function awaitsPhoto() { return goTo.length > 0 && host.pathKey(goTo) !== host.pathKey(fileGrid.pathAt(fileGrid.cursorRow)) }
+    // Whether nothing is ticked: at most the cursor's own item is selected.
+    function onlyCursorSelected() {
+        const picked = fileGrid.selectedPaths()
+        return picked.length === 0 || (picked.length === 1 && picked[0] === fileGrid.pathAt(fileGrid.cursorRow))
     }
+    // What a command in this pane takes. This is the one place that decides it: the selected paths, or the cursor's item when
+    // nothing is selected. targetPath() is for commands that take one item.
+    function deletionTargets() {
+        const selected = awaitsPhoto() && onlyCursorSelected() ? [] : fileGrid.selectedPaths()
+        return selected.length ? selected : (targetPath().length ? [targetPath()] : [])
+    }
+    function targetPath() { return awaitsPhoto() ? "" : fileGrid.pathAt(fileGrid.cursorRow) }
     Accessible.role: Accessible.Pane
     Accessible.name: "Folder grid"
 
@@ -143,13 +153,26 @@ Rectangle {
         fileGrid.select(row, mode === undefined ? panel.modeReplace : mode)
         grid.positionViewAtIndex(row, GridView.Contain)
     }
+    function moveCursorTo(row) { fileGrid.select(row, modeToggle); fileGrid.select(row, modeToggle) } // the selection stays
+    // A right-click, or the menu key: a click on the item, except that a selection it belongs to stays.
+    function chooseForMenu(row) {
+        if (fileGrid.selectedPaths().indexOf(fileGrid.pathAt(row)) < 0) { select(row); return }
+        if (row !== fileGrid.cursorRow) moveCursorTo(row)
+        cursorMoved()
+    }
+    // Select all and Invert can leave just the cursor's item selected. The user did that, so it counts as chosen.
+    function changeSelection(change) {
+        settleByUser()
+        change()
+        if (awaitsPhoto() && fileGrid.selectedCount === 1 && onlyCursorSelected()) cursorMoved()
+    }
     // The cursor's own single selection goes along; anything else that is selected stays as it is.
     function goToPhoto() {
-        const row = goTo.length ? fileGrid.rowOf(goTo) : -1, at = fileGrid.cursorRow, picked = fileGrid.selectedPaths()
+        const row = goTo.length ? fileGrid.rowOf(goTo) : -1
         if (row < 0) return false
-        if (row !== at) {
-            if (at < 0 ? picked.length === 0 : picked.length === 1 && picked[0] === fileGrid.pathAt(at)) fileGrid.select(row, modeReplace)
-            else { fileGrid.select(row, modeToggle); fileGrid.select(row, modeToggle) }
+        if (row !== fileGrid.cursorRow) {
+            if (fileGrid.cursorRow < 0 ? fileGrid.selectedPaths().length === 0 : fileGrid.selectedPaths().length === 1 && onlyCursorSelected()) fileGrid.select(row, modeReplace)
+            else moveCursorTo(row)
         }
         if (showGoTo) grid.positionViewAtIndex(row, GridView.Contain)
         showGoTo = false
@@ -307,6 +330,7 @@ Rectangle {
     function activate() {
         const row = fileGrid.cursorRow
         if (!inputEnabled || row < 0) return
+        if (awaitsPhoto()) { host.nothingToTake(); return }
         const path = fileGrid.pathAt(row), kind = fileGrid.kindAt(row)
         if (kind === "folder") { enterFolder(path); return }
         if (kind === "image") { if (!viewer.isCurrentImage(path)) viewer.open(path); itemActivated(path); return }
@@ -316,7 +340,7 @@ Rectangle {
     }
     // The menu key opens the menu on the cursor item, or the pane's corner when there is none.
     function contextAtCursor() {
-        const row = fileGrid.cursorRow
+        const row = awaitsPhoto() ? -1 : fileGrid.cursorRow
         if (row < 0) { contextRequested(grid.x + Theme.gapMd, grid.y + Theme.gapMd, -1); return }
         const column = row % columns, line = Math.floor(row / columns)
         const x = grid.x + (column + 0.5) * grid.cellWidth, y = grid.y + (line + 1) * grid.cellHeight - grid.contentY + grid.originY
@@ -682,7 +706,7 @@ Rectangle {
                         focusPolicy: Qt.NoFocus
                         implicitHeight: Theme.controlHeight - Theme.gapSm
                         implicitWidth: implicitHeight
-                        onClicked: { panel.settleByUser(); fileGrid.invertSelection(); panel.focusGrid() }
+                        onClicked: { panel.changeSelection(() => fileGrid.invertSelection()); panel.focusGrid() }
                     }
                     UiButton {
                         objectName: "gridClearSelection"
@@ -899,15 +923,15 @@ Rectangle {
             if (action === "up") { panel.goUp(); return }
             if (action === "menu") { panel.contextAtCursor(); return }
             if (action === "kinds") { panel.focusKindChips(); return }
-            if (action === "all") { fileGrid.selectAll(); return }
-            if (action === "invert") { fileGrid.invertSelection(); return }
+            if (action === "all") { panel.changeSelection(() => fileGrid.selectAll()); return }
+            if (action === "invert") { panel.changeSelection(() => fileGrid.invertSelection()); return }
             if (action === "clear") { fileGrid.clearSelection(); return }
             if (action === "zoomIn") { panel.zoomIn(); return }
             if (action === "zoomOut") { panel.zoomOut(); return }
             if (action === "zoomReset") { panel.resetZoom(); return }
             if (action === "escape") { if (fileGrid.selectedCount > 1) fileGrid.clearSelection(); else panel.dismissed(); return }
             if (action === "toggle") {
-                if (fileGrid.cursorRow >= 0) fileGrid.select(fileGrid.cursorRow, panel.modeToggle)
+                if (fileGrid.cursorRow >= 0) { fileGrid.select(fileGrid.cursorRow, panel.modeToggle); panel.cursorMoved() }
                 else panel.select(0)
                 return
             }
@@ -1349,10 +1373,10 @@ Rectangle {
             // listing's placement first (A1), as the Clear and Invert buttons do.
             else if (id === "grid-open") panel.activate()
             else if (id === "grid-up") panel.goUp()
-            else if (id === "grid-select-all") { panel.settleByUser(); fileGrid.selectAll() }
-            else if (id === "select-all") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.selectAll() } }
+            else if (id === "grid-select-all") panel.changeSelection(() => fileGrid.selectAll())
+            else if (id === "select-all") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.changeSelection(() => fileGrid.selectAll()) }
             else if (id === "clear-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.clearSelection() } }
-            else if (id === "invert-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.invertSelection() } }
+            else if (id === "invert-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.changeSelection(() => fileGrid.invertSelection()) }
             else if (id === "grid-zoom-in") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomIn() }
             else if (id === "grid-zoom-out") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomOut() }
             else if (id === "grid-zoom-reset") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.resetZoom() }
@@ -1360,8 +1384,8 @@ Rectangle {
                 let target = ""
                 const hasGridFocusOrSelection = panel.host.focusWithin(panel) || panel.host.gridScope || panel.selectedCount > 0
                 const targets = panel.deletionTargets()
-                if (hasGridFocusOrSelection && (panel.selectedPath.length > 0 || targets.length > 0)) {
-                    target = panel.selectedPath.length > 0 ? panel.selectedPath : targets[0]
+                if (hasGridFocusOrSelection && targets.length > 0) {
+                    target = panel.targetPath().length > 0 ? panel.targetPath() : targets[0]
                 } else if (viewer.filePath.length > 0) {
                     target = viewer.filePath
                 } else {
@@ -1375,7 +1399,6 @@ Rectangle {
                 if (gridActive) {
                     const dt = panel.deletionTargets()
                     if (dt.length > 0) targets = dt
-                    else if (panel.selectedPath.length > 0) targets = [panel.selectedPath]
                 }
                 if (targets.length === 0 && viewer.filePath.length > 0) {
                     targets = [viewer.filePath]
