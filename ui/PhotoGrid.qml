@@ -306,9 +306,12 @@ Rectangle {
     // double-click that the click may begin, wherever the rows, the items or the view have gone by then.
     property var pressedOn: null // {path, and its item's place in the view and the view's layout at the press}
     property var clickedOn: null // the same, for the last click, and the cursor it left
+    property int pressCount: 0 // anywhere in the window, so that a click knows whether the next press followed it
     readonly property string cellLayout: [grid.width, grid.cellWidth, grid.cellHeight].join()
     function forgetPresses() { pressedOn = null; clickedOn = null }
-    function fileAt(x, y) { return fileGrid.pathAt(grid.indexAt(x + grid.contentX, y + grid.contentY)) }
+    // Both read the item that is drawn there. Until the view has laid out a tick's rows, its row numbers are older than the model's.
+    function itemAt(x, y) { return grid.itemAtIndex(grid.indexAt(x + grid.contentX, y + grid.contentY)) }
+    function fileAt(x, y) { const cell = itemAt(x, y); return cell ? cell.path : "" }
     // Before the view sees the press. While it moves it would keep the press, and a wheel notch would run on under it.
     // A finger's press stays with a view it flicked, as on any touch screen: it stops the view and selects nothing, and a
     // second flick from there goes faster. Qt starts no double-tap with it.
@@ -317,8 +320,8 @@ Rectangle {
         grid.cancelFlick() // ends a wheel notch too
     }
     function notePress(x, y) {
-        const cell = grid.itemAtIndex(grid.indexAt(x + grid.contentX, y + grid.contentY)), at = cell ? cell.mapToItem(grid, 0, 0) : null
-        const target = cell ? { path: cell.path, x: at.x, y: at.y, width: cell.width, height: cell.height, layout: cellLayout } : null
+        const cell = itemAt(x, y), at = cell ? cell.mapToItem(grid, 0, 0) : null
+        const target = cell ? { path: cell.path, x: at.x, y: at.y, width: cell.width, height: cell.height, layout: cellLayout, press: pressCount } : null
         pressedOn = target && inPlaceOf(target, x, y) ? target : null // null between two items
     }
     // Whether (x, y) in the view is where the item was when it was pressed. A zoom or a resize leaves no such place.
@@ -337,9 +340,10 @@ Rectangle {
     }
     // Comes with the second press, when the two are within the system's time and distance. It is for the first press's file,
     // whatever is under the second. Only a zoom, a resize or a key that chose another file makes the second a click of its own.
+    // So does a first press that went to something else, such as a menu that it closed: the click noted here is an older one.
     function doubleClick(modifiers) {
         const first = clickedOn
-        if (!first) return
+        if (!first || first.press !== pressCount - 1) return
         const row = fileGrid.rowOf(first.path), sameFile = pressedOn && pressedOn.path === first.path
         if (row >= 0 && (first.cursor !== selectedPath || (!sameFile && first.layout !== cellLayout))) return
         forgetPresses()
@@ -902,18 +906,16 @@ Rectangle {
             }
             panel.select(next, action === "extend" ? panel.modeRange : panel.modeReplace)
         }
-        // Right click: the item under the pointer, or the empty area. Left clicks stay with the delegates.
+        // Right click: the item under the pointer, or the empty area. Left clicks belong to the area below.
         TapHandler {
             acceptedButtons: Qt.RightButton
             property string pressedPath: "" // "" for the empty area
-            // A handler declared in a Flickable belongs to its contentItem, so point.position already includes the scroll offset.
-            // The scene position doesn't depend on that: map it for the item lookup and for the menu's place.
-            function rowUnder(point) {
-                const inContent = grid.contentItem.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
-                return grid.indexAt(inContent.x, inContent.y)
+            // The file that was pressed, as with the left button: rows can move before the release. A handler declared in a
+            // Flickable belongs to its contentItem, so point.position includes the scroll offset. The scene position doesn't.
+            onPressedChanged: if (pressed) {
+                const at = grid.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
+                pressedPath = panel.fileAt(at.x, at.y)
             }
-            // The file that was pressed, as with the left button: rows can move before the release.
-            onPressedChanged: if (pressed) pressedPath = fileGrid.pathAt(rowUnder(point))
             onTapped: point => {
                 panel.settleByUser()
                 const row = pressedPath.length ? fileGrid.rowOf(pressedPath) : -1
@@ -1294,6 +1296,17 @@ Rectangle {
             id: presses
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onActiveChanged: if (active) panel.beginPress(point.device.type === PointerDevice.TouchScreen)
+        }
+    }
+    // Over everything in the window, menus and dialogs too, so that it counts every press. It takes none.
+    Item {
+        parent: panel.Window.contentItem
+        anchors.fill: parent
+        z: 2000000 // Qt's layer for popups has 1000001
+        visible: panel.visible
+        PointHandler {
+            acceptedButtons: Qt.AllButtons
+            onActiveChanged: if (active) ++panel.pressCount
         }
     }
 
