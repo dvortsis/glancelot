@@ -234,8 +234,8 @@ The notes about the first read for a hidden window and about a folder that can't
 
 ## For the lead
 
-1. **Two documents state the old rule** and weren't granted: `docs/contracts/RESOURCE-LEDGER.md` (lines 14, 36 and 88) and `docs/PERFORMANCE-STRATEGY.md` (line 36).
-2. **By reading only:** `IoScheduler` also limits running jobs to 256 MiB together. A photo close to the 67 MP limit is refused if a thumbnail is being made at that moment. It now opens by itself about 2 s later, after a short error. The fix belongs in `io_scheduler.cpp`, which this packet doesn't own.
+1. Done in the follow-up below: `docs/contracts/RESOURCE-LEDGER.md` and `docs/PERFORMANCE-STRATEGY.md` state the new memory rule.
+2. **Now tested, see the follow-up:** `IoScheduler` also limits running jobs to 256 MiB together. A photo close to the 67 MP limit is refused if a thumbnail is being made at that moment. It now opens by itself about 2 s later, after a short error. The fix belongs in `io_scheduler.cpp`, which this packet doesn't own.
 3. If free memory is ample but almost nothing can be committed, the 40% share still admits the photo, as the decided formula says. The transfer buffer or the copy then fails with the same message.
 
 ## Mutations, round 3
@@ -287,3 +287,47 @@ stack_confirm_ui 30 passed, 1 skipped                           late_baseline 6 
 Merges by `git merge-tree`: `main` (`4f27758`) is clean. PR 59 (`b51b6c1`) conflicts in `ui/Main.qml` and PR 58 (`ace02e7`) in `CMakeLists.txt`, as the review says. PR 67 (`b82a48d`) conflicts in `CMakeLists.txt`, `decode_client.cpp` and `viewer_controller.cpp`.
 
 Unverified: a real GPU, a real screen reader, and a PC that is really short of memory; the tests set the figures.
+
+# Follow-up: a shorter `failed_open_ui`
+
+Asked for by the lead after round 3: a shorter test, the two documents, and a check of a 67 MP photo refused during a thumbnail. Tests and documents only; no shipped code changed after `220d62c`, apart from the merge of `main` (`55f646d`, batch 6). Its one conflict, in `CMakeLists.txt`, keeps both lines. Where this section and the text above differ, this section holds.
+
+## Time
+
+@@TIME@@
+
+Most of the time went into starting a window, over 2 s for each of 86 cases. Now two windows serve almost all cases, one with the real decoder and one with the fixture decoder. Between cases the window goes back to its first state.
+
+What remains:
+
+- The retry pace is real: 2, 5 and 15 s in `retriesSlowDownAndOnlyRunForAVisibleWindow`, and the first retries in `aRealShortageIsToldAndEndsByItself`.
+- About ten cases wait for the 3 s a changed file gets to settle.
+- Five cases start their own window, because the start or the worker's short time limit is what they test.
+
+Shipped code has no clock or delay hook for these waits, and none was added. No case moved to `decode_client`: each remaining one checks what the window shows.
+
+## A case can't pass because of the one before
+
+- After each case, every property of the window, viewer, theme, layout, grid, canvas, message and delete flow, plus the focus and the scroll position, is compared with the new window. A difference fails the next case and names the property. The few values left out, such as counters, are listed with a reason in the test.
+- `theChangedMessageFits` keeps one message up for all its rows, with the same comparison between rows.
+- While this was written, the comparison caught real leftovers: the zoom, the active window and the message's height.
+- All cases also ran in reverse order; see the results.
+
+## Cases that changed
+
+| Before | Now |
+| --- | --- |
+| `retriesSlowDown...`, rows "hidden" and "minimised" | One run: hidden, minimised, then shown. It now measures the 15 s step too. |
+| `notEnoughMemory` | `theLargestPhotoWaitsForAThumbnail`. Low memory itself is covered by `aRealShortageIsToldAndEndsByItself`. |
+| `aRealShortage...` waits for two more refusals | Waits for one. |
+| `stepOntoABadFile` waits 2.4 s for the bars to hide | The test shortens that timer. The real one still runs in the other cases. |
+
+**The 67 MP photo.** `theLargestPhotoWaitsForAThumbnail` holds a thumbnail job, so the real limit of 256 MiB refuses an 8192 x 8192 photo. When the job ends, the photo opens by itself. `io_scheduler.cpp` is unchanged.
+
+## Mutations rerun
+
+@@MUT@@
+
+## Test results
+
+@@RES@@
