@@ -3,10 +3,77 @@
 Written for the lead and the fresh reviewer. Implementer: a local Claude subagent.
 
 - **Branch and PR:** `claude/b1-followup`, [#59](https://github.com/dvortsis/glancelot/pull/59).
-- **Exact base:** `ca629621b4d5cde734a5555188e9851068851627` (batch 4). `main` with batch 6 (`55f646d`) is merged in as `98a1244`. Its one conflict, in `ui/PhotoGrid.qml`, was resolved by hand and needs a reviewer's look.
-- **Code tip:** `08e4627`. Later commits are only this handoff and its evidence.
-- **Reviewed:** `057bb96`, `bc387c5` and `2fd7a52` (all CHANGES REQUIRED).
-- **Fix range to review now:** `2fd7a52..08e4627` without what came from `main`, described in the next section.
+- **Exact base:** `ca629621b4d5cde734a5555188e9851068851627` (batch 4). `main` is merged in twice since: batch 6 (`55f646d`) as `98a1244`, and batch 7 (`32cd4c5`) as `19ad1eb`. Batch 7's conflicts, in `ui/Main.qml`, were resolved by hand and need a reviewer's look.
+- **Code tip:** `7913063`. Later commits are only this handoff and its evidence.
+- **Reviewed:** `057bb96`, `bc387c5`, `2fd7a52` and `e59c4b1` (all CHANGES REQUIRED).
+- **Review now:** `e59c4b1..3a52d0f` (the fix), `19ad1eb` (the merge) and `7913063` (PR 55's test after the merge).
+
+## Fourth fix round: the file that the preview names, or nothing
+
+**The gap:** the preview already named the opened photo while its folder was still being listed, and Ctrl+X in the grid took the folder just left.
+
+**The lead's rule:** in the Both view, a command given in the grid takes the file that the preview names, or nothing. It holds while the photo isn't listed yet and while a filter hides it.
+
+| Part, in `ui/PhotoGrid.qml` | What it does |
+| --- | --- |
+| `awaitsPhoto()` | True while `goTo` names a photo that the cursor isn't on, compared with `pathKey()` |
+| `deletionTargets()` | The one place that decides. While `awaitsPhoto()`, the cursor's own item doesn't count. Ticked files still do |
+| `targetPath()` | The same for commands that take one item: rename and showing the file in its folder |
+| `chooseForMenu()` | A right-click counts as a click: it acts on the item pressed, also if that was selected already. If the item is one of several ticked files, the ticks stay |
+| `changeSelection()` | Select all and Invert count as choosing if they leave only the cursor's item selected |
+
+- **Followed by** cut, copy, delete (key, command and button), rename, export, copying the path or file, showing in the folder, the menu key and Enter. The grid has no drag.
+- **Taken again** after the next cursor move, a click on the item (also if it was selected already), a right-click or Ctrl+Space.
+- **Nothing to take:** cut, copy, rename, Enter and the delete button now say "Select a file first." No existing text fitted all of them. Delete by key keeps its own message. Copying the path or file, and export, take the photo in the preview, as before when the grid has no target.
+- **The comment** above `onPhotoOpened` in `ui/Main.qml` is corrected.
+
+### Tests, fourth fix round
+
+| Test | What it covers |
+| --- | --- |
+| `theFolderJustLeftIsNotTaken` | The listing is held after the folder's own row. Tab switch, closing the tab, drop, open and tree: nothing from the grid, the photo from the preview. Then the rest is listed, or the folder is clicked or right-clicked |
+| `aPhotoTheFilterHidesIsStillShownAndTaken` | **Changed expectation:** with the grid focused, nothing is taken. With the preview focused, the photo is, as before |
+| `aPhotoThatOpensByItselfBehindTheFilterTakesNothing` | The review's `notes.txt` case |
+| `choosingTheSelectedItemAgainTakesIt` | Click, right-click, Ctrl+Space, Home, Select all and Invert |
+| `tickedFilesAreStillTakenWhileTheFilterHidesThePhoto` | Two ticked files, and one ticked file with the cursor on another |
+| `theGridAloneTakesItsOwnItem` | The rule doesn't reach the Grid view |
+
+- **The table's check** no longer skips the moments when the photo isn't listed. It skips one kind of moment: while a folder is opening, the preview names nothing, and the grid still shows its old list.
+- **Safety:** `tests/b1_followup_test_folder.hpp` puts every temporary folder of the three programs two or more levels below the PC's own one. Before each cut, delete or rename in the tables and helpers, it checks what the window shows and what would be taken. Outside its root it refuses and the test fails. `aCommandOutsideTheTestFolderIsRefused` checks which paths it accepts; the refusal itself was only read, not run. These tests never confirmed a delete or a paste, and they still don't.
+
+### The merge with batch 7
+
+- `ui/Main.qml`: PR 55's block before `previewSubject` is kept whole. The `focusRegion = "canvas"` line is this PR's with `focusWithin(changedNotice)` added. `changedNotice` is also in the list that sets `keysHost = ""`, which Git didn't ask for and no test covers.
+- `ui/PhotoGrid.qml` merged without a conflict. PR 71's right-click passes on the file that was pressed, and `chooseForMenu()` then acts on that row. Its double-click check still holds: the click sends `cursorMoved()`, so the grid doesn't move the cursor away between the two clicks.
+- `tests/failed_open_ui_tests.cpp`: `theChangedMessageBelongsToItsPhoto` failed after the merge, because it moved the cursor through the model. It now goes through the grid, as `monitor_customization_ui` does. Two properties that no longer exist (`cursorKey`, writing `previewFollowsCursor`) are replaced. What the test expects is unchanged.
+
+### Test runs, fourth fix round
+
+Windows 11, MSVC 2022, Qt 6.8.3, offscreen, performance cores, in build slots, after the merge:
+
+```text
+b1_followup_ui ................. Passed   59.21 sec  28 passed
+b1_followup_targets_ui ......... Passed   72.74 sec  38 passed
+b1_followup_opened_ui .......... Passed  122.14 sec  56 passed, 116 skipped (the tables below)
+b1_followup_opened_grid_1_ui ... Passed   61.74 sec  31 passed
+b1_followup_opened_grid_2_ui ... Passed   58.05 sec  31 passed
+b1_followup_opened_preview_1_ui  Passed   75.30 sec  31 passed
+b1_followup_opened_preview_2_ui  Passed   75.63 sec  31 passed
+perf_enum_ui ................... Passed  207.44 sec  194 passed, 2 skipped
+command_routing ................ Passed   11.13 sec  7 passed
+command_handlers_ui ............ Passed   54.72 sec  35 passed
+export_ui ...................... Passed   47.48 sec  55 passed
+literal_text_ui ................ Passed   14.65 sec  79 passed
+failed_open_ui ................. Passed  284.32 sec  88 passed
+monitor_customization_ui ....... Passed   41.00 sec  13 passed, 1 skipped
+layout_presets_ui .............. Passed   48.09 sec  15 passed, 1 skipped
+asset_group_ui ................. Passed  157.76 sec  70 passed
+```
+
+Linux (Ubuntu in WSL, offscreen), at `7913063`: all seven `b1_followup` entries passed, with 31, 38, 56 (116 skipped) and four times 31 passed.
+
+- Product code is the same since `19ad1eb`; the commits after it change only `tests/failed_open_ui_tests.cpp`. `failed_open_ui` failed once at `19ad1eb` and once with a wrong first repair (`40ed52f`), then passed at `7913063`.
+- **Not run since the fix:** the budget suites `folder_grid` and `input_ui`, because a full gate needed the PC, and `stack_confirm_ui`, `pathbar_ui`, `tabs_recovery`, `viewer_acceptance` and `fs_watch_ui`. The hosted run on `3a52d0f`, before the merge, passed all suites on Windows and Linux except one row of `b1_followup_opened_ui` that pressed the wrong key; that row is fixed. The hosted run on the head was still queued.
 
 ## Third fix round: say why the photo or the cursor changed
 
@@ -22,7 +89,7 @@ The three findings had one cause: `ui/Main.qml` guessed why something had change
 
 **Gone:** `tabMoved`, `cursorDue`, `cursorKey`, `cursorMaybeMoved()`, `openedKey`, `gridEnters`, `noteOpened()`, `takeCursor()` and `startPreview()`.
 
-**The rule for the user is unchanged:** whatever opens a photo decides what the preview shows. If a filter hides that photo, the preview still shows it and its commands act on it. Moving the cursor by hand makes the preview follow the cursor again.
+**The rule for the user is unchanged:** whatever opens a photo decides what the preview shows. If a filter hides that photo, the preview still shows it and its commands act on it (with the keys in the grid, nothing is taken, see the fourth fix round). Moving the cursor by hand makes the preview follow the cursor again.
 
 ### The merge with batch 6
 
@@ -46,17 +113,6 @@ The three findings had one cause: `ui/Main.qml` guessed why something had change
 The listing is held by A1's test seam (`GLANCELOT_PERF_ENUM_TESTING`, in this test program only), not by repeats.
 
 **The five surviving mutations of the last review:** `!tabMoved` and the two `photoOpened()` calls no longer exist, and neither does the check for the grid's focus. `keysHost` for a detached preview is caught by `theDetachedPhotoIsNoTargetForTheGrid`.
-
-### Merging with other branches
-
-Checked with `git merge-tree` at the code tip. Nothing was built.
-
-- **`main` at `bb02e8e`:** merges cleanly. It adds only documents since `55f646d`.
-- **PR 71 (`claude/a1-followup`) at `e6ae5af`:** no conflict.
-- **PR 55 (`claude/failed-open-clear`) at `58d84b7`:** two conflicts, both in `ui/Main.qml`.
-  1. Before `previewSubject`: keep PR 55's whole block.
-  2. The `focusRegion = "canvas"` line in `onInputFocusItemChanged`: keep this PR's line and add `focusWithin(changedNotice) ||`.
-  3. Git doesn't ask for this one: add `changedNotice` to the list of panels that sets `keysHost = ""`, a few lines higher. Otherwise, moving the keys from a detached pane straight into PR 55's notice keeps the commands on the detached pane. No test covers it.
 
 ### Test runs, third fix round
 
@@ -290,7 +346,7 @@ Most of the `copy_move_service.cpp` diff is mechanical. The batch worker used `s
 
 ## Fail-before
 
-[fail-before.txt](../verification/B1-FOLLOWUP/fail-before.txt): 17 UI changes, 6 service changes and 3 Linux-only changes in the first round, each caught, plus the new tests against the base. Part 5 is the fix round: 22 more, each caught. The test that removes the item fails when the fallback to the open photo is put back. Part 6 is the second fix round: the new tests against the UI at `bc387c5` (53 failures), and 20 changes, each caught. Part 7 is the third fix round: the new tests against the UI at `2fd7a52`, where the reviewer's three findings show up, and 29 changes, each caught.
+[fail-before.txt](../verification/B1-FOLLOWUP/fail-before.txt): 17 UI changes, 6 service changes and 3 Linux-only changes in the first round, each caught, plus the new tests against the base. Part 5 is the fix round: 22 more, each caught. The test that removes the item fails when the fallback to the open photo is put back. Part 6 is the second fix round: the new tests against the UI at `bc387c5` (53 failures), and 20 changes, each caught. Part 7 is the third fix round: the new tests against the UI at `2fd7a52`, where the reviewer's three findings show up, and 29 changes, each caught. Part 8 is the fourth: the new tests against the UI at `e59c4b1`, and 18 changes, each caught.
 
 - `theGridsSelectionIsTheTargetWhileTheGridHasTheKeys` guards behaviour the base already had. The `photo-first` change shows that it can fail.
 - The `other-item-not-checked` change first survived on Linux: the file was moved aside and put back. The test now checks that it is never moved.
@@ -299,20 +355,22 @@ Most of the `copy_move_service.cpp` diff is mechanical. The batch worker used `s
 
 ## Grant check
 
-`git diff --name-only origin/main...08e4627`, without this handoff and its evidence: 21 files. Nine are outside the row's list:
+`git diff --name-only origin/main...7913063`, without this handoff and its evidence: 23 files. Eleven are outside the row's list:
 
 - `src/app/copy_safety.hpp`: one optional `osError` parameter on `renameNoReplace`. It is internal, and without it the real reason can't be reported.
 - `tests/asset_group_ui_tests.cpp`: item 5 of the lead's brief.
 - `tests/b1_followup_targets_ui_tests.cpp`: new, because the lead asked for the target table to be its own program.
 - `tests/b1_followup_opened_ui_tests.cpp`: new, the table the lead asked for in the second fix round.
 - `include/glancelot/viewer_controller.hpp` and `src/app/viewer_controller.cpp`: the `photoOpened` signal and its calls only, granted by the lead in the third fix round.
+- `tests/b1_followup_test_folder.hpp`: new, the guard the lead asked for in the fourth fix round.
+- `tests/failed_open_ui_tests.cpp`: one test and two set-up lines, needed after the merge (see the fourth fix round).
 - `ui/PhotoGrid.qml`: `cursorMoved`, `goTo` and `enteredFolder`, granted by the lead in the third fix round.
 - `tests/monitor_customization_ui_tests.cpp`: one existing test now moves the cursor through the grid instead of the model, because only the grid can say that the user moved it.
 - `tests/grid_ui_tests.cpp`: one existing assertion, at the end of `cursorMoveUpdatesPreviewAfterDebounceAndNewestWins`. It required the grid's cursor to stay when the preview steps to another photo. The lead's decision reverses that.
 
 In `ui/Main.qml` the second fix round also adds `hostHasKeys()` and `keysHost`, for detached panes. The first one also touches `onInputFocusItemChanged` and `settingsDialog.onClosed`, for commands run from command search over the tree. Clicking into the metadata panel now also ends the tree's claim on the commands.
 
-`translations/glancelot_en_XA.ts` is regenerated (792 messages, 16 new). `ui/TransferHud.qml` didn't need a change. `scripts/ci/pr_guard.py --base origin/main`: 0 errors.
+`translations/glancelot_en_XA.ts` is regenerated (17 new messages). `ui/TransferHud.qml` didn't need a change. `scripts/ci/pr_guard.py --base origin/main`: 0 errors.
 
 The target's `folder` still comes from `viewer.directory`. It can't differ from the grid's folder, which `src/app/file_grid_wiring.hpp` sets from it, and only the read-only-drive notice uses it.
 
@@ -377,6 +435,13 @@ b1_followup_targets_ui .. Passed   42.13 sec   38 passed
 
 ## Decisions taken
 
+Fourth fix round:
+
+- **While a folder is opening, the grid acts on its own item,** because the preview names nothing then and the grid still shows the old folder.
+- **Copying the path or file, and export, take the photo in the preview** when the grid has nothing to give. That is the file the preview names, so it fits the rule.
+- **Rename with several ticked files while the cursor isn't on the photo** says "Select a file first." There is no one file to name.
+- **A right-click on one of several ticked files moves the cursor to it.** Before, the cursor stayed where it was.
+
 Third fix round:
 
 - **`enteredFolder` is cleared only by the next navigation,** not also by the photo that opens. No sequence was found where the second clear changed anything, so the lead agreed to remove it.
@@ -393,7 +458,7 @@ Second fix round:
 - **Entering or leaving a folder from the grid counts as moving the cursor by hand.**
 - **From Grid to Both, the preview shows the cursor's item. From Photo to Both, it shows the photo.**
 - **With no photo open, the preview follows the cursor.**
-- **While the grid's list is out of date** (a rename, or a new folder loading), the grid acts on its own item.
+- **While the grid's list is out of date** the grid acted on its own item. The fourth fix round replaces this.
 
 Earlier rounds:
 
