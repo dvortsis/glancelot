@@ -2,6 +2,7 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QScopeGuard>
+#include <QRandomGenerator>
 #include <QSignalSpy>
 #include <QColorSpace>
 #include <QColorTransform>
@@ -50,21 +51,94 @@ private slots:
         dm.updatePhoto("a",step({400,300},{400,300},2,"a"),2);
         QVERIFY(!dm.referencePhoto().isScaled());QCOMPARE(dm.currentPath(),QString("z"));
     }
-    // No room for the output's photo and a new one: the one that waits goes, and the reference that shared its pixels with it.
-    void testReferenceGoesWithTheFrameItShares() {
+    // No room for the output's photo and the full detail of a new one: the new one doesn't stay in full, and the reference keeps
+    // its first step until there is room.
+    void testReferenceKeepsItsFirstStepWithoutRoom_data() {
+        QTest::addColumn<QString>("output");for(const char* name:{"pinned","held","own timing","folder"})QTest::newRow(name)<<name;
+    }
+    void testReferenceKeepsItsFirstStepWithoutRoom() {
+        QFETCH(QString,output);
+        const qint64 one=400*300*4,first=100*75*4,limit=glancelot::DisplayManager::imageBudgetBytes();
+        const auto restore=qScopeGuard([limit]{glancelot::DisplayManager::setImageBudgetBytes(limit);});
+        glancelot::DisplayManager::setImageBudgetBytes(2*one-1);
+        glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());
+        dm.updatePhoto("p/z",step({400,300},{400,300},1,"z"),1);
+        if(output=="pinned")dm.pinCurrentImage();
+        else dm.setRoutingPolicy(output=="held"?QVariantMap{{"followSelection",false}}:output=="folder"?QVariantMap{{"folderChange","hold"}}:QVariantMap{{"slideshowTiming","independent"}});
+        const auto fit=step({400,300},{100,75},2,"a"),full=step({400,300},{400,300},2,"a");
+        dm.updatePhoto("q/a",fit,2);QVERIFY(dm.setReferenceImage("q/a",fit,2));
+        QSignalSpy shed(&dm,&glancelot::DisplayManager::referenceShed);
+        dm.updatePhoto("q/a",full,2);
+        QCOMPARE(shed.count(),0);QCOMPARE(dm.referencePhoto().pixels.width(),100);
+        QCOMPARE(dm.retainedImageBytes(),one+first);                        // the output keeps its own
+        QVERIFY(!dm.refineHeld(full));QCOMPARE(dm.retainedImageBytes(),one+first);
+        glancelot::DisplayManager::setImageBudgetBytes(2*one);              // room again
+        QVERIFY(dm.refineHeld(full));QVERIFY(!dm.referencePhoto().isScaled());
+        QCOMPARE(dm.retainedImageBytes(),2*one);
+    }
+    // One photo on screen may be larger than the budget. Beside it, only first steps stay.
+    void testPhotoLargerThanTheBudgetStaysAlone() {
+        const qint64 one=400*300*4,first=100*75*4,limit=glancelot::DisplayManager::imageBudgetBytes();
+        const auto restore=qScopeGuard([limit]{glancelot::DisplayManager::setImageBudgetBytes(limit);});
+        glancelot::DisplayManager::setImageBudgetBytes(one-1);
+        glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());
+        const auto fit=step({400,300},{100,75},1,"a");
+        dm.updatePhoto("a",fit,1);QVERIFY(dm.setReferenceImage("a",fit,1));
+        dm.updatePhoto("a",step({400,300},{400,300},1,"a"),1);
+        QCOMPARE(dm.referencePhoto().pixels.width(),100);QCOMPARE(dm.retainedImageBytes(),one+first);
+        dm.updatePhoto("b",step({200,150},{200,150},2,"b"),2);              // the next photo: the reference is still there
+        QCOMPARE(dm.referencePhoto().pixels.width(),100);QCOMPARE(dm.retainedImageBytes(),qint64(200)*150*4+first);
+    }
+    // The output's old pin makes room for the next photo, and the reference that shared its pixels goes too.
+    void testReferenceOfAPinThatGoesIsNotKeptBeyondTheBudget() {
         const qint64 one=400*300*4,limit=glancelot::DisplayManager::imageBudgetBytes();
         const auto restore=qScopeGuard([limit]{glancelot::DisplayManager::setImageBudgetBytes(limit);});
-        for(const bool pinned:{false,true}) {
-            glancelot::DisplayManager::setImageBudgetBytes(limit);
-            glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());
-            dm.updatePhoto("z",step({400,300},{400,300},1,"z"),1);
-            if(pinned)dm.pinCurrentImage();else dm.setRoutingPolicy({{"followSelection",false}});
-            dm.updatePhoto("a",step({400,300},{100,75},2,"a"),2);QVERIFY(dm.setReferenceImage("a",step({400,300},{100,75},2,"a"),2));
-            glancelot::DisplayManager::setImageBudgetBytes(2*one-1);
-            QSignalSpy shed(&dm,&glancelot::DisplayManager::referenceShed);
-            dm.updatePhoto("a",step({400,300},{400,300},2,"a"),2);
-            QCOMPARE(shed.count(),1);QVERIFY(dm.referencePhoto().isNull());
-            QCOMPARE(dm.retainedImageBytes(),one);                          // the output keeps its own
+        glancelot::DisplayManager::setImageBudgetBytes(2*one-1);
+        glancelot::DisplayManager dm;QVERIFY(dm.openPresentation());
+        const auto pinned=step({400,300},{400,300},1,"z");
+        dm.updatePhoto("z",pinned,1);dm.pinCurrentImage();QVERIFY(dm.setReferenceImage("z",pinned,1));
+        dm.setPresentationMode("mirror");
+        dm.updatePhoto("a",step({400,300},{400,300},2,"a"),2);
+        QCOMPARE(dm.retainedImageBytes(),one);QCOMPARE(dm.currentPath(),QString("a"));
+    }
+    // Pins, references, comparisons, held outputs and both steps in random order, with room for one to three and a half photos.
+    void testBudgetHoldsInAnyOrder_data(){QTest::addColumn<int>("seed");for(int i=1;i<=20;++i)QTest::addRow("%d",i)<<i;}
+    void testBudgetHoldsInAnyOrder() {
+        QFETCH(int,seed);QRandomGenerator random(seed);
+        const qint64 limit=glancelot::DisplayManager::imageBudgetBytes();
+        const auto restore=qScopeGuard([limit]{glancelot::DisplayManager::setImageBudgetBytes(limit);});
+        const qint64 budget=qint64(400*300*4)*(100+random.bounded(250))/100;
+        glancelot::DisplayManager::setImageBudgetBytes(budget);
+        glancelot::DisplayManager dm;if(random.bounded(4))QVERIFY(dm.openPresentation());
+        const QColor colours[]{Qt::red,Qt::green,Qt::blue,Qt::yellow,Qt::cyan};
+        const auto make=[&](int file,bool full,quint64 id) {
+            const QSize whole(400,300),size=full?whole:whole*(1+random.bounded(3))/4;
+            glancelot::PhotoImage photo(createTestImage(size.width(),size.height(),colours[file]),whole,id,id,full?glancelot::DecodeTier::Full:glancelot::DecodeTier::Fit);
+            photo.sourceToken=QString::number(file);return photo;
+        };
+        const auto right=[&](const QString& path,const QImage& image){return image.isNull()||image.pixelColor(image.width()/2,image.height()/2)==colours[path.toInt()];};
+        quint64 id=0;int file=0;glancelot::PhotoImage now;
+        for(int i=0;i<400;++i) {
+            const auto name=QString::number(file);const int act=random.bounded(9);
+            const bool wasReference=dm.referencePath()==name&&dm.referencePhoto().isScaled();
+            switch(act) {
+            case 0:case 1:file=random.bounded(5);now=make(file,random.bounded(4)==0,++id);dm.updatePhoto(QString::number(file),now,id);break;
+            case 2:case 3:if(!now.isNull()&&now.isScaled()) {
+                now=make(file,true,id);dm.updatePhoto(name,now,id);
+                if(wasReference)QVERIFY2(!dm.referencePhoto().isNull(),qPrintable(QString("step %1: lost to its own full detail").arg(i)));
+            }break;
+            case 4:if(!now.isNull())dm.setReferenceImage(name,now,id);break;
+            case 5:if(dm.isPresentationActive()&&!now.isNull())dm.pinPhoto(name,now,id);break;
+            case 6:if(random.bounded(2))dm.unpin();else dm.setPresentationMode(random.bounded(2)?"comparison":"mirror");break;
+            case 7:dm.setRoutingPolicy({{"followSelection",random.bounded(2)==0},{"slideshowTiming",random.bounded(3)?"shared":"independent"}});break;
+            case 8:for(const auto& one:dm.scaledHeld())if(one.fits&&random.bounded(2)) {
+                auto photo=make(one.path.toInt(),true,one.photo.identity);photo.revision=one.photo.revision;dm.refineHeld(photo);break;
+            }break;
+            }
+            QVERIFY2(dm.retainedImageBytes()<=budget,qPrintable(QString("step %1, action %2: %3 of %4 bytes, %5").arg(i).arg(act).arg(dm.retainedImageBytes()).arg(budget).arg(dm.presentationModeString())));
+            QVERIFY(right(dm.referencePath(),dm.referencePhoto().pixels));
+            if(auto* window=qobject_cast<glancelot::PresentationWindow*>(dm.presentationWindow()))
+                QVERIFY(right(dm.isPinned()?dm.pinnedPath():dm.currentPath(),window->primaryCanvas()->photo().pixels));
         }
     }
     void testUnvisitedOutputStartsWithDefaults() {

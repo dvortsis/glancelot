@@ -888,10 +888,11 @@ struct ViewerController::Private {
             return;
         }
         loading=false; imageReady=false;
+        const auto notCopied=[&]{if(copying)status=QCoreApplication::translate("Status","Nothing was copied: %1").arg(memory?noMemoryForFull():noFull());};
         if((reloading||background||again)&&showsCurrentPath()) {
             const bool news=!reloadTold||reloadFailure!=message;
             reloadFailure=message;
-            if(!again) { reloadTold=false; reloadTries=0; reloadSettle.start(kReloadSettleMs); emit q->stateChanged(); return; }
+            if(!again) { reloadTold=false; reloadTries=0; reloadSettle.start(kReloadSettleMs); notCopied(); emit q->stateChanged(); return; }
             if(canPass)retryLater();
             if(news)reportReloadFailure(); // the same reason again is not announced again
             return;
@@ -907,6 +908,7 @@ struct ViewerController::Private {
         const auto token=generation;
         emit q->viewCommand(QStringLiteral("open-failed")); // Main.qml keeps this reason: a later note replaces `status`
         if(token!=generation)return;
+        notCopied();
         const bool hadPicture=!image.isNull();
         image=QImage{}; shownBucket=0; shownToken.clear(); displayManager.updateImage(path,image,generation); // the output follows the file even from one error to the next
         if(hadPicture)emit q->imageChanged();
@@ -1046,6 +1048,7 @@ struct ViewerController::Private {
     }
     static QString noFull() { return QCoreApplication::translate("Status","the photo could not be read in full detail."); }
     static QString noMemoryForFull() { return QCoreApplication::translate("Status","there isn't enough free memory for full detail."); }
+    static QString smallReference() { return QCoreApplication::translate("Status","The reference shows a smaller version of this photo. There isn't enough image memory for full detail."); }
     void setMonitorError(const QString& message) {
         if(message==monitorError&&(message.isEmpty()||directoryError==message))return;
         const bool owns=directoryError.isEmpty()||directoryError==monitorError;
@@ -1127,6 +1130,7 @@ struct ViewerController::Private {
     // The photos that are held have changed, or their turn may have come.
     void heldChanged() {
         QMetaObject::invokeMethod(q,[this]{
+            if(status==smallReference()&&!displayManager.referencePhoto().isScaled()){status=firstTierStatus;emit q->stateChanged();}
             if(heldClient.active()&&!heldDelivered) { // released while it was being decoded: nobody waits for it now
                 const auto held=displayManager.scaledHeld();
                 if(std::none_of(held.begin(),held.end(),[this](const auto& one){return one.photo.revision==heldRevision;}))
@@ -1299,6 +1303,7 @@ struct ViewerController::Private {
         detailRetrying=false;
         decodeClient.acknowledge();
         displayManager.updatePhoto(path, photo(), generation);
+        if(const auto reference=displayManager.referencePhoto();!refinementPending&&reference.isScaled()&&photo().hasMoreDetailThan(reference))status=smallReference();
         if(!refine)observe();
         emit q->imageChanged(); emit q->stateChanged();
         if(token==generation&&!refinementPending)finishCopy();
@@ -1488,7 +1493,9 @@ struct ViewerController::Private {
             glancelot::detail::DecodeCacheKey hit;glancelot::detail::DecodeFacts about;
             const QImage reused=cache.reuse(key,sourceToken,&hit,&about);
             finishDecodeTrace(glancelot::perf::None);
+            const auto copying=copyRequest; // the same photo, loaded again: a copy that waits for it still does
             cancel(); // Retire this process before callbacks can select another image.
+            copyRequest=copying;
             if(reused.isNull()) {
                 if(cache.removeSource(key.source))notifyCacheChanged();
                 if(token==generation)decode(file,token,true);

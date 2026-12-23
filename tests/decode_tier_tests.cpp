@@ -981,6 +981,48 @@ private slots:
     }
 
     // The photo is loaded again while a copy waits, for example because its file changed. The user never left it.
+    // A copy waits, and the photo is loaded again but can't be read. The copy is over, and nothing is copied once it can.
+    void aCopyEndsWithAFailedReload_data() {
+        QTest::addColumn<QJsonObject>("broken");QTest::addColumn<bool>("watched");
+        const QJsonObject dies{{"dieAt","attached"}},refused{{"echoTier","nonsense"}};
+        QTest::newRow("no picture")<<dies<<false;QTest::newRow("answer refused")<<refused<<false;QTest::newRow("changed on disk")<<dies<<true;
+    }
+    void aCopyEndsWithAFailedReload() {
+        QFETCH(QJsonObject,broken);QFETCH(bool,watched);
+        auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
+        Bench bench;bool looked=false;bench.hooks.pending=[&](const fs_watch::Observation&){looked=true;};
+        QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",bench.control.filePath("never")}}}}}})));
+        QStringList told;QObject::connect(bench.viewer.get(),&ViewerController::stateChanged,bench.viewer.get(),[&]{told<<bench.viewer->status();});
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&looked,kDeadline);
+        QVERIFY(bench.viewer->copyImageBitmap());
+        QVERIFY(bench.script(Bench::large(broken)));
+        if(watched)QVERIFY(write(bench.path("a.jpg"),"another version"));else bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.viewer->loading()&&!bench.viewer->imageReady(),kDeadline);
+        QTRY_VERIFY2_WITH_TIMEOUT(told.contains("Nothing was copied: the photo could not be read in full detail."),qPrintable(told.join(" | ")),kDeadline);
+        QVERIFY(bench.script(Bench::large()));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+        QVERIFY(clipboard->image().isNull());QCOMPARE(clipboard->text(),QString("before"));
+    }
+
+    // The only photo of a folder, in a loop: "next" loads it again, from the cache. The user never left it.
+    void aCopyWaitsForThePhotoFromTheCache() {
+        auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
+        Bench bench;const auto go=bench.control.filePath("go");
+        QVERIFY(bench.start(Bench::large({{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}})));
+        QVERIFY(QFile::remove(bench.path("b.jpg"))&&QFile::remove(bench.path("c.jpg")));bench.viewer->setBoundaryMode("loop");
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.viewer->fileCount()==1&&!bench.viewer->navigating(),kDeadline);
+        QVERIFY(bench.viewer->copyImageBitmap());
+        const int before=bench.revisions;bench.viewer->next();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.revisions>before&&bench.shows("a.jpg"),kDeadline);
+        QVERIFY2(!bench.viewer->status().startsWith("Nothing was copied"),qPrintable(bench.viewer->status()));
+        QVERIFY(write(go,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg")&&!clipboard->image().isNull(),kDeadline);
+        QCOMPARE(clipboard->image().size(),QSize(4096,3072));
+    }
+
     void aCopyWaitsForThePhotoThatIsLoadedAgain() {
         auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
         Bench bench;const auto go=bench.control.filePath("go");
@@ -1410,6 +1452,35 @@ private slots:
         if(budget)DisplayManager::setImageBudgetBytes(limit);else ladder.memoryLimit=plenty;
         QTRY_VERIFY_WITH_TIMEOUT(bench.referenceIsWhole(),kDeadline); // by itself
         QCOMPARE(bench.viewer->status(),status);
+    }
+
+    // The output keeps one photo of 45 MP; the reference is the next one, opened at its first step. Both in full don't fit.
+    void aReferenceKeepsItsFirstStepBesideTheOutput_data() {
+        QTest::addColumn<bool>("pinned");QTest::newRow("output pinned")<<true;QTest::newRow("output held")<<false;
+    }
+    void aReferenceKeepsItsFirstStepBesideTheOutput() {
+        QFETCH(bool,pinned);
+        Bench bench;const auto go=bench.control.filePath("go");
+        QVERIFY(bench.start({{"width",8192},{"height",5464},{"scales",true},{"files",QJsonObject{{"b.jpg",QJsonObject{{"color","blue"},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}}}}}}));
+        auto& manager=*bench.viewer->displayManager();
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg")&&bench.viewer->fileCount()==3,kDeadline);
+        QVERIFY(manager.openPresentation());
+        if(pinned)manager.pinCurrentImage();else manager.setRoutingPolicy({{"followSelection",false}});
+        bench.viewer->next();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("b.jpg"),kDeadline);
+        QVERIFY(bench.viewer->pinReference());QVERIFY(bench.reference().isScaled());
+        QSignalSpy shed(&manager,&DisplayManager::referenceShed);
+        QVERIFY(write(go,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("full"));
+        QCOMPARE(shed.count(),0);QVERIFY(bench.reference().isScaled());
+        QVERIFY(manager.retainedImageBytes()<=DisplayManager::imageBudgetBytes());
+        QVERIFY2(bench.viewer->status().startsWith("The reference shows a smaller version"),qPrintable(bench.viewer->status()));
+        if(pinned)manager.unpin();else manager.setRoutingPolicy({{"followSelection",true}});
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.reference().isNull()&&!bench.reference().isScaled(),kDeadline); // by itself, now that there is room
+        QTRY_VERIFY2_WITH_TIMEOUT(!bench.viewer->status().startsWith("The reference shows"),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(shed.count(),0);
     }
 
     // A pinned photo is not on screen, so it waits for memory that is free, also when that is gone by the time it is asked for.

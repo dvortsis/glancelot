@@ -263,21 +263,28 @@ struct DisplayManager::Private {
     // Budget order when a new frame needs room (review round 2, lead decision):
     //   1. speculative caches: the previous frame, and a comparison frame the output is not showing;
     //   2. the F040 reference window's photo, unless it is the frame being admitted or shares pixels with a frame that
-    //      stays (it closes with a notice saying how to reopen it);
+    //      stays (it closes with a notice saying how to reopen it), or is the first step of the frame being admitted;
     //   3. refuse the new frame: a waiting (held/timed) output frame or a comparison being admitted, with the existing
     //      status. A comparison the output shows is dropped only after that, as before. Output pins are admitted by
     //      admitPin(), which refuses a pin that does not fit and never runs this pass.
     // The current frame is never dropped, and a photo pinned on the output is never dropped for a newer main frame:
     // the output keeps the pin, does not retain the newer frame, says so, and fetches it again when the pin is released.
-    void enforceBudget() {
-        const auto fits = [this] { return retainedBytes() <= s_imageBudgetBytes; };
+    // `arriving` is the photo that updatePhoto() just took. A pin, a reference or a comparison that holds its first step
+    // follows it to full detail as soon as the budget has room for that; the holder then shares its pixels. Until then it
+    // keeps the first step: no photo goes to make room for its own full detail.
+    void enforceBudget(const PhotoImage arriving = {}) {
+        const auto firstStep = [&](const PhotoImage& im) { return arriving.hasMoreDetailThan(im); };
+        const auto fits = [&] {
+            if (!arriving.isNull() && essentialBytesWith(arriving, arriving.sizeInBytes()) <= s_imageBudgetBytes) giveDetail(arriving);
+            return retainedBytes() <= s_imageBudgetBytes;
+        };
         if (fits()) return;
         const auto done = [this] { applyImagesToWindow(); };
         previousImage = PhotoImage(); previousPath.clear();
         if (mode != PresentationMode::Comparison) { comparisonImage = PhotoImage(); comparisonPath.clear(); comparisonGeneration = 0; }
         if (fits()) return done();
-        const auto kept = [this](const PhotoImage& im) {
-            return !im.isNull() && (im.cacheKey() == currentImage.cacheKey() || im.cacheKey() == pinnedImage.cacheKey()
+        const auto kept = [&](const PhotoImage& im) {
+            return !im.isNull() && (firstStep(im) || im.cacheKey() == currentImage.cacheKey() || im.cacheKey() == pinnedImage.cacheKey()
                 || (pendingValid && im.cacheKey() == pendingImage.cacheKey()));
         };
         const auto shedReference = [&] {
@@ -293,13 +300,15 @@ struct DisplayManager::Private {
         if (fits()) return done();
         shedReference();   // it may have shared the pixels of the frame that just went
         if (fits()) return done();
-        comparisonImage = PhotoImage(); comparisonPath.clear(); comparisonGeneration = 0;
+        if (!firstStep(comparisonImage)) { comparisonImage = PhotoImage(); comparisonPath.clear(); comparisonGeneration = 0; }
         if (fits()) return done();
         const bool holdingPin = mode == PresentationMode::Pinned;   // a pin being admitted never reaches this pass
-        if (!pinnedImage.isNull() && !holdingPin) {
+        if (!pinnedImage.isNull() && !holdingPin && !firstStep(pinnedImage)) {
             pinnedImage = PhotoImage(); pinnedPath.clear(); pinnedGeneration = 0;
             emit q->pinnedPathChanged(pinnedPath);
             if (mode == PresentationMode::Pinned) q->setMode(PresentationMode::Mirror);
+            if (fits()) return done();
+            shedReference();   // the same
             if (fits()) return done();
         }
         if (holdingPin && !pinnedImage.isNull() && !currentImage.isNull() && currentImage.cacheKey() != pinnedImage.cacheKey()) {
@@ -354,12 +363,6 @@ struct DisplayManager::Private {
         QMetaObject::invokeMethod(q, [owner = q] { emit owner->currentImageRequested(); }, Qt::QueuedConnection);
     }
 
-    // A pin, a reference or a comparison taken while the photo was still scaled follows it to full detail. The holder then
-    // shares the pixels of the new frame, so that costs no memory. It has to happen before the budget is checked: counted
-    // beside the whole photo, the scaled pixels of the same photo can be the ones that don't fit.
-    void refineHolders(const PhotoImage& frame) {
-        if (!frame.isNull()) giveDetail(frame);
-    }
     bool giveDetail(PhotoImage photo) {
         // The holder stays the photo it was, so every canvas keeps its view.
         const auto follow = [&photo](PhotoImage& holder) {
@@ -729,11 +732,11 @@ void DisplayManager::updatePhoto(const QString& path, const PhotoImage& photo, q
         }
         if(d->active&&(!d->routingPolicy.value("followSelection",true).toBool()||d->folderHeld)) {
             d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingImage=photo;d->pendingPath=path;d->pendingValid=true;
-            d->status(d->folderHeld?QStringLiteral("Output held after folder change; choose Follow to resume."):QStringLiteral("Output held; enable Follow controller selection to resume."));d->refineHolders(photo);d->enforceBudget();return;
+            d->status(d->folderHeld?QStringLiteral("Output held after folder change; choose Follow to resume."):QStringLiteral("Output held; enable Follow controller selection to resume."));d->enforceBudget(photo);return;
         }
         if(d->active&&d->routingPolicy.value("slideshowTiming")=="independent") {
             d->currentGeneration=generation;d->pendingGeneration=generation;d->pendingPath=path;d->pendingImage=photo;d->pendingValid=true;
-            d->status("Latest image pending independent presentation timing; viewport linking waits for matching images.");d->refineHolders(photo);d->enforceBudget();if(d->pendingValid&&!d->cadence.isActive())d->cadence.start();return;
+            d->status("Latest image pending independent presentation timing; viewport linking waits for matching images.");d->enforceBudget(photo);if(d->pendingValid&&!d->cadence.isActive())d->cadence.start();return;
         }
     }
 
@@ -748,8 +751,7 @@ void DisplayManager::updatePhoto(const QString& path, const PhotoImage& photo, q
     d->currentGeneration = generation;
     d->displayedGeneration=generation;
     d->comparisonGenerationHighWater = (std::max)(d->comparisonGenerationHighWater, generation);
-    d->refineHolders(photo);
-    d->enforceBudget();
+    d->enforceBudget(photo);
 
     if (d->mode == PresentationMode::Mirror || d->mode == PresentationMode::Comparison) {
         d->applyImagesToWindow();

@@ -2860,6 +2860,10 @@
         <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý fõr fûll détàîl. Çlõsé õthér prõgràms, àñd ît wîll àppéàr bý îtsélf.]</translation>
     </message>
     <message>
+        <source>The reference shows a smaller version of this photo. There isn&apos;t enough image memory for full detail.</source>
+        <translation>[Thé référéñçé shõws à smàllér vérsîõñ õf thîs phõtõ. Théré îsñ&apos;t éñõûgh îmàgé mémõrý fõr fûll détàîl.]</translation>
+    </message>
+    <message>
         <source>Scaled preview: %1</source>
         <translation>[Sçàléd prévîéw: %1]</translation>
     </message>
