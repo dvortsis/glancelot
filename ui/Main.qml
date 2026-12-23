@@ -1705,7 +1705,15 @@ ApplicationWindow {
         readonly property real afterSort: fitBudget - (fitSort ? sortButton.implicitWidth + barGridtopbar.columnSpacing : 0)
         readonly property bool fitShowFrame: !horizontalBar || afterSort >= showFrameButton.implicitWidth + barGridtopbar.columnSpacing
         readonly property real afterShowFrame: afterSort - (app.frameless && fitShowFrame ? showFrameButton.implicitWidth + barGridtopbar.columnSpacing : 0)
-        readonly property bool fitLockLabel: !horizontalBar || afterShowFrame >= lockLabelMeasure.implicitWidth - Theme.controlHeight
+        // TAB-FILE-NAME: with folder tabs the open file's name stands beside them, or takes over the active tab's label where a bar has
+        // no room for both. Neither depends on the name itself, so stepping through photos never moves a tab.
+        readonly property bool tabbed: viewer.tabs.length > 1
+        readonly property real nameWidth: Math.round(Theme.controlHeight * 5 * Theme.textScale)
+        readonly property bool nameInTab: tabbed && horizontalBar && afterShowFrame < nameWidth + barGridtopbar.columnSpacing
+        // The file the bars name. In the Both view that is the item the preview shows, which can differ from the photo opened last.
+        readonly property string shownFile: !app.combinedMode ? viewer.fileName
+            : ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(app.previewState) >= 0 ? "" : app.leafName(app.previewSubject)
+        readonly property bool fitLockLabel: !horizontalBar || afterShowFrame - (tabbed && !nameInTab ? nameWidth + barGridtopbar.columnSpacing : 0) >= lockLabelMeasure.implicitWidth - Theme.controlHeight
         UiButton { id: lockLabelMeasure; visible: false; iconName: "lock"; text: qsTr("Layout locked") } // width of the labelled lock
         Rectangle { // edge against the canvas when no filmstrip sits below
             objectName: "topBarEdge"
@@ -1839,7 +1847,7 @@ ApplicationWindow {
                 Accessible.description: qsTr("Changes the order of photos inside folders, not the folder order")
             }
             BarDivider { id: topBarDivider; objectName: "topBarDivider" }
-            // F015 tab strip: replaces the title while there are two or more tabs. Each tab is a saved location.
+            // F015 tab strip: shown while there are two or more tabs. Each tab is a saved location.
             Flickable {
                 id: tabStrip
                 objectName: "tabStrip"
@@ -1848,6 +1856,7 @@ ApplicationWindow {
                 Layout.preferredHeight: Theme.controlHeight
                 Layout.preferredWidth: Theme.controlHeight * 5 // the strip takes the room left over; its content never sets the bar's width
                 Layout.minimumWidth: 0
+                Layout.maximumWidth: topPanel.nameInTab ? Number.POSITIVE_INFINITY : viewer.tabs.length * (Theme.controlHeight * 7 + Theme.gapXxs) // the widest its tabs get; the name takes the rest
                 clip: true
                 contentWidth: tabRow.childrenRect.width
                 rightMargin: interactive ? tabCap + Theme.controlHeight : 0 // room to end on a tab boundary
@@ -1860,7 +1869,7 @@ ApplicationWindow {
                 // tooltip and accessible name), the strip scrolls when the tabs still do not fit, and the active tab with
                 // its close button is always scrolled into view. The New tab button sits outside the scrolling part.
                 // A tab plus its close button always fits the strip, down to the narrowest window (R3-N1).
-                readonly property real tabCap: Math.max(Theme.controlHeight * 1.5, Math.min(Math.max(Theme.controlHeight * 3, Math.min(Theme.controlHeight * 6, Math.floor(width / 2) - Theme.controlHeight)), width - Theme.controlHeight))
+                readonly property real tabCap: topPanel.nameInTab ? Math.max(Theme.controlHeight * 1.5, width - Theme.controlHeight) : Math.max(Theme.controlHeight * 1.5, Math.min(Math.max(Theme.controlHeight * 3, Math.min(Theme.controlHeight * 6, Math.floor(width / 2) - Theme.controlHeight)), width - Theme.controlHeight))
                 function reveal(item) {
                     if (!item || width <= 0) return
                     const left = item.x, right = item.x + item.width
@@ -1899,8 +1908,9 @@ ApplicationWindow {
                             UiButton {
                                 id: tabButton
                                 objectName: "tab-" + index
+                                readonly property bool namesFile: topPanel.nameInTab && modelData.active && topPanel.shownFile.length > 0
                                 text: modelData.title
-                                width: Math.min(implicitWidth, tabStrip.tabCap)
+                                width: namesFile ? tabStrip.tabCap : Math.min(implicitWidth, tabStrip.tabCap)
                                 // The label elides inside the capped width (a layout would not shrink it); the natural width
                                 // still comes from the text, so a short name keeps a short tab.
                                 contentItem: Item {
@@ -1910,16 +1920,17 @@ ApplicationWindow {
                                         textFormat: Text.PlainText
                                         id: tabLabel
                                         anchors.fill: parent
-                                        text: tabButton.text
+                                        text: tabButton.namesFile ? topPanel.shownFile : tabButton.text
                                         font: tabButton.font
                                         color: tabButton.foreground
-                                        elide: Text.ElideRight
+                                        elide: tabButton.namesFile ? Text.ElideMiddle : Text.ElideRight
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                     }
                                 }
                                 selected: modelData.active
-                                tip: modelData.folder
+                                tip: namesFile ? topPanel.shownFile + "\n" + modelData.folder : modelData.folder
+                                Accessible.description: namesFile ? topPanel.shownFile : ""
                                 Accessible.role: Accessible.PageTab
                                 Accessible.name: modelData.active ? qsTr("%1, selected").arg(modelData.title) : modelData.title
                                 onClicked: viewer.activateTab(index)
@@ -1947,13 +1958,21 @@ ApplicationWindow {
             }
             Label {
                 textFormat: Text.PlainText
+                id: fileTitle
                 objectName: "topBarTitle"
-                visible: viewer.tabs.length < 2
-                text: viewer.fileName || qsTr("No photo open")
+                visible: !topPanel.nameInTab
+                text: topPanel.shownFile || qsTr("No photo open")
                 elide: Text.ElideMiddle
+                horizontalAlignment: Text.AlignLeft // a right-to-left name stays beside the tabs
                 Layout.fillWidth: true
+                Layout.preferredWidth: topPanel.tabbed && topPanel.horizontalBar ? topPanel.nameWidth : -1
+                Layout.leftMargin: topPanel.tabbed && topPanel.horizontalBar ? Theme.gapSm : 0
+                HoverHandler { id: titleHover }
+                ToolTip.visible: titleHover.hovered && truncated
+                ToolTip.delay: 600
+                ToolTip.text: text
                 // Like a native caption, an inactive window shows its title in the muted role (still >= 4.5:1).
-                color: viewer.fileName && app.active ? Theme.text : Theme.muted
+                color: topPanel.shownFile && app.active ? Theme.text : Theme.muted
                 font.pixelSize: Theme.textBody
             }
             UiButton { // lock state stays visible outside Settings; activating it unlocks
@@ -2143,7 +2162,17 @@ ApplicationWindow {
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("Waiting for the next key after %1. Escape cancels.").arg(app.chordFirst)
             }
-            Item { Layout.fillWidth: true }
+            BarLabel { // the bar's flexible space; it names the open file when the layout hides the top bar, which does it otherwise
+                objectName: "statusBarTitle"
+                Layout.fillWidth: true
+                Layout.preferredHeight: text.length ? implicitHeight : 0
+                Layout.leftMargin: text.length ? Theme.gapSm : 0
+                text: paneLayout.panes.topbar.visible || app.frameless ? "" : topPanel.shownFile
+                elide: Text.ElideMiddle
+                horizontalAlignment: Text.AlignLeft
+                color: Theme.text
+                Accessible.ignored: text.length === 0
+            }
             UiButton { visible: app.gridMode; text: qsTr("Back to photo"); tip: qsTr("Back to photo (Esc)"); onClicked: app.showCanvas() }
             UiButton { objectName: "gridOpenSelected"; visible: app.paneAvailable("grid"); variant: "primary"; text: fileGrid.kindAt(photoGrid.selectedIndex) === "folder" ? qsTr("Open folder") : qsTr("Open"); enabled: photoGrid.selectedIndex >= 0 && fileGrid.kindAt(photoGrid.selectedIndex) !== "file"; tip: qsTr("Open the item under the cursor (Enter)"); onClicked: photoGrid.activate() }
             BarLabel { visible: !app.gridMode && app.width > 780 && viewer.imageWidth > 0; text: qsTr("%1 × %2").arg(viewer.imageWidth).arg(viewer.imageHeight); Layout.rightMargin: Theme.gapSm }
