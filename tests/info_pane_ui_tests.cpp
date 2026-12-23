@@ -3,11 +3,22 @@
 // Pictures go to GLANCELOT_INFO_PANE_EVIDENCE when it names a folder.
 #include "ui_test_support.hpp"
 #include <QAccessible>
+#include <QBuffer>
+#include <QtEndian>
 #include <QTextLayout>
 
 namespace {
 constexpr int kWait = 15000;
 const QString kValue = QStringLiteral("a boat at dawn by the old pier with two men and a red dog on"); // 60 characters
+// A PNG with one plain text entry. Qt would compress a text of this length, and the metadata reader reads plain ones.
+QByteArray pngWithText(const QImage& image, const QByteArray& key, const QByteArray& text) {
+    QByteArray png; QBuffer buffer(&png); buffer.open(QIODevice::WriteOnly); image.save(&buffer, "PNG");
+    const QByteArray body = "tEXt" + key + '\0' + text;
+    quint32 crc = 0xffffffffu;
+    for (const char c : body) { crc ^= uchar(c); for (int i = 0; i < 8; ++i) crc = crc & 1 ? (crc >> 1) ^ 0xedb88320u : crc >> 1; }
+    const auto number = [](quint32 value) { QByteArray bytes(4, '\0'); qToBigEndian(value, bytes.data()); return bytes; };
+    return png.insert(33, number(quint32(body.size() - 4)) + body + number(~crc)); // after the header chunk
+}
 struct Window : Harness { // on settings slot 1, as the app's first window
     Window() { layout.setSlot(1); }
 };
@@ -56,8 +67,8 @@ private slots:
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
         media = std::make_unique<QTemporaryDir>(); QVERIFY(media->isValid());
-        QImage image(640, 400, QImage::Format_RGB32); image.fill(Qt::darkCyan); image.setText("Description", kValue);
-        QVERIFY(image.save(media->filePath("p1.png")));
+        QImage image(640, 400, QImage::Format_RGB32); image.fill(Qt::darkCyan);
+        QFile file(media->filePath("p1.png")); QVERIFY(file.open(QIODevice::WriteOnly)); QVERIFY(file.write(pngWithText(image, "Description", kValue.toUtf8())) > 0);
     }
     void init() { config = std::make_unique<QTemporaryDir>(); QVERIFY(config->isValid()); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); }
     void cleanup() { config.reset(); }
