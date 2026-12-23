@@ -38,7 +38,7 @@ QList<QQuickItem*> naming(Harness& h, const QString& name) {
 QString drawn(QQuickItem* label) {
     const QFontMetricsF metrics(label->property("font").value<QFont>());
     const auto text = label->property("text").toString();
-    return label->property("truncated").toBool() ? metrics.elidedText(text, Qt::TextElideMode(label->property("elide").toInt()), label->width()) : text;
+    return label->property("truncated").toBool() ? metrics.elidedText(text, Qt::TextElideMode(label->property("elide").toInt()), label->property("availableWidth").toReal()) : text;
 }
 void wake(Harness& h) { QMetaObject::invokeMethod(h.window, "wakeHud"); }
 bool sized(Harness& h, QSize size) {
@@ -419,6 +419,63 @@ private slots:
             }
             focusCanvas(h);
         }
+    }
+    // With the keys in the folder tree Delete takes the folder: the bar shows that folder, marked as one, and moves nothing for it.
+    void theFolderTreeNamesItsFolder() {
+        QAccessible::setActive(true);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const auto north = folderWith(root, "north", {"IMG_20260412_153000.png"}), south = folderWith(root, "south", {"IMG_20260412_153001.png"}); QVERIFY(!north.isEmpty() && !south.isEmpty());
+        Harness h; QVERIFY(h.window); QVERIFY(sized(h, {1180, 780}));
+        QVERIFY(opens(h, north + "/IMG_20260412_153000.png")); QVERIFY(activate(h));
+        h.viewer.setTreeVisible(true); h.viewer.setTreePinned(true);
+        auto *tree = named(h.window, "folderTree"), *list = named(h.window, "folderList"); QVERIFY(tree && list);
+        const auto rowOf = [&](const QString& path) { for (int row = 0; row < h.folders.rowCount(); ++row) if (QDir::cleanPath(h.folders.rowInfo(row)["path"].toString()) == QDir::cleanPath(path)) return row; return -1; };
+        QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && rowOf(south) > 0, kWait);
+        const auto icons = [&] { int count = 0; for (auto* icon : h.window->findChildren<QQuickItem*>("nameFolderIcon")) count += icon->isVisible(); return count; };
+        const auto places = [&] {
+            QStringList all;
+            for (const char* name : {"tab-0", "tab-1", "tabClose-1", "tabNew", "topBarTitle", "sortButton", "settingsButton"}) if (auto* item = named(h.window, name); item && item->isVisible()) { const auto at = inScene(item); all << QString("%1 %2..%3").arg(name).arg(at.left()).arg(at.right()); }
+            return all.join("; ");
+        };
+        const auto spoken = [&](const QString& name) { // what a screen reader gets for the name: the label's own, or the tab's description
+            auto* label = naming(h, name).value(0); if (!label) return QString();
+            for (auto* item = label; item; item = item->parentItem()) if (item->objectName().startsWith("tab-")) return QAccessible::queryAccessibleInterface(item)->text(QAccessible::Description);
+            return QAccessible::queryAccessibleInterface(label)->text(QAccessible::Name);
+        };
+        const QString photo = "IMG_20260412_153000.png";
+        const auto check = [&](const QString& where) {
+            focusCanvas(h); NAMED(h, photo, where); QCOMPARE(icons(), 0); QCOMPARE(spoken(photo), photo);
+            QString before; QTRY_VERIFY_WITH_TIMEOUT([&] { const auto now = places(); const bool still = now == before; before = now; return still; }(), kWait);
+            QVERIFY(QMetaObject::invokeMethod(tree, "focusList")); QTRY_VERIFY_WITH_TIMEOUT(list->hasActiveFocus(), kWait);
+            list->setProperty("currentIndex", rowOf(south));
+            NAMED(h, "south", where + ", keys in the tree"); QCOMPARE(icons(), 1); QCOMPARE(spoken("south"), QString("Folder south"));
+            QCOMPARE(places(), before);
+            shot(h, "tree-" + QString(where).replace(", ", "-").replace(' ', '-'));
+            QCOMPARE(taken(h), QStringList{"south"});
+            QVERIFY(QMetaObject::invokeMethod(tree, "focusList")); QTRY_VERIFY_WITH_TIMEOUT(naming(h, "south").size() == 1, 10000);
+            focusCanvas(h);
+            QCOMPARE(naming(h, photo).size(), 1); QCOMPARE(icons(), 0); // at once, without a wait
+            NAMED(h, photo, where + ", keys back"); QCOMPARE(places(), before);
+        };
+        check("1180 px, one tab"); if (QTest::currentTestFailed()) return;
+        QVERIFY(addTab(h, 2)); QVERIFY(opens(h, north + "/" + photo)); QTRY_VERIFY_WITH_TIMEOUT(rowOf(south) > 0, kWait);
+        check("1180 px, two tabs"); if (QTest::currentTestFailed()) return;
+        QVERIFY(sized(h, {700, 600}));
+        check("700 px, two tabs"); if (QTest::currentTestFailed()) return;
+        QVERIFY(sized(h, {1180, 780})); QVERIFY(h.layout.setVisible("topbar", false));
+        check("1180 px, no top bar"); if (QTest::currentTestFailed()) return;
+        QVERIFY(h.layout.setVisible("topbar", true));
+        // A click opens the folder. The bar follows the keys: the folder while the tree has them, the photo once they have moved on.
+        QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, rowOf(south)), Q_ARG(int, 0));
+        QQuickItem* row = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT([&] { for (auto* item : h.window->findChildren<QQuickItem*>("folderRow")) if (item->isVisible() && QDir::cleanPath(item->property("path").toString()) == QDir::cleanPath(south)) row = item; return row != nullptr; }(), kWait);
+        QTest::mouseClick(h.window, Qt::LeftButton, {}, sceneCenter(row));
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.fileName() == "IMG_20260412_153001.png", kWait);
+        const QString after = h.window->property("focusRegion").toString() == "tree" ? "south" : "IMG_20260412_153001.png";
+        NAMED(h, after, "after a click in the tree"); QCOMPARE(taken(h), QStringList{after});
+        h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && h.fileGrid.count() == 1 && h.window->property("focusRegion").toString() == "grid", kWait);
+        NAMED(h, "IMG_20260412_153001.png", "keys in the grid"); QCOMPARE(icons(), 0);
+        focusCanvas(h);
     }
 };
 

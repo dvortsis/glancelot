@@ -955,6 +955,26 @@ ApplicationWindow {
             else restart()
         }
     }
+    // The name in the bars. A folder has its icon in front, inside the label's own box, so nothing beside the label moves for it.
+    component NameLabel: Label {
+        id: nameLabel
+        property bool folder: false
+        readonly property real iconRoom: folder ? Theme.iconSize + Theme.gapXs : 0
+        readonly property real textLeft: leftPadding + (availableWidth - contentWidth) * (effectiveHorizontalAlignment === Text.AlignHCenter ? 0.5 : effectiveHorizontalAlignment === Text.AlignRight ? 1 : 0)
+        textFormat: Text.PlainText
+        elide: Text.ElideMiddle
+        leftPadding: app.rtl ? 0 : iconRoom
+        rightPadding: app.rtl ? iconRoom : 0
+        Accessible.name: folder ? qsTr("Folder %1").arg(text) : text
+        UiIcon {
+            objectName: "nameFolderIcon"
+            visible: nameLabel.folder
+            name: "folder"
+            color: nameLabel.color
+            x: app.rtl ? nameLabel.textLeft + nameLabel.contentWidth + Theme.gapXs : nameLabel.textLeft - nameLabel.iconRoom
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
     component BarLabel: Label {
         textFormat: Text.PlainText
         color: Theme.muted
@@ -1766,16 +1786,19 @@ ApplicationWindow {
         readonly property bool nameInTab: tabbed && horizontalBar && (yieldLevel > 0 || afterShowFrame < besideRoom)
         // What the bars name: what Delete takes, by actionTarget(). When it takes nothing, or while a slideshow runs beside the
         // grid, that is the photo shown. The model's methods don't notify, so its properties are read here to follow every change.
-        readonly property string shownFile: {
+        readonly property var shownItem: {
             const changes = [fileGrid.selectedCount, fileGrid.cursorRow, fileGrid.count, fileGrid.epoch, fileGrid.directory]
-            const shown = app.combinedMode ? app.leafName(app.previewItem) : viewer.fileName
+            const shown = { name: app.combinedMode ? app.leafName(app.previewItem) : viewer.fileName, folder: app.combinedMode && app.previewState === "folder" }
             if (app.combinedMode && app.slideshowOn) return shown
-            const paths = app.actionTarget().paths
-            if (paths.length < 2) return paths.length ? app.leafName(paths[0]) : shown
+            const target = app.actionTarget(), paths = target.paths
+            if (paths.length === 0) return shown
+            if (paths.length === 1) return { name: app.leafName(paths[0]), folder: target.origin === "tree" || (app.gridScope ? fileGrid.kindAt(fileGrid.rowOf(paths[0])) === "folder" : shown.folder) }
             // Told apart for a selection of ordinary size only; a huge one is "items", so that selecting it stays quick.
             const photos = paths.length <= 500 && paths.every(path => fileGrid.kindAt(fileGrid.rowOf(path)) === "image")
-            return photos ? qsTr("%Ln photos selected", "", paths.length) : qsTr("%Ln items selected", "", paths.length) // always two or more
+            return { folder: false, name: photos ? qsTr("%Ln photos selected", "", paths.length) : qsTr("%Ln items selected", "", paths.length) } // always two or more
         }
+        readonly property string shownFile: shownItem.name
+        readonly property bool shownFolder: shownItem.folder
         readonly property bool fitLockLabel: !horizontalBar || yieldLevel === 0 && afterShowFrame - (tabbed && !nameInTab ? besideRoom : 0) >= lockLabelMeasure.implicitWidth - Theme.controlHeight
         UiButton { id: lockLabelMeasure; visible: false; iconName: "lock"; text: qsTr("Layout locked") } // width of the labelled lock
         Rectangle { // edge against the canvas when no filmstrip sits below
@@ -2016,9 +2039,9 @@ ApplicationWindow {
                                 contentItem: Item {
                                     implicitWidth: tabLabel.implicitWidth
                                     implicitHeight: tabLabel.implicitHeight
-                                    Label {
-                                        textFormat: Text.PlainText
+                                    NameLabel {
                                         id: tabLabel
+                                        folder: tabButton.namesFile && topPanel.shownFolder
                                         anchors.fill: parent
                                         text: tabButton.namesFile ? topPanel.shownFile : tabButton.text
                                         font: tabButton.font
@@ -2030,7 +2053,7 @@ ApplicationWindow {
                                 }
                                 selected: modelData.active
                                 tip: namesFile ? topPanel.shownFile + "\n" + modelData.folder : modelData.folder
-                                Accessible.description: namesFile ? topPanel.shownFile : ""
+                                Accessible.description: !namesFile ? "" : topPanel.shownFolder ? qsTr("Folder %1").arg(topPanel.shownFile) : topPanel.shownFile
                                 Accessible.role: Accessible.PageTab
                                 Accessible.name: modelData.active ? qsTr("%1, selected").arg(modelData.title) : modelData.title
                                 onClicked: viewer.activateTab(index)
@@ -2058,13 +2081,12 @@ ApplicationWindow {
                 text: qsTr("New tab")
                 onClicked: viewer.newTab()
             }
-            Label {
-                textFormat: Text.PlainText
+            NameLabel {
                 id: fileTitle
                 objectName: "topBarTitle"
                 visible: !topPanel.nameInTab
                 text: topPanel.shownFile || qsTr("No photo open")
-                elide: Text.ElideMiddle
+                folder: topPanel.shownFolder
                 horizontalAlignment: Text.AlignLeft // a right-to-left name stays beside the tabs
                 Layout.fillWidth: true
                 Layout.minimumWidth: topPanel.tabbed && topPanel.horizontalBar ? topPanel.nameMinimum : 0
@@ -2296,7 +2318,7 @@ ApplicationWindow {
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("Waiting for the next key after %1. Escape cancels.").arg(app.chordFirst)
             }
-            BarLabel { // the bar's flexible space; it names the open file when the layout hides the top bar, which does it otherwise
+            NameLabel { // the bar's flexible space; it names the open file when the layout hides the top bar, which does it otherwise
                 id: statusTitle
                 objectName: "statusBarTitle"
                 Layout.fillWidth: true
@@ -2304,9 +2326,12 @@ ApplicationWindow {
                 Layout.preferredHeight: text.length ? implicitHeight : 0
                 Layout.leftMargin: text.length ? Theme.gapSm : 0
                 text: paneLayout.panes.topbar.visible || app.frameless ? "" : topPanel.shownFile
-                elide: Text.ElideMiddle
+                folder: topPanel.shownFolder
                 horizontalAlignment: Text.AlignLeft
+                verticalAlignment: Text.AlignVCenter
                 color: Theme.text
+                font.pixelSize: Theme.textSmall
+                font.features: { "tnum": 1 }
                 Accessible.ignored: text.length === 0
             }
             UiButton { id: statusBack; readonly property bool wanted: app.gridMode; visible: barGridstatusbar.keeps(statusBack); text: qsTr("Back to photo"); tip: qsTr("Back to photo (Esc)"); onClicked: app.showCanvas() }

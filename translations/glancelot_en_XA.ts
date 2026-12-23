@@ -885,6 +885,10 @@
         <source>Shuffle</source>
         <translation>[Shûfflé]</translation>
     </message>
+    <message>
+        <source>Folder %1</source>
+        <translation>[Fõldér %1]</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln photos selected</source>
         <translation>
