@@ -73,7 +73,7 @@ class B1FollowupOpenedUiTests final : public QObject {
     static void newTabWith(Harness& h, const QString& photo) {
         QVERIFY(h.viewer.newTab());
         h.viewer.open(photo);
-        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && cursor(h) == leaf(photo), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && h.fileGrid.rowOf(photo) >= 0, kWait);
     }
     static void drop(Harness& h, const QString& path) {
         QMimeData data;
@@ -324,6 +324,11 @@ private slots:
         focusPane(h, "preview");
         QCOMPARE(taken(h), QStringList{"p2.png"});
         focusPane(h, "grid");
+        h.fileGrid.setFilter("no-such-name", true); // the grid's own item goes too, which is no move by hand
+        QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.count(), 0, kWait);
+        QCoreApplication::processEvents(); // the queued look at the cursor
+        QCOMPARE(shown(h), QString("p2.png"));
+        QCOMPARE(taken(h), QStringList());
         h.fileGrid.clearFilter(); // now it is listed, so the cursor goes to it
         QTRY_COMPARE_WITH_TIMEOUT(cursor(h), QString("p2.png"), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(shown(h), QString("p2.png"), kWait);

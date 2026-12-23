@@ -169,8 +169,8 @@ ApplicationWindow {
         const key = pathKey(fileGrid.pathAt(fileGrid.cursorRow))
         if (key === cursorKey) return
         cursorKey = key
-        if (!combinedMode || !focusWithin(photoGrid) || photoGrid.placeCursor && cursorDue.length) return
-        if (key.length === 0 && !previewFollowsCursor) return // the item went away
+        if (!combinedMode || !focusWithin(photoGrid)) return
+        if (key.length === 0 && !previewFollowsCursor) return // the item went away, or its folder is still being listed
         previewFollowsCursor = true; cursorDue = ""
         schedulePreview()
     }
@@ -577,7 +577,7 @@ ApplicationWindow {
     // `paths` is empty when there is nothing to act on; `current` is the one item a command for a single item takes.
     function actionTarget() {
         const none = { origin: "", folder: "", current: "", paths: [] }
-        if (focusRegion === "tree" && treePanel.visible) {
+        if (focusRegion === "tree") {
             const treeFolder = treePanel.currentSelectedFolder()
             return treeFolder.length > 0 ? { origin: "tree", folder: "", current: treeFolder, paths: [treeFolder] } : none // none: a drive
         }
