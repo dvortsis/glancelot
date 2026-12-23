@@ -3,7 +3,7 @@
 - **Branch:** `claude/c1a-xmp-engine`
 - **PR:** [dvortsis/glancelot#66](https://github.com/dvortsis/glancelot/pull/66)
 - **Exact base:** `76b9467a3c19808c45066c78517523d560ede75b`, `main`
-- **Code tip:** `dcdddbc`. The commits after it change documents only.
+- **Code tip:** `3fccb5d`. The commits after it change documents only.
 - **Round 2:** answers `docs/verification/C1A-REVIEW.md` at `125b365` (review of `499f709`). See "What changed after the review".
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
@@ -72,13 +72,15 @@ What a file means. "Ours" is `RatingBeforeReject`: 0 to 5, or a value that can't
 
 | `xmp:Rating` | `xmpDM:pick` | Ours | Reads as |
 |---|---|---|---|
-| -1 | none or -1 | present | Rejected by us. No stars shown; `starsBeforeReject` has them |
-| -1 | none or -1 | none | Rejected by another program. Its stars, if there were any, are lost |
-| -1 | 0 or 1 | any | **Not rejected**, because the marks contradict each other. 1 is a pick. The stars are ours, or 0; `conflicting` |
+| -1 | none, 0 or -1 | present | Rejected by us. No stars shown; `starsBeforeReject` has them |
+| -1 | none, 0 or -1 | none | Rejected by another program, such as darktable. Its stars, if there were any, are lost |
+| -1 | 1 | any | **Not rejected**, because the marks contradict each other. Shown as a pick. The stars are ours, or 0; `conflicting` |
 | none, 0 to 5 | -1 | none | Rejected by another program, such as Lightroom. The stars are shown |
 | none, 0 to 5 | -1 | present | **Not rejected**: another program has changed the rating since. Its rating counts |
 | none, 0 to 5 | 1 | any | Picked, with its stars |
 | none, 0 to 5 | none or 0 | any | No flag, with its stars |
+
+A pick of 0 only says that no flag is set, and Lightroom writes it by default. So it doesn't lift a rating of -1 (lead decision, December 23).
 
 Also **not rejected**, with `conflicting`: two different ratings or picks of which one is -1, a rating or pick beside a -1 that can't be read, and `pick="-1"` with `good="true"`.
 
@@ -158,7 +160,6 @@ What each action does to any row. "The stars" are those the table gives, shown o
 - **Label names match exactly.** `red` is custom text, because it is not the name an application writes.
 - **`xmp:Label` wins over darktable's list**, as in darktable, and `conflicting` is set. If someone changes a color in darktable after Glancelot wrote one, the old one can still show here.
 - **Reading `{stars, Reject}` as "these are the stars to bring back"**. It was refused before.
-- **A `pick` of 0 or 1 beside a rating of -1 is not a rejection.** darktable can write this when it rejects a photo that Lightroom left at `pick="0"`: that photo then doesn't show as rejected. The rule that doubt never rejects decides.
 - **A label edit doesn't touch such a contradiction**, only a rejection that is over.
 - **Undoing an edit** gives the same marks and size, but not always the same bytes: spaces taken from several padding lines come back on the last one.
 - **`end="r"`** (read-only) is ignored, because it is about packets inside other files.
@@ -193,12 +194,12 @@ Targeted run on Windows, on the code tip:
 $ ctest --test-dir build-claude-c1a-xmp-engine -R '^xmp_engine$'
 100% tests passed out of 1
 $ xmp_engine-results.txt
-Totals: 457 passed, 0 failed, 0 skipped, 0 blacklisted, 18943ms
+Totals: 460 passed, 0 failed, 0 skipped, 0 blacklisted, 12306ms
 ```
 
 No other test was run here; nothing that ships links the library. Hosted CI on `7b61a52` failed in two new rows of `workStaysInProportion` ("many attributes", "spaces for padding"): those documents were over a limit themselves. Later commits have the corrected rows. The results for this head are on the PR.
 
-**Fail-before.** 87 protections were broken one at a time, with the whole test program run after each. "NEW" are those of this round, "SURVIVOR" the four mutations the reviewer found uncaught, and "EDITOR" a planted error that the final comparison has to catch. The first run of this round left two uncaught (a stop while parsing, an emptied property). Both now have a test and were run again.
+**Fail-before.** 90 protections were broken one at a time, with the whole test program run after each. "NEW" are those of this round, "SURVIVOR" the four mutations the reviewer found uncaught, and "EDITOR" a planted error that the final comparison has to catch. The first run of this round left two uncaught (a stop while parsing, an emptied property). Both now have a test and were run again.
 
 | Broken | Tests that fail | The first of them |
 |---|---|---|
@@ -252,7 +253,10 @@ No other test was run here; nothing that ships links the library. Hosted CI on `
 | padding needs a wrapper | 1 | `paddingAbsorbsTheEdit` |
 | NEW a comment before the padding | 1 | `aCommentBeforeThePaddingSurvives` |
 | an rdf:RDF that is an empty tag | 2 | `editTable` |
-| NEW a rejection by rating ignores the pick | 17 | `rejectionTable` |
+| NEW a rejection by rating ignores the pick | 10 | `rejectionTable` |
+| ROUND 3 a pick of 0 lifts a rejection, as before | 9 | `rejectionTable` |
+| ROUND 3 two picks, one of them -1 | 1 | `doubtfulFilesAreNotRejected` |
+| ROUND 3 only the first pick counts | 1 | `doubtfulFilesAreNotRejected` |
 | NEW another program's rating doesn't end ours | 50 | `rejectionTable` |
 | NEW doubtful files are rejected | 5 | `doubtfulFilesAreNotRejected` |
 | NEW two ratings | 1 | `doubtfulFilesAreNotRejected` |
@@ -291,6 +295,8 @@ No other test was run here; nothing that ships links the library. Hosted CI on `
 | NEW marks after an edit not compared | **0** |  |
 
 One survives, "marks after an edit not compared": it is a second net under the plan of an edit, which `rejectionTable` tests directly. No input can reach it while the plan is right.
+
+**Round 3** (a pick of 0): with the old rule put back, exactly the eight rows with rating -1 and pick 0 and `aPickOfZeroLiftsNothing` fail. The mutations of the rules for doubtful files were run again. The others, the fuzz run and the times are from round 2; only `judge()` and the reading of the pick changed since.
 
 **Fuzzing** on Windows, clang with address and undefined-behaviour checks: 20779 runs in 56 seconds, no finding. The target also stops when the work is out of proportion to the size, and when a photo with new stars still reads as rejected.
 
