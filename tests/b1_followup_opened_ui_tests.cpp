@@ -368,7 +368,8 @@ private slots:
         focusPane(h, "grid");
         QCOMPARE(taken(h), QStringList{"p4.png"});
     }
-    // The grid can stay on another monitor after the Both view ends; the photo view then shows only the viewer's photo.
+    // The grid can stay on another monitor after the Both view ends; the photo view then shows only the viewer's photo. A command
+    // takes what the window with the keys shows, although Qt calls a detached window active as long as the main one is.
     void theDetachedGridsCursorIsNoTargetForThePhotoView() {
         TwoFolders files;
         Harness h;
@@ -388,6 +389,36 @@ private slots:
         focusCanvas(h);
         QCOMPARE(cursor(h), QString("notes.txt"));
         QCOMPARE(taken(h), QStringList{"p2.png"});
+        grid->window()->requestActivate();
+        QVERIFY(QMetaObject::invokeMethod(grid, "focusGrid"));
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == grid->window() && flag(h, "gridScope"), kWait);
+        QCOMPARE(taken(h), QStringList{"notes.txt"});
+        // Command search opens in the main window, but the command it runs is still for the pane that had the keys.
+        QObject* settings = h.object("settingsDialog");
+        QVERIFY(QMetaObject::invokeMethod(settings, "open"));
+        h.window->requestActivate();
+        QTRY_VERIFY_WITH_TIMEOUT(settings->property("opened").toBool() && QGuiApplication::focusWindow() == h.window, kWait);
+        QVERIFY(flag(h, "gridScope"));
+        QVERIFY(QMetaObject::invokeMethod(settings, "run", Q_ARG(QVariant, QString("cut-selection"))));
+        QCOMPARE(leaf(h.object("transferFlow")->property("clipboardPaths").toStringList().value(0)), QString("notes.txt"));
+    }
+    void theDetachedPhotoIsNoTargetForTheGrid() {
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        h.monitor.setControllerWindow(h.window);
+        startBoth(h, files.path("a/p2.png"));
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(h.monitor.detachPane("preview", h.viewer.displayManager()->displays().first().id));
+        QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->window() && h.canvas()->window() != h.window, kWait);
+        h.canvas()->window()->requestActivate();
+        focusCanvas(h);
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == h.canvas()->window() && !flag(h, "gridScope"), kWait);
+        h.window->requestActivate();
+        QVERIFY(QMetaObject::invokeMethod(named(h.window, "photoGrid"), "focusGrid"));
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == h.window && flag(h, "gridScope"), kWait);
+        h.fileGrid.selectAll();
+        QCOMPARE(taken(h).size(), 5); // the grid's selection, not the photo beside it
     }
     // The tree gives up the commands once the keys go to the photo's details, and when focus mode hides it.
     void theTreeGivesUpTheCommands_data() {

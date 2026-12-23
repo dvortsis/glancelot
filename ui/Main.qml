@@ -106,6 +106,9 @@ ApplicationWindow {
     }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
+            const host = Object.keys(detachedHosts).find(hostHasKeys)
+            if (host) keysHost = host
+            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel].some(focusWithin))) keysHost = ""
             if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
             else if (inputFocusItem === canvas || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
@@ -361,9 +364,12 @@ ApplicationWindow {
     property var detachedHosts: ({})
     property double monitorGeneration: 0
     readonly property var inputFocusItem: {
-        for (const id of Object.keys(detachedHosts)) if(detachedHosts[id].active) return detachedHosts[id].activeFocusItem
+        for (const id of Object.keys(detachedHosts)) if(hostHasKeys(id)) return detachedHosts[id].activeFocusItem
         return app.activeFocusItem
     }
+    // A detached window counts as active whenever this window is, because it belongs to it. Only the one with the keys has a focus item.
+    function hostHasKeys(id) { const host = detachedHosts[id]; return !!host && host.active && host.activeFocusItem !== null }
+    property string keysHost: "" // the detached pane that had the keys last, or "" for this window; a dialog here doesn't change it
     function isDetached(id) { return monitor && monitor.paneRoutes[id] && monitor.paneRoutes[id].detached === true }
     function paneAvailable(id) { return isDetached(id) || (id === "grid" ? workspace._gridShown : workspace._previewShown) }
     function paneRect(id) {
@@ -534,7 +540,7 @@ ApplicationWindow {
         if (combinedMode && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) photoOpened() // it steps from the viewer's photo
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
     }
-    readonly property bool gridScope: detachedHosts.grid && detachedHosts.grid.active ? true : detachedHosts.preview && detachedHosts.preview.active ? false : gridMode || (combinedMode && focusedPane === "grid")
+    readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
     function focusContent() { const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
     function showCanvas() {
         if (combinedMode) { photoOpened(); focusPane("preview"); wakeHud(); return } // an explicit open
