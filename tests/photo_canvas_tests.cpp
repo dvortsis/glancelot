@@ -2,6 +2,7 @@
 // without touching the view. Frames are drawn off screen and read back.
 #include <QtTest>
 #include <QQuickRenderControl>
+#include <QScopeGuard>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QQuickItem>
@@ -237,6 +238,36 @@ private slots:
     }
 
     // The graphics card has no room for the whole photo yet, for example until another window has let go of its own.
+    // Another canvas lets the memory go, and nobody touches this one.
+    void aFullPhotoThatWaitsTriesAgainByItself() {
+        const auto bytes=[](QSize size){return qint64(size.width())*size.height()*4;};
+        Stage stage({1600,1000},1);
+        if(!stage.ready)NO_DEVICE();
+        ImageCanvas other(stage.window->contentItem());other.setSize({800,500});other.shareTextureAdmissionWith(stage.canvas);
+        stage.canvas->setPhoto(scaled());stage.canvas->zoomTo(1);
+        auto big=whole();big.identity=99;other.setPhoto(big);
+        for(auto* canvas:{stage.canvas,&other})canvas->setAggregateTextureBudget(bytes(kScaled)+bytes(kWhole));
+        stage.draw();QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kScaled)+bytes(kWhole));
+        stage.canvas->setPhoto(whole());
+        stage.draw();QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kScaled)+bytes(kWhole)); // refused
+        other.setImage({});
+        const auto drawn=[&]{stage.draw();return stage.canvas->admittedTextureBytes()==bytes(kWhole);};
+        QTRY_VERIFY_WITH_TIMEOUT(drawn(),10000);
+    }
+    // The memory of a texture that the graphics card refused is given back, so the photo gets in later.
+    void aTextureTheCardRefusesCostsNothing() {
+        const auto bytes=[](QSize size){return qint64(size.width())*size.height()*4;};
+        Stage stage({1600,1000},1);
+        if(!stage.ready)NO_DEVICE();
+        const auto restore=qScopeGuard([]{ImageCanvas::testRefuseTextures=false;});
+        stage.canvas->setPhoto(scaled());stage.canvas->zoomTo(1);
+        const auto before=stage.draw();
+        ImageCanvas::testRefuseTextures=true;stage.canvas->setPhoto(whole());
+        for(int i=0;i<12;++i){stage.canvas->update();QCOMPARE(stage.draw(),before);}
+        QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kScaled));
+        ImageCanvas::testRefuseTextures=false;stage.canvas->update();
+        QVERIFY(stage.draw()!=before);QCOMPARE(stage.canvas->admittedTextureBytes(),bytes(kWhole));
+    }
     void aFullPhotoWithoutRoomYetLeavesTheScaledOne() {
         const auto bytes=[](QSize size){return qint64(size.width())*size.height()*4;};
         Stage stage({1600,1000},1);

@@ -28,6 +28,9 @@ class ImageCanvas : public QQuickRhiItem {
     // resources when it hides, which destroys the renderer and frees all three. Main-window canvases leave it false.
     Q_PROPERTY(bool releaseWhenHidden READ releaseWhenHidden WRITE setReleaseWhenHidden NOTIFY releaseWhenHiddenChanged)
 public:
+#ifdef GLANCELOT_CANVAS_TESTING
+    static inline bool testRefuseTextures{}; // the graphics card has no memory for a better tier
+#endif
     explicit ImageCanvas(QQuickItem* parent = nullptr);
     ~ImageCanvas() override;
     QImage image() const { return m_photo.pixels; }

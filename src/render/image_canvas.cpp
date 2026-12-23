@@ -72,7 +72,12 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
         std::unique_ptr<QRhiTexture> next;
         if (admit(bytes,before)) {
             next.reset(rhi()->newTexture(QRhiTexture::RGBA8,better.pixels.size()));
-            if (next->create()) {
+#ifdef GLANCELOT_CANVAS_TESTING
+            const bool refused=ImageCanvas::testRefuseTextures;
+#else
+            constexpr bool refused=false;
+#endif
+            if (!refused && next->create()) {
                 pipeline.reset(); bindings.reset(); texture=std::move(next); reservedBytes=bytes;
                 image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0;
                 return true;

@@ -15,6 +15,7 @@ if(BUILD_TESTING)
   # The canvas draws both tiers into a texture that the test reads back. No window is ever shown.
   qt_add_executable(photo_canvas_tests tests/photo_canvas_tests.cpp src/render/image_canvas.cpp src/render/image_canvas.hpp)
   target_include_directories(photo_canvas_tests PRIVATE include src/render)
+  target_compile_definitions(photo_canvas_tests PRIVATE GLANCELOT_CANVAS_TESTING) # ImageCanvas::testRefuseTextures
   target_link_libraries(photo_canvas_tests PRIVATE glancelot_core glancelot_platform Qt6::Quick Qt6::GuiPrivate Qt6::QuickPrivate Qt6::Test)
   qt_add_shaders(photo_canvas_tests "photo_canvas_shaders" PREFIX "/shaders" FILES src/render/image.vert src/render/image.frag)
   add_test(NAME photo_canvas COMMAND photo_canvas_tests -o "${CMAKE_CURRENT_BINARY_DIR}/photo-canvas-results.txt,txt" -o -,txt)
