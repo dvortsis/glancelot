@@ -112,7 +112,7 @@ Part 2 shortens the last column, moves the copying of the pixels off the interfa
 | 9, a line that is a JSON array | An invalid response now. `aLineThatIsNoObjectIsRejected` |
 | 10, a Fit that is published again | Part 2 |
 
-B1 also has a test that doesn't depend on luck now: in `aRefreshWaitsForADecoderThatHasDelivered` the old decoder has delivered its picture and lives on. It fails every time without the fix.
+B1 also has a test that doesn't depend on luck now: in `aRefreshWaitsForADecoderThatHasDelivered` the old decoder has delivered its picture and lives on. It fails without the fix, and passed 15 of 15 times with it.
 
 ### The merge of `main`
 
