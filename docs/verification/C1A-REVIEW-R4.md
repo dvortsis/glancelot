@@ -1,6 +1,6 @@
 # C1A review, round 4: the XMP sidecar engine
 
-- **Verdict for PR 66: CHANGES REQUIRED** (one finding; the fix is one line and a test row)
+- **Verdict for PR 66: CHANGES REQUIRED** (two findings; the fixes are one line of code and three test rows)
 - **PR 68:** it is PR 66's head plus the CI lines already approved, nothing else. Those lines stay approved. No status is posted, because its head carries PR 66's code.
 - **Reviewed head, PR 66:** `74493f7055d9c64651b2236e861b0f8217a17af8`
 - **Fix diff:** `879c4c2ad2141454d734b1195ffcca713678fcd6..74493f7055d9c64651b2236e861b0f8217a17af8`
@@ -29,20 +29,21 @@ small: HOLES 2 of 60
 
 `flag=2` is Reject and `edit=none` is `editRefusal`. "No flag" still works, and I found no rejection made by `rewrite` that is stuck this way: after one, the rating and the pick are there, so stars add nothing. No real sidecar looks like this. The window is about 500 comparisons wide. But it is the promise itself, in the same class as R3-1.
 
-**Fix:** in `screen()`, `const bool declares = name == "xmlns" || name.startsWith("xmlns:");`. Then both counts mean the same, and such names no longer use up the budget. I built this in a copy: no hole in the same searches, and none in 40 s of random documents with such names. Add a row to `everyRejectionCanBeLifted`. With the fix, the files above are far from the limit, so the row has to use a sum near the limit that comes from other elements, or simply check that such a file reads as rejected and takes stars.
+**Fix:** in `screen()`, `const bool declares = name == "xmlns" || name.startsWith("xmlns:");`. Then both counts mean the same, and such names no longer use up the budget. I built this in a copy: no hole near the limit, and none in 40 s of random documents with such names. (The larger file is then far from the limit, so only the small one was searched near it: 0 of 60.) As the test row, take the larger file: `xmlnsa0=''` to `xmlnsa249=''` on `rdf:RDF`, and 32777 times `<a/>` in the description. It has to read as rejected and take stars. Now it fails, with the fix it passes.
 
-## Not blocking
+### R4-2. Two parts of the new count have no test that fails without them
 
-1. **Two parts of the count have no test that can fail.** Both matter only for stars with a pick, not for stars or "no flag", so the promise holds without them. Since a round is needed anyway, add one row: the pick as an element that declares its own namespace (`<m:pick xmlns:m="...">-1</m:pick>`), with the comparisons just below the limit, once with `xmp` declared on the description and once without.
+Both protect stars given together with a pick, which the comment at `nearLimit()` names as an edit that ends a rejection. Stars alone and "no flag" don't depend on them. The code is right.
 
-   | Broken | Tests that fail | Rejected files on which stars with a pick are then refused |
-   |---|---|---|
-   | `:856`, namespaces of a second property in the same tag | **0** | 68 of 79, and 68 of 149 |
-   | `:483`, `inside` for the copies in `withPrefix` | **0** | 0 of 11, and 67 of 148 |
-   | shipped | | 0 of 11, and 0 of 81 |
+| Broken | Tests that fail | Rejected files on which stars with a pick are then refused |
+|---|---|---|
+| `:856`, namespaces of a second property in the same tag | **0** | 68 of 79, and 68 of 149 |
+| `:483`, `inside` for the copies in `withPrefix` | **0** | 0 of 11, and 67 of 148 |
+| shipped | | 0 of 11, and 0 of 81 |
 
-   In each pair, the first number is for a description without `xmp` and the second for one with it.
-2. **A label can hide a rejection.** On a rejected file 160 bytes below the size limit, a label of 100 characters is written and the photo then reads as not rejected. `rewrite` says so in `after`. That is the safe side, but the header says a label leaves the other marks alone. One sentence there would do.
+In each pair, the first number is for a description without `xmp` and the second for one with it. I ran the five test functions that the round concerns, not the whole suite; by reading, no other one has a rejected file near this limit.
+
+**Fix:** two rows, with the pick as an element that declares its own namespace (`<m:pick xmlns:m="...">-1</m:pick>`) and the comparisons just below the limit: one with `xmp` declared on the description and one without. My files had 200 more namespaces on the description and `<a/>` as filler.
 
 ## The questions of this round
 
@@ -102,8 +103,8 @@ Six mutations, against the five test functions concerned:
 | R3-3: `sameStem` removed | 1, `saysWhenAListingCantTell` |
 | attributes of a second property in the same tag | 2 |
 | the name in what an empty `good` grows by | 1 |
-| namespaces of a second property in the same tag | **0**, see "Not blocking" |
-| `inside` only for the first description's own record | **0**, see "Not blocking" |
+| namespaces of a second property in the same tag | **0**, see R4-2 |
+| `inside` only for the first description's own record | **0**, see R4-2 |
 
 Both tests for R3-3 work. The sources were restored and matched the reviewed head.
 
