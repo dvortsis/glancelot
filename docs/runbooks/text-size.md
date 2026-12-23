@@ -11,6 +11,7 @@
 1. Make the folder `C:\GlancelotTest\text-test`.
 2. Copy `photo-01.jpg` and `photo-02.jpg` from `photos` into it.
 3. Drag `photo-01.jpg` from `text-test` onto the Glancelot window.
+4. Click the picture once.
 
 In every check, look for text that is cut off, text on top of other text, and buttons you can't reach. A long name that ends in "…" is fine.
 
@@ -22,11 +23,12 @@ In every check, look for text that is cut off, text on top of other text, and bu
 **You should see:** text and buttons grow at once.
 
 3. Close Settings with **Escape**.
-4. Drag a corner of the window until it doesn't get smaller.
-5. Press **G** for the grid, then **G** again.
-6. Press **Ctrl+Shift+G** for grid and photo together. Without room for both, only one of them shows.
-7. Press **G** twice to go back to the photo.
-8. Press **Ctrl+B** twice. It shows and hides the folder panel.
+4. If the window is maximized, restore it first with the button at the top right.
+5. Drag a corner of the window until it doesn't get smaller.
+6. Press **G** for the grid, then **G** again.
+7. Press **Ctrl+Shift+G** for grid and photo together. Without room for both, only one of them shows.
+8. Press **G** twice to go back to the photo.
+9. Press **Ctrl+B** twice. It shows and hides the folder panel.
 
 **You should see:** in each view the main buttons are readable and reachable, and the window can be closed.
 
@@ -37,11 +39,13 @@ Keep 150% and the smallest window.
 1. Press **Ctrl+,** and go through **Appearance**, **Viewing**, **Browsing**, **Controls** and **About**. Scroll to the end of each.
 2. Close Settings with **Escape**.
 3. Press **G** and click `photo-02.jpg`.
-4. Press **F2**, look at the question, and press **Escape**.
-5. Press **Delete**, look at the question, and press **Escape**.
-6. Press **F1**, look at the list of keys, and press **Escape**.
+4. Check that `photo-02.jpg` is selected, that no other file is, and that the folder shown is `text-test`. If not, stop here and note a fail.
+5. Press **F2** (Rename). Look at the question for `photo-02.jpg`, and press **Escape**.
+6. Check that only `photo-02.jpg` is still selected. If not, stop.
+7. Press **Delete**. Look at the question for `photo-02.jpg`, and press **Escape**.
+8. Press **F1**, look at the list of keys, and press **Escape**.
 
-**You should see:** every page scrolls to its end. Each question shows its full text and all its buttons. No file has changed.
+**You should see:** every page scrolls to its end. Each question shows all its buttons and its full text, if needed by scrolling. No file has changed.
 
 ## 3. A normal window, and a restart
 
@@ -56,14 +60,16 @@ Keep 150% and the smallest window.
 ## 4. Together with Windows
 
 1. Write down **Scale** in Windows **Settings > System > Display**, then set it to 150%, or 175% if you use 150% already.
-2. Drag `photo-01.jpg` onto the Glancelot window, and repeat check 1.
-3. Set **Scale** back.
+2. Drag `photo-01.jpg` from `text-test` onto the Glancelot window.
+3. Click the picture once.
+4. Repeat check 1.
+5. Set **Scale** back.
 
 **You should see:** the same as in check 1.
 
-4. In Windows **Settings > Accessibility > Text size**, write down the size, move the slider to the right and select **Apply**.
-5. Note whether Glancelot changes. It has its own setting, so no change is expected, and neither answer is a fail.
-6. Set the slider back.
+6. In Windows **Settings > Accessibility > Text size**, write down the size, move the slider to the right and select **Apply**.
+7. Note whether Glancelot changes. It has its own setting, so no change is expected, and neither answer is a fail.
+8. Set the slider back.
 
 ## Good to know
 
@@ -72,7 +78,7 @@ Keep 150% and the smallest window.
 ## Clean up
 
 1. Set **Text size** in Glancelot to **100%**.
-2. Delete the folder `C:\GlancelotTest\text-test`.
+2. Delete the folder `C:\GlancelotTest\text-test`. Check the name first.
 
 ## Results
 

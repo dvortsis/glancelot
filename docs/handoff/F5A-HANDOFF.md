@@ -53,7 +53,11 @@ The times are estimates. Nobody has timed a run.
 8. The Info button and the I key show nothing on a new profile (INFO-PANE-FIX, PR 79). The runbooks don't use them.
 9. The Open dialog, About and the grid still say "JPEG and PNG" only (OPEN-FILTER-STRINGS).
 
-## Open questions for the lead
+## Answered by the lead
 
-- Should holding an arrow key repeat (mismatch 3)? It has no queue row that I found.
-- When CLIPBOARD-FIX and the rating keys land, the copy keys and the `1` key in `windows-integration.md`, `pixels-and-scaling.md`, `second-monitor.md` and `screen-reader.md` need an update. Who does it?
+- Holding an arrow key will repeat in 1.0. The new row KEY-REPEAT-PAN covers it, with the sideways swipe (mismatches 3 and 4).
+- Whoever changes a key updates the runbooks in the same PR: CLIPBOARD-FIX and C2. The keys are in `windows-integration.md`, `pixels-and-scaling.md`, `second-monitor.md` and `screen-reader.md`.
+
+## After the review
+
+`docs/verification/F5A-REVIEW.md` (on `claude/review-f5a`) asked for six changes at `005590e` and had nine notes. All are in. In addition, every step that deletes, cuts, moves or renames names its file and first has the user check the selection, and no clean-up step comes before a check that the user's own photos are still in their place.

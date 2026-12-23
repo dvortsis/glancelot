@@ -15,7 +15,8 @@
 3. Write down the **Scale** of each monitor.
 4. Give the monitors a different scale, for example 150% and 100%.
 5. Drag `C:\GlancelotTest\photos\photo-01.jpg` onto the Glancelot window.
-6. Put the Glancelot window on your main display, the one Windows marks **Make this my main display**.
+6. Click the picture once.
+7. Put the Glancelot window on your main display, the one Windows marks **Make this my main display**.
 
 ## Part A
 
@@ -49,20 +50,22 @@
 1. Drag `C:\GlancelotTest\pixels\grid-800x600.png` onto the window.
 2. Do check 1 of [Exact pixels and display scaling](pixels-and-scaling.md).
 3. Drag the window to the other monitor. Don't press **1** again.
-4. Take the screenshot and count again.
-5. Drag the window back to your main display.
+4. Wait three seconds without moving the mouse.
+5. Take the screenshot and count again.
+6. Drag the window back to your main display.
 
 **You should see:** `100%`, pure black and white dots and a difference of 799, on both monitors.
 
 ### 4. A clean picture for the audience
 
 1. Drag `photo-01.jpg` onto the main window.
-2. Press **F8**.
-3. Click the main window.
-4. Press the **Right** arrow key a few times.
-5. Press **Ctrl+,** to open Settings.
-6. Close Settings with **Escape**.
-7. Click the photo on the second monitor and press **Escape**.
+2. Click the picture once.
+3. Press **F8**.
+4. Click the main window.
+5. Press the **Right** arrow key a few times.
+6. Press **Ctrl+,** to open Settings.
+7. Close Settings with **Escape**.
+8. Click the photo on the second monitor and press **Escape**.
 
 **You should see:** the second monitor shows only the photo and follows each step. Settings opens on the main monitor. The last **Escape** closes the extra window and nothing else.
 
@@ -83,29 +86,30 @@ Note which window reacts to the arrow keys directly after **F8**, before you cli
 
 These checks use one page: press **Ctrl+,**, select **Browsing**, then **Displays and workspaces…**. Press the keys in the main Glancelot window: click it first if the photo on the second monitor was the last thing you used. Close the page with **Escape** when a step needs the main window.
 
-Before you start, drag `photo-01.jpg` onto the main window.
+Before you start, drag `photo-01.jpg` onto the main window and click the picture once.
 
 ### 6. The list of displays
 
 1. On the **Displays** tab, open the list under **Presentation display** and select each monitor in turn.
-2. Compare the size, scale and Hz below it with Windows. 150% is shown as 1.5×. Windows has the Hz under **Advanced display**.
+2. Compare the scale and Hz below it with Windows. 150% is shown as 1.5×. The size is the Windows resolution divided by the scale: 2560 × 1440 at 150% is shown as 1707 × 960. Windows has the Hz under **Advanced display**.
 3. Select **Identify**.
 
 **You should see:** the right numbers, and for about three seconds a label on each monitor.
 
 ### 7. A panel on the second monitor
 
-1. On the **Panes** tab, choose the second monitor under **Pane destination**.
-2. Under **Tree**, select **Detach to selected display**.
-3. Drag the new window by its title **Tree**, and click a folder in it.
-4. Unplug the second monitor.
+1. If the folder panel isn't visible in the main window, press **Ctrl+B**.
+2. Open the page. On the **Panes** tab, choose the second monitor under **Pane destination**.
+3. Under **Tree**, select **Detach to selected display**.
+4. Drag the new window by its title **Tree**, and click a folder in it.
+5. Unplug the second monitor.
 
 **You should see:** the folder panel in its own window that you can use. After you unplug, it's on the remaining monitor.
 
-5. Open **Displays and workspaces…** again and select **Recover all panes to controller**.
-6. Plug the monitor in again.
+6. Open **Displays and workspaces…** again and select **Recover all panes to controller**.
+7. Plug the monitor in again.
 
-**You should see:** the folder panel back in the main window. "Controller" is the main Glancelot window.
+**You should see:** the folder panel back in the main window. Move the mouse if the panel is hidden. "Controller" is the main Glancelot window.
 
 ### 8. Swap, scale and presets
 
@@ -133,8 +137,9 @@ Before you start, drag `photo-01.jpg` onto the main window.
 
 1. Drag `photo-01.jpg` onto the main window.
 2. Press **Ctrl+Shift+Esc** and find Glancelot in the Task Manager.
-3. In Glancelot, press **F8** 10 times and wait 10 seconds. Write down the memory.
-4. Press **F8** 20 more times and wait 10 seconds. Write it down again.
+3. Click the picture in Glancelot once.
+4. Press **F8** 10 times and wait 10 seconds. Write down the memory.
+5. Press **F8** 20 more times and wait 10 seconds. Write it down again.
 
 **You should see:** about the same number both times. A number that keeps growing is a fail.
 

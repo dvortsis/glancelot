@@ -44,7 +44,7 @@ This makes the folder `C:\GlancelotTest` with 20 numbered pictures and a few del
 
 ```powershell
 $root = 'C:\GlancelotTest'
-if (Test-Path $root) { Write-Host "$root already exists. Rename or delete that folder first, then paste this again." } else {
+if (Test-Path $root) { Write-Host "$root already exists. Rename that folder first, then paste this again." } else {
     Add-Type -AssemblyName System.Drawing
     foreach ($name in 'photos', 'pixels', 'broken', 'swap', 'swap-good', 'swap-bad', 'set') { New-Item -ItemType Directory -Path "$root\$name" | Out-Null }
     function New-TestPhoto([string]$File, [int]$Number) {
@@ -92,11 +92,17 @@ if (Test-Path $root) { Write-Host "$root already exists. Rename or delete that f
 
 - **Use only the test files or copies.** Never use your originals for a step that deletes, moves, renames or replaces a file.
 - Such a step always names a folder that you make for it. If the name on the screen isn't the one in the step, press **Escape** and stop.
-- Where a runbook asks for photos of your own, copy them into a test folder first and open the copies.
+- **To copy in Explorer:** select the files, press **Ctrl+C**, open the other folder and press **Ctrl+V**. Don't drag files from one folder to another: on the same drive, dragging moves them.
+- Where a runbook asks for photos of your own, it has you copy them into a test folder in this way, and then check that the originals are still in their place.
+- Before you delete, cut, move or rename in Glancelot, check that exactly the named file is selected. If it isn't, stop there and note a fail.
+
+## After you drag a file into Glancelot
+
+After you drag a file from Explorer, Explorer still gets the keys. Click the picture in Glancelot once before you press a key. If a message shows instead of a picture, click the empty area beside it.
 
 ## How to run a command without a shortcut
 
-Some commands have no key. Press **Ctrl+Shift+P**, type part of the name, select the command and press **Enter**.
+Some commands have no key. Press **Ctrl+Shift+P**, type part of the name and click the command.
 
 The keys in these runbooks are the defaults on `main` at `ae63f05`. If a key does something else, press **F1** for the current list.
 
@@ -111,7 +117,11 @@ Fill in the table at the end of each runbook, or tell the lead session what you 
 
 ## Clean up
 
-When you've finished all runbooks, delete the folder `C:\GlancelotTest` in Explorer. Check the name first.
+Do this when you've finished all runbooks.
+
+1. If you copied photos of your own: open the folder that your photos came from and check that they're still there. If one is missing, stop: delete nothing, and move it back first.
+2. Open `C:\GlancelotTest` and check that it holds nothing you want to keep.
+3. Delete the folder `C:\GlancelotTest` in Explorer. Check the name first.
 
 ## What comes later
 

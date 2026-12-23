@@ -11,8 +11,9 @@
 ## Set up
 
 1. Drag `C:\GlancelotTest\photos\photo-01.jpg` onto the Glancelot window.
-2. Press **Ctrl+,**, select **Viewing**, and check that **Mouse wheel** is set to **Next / previous photo**. This is the default.
-3. Close Settings with **Escape**.
+2. Click the picture once.
+3. Press **Ctrl+,**, select **Viewing**, and check that **Mouse wheel** is set to **Next / previous photo**. This is the default.
+4. Close Settings with **Escape**.
 
 A "swipe" below means: two fingers on the trackpad, moved together.
 
@@ -41,12 +42,14 @@ A "swipe" below means: two fingers on the trackpad, moved together.
 
 ## 3. Zoom
 
-1. Put the pointer on the edge of the number in the photo.
-2. Hold **Ctrl** and swipe up, then down.
+1. Drag `photo-01.jpg` in again. After photo 20, Glancelot goes on to the next folder.
+2. Click the picture once.
+3. Put the pointer on the edge of the number in the photo.
+4. Hold **Ctrl** and swipe up, then down.
 
 **You should see:** a smooth zoom in and out. The spot under the pointer stays under the pointer.
 
-3. Pinch with two fingers.
+5. Pinch with two fingers.
 
 Note what happens. There is no own pinch gesture in this version. Windows often passes a pinch on as **Ctrl** and wheel, and then the photo zooms. Neither answer is a fail.
 

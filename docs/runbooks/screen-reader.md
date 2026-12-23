@@ -14,6 +14,7 @@
 2. Copy `photo-01.jpg` to `photo-03.jpg` from `photos` into it.
 3. Start NVDA. In its menu, under **Tools**, open the **Speech Viewer**. It shows as text what NVDA says.
 4. Start Glancelot and drag `photo-01.jpg` from `reader-test` onto the window.
+5. Press **Alt+Tab** until NVDA says "Glancelot". Until then, Explorer still gets the keys, and **Delete** would act there.
 
 The spoken words don't have to match exactly. They must contain the words below. **Tab** goes to the next button, **Shift+Tab** back.
 
@@ -29,10 +30,11 @@ If you hear nothing in step 2, that's a fail and the most important one here.
 
 ## 2. Delete, and change your mind
 
-1. Press **G** and go to `photo-03.jpg`.
-2. Press **Delete**.
-3. Press **Tab** through the question.
-4. Press **Escape**.
+1. Press **G** and go to `photo-03.jpg` with the arrow keys.
+2. Check that NVDA says "photo-03.jpg", and that the Glancelot window shows only this file as selected. If not, stop here and note a fail.
+3. Press **Delete**. The question must name `photo-03.jpg`. You won't delete it.
+4. Press **Tab** through the question.
+5. Press **Escape**.
 
 **You should hear:** the question "Move this file to the Recycle Bin?", then the buttons "Cancel" and "Move to Recycle Bin". The first one is "Cancel". After **Escape** the file is still there.
 
@@ -47,16 +49,17 @@ Known today: the row of small pictures needs one **Tab** for each photo. That is
 
 ## 4. Messages
 
-1. Press **Ctrl+C** (Copy file path).
+1. Press **Ctrl+C** (Copy file path). A later build may use another key; **F1** shows the current one.
 2. Drag `C:\GlancelotTest\broken\2-empty.jpg` onto the window.
 
 **You should hear:** "Copied path to clipboard.", and then that the file is empty, without pressing **Tab**.
 
 ## 5. Folders
 
-1. Drag `photo-01.jpg` onto the window again.
-2. Press **Ctrl+B**. If that hides the folder panel, press it again.
-3. Press the up and down arrow keys, then the right arrow key on a folder.
+1. Drag `photo-01.jpg` from `reader-test` onto the window again.
+2. Press **Alt+Tab** until NVDA says "Glancelot".
+3. Press **Ctrl+B**. If that hides the folder panel, press it again.
+4. Press the up and down arrow keys, then the right arrow key on a folder.
 
 **You should hear:** the name of each folder, and "current folder" on the one that is open.
 
@@ -80,7 +83,7 @@ A file that isn't a photo is announced with "Glancelot opens JPEG and PNG photos
 ## Clean up
 
 1. Close NVDA if you don't use it otherwise.
-2. Delete the folder `C:\GlancelotTest\reader-test`.
+2. Delete the folder `C:\GlancelotTest\reader-test`. Check the name first.
 
 ## Results
 
