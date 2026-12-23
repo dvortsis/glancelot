@@ -52,7 +52,7 @@ ApplicationWindow {
     // Explicit state of the combined preview: "" shows the decoded photo; "loading" keeps the canvas under a delayed
     // indicator; every other state covers the canvas so a stale photo is never presented as the cursor's item.
     readonly property string previewState: {
-        if (!combinedMode) return ""
+        if (!combinedMode) return openFailed ? "failed" : ""
         const follow = previewFollowsCursor && paneAvailable("grid")
         if (follow) {
             if (viewer.directoryPending) return "loading-folder"
@@ -65,13 +65,42 @@ ApplicationWindow {
             const kind = fileGrid.kindAt(row)
             if (kind === "folder") return "folder"
             if (kind !== "image") return "unsupported"
-            if (pathKey(viewer.filePath) !== pathKey(fileGrid.pathAt(row)) || viewer.loading) return "loading"
-            return viewer.imageReady ? "" : "failed"
+            if (pathKey(viewer.filePath) !== pathKey(fileGrid.pathAt(row)) || (viewer.loading && !openFailed)) return "loading"
+            return viewer.imageReady || viewer.imageWidth > 0 ? "" : "failed"
         }
         if (viewer.filePath.length === 0) return viewer.directory.length === 0 && fileGrid.directory.length === 0 ? "no-folder" : "none"
-        if (viewer.loading) return "loading"
-        return viewer.imageReady ? "" : "failed"
+        if (viewer.loading && !openFailed) return "loading"
+        return viewer.imageReady || viewer.imageWidth > 0 ? "" : "failed"
     }
+    // FAILED-OPEN-CLEAR: the file that could not be opened and why. The reason is kept here because a later note replaces
+    // viewer.status. A re-read of the same file keeps the error until it succeeds, so the canvas never blinks.
+    property string failurePath: ""
+    property string failureStatus: ""
+    readonly property string failureReason: plainStatus(failureStatus)
+    readonly property bool openFailed: failurePath.length > 0 && failurePath === viewer.filePath && !viewer.imageReady && viewer.imageWidth === 0
+    // The photo on screen changed on disk and the new version cannot be read: the picture stays, under this message.
+    property string changedPath: ""
+    property string changedStatus: ""
+    readonly property bool changedUnread: changedPath.length > 0 && changedPath === viewer.filePath && !viewer.imageReady && viewer.imageWidth > 0
+    property real keptZoom: 0 // zoom lock: the magnification from before a failed open, for the next photo that opens
+    readonly property var pictureCommands: ["fit", "actual", "zoom-in", "zoom-out", "rotate", "zoom-50", "zoom-200", "zoom-400", "hold-actual"]
+    // Only after a failed open: while a photo loads, or with none open, keys and chords work as always.
+    function needsPicture(id) { return openFailed && pictureCommands.indexOf(id) >= 0 }
+    function plainStatus(text) { return text.replace(/^Safe mode · /, "") }
+    function noteFailure() { failureStatus = viewer.status; failurePath = viewer.filePath }
+    Connections {
+        target: viewer
+        function onViewCommand(id) {
+            if (id === "open-failed") {
+                if (canvas.zoomLock && viewer.imageWidth > 0 && canvas.fitMode === "") app.keptZoom = canvas.zoom
+                app.noteFailure()
+            } else if (id === "reload-failed") { app.changedStatus = viewer.status; app.changedPath = viewer.filePath }
+        }
+        function onStateChanged() { if (app.changedPath.length && (viewer.imageReady || viewer.filePath !== app.changedPath)) app.changedPath = "" }
+    }
+    // The message belongs to that photo. In the Both view the preview may show another item, or none. A re-read of the photo
+    // ("loading") keeps the message, so it does not blink.
+    readonly property bool changedShown: changedUnread && paneAvailable("preview") && (previewState === "" || (previewState === "loading" && pathKey(previewSubject) === pathKey(changedPath)))
     readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
     function pathKey(path) { const p = String(path).replace(/\\/g, "/"); return Qt.platform.os === "windows" ? p.toLowerCase() : p }
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
@@ -87,7 +116,10 @@ ApplicationWindow {
         previewDebounce.stop(); splitDrag = -1
         if (combinedMode) { focusedPane = "grid"; Qt.callLater(schedulePreview) }
     }
-    Component.onCompleted: syncMode()
+    Component.onCompleted: {
+        syncMode()
+        if (viewer.filePath.length && !viewer.loading && !viewer.imageReady && viewer.imageWidth === 0) noteFailure() // failed before the window loaded
+    }
     Connections {
         target: paneLayout
         function onChanged() { app.syncMode(); if (paneLayout.locked) app.splitDrag = -1 }
@@ -110,18 +142,19 @@ ApplicationWindow {
         const go = () => { if (!app.combinedMode) return; if (name === "grid") photoGrid.focusGrid(); else canvas.forceActiveFocus(Qt.TabFocusReason) }
         go(); Qt.callLater(go)
     }
+    function focusAfterPreview() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
             const host = Object.keys(detachedHosts).find(hostHasKeys)
             if (host) keysHost = host
-            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel].some(focusWithin))) keysHost = ""
+            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice].some(focusWithin))) keysHost = ""
             if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
-            else if (inputFocusItem === canvas || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
+            else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
         }
         if (!combinedMode || !inputFocusItem) return
         if (focusWithin(photoGrid)) focusedPane = "grid"
-        else if (inputFocusItem === canvas) focusedPane = "preview"
+        else if (inputFocusItem === canvas || focusWithin(changedNotice)) focusedPane = "preview"
     }
     // Debounced so a held arrow key issues one decode for the item it stops on; the controller's generation drops
     // any result that a newer open has replaced.
@@ -130,9 +163,11 @@ ApplicationWindow {
         return combinedMode && previewFollowsCursor && paneAvailable("grid") && !viewer.directoryPending && row >= 0
             && row < fileGrid.count && fileGrid.kindAt(row) === "image" ? fileGrid.pathAt(row) : ""
     }
+    // Also a photo whose changed file can't be read: its picture is still there, and opening it again would drop it.
+    function previewHolds(path) { return pathKey(viewer.filePath) === pathKey(path) && (viewer.loading || viewer.imageReady || viewer.imageWidth > 0) }
     function schedulePreview() {
         const path = cursorImage()
-        if (path.length && !(pathKey(viewer.filePath) === pathKey(path) && (viewer.loading || viewer.imageReady))) previewDebounce.restart()
+        if (path.length && !previewHolds(path)) previewDebounce.restart()
         else previewDebounce.stop()
     }
     Connections {
@@ -159,7 +194,7 @@ ApplicationWindow {
         interval: 120
         onTriggered: {
             const path = app.cursorImage()
-            if (path.length && !(app.pathKey(viewer.filePath) === app.pathKey(path) && (viewer.loading || viewer.imageReady))) viewer.open(path)
+            if (path.length && !app.previewHolds(path)) viewer.open(path)
         }
     }
     Timer { id: splitMessageTimer; interval: 5000; onTriggered: app.splitMessage = "" }
@@ -549,7 +584,7 @@ ApplicationWindow {
     function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {
-        if (commandBlockedReason(id).length) return false
+        if (commandBlockedReason(id).length || needsPicture(id)) return false
         const scope = scopeOf(id)
         // A pane's commands act only while that pane owns keys: a tree that has focus keeps the canvas and grid keys quiet.
         if (scope === "canvas") return !gridScope && focusRegion !== "tree"
@@ -560,7 +595,7 @@ ApplicationWindow {
     // Explicit routes (toolbar, command search, menus) are looser than keys only in the combined view, where a canvas
     // command runs whichever pane has focus.
     function routeAllows(id) {
-        if (commandBlockedReason(id).length) return false
+        if (commandBlockedReason(id).length || needsPicture(id)) return false
         const scope = scopeOf(id)
         if (scope === "canvas") return !gridMode || isDetached("preview")
         if (scope === "grid") return paneAvailable("grid")
@@ -572,6 +607,7 @@ ApplicationWindow {
         const blocked = commandBlockedReason(id)
         if (blocked.length) return blocked
         const scope = scopeOf(id)
+        if (needsPicture(id) && (!gridMode || isDetached("preview"))) return qsTr("No photo is shown")
         return scope === "canvas" ? qsTr("Not in grid view") : scope === "grid" ? qsTr("Needs the folder grid") : scope === "tree" ? qsTr("Needs the folder tree") : ""
     }
     // Keys the grid and tree handle themselves are unbound commands; menus still show them.
@@ -708,7 +744,7 @@ ApplicationWindow {
         if (viewer.imageReady) slideshowFailures = 0
         else if (++slideshowFailures >= failureBound) {
             stopSlideshow()
-            deleteFlow.showNotice(qsTr("Slideshow stopped: the last %1 photos could not be opened.").arg(slideshowFailures))
+            deleteFlow.showNotice(qsTr("Slideshow stopped: the last %1 photos could not be opened.").arg(slideshowFailures), "info")
             return
         }
         const from = viewer.filePath
@@ -822,7 +858,7 @@ ApplicationWindow {
         else if (id === "reference-pin") {
             // A decoded photo that is still refused hit the image budget; the status says what stayed and what to free.
             if (!viewer.pinReference())
-                deleteFlow.showNotice(viewer.imageReady ? viewer.status : qsTr("Open a photo first to pin it as a reference."))
+                deleteFlow.showNotice(viewer.imageReady ? viewer.status : qsTr("Open a photo first to pin it as a reference."), viewer.imageReady ? "alert" : "info")
         }
         else if (id === "reference-close") viewer.clearReference()
         // F049
@@ -1032,7 +1068,7 @@ ApplicationWindow {
             }
             Keys.onTabPressed: event => {
                 if (app.combinedMode) {
-                    if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else app.focusPane("grid")
+                    if (!changedNotice.focusText(Qt.TabFocusReason)) app.focusAfterPreview()
                     event.accepted = true; return
                 }
                 if (viewer.filmstripVisible && filmstrip.count > 0) {
@@ -1042,7 +1078,7 @@ ApplicationWindow {
                 }
             }
             Accessible.name: qsTr("Photo canvas")
-            Accessible.description: viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
+            Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
         }
         AnimationBar {
             id: animationBar
@@ -1110,17 +1146,31 @@ ApplicationWindow {
             }
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
-            visible: app.combinedMode && app.paneAvailable("preview") && stateName.length > 0 && stateName !== "loading"
+            visible: app.paneAvailable("preview") && stateName.length > 0 && stateName !== "loading"
             color: Theme.background
             z: 1
-            Accessible.role: Accessible.StaticText
+            Accessible.role: stateName === "failed" ? Accessible.AlertMessage : Accessible.StaticText
             Accessible.name: stateDetail.text.length ? app.fillText(qsTr("%1. %2"), [stateTitle.text, stateDetail.text]) : stateTitle.text
-            MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton; onPressed: app.focusPane("preview") }
+            MouseArea { anchors.fill: parent; enabled: app.combinedMode; acceptedButtons: Qt.LeftButton; onPressed: app.focusPane("preview") } // photo view: the canvas below takes the pointer
+            // An error keeps clear of the bars: in the middle of the pane if it fits there, else in the middle of what they leave.
+            readonly property bool failedState: stateName === "failed"
+            readonly property var room: {
+                const clear = failedState && !app.combinedMode && !app.isDetached("preview") ? app.workspace._clear : null
+                return clear ? Qt.rect(clear.x - x, clear.y - y, clear.width, clear.height) : Qt.rect(0, 0, width, height)
+            }
+            readonly property bool tight: failedState && room.height < 140 * Theme.textScale
             ColumnLayout {
-                anchors.centerIn: parent
-                width: Math.max(0, Math.min(360, parent.width - 2 * Theme.gapXl))
+                id: stateColumn
+                readonly property real drawnHeight: implicitHeight * scale
+                x: previewStatePanel.room.x + (previewStatePanel.room.width - width) / 2
+                y: Math.max(previewStatePanel.room.y + Theme.gapXs, Math.min((previewStatePanel.height - drawnHeight) / 2, previewStatePanel.room.y + previewStatePanel.room.height - Theme.gapXs - drawnHeight))
+                width: Math.max(0, Math.min(360 * (previewStatePanel.failedState ? Theme.textScale : 1), previewStatePanel.room.width - 2 * (previewStatePanel.tight ? Theme.gapMd : Theme.gapXl)))
                 spacing: Theme.gapSm
+                // Large text in a small window: the whole message, drawn smaller, rather than its middle.
+                transformOrigin: Item.Top
+                scale: previewStatePanel.failedState && implicitHeight > 0 ? Math.min(1, Math.max(0.5, (previewStatePanel.room.height - 2 * Theme.gapXs) / implicitHeight)) : 1
                 Column {
+                    visible: !previewStatePanel.tight
                     Layout.alignment: Qt.AlignHCenter
                     spacing: Theme.gapXs
                     UiIcon {
@@ -1167,9 +1217,9 @@ ApplicationWindow {
                     visible: text.length > 0
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    lineHeight: 1.4
+                    lineHeight: previewStatePanel.tight ? 1.15 : 1.4
                     text: ({ folder: qsTr("Folder"), unsupported: qsTr("Glancelot can't preview this file type"),
-                             failed: viewer.status.length && !viewer.loading ? viewer.status : qsTr("This photo could not be shown."),
+                             failed: app.openFailed ? app.failureReason : qsTr("This photo could not be shown."),
                              none: qsTr("Select a photo in the grid to preview it here."), empty: qsTr("This folder is empty."),
                              inaccessible: qsTr("This folder can't be opened.") })[previewStatePanel.stateName] || ""
                     color: Theme.muted
@@ -1223,10 +1273,25 @@ ApplicationWindow {
                 }
             }
         }
+        ChangedPhotoNotice {
+            id: changedNotice
+            readonly property var area: app.combinedMode || app.isDetached("preview") ? app.paneRect("preview") : app.workspace._clear
+            x: area.x + (area.width - width) / 2
+            readonly property real y0: area.height < 200 * Theme.textScale ? Theme.gapXs : Theme.gapLg
+            y: area.y + y0
+            z: 2
+            availableWidth: area.width - 2 * Theme.gapMd
+            availableHeight: area.height - 2 * y0
+            text: app.plainStatus(app.changedStatus)
+            visible: app.changedShown
+            ownTabOrder: app.combinedMode
+            onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else canvas.forceActiveFocus(Qt.BacktabFocusReason) }
+        }
         Rectangle { // with no photo there is nothing to protect, so the empty state sits on the interface background
             id: previewEmptyBackground
             anchors.fill: canvas
-            visible: emptyState.visible
+            // Also while the next photo loads after an error, so the canvas does not flash black in between.
+            visible: emptyState.visible || (viewer.loading && viewer.imageWidth === 0)
             color: Theme.background
         }
         ColumnLayout { // empty state: one message, one action
@@ -1245,7 +1310,7 @@ ApplicationWindow {
             x: app.paneRect("preview").x+(app.paneRect("preview").width-width)/2
             y: app.paneRect("preview").y+(app.paneRect("preview").height-height)/2
             spacing: Theme.gapSm
-            visible: !app.gridMode && !app.combinedMode && viewer.fileCount === 0 && !viewer.loading
+            visible: !app.gridMode && !app.combinedMode && viewer.fileCount === 0 && !viewer.loading && !app.openFailed
             width: Math.max(0,Math.min(440,app.paneRect("preview").width-2*Theme.gapMd))
             UiIcon {
                 objectName: "tabUnavailableIcon"
@@ -1350,7 +1415,10 @@ ApplicationWindow {
     }
     // F037 navigator: a map of the photo with the visible part outlined; click or drag recentres the view. It appears only
     // while zoomed in past the whole photo, so a fitted photo never carries extra chrome.
-    Connections { target: canvas; function onViewChanged() { app.navRect = canvas.visibleImageRect() } function onImageChanged() { app.navRect = canvas.visibleImageRect() } }
+    Connections { target: canvas; function onViewChanged() { app.navRect = canvas.visibleImageRect() } function onImageChanged() {
+        if (app.keptZoom > 0 && viewer.imageWidth > 0) { const zoom = app.keptZoom; app.keptZoom = 0; if (canvas.zoomLock) canvas.zoomTo(zoom) }
+        app.navRect = canvas.visibleImageRect()
+    } }
     Rectangle {
         id: navigatorPanel
         objectName: "zoomNavigator"
@@ -1523,7 +1591,7 @@ ApplicationWindow {
             else if (step !== undefined) { commit(ratio + (split.gridFirst ? step : -step)); event.accepted = true }
         }
         Keys.onTabPressed: event => { app.focusPane("grid"); event.accepted = true }
-        Keys.onBacktabPressed: event => { app.focusPane("preview"); event.accepted = true }
+        Keys.onBacktabPressed: event => { if (!changedNotice.focusText(Qt.BacktabFocusReason)) app.focusPane("preview"); event.accepted = true }
         Rectangle { // the divider itself; a grip and the focus ring appear when it can be used
             x: splitHandle.horizontal ? (parent.width - width) / 2 : 0
             y: splitHandle.horizontal ? 0 : (parent.height - height) / 2
@@ -2023,7 +2091,7 @@ ApplicationWindow {
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
-        onNoticeRequested: text => deleteFlow.showNotice(text)
+        onNoticeRequested: text => deleteFlow.showNotice(text, "info") // TransferFlow sends only refusals here
     }
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud
@@ -2111,12 +2179,12 @@ ApplicationWindow {
             BarLabel { visible: !app.gridMode && app.width > 780 && viewer.imageWidth > 0; text: qsTr("%1 × %2").arg(viewer.imageWidth).arg(viewer.imageHeight); Layout.rightMargin: Theme.gapSm }
             UiButton {
                 visible: !app.gridMode
-                text: qsTr("%1%").arg(Math.round(canvas.zoom*100))
+                text: viewer.imageWidth > 0 ? qsTr("%1%").arg(Math.round(canvas.zoom*100)) : "–"
                 font.features: { "tnum": 1 }
                 enabled: viewer.imageWidth > 0
                 onClicked: app.invoke("actual")
                 tip: app.withShortcut(qsTr("Actual size: one image pixel per display pixel"), "actual")
-                Accessible.name: qsTr("Zoom %1 percent. Show actual size").arg(Math.round(canvas.zoom*100))
+                Accessible.name: viewer.imageWidth > 0 ? qsTr("Zoom %1 percent. Show actual size").arg(Math.round(canvas.zoom*100)) : qsTr("Actual size")
             }
             UiButton { text: qsTr("Fit"); visible: !app.gridMode; enabled: viewer.imageWidth > 0; onClicked: app.invoke("fit"); tip: app.withShortcut(qsTr("Fit without enlarging"), "fit") }
             UiButton { text: qsTr("Rotate"); visible: !app.gridMode && app.width > 680; enabled: viewer.imageWidth > 0; onClicked: app.invoke("rotate"); tip: app.withShortcut(qsTr("Rotate the view clockwise"), "rotate") }
@@ -2145,8 +2213,10 @@ ApplicationWindow {
         // Only the controller's default "how to begin" hint is suppressed while the empty state says the same thing.
         // Every other status, including settings-load errors present at start-up, still shows (tested).
         readonly property bool defaultHint: viewer.status === "Open a JPEG or PNG to begin."
+        // The canvas already says this, and keeps saying it when the bars hide.
+        readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
         visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
-                 || (viewer.status.length > 0 && app.hudVisible && !(emptyState.visible && defaultHint)))
+                 || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
         Label {
             textFormat: Text.PlainText
             id: statusText
@@ -2177,7 +2247,7 @@ ApplicationWindow {
         Connections {
             target: viewer.displayManager
             function onReferenceShed(path) {
-                deleteFlow.showNotice(qsTr("Reference window closed to free image memory. To reopen it, open %1 and pin it again.").arg(path.split(/[\\/]/).pop()))
+                deleteFlow.showNotice(qsTr("Reference window closed to free image memory. To reopen it, open %1 and pin it again.").arg(path.split(/[\\/]/).pop()), "info")
             }
         }
         ImageCanvas {
@@ -2263,7 +2333,7 @@ ApplicationWindow {
         }
         Connections {
             target: exportFlow.item
-            function onNotice(text) { deleteFlow.showNotice(text) }
+            function onNotice(text) { deleteFlow.showNotice(text, "info") }
             function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusContent) }
         }
     }

@@ -6,6 +6,7 @@
 #include "resource_ledger_setup.hpp" // E1
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QWindow>
 #include <QMimeData>
 #include "glancelot/viewer_controller.hpp"
 #include "decode_cache.hpp"
@@ -142,6 +143,21 @@ struct ViewerController::Private {
             perfDecoding >= 0 ? perfDecoding : perfQueued, std::uint8_t(perfFlags | flags), bytes);
         perfQueued = perfDecoding = -1;
     }
+    // FAILED-OPEN-CLEAR. A failed open clears the canvas. A failed automatic re-read of the photo on screen (another
+    // program is often in the middle of saving it) keeps the picture; the reason is published only if no newer attempt
+    // starts for kReloadSettleMs, which spans the watcher's next poll.
+    QString shownPath;                    // the file whose pixels `image` holds
+    bool reloadOpen{},reloading{},retryRequested{};
+    QTimer reloadSettle;
+    QString reloadFailure;
+    // After the settling time the file is read once more, and only a second refusal is told. While it stands, a cause that
+    // can pass without the file changing (locked, unreachable, slow, no memory) is tried again after 2 s, 5 s, then every
+    // 15 s. Each of these reads is `rereading`: it keeps the generation, `loading` and the picture, so nothing flickers.
+    bool rereading{},reloadTold{};
+    QString shortOfMemory; // the file whose open failed for lack of memory: it is read again at the same pace, under its error
+    int reloadTries{};
+    std::optional<fs_watch::Revision> observedFile; // the current file as the watcher last saw it; no value until it reports
+    bool observedGone{};
     QTimer decodeStart;
     bool decodeAwaitingBaseline{},decodeStartedWithoutBaseline{};
     bool quietDecode{}; // EN-11: a late-baseline refresh of a shown image keeps the newer status line.
@@ -391,6 +407,8 @@ struct ViewerController::Private {
             if(!decodeAwaitingBaseline||path.isEmpty())return;
             decodeAwaitingBaseline=false;decodeStartedWithoutBaseline=true;decode(path,generation);
         });
+        reloadSettle.setSingleShot(true);
+        QObject::connect(&reloadSettle,&QTimer::timeout,q,[this]{rereadShown();});
         fs_watch::MonitorOptions monitorOptions;
 #ifdef GLANCELOT_FS_WATCH_TESTING
         if(testHooks)monitorOptions=testHooks->options;
@@ -399,6 +417,10 @@ struct ViewerController::Private {
         monitor=std::make_unique<fs_watch::Monitor>(q,[this](fs_watch::Observation value){
             if(value.scope!=monitor->generation()||value.revision<=observationRevision)return;
             observationRevision=value.revision;
+            if(!path.isEmpty()&&value.image==path) {
+                observedFile=value.imageAfter;
+                observedGone=!value.imageAfter.known&&value.after&&(value.after->missing||(value.after->complete&&!value.after->entries.contains(fs_watch::key(path))));
+            }
             if(!path.isEmpty()&&value.image==path&&value.baseline) {
                 if(decodeAwaitingBaseline) {
                     decodeStart.stop();decodeAwaitingBaseline=false;decode(path,generation);
@@ -660,7 +682,7 @@ struct ViewerController::Private {
         cancelLookahead();
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
         decodeStart.stop();
-        quietDecode=false;
+        quietDecode=rereading=false;
         const auto retiredGeneration=decodeClient.generation();
         decodeClient.cancel([this,retiredGeneration]{
             notifyIoStatsChanged();
@@ -681,7 +703,7 @@ struct ViewerController::Private {
         handlers.processError=[this](QProcess::ProcessError){cancelLookahead();};
         handlers.exited=[this](int,QProcess::ExitStatus){cancelLookahead();};
         handlers.fits=[this](qint64 bytes,quint64 allowance) {
-            return quint64(bytes) * 4 + quint64(image.sizeInBytes()) + quint64(cache.bytes()) <= allowance;
+            return quint64(bytes) * glancelot::detail::DecodeClient::kBuffersPerDecode + quint64(image.sizeInBytes()) + quint64(cache.bytes()) <= allowance;
         };
         handlers.decoded=[this,key](glancelot::detail::DecodeClient::Result result) {
             if (!result.pixels.isNull() && cache.insert(key, std::move(result.pixels), result.sourceToken)) notifyCacheChanged();
@@ -765,7 +787,93 @@ struct ViewerController::Private {
         });
         futureWatcher->setFuture(future);
     }
-    void fail(const QString& message) { trace(qPrintable("failure: "+message)); cancel(glancelot::perf::Failed); loading=false; imageReady=false; metadataModel.clear(); status=message; emit q->stateChanged(); }
+    // `unreadable`: the worker read the file and refused it, rather than running out of memory, time or luck.
+    // `canPass`: the same file may open later without changing. `memory`: there was no room for it.
+    void fail(const QString& message,bool unreadable=false,bool canPass=false,bool memory=false) {
+        trace(qPrintable("failure: "+message));
+        const bool background=quietDecode,again=rereading;
+        cancel(glancelot::perf::Failed);
+        if(background&&!unreadable) { loadMetadata(path,generation); return; } // the photo on screen was never in doubt
+        loading=false; imageReady=false;
+        if((reloading||background||again)&&showsCurrentPath()) {
+            const bool news=!reloadTold||reloadFailure!=message;
+            reloadFailure=message;
+            if(!again) { reloadTold=false; reloadTries=0; reloadSettle.start(kReloadSettleMs); emit q->stateChanged(); return; }
+            if(canPass)retryLater();
+            if(news)reportReloadFailure(); // the same reason again is not announced again
+            return;
+        }
+        if(!again)reloadTries=0;
+        shortOfMemory=memory?path:QString{};
+        if(memory) {
+            retryLater();
+            if(again&&reloadFailure==message)return; // the error is on the canvas already
+            reloadFailure=message; reloadTold=true;
+        }
+        status=message;
+        const auto token=generation;
+        emit q->viewCommand(QStringLiteral("open-failed")); // Main.qml keeps this reason: a later note replaces `status`
+        if(token!=generation)return;
+        const bool hadPicture=!image.isNull();
+        image=QImage{}; displayManager.updateImage(path,image,generation); // the output follows the file even from one error to the next
+        if(hadPicture)emit q->imageChanged();
+        if(token!=generation)return;
+        emit q->stateChanged();
+    }
+    void retryLater() { static constexpr int pace[]{2000,5000,15000}; reloadSettle.start(pace[std::min(reloadTries++,2)]); }
+    bool showsCurrentPath() const { return !image.isNull()&&!path.isEmpty()&&fs_watch::key(shownPath)==fs_watch::key(path); }
+    // Reads the photo on screen again after a change on disk. A retry the user asked for counts as an open.
+    void reopen(const QString& target,bool manual=false) { reloadOpen=!manual&&showsCurrentPath(); q->open(target); }
+    static constexpr int kReloadSettleMs=3000,kReloadWaitMs=2000;
+    static bool windowShown() {
+        const auto windows=QGuiApplication::topLevelWindows();
+        return std::any_of(windows.begin(),windows.end(),[](const QWindow* w){return w->isVisible()&&!w->windowStates().testFlag(Qt::WindowMinimized);});
+    }
+    void rereadShown() {
+        if(loading||imageReady||path.isEmpty()||!(showsCurrentPath()||shortOfMemory==path))return;
+        // A step the person has asked for goes first, and nothing is read for a window nobody sees.
+        if(navigationBusy||pendingNavigation||(reloadTold&&!windowShown())) { reloadSettle.start(kReloadWaitMs); return; }
+        cancel(); cacheReuseAllowed=false; rereading=true; decode(path,generation);
+    }
+    void reportReloadFailure() {
+        reloadTold=true;
+        status=QCoreApplication::translate("Status","This photo changed on disk, and the new version can't be shown. %1").arg(reloadFailure);
+        emit q->viewCommand(QStringLiteral("reload-failed")); emit q->stateChanged();
+    }
+    // The decoder process speaks fixed English for logs. This is what the person sees: what happened and what to do.
+    bool workerCanPass(const QString& detail) const {
+        return detail.contains(QLatin1String("changed while decoding"))||(detail.contains(QLatin1String("Cannot read this file"))&&!(observedFile&&observedFile->directory));
+    }
+    QString workerReason(const QString& detail) const {
+        const auto has=[&](const char* text){return detail.contains(QLatin1String(text));};
+        if(observedFile&&observedFile->regular&&observedFile->size==0)
+            return QCoreApplication::translate("Status","This file is empty (0 bytes). Copy or download it again.");
+        if(has("Cannot read this file")) {
+            if(observedGone)return QCoreApplication::translate("Status","This file is no longer there. It may have been moved, renamed or deleted.");
+            if(observedFile&&observedFile->directory)return QCoreApplication::translate("Status","This is a folder, not a photo. Open a photo inside it.");
+            if(observedFile&&observedFile->known)
+                return QCoreApplication::translate("Status","Glancelot can't read this file. Check that you have permission to open it and that no other program is using it.");
+            return QCoreApplication::translate("Status","Glancelot can't reach this file. Check that it still exists, that its drive is connected and that you have permission to open it.");
+        }
+        if(has("changed while decoding"))
+            return QCoreApplication::translate("Status","This file changed while it was opening. Open it again when the other program has finished saving.");
+        if(has("256 MiB"))
+            return QCoreApplication::translate("Status","This photo is too large. Glancelot opens photos of up to about 67 megapixels.");
+        if(!isSupportedImage(nativePath(path)))
+            return QCoreApplication::translate("Status","Glancelot can't open this type of file. Choose a photo, such as a JPEG or PNG.");
+        if(has("or unsupported"))
+            return QCoreApplication::translate("Status","This photo is damaged or incomplete, or it is more than 32,768 pixels on one side. Try another copy of the file.");
+        if(has("RAW preview"))
+            return QCoreApplication::translate("Status","This RAW file has no preview that Glancelot can show, or it is damaged. Try another copy of the file.");
+        if(has("alpha supports"))
+            return QCoreApplication::translate("Status","This file isn't a photo Glancelot can read. It may be damaged, or its name may have the wrong extension.");
+        if(has("decode failed"))
+            return QCoreApplication::translate("Status","This photo is damaged or incomplete. Try another copy of the file.");
+        return unexpectedReason();
+    }
+    static QString unexpectedReason() { return QCoreApplication::translate("Status","Something went wrong while opening this photo. Open it again, or choose another photo."); }
+    static QString memoryReason() { return QCoreApplication::translate("Status","There isn't enough free memory to open this photo. Close other programs, and it will open by itself."); }
+    static QString stoppedReason() { return QCoreApplication::translate("Status","This photo could not be opened, because the decoder stopped. The file may be damaged. Try another copy of the file."); }
     void observe(bool restart=false) {
         monitor->setScope(path.isEmpty()?displayPath(nav.snapshot().directory):QFileInfo(path).absolutePath(),path,restart);
     }
@@ -778,12 +886,13 @@ struct ViewerController::Private {
         if(value.scope!=monitor->generation())return;
         const AutomaticMove automatic(this); // F015: reopening or relisting what is shown never moves a tab
         monitor->acknowledge(value);
+        const bool manual=value.forced&&std::exchange(retryRequested,false); // F5
         const auto& current=*value.after;
         // A proven original identity wins even when a new object already reused
         // its former pathname. Matching was performed on the monitor worker.
         if(!value.renamedDirectory.isEmpty()) {
             if(path.isEmpty())q->navigateDirectory(value.renamedDirectory);
-            else q->open(QDir(value.renamedDirectory).filePath(QFileInfo(path).fileName()));
+            else reopen(QDir(value.renamedDirectory).filePath(QFileInfo(path).fileName()));
             return;
         }
         if(!current.complete) {
@@ -804,7 +913,7 @@ struct ViewerController::Private {
             if(value.subsequent||value.forced)emit q->filesInvalidated();
             const bool changed=value.imageBefore.known&&value.imageAfter.known&&!(value.imageBefore==value.imageAfter);
             if(!path.isEmpty()&&value.imageAfter.known&&(value.forced||value.fileEvent||changed)) {
-                cache.clear();notifyCacheChanged();const auto target=path;q->open(target);
+                cache.clear();notifyCacheChanged();const auto target=path;reopen(target,manual);
             }
             return;
         }
@@ -816,7 +925,7 @@ struct ViewerController::Private {
         if(removedCovers(path)||removedCovers(path.isEmpty()?value.directory:QString{}))return;
         if(!path.isEmpty()) {
             const auto oldKey=fs_watch::key(path);
-            if(!value.renamedImage.isEmpty()) {q->open(value.renamedImage);return;}
+            if(!value.renamedImage.isEmpty()) {reopen(value.renamedImage);return;}
             const auto at=current.entries.constFind(oldKey);
             if(at==current.entries.cend()) {
                 q->reconcileRemovedPaths({path});return;
@@ -824,12 +933,12 @@ struct ViewerController::Private {
             // Windows case-only renames keep the same lookup key. Publish the
             // directory's actual spelling so navigation still finds the current row.
             if(path!=at->path&&fs_watch::key(path)==fs_watch::key(at->path)) {
-                q->open(at->path);return;
+                reopen(at->path);return;
             }
             const bool revisionChanged=value.before&&value.before->entries.contains(oldKey)&&
                 !(value.before->entries[oldKey].revision==at->revision);
             if(revisionChanged||value.fileEvent||value.forced) {
-                const auto target=path;q->open(target);return;
+                const auto target=path;reopen(target,manual);return;
             }
         }
         // Unrelated membership changes refresh navigation without reopening the
@@ -881,32 +990,32 @@ struct ViewerController::Private {
         };
         handlers.failed=[this](glancelot::detail::DecodeFailure failure,const QString& detail) {
             using glancelot::detail::DecodeFailure;
+            trace(qPrintable("failure detail: "+QString::number(int(failure))+" "+detail));
             switch(failure) {
-            case DecodeFailure::ControlLimit: fail("Decoder exceeded the control-message limit."); return;
-            case DecodeFailure::InvalidResponse: fail("Invalid decoder response."); return;
-            // the decoder process speaks English; the viewer translates its fixed messages
-            case DecodeFailure::WorkerError: fail(QCoreApplication::translate("Decoder",detail.toUtf8().constData())); return;
-            case DecodeFailure::InvalidRevision: fail("Invalid source revision response."); return;
-            case DecodeFailure::InvalidAllocation: fail("Decoder requested an invalid pixel allocation."); return;
-            case DecodeFailure::Headroom: fail("Insufficient memory headroom for this image. Close other images or try a smaller file."); return;
-            case DecodeFailure::Admission: fail("Storage admission limit exceeded."); return;
-            case DecodeFailure::TransferBuffer: fail("Cannot reserve the image transfer buffer: "+detail); return;
-            case DecodeFailure::InvalidSourceToken: fail("Invalid decoded source revision."); return;
-            case DecodeFailure::InvalidGeometry: fail("Decoder returned invalid image geometry."); return;
-            case DecodeFailure::UnknownResponse: fail("Unknown decoder response."); return;
+            case DecodeFailure::WorkerError: fail(workerReason(detail),true,workerCanPass(detail)); return;
+            case DecodeFailure::Headroom:
+            case DecodeFailure::Admission:
+            case DecodeFailure::TransferBuffer: fail(memoryReason(),false,true,true); return;
+            case DecodeFailure::ControlLimit:
+            case DecodeFailure::InvalidResponse:
+            case DecodeFailure::InvalidRevision:
+            case DecodeFailure::InvalidAllocation:
+            case DecodeFailure::InvalidSourceToken:
+            case DecodeFailure::InvalidGeometry:
+            case DecodeFailure::UnknownResponse: fail(unexpectedReason()); return;
             }
         };
-        handlers.timedOut=[this]{ fail("Decoder timed out. You can open another image or retry."); };
-        handlers.processError=[this](QProcess::ProcessError error){ if(loading) fail(error==QProcess::FailedToStart ? "Decoder is missing. Keep glancelot-decoder next to the viewer." : "Decoder process failed; try another image."); };
+        handlers.timedOut=[this]{ fail(QCoreApplication::translate("Status","Opening this photo timed out. Its drive may be slow or disconnected. Open it again, or choose another photo."),false,true); };
+        handlers.processError=[this](QProcess::ProcessError error){ if(loading||rereading) fail(error==QProcess::FailedToStart ? QCoreApplication::translate("Status","A part of Glancelot is missing (glancelot-decoder), so photos can't be opened. Install Glancelot again.") : stoppedReason()); };
         handlers.exited=[this](int code,QProcess::ExitStatus exit) {
             notifyIoStatsChanged();
-            if (loading) { finishDecodeTrace(glancelot::perf::Failed); decodeClient.stopDeadline(); loading=false; status=(exit==QProcess::CrashExit || code!=0) ? "Decoder failed; the previous valid image is preserved." : "Decoder returned no image."; emit q->stateChanged(); }
+            if (loading||rereading) fail(exit==QProcess::CrashExit || code!=0 ? stoppedReason() : unexpectedReason());
             else if (imageReady && navigationReady) { scheduleLookahead(); }
         };
         // Include decoder source/converted buffers, shared transfer and parent copy.
         handlers.fits=[this](qint64 bytes,quint64 allowance) {
-            const quint64 admitted=quint64(bytes)*4+quint64(image.sizeInBytes())+quint64(cache.bytes());
-            if (admitted>allowance) { cache.clear();notifyCacheChanged(); if (quint64(bytes)*4+quint64(image.sizeInBytes())>allowance) return false; }
+            const quint64 needed=quint64(bytes)*glancelot::detail::DecodeClient::kBuffersPerDecode+quint64(image.sizeInBytes());
+            if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>allowance) return false; }
             return true;
         };
         handlers.revision=[this,token,key,file](const QString& sourceToken) {
@@ -919,7 +1028,7 @@ struct ViewerController::Private {
                 return;
             }
             const auto hitStart=glancelot::perf::detail::begin();
-            image=reused;lastDecodeCacheHit=true;loading=false;imageReady=true;
+            image=reused;shownPath=path;lastDecodeCacheHit=true;loading=false;imageReady=true;
             status="Cached · display profile not yet managed";notePosition(path);
             glancelot::perf::detail::finish(glancelot::perf::Stage::Decode,token,hitStart,
                 glancelot::perf::Flag::CacheHit,std::uint64_t(image.sizeInBytes()));
@@ -929,12 +1038,12 @@ struct ViewerController::Private {
             if(token==generation)loadMetadata(path,token);
         };
         handlers.decoded=[this,token,key](glancelot::detail::DecodeClient::Result result) {
-            if (result.pixels.isNull()) { fail("Cannot allocate the current image."); return; }
-            image=std::move(result.pixels);
+            if (result.pixels.isNull()) { fail(memoryReason(),false,true,true); return; }
+            image=std::move(result.pixels);shownPath=path;
             if (!cache.insert(key,image,result.sourceToken))cache.remove(key);
             notifyCacheChanged();
             finishDecodeTrace(glancelot::perf::None,std::uint64_t(image.sizeInBytes()));
-            loading=false; imageReady=true; decodeClient.stopDeadline();
+            loading=false; imageReady=true; rereading=false; decodeClient.stopDeadline();
             if(!std::exchange(quietDecode,false))status=result.message.value("color").toString()+" · display profile not yet managed";
             notePosition(path);
             decodeClient.acknowledge();
@@ -1564,7 +1673,7 @@ void ViewerController::open(const QString& value){
     trace("open:begin");
     // Consume the caller's intent once: decode may wait for registration, while
     // a nested explicit open must not inherit the navigation-only cache policy.
-    const bool fromNavigation=std::exchange(d->navigationOpen,false);
+    const bool fromNavigation=std::exchange(d->navigationOpen,false),reload=std::exchange(d->reloadOpen,false);
     if(!fromNavigation){d->explicitPositionIntent=true;d->restorePending=false;d->noteUserMove();}
     d->directoryPending=false;d->directoryError.clear();
     const QUrl url(value);const QString path=QFileInfo(url.isLocalFile()?url.toLocalFile():value).absoluteFilePath();
@@ -1581,6 +1690,9 @@ void ViewerController::open(const QString& value){
         }
     }
     d->removedPaths.clear();
+    d->reloading=reload;d->reloadTold=false;d->shortOfMemory.clear();d->retryRequested=false;d->reloadSettle.stop();
+    d->observedFile.reset();d->observedGone=false;
+    if(d->reloading)d->shownPath=path; // a renamed photo keeps its picture
     ++d->generation; d->cancel(); ++d->openSerial; // F015: a tab switch settles only on an image opened after it began
     d->cacheReuseAllowed=fromNavigation;
     d->path=path;d->loading=true;d->imageReady=false;d->status=QCoreApplication::translate("Status","Opening %1…").arg(QFileInfo(path).fileName());
@@ -1594,7 +1706,7 @@ void ViewerController::next(){d->explicitPositionIntent=true;d->noteUserMove();d
 void ViewerController::nextFolder(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(1,true);}void ViewerController::previousFolder(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(-1,true);}
 void ViewerController::trigger(const QString& id){
     if(id=="next")next();else if(id=="previous")previous();else if(id=="next-folder")nextFolder();else if(id=="previous-folder")previousFolder();
-    else if(id=="refresh"){if(d->tabUnavailable)d->retryTarget();else{d->observe();d->monitor->refresh();}} // F015: F5 retries an unavailable tab
+    else if(id=="refresh"){if(d->tabUnavailable)d->retryTarget();else{d->retryRequested=true;d->observe();d->monitor->refresh();}} // F015: F5 retries an unavailable tab
     else if(id=="filmstrip")setFilmstripVisible(!d->filmstrip);
     else if(id=="sort"){const char* cycle[]={"name","modified","size","shuffle"};int at=0;for(int i=0;i<4;++i)if(sortKey()==cycle[i])at=i;setSortKey(cycle[(at+1)%4]);}
     else if(id=="sort-reverse")setSortDescending(!d->sortSpec.descending);

@@ -514,7 +514,7 @@ private slots:
     // A filter hides the opened photo. The item under the cursor is selected already, and choosing it again takes it.
     void choosingTheSelectedItemAgainTakesIt_data() {
         QTest::addColumn<QString>("way");
-        for (const char* way : {"click", "right-click", "Space", "Home", "select-all", "invert-selection"}) QTest::newRow(way) << way;
+        for (const char* way : {"click", "right-click", "Ctrl+Space", "Home", "select-all", "invert-selection"}) QTest::newRow(way) << way;
     }
     void choosingTheSelectedItemAgainTakesIt() {
         QFETCH(QString, way);
@@ -535,7 +535,8 @@ private slots:
         QCOMPARE(h.fileGrid.selectedPaths().size(), 1);
         QCOMPARE(taken(h), QStringList());
         if (way == "click" || way == "right-click") press(h, 0, way == "click" ? Qt::LeftButton : Qt::RightButton);
-        else if (way == "Space" || way == "Home") QTest::keyClick(h.window, way == "Space" ? Qt::Key_Space : Qt::Key_Home);
+        else if (way == "Home") QTest::keyClick(h.window, Qt::Key_Home);
+        else if (way == "Ctrl+Space") QTest::keyClick(h.window, Qt::Key_Space, Qt::ControlModifier);
         else {
             if (way == "invert-selection") { h.fileGrid.clearSelection(); QCOMPARE(taken(h), QStringList()); }
             h.viewer.trigger(way);

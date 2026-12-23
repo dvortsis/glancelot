@@ -95,6 +95,7 @@ if(GLANCELOT_BUILD_VIEWER)
   glancelot_add_build_info(glancelot_build_info)
   target_link_libraries(glancelot PRIVATE glancelot_build_info)
   qt_target_qml_sources(glancelot QML_FILES ui/AboutBuildInfo.qml)
+  qt_target_qml_sources(glancelot QML_FILES ui/ChangedPhotoNotice.qml)
   if(WIN32)
     glancelot_provenance_windows_rc(glancelot_version_rc)
     target_sources(glancelot PRIVATE "${glancelot_version_rc}")
@@ -357,6 +358,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ResourceLedgerTests.cmake) # E1
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
+  include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
   include(cmake/DiagnosticsTests.cmake) # DIAG
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
