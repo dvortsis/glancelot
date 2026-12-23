@@ -1633,21 +1633,20 @@ tasks:
     title: The 1.0 working colour space
     requirements: [COLOR-01, COLOR-02]
     owner: lead
-    state: planned
+    state: "ready"
     depends: []
     wave: 3
-    blocked_on_user: "blocked on user decision: the 1.0 working colour space (B-04)"
     outcome: "Audit F-129: one of (a) 1.0 works in sRGB, D4 wires the existing output LUT to the main canvas, and COLOR-02 'full' moves to 1.x by a recorded amendment; or (b) D1 carries a pixel-format field in probe and decoded, so a wider format can be added without a protocol change. Docs-only."
     acceptance: "A decision file under docs/decisions/. Under (a): docs/SUPPORTED-CAPABILITIES.md says wide-gamut sources are shown within sRGB, and REQUIREMENTS.md COLOR-02 carries the amendment. Under (b): D1A's acceptance gains 'DecodeClient validates bytes == width * height * bytesPerPixel(format)'"
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1.0 works in sRGB, option (a). Left to do: the REQUIREMENTS.md and SUPPORTED-CAPABILITIES.md wording, in a reviewed docs PR."
   - id: D1A
     title: DECODE-TIER part a (tiers, labels, cache key, no stale replacement)
     requirements: [PERF-04, PERF-06, SYS-02]
     owner: lead
     state: planned
-    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION."
+    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format."
     depends: [EN-05, PHASE2-CONTRACTS, EN-12, COLOUR-SPACE-DECISION]
     wave: 3
-    blocked_on_user: "blocked on user decision: the 1.0 working colour space (B-04); it blocks the wire format only"
     branch: claude/d1-decode-tier
     outcome: "docs/contracts/DECODE-TIER.md, first of two stacked PRs: fit-sized tier then full detail with identical orientation and colour; tier labels; tier in the decode-cache key; no stale or lower-tier replacement; measured launch, probe, decode and copy; the persistent-worker experiment behind a switch. From audit F-130: the first commit makes DecodeClient::start safe when a session is live; probe carries a protocol version; the brief cites symbols, not the contract's line numbers at b1d57cd."
     acceptance: "The contract's 'Acceptance tests D1 must pass' groups Identity across tiers, Fencing, Refresh (EN-11), Colour, Phase 1 state, Cancellation, Cache and Sequential memory, and the Failure cases for a wrong echoed tier, an oversized Fit result and source dimensions that differ, in tests/decode_tier_tests.cpp and tests/cache_tests.cpp; a test that starts a decode from inside the decoded handler and leaves no worker process after 100 rounds; a viewer paired with a worker of another protocol version reports that, not 'Expected one image path.' Fresh review and a full gate; docs/handoff/D1A-HANDOFF.md"
@@ -1766,10 +1765,9 @@ tasks:
     requirements: [META-05, SYS-02]
     owner: lead
     state: planned
-    state_note: "Starts with the round-trip experiment of audit B-09 (about 200 lines), whose result sizes the rest. Open, not with the user yet: the sidecar policy for JPEG, TIFF and DNG (F-134), because some editors may read sidecars only beside proprietary RAW files (unverified)."
+    state_note: "Starts with the round-trip experiment of audit B-09 (about 200 lines), whose result sizes the rest. Open, not with the user yet: the sidecar policy for JPEG, TIFF and DNG (F-134), because some editors may read sidecars only beside proprietary RAW files (unverified). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): made-up sidecars that follow the published schema first; real files from the user before release, never committed."
     depends: [DEP-01-DECISION, PHASE2-CONTRACTS]
     wave: 4
-    blocked_on_user: "blocked on user decision: sample sidecars and camera RAW files (the META-05 fixture source, and the editor probe they make possible)"
     outcome: "A bounded RDF/XML subset reader and a token-preserving editor as a library: rating, pick or reject, colour label; unknown XML preserved at infoset level; the numeric caps and hard rejections of DEP-01; sidecar naming and collisions per ASSET-GROUP; conflict detection against a sidecar that changed since it was read. No file is written."
     acceptance: "tests/xmp_engine_tests.cpp: the experiment's rules (output re-parses to the same infoset; a second rewrite is byte-identical to the first; the xpacket wrapper and padding, prefixes, comments and character references survive; a rating held as an attribute is not duplicated as an element); each DEP-01 cap at, just below and just above; a document with a DOCTYPE is refused; one fixture per property per application from the source the user decision names, labelled hand-authored where it is; source hashes unchanged after every test. A libFuzzer target for read and for read-then-rewrite, in the fuzz-smoke job. Fresh review and a full gate; docs/handoff/C1A-HANDOFF.md"
     granted_files: [src/app/xmp_engine.*, tests/xmp_engine_tests.cpp, tests/fuzz/xmp_fuzz.cpp, tests/fuzz/corpus/*, cmake/XmpTests.cmake, "CMakeLists.txt (one include line)"]
@@ -1790,10 +1788,10 @@ tasks:
     state: planned
     depends: ["C1B", "A2", "FAILED-OPEN-CLEAR", "TAB-FILE-NAME", "DIALOG-FRAME"]
     wave: 4
-    blocked_on_user: "blocked on user decision: default keys for ratings and picks (1 to 5 and Space already have canvas bindings); and the A-02 clauses 1 and 2 (tagged-only filter; tagged batch copy, move, delete, path copy)"
     outcome: "Pick or reject, stars and colour labels with keyboard advance, in the grid and on the canvas; ephemeral marks distinct from saved metadata; culling progress and next-unreviewed; installs the sidecar rating overlay and invalidates rows after a write. If the user keeps the A-02 clauses in 1.0: a session tag command, a filter by tag, pick, reject or rating, and 'act on the filtered set' for delete, copy, move and path copy."
     acceptance: "tests/culling_ui_tests.cpp: a rating key on the canvas writes the sidecar through C1B (a journal record exists) and the grid badge changes without a relisting; with keyboard advance on, the next photo opens; next-unreviewed lands on the first unrated photo and reports when none is left; an ephemeral mark writes no file (source and sidecar hashes unchanged); the registry reports no conflict between the decided default keys and existing bindings in any scope. If the A-02 clauses are in: filter to rejects, delete them through the existing confirmation, and only those files are in the plan. Fresh review and a full gate"
     granted_files: [ui/CullingBar.qml, src/app/culling_controller.*, "ui/Main.qml (one component instance)", "src/app/command_registry.cpp (C2 block)", "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/culling_ui_tests.cpp, cmake/CullingTests.cmake, "CMakeLists.txt (one include line)"]
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1 to 5 stars, 0 clear, P pick, X reject, U unmark, 6 to 9 labels; actual size moves to Ctrl+1. Clauses 1 and 2 are in: a session tag, the filters, and delete, copy, move and copy path on the filtered set."
   # ---------------------------------------------------------------- Wave 4: compare and colour
   - id: C3
     title: 2-up and 4-up compare (COMPARE-PANES, F026)
@@ -1813,10 +1811,10 @@ tasks:
     state: planned
     depends: [D2, COLOUR-SPACE-DECISION]
     wave: 4
-    blocked_on_user: "blocked on user decision: the 1.0 working colour space (B-04); and the A-02 clause 3 (COLOR-02 'M4 full')"
     outcome: "The existing output LUT path, used today by the presentation window, applied to the main canvas; profile change and window-spanning ownership; invalid profiles fall back and say so. Physical validation is a runbook in F5B."
     acceptance: "tests/output_colour_tests.cpp: a generated Display P3 patch through a synthetic display profile matches a CPU reference within 2/255 per channel; a profile change while an image is shown updates the output without a re-decode (decode counter unchanged); an invalid profile gives the labelled fallback; moving the window between two injected displays switches the LUT once. Fresh review and a full gate; docs/handoff/D4-HANDOFF.md"
     granted_files: ["src/render/image_canvas.cpp (output LUT wiring; after D3 merges)", src/app/display_manager.*, src/app/output_color.*, tests/output_colour_tests.cpp, cmake/OutputColourTests.cmake, "CMakeLists.txt (one include line)"]
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; COLOR-02 full is 1.x."
   # ---------------------------------------------------------------- Wave 4: view quality
   - id: VIEW-05-07
     title: Minification quality at fit, and the nearest or bicubic upscale switch
@@ -1858,10 +1856,10 @@ tasks:
     state: planned
     depends: [EN-07, SAFETY-02]
     wave: 4
-    blocked_on_user: "blocked on user decision: the A-02 clause 2 (META-10 'tagged arguments'); the single-file form is not blocked"
     outcome: "Nine tool slots with argument arrays and a settings page. Security acceptance from specialist D's P-08 is part of the row."
     acceptance: "tests/tool_slots_tests.cpp, one test per line: a tool is started as a program plus an argument array, never through a shell; the program path is absolute, and a relative or missing one is refused with a reason; a tool path that came from an imported or changed settings file is shown to the user and confirmed before its first use; file names with spaces, Unicode and shell metacharacters arrive as one argument each (argv capture fixture); the working directory is the file's folder; a command over the platform length limit is refused before launch. Fresh review and a full gate; docs/handoff/B8B-HANDOFF.md"
     granted_files: [src/app/tool_slots.*, ui/ToolSlotsPage.qml, "ui/SettingsDialog.qml (one page registration line)", "src/app/command_registry.cpp (B8B block)", tests/tool_slots_tests.cpp, cmake/ToolSlotsTests.cmake, "CMakeLists.txt (one include line)"]
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): one file per tool call in 1.0; several tagged files are 1.1."
   - id: E4
     title: Structured recovery UX (F061)
     requirements: [NAV-08]
@@ -1889,10 +1887,9 @@ tasks:
     requirements: [IN-01, IN-06]
     owner: lead
     state: ready
-    state_note: "EN-07 is done. It shares src/app/settings_* export and import with FILE-SAFETY-02 part (b); whichever starts second takes the other's merge."
+    state_note: "EN-07 is done. It shares src/app/settings_* export and import with FILE-SAFETY-02 part (b); whichever starts second takes the other's merge. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): settings preview with revert is 1.1; the Windows and Linux round trip of a settings file stays, as a test."
     depends: [EN-07]
     wave: 4
-    blocked_on_user: "blocked on user decision: the A-02 clauses 4 and 9 (UX-17 'live preview with revert'; IN-06 Windows and Linux round trip); the IME, layout and conflict-view work is not blocked"
     outcome: "IN-01: IME composition and non-US layout tests, and an explanation for shortcuts the OS reserves. IN-06: the F051 conflict view. The F-only parts of E5 are 1.1. If the user keeps the UX-17 clause: an Undo after any settings reset or import (audit F-127, A-10)."
     acceptance: "tests/input_layout_ui_tests.cpp: a composition in progress in a text field triggers no command; a binding recorded on a generated non-US layout fires on the same physical intent and shows the right label; recording an OS-reserved chord shows the reason and binds nothing; a conflicting binding opens the conflict view naming both commands, and neither changes until the user chooses. If the UX-17 clause is kept: remap a key, reset shortcuts, Undo, and the remap is back. Fresh review and a full gate; docs/handoff/E5-REQ-HANDOFF.md"
     granted_files: [src/app/settings_*, ui/ShortcutConflictView.qml, "ui/SettingsDialog.qml (one page registration line and the reset handlers)", tests/input_layout_ui_tests.cpp, cmake/InputLayoutTests.cmake, "CMakeLists.txt (one include line)"]
@@ -1914,10 +1911,10 @@ tasks:
     state: planned
     depends: [B1, B2-SLIM-B]
     wave: 4
-    blocked_on_user: "blocked on user decision: F-009 (default clipboard keys, and what a paste of a stale cut does)"
     outcome: "Cut items are visibly marked; a paste of a cut set older than the current folder visit asks first; the model and the OS clipboard do not disagree. The rest follows the user's decision."
     acceptance: "tests/clipboard_ui_tests.cpp (runs under the gate lock, as clipboard tests do): after cut-selection the cut tiles carry a mark with an accessible name; navigate away and back, paste, and a question appears before anything moves; copying in another application clears the cut mark; the default keys are the decided ones and the registry reports no conflict. Fails on main. Fresh review and a full gate"
     granted_files: ["src/app/copy_move_service.cpp (clipboard state; after B2-SLIM-B merges)", ui/TransferFlow.qml, "ui/PhotoGrid.qml (the cut mark on a tile; after RATING-BADGE)", "src/app/command_registry.cpp (CLIPBOARD-FIX block)", tests/clipboard_ui_tests.cpp, cmake/ClipboardUiTests.cmake, "CMakeLists.txt (one include line)"]
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): Ctrl+C copies the file, Ctrl+Shift+C its path; an old cut asks before it moves anything."
   - id: OPEN-FILTER-STRINGS
     title: The Open dialog and five strings name every supported format
     requirements: [FMT-02, FMT-03, FMT-06]
@@ -1957,10 +1954,10 @@ tasks:
     state: ready
     depends: []
     wave: 5
-    blocked_on_user: "blocked on user decision: sample camera RAW files (FMT-06 'camera model/variant fixture matrix'); the generated fixtures are not blocked"
     outcome: "Generated fixtures and tests for each format and variant the capability page claims: grayscale, RGB and CMYK JPEG; PNG bit depths and transparency; BMP; TGA; TIFF with pages; GIF; still and animated WebP; APNG; the RAW preview path on synthetic containers."
     acceptance: "tests/format_fixture_tests.cpp passes on hosted Windows, hosted Linux and in the Docker gate; a test fails when the navigation allowlist holds an extension with no fixture; docs/SUPPORTED-CAPABILITIES.md claims no variant without a named fixture (the test reads the page's table). Fresh review and a full gate"
     granted_files: [tests/format_fixture_tests.cpp, scripts/generate-fixture.py, cmake/FormatFixtureTests.cmake, "CMakeLists.txt (one include line)", docs/SUPPORTED-CAPABILITIES.md]
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): generated fixtures now; the page names only camera models tested with real files."
   # ---------------------------------------------------------------- Wave 5
   - id: F4
     title: Soak and fuzz (PERF-SOAK)
@@ -2004,19 +2001,18 @@ tasks:
     state: planned
     depends: []
     wave: 5
-    blocked_on_user: "blocked on user decision: F-029 (is 1.0 English-only)"
     outcome: "Dates, times and file sizes formatted through QLocale. If 1.0 is not English-only: the delete dialog and the grid's untranslated strings (audit F-128, A-13) are wrapped and added to the translation coverage test. If it is English-only: the decision file records those surfaces as excluded."
     acceptance: "tests/locale_format_tests.cpp: under a German and a US locale the same file's date and size render in that locale's form in the grid's details view and the metadata HUD (fails on main). If not English-only: the coverage test fails on main for the delete dialog once it is listed, and passes after"
     granted_files: ["ui/*.qml (format calls and string wrapping only)", src/app/*format*, tests/locale_format_tests.cpp, tests/translation_coverage_ui_tests.cpp, translations/glancelot_en_XA.ts, cmake/LocaleTests.cmake, "CMakeLists.txt (one include line)"]
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): English only, with dates, times and sizes in the system's locale."
   - id: F5A
     title: Runbooks for features already built
     requirements: [UX-10, UX-01, UX-11, VIEW-04, IN-03, PERF-05, SYS-05]
     owner: lead
     state: ready
-    state_note: "Docs-only: no gate, can start now. The user runs the runbooks during Waves 2 and 3, so physical defects surface before the last wave."
+    state_note: "Docs-only: no gate, can start now. The user runs the runbooks during Waves 2 and 3, so physical defects surface before the last wave. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): steps for all hardware; what the user doesn't have is recorded as not runnable."
     depends: []
     wave: 5
-    blocked_on_user: "blocked on user decision: the hardware list for runbooks (the steps can be written now; steps that need a second display, a trackpad, a colorimeter, a hard disk or share, or a Linux desktop are marked until the list exists)"
     outcome: "docs/runbooks/ with one file each for MONITOR-VERIFY-01 (second monitor, mixed DPI and refresh, hotplug), CANVAS-UI (physical 1:1 at 100 to 200 percent OS scale, fractional DPI), DECODE-01, a screen-reader smoke test (NVDA; Orca if a Linux desktop is listed), text scale, trackpad wheel and pan, and storage (hard disk and SMB). Each has steps, expected results, a result table and the build SHA it was run on."
     acceptance: "git ls-files docs/runbooks lists the seven files before Wave 3's exit; a fresh reviewer follows each on a built viewer and reaches every expected result or an explicit 'not runnable without <hardware>' line; after the user's run no result cell is empty, and each failure has a finding ID"
   - id: F5B
@@ -2026,18 +2022,17 @@ tasks:
     state: planned
     depends: [F5A, D3, D4]
     wave: 5
-    blocked_on_user: "blocked on user decision: the hardware list for runbooks"
     outcome: "PERF-WINDOWS and PERF-LINUX matrix scripts with their harness in feature test files; runbooks for 60 and 144 Hz frame pacing (D3), device loss and suspend, and per-monitor ICC against reference patches (D4)."
     acceptance: "docs/runbooks/ gains the three files; the matrix script runs on this PC and writes a summary under docs/verification/F5B/; after the user's run every runbook result is pass, or a finding ID. A headless result is never recorded as physical"
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): steps for all hardware; what the user doesn't have is recorded as not runnable."
   - id: F6
     title: Release packaging
     requirements: [SYS-04, SYS-01, SYS-03]
     owner: lead
     state: planned
-    state_note: "The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133). Also: the untested git ls-files branch and assume-unchanged files (REL-01-REVIEW-R2, notes 2 and 3)."
+    state_note: "The brief can be written now from specialist D's P-01. SECURITY.md and private vulnerability reporting need no gate and should not wait for F6 (audit F-133). Also: the untested git ls-files branch and assume-unchanged files (REL-01-REVIEW-R2, notes 2 and 3). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): not signed; checksums; artwork all rights reserved, may be passed on unchanged with the app; Docker stays local by default; upgrade and the Linux package are in."
     depends: ["REL-01", "B8A", "TIFF-READER-UPDATE", "OWN-PLUGINS-FIRST"]
     wave: 5
-    blocked_on_user: "blocked on user decision: code signing; F-023 (artwork licence); F-028 (Docker LAN exposure); and the A-02 clauses 7 and 8 (SYS-01 'no background outbound requests' as a runbook step; SYS-04 'upgrade' and the Linux package)"
     outcome: "Audit F-131: a per-user Windows installer and a portable zip, built on a clean hosted runner from the tag; SHA256SUMS beside the artifacts; tools/platform/artifacts.py fed by REL-01's values; GPL-3.0 and LGPL-3.0 texts and notices generated from the shipped binaries in every artifact; a named location for the exact Qt 6.8.3 sources; CONTRIBUTING and SECURITY files; persisted-format fixtures (settings, window slots, recovery checkpoint, journal folder) written by the release build, with the additive-keys rule in docs/RELEASING.md."
     acceptance: "docs/runbooks/INSTALL.md run by the user on a clean Windows 11 VM: install, open a photo with the network disconnected, upgrade over a 0.x install keeping settings, uninstall leaving no association and no file outside the settings folder; sha256sum -c passes on the published files; a script fails when a shipped binary has no notice entry; tests/persisted_format_tests.cpp loads the committed fixtures and fails when a key is renamed; SECURITY.md exists and private vulnerability reporting is on"
     granted_files: [scripts/build.ps1, tools/platform/*, THIRD_PARTY_NOTICES.md, docs/RELEASING.md, "CMakeLists.txt (install and packaging block)", ".github/workflows/* (a release job, lead-applied)", tests/persisted_format_tests.cpp]
@@ -2412,15 +2407,15 @@ tasks:
     granted_files: ["scripts/ci/milestone_check.py", "scripts/ci/test_milestone_check.py", ".github/workflows/build.yml"]
   - id: UNOWNED-CLAUSES
     title: "Requirement clauses for 1.0 that no row covers"
-    state: "planned"
-    wave: 4
+    state: "ready"
+    wave: 1.1
     owner: "lead"
     depends: ["MILESTONES"]
     requirements: ["IN-01", "UX-01", "UX-02", "UX-05", "UX-06", "UX-07", "VIEW-03", "NAV-04"]
-    blocked_on_user: "blocked on user decision: which of these stay in 1.0 and which move to 1.1"
     outcome: "Not built and not planned (docs/handoff/MILESTONES-HANDOFF.md): mouse-button remapping, pinch and touch gestures; an image-sized window; filter controls in the photo view; pixel coordinates and a scanning state; per-edge triggers and delay; a saved custom background; loupe levels other than 100 percent; showing skipped folders."
     acceptance: "Each clause has a row, or REQUIREMENTS.md records the user's decision to move it"
     granted_files: ["docs/WORK-QUEUE.yaml", "docs/REQUIREMENTS.md"]
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): all of them are 1.1."
 next_milestone: "1.0; milestone records are row MILESTONES, order is in docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 # History: priority_order to priority_amendment are the October 2026 order. The current order is current_cycle.
 priority_order: [PATH-BAR-01, PANES-01, GRID-PREVIEW-01, FILE-GRID-01, DELETE-01, DELETE-KEYS-01, GRID-SEARCH-01, GRID-DENSITY-01, UI-SETTINGS-01, TOPBAR-THEME-01, PLATFORM-01, CACHE-01, IO-01, FAVORITES-01, FILTER-01, META-HUD-01, ANIM-01, RENAME-01, COPY-MOVE-01, INPUT-02, FORMAT-02, MONITOR-OUTPUT-01]
