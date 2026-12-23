@@ -15,7 +15,7 @@ operating_model: "AGENTS.md (October 22, 2026): lead plus track and fresh-contex
 phase0_memory_action: act_mvk70jg4_e555f0e2e57c
 current_cycle: "docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 slot_holds:
-  B3-FOLLOWUPS: "File conflict with a running slice: its Export context-menu item needs ui/PhotoGrid.qml, which A1 (PR 7) is rewriting in its main merge. Starts when PR 7 merges."
+  B3-FOLLOWUPS: "File conflict with running slices: its Export item for the context menu needs ui/PhotoGrid.qml, which A1-FOLLOWUP (PR 71) and B1-FOLLOWUP (PR 59) are changing. Starts when both have merged."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
 release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
@@ -1537,7 +1537,7 @@ tasks:
     title: The gate does not depend on earlier runs on this PC, and reports what it skipped or retried
     requirements: [SYS-05]
     owner: lead
-    state: ready
+    state: implementing
     state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately. The second cause of the runner failures, tests kept on efficiency cores, is fixed by scripts/performance-cores.ps1 (PR 40). Take the four non-blocking notes of docs/verification/INTEGRATE-2-REVIEW.md here."
     depends: [EN-01]
     wave: 0
