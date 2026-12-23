@@ -4,8 +4,74 @@
 | --- | --- |
 | Branch | `claude/diag`, not stacked |
 | Base | `1157ace1301de9da989f71bbabed902414387ce5` (`main`) |
-| Code tip, which the results below ran on | `45d4a968bb357957b5750948630e40e64d59bdd1`. Later commits change this document only |
+| Round 1 code tip, which "Results", "Fail-before evidence" and "Cost" ran on | `45d4a968bb357957b5750948630e40e64d59bdd1` |
+| Round 2 | `82696e3..44071d3`, see the next section. Later commits change this document only |
 | Rules, limits and file contents | `docs/DIAGNOSTICS.md` |
+
+## Round 2, after `docs/verification/DIAG-REVIEW.md`
+
+| Review | Now |
+| --- | --- |
+| B1, N5: names in the log | `reducePaths()` no longer guesses. The text ends at the first path, address or drive. For anything else that shows a name (an extension, a relative path, percent-encoding) the whole text goes. It runs on the full message, line breaks included, before the cut |
+| B2: crash address | Kept only inside a program file; the nested record pointer is always zero. The exception parameters keep the rule of the registers: program file, stack or below 65,536 |
+| B3: two filters without a test | `programFilesAreNamedWithoutTheirFolder`, and a second thread with the private text in `crashFilesHoldNoPrivateData` |
+| N1: a flooding decoder | 100 lines at once, then 10 a second, in each process. The same message within 10 s isn't repeated. One line gives the number left out, at most once a second. The decoder has its own log (2 files of 512 KiB) and the app keeps its 2 MiB, so the total is still 3 MiB |
+| N2: a failed dump cost a good one | Written as `.tmp`, then renamed over the oldest in one step. The log names the file only then |
+| N3: no crash line in a full log | Not changed: room is kept for the lines of several crashes, and now tested. After that, only an ordinary message moves the log on |
+| N4: heap or loader lock held | Accepted by the lead: the process ends within about 5 s with the right code, and there is no file. In the document |
+| N6: long paths on Linux | Such a file is named `long-path`; tested on Linux |
+
+Decisions in this round:
+
+- **Every extension with a letter in it counts as a name**, not only those in the app's list (`imageCategory`). That covers later formats by itself, and names of other files. The test still takes every format from the app's own function and runs eleven kinds of names through eight messages each.
+- **A quote doesn't make a bare name's start certain.** An apostrophe can be part of the name, so the whole text goes there too.
+- **`qrc:/...` files stay, with their line number,** when the file really is built into the running program. Without that, no interface error could be placed. Files next to the program are removed now.
+- **`forLog()` gives `<path jpg>`**, without a dot, so the rest of the message stays.
+
+Changes that still go unnoticed by the tests, and why there is no test:
+
+- `SetThreadStackGuarantee`: the overflow tests pass without it, because the file is written on another thread. It is a reserve for smaller stacks.
+- The check for a dump that is too large: with the check removed, the tests still find no file and no older one lost, because the unfinished file is dropped either way.
+- The limit on the queue: the limit on lines now comes first. The queue's own limit only matters when the disk hangs.
+- The cut at 1,000 characters: it guards size only, and runs after names are removed.
+
+Results on Windows, at `44071d3`:
+
+```
+viewer_acceptance 15.98   thumbnails 9.23   format 0.22   recovery 16.93   recovery_startup 1.38   recovery_controller 19.77
+recovery_process 56.04   build_info 1.18   literal_text_ui 27.25   decode_client 2.55   diagnostics 49.14
+11 of 11 passed; diagnostics: 95 passed, 0 failed, 0 skipped
+```
+
+Fail-before, one change at a time, all 95 tests each time:
+
+| Broken on purpose | Failures | Tests that noticed |
+| --- | --- | --- |
+| Module folders kept | 1 | `programFilesAreNamedWithoutTheirFolder` |
+| Only the crashed thread's stack filtered | 5 | `crashFilesHoldNoPrivateData` |
+| Crash address kept | 1 | `anAddressMadeOfTextIsLeftOut` (jump) |
+| Exception parameters kept | 2 | `anAddressMadeOfTextIsLeftOut` |
+| Extensions not seen | 11 | `namesAndFoldersAreRemoved`, `everyFormatIsRecognised`, `aLongMessageIsCheckedBeforeItIsCut` |
+| A bare name keeps the text before it | 11 | the same three |
+| An unclear start keeps the text before it | 4 | `namesAndFoldersAreRemoved` |
+| Percent-encoding not seen | 1 | `namesAndFoldersAreRemoved` |
+| A drive without a folder not seen | 2 | `namesAndFoldersAreRemoved` |
+| Any `qrc:` address stays | 1 | `namesAndFoldersAreRemoved` |
+| A long message is cut first | 1 | `aLongMessageIsCheckedBeforeItIsCut` |
+| No limit on lines | 1 | `aFloodIsCountedNotWritten` |
+| Repeats written | 1 | `repeatsAreCounted` |
+| Lines left out not reported | 2 | `aFloodIsCountedNotWritten`, `repeatsAreCounted` |
+| The decoder writes to the app's log | 7 | `aDecoderCannotPushOutTheAppsLines` and the decoder's crash tests |
+| Logging goes on after the session | 1 | `nothingIsWrittenAfterTheSession` |
+| No room for the crash line | 1 | `aFullLogHasRoomForTheCrash`, after its set-up was corrected: at first it passed |
+| An unfinished dump is kept | 1 | `aFailedCrashFileCostsNoOlderOne` |
+| The oldest file goes first | 3 | `aFailedCrashFileCostsNoOlderOne`, `onlyTheNewestCrashFilesAreKept`, `twoThreadsCrashAtOnce` |
+| The unfinished file isn't deleted | 3 | `aFailedCrashFileCostsNoOlderOne` |
+| The newest crash file is replaced | 1 | `onlyTheNewestCrashFilesAreKept` |
+
+The Linux parts of this round (the crash file's name, long paths) have no fail-before run. Cost was not measured again: start-up does no new work, and the new check runs on the log thread, except for messages over 4,000 characters.
+
+Files changed in this round: `src/app/diagnostics.cpp`, `src/app/diagnostics.hpp`, `tests/diagnostics_tests.cpp`, `cmake/DiagnosticsTests.cmake` (the library now links `glancelot_core` for the format list), `docs/DIAGNOSTICS.md` and this file. All granted.
 
 ## What was built
 
@@ -13,7 +79,7 @@
 - `app/main.cpp` and `src/worker/main.cpp` each hold one `Session` object.
 - A session without a warning or crash creates no folder, no file and no thread. `scripts/verify-recovery.py` checks that a normal and a safe-mode start leave the settings folder unchanged, and still passes.
 - The writing step of each process takes the existing `FileLock`, opens the log, moves full files on, appends and closes. No handle stays open.
-- Crash files have fixed names (`app-crash-1` to `5`, `decoder-crash-1` to `3`), and a new one replaces the oldest. So the count holds in a crash loop too, with nothing to clean up at the start.
+- Crash files have fixed names (`app-crash-1` to `5`, `decoder-crash-1` to `3`), and a new one replaces the oldest once it is complete. So the count holds in a crash loop too, with nothing to clean up at the start.
 
 ## Decisions taken
 
@@ -23,7 +89,7 @@
 | The dump is built in memory and only what a stack trace needs is copied to the file | Measured: `MiniDumpFilterMemory` leaves a marker text on the stack in a snapshot dump, and the function table stream held pieces of environment variables from dbghelp's own heap | Trusting the flag |
 | Linux gets a text file from a stack scan | `backtrace()` is not async-signal-safe. The scan lists some leftover addresses besides the real callers | A core file: holds photos |
 | Safe mode logs in its temporary folder | Its contract is that the original folder stays untouched. After a crash the temporary folder remains | The original folder; see question 2 |
-| Text around an unclear path is dropped | A lost reason is better than a name in the log | Keeping more text |
+| The text ends at the first path, and goes completely when a name's start is unclear | A lost reason is better than a name in the log | Guessing where a name starts, which round 1 did and the review broke |
 | `GLANCELOT_TEST_CRASH` is read by the shipped programs | The row's acceptance asks for a test-only switch, and the parser rejects unknown options. It does nothing in a decoder that no app started | Crashing the child from outside: needs a debugger-like call that antivirus programs flag |
 | Warnings and worse only, plus anything the user turns on with `QT_LOGGING_RULES` | Quiet by default, no new setting | An environment variable of our own |
 
