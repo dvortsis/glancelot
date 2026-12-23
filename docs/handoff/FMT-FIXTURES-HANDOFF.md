@@ -3,7 +3,7 @@
 - **Branch:** `claude/fmt-fixtures`
 - **PR:** [dvortsis/glancelot#74](https://github.com/dvortsis/glancelot/pull/74)
 - **Exact base:** `bb02e8efaf60ecbf6310455ceaf7e2e411f7b8b9`, `main`
-- **Code tip:** `302b3380d42523b343e95b6f4dde0940ed25ff7d`; the commit after it adds this handoff
+- **Code tip:** `302b3380d42523b343e95b6f4dde0940ed25ff7d`; the commits after it change documents and variant names only
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## Known gaps: claimed or expected, but not working
@@ -16,7 +16,7 @@ The page no longer claims these. Each has a fixture whose test is an expected fa
 | EXIF orientation in PNG | Shown as stored | Qt 6.8.3's PNG reader doesn't report it |
 | BMP with the top row first | Doesn't open: "Invalid or unsupported image dimensions." | The size check in `src/worker/main.cpp` refuses what Qt's reader reports for a negative height |
 | Animated APNG | Only the first picture is shown | Qt's PNG reader sees one picture |
-| TIFF with uncompressed tiles whose size is not a multiple of 1,024 bytes | Doesn't open | A check in libtiff 4.7.2. Tiles of 128 or 256 pixels a side aren't affected |
+| TIFF with uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Doesn't open | A check in libtiff 4.7.2. Tiles of 128 or 256 pixels a side aren't affected |
 | RAW whose largest preview is in the only linked directory (SubIFD) | A smaller preview is shown | `parseIfdPreviews` in `src/app/raw_preview.cpp` takes the directory's place for a list of places when there is just one |
 
 The CMYK TIFF claim rested on `TiffPluginTests::ink`, which reads the file in the test's own process and never converts it.
@@ -51,7 +51,7 @@ The CMYK TIFF claim rested on `TiffPluginTests::ink`, which reads the file in th
 | WebP | Animated | `webp-animated.webp` | `decodes` and `playsAndPages` |
 | APNG | First picture only, as a still | `apng-first-picture.apng` | `decodes` |
 | TIFF | Uncompressed, LZW, ZIP and PackBits | `tiff-uncompressed.tif`, `tiff-lzw.tif`, `tiff-lzw-predictor.tif`, `tiff-zip.tif`, `tiff-packbits.tif` | `decodes` |
-| TIFF | Tiles | `tiff-tiles.tif` | `decodes` |
+| TIFF | Tiles, 8-bit colour | `tiff-tiles.tif` | `decodes` |
 | TIFF | Grey: 8 and 16 bits | `tiff-grey-8.tif`, `tiff-grey-16-little-endian.tif`, `tiff-grey-16-big-endian.tif` | `decodes` |
 | TIFF | Colour: 16 bits | `tiff-colour-16-little-endian.tif`, `tiff-colour-16-big-endian.tif` | `decodes` |
 | TIFF | Palette: 8 bits | `tiff-palette.tif` | `decodes` |
@@ -67,7 +67,7 @@ The CMYK TIFF claim rested on `TiffPluginTests::ink`, which reads the file in th
 | BMP | Top row first | `bmp-top-down.bmp` | `decodes` (expected failure: does not open) |
 | APNG | Animated | `apng-animated.apng` | `decodes` and `playsAndPages` (expected failure: only the first picture is shown) |
 | TIFF | CMYK | `tiff-cmyk.tif` | `decodes` (expected failure: does not open) |
-| TIFF | Uncompressed tiles whose size is not a multiple of 1,024 bytes | `tiff-tiles-of-768-bytes.tif` | `decodes` (expected failure: does not open) |
+| TIFF | Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | `tiff-tiles-of-768-bytes.tif` | `decodes` (expected failure: does not open) |
 | RAW | Largest preview in the only linked directory (SubIFD) | `raw-one-linked-directory.nef` | `decodes` (expected failure: a smaller preview is shown) |
 
 ## What is checked where

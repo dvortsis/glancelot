@@ -57,7 +57,7 @@ Every row is tested. A file name is a fixture that `scripts/generate-fixture.py 
 | WebP | `.webp` | Animated | `webp-animated.webp` |
 | APNG | `.apng` | First picture only, as a still | `apng-first-picture.apng` |
 | TIFF | `.tif` `.tiff` | Uncompressed, LZW, ZIP and PackBits | `tiff-uncompressed.tif`, `tiff-lzw.tif`, `tiff-lzw-predictor.tif`, `tiff-zip.tif`, `tiff-packbits.tif` |
-| TIFF | `.tif` `.tiff` | Tiles | `tiff-tiles.tif` |
+| TIFF | `.tif` `.tiff` | Tiles, 8-bit colour | `tiff-tiles.tif` |
 | TIFF | `.tif` `.tiff` | Grey: 8 and 16 bits | `tiff-grey-8.tif`, `tiff-grey-16-little-endian.tif`, `tiff-grey-16-big-endian.tif` |
 | TIFF | `.tif` `.tiff` | Colour: 16 bits | `tiff-colour-16-little-endian.tif`, `tiff-colour-16-big-endian.tif` |
 | TIFF | `.tif` `.tiff` | Palette: 8 bits | `tiff-palette.tif` |
@@ -80,7 +80,7 @@ These files have a fixture too, and the test expects them to fail until the gap 
 | BMP | Top row first | Does not open | `bmp-top-down.bmp` |
 | APNG | Animated | Only the first picture is shown | `apng-animated.apng` |
 | TIFF | CMYK | Does not open | `tiff-cmyk.tif` |
-| TIFF | Uncompressed tiles whose size is not a multiple of 1,024 bytes | Does not open | `tiff-tiles-of-768-bytes.tif` |
+| TIFF | Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Does not open | `tiff-tiles-of-768-bytes.tif` |
 | RAW | Largest preview in the only linked directory (SubIFD) | A smaller preview is shown | `raw-one-linked-directory.nef` |
 
 More about these formats:

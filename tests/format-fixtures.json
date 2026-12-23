@@ -23,7 +23,7 @@
   {"format": "WebP", "variant": "Animated", "fixtures": ["webp-animated.webp"]},
   {"format": "APNG", "variant": "First picture only, as a still", "fixtures": ["apng-first-picture.apng"]},
   {"format": "TIFF", "variant": "Uncompressed, LZW, ZIP and PackBits", "fixtures": ["tiff-uncompressed.tif", "tiff-lzw.tif", "tiff-lzw-predictor.tif", "tiff-zip.tif", "tiff-packbits.tif"]},
-  {"format": "TIFF", "variant": "Tiles", "fixtures": ["tiff-tiles.tif"]},
+  {"format": "TIFF", "variant": "Tiles, 8-bit colour", "fixtures": ["tiff-tiles.tif"]},
   {"format": "TIFF", "variant": "Grey: 8 and 16 bits", "fixtures": ["tiff-grey-8.tif", "tiff-grey-16-little-endian.tif", "tiff-grey-16-big-endian.tif"]},
   {"format": "TIFF", "variant": "Colour: 16 bits", "fixtures": ["tiff-colour-16-little-endian.tif", "tiff-colour-16-big-endian.tif"]},
   {"format": "TIFF", "variant": "Palette: 8 bits", "fixtures": ["tiff-palette.tif"]},
@@ -39,6 +39,6 @@
   {"format": "BMP", "variant": "Top row first", "fixtures": ["bmp-top-down.bmp"], "gap": "Does not open"},
   {"format": "APNG", "variant": "Animated", "fixtures": ["apng-animated.apng"], "gap": "Only the first picture is shown"},
   {"format": "TIFF", "variant": "CMYK", "fixtures": ["tiff-cmyk.tif"], "gap": "Does not open"},
-  {"format": "TIFF", "variant": "Uncompressed tiles whose size is not a multiple of 1,024 bytes", "fixtures": ["tiff-tiles-of-768-bytes.tif"], "gap": "Does not open"},
+  {"format": "TIFF", "variant": "Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes", "fixtures": ["tiff-tiles-of-768-bytes.tif"], "gap": "Does not open"},
   {"format": "RAW", "variant": "Largest preview in the only linked directory (SubIFD)", "fixtures": ["raw-one-linked-directory.nef"], "gap": "A smaller preview is shown"}
 ]
