@@ -544,7 +544,7 @@ private slots:
         const QByteArray document = described(marks);
         const int kept = ours == "9" ? 0 : ours.toInt();
         const bool minus = rating == "-1";
-        const bool lifted = pick == "0" || pick == "1";
+        const bool lifted = pick == "1"; // 0 only says that no flag is set
         const bool rejected = minus ? !lifted : pick == "-1" && ours.isEmpty();
         const int known = minus ? kept : rating.toInt(); // the photo's stars, shown or not
         const Flag shown = rejected ? Flag::Reject : pick == "1" ? Flag::Pick : Flag::None;
@@ -598,6 +598,18 @@ private slots:
             QCOMPARE(read(QByteArray(rated).replace("Rating=\"3\"", "Rating=\"-1\"")).marks, read(rejected).marks);
         }
     }
+    void aPickOfZeroLiftsNothing() {
+        // Lightroom left the photo without a flag, then darktable rejected it.
+        const ReadResult theirs = read(described(kXmp + " " + kMedia + " xmp:Rating=\"-1\" xmpDM:pick=\"0\""));
+        QCOMPARE(theirs.marks.flag, Flag::Reject);
+        QVERIFY(!theirs.conflicting);
+        // Our own rejection, and another program resets the pick.
+        const QByteArray ours = rewrite(described(kXmp + " xmp:Rating=\"4\""), flag(Flag::Reject)).bytes;
+        const QByteArray reset = QByteArray(ours).replace("pick=\"-1\"", "pick=\"0\"");
+        QVERIFY(reset != ours);
+        QCOMPARE(read(reset).marks, (Marks{0, Flag::Reject, 4, Label::None, {}}));
+        QCOMPARE(rewrite(reset, flag(Flag::None)).after, (Marks{4, Flag::None, 0, Label::None, {}}));
+    }
     void doubtfulFilesAreNotRejected_data() {
         QTest::addColumn<QByteArray>("document");
         const QByteArray all = kXmp + " " + kMedia + " " + kOwn;
@@ -605,6 +617,8 @@ private slots:
         QTest::newRow("two ratings, the other way round") << described(all + " xmp:Rating=\"3\"", "<xmp:Rating>-1</xmp:Rating>");
         QTest::newRow("two ratings and a pick") << described(all + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\"", "<xmp:Rating>3</xmp:Rating>");
         QTest::newRow("two picks") << described(all + " xmpDM:pick=\"-1\"", "<xmpDM:pick>1</xmpDM:pick>");
+        QTest::newRow("two picks beside a rating of -1") << described(all + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\"", "<xmpDM:pick>0</xmpDM:pick>");
+        QTest::newRow("a pick of 1 behind one of 0") << described(all + " xmp:Rating=\"-1\" xmpDM:pick=\"0\"", "<xmpDM:pick>1</xmpDM:pick>");
         QTest::newRow("a pick that can't be read") << described(all + " xmp:Rating=\"-1\" xmpDM:pick=\"x\"");
         QTest::newRow("a rating that can't be read") << described(all + " xmp:Rating=\"x\" xmpDM:pick=\"-1\"");
         QTest::newRow("a rating with a qualifier") << described(all + " xmpDM:pick=\"-1\"", "<xmp:Rating rdf:parseType=\"Resource\"><rdf:value>-1</rdf:value></xmp:Rating>");

@@ -592,6 +592,7 @@ std::optional<Label> darktableColor(const QString& item) {
 struct State {
     std::optional<int> rating, pick; // a value of 0 or more beats a -1 beside it: a contradiction never rejects
     bool minusRating{}, minusPick{}; // there is a -1 somewhere
+    bool picked{};                   // there is a pick of 1 somewhere
     bool unclear{};                  // a rating or a pick that can't be read
     bool ours{};                     // RatingBeforeReject is there, so the rejection was made here
     int kept{};                      // what it says, 0 if that is nothing useful
@@ -606,10 +607,10 @@ struct State {
 void judge(State& state, bool good) {
     const bool minus = state.rating == -1;
     state.stars = minus ? state.kept : state.rating.value_or(0);
-    // Two ratings, one of them -1; a mark nobody can read; or a "good" beside a rejecting pick.
-    const bool doubtful = (state.minusRating && !minus) || state.unclear || (state.minusPick && good);
+    // Two ratings or two picks, one of them -1; a mark nobody can read; or a "good" beside a rejecting pick.
+    const bool doubtful = (state.minusRating && !minus) || (state.minusPick && state.pick != -1) || state.unclear || (state.minusPick && good);
     bool rejected = false;
-    if (minus) rejected = state.pick.value_or(-1) == -1;           // a pick of 0 or 1 says it was lifted
+    if (minus) rejected = !state.picked;                           // a pick of 0 says nothing: Lightroom writes it by default
     else if (state.pick == -1) rejected = !state.ours;             // ours, and rated since by another program: lifted
     if (doubtful) rejected = false;
     if ((state.minusRating || state.pick == -1) && !rejected && (minus || !state.ours || doubtful)) state.conflicting = true;
@@ -635,7 +636,10 @@ State stateOf(const Document& document) {
     for (const Occurrence& o : document.found) {
         if (o.property == ColorList) for (const QString& item : o.items) keep(listed, darktableColor(item));
         if (o.property == Rating) number(o, 5, state.rating, state.minusRating);
-        if (o.property == Pick) number(o, 1, state.pick, state.minusPick);
+        if (o.property == Pick) {
+            number(o, 1, state.pick, state.minusPick);
+            state.picked = state.picked || (o.simple && wholeNumber(o.text, 1, 1));
+        }
         if (o.property == Kept) {
             state.ours = state.ours || !o.simple || !o.text.trimmed().isEmpty();
             if (!kept && o.simple) kept = wholeNumber(o.text, 0, 5);
