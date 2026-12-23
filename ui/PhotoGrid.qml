@@ -235,7 +235,7 @@ Rectangle {
     // moment, and being thrown back a line is worse than losing the end of it.
     readonly property bool scrollRunsOn: grid.flicking || grid.dragging
     // A press may become a drag, so nothing is written under it, but it has not scrolled: the row goes back after it.
-    readonly property bool pressIsHeld: gridScrollBar.pressed || presses.active
+    readonly property bool pressIsHeld: presses.active // on an item, between them or on the scroll bar
     // Whether the row kept so far is still the user's place with the view at y, taking up where the user scrolled it to.
     function followArrivalAnchor(y) {
         const anchor = arrivalAnchor
