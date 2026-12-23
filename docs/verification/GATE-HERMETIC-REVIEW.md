@@ -59,7 +59,7 @@ ctest dies (0xFFFFFFFF) after writing its list of failures, retry passes -> exit
    | Parent folder | Characters | Result |
    | --- | --- | --- |
    | `t`, `Temp` | 1, 4 | passes |
-   | `glt-f909684e`, `glt-0a1b2c3d` | 12 | passes (4 of 4, and 16 of 16 through the runner) |
+   | `glt-f909684e`, `glt-0a1b2c3d` | 12 | passes (4 of 4, and 14 of 14 through the runner) |
    | `glt-f909684e-0123` | 17 | fails (2 of 2) |
    | longer names | 23 to 51 | fails (6 of 6) |
    | `pathbar_ui`, with a test folder name 10 characters longer than normal | 10 | fails (2 of 2) |
