@@ -197,3 +197,135 @@ file: src/app/mutation_service.cpp
 edit: (copy_safety::presenceOf(cleanTarget) == copy_safety::Presence::Present  ->  (false
 FAIL!  : B1FollowupUiTests::aNameThatDiffersOnlyInCaseCanBeAnotherFile() Compared lists have different sizes.
 Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 408ms
+
+PART 5: the review fix round (Windows, December 22, 2026)
+Each change was made in 0b5dc27 or the commit before it, as in parts 2 to 4. The target tests are now in b1_followup_targets_ui_tests.
+Long lines are cut. One more change, letting the menu's background be wider than the window, broke nothing: the menu's margins already keep it
+in the window. So the background's own limit was removed (2d19762) instead of being tested, and the edits below that quote it show the older line.
+=== mutation open-photo-behind
+file: ui/Main.qml
+edit: current: previewItem, paths: [previewItem]  ->  current: viewer.filePath, paths: [viewer.filePath]
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5351ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, album) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4685ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, not opened yet, p3.png) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5211ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, notes.txt) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5044ms
+=== mutation falls-back-to-the-open-photo
+file: ui/Main.qml
+edit: return paneAvailable("preview") && previewItem.length > 0 ? {  ->  if (previewItem.length === 0) return { origin: "command", folder: "", current: viewer.filePath, paths: [viewer.filePath] } return paneAvailable("preview") && previewItem.length > 0 ? {
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, nothing under the cursor, ) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4928ms
+=== mutation grid-first
+file: ui/Main.qml
+edit: if (gridScope) { const picked  ->  if (true) { const picked
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, notes.txt) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5312ms
+FAIL!  : B1FollowupTargetsUiTests::thePhotoInTheFocusedPreviewIsTheTarget() Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5303ms
+=== mutation photo-first
+file: ui/Main.qml
+edit: if (gridScope) { const picked  ->  if (false) { const picked
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, album) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4682ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, album) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3821ms
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, album) Compared lists differ at index 0.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3821ms
+=== mutation states-with-no-item-ignored
+file: ui/Main.qml
+edit: indexOf(previewState) >= 0 ? "" : previewSubject  ->  indexOf(previewState) >= 0 ? previewSubject : previewSubject
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, nothing under the cursor, ) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4888ms
+=== mutation current-file-is-the-open-photo
+file: ui/DeleteFlow.qml
+edit: const item = flow.host.previewItem  ->  const item = viewer.filePath
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt) Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 6487ms
+=== mutation menu-names-the-open-photo
+file: ui/Main.qml
+edit: targetName: app.leafName(app.previewItem)  ->  targetName: viewer.fileName
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt) 'row->property("text").toString().contains(expected)' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4953ms
+=== mutation menu-row-always-on
+file: ui/Main.qml
+edit: enabled: allowed && app.previewItem.length > 0  ->  enabled: allowed
+FAIL!  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, nothing under the cursor, ) '!h.object("canvasContextMenu")->findChild<QQuickItem*>("menuItem-delete-current-file
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5697ms
+=== mutation drive-falls-through
+file: ui/Main.qml
+edit: if (focusRegion === "tree" && treePanel.visible) {  ->  if (treePanel.currentSelectedFolder(null).length) {
+FAIL!  : B1FollowupTargetsUiTests::aDriveInTheTreeIsNoTargetForAnyCommand() 'h.object("transferFlow")->property("clipboardPaths").toStringList().isEmpty()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 6032ms
+=== mutation search-leaves-the-tree
+file: ui/Main.qml
+edit: onClosed: if (app.focusRegion === "tree"  ->  onClosed: if (false && app.focusRegion === "tree"
+FAIL!  : B1FollowupTargetsUiTests::aCommandChosenOverTheTreeActsOnItsFolder() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 7842ms
+=== mutation menu-width-fixed
+file: ui/CommandMenuItem.qml
+edit: return Math.min(widest, room)  ->  return 368
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) 'label->property("lineCount").toInt() <= 2 && label->property("contentWidth").toReal() <= label->width() + 1' returned FALS
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5851ms
+=== mutation row-does-not-wrap
+file: ui/CommandMenuItem.qml
+edit: wrapMode: Text.Wrap  ->  elide: Text.ElideRight
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) 'drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").to
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 6672ms
+=== mutation row-height-fixed
+file: ui/CommandMenuItem.qml
+edit: Math.max(Theme.controlHeight, Math.ceil(rowLabel.implicitHeight) + 2 * Theme.gapXs)  ->  Theme.controlHeight
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) 'label->property("contentHeight").toReal() <= row->height()' returned FALSE. (Move �aaaaa�d.png� to the Recycle Bin | 1 lin
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 7911ms
+=== mutation name-may-vanish
+file: ui/CommandMenuItem.qml
+edit: Math.max(item.leastName, rowLabel.width  ->  Math.max(0, rowLabel.width
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(200%) 'drawn.startsWith("Move “" + name.left(3)) && drawn.endsWith("” to the " + trashName()) && !label->property("truncated").to
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 9111ms
+=== mutation plain-replace
+file: ui/CommandMenuItem.qml
+edit: return pattern.replace(/%([12])/g, (marker, n) => n === "1" ? name : destination)  ->  return pattern.replace("%1", name).replace("%2", destination)
+FAIL!  : B1FollowupUiTests::destructiveRowsKeepTheirVerbAndDestination(name with markers) Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 8229ms
+=== mutation trash-not-stopped
+file: ui/TransferFlow.qml
+edit: trashFlow.stopRunning()  ->  (removed)
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(moved) Compared values are not the same
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(refused) Compared values are not the same
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 9359ms
+=== mutation trash-failure-not-shown
+file: ui/TransferFlow.qml
+edit: if (stopping && !mine && !trashFlow.needsAttention)  ->  if (stopping && !mine)
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(refused) 'h.window->isVisible()' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 5697ms
+=== mutation second-close-goes-through
+file: ui/TransferFlow.qml
+edit: (closePhase === "stopping" && stopIsSlow)) return true  ->  (closePhase === "stopping" && stopIsSlow) || closePhase === "asking") return true
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(copy) 'h.window->isVisible() && open(h, "closeWhileWorking") && h.viewer.copyMoveService()->active()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringATransferAsksFirst(move) 'h.window->isVisible() && open(h, "closeWhileWorking") && h.viewer.copyMoveService()->active()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 22388ms
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(moved) 'h.window->isVisible() && open(h, "closeWhileWorking") && h.fileOperations.busy()' returned FALSE. ()
+FAIL!  : B1FollowupUiTests::closingDuringARecycleBinBatchAsksFirst(refused) 'h.window->isVisible() && open(h, "closeWhileWorking") && h.fileOperations.busy()' returned FALSE. ()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 20794ms
+=== mutation stays-minimized
+file: ui/TransferFlow.qml
+edit: if (host.visibility === Window.Minimized) host.visibility = shownAs  ->  if (false) host.visibility = shownAs
+FAIL!  : B1FollowupUiTests::aMinimizedWindowComesBackAsItWasToAsk() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 48826ms
+=== mutation comes-back-normal
+file: ui/TransferFlow.qml
+edit: host.visibility = shownAs  ->  host.showNormal()
+FAIL!  : B1FollowupUiTests::aMinimizedWindowComesBackAsItWasToAsk() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 45336ms
+=== mutation copy-ignores-cancel
+file: src/app/copy_move_service.cpp
+edit: if (state->cancelled.load()) { copyFailed = true;  ->  if (false) { copyFailed = true;
+FAIL!  : B1FollowupUiTests::destroyingTheServiceMidCopyLeavesNoPartialFile() 'chunks - before <= 2' returned FALSE. (63)
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 4013ms
+=== mutation any-rename-takes-two-steps
+file: src/app/mutation_service.cpp
+edit: if (!validation.value(QStringLiteral("isCaseOnly")).toBool() || (  ->  if ((
+FAIL!  : B1FollowupUiTests::aRefusedRenameIsNotTriedAnotherWay() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 10ms
