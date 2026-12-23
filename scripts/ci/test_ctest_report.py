@@ -159,6 +159,32 @@ class TemporaryFolder(unittest.TestCase):
         self.assertTrue((outside / "keep.txt").exists(), "the target of a link was deleted")
         self.assertTrue(neighbour.exists(), "a folder of another run was deleted")
 
+    @unittest.skipIf(os.name == "nt", "Windows deletes by the file's own flag, not by its folder's mode")
+    def test_a_read_only_folder_is_deleted_without_touching_modes_outside(self):
+        outside, folder = self.root / "outside", self.root / "temp" / "folder"
+        outside.mkdir()
+        folder.mkdir()
+        (outside / "file").write_text("keep", encoding="utf-8")
+        os.symlink(outside / "file", folder / "link")
+        os.symlink(outside, folder / "folder-link")
+        os.link(outside / "file", folder / "hard-link")
+        os.chmod(outside / "file", 0o444)
+        os.chmod(outside, 0o755)
+        os.chmod(folder, 0o555)
+        ctest_report.remove_tree(folder)
+        self.assertFalse(folder.exists())
+        self.assertEqual([oct(path.stat().st_mode & 0o777) for path in (outside / "file", outside)], ["0o444", "0o755"])
+
+    @unittest.skipIf(os.name == "nt", "Windows deletes by the file's own flag, not by its folder's mode")
+    def test_a_read_only_parent_stays_read_only(self):
+        folder = ctest_report.TemporaryFolder(self.root / "checkout")
+        os.chmod(self.root / "temp", 0o555)
+        self.addCleanup(os.chmod, self.root / "temp", 0o755)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertFalse(folder.delete(seconds=0))
+        self.assertEqual((self.root / "temp").stat().st_mode & 0o777, 0o555)
+        self.assertIn("could not delete", output.getvalue())
+
     def test_a_folder_that_took_its_place_is_left_alone(self):
         folder = ctest_report.TemporaryFolder(self.root / "checkout")
         os.rename(folder.path, folder.path + "-moved")
@@ -506,6 +532,22 @@ class Run(unittest.TestCase):
                     shutil.rmtree(self.build)  # removes a link in it, without following it
                     self.build.mkdir()
                     shutil.rmtree(self.build.parent / "outside")
+
+    def test_a_build_directory_swapped_before_the_delete_is_refused(self):
+        self.tests(good="PASS   : P::good()")
+        folder = self.outside("test-home", "good")
+        os.rename(self.build, self.build.parent / "moved-away")
+        link_folder(self.build, self.build.parent / "outside")
+        with self.assertRaises(ctest_report.Refused):
+            ctest_report.clear(self.build, [Path("test-home/good")], [])
+        self.assertEqual(len(list(folder.iterdir())), 4)
+
+    def test_a_test_name_that_leaves_the_build_directory_is_refused(self):
+        self.tests(good="PASS   : P::good()")
+        listing, folder = self.build / "CTestTestfile.cmake", self.outside()
+        text = listing.read_text(encoding="utf-8")
+        listing.write_text(text.replace("(good ", "([==[../../outside]==] "), encoding="utf-8")
+        self.refused(*folder.iterdir())
 
     def test_a_swapped_build_directory_or_parent_is_not_followed(self):
         """Right before a step, the folder is swapped for a link to a look-alike. Windows must refuse the swap."""

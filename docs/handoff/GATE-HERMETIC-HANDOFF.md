@@ -1,7 +1,7 @@
 # GATE-HERMETIC handoff
 
 - **Branch:** `claude/gate-hermetic`, PR 73. The tip is the PR's head.
-- **Base:** `55f646d` (`origin/main`). Not stacked. `main` at `7a75bc0` is merged in; the one conflict, two neighbouring include lines in `CMakeLists.txt`, keeps both.
+- **Base:** `55f646d` (`origin/main`). Not stacked. `main` is merged in up to `88a6479`; the one conflict, with `7a75bc0`, two neighbouring include lines in `CMakeLists.txt`, keeps both.
 - **State: fixed after review, waiting for the re-review.** All hosted jobs passed on `068b29a`, the runner fixes (run [51397402374](https://github.com/dvortsis/glancelot/actions/runs/51397402374)): Windows 78 tests, Linux 77, no retries, `3 ran, 0 skipped`. After it come the `pathbar_ui` fix and the merge of `main`.
 
 ## What changed
@@ -87,6 +87,17 @@ The old test also took its position 50 ms after the tree appeared, and in one me
 
 The swap test also passed under Linux (WSL), where the swap really happens. **Not verified here:** that all QTest programs write `Totals:`; the hosted viewer jobs on this head show it.
 
+## Fixes after round 3 (`GATE-HERMETIC-REVIEW-R3.md`)
+
+The reviewer's two tests and the change to the error handler are taken over as written. Two Linux tests for the handler are mine: links and a hard link in a read-only folder, and a read-only TEMP. The limit for Linux mounts is in the script's description (lead decision).
+
+| Broken on purpose | Windows | Linux (WSL) |
+| --- | --- | --- |
+| Build folder not compared with the original | caught | caught |
+| `..` and absolute paths allowed | caught | needs ctest, not run |
+| Handler of `ff6e909` | tests skipped | both handler tests fail |
+| Handler of `ff6e909` without its link check | tests skipped | caught: a folder outside goes from `0755` to `0700` |
+
 ## Test output
 
 Targeted run on this PC, through the new runner:
@@ -102,7 +113,7 @@ Targeted run on this PC, through the new runner:
 required opt-in tests: 0 ran, 0 skipped, 3 not run here
 ```
 
-Across that run and four runs of five UI tests, nothing changed in the `*_tests*` folders of local application data. `python scripts/ci/test_ctest_report.py`: 40 tests, OK, on this PC with junctions. The hosted `guard` job runs them with symlinks.
+Across that run and four runs of five UI tests, nothing changed in the `*_tests*` folders of local application data. `python scripts/ci/test_ctest_report.py`: 44 tests, OK (2 are for Linux only), on this PC with junctions. The hosted `guard` job runs them with symlinks.
 
 `build.ps1 -Test` was tried in PowerShell 7 and 5.1 on a scratch copy with the configure and build lines removed and a stand-in test list: `-RetryFailed` and a filtered run in both, `-OptIn require` in 7 only.
 

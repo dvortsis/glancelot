@@ -12,6 +12,7 @@ Run the suite (scripts/build.ps1 -Test and the viewer jobs of .github/workflows/
   A folder is deleted only if it has the marker file that this script or cmake/TestLabels.cmake wrote, and only if no
   link or junction lies between it and the build directory. Otherwise the run fails.
   This protects against links, mix-ups and parallel runs, not against a program that attacks the PC on purpose.
+  On Linux, a file system mounted inside such a folder is emptied too; nothing in this project mounts one there.
 - --retry-failed: failed tests run once more, in a second ctest. The first attempt's result files and logs are kept in
   <build>/Testing/run/attempt-1, so the report can name the function that failed first.
 - Every selected test must have started in the first attempt, and every test that passed must have a complete QTest
@@ -355,11 +356,16 @@ def remove_tree(path):
     """Delete a folder, read-only files included. shutil.rmtree refuses a link or junction, and removes one inside the
     folder without following it."""
     def forced(action, target, problem):
-        if action not in (os.unlink, os.rmdir) or not isinstance(problem, PermissionError) or is_link(os.lstat(target)):
+        if action not in (os.unlink, os.rmdir) or not isinstance(problem, PermissionError):
             raise problem
-        if os.name != "nt":
+        if os.name == "nt":
+            if is_link(os.lstat(target)):
+                raise problem
+            os.chmod(target, stat.S_IRWXU)
+        elif os.path.normpath(target) == os.path.normpath(path):
+            raise problem  # its parent isn't ours
+        else:
             os.chmod(os.path.dirname(target), stat.S_IRWXU)
-        os.chmod(target, stat.S_IRWXU)
         action(target)
 
     shutil.rmtree(extended(path), onexc=forced)
