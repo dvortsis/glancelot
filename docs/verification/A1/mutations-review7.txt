@@ -1,0 +1,663 @@
+A1 seventh review (R7): fail-before evidence. Windows, offscreen, performance cores, in a build slot. Code: 358e5f1.
+
+## 1. The new and changed tests without the fix
+
+ui/PhotoGrid.qml as reviewed at 07b660c. The cases that pass there are guards, which the mutations below cover.
+
+PASS   : PerfEnumUiTests::initTestCase()
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, click)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, ctrl)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, shift)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, right)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, tap)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, click)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, ctrl)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, shift)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, right)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, tap)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, during, single)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, before, all)
+FAIL!  : PerfEnumUiTests::aPressDecides(tiles, rows 24, during, single) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-IFbzID/f02945.txt)
+FAIL!  : PerfEnumUiTests::aPressDecides(tiles, rows 24, during, double) Compared lists have different sizes.
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, second, double)
+FAIL!  : PerfEnumUiTests::aPressDecides(tiles, wheel 1, before, all) 'onlyStops ? !f.view()->property("flicking").toBool() : !moving()' returned FALSE. ()
+FAIL!  : PerfEnumUiTests::aPressDecides(tiles, wheel 1, during, all) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-YBkJsZ/f02393.txt)
+FAIL!  : PerfEnumUiTests::aPressDecides(tiles, wheel 1, between, double) Compared values are not the same
+PASS   : PerfEnumUiTests::aPressDecides(tiles, wheel 1, second, double)
+FAIL!  : PerfEnumUiTests::aPressDecides(tiles, flick 1, before, all) 'onlyStops ? !f.view()->property("flicking").toBool() : !moving()' returned FALSE. ()
+FAIL!  : PerfEnumUiTests::aPressDecides(tiles, flick 1, during, all) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-LZyRny/f02393.txt)
+FAIL!  : PerfEnumUiTests::aPressDecides(tiles, flick 1, between, double) Compared values are not the same
+PASS   : PerfEnumUiTests::aPressDecides(tiles, flick 1, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, click)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, ctrl)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, shift)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, right)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, tap)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, click)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, ctrl)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, shift)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, right)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, tap)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, before, all)
+FAIL!  : PerfEnumUiTests::aPressDecides(details, rows 12, during, single) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-FQKvRt/f02944.txt)
+FAIL!  : PerfEnumUiTests::aPressDecides(details, rows 12, during, double) Compared lists have different sizes.
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, before, all)
+FAIL!  : PerfEnumUiTests::aPressDecides(details, rows 24, during, single) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-KKeDBX/f02944.txt)
+FAIL!  : PerfEnumUiTests::aPressDecides(details, rows 24, during, double) Compared lists have different sizes.
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, second, double)
+FAIL!  : PerfEnumUiTests::aPressDecides(details, wheel 1, before, all) 'onlyStops ? !f.view()->property("flicking").toBool() : !moving()' returned FALSE. ()
+FAIL!  : PerfEnumUiTests::aPressDecides(details, wheel 1, during, all) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-uyAvqa/f02392.txt)
+FAIL!  : PerfEnumUiTests::aPressDecides(details, wheel 1, between, double) Compared values are not the same
+PASS   : PerfEnumUiTests::aPressDecides(details, wheel 1, second, double)
+FAIL!  : PerfEnumUiTests::aPressDecides(details, flick 1, before, all) 'onlyStops ? !f.view()->property("flicking").toBool() : !moving()' returned FALSE. ()
+FAIL!  : PerfEnumUiTests::aPressDecides(details, flick 1, during, all) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-CbQIJx/f02392.txt)
+FAIL!  : PerfEnumUiTests::aPressDecides(details, flick 1, between, double) Compared values are not the same
+PASS   : PerfEnumUiTests::aPressDecides(details, flick 1, second, double)
+PASS   : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(tap)
+PASS   : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(drag and back)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(still, touch cancelled)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(still, dialog)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(still, drag)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, touch cancelled)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, dialog)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, drag)
+FAIL!  : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, touch cancelled) Compared lists differ at index 0.
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, dialog)
+FAIL!  : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, drag) 'f.view()->property("dragging").toBool()' returned FALSE. ()
+FAIL!  : PerfEnumUiTests::aClickIsForgotten(left and opened again) Compared values are not the same
+PASS   : PerfEnumUiTests::aClickIsForgotten(another folder)
+FAIL!  : PerfEnumUiTests::aClickIsForgotten(dialog) Compared values are not the same
+PASS   : PerfEnumUiTests::aClickIsForgotten(touch cancelled)
+PASS   : PerfEnumUiTests::aDoubleClickWithAModifierOpensNothing()
+FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, two clicks) Compared lists differ at index 0.
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(click, notch, click, still on the file)
+FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, notch, click, still on the file) Compared lists differ at index 0.
+FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(click, notch, click, with another file there) Compared values are not the same
+FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, notch, click, with another file there) Compared lists differ at index 0.
+FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, click on the next photo) Compared lists differ at index 0.
+FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, a folder arrives, click) Compared lists have different sizes.
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(Page Down)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(pressed between the items)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(zoomed)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(window resized)
+PASS   : PerfEnumUiTests::aPressLetGoAfterAZoomSelectsNothing()
+PASS   : PerfEnumUiTests::cleanupTestCase()
+Totals: 66 passed, 28 failed, 0 skipped, 0 blacklisted, 300202ms
+
+## 2. The same tests with the fix, from the full perf_enum_ui run
+
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(Page Down)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(pressed between the items)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(zoomed)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(window resized)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, two clicks)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(click, notch, click, still on the file)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, notch, click, still on the file)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(click, notch, click, with another file there)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, notch, click, with another file there)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, click on the next photo)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, a folder arrives, click)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, click)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, ctrl)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, shift)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, right)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, tap)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, click)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, ctrl)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, shift)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, right)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, tap)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, during, single)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, during, single)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, wheel 1, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, wheel 1, during, all)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, wheel 1, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, wheel 1, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, flick 1, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, flick 1, during, all)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, flick 1, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, flick 1, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, click)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, ctrl)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, shift)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, right)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, tap)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, click)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, ctrl)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, shift)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, right)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, tap)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, during, single)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, during, single)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, wheel 1, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(details, wheel 1, during, all)
+PASS   : PerfEnumUiTests::aPressDecides(details, wheel 1, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, wheel 1, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, flick 1, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(details, flick 1, during, all)
+PASS   : PerfEnumUiTests::aPressDecides(details, flick 1, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, flick 1, second, double)
+PASS   : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(tap)
+PASS   : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(drag and back)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(still, touch cancelled)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(still, dialog)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(still, drag)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, touch cancelled)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, dialog)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, drag)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, touch cancelled)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, dialog)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, drag)
+PASS   : PerfEnumUiTests::aClickIsForgotten(left and opened again)
+PASS   : PerfEnumUiTests::aClickIsForgotten(another folder)
+PASS   : PerfEnumUiTests::aClickIsForgotten(dialog)
+PASS   : PerfEnumUiTests::aClickIsForgotten(touch cancelled)
+PASS   : PerfEnumUiTests::aDoubleClickWithAModifierOpensNothing()
+PASS   : PerfEnumUiTests::aDragSelectsNothing(mouse)
+PASS   : PerfEnumUiTests::aDragSelectsNothing(touch)
+PASS   : PerfEnumUiTests::aPressLetGoAfterAZoomSelectsNothing()
+Totals: 191 passed, 0 failed, 2 skipped, 0 blacklisted, 551843ms
+
+## 3. Mutations, each on code whose tests all pass
+
+What each one changes:
+
+r7-no-stop: 'if (!grid.moving || (byTouch' -> 'if (true || (byTouch'
+r7-under-the-scroll-bar: 'z: 1 // over the area that takes the clicks' -> 'z: -1'
+r7-touch-like-a-mouse: '|| (byTouch && grid.flicking)' -> ''
+r7-cancel-ignored: 'onCanceled: panel.forgetPresses() // it became' -> '// it became'
+r7-click-by-place: 'const row = fileGrid.rowOf(target.path)\n        if (row >= 0) clickRow' -> 'const row = grid.indexAt(x + grid.contentX, y + grid.contentY)\n        if (row >= 0) clickRow'
+r7-place-ignored: 'return target.layout === cellLayout && x' -> 'return false && x'
+r7-layout-ignored: 'return target.layout === cellLayout && x' -> 'return x'
+r7-any-release-counts: 'if (!target || (!inPlaceOf(target, x, y) && fileAt(x, y) !== target.path)) return' -> 'if (!target) return'
+r7-gone-click-takes-first-row: 'const row = fileGrid.rowOf(target.path)' -> 'const row = Math.max(0, fileGrid.rowOf(target.path))'
+r7-double-by-second-press: 'const row = fileGrid.rowOf(first.path), sameFile' -> 'const row = pressedOn ? fileGrid.rowOf(pressedOn.path) : -1, sameFile'
+r7-double-needs-one-file: '(!sameFile && first.layout !== cellLayout)' -> '!sameFile'
+r7-zoom-between-ignored: '|| (!sameFile && first.layout !== cellLayout)' -> ''
+r7-key-between-ignored: 'first.cursor !== selectedPath || (' -> '('
+r7-gone-double-clicks-the-other: 'if (row >= 0 && (first.cursor' -> 'if (row < 0 || (first.cursor'
+r7-modifier-double-opens: 'if (row < 0 || (modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return // gone' -> 'if (row < 0) return // gone'
+r7-gap-press-ignored: 'const target = pressedOn\n        forgetPresses()' -> 'const target = pressedOn\n        pressedOn = null'
+r7-kept-over-a-dialog: 'onInputEnabledChanged: forgetPresses()' -> '//'
+r7-kept-over-a-folder-change: 'onFolderPathChanged: {\n        forgetPresses()' -> 'onFolderPathChanged: {'
+r7-kept-when-left: 'onVisibleChanged: {\n        forgetPresses()' -> 'onVisibleChanged: {'
+b1-press-not-exempt: 'pressIsHeld: presses.active' -> 'pressIsHeld: false'
+b1-place-forgotten-under-a-press: 'fileGrid.count === 0 || scrollRunsOn)' -> 'fileGrid.count === 0 || scrollRunsOn || pressIsHeld)'
+b1-bar-release-applied: 'if (Math.abs(visualPosition - pressedAt) * height <= 2 &&' -> 'if (false &&'
+b1-bar-drag-undone: 'if (Math.abs(visualPosition - pressedAt) * height <= 2 &&' -> 'if ('
+
+Results:
+
+== r7-no-stop CAUGHT ['Totals: 3 passed, 4 failed, 0 skipped, 0 blacklisted, 19222ms']
+   FAIL!  : PerfEnumUiTests::aPressDecides(tiles, wheel 1, before, all) 'onlyStops ? !f.view()->property("flicking").toBool() : !moving()' returned FALSE. ()
+   FAIL!  : PerfEnumUiTests::aPressDecides(details, wheel 1, before, all) 'onlyStops ? !f.view()->property("flicking").toBool() : !moving()' returned FALSE. ()
+   FAIL!  : PerfEnumUiTests::aPressDecides(details, flick 1, before, all) 'onlyStops ? !f.view()->property("flicking").toBool() : !moving()' returned FALSE. ()
+   FAIL!  : PerfEnumUiTests::aPressDecides(details, wheel 1, between, double) Compared values are not the same
+== r7-under-the-scroll-bar CAUGHT ['Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 34867ms']
+   FAIL!  : PerfEnumUiTests::scrollbarDuringArrivalKeepsTheView() 'f.contentY() > before + 100' returned FALSE. ()
+== r7-touch-like-a-mouse CAUGHT ['Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 36557ms']
+   FAIL!  : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(tap) 'f.h->fileGrid.selectedPaths().isEmpty()' returned FALSE. ()
+   FAIL!  : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(drag and back) 'f.view()->property("dragging").toBool()' returned FALSE. ()
+== r7-cancel-ignored CAUGHT ['Totals: 16 passed, 1 failed, 0 skipped, 0 blacklisted, 48194ms']
+   FAIL!  : PerfEnumUiTests::aClickIsForgotten(touch cancelled) Compared values are not the same
+== r7-click-by-place CAUGHT ['Totals: 7 passed, 12 failed, 0 skipped, 0 blacklisted, 52484ms']
+   FAIL!  : PerfEnumUiTests::aPressDecides(tiles, rows 24, during, single) 'grid.selectedPaths() == expected' returned FALSE. (click: perf_enum_ui_tests-Uxmeye/dir01961, not <temp>
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 1 folders, row 0) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 3 folders, row 0) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 6 folders, row 0) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 10 folders, row 0) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 0) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 0, filter) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 1 folders, row 600) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 3 folders, row 600) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(tick of 10 folders, row 600) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600) Compared lists differ at index 0.
+   FAIL!  : PerfEnumUiTests::aClickSelectsTheFileThatWasPressed(definitive order, row 600, filter) Compared lists differ at index 0.
+== r7-place-ignored CAUGHT ['Totals: 2 passed, 5 failed, 0 skipped, 0 blacklisted, 18967ms']
+   FAIL!  : PerfEnumUiTests::aPressDecides(tiles, wheel 1, before, all) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-LNOWeq/f02393.txt)
+   FAIL!  : PerfEnumUiTests::aPressDecides(details, wheel 1, before, all) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-LxazSh/f02393.txt)
+   FAIL!  : PerfEnumUiTests::aPressDecides(details, flick 1, before, all) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-RraOLG/f02393.txt)
+   FAIL!  : PerfEnumUiTests::aPressDecides(tiles, rows 24, during, single) 'grid.selectedPaths() == expected' returned FALSE. (click: , not perf_enum_ui_tests-rDKmTC/f02945.txt)
+   FAIL!  : PerfEnumUiTests::aPressDecides(details, wheel 1, between, double) Compared lists have different sizes.
+== r7-layout-ignored CAUGHT ['Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 21085ms']
+   FAIL!  : PerfEnumUiTests::aPressLetGoAfterAZoomSelectsNothing() 'f.h->fileGrid.selectedPaths().isEmpty()' returned FALSE. ()
+== r7-any-release-counts CAUGHT ['Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 6062ms']
+   FAIL!  : PerfEnumUiTests::aReleaseOnAnotherItemSelectsNothing() 'f.h->fileGrid.selectedPaths().isEmpty()' returned FALSE. ()
+== r7-gone-click-takes-first-row CAUGHT ['Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 7972ms']
+   FAIL!  : PerfEnumUiTests::aFileThatHasGoneIsNotReplacedByAnother(press and release) Compared lists have different sizes.
+== r7-double-by-second-press CAUGHT ['Totals: 8 passed, 11 failed, 0 skipped, 0 blacklisted, 64547ms']
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 1 folders, row 0) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 3 folders, row 0) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 10 folders, row 0) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 0) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 0, filter) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 1 folders, row 600) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 3 folders, row 600) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(tick of 10 folders, row 600) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 600) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickOpensTheFileOfItsFirstClick(definitive order, row 600, filter) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aPressDecides(details, wheel 1, between, double) Compared values are not the same
+== r7-double-needs-one-file CAUGHT ['Totals: 10 passed, 4 failed, 0 skipped, 0 blacklisted, 36181ms']
+   FAIL!  : PerfEnumUiTests::aPressDecides(details, wheel 1, between, double) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(click, notch, click, with another file there) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, notch, click, with another file there) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, a folder arrives, click) Compared values are not the same
+== r7-zoom-between-ignored CAUGHT ['Totals: 4 passed, 2 failed, 0 skipped, 0 blacklisted, 11508ms']
+   FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(zoomed) Compared values are not the same
+   FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(window resized) Compared values are not the same
+== r7-key-between-ignored CAUGHT ['Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 10972ms']
+   FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(Page Down) Compared values are not the same
+== r7-gone-double-clicks-the-other CAUGHT ['Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 6341ms']
+   FAIL!  : PerfEnumUiTests::aFileThatHasGoneIsNotReplacedByAnother(double-click) Compared lists have different sizes.
+== r7-modifier-double-opens CAUGHT ['Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3176ms']
+   FAIL!  : PerfEnumUiTests::aDoubleClickWithAModifierOpensNothing() Compared values are not the same
+== r7-gap-press-ignored CAUGHT ['Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 11055ms']
+   FAIL!  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(pressed between the items) Compared values are not the same
+== r7-kept-over-a-dialog CAUGHT ['Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 12084ms']
+   FAIL!  : PerfEnumUiTests::aClickIsForgotten(dialog) Compared values are not the same
+== r7-kept-over-a-folder-change CAUGHT ['Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 11336ms']
+   FAIL!  : PerfEnumUiTests::aClickIsForgotten(another folder) Compared lists differ at index 0.
+== r7-kept-when-left CAUGHT ['Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 12140ms']
+   FAIL!  : PerfEnumUiTests::aClickIsForgotten(left and opened again) Compared values are not the same
+== b1-press-not-exempt CAUGHT ['Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 5985ms']
+   FAIL!  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(scroll bar) 'moved.isEmpty()' returned FALSE. (contentY went 19050 19240.5 19431 19431 19431)
+   FAIL!  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(item) 'moved.isEmpty()' returned FALSE. (contentY went 19050 19240.5 19431 19431 19431)
+== b1-place-forgotten-under-a-press CAUGHT ['Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 7095ms']
+   FAIL!  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(scroll bar) 'std::abs(f.onScreen(mark) - before) < cell + 1' returned FALSE. (letting go moved the row -43.5928 lines)
+   FAIL!  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(item) 'std::abs(f.onScreen(mark) - before) < cell + 1' returned FALSE. (the press lost 7 lines)
+== b1-bar-release-applied CAUGHT ['Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 6619ms']
+   FAIL!  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(scroll bar) 'std::abs(f.onScreen(mark) - before) < cell + 1' returned FALSE. (letting go moved the row -43.5928 lines)
+== b1-bar-drag-undone CAUGHT ['Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3533ms']
+   FAIL!  : PerfEnumUiTests::aThumbDraggedWhileFoldersArriveScrolls() 'std::abs(f.scrolled() - dragged) < 1' returned FALSE. (letting go moved the view -6395.34 px)
+
+Added later, at 55aa41d: r7-area-takes-hover turns hover on for the click area.
+== r7-area-takes-hover CAUGHT ['Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 36590ms']
+   FAIL!  : PerfEnumUiTests::anItemUnderTheClickAreaIsHovered() 'cell->property("hovered").toBool()' returned FALSE. ()
+
+An earlier run also removed one of two lines that each stop the view (cancelFlick, and writing contentY). It reported both
+as caught, but only by a case that was already red without any mutation, aPressDecides(tiles, rows 24, during, all). So
+both survived: either line ends a flick and a wheel notch, and one was removed. The red case was a fault in the test, now
+fixed. `gridScrollBar.pressed` in pressIsHeld survived as well and was removed: the handler over the grid sees that press
+too. r3b1-reset-layout-not-forced still survives, as recorded in the fourth round.
+
+## 4. The reviewer's probes (docs/verification/A1-REVIEW-R7-probes.patch), not committed
+
+All on the final ui/PhotoGrid.qml (358e5f1). yStop: 124 passed. The others: 212 passed, 2 failed.
+- yGuard(scroll) expects a wheel notch under the button to cancel the click. The lead's rule reverses that.
+- yStopTick(tiles tail 10 before) stopped in the probe's own setup, waiting for the end of a flick ("stirs" returned
+  false). In an earlier run the same happened in the "64" row and this row passed.
+In all 36 wNotch rows the view moved 0 px while the button was down.
+
+Y PUSH tiles row 0 64 click | x f02945.txt under dir01921 itemgone true sel QList(f02945.txt) opened -
+Y PUSH tiles row 0 64 double | x f02945.txt under f02947.txt itemgone false sel QList() opened f02945.txt
+Y PUSH tiles row 0 64 ctrl | x f02945.txt under dir01921 itemgone true sel QList(f02945.txt) opened -
+Y PUSH tiles row 0 512 click | x f02945.txt under dir01921 itemgone true sel QList(f02945.txt) opened -
+Y PUSH tiles row 0 512 double | x f02945.txt under f02943.txt itemgone false sel QList() opened f02945.txt
+Y PUSH tiles row 0 512 ctrl | x f02945.txt under dir01921 itemgone true sel QList(f02945.txt) opened -
+Y PUSH tiles row 0 samerow click | x f02945.txt under f02945.txt itemgone false sel QList(f02945.txt) opened -
+Y PUSH tiles row 0 samerow double | x f02945.txt under f02945.txt itemgone false sel QList() opened f02945.txt
+Y PUSH tiles row 0 samerow ctrl | x f02945.txt under f02945.txt itemgone false sel QList(f02945.txt) opened -
+Y PUSH tiles row 600 64 click | x f02393.txt under f02389.txt itemgone false sel QList(f02393.txt) opened -
+Y PUSH tiles row 600 64 double | x f02393.txt under f02395.txt itemgone false sel QList() opened f02393.txt
+Y PUSH tiles row 600 64 ctrl | x f02393.txt under f02389.txt itemgone false sel QList(f02393.txt) opened -
+Y PUSH tiles row 600 512 click | x f02393.txt under f02391.txt itemgone false sel QList(f02393.txt) opened -
+Y PUSH tiles row 600 512 double | x f02393.txt under f02391.txt itemgone false sel QList() opened f02393.txt
+Y PUSH tiles row 600 512 ctrl | x f02393.txt under f02391.txt itemgone false sel QList(f02393.txt) opened -
+Y PUSH tiles row 600 samerow click | x f02393.txt under f02393.txt itemgone false sel QList(f02393.txt) opened -
+Y PUSH tiles row 600 samerow double | x f02393.txt under f02387.txt itemgone false sel QList() opened f02393.txt
+Y PUSH tiles row 600 samerow ctrl | x f02393.txt under f02393.txt itemgone false sel QList(f02393.txt) opened -
+Y PUSH details row 0 64 click | x f02944.txt under dir01920 itemgone true sel QList(f02944.txt) opened -
+Y PUSH details row 0 64 double | x f02944.txt under f02944.txt itemgone false sel QList() opened f02944.txt
+Y PUSH details row 0 64 ctrl | x f02944.txt under dir01920 itemgone true sel QList(f02944.txt) opened -
+Y PUSH details row 0 512 click | x f02944.txt under dir01920 itemgone true sel QList(f02944.txt) opened -
+Y PUSH details row 0 512 double | x f02944.txt under f02944.txt itemgone false sel QList() opened f02944.txt
+Y PUSH details row 0 512 ctrl | x f02944.txt under dir01920 itemgone true sel QList(f02944.txt) opened -
+Y PUSH details row 0 samerow click | x f02944.txt under f02944.txt itemgone false sel QList(f02944.txt) opened -
+Y PUSH details row 0 samerow double | x f02944.txt under f02944.txt itemgone false sel QList() opened f02944.txt
+Y PUSH details row 0 samerow ctrl | x f02944.txt under f02944.txt itemgone false sel QList(f02944.txt) opened -
+Y PUSH details row 600 64 click | x f02392.txt under f02392.txt itemgone false sel QList(f02392.txt) opened -
+Y PUSH details row 600 64 double | x f02392.txt under f02392.txt itemgone false sel QList() opened f02392.txt
+Y PUSH details row 600 64 ctrl | x f02392.txt under f02392.txt itemgone false sel QList(f02392.txt) opened -
+Y PUSH details row 600 512 click | x f02392.txt under f02392.txt itemgone false sel QList(f02392.txt) opened -
+Y PUSH details row 600 512 double | x f02392.txt under f02392.txt itemgone false sel QList() opened f02392.txt
+Y PUSH details row 600 512 ctrl | x f02392.txt under f02392.txt itemgone false sel QList(f02392.txt) opened -
+Y PUSH details row 600 samerow click | x f02392.txt under f02392.txt itemgone false sel QList(f02392.txt) opened -
+Y PUSH details row 600 samerow double | x f02392.txt under f02383.txt itemgone false sel QList() opened f02392.txt
+Y PUSH details row 600 samerow ctrl | x f02392.txt under f02392.txt itemgone false sel QList(f02392.txt) opened -
+Y TICK tiles wheel 1 before | moving false kept true x f02392.txt atrelease f02392.txt y f02392.txt first QList(f02392.txt) opened f02392.txt sel QList()
+Y TICK tiles wheel 1 pressed | moving true kept true x f02393.txt atrelease f02392.txt y f02392.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles wheel 1 between | moving true kept true x f02393.txt atrelease f02393.txt y f02392.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles wheel 3 before | moving false kept true x f02390.txt atrelease f02390.txt y f02390.txt first QList(f02390.txt) opened f02390.txt sel QList()
+Y TICK tiles wheel 3 pressed | moving true kept true x f02393.txt atrelease f02390.txt y f02390.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles wheel 3 between | moving true kept true x f02393.txt atrelease f02393.txt y f02390.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles wheel 10 before | moving false kept true x f02389.txt atrelease f02389.txt y f02389.txt first QList(f02389.txt) opened f02389.txt sel QList()
+Y TICK tiles wheel 10 pressed | moving true kept true x f02393.txt atrelease f02389.txt y f02389.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles wheel 10 between | moving true kept true x f02393.txt atrelease f02393.txt y f02395.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles wheel 64 before | moving false kept true x f02389.txt atrelease f02389.txt y f02389.txt first QList(f02389.txt) opened f02389.txt sel QList()
+Y TICK tiles wheel 64 pressed | moving true kept true x f02393.txt atrelease f02389.txt y f02389.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles wheel 64 between | moving true kept true x f02393.txt atrelease f02393.txt y f02395.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles flick 1 before | moving true kept true x f02398.txt atrelease f02398.txt y f02398.txt first QList(f02398.txt) opened f02398.txt sel QList()
+Y TICK tiles flick 1 pressed | moving true kept true x f02393.txt atrelease f02392.txt y f02392.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles flick 1 between | moving true kept true x f02393.txt atrelease f02393.txt y f02392.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles flick 3 before | moving true kept true x f02396.txt atrelease f02396.txt y f02396.txt first QList(f02396.txt) opened f02396.txt sel QList()
+Y TICK tiles flick 3 pressed | moving true kept true x f02393.txt atrelease f02390.txt y f02390.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles flick 3 between | moving true kept true x f02393.txt atrelease f02393.txt y f02390.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles flick 10 before | moving true kept true x f02395.txt atrelease f02395.txt y f02395.txt first QList(f02395.txt) opened f02395.txt sel QList()
+Y TICK tiles flick 10 pressed | moving true kept true x f02393.txt atrelease f02389.txt y f02389.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles flick 10 between | moving true kept true x f02393.txt atrelease f02393.txt y f02395.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles flick 64 before | moving true kept true x f02389.txt atrelease f02389.txt y f02389.txt first QList(f02389.txt) opened f02389.txt sel QList()
+Y TICK tiles flick 64 pressed | moving true kept true x f02393.txt atrelease f02389.txt y f02389.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles flick 64 between | moving true kept true x f02393.txt atrelease f02393.txt y f02395.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK tiles tail 1 before | moving false kept true x f02416.txt atrelease f02416.txt y f02416.txt first QList(f02416.txt) opened f02416.txt sel QList()
+Y TICK tiles tail 1 pressed | moving true kept true x f02417.txt atrelease f02416.txt y f02416.txt first QList(f02417.txt) opened f02417.txt sel QList()
+Y TICK tiles tail 1 between | moving true kept true x f02417.txt atrelease f02417.txt y f02416.txt first QList(f02417.txt) opened f02417.txt sel QList()
+Y TICK tiles tail 3 before | moving false kept true x f02414.txt atrelease f02414.txt y f02414.txt first QList(f02414.txt) opened f02414.txt sel QList()
+Y TICK tiles tail 3 pressed | moving true kept true x f02417.txt atrelease f02414.txt y f02414.txt first QList(f02417.txt) opened f02417.txt sel QList()
+Y TICK tiles tail 3 between | moving true kept true x f02417.txt atrelease f02417.txt y f02414.txt first QList(f02417.txt) opened f02417.txt sel QList()
+Y TICK tiles tail 10 pressed | moving true kept true x f02417.txt atrelease f02413.txt y f02413.txt first QList(f02417.txt) opened f02417.txt sel QList()
+Y TICK tiles tail 10 between | moving true kept true x f02417.txt atrelease f02417.txt y f02419.txt first QList(f02417.txt) opened f02417.txt sel QList()
+Y TICK tiles tail 64 before | moving false kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK tiles tail 64 pressed | moving true kept true x f02417.txt atrelease f02413.txt y f02413.txt first QList(f02417.txt) opened f02417.txt sel QList()
+Y TICK tiles tail 64 between | moving true kept true x f02417.txt atrelease f02417.txt y f02419.txt first QList(f02417.txt) opened f02417.txt sel QList()
+Y TICK details wheel 1 before | moving false kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details wheel 1 pressed | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details wheel 1 between | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details wheel 3 before | moving false kept true x f02394.txt atrelease f02394.txt y f02394.txt first QList(f02394.txt) opened f02394.txt sel QList()
+Y TICK details wheel 3 pressed | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details wheel 3 between | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details wheel 10 before | moving false kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details wheel 10 pressed | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details wheel 10 between | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details wheel 64 before | moving false kept true x f02394.txt atrelease f02394.txt y f02394.txt first QList(f02394.txt) opened f02394.txt sel QList()
+Y TICK details wheel 64 pressed | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details wheel 64 between | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details flick 1 before | moving true kept true x f02394.txt atrelease f02394.txt y f02394.txt first QList(f02394.txt) opened f02394.txt sel QList()
+Y TICK details flick 1 pressed | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details flick 1 between | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details flick 3 before | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details flick 3 pressed | moving true kept true x f02394.txt atrelease f02394.txt y f02394.txt first QList(f02394.txt) opened f02394.txt sel QList()
+Y TICK details flick 3 between | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details flick 10 before | moving true kept true x f02395.txt atrelease f02395.txt y f02395.txt first QList(f02395.txt) opened f02395.txt sel QList()
+Y TICK details flick 10 pressed | moving true kept true x f02394.txt atrelease f02394.txt y f02394.txt first QList(f02394.txt) opened f02394.txt sel QList()
+Y TICK details flick 10 between | moving true kept true x f02394.txt atrelease f02394.txt y f02394.txt first QList(f02394.txt) opened f02394.txt sel QList()
+Y TICK details flick 64 before | moving true kept true x f02394.txt atrelease f02394.txt y f02394.txt first QList(f02394.txt) opened f02394.txt sel QList()
+Y TICK details flick 64 pressed | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details flick 64 between | moving true kept true x f02393.txt atrelease f02393.txt y f02393.txt first QList(f02393.txt) opened f02393.txt sel QList()
+Y TICK details tail 1 before | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 1 pressed | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 1 between | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 3 before | moving false kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 3 pressed | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 3 between | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 10 before | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 10 pressed | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 10 between | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 64 before | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 64 pressed | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+Y TICK details tail 64 between | moving true kept true x f02413.txt atrelease f02413.txt y f02413.txt first QList(f02413.txt) opened f02413.txt sel QList()
+X THRESH tiles 4 columns 6 x f02945.txt itemgone false sel QList(f02945.txt)
+X THRESH tiles 8 columns 6 x f02945.txt itemgone false sel QList(f02945.txt)
+X THRESH tiles 12 columns 6 x f02945.txt itemgone false sel QList(f02945.txt)
+X THRESH tiles 16 columns 6 x f02945.txt itemgone false sel QList(f02945.txt)
+X THRESH tiles 20 columns 6 x f02945.txt itemgone false sel QList(f02945.txt)
+X THRESH tiles 24 columns 6 x f02945.txt itemgone true sel QList(f02945.txt)
+X THRESH tiles 32 columns 6 x f02945.txt itemgone true sel QList(f02945.txt)
+X THRESH tiles 48 columns 6 x f02945.txt itemgone true sel QList(f02945.txt)
+X THRESH details 4 columns 1 x f02944.txt itemgone false sel QList(f02944.txt)
+X THRESH details 8 columns 1 x f02944.txt itemgone false sel QList(f02944.txt)
+X THRESH details 12 columns 1 x f02944.txt itemgone true sel QList(f02944.txt)
+X THRESH details 16 columns 1 x f02944.txt itemgone true sel QList(f02944.txt)
+X THRESH details 20 columns 1 x f02944.txt itemgone true sel QList(f02944.txt)
+X THRESH details 24 columns 1 x f02944.txt itemgone true sel QList(f02944.txt)
+X THRESH details 32 columns 1 x f02944.txt itemgone true sel QList(f02944.txt)
+X THRESH details 48 columns 1 x f02944.txt itemgone true sel QList(f02944.txt)
+X REAL tiles wheel still | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL tiles wheel jitter | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL tiles wheel bigjitter | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL tiles wheel ctrl | x f00588.txt y f00588.txt noted true moving at 2nd false opened - sel 2 QList(dir00248, f00588.txt)
+X REAL tiles wheel shift | x f00588.txt y f00588.txt noted true moving at 2nd false opened - sel 606 QList(dir00248, dir00312)
+X REAL tiles wheel tick in press 1 | x f02393.txt y f02392.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles wheel tick between 1 | x f02393.txt y f02392.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles wheel tick in press 3 | x f02393.txt y f02390.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles wheel tick between 3 | x f02393.txt y f02390.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles wheel tick in press 10 | x f02393.txt y f02389.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles wheel tick between 10 | x f02393.txt y f02395.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles flick still | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL tiles flick jitter | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL tiles flick bigjitter | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL tiles flick ctrl | x f00588.txt y f00588.txt noted true moving at 2nd false opened - sel 2 QList(dir00248, f00588.txt)
+X REAL tiles flick shift | x f00588.txt y f00588.txt noted true moving at 2nd false opened - sel 606 QList(dir00248, dir00312)
+X REAL tiles flick tick in press 1 | x f02393.txt y f02392.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles flick tick between 1 | x f02393.txt y f02392.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles flick tick in press 3 | x f02393.txt y f02390.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles flick tick between 3 | x f02393.txt y f02390.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles flick tick in press 10 | x f02393.txt y f02395.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL tiles flick tick between 10 | x f02393.txt y f02395.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details wheel still | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL details wheel jitter | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL details wheel bigjitter | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL details wheel ctrl | x f00588.txt y f00588.txt noted true moving at 2nd false opened - sel 2 QList(dir00248, f00588.txt)
+X REAL details wheel shift | x f00588.txt y f00588.txt noted true moving at 2nd false opened - sel 606 QList(dir00248, dir00312)
+X REAL details wheel tick in press 1 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details wheel tick between 1 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details wheel tick in press 3 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details wheel tick between 3 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details wheel tick in press 10 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details wheel tick between 10 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details flick still | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL details flick jitter | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL details flick bigjitter | x f00588.txt y f00588.txt noted true moving at 2nd false opened f00588.txt sel 0 QList()
+X REAL details flick ctrl | x f00589.txt y f00589.txt noted true moving at 2nd false opened - sel 2 QList(dir00248, f00589.txt)
+X REAL details flick shift | x f00589.txt y f00589.txt noted true moving at 2nd false opened - sel 607 QList(dir00248, dir00312)
+X REAL details flick tick in press 1 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details flick tick between 1 | x f02394.txt y f02394.txt noted true moving at 2nd false opened f02394.txt sel 0 QList()
+X REAL details flick tick in press 3 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details flick tick between 3 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+X REAL details flick tick in press 10 | x f02394.txt y f02394.txt noted true moving at 2nd false opened f02394.txt sel 0 QList()
+X REAL details flick tick between 10 | x f02393.txt y f02393.txt noted true moving at 2nd false opened f02393.txt sel 0 QList()
+W tiles 0 ms 0.2 | moving true kept true scrolled before press 0 during press 0 after -19050 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 0 ms 0.5 | moving true kept true scrolled before press 0 during press 0 after -19050 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 0 ms 0.8 | moving true kept true scrolled before press 0 during press 0 after -19050 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 40 ms 0.2 | moving true kept true scrolled before press 28.7198 during press 0 after -19078.7 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 40 ms 0.5 | moving true kept true scrolled before press 33.4496 during press 0 after -19083.4 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 40 ms 0.8 | moving true kept true scrolled before press 29.71 during press 0 after -19079.7 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 80 ms 0.2 | moving true kept true scrolled before press 59.0336 during press 0 after -19109 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 80 ms 0.5 | moving true kept true scrolled before press 56.7447 during press 0 after -19106.7 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 80 ms 0.8 | moving true kept true scrolled before press 58.4169 during press 0 after -19108.4 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 120 ms 0.2 | moving true kept true scrolled before press 67.2442 during press 0 after -19117.2 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 120 ms 0.5 | moving true kept true scrolled before press 66.7767 during press 0 after -19116.8 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 120 ms 0.8 | moving true kept true scrolled before press 67.3545 during press 0 after -19117.4 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 160 ms 0.2 | moving true kept true scrolled before press 70.1113 during press 0 after -19120.1 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 160 ms 0.5 | moving true kept true scrolled before press 70.1561 during press 0 after -19120.2 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 160 ms 0.8 | moving true kept true scrolled before press 69.8197 during press 0 after -19119.8 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 240 ms 0.2 | moving true kept true scrolled before press 71.604 during press 0 after -19121.6 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 240 ms 0.5 | moving true kept true scrolled before press 71.741 during press 0 after -19121.7 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W tiles 240 ms 0.8 | moving true kept true scrolled before press 71.7632 during press 0 after -19121.8 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W details 0 ms 0.2 | moving true kept true scrolled before press 0 during press 0 after -8952 | press1 f00587.txt release1 f00587.txt press2 f00587.txt opened f00587.txt sel QList()
+W details 0 ms 0.5 | moving true kept true scrolled before press 0 during press 0 after -8952 | press1 f00587.txt release1 f00587.txt press2 f00587.txt opened f00587.txt sel QList()
+W details 0 ms 0.8 | moving true kept true scrolled before press 0 during press 0 after -8952 | press1 f00587.txt release1 f00587.txt press2 f00587.txt opened f00587.txt sel QList()
+W details 40 ms 0.2 | moving true kept true scrolled before press 35.1937 during press 0 after -8987.19 | press1 f00588.txt release1 f00588.txt press2 f00588.txt opened f00588.txt sel QList()
+W details 40 ms 0.5 | moving true kept true scrolled before press 0 during press 0 after -8952 | press1 f00587.txt release1 f00587.txt press2 f00587.txt opened f00587.txt sel QList()
+W details 40 ms 0.8 | moving true kept true scrolled before press 0 during press 0 after -8952 | press1 f00587.txt release1 f00587.txt press2 f00587.txt opened f00587.txt sel QList()
+W details 80 ms 0.2 | moving true kept true scrolled before press 59.3314 during press 0 after -9011.33 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 80 ms 0.5 | moving true kept true scrolled before press 55.6446 during press 0 after -9007.64 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 80 ms 0.8 | moving true kept true scrolled before press 53.6328 during press 0 after -9005.63 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 120 ms 0.2 | moving true kept true scrolled before press 63.4698 during press 0 after -9015.47 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 120 ms 0.5 | moving true kept true scrolled before press 65.9893 during press 0 after -9017.99 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 120 ms 0.8 | moving true kept true scrolled before press 67.3545 during press 0 after -9019.35 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 160 ms 0.2 | moving true kept true scrolled before press 69.8712 during press 0 after -9021.87 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 160 ms 0.5 | moving true kept true scrolled before press 70.0655 during press 0 after -9022.07 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 160 ms 0.8 | moving true kept true scrolled before press 70.0186 during press 0 after -9022.02 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 240 ms 0.2 | moving true kept true scrolled before press 71.741 during press 0 after -9023.74 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 240 ms 0.5 | moving true kept true scrolled before press 71.593 during press 0 after -9023.59 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+W details 240 ms 0.8 | moving true kept true scrolled before press 71.6829 during press 0 after -9023.68 | press1 f00589.txt release1 f00589.txt press2 f00589.txt opened f00589.txt sel QList()
+Y GUARD dialog gone true x f02393.txt sel QList(f00005.txt)
+Y GUARD drag gone true x f02393.txt sel QList()
+Y GUARD drag back gone true x f02393.txt sel QList()
+Y GUARD scroll gone true x f02393.txt sel QList(f02393.txt)
+Y DIALOG cancel, click x f00589.txt noted false opened - sel QList(f00589.txt)
+Y DIALOG click, cancel, click x f00589.txt noted false opened - sel QList(f00589.txt)
+X AWAY hide x f00588.txt y f00582.txt opened - sel QList(f00582.txt)
+X AWAY folder x f00588.txt y dir00568 opened - sel QList(dir00568)
+Y STOP tiles wheel same | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles wheel none | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles wheel neighbour | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00594.txt opened - sel QList(f00594.txt) 1 menus 0
+Y STOP tiles wheel gap | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles wheel late | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles wheel right | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 1
+Y STOP tiles wheel ctrl | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248, f00588.txt) y f00588.txt opened - sel QList(dir00248, f00588.txt) 2 menus 0
+Y STOP tiles wheel shift | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248, dir00312, dir00376, dir00440, dir00504, dir00568, dir00632, dir00696, dir00760, dir00824, dir00888, dir00952, dir01016, dir01080, dir01144, dir01208,
+Y STOP tiles wheel jitter | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles wheel bigjitter | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles wheel away | kept true stillmoving false x f00588.txt atrelease f00591.txt first QList(dir00248) y f00591.txt opened - sel QList(f00591.txt) 1 menus 0
+Y STOP tiles wheel again | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles wheel dialog | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles wheel hide | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00576.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles wheel folder | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y dir00568 opened - sel QList(dir00568) 1 menus 0
+Y STOP tiles wheel focus | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles flick same | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles flick none | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles flick neighbour | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00594.txt opened - sel QList(f00594.txt) 1 menus 0
+Y STOP tiles flick gap | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles flick late | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles flick right | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 1
+Y STOP tiles flick ctrl | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248, f00588.txt) y f00588.txt opened - sel QList(dir00248, f00588.txt) 2 menus 0
+Y STOP tiles flick shift | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248, dir00312, dir00376, dir00440, dir00504, dir00568, dir00632, dir00696, dir00760, dir00824, dir00888, dir00952, dir01016, dir01080, dir01144, dir01208,
+Y STOP tiles flick jitter | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles flick bigjitter | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles flick away | kept true stillmoving false x f00588.txt atrelease f00591.txt first QList(dir00248) y f00591.txt opened - sel QList(f00591.txt) 1 menus 0
+Y STOP tiles flick again | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP tiles flick dialog | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles flick hide | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00576.txt opened - sel QList(f00576.txt) 1 menus 0
+Y STOP tiles flick folder | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y dir00568 opened - sel QList(dir00568) 1 menus 0
+Y STOP tiles flick focus | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles tail same | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00612.txt opened f00612.txt sel QList() 0 menus 0
+Y STOP tiles tail none | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00612.txt opened - sel QList(f00612.txt) 1 menus 0
+Y STOP tiles tail neighbour | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00618.txt opened - sel QList(f00618.txt) 1 menus 0
+Y STOP tiles tail gap | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00612.txt opened f00612.txt sel QList() 0 menus 0
+Y STOP tiles tail late | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00612.txt opened - sel QList(f00612.txt) 1 menus 0
+Y STOP tiles tail right | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00612.txt opened - sel QList(f00612.txt) 1 menus 1
+Y STOP tiles tail ctrl | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(dir00248, f00612.txt) y f00612.txt opened - sel QList(dir00248, f00612.txt) 2 menus 0
+Y STOP tiles tail shift | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(dir00248, dir00312, dir00376, dir00440, dir00504, dir00568, dir00632, dir00696, dir00760, dir00824, dir00888, dir00952, dir01016, dir01080, dir01144, dir01208,
+Y STOP tiles tail jitter | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00612.txt opened f00612.txt sel QList() 0 menus 0
+Y STOP tiles tail bigjitter | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00612.txt opened f00612.txt sel QList() 0 menus 0
+Y STOP tiles tail away | kept true stillmoving false x f00612.txt atrelease f00615.txt first QList(dir00248) y f00615.txt opened - sel QList(f00615.txt) 1 menus 0
+Y STOP tiles tail again | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00612.txt opened f00612.txt sel QList() 0 menus 0
+Y STOP tiles tail dialog | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00612.txt opened - sel QList(f00612.txt) 1 menus 0
+Y STOP tiles tail hide | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y f00606.txt opened - sel QList(f00606.txt) 1 menus 0
+Y STOP tiles tail folder | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(f00612.txt) y dir00568 opened - sel QList(dir00568) 1 menus 0
+Y STOP tiles tail focus | kept true stillmoving false x f00612.txt atrelease f00612.txt first QList(dir00248) y f00612.txt opened - sel QList(f00612.txt) 1 menus 0
+Y STOP tiles touch same | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles touch none | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(dir00248) 1 menus 0
+Y STOP tiles touch neighbour | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00594.txt opened - sel QList(f00594.txt) 1 menus 0
+Y STOP tiles touch late | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles touch jitter | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles touch bigjitter | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles touch away | kept true stillmoving true x f00588.txt atrelease f00591.txt first QList(dir00248) y f00591.txt opened - sel QList(dir00248) 1 menus 0
+Y STOP tiles touch again | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles touch cancel | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles touch dialog | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP tiles touch hide | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y dir00568 opened - sel QList(dir00568) 1 menus 0
+Y STOP tiles touch folder | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y dir00568 opened - sel QList(dir00568) 1 menus 0
+Y STOP tiles touch focus | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(dir00248) 1 menus 0
+Y STOP details wheel same | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details wheel none | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details wheel neighbour | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00589.txt opened - sel QList(f00589.txt) 1 menus 0
+Y STOP details wheel gap | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details wheel late | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details wheel right | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 1
+Y STOP details wheel ctrl | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248, f00588.txt) y f00588.txt opened - sel QList(dir00248, f00588.txt) 2 menus 0
+Y STOP details wheel shift | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248, dir00312, dir00376, dir00440, dir00504, dir00568, dir00632, dir00696, dir00760, dir00824, dir00888, dir00952, dir01016, dir01080, dir01144, dir0120
+Y STOP details wheel jitter | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details wheel bigjitter | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details wheel away | kept true stillmoving false x f00588.txt atrelease f00589.txt first QList(dir00248) y f00589.txt opened - sel QList(f00589.txt) 1 menus 0
+Y STOP details wheel again | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00589.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details wheel dialog | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details wheel hide | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00579.txt opened - sel QList(f00579.txt) 1 menus 0
+Y STOP details wheel folder | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y dir00504 opened - sel QList(dir00504) 1 menus 0
+Y STOP details wheel focus | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details flick same | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details flick none | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details flick neighbour | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00589.txt opened - sel QList(f00589.txt) 1 menus 0
+Y STOP details flick gap | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details flick late | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details flick right | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 1
+Y STOP details flick ctrl | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248, f00588.txt) y f00588.txt opened - sel QList(dir00248, f00588.txt) 2 menus 0
+Y STOP details flick shift | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248, dir00312, dir00376, dir00440, dir00504, dir00568, dir00632, dir00696, dir00760, dir00824, dir00888, dir00952, dir01016, dir01080, dir01144, dir0120
+Y STOP details flick jitter | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details flick bigjitter | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details flick away | kept true stillmoving false x f00588.txt atrelease f00589.txt first QList(dir00248) y f00589.txt opened - sel QList(f00589.txt) 1 menus 0
+Y STOP details flick again | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00589.txt opened f00588.txt sel QList() 0 menus 0
+Y STOP details flick dialog | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details flick hide | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y f00578.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details flick folder | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(f00588.txt) y dir00504 opened - sel QList(dir00504) 1 menus 0
+Y STOP details flick focus | kept true stillmoving false x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details tail same | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00608.txt opened f00608.txt sel QList() 0 menus 0
+Y STOP details tail none | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00608.txt opened - sel QList(f00608.txt) 1 menus 0
+Y STOP details tail neighbour | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00609.txt opened - sel QList(f00609.txt) 1 menus 0
+Y STOP details tail gap | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00608.txt opened f00608.txt sel QList() 0 menus 0
+Y STOP details tail late | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00608.txt opened - sel QList(f00608.txt) 1 menus 0
+Y STOP details tail right | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00608.txt opened - sel QList(f00608.txt) 1 menus 1
+Y STOP details tail ctrl | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(dir00248, f00608.txt) y f00608.txt opened - sel QList(dir00248, f00608.txt) 2 menus 0
+Y STOP details tail shift | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(dir00248, dir00312, dir00376, dir00440, dir00504, dir00568, dir00632, dir00696, dir00760, dir00824, dir00888, dir00952, dir01016, dir01080, dir01144, dir01208
+Y STOP details tail jitter | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00608.txt opened f00608.txt sel QList() 0 menus 0
+Y STOP details tail bigjitter | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00608.txt opened f00608.txt sel QList() 0 menus 0
+Y STOP details tail away | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00608.txt opened - sel QList(f00608.txt) 1 menus 0
+Y STOP details tail again | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00609.txt opened f00608.txt sel QList() 0 menus 0
+Y STOP details tail dialog | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00608.txt opened - sel QList(f00608.txt) 1 menus 0
+Y STOP details tail hide | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y f00599.txt opened - sel QList(f00599.txt) 1 menus 0
+Y STOP details tail folder | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(f00608.txt) y dir00504 opened - sel QList(dir00504) 1 menus 0
+Y STOP details tail focus | kept true stillmoving false x f00608.txt atrelease f00608.txt first QList(dir00248) y f00608.txt opened - sel QList(f00608.txt) 1 menus 0
+Y STOP details touch same | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details touch none | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(dir00248) 1 menus 0
+Y STOP details touch neighbour | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00589.txt opened - sel QList(f00589.txt) 1 menus 0
+Y STOP details touch late | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details touch jitter | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details touch bigjitter | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details touch away | kept true stillmoving true x f00588.txt atrelease f00589.txt first QList(dir00248) y f00589.txt opened - sel QList(dir00248) 1 menus 0
+Y STOP details touch again | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00589.txt opened - sel QList(dir00248) 1 menus 0
+Y STOP details touch cancel | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details touch dialog | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(f00588.txt) 1 menus 0
+Y STOP details touch hide | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y dir00504 opened - sel QList(dir00504) 1 menus 0
+Y STOP details touch folder | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y dir00504 opened - sel QList(dir00504) 1 menus 0
+Y STOP details touch focus | kept true stillmoving true x f00588.txt atrelease f00588.txt first QList(dir00248) y f00588.txt opened - sel QList(dir00248) 1 menus 0
