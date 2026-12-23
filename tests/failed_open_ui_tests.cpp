@@ -431,7 +431,7 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(shows(Qt::blue), qPrintable(h.viewer.status()), 30000);
         QVERIFY(write(folder.good(3), photo(0)));
         h.viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(shows(Qt::red) && h.viewer.isCurrentImage(folder.good(3)), qPrintable(h.viewer.status()), 30000);
-        QCOMPARE(refusals, QStringList());
+        QCOMPARE(refusals.join(" | "), QString()); // so that a failure tells which message it was
     }
     void theLargestPhotoNeedsExactlyTheWholeAllowance() { // after another one of that size: 5 x 256 MiB
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
