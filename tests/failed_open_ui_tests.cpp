@@ -232,7 +232,7 @@ struct Shared {
         h->window->showNormal(); h->window->resize(1180, 780);
         h->viewer.trigger("view-preview"); h->viewer.setTextScale(1); h->viewer.setHighContrast(false); h->viewer.setFilmstripVisible(true); h->theme.setMode(mode);
         for (const auto* name : {"failurePath", "failureStatus"}) h->window->setProperty(name, QString());
-        h->window->setProperty("previewSource", "cursor"); h->window->setProperty("keptZoom", 0.0); h->window->setProperty("wheelRemainder", 0.0); h->window->setProperty("focusedPane", "grid");
+        h->window->setProperty("previewSource", "opened"); h->window->setProperty("keptZoom", 0.0); h->window->setProperty("wheelRemainder", 0.0); h->window->setProperty("focusedPane", "grid");
         focusCanvas(*h); QMetaObject::invokeMethod(h->window, "wakeHud");
     }
     bool reset() { // back to the state of a new window
@@ -721,7 +721,7 @@ private slots:
         QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})"));
         auto* notice = named(h.window, "changedPhotoNotice"); QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
         const auto pointAt = [&](const QString& name) { // as a key or a click does
-            QMetaObject::invokeMethod(h.window->findChild<QQuickItem*>("photoGrid"), "select", Q_ARG(QVariant, h.fileGrid.rowOf(folder.path(name)))); };
+            QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QQuickItem*>("photoGrid"), "select", Q_ARG(QVariant, h.fileGrid.rowOf(folder.path(name))), Q_ARG(QVariant, QVariant()))); };
         const auto state = [&] { return h.window->property("previewState").toString(); };
         QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.rowOf(folder.path("notes.txt")) >= 0 && h.fileGrid.rowOf(folder.path("a-folder")) >= 0, 10000);
         QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("grid"))));
