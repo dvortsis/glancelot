@@ -54,7 +54,8 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
 // filesystem that has no such rename; nothing has changed then. QFile::rename checks first and, when the name is taken after
 // that, copies over it. Windows: MoveFileExW with no flags, long paths included. Linux: renameat2 with RENAME_NOREPLACE; where the
 // filesystem has none, a folder is renamed over an empty one made for it, and a file isn't renamed.
-bool renameNoReplace(const QString& from, const QString& to);
+// `osError`, when given, takes the system's error code (GetLastError or errno) if it failed.
+bool renameNoReplace(const QString& from, const QString& to, int* osError = nullptr);
 
 // Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
 bool createNewFolder(const QString& path);
