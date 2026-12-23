@@ -81,7 +81,7 @@ QString difference(const QImage& shown, const QImage& expected) {
 // A TIFF header with directories, each a list of (tag, count, value). Data goes in front of them.
 struct RawFile {
     QByteArray bytes = QByteArray("II*\0", 4) + QByteArray(4, '\0');
-    struct Entry { quint16 tag; quint32 count; quint32 value; };
+    struct Entry { quint16 tag; quint32 count; quint32 value; quint16 type = 4; };
 
     quint32 add(const QByteArray& data) {
         bytes += data;
@@ -90,10 +90,20 @@ struct RawFile {
     void first(quint32 directory) { bytes.replace(4, 4, le(directory, 4)); }
     static QByteArray directory(const QList<Entry>& entries, quint32 next = 0) {
         QByteArray out = le(quint32(entries.size()), 2);
-        for (const Entry& entry : entries) out += le(entry.tag, 2) + le(4, 2) + le(entry.count, 4) + le(entry.value, 4);
+        for (const Entry& entry : entries) out += le(entry.tag, 2) + le(entry.type, 2) + le(entry.count, 4) + le(entry.value, 4);
         return out + le(next, 4);
     }
     static QList<Entry> preview(quint32 at, const QByteArray& jpeg) { return {{0x0201, 1, at}, {0x0202, 1, quint32(jpeg.size())}}; }
+};
+
+// A file that can be read a number of times only.
+class Failing final : public QBuffer {
+public:
+    using QBuffer::QBuffer;
+    int left = 0;
+
+protected:
+    qint64 readData(char* data, qint64 size) override { return left-- > 0 ? QBuffer::readData(data, size) : -1; }
 };
 
 QSize previewSize(const QByteArray& raw) {
@@ -108,6 +118,7 @@ private slots:
     void initTestCase();
     void thumbnailCanvasIsFilled();
     void pictureCanvasIsFilled();
+    void fileThatCannotBeReadGivesNoPicture();
     void playedCanvasIsFilled_data();
     void playedCanvasIsFilled();
     void coveredCanvasIsReadOnce_data();
@@ -116,6 +127,16 @@ private slots:
     void previewSearchEnds();
     void directoriesAreLimited_data();
     void directoriesAreLimited();
+    void entriesAreLimited_data();
+    void entriesAreLimited();
+    void linkedDirectoriesAreRead_data();
+    void linkedDirectoriesAreRead();
+    void otherDataIsNoDirectory();
+    void longLengthIsNoPreview();
+    void previewsAreFoundAnywhere_data();
+    void previewsAreFoundAnywhere();
+    void bytesByChanceAreNoPreview();
+    void gapsBetweenHeadersAreAllowed();
 
 private:
     QString write(const QString& name, const QByteArray& bytes);
@@ -191,6 +212,28 @@ void ReaderLimitsTests::pictureCanvasIsFilled() {
     }
 }
 
+// Wherever reading fails: the right picture or none.
+void ReaderLimitsTests::fileThatCannotBeReadGivesNoPicture() {
+    QByteArray bytes = animation({m_first, m_second}, false);
+    int shown = 0, failed = 0;
+    for (int reads = 0; reads < 40; ++reads)
+        for (const bool play : {false, true}) {
+            { const QImage before = scene(kCanvas, reads), other = scene(kCanvas, reads + 4); }
+            Failing source(&bytes);
+            QVERIFY(source.open(QIODevice::ReadOnly | QIODevice::Unbuffered));
+            source.left = 1000;
+            QBuffer copy;
+            QImageReader reader;
+            QVERIFY(glancelot::detail::selectFormat(reader, source));
+            source.left = reads;
+            const QImage image = play ? glancelot::detail::readFirstPicture(reader, copy) : glancelot::detail::readImage(reader);
+            ++(image.isNull() ? failed : shown);
+            if (image.isNull()) QVERIFY(!play || reader.read().isNull()); // no later frame either
+            else QCOMPARE(difference(image, canvasWith({m_first})), QString());
+        }
+    QVERIFY(shown > 0 && failed > 0);
+}
+
 void ReaderLimitsTests::playedCanvasIsFilled_data() {
     QTest::addColumn<bool>("readable");
     QTest::newRow("small first frame") << true;
@@ -227,7 +270,7 @@ void ReaderLimitsTests::coveredCanvasIsReadOnce_data() {
     QTest::newRow("open, with alpha") << true << false;
 }
 
-// These files are left to the reader as they are.
+// The reader gets these files as they are.
 void ReaderLimitsTests::coveredCanvasIsReadOnce() {
     QFETCH(bool, alpha);
     QFETCH(bool, covered);
@@ -237,8 +280,8 @@ void ReaderLimitsTests::coveredCanvasIsReadOnce() {
     QVERIFY(source.open(QIODevice::ReadOnly));
     QImageReader reader;
     QVERIFY(glancelot::detail::selectFormat(reader, source));
-    const QImage image = reader.read();
-    QVERIFY(!glancelot::detail::restartOnFilledCanvas(reader, image, copy));
+    const QImage image = glancelot::detail::readFirstPicture(reader, copy);
+    QVERIFY(copy.data() == bytes);
     QCOMPARE(difference(image, canvasWith({first})), QString());
     QCOMPARE(difference(reader.read(), canvasWith({first, m_second})), QString()); // it goes on where it was
 }
@@ -271,7 +314,8 @@ void ReaderLimitsTests::previewSearchEnds_data() {
                                             << QSize(96, 64);
     const QByteArray header("\xFF\xD8\xFF\xC0\0\x08\x08\0\x64\0\x64\x01", 12);
     QTest::newRow("scan without ends") << QByteArray(16, 'R') + header.repeated(1024 * 1024) << QSize(0, 0);
-    QTest::newRow("scan with long headers") << starts('\xE0') + QByteArray(250000, 'R') << QSize(0, 0); // nothing to find
+    QTest::newRow("scan past 32 MB without an end") << QByteArray(16, 'R') + header + QByteArray(33 * 1024 * 1024, 'R') + jpeg + QByteArray(2000, 'R') << QSize(96, 64);
+    QTest::newRow("scan with long headers") << starts('\xE0') + QByteArray(250000, '\xFF') << QSize(0, 0); // nothing to find
 }
 
 // In a decoder process, with a deadline.
@@ -303,6 +347,135 @@ void ReaderLimitsTests::directoriesAreLimited() {
         raw.add(RawFile::directory(entries, n == directories ? 0 : end));
     }
     QTEST(previewSize(raw.bytes), "size");
+}
+
+void ReaderLimitsTests::entriesAreLimited_data() {
+    QTest::addColumn<QList<int>>("before"); // entries in each directory before the last one, which has the large preview
+    QTest::addColumn<int>("inLast");        // entries before the preview's two
+    QTest::addColumn<QSize>("size");
+    const QSize small(96, 64), large(128, 96);
+    QTest::newRow("up to the limit") << QList<int>(15, 1024) + QList<int>{1022} << 0 << large;
+    QTest::newRow("over the limit") << QList<int>(16, 1024) << 0 << small;
+    QTest::newRow("over the limit within a directory") << QList<int>(15, 1024) + QList<int>{1000} << 23 << small;
+    QTest::newRow("up to the limit of one directory") << QList<int>{2} << 1022 << large;
+    QTest::newRow("over the limit of one directory") << QList<int>{2} << 1023 << small;
+    QTest::newRow("behind a long directory") << QList<int>{3000} << 0 << large;
+}
+
+void ReaderLimitsTests::entriesAreLimited() {
+    QFETCH(QList<int>, before);
+    QFETCH(int, inLast);
+    const QByteArray small = saved(scene({96, 64}, 5), "jpg"), large = saved(scene({128, 96}, 6), "jpg");
+    RawFile raw;
+    const quint32 smallAt = raw.add(small), largeAt = raw.add(large);
+    raw.first(quint32(raw.bytes.size()));
+    const RawFile::Entry other{0x0100, 1, 100};
+    for (qsizetype n = 0; n < before.size(); ++n) {
+        QList<RawFile::Entry> entries = n == 0 ? RawFile::preview(smallAt, small) : QList<RawFile::Entry>{};
+        entries.resize(before[n], other);
+        raw.add(RawFile::directory(entries, quint32(raw.bytes.size() + 2 + entries.size() * 12 + 4)));
+    }
+    raw.add(RawFile::directory(QList<RawFile::Entry>(inLast, other) + RawFile::preview(largeAt, large)));
+    QTEST(previewSize(raw.bytes), "size");
+}
+
+void ReaderLimitsTests::linkedDirectoriesAreRead_data() {
+    QTest::addColumn<int>("links");
+    QTest::addColumn<int>("type");
+    for (const int links : {1, 2, 5})
+        for (const int type : {4, 13}) QTest::addRow("%d linked, type %d", links, type) << links << type;
+}
+
+// The large preview is in the last linked directory. One link stands in the entry itself, more of them in a list.
+void ReaderLimitsTests::linkedDirectoriesAreRead() {
+    QFETCH(int, links);
+    QFETCH(int, type);
+    const QByteArray small = saved(scene({96, 64}, 5), "jpg"), large = saved(scene({128, 96}, 6), "jpg");
+    RawFile raw;
+    const quint32 smallAt = raw.add(small), largeAt = raw.add(large);
+    QByteArray list;
+    for (int n = 1; n <= links; ++n) list += le(raw.add(RawFile::directory(n == links ? RawFile::preview(largeAt, large) : QList<RawFile::Entry>{{0x0100, 1, 100}})), 4);
+    const quint32 value = links == 1 ? qFromLittleEndian<quint32>(list.constData()) : raw.add(list);
+    raw.first(raw.add(RawFile::directory(RawFile::preview(smallAt, small) + QList<RawFile::Entry>{{0x014A, quint32(links), value, quint16(type)}})));
+    QCOMPARE(previewSize(raw.bytes), QSize(128, 96));
+}
+
+// A link to something else, before the directory with the large preview, doesn't use up the limits. A 16-bit value
+// takes only half of its field.
+void ReaderLimitsTests::otherDataIsNoDirectory() {
+    const QByteArray small = saved(scene({96, 64}, 5), "jpg"), large = saved(scene({128, 96}, 6), "jpg");
+    RawFile raw;
+    const quint32 smallAt = raw.add(small), largeAt = raw.add(large);
+    QByteArray other;
+    quint32 value = 1;
+    for (int n = 0; n < 300000; ++n) other += le((value = value * 69069 + 1) >> 16, 2);
+    other.replace(0, 2, le(40000, 2)); // as many entries as fit
+    const quint32 otherAt = raw.add(other), next = raw.add(RawFile::directory(RawFile::preview(largeAt, large)));
+    auto preview = RawFile::preview(smallAt, small);
+    preview[1].type = 3;
+    preview[1].value |= 0x12340000;
+    QVERIFY(small.size() < 65536);
+    raw.first(raw.add(RawFile::directory(preview)));
+    QCOMPARE(previewSize(raw.bytes), QSize(96, 64));
+    raw.first(raw.add(RawFile::directory(preview + QList<RawFile::Entry>{{0x014A, 1, otherAt}}, next)));
+    QCOMPARE(previewSize(raw.bytes), QSize(128, 96));
+}
+
+void ReaderLimitsTests::longLengthIsNoPreview() {
+    const QByteArray small = saved(scene({96, 64}, 5), "jpg"), large = saved(scene({128, 96}, 6), "jpg");
+    for (const quint32 length : {0x7FFFFFFFU, 0x80000000U, 0x80001000U, 0xFFFFFFFFU}) {
+        RawFile raw;
+        const quint32 smallAt = raw.add(small), largeAt = raw.add(large);
+        const quint32 next = raw.add(RawFile::directory({{0x0201, 1, largeAt}, {0x0202, 1, length}}));
+        raw.first(raw.add(RawFile::directory(RawFile::preview(smallAt, small), next)));
+        QCOMPARE(previewSize(raw.bytes), QSize(96, 64));
+    }
+}
+
+void ReaderLimitsTests::previewsAreFoundAnywhere_data() {
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QByteArray>("start");
+    QTest::addColumn<int>("smallAt");
+    QTest::addColumn<int>("largeAt");
+    const QByteArray fuji("FUJIFILMCCD-RAW 0201FF000000"), canon("\0\0\0\x18" "ftypcrx ", 12);
+    for (const auto& [name, start] : {std::pair{"RAF", fuji}, std::pair{"CR3", canon}})
+        for (const int smallAt : {200, 201, 202, 203})
+            for (const int gap : {0, 1, 2, 3})
+                QTest::addRow("%s, small at %d, large %d later", name, smallAt, gap) << "place." + QString(name).toLower() << start << smallAt << gap;
+}
+
+// A small preview and a large one behind it, at even and odd positions: the large one is shown.
+void ReaderLimitsTests::previewsAreFoundAnywhere() {
+    QFETCH(QString, name);
+    QFETCH(QByteArray, start);
+    QFETCH(int, smallAt);
+    QFETCH(int, largeAt);
+    const QByteArray small = saved(scene({96, 64}, 5), "jpg"), large = saved(scene({128, 96}, 6), "jpg");
+    const QByteArray end(2000, 'R'), first = start.leftJustified(smallAt, '\0');
+    QStringList paths;
+    for (const QByteArray& pictures : {small, large, small + QByteArray(largeAt, 'R') + large, large + QByteArray(largeAt, 'R') + small})
+        paths << write(QString::number(paths.size()) + name, first + pictures + end);
+    const QList<QImage> shown = thumbnails(paths);
+    QCOMPARE(shown.size(), paths.size());
+    QCOMPARE(shown[0].size(), QSize(96, 64));
+    for (int n = 1; n < 4; ++n) QCOMPARE(shown[n].size(), QSize(128, 96));
+}
+
+// Sensor data that starts like a picture, with a size further on, isn't taken for the largest preview.
+void ReaderLimitsTests::bytesByChanceAreNoPreview() {
+    const QByteArray jpeg = saved(scene({96, 64}, 5), "jpg");
+    const QByteArray chance = QByteArray("\xFF\xD8\xFF\xE3\0\x08", 6) + QByteArray(40, 'R') + QByteArray("\xFF\xC0\0\x11\x08\x20\0\x20\0\x03", 10) + QByteArray(1500, 'R') + "\xFF\xD9";
+    for (const int at : {200, 201}) {
+        QCOMPARE(previewSize(QByteArray(at, '\0') + chance + jpeg + QByteArray(2000, 'R')), QSize(96, 64));
+        QCOMPARE(previewSize(QByteArray(at, '\0') + jpeg + chance + QByteArray(2000, 'R')), QSize(96, 64));
+    }
+}
+
+// A preview with a few bytes too many between its headers is still found if there is no better one.
+void ReaderLimitsTests::gapsBetweenHeadersAreAllowed() {
+    QByteArray jpeg = saved(scene({96, 64}, 5), "jpg");
+    jpeg.insert(4 + quint8(jpeg[4]) * 256 + quint8(jpeg[5]), QByteArray(3, '\0')); // behind the first header
+    for (const int at : {200, 201}) QCOMPARE(previewSize(QByteArray(at, '\0') + jpeg + QByteArray(2000, 'R')), QSize(96, 64));
 }
 
 QTEST_GUILESS_MAIN(ReaderLimitsTests)
