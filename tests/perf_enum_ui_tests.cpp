@@ -227,6 +227,11 @@ struct Mouse {
         return f.h->fileGrid.pathAt(row);
     }
 };
+// The files that the grid's menu is about.
+QStringList menuTargets(QObject* menu) {
+    const QVariant targets = menu->property("targets");
+    return targets.canConvert<QJSValue>() ? targets.value<QJSValue>().toVariant().toStringList() : targets.toStringList();
+}
 // What happens to the rows while a button is down, or between two clicks.
 struct RowsMove {
     int folders; // that one tick brings, or 0 for the definitive order
@@ -1379,8 +1384,7 @@ private slots:
             }
             QVERIFY2(grid.selectedPaths() == expected, qPrintable(act + ": " + grid.selectedPaths().join(' ') + ", not " + expected.join(' ')));
             if (act == "right") {
-                const QVariant targets = menu->property("targets");
-                QCOMPARE(targets.canConvert<QJSValue>() ? targets.value<QJSValue>().toVariant().toStringList() : targets.toStringList(), expected);
+                QCOMPARE(menuTargets(menu), expected);
                 QMetaObject::invokeMethod(menu, "close");
                 QTRY_VERIFY_WITH_TIMEOUT(!menu->property("visible").toBool(), 10000);
             }
@@ -1564,7 +1568,7 @@ private slots:
         QQuickItem* cell = cellForRow(f.view(), f.h->fileGrid.rowOf(mouse.fileAt(at))); QVERIFY(cell);
         cell->setProperty("hoverEnabled", true); // off by default on the offscreen platform
         QVERIFY(!cell->property("hovered").toBool());
-        mouse.send(at, Qt::NoButton, Qt::NoButton, QEvent::MouseMove, {});
+        for (const QPoint to : {QPoint(5, 5), at}) mouse.send(to, Qt::NoButton, Qt::NoButton, QEvent::MouseMove, {}); // Qt drops a move to where the last test left the pointer
         QTRY_VERIFY_WITH_TIMEOUT(cell->property("hovered").toBool(), 10000);
     }
     // A press let go on another item chooses neither.
@@ -1614,10 +1618,108 @@ private slots:
         else { QVERIFY(rows.happens(f)); QVERIFY(mouse.fileAt(at) != pressed); }
         mouse.release(at, Qt::RightButton);
         QCOMPARE(menu->property("visible").toBool(), !gone);
-        const QVariant targets = menu->property("targets");
-        const QStringList named = targets.canConvert<QJSValue>() ? targets.value<QJSValue>().toVariant().toStringList() : targets.toStringList();
         QCOMPARE(f.h->fileGrid.selectedPaths(), gone ? QStringList() : QStringList{pressed});
-        QCOMPARE(named, gone ? QStringList() : QStringList{pressed});
+        QCOMPARE(menuTargets(menu), gone ? QStringList() : QStringList{pressed});
+    }
+    // R8-N2: a tick's rows are in the model at once and in the view a frame later. Until then the view's row numbers name
+    // other files, for the Recycle Bin too, than the ones on screen. Only at the top does nothing lay the view out at once.
+    void aPressBeforeTheNextFrameIsForTheFileOnScreen_data() {
+        QTest::addColumn<bool>("right");
+        QTest::newRow("left") << false;
+        QTest::newRow("right") << true;
+    }
+    void aPressBeforeTheNextFrameIsForTheFileOnScreen() {
+        QFETCH(bool, right);
+        ArrivalFixture f; QVERIFY(f.startStepped(4)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(0);
+        Mouse mouse(f);
+        const QPoint at = mouse.inView(0.42, 0.45);
+        const QString before = mouse.fileAt(at); QVERIFY(!before.isEmpty());
+        const auto button = right ? Qt::RightButton : Qt::LeftButton;
+        QString drawn, byRow;
+        QObject scope;
+        // The signal's last listener: the grid has done all that it does for a tick, and no frame has come.
+        QObject::connect(&f.h->fileGrid, &DirectoryEntryModel::countChanged, &scope, [&] {
+            if (!drawn.isEmpty()) return;
+            const QPointF p = f.view()->mapFromScene(QPointF(at));
+            QQuickItem* cell = nullptr;
+            QMetaObject::invokeMethod(f.view(), "itemAt", Q_RETURN_ARG(QQuickItem*, cell), Q_ARG(qreal, p.x() + f.view()->property("contentX").toReal()), Q_ARG(qreal, p.y() + f.contentY()));
+            drawn = cell ? cell->property("path").toString() : QString("none");
+            byRow = mouse.fileAt(at);
+            mouse.press(at, button);
+        });
+        QVERIFY(f.step(kHeldAfter + 64));
+        QCOMPARE(drawn, before);
+        QVERIFY(byRow != before); // or the view was laid out, and this proves nothing
+        mouse.release(at, button);
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{before});
+        if (right) QCOMPARE(menuTargets(f.h->object("gridContextMenu")), QStringList{before});
+    }
+    // The pressed file can also be let go where a tick has moved it to.
+    void aReleaseOnThePressedFileInItsNewPlaceSelectsIt() {
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput());
+        f.userScrollsTo(0);
+        Mouse mouse(f);
+        const QPoint at = mouse.inView(0.42, 0.45);
+        const QString file = mouse.fileAt(at); QVERIFY(!file.isEmpty());
+        mouse.press(at);
+        QVERIFY(f.step(kHeldAfter + 64)); // one folder: every file moves one place to the right
+        const QPoint to = at + QPoint(f.view()->property("cellWidth").toInt(), 0);
+        QVERIFY(mouse.fileAt(at) != file);
+        QCOMPARE(mouse.fileAt(to), file);
+        mouse.move(to);
+        mouse.release(to);
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{file});
+    }
+    // R8-N1: a press on something over or beside the items ends what an earlier click began. When the next one reaches the
+    // items as the second of a double-click, it is a click on the file that is there.
+    void aPressElsewhereForgetsTheClick_data() {
+        QTest::addColumn<QString>("on");
+        QTest::newRow("an entry of the menu that a right-click opened") << "right";
+        QTest::newRow("an entry of the menu that the menu key opened") << "key";
+        QTest::newRow("beside the menu, which closes it") << "beside";
+        QTest::newRow("the scroll bar") << "scroll bar";
+    }
+    void aPressElsewhereForgetsTheClick() {
+        QFETCH(QString, on);
+        ArrivalFixture f; QVERIFY(f.startStepped(1)); QVERIFY(f.readyForInput()); QVERIFY(f.finish());
+        f.userScrollsTo(600);
+        Mouse mouse(f);
+        QSignalSpy opened(f.photoGrid(), SIGNAL(itemActivated(QString)));
+        QObject* menu = f.h->object("gridContextMenu"); QVERIFY(menu);
+        QPoint first = mouse.inView(0.08, 0.12), at = mouse.inView(0.9, 0.88);
+        if (on == "scroll bar") { // the bar's edge, and the item's beside it
+            at = f.view()->mapToScene(QPointF(f.view()->width() - 7, f.view()->height() * 0.1)).toPoint();
+            first = at - QPoint(3, 0);
+        }
+        const QString clicked = mouse.fileAt(first); QVERIFY(!clicked.isEmpty());
+        mouse.click(first);
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{clicked});
+        mouse.clock += 5000;
+        if (on == "right") { mouse.press(first, Qt::RightButton); mouse.release(first, Qt::RightButton); }
+        else if (on != "scroll bar") QTest::keyClick(f.h->window, Qt::Key_Menu);
+        if (on != "scroll bar") {
+            QTRY_VERIFY_WITH_TIMEOUT(menu->property("opened").toBool(), 10000);
+            if (on != "beside") {
+                QQuickItem* entry = nullptr;
+                QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, entry), Q_ARG(int, 2)); QVERIFY(entry); // Select all
+                at = sceneCenter(entry);
+            }
+        }
+        const QString beside = mouse.fileAt(at);
+        mouse.clock += 5000;
+        mouse.click(at);
+        QTRY_VERIFY_WITH_TIMEOUT(!menu->property("visible").toBool(), 10000);
+        QCOMPARE(opened.size(), 0);
+        if (on == "right" || on == "key") QCOMPARE(f.h->fileGrid.selectedCount(), kRows);
+        mouse.click(on == "scroll bar" ? first : at);
+        if (on == "beside") { // the press that closed the menu went on to the file there, and so did the second
+            QCOMPARE(opened.size(), 1);
+            QCOMPARE(opened.first().first().toString(), beside);
+            return;
+        }
+        QCOMPARE(opened.size(), 0);
+        QCOMPARE(f.h->fileGrid.selectedPaths(), QStringList{mouse.fileAt(on == "scroll bar" ? first : at)});
     }
     // Keys act from the cursor's file, whatever has arrived since the last one.
     void keysActFromTheCursorsFile() {
