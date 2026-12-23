@@ -9,6 +9,9 @@
 #include "metadata_payload.hpp"
 #include <QLocale>
 #include <QScopeGuard>
+#include <QSemaphore>
+#include <memory>
+#include <thread>
 
 class MetadataTests : public QObject {
     Q_OBJECT
@@ -35,6 +38,8 @@ private slots:
     void xmpRowsInTheModel();
     void rawFiles_data();
     void rawFiles();
+    void rawSizeFromLinkedDirectories_data();
+    void rawSizeFromLinkedDirectories();
     void formatsByContent_data();
     void formatsByContent();
 
@@ -881,6 +886,54 @@ void MetadataTests::rawFiles() {
              all.arg(name.section('.', -1).toUpper(), camera, sizeText(stored.width(), stored.height()), sizeText(display.width(), display.height())).arg(orientation));
     const bool row = std::any_of(record.items.cbegin(), record.items.cend(), [](const auto& item) { return item.key == QStringLiteral("Image.Dimensions"); });
     QCOMPARE(row, stored.isValid());
+}
+
+void MetadataTests::rawSizeFromLinkedDirectories_data() {
+    QTest::addColumn<QList<TiffDirectory>>("directories");
+    QTest::addColumn<QList<int>>("next");
+    QTest::addColumn<QSize>("size");
+    const TiffDirectory photo = TiffDirectory{number(0x00FE, 0)} + image(6000, 4000, 1);
+    const TiffDirectory preview = TiffDirectory{number(0x00FE, 1)} + image(160, 120, 1);
+    const QSize found(6000, 4000), none(-1, -1);
+    // Each directory is read once.
+    QTest::newRow("one directory") << QList<TiffDirectory>{photo} << QList<int>{0} << found;
+    QTest::newRow("an empty directory last") << QList<TiffDirectory>{photo, {}} << QList<int>{1, 1} << found;
+    QTest::newRow("two directories") << QList<TiffDirectory>{preview, photo} << QList<int>{1, 0} << found;
+    QTest::newRow("a sub-directory") << QList<TiffDirectory>{preview + TiffDirectory{directory(0x014A, 1)}, photo + TiffDirectory{directory(0x014A, 0)}} << QList<int>{-1, 0} << found;
+    // The photo is the last of a chain. The first 32 directories count.
+    for (const int count : {31, 32, 33}) {
+        QList<TiffDirectory> chain(count - 1, preview);
+        chain << photo;
+        QList<int> next;
+        for (int i = 1; i < count; ++i) next << i;
+        next << -1;
+        QTest::addRow("%d directories", count) << chain << next << (count <= 32 ? found : none);
+    }
+    // The height is the last entry. The first 4096 entries count.
+    for (const int count : {4095, 4096, 4097})
+        QTest::addRow("%d entries", count) << QList<TiffDirectory>{TiffDirectory(count - 2, small(0x0001, 0)) + TiffDirectory{number(0x0100, 6000), number(0x0101, 4000)}} << QList<int>{-1}
+                                           << (count <= 4096 ? found : none);
+}
+
+void MetadataTests::rawSizeFromLinkedDirectories() {
+    QFETCH(QList<TiffDirectory>, directories);
+    QFETCH(QList<int>, next);
+    QFETCH(QSize, size);
+    const QString path = tempDir_->filePath("linked.dng");
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(tiffFile(directories, next));
+    f.close();
+    // On a thread of its own, with a time limit.
+    struct Answer { QSemaphore ready; QSize size; };
+    const auto answer = std::make_shared<Answer>();
+    std::thread([answer, path] {
+        const auto record = glancelot::MetadataParser::parse(path, 32);
+        answer->size = QSize(record.storedWidth, record.storedHeight);
+        answer->ready.release();
+    }).detach();
+    QVERIFY2(answer->ready.tryAcquire(1, 10000), "the size was not read in time");
+    QCOMPARE(answer->size, size);
 }
 
 void MetadataTests::formatsByContent_data() {

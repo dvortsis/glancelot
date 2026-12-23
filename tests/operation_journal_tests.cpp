@@ -1489,6 +1489,8 @@ void OperationJournalTests::pruningKeepsWhatIsNeeded() {
     const auto interrupted = journal->list();
     QCOMPARE(interrupted.size(), 2u);
     const quint64 oldest = complete(*journal);
+    const qint64 finished = QDateTime::currentMSecsSinceEpoch();                  // same millisecond: the id decides, and it is random
+    QTRY_VERIFY_WITH_TIMEOUT(QDateTime::currentMSecsSinceEpoch() > finished, 10000);
     for (int i = 1; i < kMaxRetainedOperations; ++i) QVERIFY(complete(*journal));
     const auto ids = [&] { QList<quint64> all; for (const auto& s : journal->list(1000)) all << s.id.value; return all; };
     QCOMPARE(ids().size(), kMaxRetainedOperations + 2);
