@@ -38,13 +38,12 @@ MenuItem {
         padding: 0; topPadding: Theme.gapXxs; bottomPadding: Theme.gapXxs
         contentItem: Rectangle { implicitWidth: 120; implicitHeight: Theme.borderWidth; color: Theme.border }
     }
-    component Backdrop: Rectangle { // a command menu's background, which sets the menu's width: its widest row, within the window
+    component Backdrop: Rectangle { // a command menu's background, which sets the menu's width: its widest row. The menu's margins keep it in the window.
         property Menu menu
-        readonly property real room: (Window.window ? Window.window.width : 368) - 2 * Theme.gapSm
         implicitWidth: {
             let widest = 368
             for (let i = 0; menu && i < menu.count; ++i) { const row = menu.itemAt(i); if (row && row.available) widest = Math.max(widest, row.fullWidth + 2 * Theme.gapXs) }
-            return Math.min(widest, room)
+            return widest
         }
         radius: Theme.radiusControl
         color: Theme.surface
