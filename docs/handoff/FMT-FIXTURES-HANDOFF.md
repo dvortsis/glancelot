@@ -3,7 +3,7 @@
 - **Branch:** `claude/fmt-fixtures`
 - **PR:** [dvortsis/glancelot#74](https://github.com/dvortsis/glancelot/pull/74)
 - **Exact base:** `bb02e8efaf60ecbf6310455ceaf7e2e411f7b8b9`, `main`
-- **Code tip:** `302b3380d42523b343e95b6f4dde0940ed25ff7d`; the commits after it change documents and variant names only
+- **Code tip:** `ac6d4ad43eb4b8586ce51d312b7411b18f60104d`; the commit after it changes this handoff only
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## Known gaps: claimed or expected, but not working
@@ -123,9 +123,9 @@ One part changed at a time, `format_fixture_tests` on Windows. All other tests p
 | A fixture missing from the list | `everyFixtureIsListed` |
 | No fixture for `.tiff` in the list | `everyListedExtensionHasAFixture`, `everyFixtureIsListed` |
 
-Eleven of these ran at `fa2e573`, the smallest preview at the code tip, which only enlarges the small previews.
+Eleven of these ran at `fa2e573`, the smallest preview at `302b338`, which only enlarges the small previews. Hosted Linux at `53cef1b` showed the unexpected pass of `tiff-tiles-of-768-bytes.tif`, before that gap was marked as one on Windows only.
 
-The page check: `python scripts/ci/test_check_capabilities.py` breaks a sample page in 20 ways and the list in 8. Against the real page at the base, `check_capabilities.py` says:
+The page check: `python scripts/ci/test_check_capabilities.py` breaks a sample page in 20 ways and the list in 10. Against the real page at the base, `check_capabilities.py` says:
 
 ```
 "## Image formats" needs the heading "### Formats and variants" once.
