@@ -814,7 +814,7 @@ The lead answered the second review's two product questions: Select all stays on
 ## Not verified
 
 - **Seventh round:** a real mouse, wheel, touchpad or touch screen. That a repeated flick keeps its extra speed rests on Qt's source and on the view still getting the finger's press; the speed itself was not measured.
-- **Seventh round:** `grid_ui`, `stack_confirm_ui`, `fs_watch_ui` and `monitor_customization_ui` also click cells and were not run on Windows. They passed on hosted Linux at `22578c4`. No hosted Windows run has finished for this round.
+- **Seventh round:** `folder_grid` (`grid_ui_tests`), `stack_confirm_ui`, `fs_watch_ui` and `monitor_customization_ui` also click cells and were not run on Windows. They passed on hosted Linux at `22578c4`. No hosted Windows run has finished for this round.
 
 - **Fifth round:** a real mouse or touch screen, and how often rows really move between two clicks. All events were synthetic, with their own clock.
 - **Fourth round:** a real wheel, touchpad, touch screen or display. Wheel, press and key events were synthetic, and the flick was started through `flick()`. Dragging the grid by touch, and a listing that ends while the scroll bar is held, were not tested. Touchpads that send pixel deltas (macOS, Wayland) were not tested. If the definitive order lands during a flick or drag, the view is restored as in earlier rounds, which ends a flick: that is once per listing, not per tick, and I did not test it.
