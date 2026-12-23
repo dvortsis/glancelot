@@ -294,7 +294,10 @@ Asked for by the lead after round 3: a shorter test, the two documents, and a ch
 
 ## Time
 
-@@TIME@@
+| | Before | Now |
+| --- | --- | --- |
+| Whole run | 533 s, and 608 s on a busy PC | 206 s |
+| `ctest` limit | 1500 s | 700 s |
 
 Most of the time went into starting a window, over 2 s for each of 86 cases. Now two windows serve almost all cases, one with the real decoder and one with the fixture decoder. Between cases the window goes back to its first state.
 
@@ -326,8 +329,28 @@ Shipped code has no clock or delay hook for these waits, and none was added. No 
 
 ## Mutations rerun
 
-@@MUT@@
+Only where a test moved or changed. One change each, except that changes caught by separate tests shared a build.
+
+```
+a minimised window counts as visible     retriesSlowDown...: read while minimised
+a hidden window counts as visible        retriesSlowDown...: read while hidden
+the same reason is announced each time   retriesSlowDown...: told 2, expected 0
+the pace stays at 5 s                    retriesSlowDown...: 5811 ms, then 5801 ms
+a retry doesn't wait for a pending step  aRetryWaitsForAPendingStep: 3 reads, expected 2
+low memory isn't retried                 aRealShortage...(open) and theLargestPhotoWaitsForAThumbnail
+an open is announced at each retry       aRealShortage...(open): told 9 times, expected 1
+the reset leaves the text size           the next case: left by an earlier case: viewer.textScale: 2, was 1
+```
 
 ## Test results
 
-@@RES@@
+Local, Windows, offscreen, on the merge with `main`, `37895fd`. Only this document changed after it.
+
+```
+failed_open_ui, in order             85 passed, 0 failed, 205.6 s
+failed_open_ui, in reverse order     85 passed, 0 failed, 205.2 s
+decode_client                        18 passed, 0 failed
+translation_coverage_ui              10 passed, 0 failed
+```
+
+The other suites were not rerun on the merge. The hosted jobs run them; they were still queued when this was written.
