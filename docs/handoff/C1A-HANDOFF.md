@@ -139,7 +139,7 @@ Totals: 160 passed, 0 failed, 0 skipped, 0 blacklisted, 2481ms
 
 No other test was run here. The library is linked to nothing that ships, so no baseline failure applies. The hosted jobs had not finished when this was written.
 
-**Fail-before.** The engine is new, so no test can run against the base. Instead, 52 protections were broken one at a time, with the tests run after each. In the first round six survived. Four needed a test, which they now have. The cancel check existed three times, and one was removed. The DOCTYPE check is doubled on purpose. The five others were run again, and the table has the final result.
+**Fail-before.** The engine is new, so no test can run against the base. Instead, 53 protections were broken one at a time, with the tests run after each. In the first round six survived. Four needed a test, which they now have. The cancel check existed three times, and one was removed. The DOCTYPE check is doubled on purpose. The five others were run again, and the table has the final result.
 
 | Broken | Tests that fail | Note |
 |---|---|---|
@@ -187,6 +187,7 @@ No other test was run here. The library is linked to nothing that ships, so no b
 | kept stars removed | 12 |  |
 | no kept stars when there were none | 1 |  |
 | a label edit leaves them | 1 |  |
+| the file's own line endings | 1 |  |
 | padding takes up the edit | 1 |  |
 | padding needs a wrapper | 1 |  |
 | an edit past the limits, new description | 2 |  |
