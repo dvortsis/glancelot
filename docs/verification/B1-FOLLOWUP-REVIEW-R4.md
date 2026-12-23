@@ -89,6 +89,8 @@ Three runs of 60 seconds: 822 actions in 20 fresh windows with 1 to 4 tabs, comp
 | Listing under way | the finding above. After a rename, the grid still has the same file's old name for a moment |
 | The photo's row has just arrived | one turn of the event loop, same cause as the finding |
 
+One case of the filter kind came just after a click on `notes.txt`: the open photo had been deleted from outside, the next photo opened by itself, and the filter hid it. The preview named `p4.png`, a command would have taken `notes.txt`.
+
 **A fault in this probe:** a fourth run, with the trial fix, went up out of its test folder into the PC's temporary folder. There it deleted one real file, a cached notification icon of another program, and may have overwritten it before. No other file still there has a change time from these runs, but another deletion can't be ruled out. The probe was withdrawn and that run isn't counted.
 
 ## The merge and the monitor test
