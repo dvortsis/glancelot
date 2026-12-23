@@ -42,6 +42,7 @@ enum class Refusal : std::uint8_t {
     SeveralSubjects,        // edit only: the descriptions are about different resources
     UnsupportedForm,        // edit only: a value to change has qualifiers, children or comments that would be lost, or there
                             // are two rdf:RDF
+    NearLimit,              // edit only: a rejection here couldn't be ended without going past a limit
     InvalidEdit,            // the request itself is not possible
     VerificationFailed,     // the result was not what was asked for; nothing is returned. A defect in this engine, as far as is
                             // known: a result past a limit is refused with that limit's reason
@@ -88,7 +89,7 @@ ReadResult read(const QByteArray& document, std::stop_token cancel = {});
 //  - Pick or no flag ends any rejection and brings the stars back. Stars end it too, with the new value.
 //  - Once another program has changed or removed the rating, our rejection is over. The next write removes what is left of
 //    it. If the rating was removed, the stars from before the rejection count again, and that write puts them back.
-//  - A photo is not rejected if the file has no room for what ends a rejection.
+//  - A photo is not rejected if the file has no room for what ends a rejection: Refusal::NearLimit.
 //  - A label replaces all colors in darktable's list, which can have several.
 struct Edit {
     // 0 to 5. Together with Reject: the stars to bring back later. Pass them when the sidecar has no stars but the photo
