@@ -404,7 +404,7 @@ private slots:
             NAMED(h, name, where); QTRY_VERIFY2_WITH_TIMEOUT(inside(tab), qPrintable(where), 10000);
             auto* spoken = QAccessible::queryAccessibleInterface(named(h.window, tab)); QVERIFY(spoken); QCOMPARE(spoken->text(QAccessible::Description), name);
             for (const int turn : {120, -120}) for (int i = 0; i < 6; ++i) {
-                sendWheel(h, sceneCenter(strip), {}, QPoint(0, turn), Qt::NoModifier); frames(h);
+                sendWheel(h, sceneCenter(strip), {}, QPoint(0, turn), Qt::NoModifier); QCoreApplication::processEvents();
                 const auto wrong = problem(h, name);
                 QVERIFY2(wrong.isEmpty() && inside(tab), qPrintable(QString("%1, turn %2 of %3: %4").arg(where).arg(i).arg(turn).arg(wrong)));
             }
