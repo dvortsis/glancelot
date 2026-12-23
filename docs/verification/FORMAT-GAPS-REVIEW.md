@@ -15,15 +15,20 @@
    - Fix: look for the next `FF` as the reader does, with a limit.
    - Test: that file, and one with several `FF` bytes in front of the marker. The second is right today, but no test fails when its line is taken out.
 
+3. **A PNG that is saved again while it is opened gets the wrong error.** Hosted `linux-viewer` failed twice in `fs_watch`, `decodeRejectsSameTupleEditAfterAdmissionProbe`. This is from reading the code, not from a run here.
+   - `readImage` calls `transformation` after the decoder has announced the size. That moves the position in the file, so the bytes read ahead are dropped, and Qt's reader goes on with the new file's bytes. The decode fails, and `src/worker/main.cpp` reports that before it compares the revisions.
+   - PNG files too long to be read ahead whole could already fail this way on the base.
+   - Fix: after the size is announced, every failure compares the revision first, the ones for the pixel format and the size included. A thumbnail compares its size and time before it reports a failed decode.
+
 ## Should be fixed
 
-3. **A 16-bit colour TIFF that calls itself a palette file but has no colour map** opened with the right colours on the base, because libtiff corrects the label. Now it doesn't open: `tiffRowsAreWhole` goes by the label in the file. The file breaks the standard, so this alone would not block.
+4. **A 16-bit colour TIFF that calls itself a palette file but has no colour map** opened with the right colours on the base, because libtiff corrects the label. Now it doesn't open: `tiffRowsAreWhole` goes by the label in the file. The file breaks the standard, so this alone would not block.
 
 ## Notes
 
-4. A CMYK TIFF with a fifth channel opens, with or without a profile, but its profile isn't used. The colours are those of ideal inks, at most 1 of 255 off, as on the base. The capabilities page says that the profile is used if there is one, so it could say "four inks".
-5. CMYK JPEG without the marker as plain ink is a choice, as the handoff says. Programs differ.
-6. **The plan for PR 69 is right.** Its `src/worker/main.cpp` asks `reader.transformation()` in one place, which gives both the announced size and the turned one. `glancelot::detail::transformation(reader)` belongs there, and it gives Qt's answer for every format but PNG, RAW previews included. The test of a turned PNG through both steps is needed.
+5. A CMYK TIFF with a fifth channel opens, with or without a profile, but its profile isn't used. The colours are those of ideal inks, at most 1 of 255 off, as on the base. The capabilities page says that the profile is used if there is one, so it could say "four inks".
+6. CMYK JPEG without the marker as plain ink is a choice, as the handoff says. Programs differ.
+7. **The plan for PR 69 is right.** Its `src/worker/main.cpp` asks `reader.transformation()` in one place, which gives both the announced size and the turned one. `glancelot::detail::transformation(reader)` belongs there, and it gives Qt's answer for every format but PNG, RAW previews included. The test of a turned PNG through both steps is needed.
 
 ## What was checked
 
