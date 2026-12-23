@@ -300,6 +300,8 @@ private slots:
         for(const int edge:{1024,2048})for(const QSize size:{QSize(4000,3000),QSize(6000,4000),QSize(3997,2999)})
             QTest::addRow("%d by %d to %d",size.width(),size.height(),edge)<<edge<<size<<0;
         for(int turned=1;turned<8;++turned)QTest::addRow("3997 by 2999 to 2048, orientation %d",turned)<<2048<<QSize(3997,2999)<<turned;
+        // One side needs a correction and the other none, so that taking one for the other shows.
+        for(int turned=4;turned<8;++turned)QTest::addRow("4000 by 2999 to 2048, orientation %d",turned)<<2048<<QSize(4000,2999)<<turned;
     }
     void aScaledDecodeStaysInPlace() {
         QFETCH(int,edge);QFETCH(QSize,size);QFETCH(int,turned);
@@ -381,6 +383,28 @@ private slots:
     }
 
     // ---- the client ----
+
+    // The decoder dies while its large picture is copied on another thread: the picture comes first, then the exit.
+    void aDecoderThatDiesDuringTheCopyDeliversFirst() {
+        for(int round=0;round<5;++round) {
+            QTemporaryDir control;const auto script=control.filePath("worker.json");
+            QVERIFY(write(script,QJsonDocument(QJsonObject{{"width",8000},{"height",6000},{"color","red"}}).toJson(QJsonDocument::Compact)));
+            QObject owner;DecodeClient client(&owner,[]{return quint64(1);});
+            DecodeClient::Request request{control.filePath("a.jpg"),1,JobPriority::Foreground};request.program=fixtureProgram();request.leadingArguments={"--fixture-config",script};
+            QStringList order;int messages=0;QColor shown;
+            DecodeClient::Handlers handlers;
+            handlers.outputReady=[&]{if(++messages==2)if(const auto process=client.runningProcess())process->kill();}; // it says that it is done
+            handlers.decoded=[&](DecodeClient::Result result){order<<"decoded";shown=result.pixels.pixelColor(7999,5999);client.acknowledge();};
+            handlers.failed=[&](DecodeFailure,const QString&){order<<"failed";};
+            handlers.processError=[&](QProcess::ProcessError){order<<"error";};
+            handlers.exited=[&](int,QProcess::ExitStatus){order<<"exited";};
+            client.start(request,std::move(handlers));
+            QTRY_VERIFY_WITH_TIMEOUT(order.contains("exited"),kDeadline);
+            QVERIFY2(order.contains("decoded")&&order.indexOf("decoded")<order.indexOf("exited")&&order.last()=="exited",qPrintable(order.join(' ')));
+            QCOMPARE(shown,QColor(Qt::red));QVERIFY(!client.active());
+            QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(),0,kDeadline);
+        }
+    }
 
     // Large pixels are copied on another thread. A session that is replaced meanwhile must not deliver them.
     void aReplacedSessionNeverDeliversItsCopy() {
@@ -590,6 +614,59 @@ private slots:
         QCOMPARE(bench.applied,(QStringList{"fit","full"}));QCOMPARE(IoScheduler::instance().admittedBytes(),0);
     }
 
+    // The whole photo is ready and waits for its first step when the user goes on: it must never show under the next name, nor
+    // keep the next photo from being decoded side by side.
+    void besideAStepAwayForgetsAFinishedFull_data() {
+        QTest::addColumn<bool>("slow");QTest::newRow("the next photo comes at once")<<false;QTest::newRow("its first step takes long")<<true;
+    }
+    void besideAStepAwayForgetsAFinishedFull() {
+        QFETCH(bool,slow);
+        Bench bench;DecodeLadder::instance().beside=true;const auto never=bench.control.filePath("never"),go=bench.control.filePath("go");
+        if(!slow)QVERIFY(write(go,"1"));
+        const auto held=[](const QString& marker){return QJsonObject{{"fit",QJsonObject{{"holdMarker",marker}}}};};
+        QVERIFY(bench.start(Bench::large({{"color","blue"},{"files",QJsonObject{{"a.jpg",QJsonObject{{"color","red"},{"tiers",held(never)}}},{"b.jpg",QJsonObject{{"tiers",held(go)}}}}}})));
+        bool wrong=false;
+        connect(bench.viewer.get(),&ViewerController::imageChanged,bench.viewer.get(),[&]{if(bench.viewer->fileName()=="b.jpg"&&bench.viewer->imageReady()&&centre(*bench.viewer)!=QColor(Qt::blue))wrong=true;});
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()==2&&bench.viewer->fileCount()==3&&(!bench.workers[1]||bench.workers[1]->state()==QProcess::NotRunning),kDeadline);
+        QVERIFY(bench.applied.isEmpty());
+        bench.viewer->next();
+        if(slow)QTRY_COMPARE_WITH_TIMEOUT(bench.workers.size(),4,kDeadline); // the Full of b.jpg beside its Fit, which is held
+        if(slow)QVERIFY(write(go,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
+        QVERIFY2(!wrong&&centre(*bench.viewer)==QColor(Qt::blue),"another file's pixels under this name");
+        QCOMPARE(bench.applied,(QStringList{"fit","full"}));QCOMPARE(bench.workers.size(),4);
+    }
+
+    // Two readers slow a hard disk down. By default the disk is found out from the path.
+    void aHardDiskHasOneReader_data() {
+        QTest::addColumn<bool>("automatic");QTest::newRow("setting: hard disk")<<false;QTest::newRow("setting: automatic, detected")<<true;
+    }
+    void aHardDiskHasOneReader() {
+        QFETCH(bool,automatic);
+        auto& scheduler=IoScheduler::instance();const auto before=scheduler.profile();
+        const auto restore=qScopeGuard([&]{scheduler.clearPathOverrides();scheduler.setProfile(before);});
+        Bench bench;DecodeLadder::instance().beside=true;
+        QVERIFY(bench.start(Bench::large({{"decodeDelayMs",300}})));
+        scheduler.setProfile(automatic?glancelot::StorageProfile::Auto:glancelot::StorageProfile::Rotational);
+        if(automatic)scheduler.setPathOverride(bench.media.path(),glancelot::StorageDeviceType::Rotational);
+        QCOMPARE(int(scheduler.effectiveStorageType(bench.path("a.jpg"))),int(glancelot::StorageDeviceType::Rotational));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+        QCOMPARE(bench.applied,(QStringList{"fit","full"}));QCOMPARE(bench.overlaps,0);
+    }
+
+    // Nothing proves that both steps show the same contents, so a canvas must not go on drawing the first one.
+    void anUnprovenFullIsAnotherPicture() {
+        Bench bench;const auto go=bench.control.filePath("go");
+        QVERIFY(bench.start(Bench::large({{"sourceToken",""},{"tiers",QJsonObject{{"fit",QJsonObject{{"color","red"}}},{"full",QJsonObject{{"color","blue"},{"holdMarker",go}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg"),kDeadline);
+        const auto fit=bench.viewer->photo();QVERIFY(fit.isScaled());QVERIFY(write(go,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+        QVERIFY(!bench.viewer->photo().refines(fit));QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));
+    }
+
     void aPhotoTooSmallToPayIsDecodedOnce() {
         Bench bench;QVERIFY(bench.start({{"width",1200},{"height",900},{"scales",true}}));
         bench.viewer->open(bench.path("a.jpg"));
@@ -783,6 +860,40 @@ private slots:
         if(step)return;
         QVERIFY(!bench.viewer->copyImageBitmap());                          // asked again, it still copies no scaled picture
         QCOMPARE(clipboard->text(),QString("before"));QVERIFY(bench.viewer->status().startsWith("Nothing was copied"));
+    }
+
+    // There is memory again, but no decoder starts: the attempt is over before the copy goes on.
+    void aCopyWithoutADecoderLeavesTheClipboard() {
+        const quint64 whole=quint64(4096)*3072*4,fit=quint64(1024)*768*4;
+        auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
+        Bench bench;auto& ladder=DecodeLadder::instance();ladder.memoryLimit=whole*4;ladder.memoryRetryMs=600000;
+        const auto own=bench.control.filePath("own.exe");QVERIFY(QFile::copy(fixtureProgram(),own));bench.hooks.decoderProgram=own;
+        QVERIFY(bench.start(Bench::large()));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg")&&bench.viewer->imageTier()=="fit",kDeadline);
+        ladder.memoryLimit=whole*4+fit;
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(own)||QFile::remove(own),kDeadline);
+        bench.viewer->copyImageBitmap();
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.viewer->status().startsWith("Nothing was copied"),qPrintable(bench.viewer->status()),kDeadline);
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageFinal(),kDeadline);
+        QVERIFY(clipboard->image().isNull());QCOMPARE(clipboard->text(),QString("before"));
+    }
+
+    // The photo is loaded again while a copy waits, for example because its file changed. The user never left it.
+    void aCopyWaitsForThePhotoThatIsLoadedAgain() {
+        auto* clipboard=QGuiApplication::clipboard();clipboard->setText("before");
+        Bench bench;const auto go=bench.control.filePath("go");
+        QVERIFY(bench.start(Bench::large({{"color","red"},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg"),kDeadline);
+        QVERIFY(bench.viewer->copyImageBitmap());
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg"),kDeadline);
+        QVERIFY2(!bench.viewer->status().startsWith("Nothing was copied"),qPrintable(bench.viewer->status()));
+        QCOMPARE(clipboard->text(),QString("before"));
+        QVERIFY(write(go,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+        QCOMPARE(clipboard->image().size(),QSize(4096,3072));QVERIFY(bench.viewer->status().startsWith("Copied"));
     }
 
     // Too small for two steps, but there is memory for the scaled one only: that is better than no photo.
@@ -1016,6 +1127,40 @@ private slots:
         QSignalSpy paths(&manager,&DisplayManager::pinnedPathChanged);
         QTRY_VERIFY_WITH_TIMEOUT(manager.scaledHeld().isEmpty()&&bench.done("b.jpg"),kDeadline);
         QCOMPARE(manager.pinnedPath(),bench.path("a.jpg"));QCOMPARE(manager.presentationModeString(),QString("mirror"));QCOMPARE(paths.count(),0);
+    }
+
+    // Pinned at the first step, then its own full detail comes: they share the pixels, so both fit where two would not.
+    void aPinSurvivesItsOwnFullDetail_data() {
+        QTest::addColumn<QSize>("size");QTest::addColumn<int>("edge");
+        QTest::newRow("61 MP, view 1900")<<QSize(9504,6336)<<1900;QTest::newRow("61 MP, view 3840")<<QSize(9504,6336)<<3840;
+    }
+    void aPinSurvivesItsOwnFullDetail() {
+        QFETCH(QSize,size);QFETCH(int,edge);
+        Bench bench;DecodeLadder::instance().viewEdge=edge;const auto go=bench.control.filePath("go");
+        QVERIFY(bench.start({{"width",size.width()},{"height",size.height()},{"scales",true},{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",go}}}}}}));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.workers.size()==2,kDeadline);
+        QVERIFY(bench.viewer->pinReference());QVERIFY(bench.reference().isScaled());
+        QSignalSpy shed(bench.viewer->displayManager(),&DisplayManager::referenceShed);
+        QVERIFY(write(go,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+        QCOMPARE(bench.viewer->imageTier(),QString("full"));
+        QCOMPARE(shed.count(),0);QCOMPARE(bench.reference().pixels.size(),size);
+    }
+
+    // A pinned photo that the user zooms is decoded beside the photo on screen, but only with memory for both.
+    void aPinnedPhotoCountsTheOtherDecoders() {
+        const quint64 whole=quint64(4096)*3072*4;
+        Bench bench;const auto wait=bench.control.filePath("wait");
+        QVERIFY(bench.pinFitAndLeave({},{{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",wait}}}}}}));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("b.jpg")&&bench.decodeRunning()&&IoScheduler::instance().admittedBytes()>=qint64(whole),kDeadline);
+        QVERIFY(bench.held.isEmpty());
+        DecodeLadder::instance().memoryLimit=whole*6;                       // enough for either of them, not for both
+        ImageCanvas canvas;canvas.setSize({600,400});canvas.setPhoto(bench.reference());canvas.actualSize();
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.held.isEmpty()&&!bench.heldRunning(),kDeadline);
+        QVERIFY(bench.reference().isScaled());QVERIFY(bench.decodeRunning());
+        QVERIFY(write(wait,"1"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg")&&bench.viewer->imageTier()=="full"&&bench.referenceIsWhole(),kDeadline);
     }
 
     // Somebody who compares many photos with a pinned one steps all the time.

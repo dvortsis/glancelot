@@ -173,7 +173,8 @@ struct ViewerController::Private {
     bool refinementPending{};             // a Fit is on screen and the whole photo is still to come
     QString firstTierStatus;              // the status its Fit set; a newer message is never overwritten by the refinement
     enum class Step { First, FullInstead, Refine }; // FullInstead: the Fit failed before anything was shown
-    std::optional<glancelot::detail::DecodeClient::Result> earlyFull; // decoded beside its Fit, waiting for its turn
+    struct EarlyFull { quint64 generation; glancelot::detail::DecodeClient::Result result; };
+    std::optional<EarlyFull> earlyFull;                               // decoded beside its Fit, waiting for its turn
     std::optional<quint64> earlyWanted;                               // the Fit of this generation runs, and its Full may too
     QElapsedTimer currentSince;                                       // since the first tier of this generation was asked for
     std::optional<Step> earlyStep;                                    // the turn has come, and it is still being decoded
@@ -849,7 +850,7 @@ struct ViewerController::Private {
         });
         futureWatcher->setFuture(future);
     }
-    void fail(const QString& message) { trace(qPrintable("failure: "+message)); cancel(glancelot::perf::Failed); loading=false; imageReady=false; metadataModel.clear(); status=message; emit q->stateChanged(); heldChanged(); }
+    void fail(const QString& message) { trace(qPrintable("failure: "+message)); if(copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::None; cancel(glancelot::perf::Failed); loading=false; imageReady=false; metadataModel.clear(); status=message; emit q->stateChanged(); heldChanged(); }
     void observe(bool restart=false) {
         monitor->setScope(path.isEmpty()?displayPath(nav.snapshot().directory):QFileInfo(path).absolutePath(),path,restart);
     }
@@ -1123,6 +1124,9 @@ struct ViewerController::Private {
             if(IoScheduler::instance().admittedBytes()==0){QObject::disconnect(wake);resume();}
         });
     }
+    void finishCopy() {
+        if(copyRequest==CopyRequest::Waiting){copyRequest=CopyRequest::None;q->copyImageBitmap();}
+    }
     void reportDroppedCopy() {
         if(copyRequest!=CopyRequest::Dropped)return; // one that still waits for this photo goes on waiting
         copyRequest=CopyRequest::None;
@@ -1175,7 +1179,7 @@ struct ViewerController::Private {
         displayManager.updatePhoto(path, photo(), generation);
         if(!refine)observe();
         emit q->imageChanged(); emit q->stateChanged();
-        if(token==generation&&!refinementPending&&copyRequest==CopyRequest::Waiting){copyRequest=CopyRequest::None;q->copyImageBitmap();}
+        if(token==generation&&!refinementPending)finishCopy();
         if(token==generation)scheduleLookahead();
         if(token==generation&&refinementPending&&heldWanted)startWantedSoon();
         if(token==generation&&!refine)loadMetadata(path,token);
@@ -1185,7 +1189,7 @@ struct ViewerController::Private {
     // is refused, nobody hears of it: that step runs as if there had been none.
     void startEarlyFull(const QString& file,quint64 token) {
         if(earlyWanted!=token||token!=generation||earlyFull||fullClient.active()||heldClient.active()||!decodeClient.active()||
-           IoScheduler::instance().profile()==glancelot::StorageProfile::Rotational)return; // two readers slow a hard disk down
+           IoScheduler::instance().effectiveStorageType(file)==glancelot::StorageDeviceType::Rotational)return; // two readers slow a hard disk down
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Foreground};
         request.tier=wholeKey(file).tier;
         const auto over=[this,file,token]{
@@ -1207,7 +1211,7 @@ struct ViewerController::Private {
         handlers.decoded=[this,file,token](glancelot::detail::DecodeClient::Result result) {
             fullClient.stopDeadline();fullClient.acknowledge();
             if(result.pixels.isNull())return; // exited() follows
-            earlyFull=std::move(result);
+            earlyFull=EarlyFull{token,std::move(result)};
             if(earlyStep){const auto step=*std::exchange(earlyStep,std::nullopt);decode(file,token,true,step);}
         };
 #ifdef GLANCELOT_FS_WATCH_TESTING
@@ -1224,9 +1228,10 @@ struct ViewerController::Private {
     }
     // True if the whole photo that this step wants is there, and now shown, or on its way.
     bool takeEarlyFull(const QString& file,quint64 token,Step step) {
+        if(earlyFull&&earlyFull->generation!=token)earlyFull.reset(); // cancel() has done that already: never another photo's pixels
         if(earlyFull) {
-            auto result=std::move(*std::exchange(earlyFull,std::nullopt));
-            apply(std::move(result),token,wholeKey(file).source,step==Step::Refine,false);
+            auto early=std::move(*std::exchange(earlyFull,std::nullopt));
+            apply(std::move(early.result),token,wholeKey(file).source,step==Step::Refine,false);
             return true;
         }
         if(!fullClient.active())return false;
@@ -1375,6 +1380,7 @@ struct ViewerController::Private {
             if(token==generation)scheduleLookahead();
             if(token==generation)loadMetadata(path,token);
             if(token==generation&&refinementPending&&!decodeClient.active())decode(file,token,true,Step::Refine);
+            else if(token==generation&&!refinementPending)finishCopy();
         };
         handlers.decoded=[this,token,key,refine,refresh](glancelot::detail::DecodeClient::Result result) {
             apply(std::move(result),token,key.source,refine,refresh);
@@ -1795,7 +1801,8 @@ bool ViewerController::copyImageBitmap() {
         emit stateChanged();
         return false;
     }
-    if (d->shownBucket > 0 && !d->refinementPending && !d->retryDetail()) { // scaled, and there is no more to come
+    if (d->shownBucket > 0 && !d->refinementPending) d->retryDetail(); // the new attempt may be over when this returns
+    if (d->shownBucket > 0 && !d->refinementPending) { // scaled, and there is no more to come
         d->status = QCoreApplication::translate("Status", "Nothing was copied: %1").arg(d->detailRefused ? Private::noMemoryForFull() : Private::noFull());
         emit stateChanged();
         return false;
@@ -2033,7 +2040,9 @@ void ViewerController::open(const QString& value){
         }
     }
     d->removedPaths.clear();
+    const bool copyWaits=path==d->path&&d->copyRequest==Private::CopyRequest::Waiting;
     ++d->generation; d->cancel(); ++d->openSerial; // F015: a tab switch settles only on an image opened after it began
+    if(copyWaits)d->copyRequest=Private::CopyRequest::Waiting; // the photo that is loaded again is still the one to copy
     d->cacheReuseAllowed=fromNavigation;
     d->path=path;d->loading=true;d->imageReady=false;d->status=QCoreApplication::translate("Status","Opening %1…").arg(QFileInfo(path).fileName());
     d->observe(true);d->pendingObservation.reset();
