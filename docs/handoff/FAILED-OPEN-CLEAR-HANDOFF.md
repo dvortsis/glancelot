@@ -354,3 +354,42 @@ translation_coverage_ui              10 passed, 0 failed
 ```
 
 The other suites were not rerun on the merge. The hosted jobs run them; they were still queued when this was written.
+
+# After review round 3
+
+Review: `docs/verification/FAILED-OPEN-CLEAR-REVIEW-R3.md` on `claude/review-failed-open-r3`, of `58d84b7`. Tests and this document only; no product change and no new hook.
+
+| Finding | Test |
+| --- | --- |
+| 1 prefetching keeps the smaller allowance | `prefetchingKeepsTheSmallerAllowance`: a controller without a window, 200 MiB free (refused) and 8 GiB free (prefetched) |
+| 2 a refused open waits for a visible window | `eachRefusedPhotoStartsItsOwnRetries`: hidden, then minimised; no read, then it opens once the window is back |
+| 3 each refused photo starts at 2 s | The same case reads the retry timer's delay when the second photo's refusal is told |
+| 4 memory rows that ignored their figures alone | The figures are now set after the window, in all four cases |
+
+The test finds the retry timer by watching timer events: it is the one that went off after 2 s and then waits 5 s. The hidden and minimised checks set that timer off by hand instead of waiting.
+
+**Decision by the lead: retries use the larger allowance.** A retry reads the photo the user opened, so it may use what an opened photo may use. Only prefetching has the smaller allowance.
+
+## Fail-before evidence
+
+One change to the shipped code at a time:
+
+```
+prefetch asks as the opened photo     prefetchingKeepsTheSmallerAllowance(little free memory): 2 cached, expected 1
+no reloadTold in the memory branch    eachRefusedPhotoStartsItsOwnRetries: read while hidden
+no reset of reloadTries               eachRefusedPhotoStartsItsOwnRetries: 15000 ms, expected 2000
+the opened photo's part removed       largePhotosOpenReloadAndFollowEachOther(48 MP), run alone: refused
+```
+
+The second change stops at the hidden check, so the minimised one was not seen failing here. For a photo that changed on disk it was, see the follow-up above.
+
+## Test results
+
+Local, Windows, offscreen, unmodified product code.
+
+```
+failed_open_ui                   88 passed, 0 failed, 219.7 s on performance cores
+the seven memory rows, alone     each passed
+```
+
+A run without the performance-cores script on a busy PC took 297 s, also with 88 passed. The other suites were not rerun, because no product code changed.
