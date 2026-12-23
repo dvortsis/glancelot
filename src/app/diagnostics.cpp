@@ -50,9 +50,10 @@ namespace {
 constexpr char kFolderVariable[] = "GLANCELOT_DIAGNOSTICS_DIR", kVersionVariable[] = "GLANCELOT_DIAGNOSTICS_VERSION"; // app to decoder
 constexpr char kCrashVariable[] = "GLANCELOT_TEST_CRASH";       // tests only: "<app|decoder>:<kind>"
 constexpr int kMaxQueued = 1000, kMaxMessageChars = 4000, kMaxLoggedChars = 1000;
-// Per process: a burst, then a steady rate. The same message again within the time counts as left out.
-constexpr double kLineBurst = 100, kLinesPerSecond = 10;
-constexpr std::chrono::seconds kRepeatTime{10};
+constexpr qsizetype kMaxQueuedChars = 2 * 1024 * 1024; // more than a log can hold
+constexpr int kRecentLines = 50;          // the newest lines over the limit, kept for a crash or a quiet moment
+constexpr int kRepeatMs = 10000;          // the same message again within this time counts as left out
+constexpr int kHeldBackMs = 1000, kPollMs = 20;
 constexpr int kMaxFailures = 5;           // then this process stops logging
 constexpr qint64 kCrashReserve = 1024;    // room that ordinary lines leave for the crash line
 constexpr int kCrashFlushMs = 250, kCrashFileMs = 5000;
@@ -108,6 +109,17 @@ std::int64_t nowMilliseconds() {
 #else
     timespec time{};
     clock_gettime(CLOCK_REALTIME, &time);
+    return std::int64_t(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
+#endif
+}
+
+// For durations.
+std::int64_t steadyMilliseconds() {
+#ifdef Q_OS_WIN
+    return std::int64_t(GetTickCount64());
+#else
+    timespec time{};
+    clock_gettime(CLOCK_MONOTONIC, &time);
     return std::int64_t(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
 #endif
 }
@@ -174,7 +186,23 @@ struct CrashSetup {
 };
 CrashSetup crashSetup;
 std::atomic<void (*)()> testWriter{};
-std::atomic<int> pendingLines{}; // queued or being written
+std::atomic<int> pendingLines{}; // queued or being written, and one for lines that are held back
+std::atomic<bool> writeNow{};    // the log thread looks at it every kPollMs while it holds lines back
+
+// Lets the log thread write what it has, the newest lines over the limit included. A flag, because a signal handler can't
+// wake a thread in a safe way.
+void waitForLog() {
+    writeNow = true;
+    const auto end = steadyMilliseconds() + kCrashFlushMs;
+    while (pendingLines.load() > 0 && steadyMilliseconds() < end) {
+#ifdef Q_OS_WIN
+        Sleep(5); // sleep-ok: the log thread is still running
+#else
+        const timespec pause{0, 5000000};
+        nanosleep(&pause, nullptr); // sleep-ok: the log thread is still running
+#endif
+    }
+}
 
 // <folder>/<name>, for names made of ASCII only.
 struct CrashPath {
@@ -245,7 +273,10 @@ HANDLE openTemporaryFile(CrashName& chosen) {
     for (int i = 0; i < crashSetup.files; ++i) {
         chosen = CrashName(i, true);
         const HANDLE file = CreateFileW(CrashPath(chosen.data).data, GENERIC_WRITE | DELETE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE) return file;
+        if (file == INVALID_HANDLE_VALUE) continue;
+        // What a stopped process left behind. One that is still being written can't be deleted.
+        for (int j = i + 1; j < crashSetup.files; ++j) DeleteFileW(CrashPath(CrashName(j, true).data).data);
+        return file;
     }
     return INVALID_HANDLE_VALUE;
 }
@@ -461,7 +492,7 @@ bool writeMinidump(HANDLE file) {
 }
 
 void writeCrash() {
-    for (int waited = 0; pendingLines.load() > 0 && waited < kCrashFlushMs; waited += 5) Sleep(5); // sleep-ok: the log thread is still running
+    waitForLog();
     makeFolders(crashSetup.folder);
     CrashName name(0, true);
     const HANDLE file = openTemporaryFile(name);
@@ -655,12 +686,15 @@ template <size_t N> bool addAddress(Text<N>& out, std::uintptr_t address) {
 NativeChar temporaryPath[sizeof(CrashPath)];
 
 // Another process may be writing one as well, so there is a name for each slot. One that is left over from a process
-// that was killed is used again after a minute, long after the time limit.
+// that was stopped is removed after a minute, long after the time limit.
 int openTemporaryFile() {
     for (int i = 0; i < crashSetup.files; ++i) {
         const CrashPath path(CrashName(i, true).data);
         struct stat info{};
         if (stat(path.data, &info) == 0 && info.st_mtim.tv_sec < nowMilliseconds() / 1000 - 60) unlink(path.data);
+    }
+    for (int i = 0; i < crashSetup.files; ++i) {
+        const CrashPath path(CrashName(i, true).data);
         const int file = open(path.data, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
         if (file < 0) continue;
         std::memcpy(temporaryPath, path.data, sizeof(path.data));
@@ -695,10 +729,7 @@ const char* crashReason(int signal) {
 }
 
 void writeCrash(int signal, const siginfo_t* info, const ucontext_t* context) {
-    for (int waited = 0; pendingLines.load() > 0 && waited < kCrashFlushMs; waited += 5) {
-        const timespec pause{0, 5000000};
-        nanosleep(&pause, nullptr); // sleep-ok: the log thread is still running
-    }
+    waitForLog();
     std::uintptr_t instruction = 0, stack = 0;
 #if defined(__x86_64__)
     instruction = std::uintptr_t(context->uc_mcontext.gregs[REG_RIP]);
@@ -843,6 +874,13 @@ bool opensAt(QStringView text, qsizetype at) {
     return QStringView(u"\"'`([<").contains(text[at - 1]) && (at == 1 || text[at - 2].isSpace());
 }
 
+// Windows allows no ":" and "\\" in a name, so what follows them there is a path. Elsewhere they can be anywhere in one.
+#ifdef Q_OS_WIN
+constexpr bool kWindowsNames = true;
+#else
+constexpr bool kWindowsNames = false;
+#endif
+
 struct Place { bool found = false; qsizetype start = -1; }; // start -1: it is unclear where the name starts
 
 // Whether a path, address or file name shows itself at `at`: by a separator, a drive, percent-encoding or an extension.
@@ -850,12 +888,20 @@ Place placeAt(QStringView text, qsizetype at) {
     const QChar c = text[at];
     if (isSlash(c)) {
         qsizetype start = at;
+        bool certain = kWindowsNames || c == u'/';
         if (at > 0 && text[at - 1] == u'~') start = at - 1;
-        if (at > 0 && text[at - 1] == u':') // the scheme of a web or file address
-            for (start = at - 1; start > 0 && (isWordCharacter(text[start - 1]) || text[start - 1] == u'-'); --start) {}
-        return {true, opensAt(text, start) ? start : -1};
+        if (at > 0 && text[at - 1] == u':') { // the scheme of a web or file address
+            for (start = at - 1; start > 0 && isWordCharacter(text[start - 1]); --start) {}
+            const auto scheme = text.mid(start, at - 1 - start);
+            certain = false;
+            for (const auto known : {u"file", u"http", u"https", u"image", u"qrc"}) certain = certain || scheme == QStringView(known);
+        }
+        return {true, certain && opensAt(text, start) ? start : -1};
     }
-    if (c.isLetter() && at + 2 < text.size() && text[at + 1] == u':' && !text[at + 2].isSpace() && opensAt(text, at)) return {true, at};
+    // A drive. Without a separator after it, it could as well be in the middle of a name ("plan B:final").
+    if (c.isLetter() && at + 2 < text.size() && text[at + 1] == u':' && !text[at + 2].isSpace() && text[at + 2] != u':'
+        && (at == 0 || !isWordCharacter(text[at - 1])))
+        return {true, kWindowsNames && isSlash(text[at + 2]) && opensAt(text, at) ? at : -1};
     const auto isHex = [&](qsizetype i) { return i < text.size() && QStringView(u"0123456789abcdefABCDEF").contains(text[i]); };
     if (c == u'%' && isHex(at + 1) && isHex(at + 2)) return {true, -1};
     // Any extension with a letter in it, so every format the app opens, now or later, and those it doesn't. Not "6.8.3".
@@ -870,12 +916,12 @@ qsizetype builtInFileEnd(QStringView text, qsizetype at) {
     if (!text.mid(at).startsWith(u"qrc:/")) return 0;
     qsizetype end = at + 4;
     while (end < text.size() && (isWordCharacter(text[end]) || QStringView(u"/.-").contains(text[end]))) ++end;
+    if (text.mid(at, end - at).contains(u"..")) return 0;
     if (!QFileInfo(u':' + text.mid(at + 4, end - at - 4).toString()).isFile()) return 0;
     for (qsizetype i = end; i < text.size() && (text[i] == u':' || text[i].isDigit()); ++i) if (text[i].isDigit()) end = i + 1;
     return end;
 }
 
-// ---- The log ----
 // ---- The log ----
 
 struct Entry {
@@ -883,9 +929,8 @@ struct Entry {
     QByteArray category;
     QString text;
     std::int64_t time;
+    quint64 number; // the order they came in
 };
-
-using Clock = std::chrono::steady_clock;
 
 // The app and the decoder have a log each, so a decoder that fails over and over can't push out the app's lines.
 LogLimits logLimits(Process process) { return process == Process::App ? LogLimits{} : LogLimits{512 * 1024, 2}; }
@@ -896,12 +941,17 @@ struct State {
     std::mutex mutex;
     std::condition_variable changed, idle;
     QList<Entry> queue;
+    qsizetype queuedChars{};
+    // Held back by the limits: the newest lines, and the number of those that are gone.
+    QList<Entry> recent;
     quint64 leftOut{};
-    Clock::time_point countTime; // when the line with that count is due
+    bool holding{};              // one of the two isn't empty
+    std::int64_t countTime{};    // when the line with that number is due
+    std::int64_t lastHeldBack{};
     int flushing{};
-    // The limits on lines and on repeats
-    double allowance = kLineBurst;
-    Clock::time_point lastMessage, lastLine;
+    quint64 messages{};
+    detail::LineLimit limit;
+    std::int64_t lastTime{};     // of the last message that wasn't a repeat
     QtMsgType lastType{};
     QByteArray lastCategory;
     QString lastText;
@@ -916,7 +966,9 @@ thread_local bool onLogThread = false;
 
 void stopLogging(State* s) {
     s->stopped = true;
+    s->holding = false;
     s->leftOut = 0;
+    s->recent.clear();
     pendingLines = 0;
     s->queue.clear();
     s->idle.notify_all();
@@ -952,25 +1004,44 @@ void logThread(State* s) {
     int failures = 0;
     std::unique_lock lock(s->mutex);
     for (;;) {
-        // The count of lines left out waits for its time, so that a flood gets one such line a second.
-        const auto countDue = [s] { return s->leftOut > 0 && (s->flushing > 0 || Clock::now() >= s->countTime); };
-        while (s->queue.isEmpty() && !countDue()) {
-            if (s->leftOut > 0) s->changed.wait_until(lock, s->countTime); else s->changed.wait(lock);
+        const auto hurry = [s] { return s->flushing > 0 || writeNow; };
+        while (s->queue.isEmpty() && !(s->holding && (hurry() || steadyMilliseconds() >= s->countTime))) {
+            if (s->holding) s->changed.wait_for(lock, std::chrono::milliseconds(kPollMs)); else s->changed.wait(lock);
         }
-        const auto batch = std::exchange(s->queue, {});
-        const auto leftOut = countDue() ? std::exchange(s->leftOut, 0) : 0;
+        auto batch = std::exchange(s->queue, {});
+        s->queuedChars = 0;
+        int finished = int(batch.size());
+        // During a flood, one line a second with the number left out. When it is over, and before a crash, the newest lines.
+        quint64 leftOut = 0;
+        QList<Entry> recent;
+        if (const auto now = steadyMilliseconds(); s->holding && (hurry() || now >= s->countTime)) {
+            leftOut = std::exchange(s->leftOut, 0);
+            s->countTime = now + kHeldBackMs;
+            if (hurry() || now - s->lastHeldBack >= kHeldBackMs) recent = std::exchange(s->recent, {});
+            if (s->recent.isEmpty()) { s->holding = false; ++finished; }
+        }
         lock.unlock();
         bool written = false;
         try {
+            // In the order they came. The number goes where the lines are missing.
+            qsizetype firstRecent = batch.size();
+            if (!recent.isEmpty()) {
+                firstRecent = std::lower_bound(batch.cbegin(), batch.cend(), recent.first(),
+                    [](const Entry& a, const Entry& b) { return a.number < b.number; }) - batch.cbegin();
+                batch += recent;
+                std::sort(batch.begin() + firstRecent, batch.end(), [](const Entry& a, const Entry& b) { return a.number < b.number; });
+            }
             QList<QByteArray> lines;
             lines.reserve(batch.size() + 2);
             const auto note = [&](const QString& text) {
                 lines.append(formatLine(s->process, QtInfoMsg, "glancelot.diagnostics", batch.isEmpty() ? nowMilliseconds() : batch.first().time, text));
             };
-            if (first) note(QStringLiteral("Glancelot %1(Qt %2, %3, %4)").arg(crashSetup.version[0] ? QString::fromLatin1(crashSetup.version) + u' ' : QString(),
+            if (first && (leftOut || !batch.isEmpty())) note(QStringLiteral("Glancelot %1(Qt %2, %3, %4)").arg(crashSetup.version[0] ? QString::fromLatin1(crashSetup.version) + u' ' : QString(),
                 QString::fromLatin1(qVersion()), QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture()));
-            for (const auto& entry : batch) lines.append(formatLine(s->process, entry.type, entry.category, entry.time, reducePaths(entry.text)));
-            if (leftOut) note(QStringLiteral("%1 lines left out").arg(leftOut));
+            for (qsizetype i = 0; i <= batch.size(); ++i) {
+                if (leftOut && i == firstRecent) note(QStringLiteral("%1 lines left out").arg(leftOut));
+                if (i < batch.size()) lines.append(formatLine(s->process, batch[i].type, batch[i].category, batch[i].time, reducePaths(batch[i].text)));
+            }
             written = file.append(lines);
         } catch (...) {} // out of memory: lose the lines, not the app
         if (written) first = false;
@@ -980,7 +1051,7 @@ void logThread(State* s) {
             stopLogging(s);
             return;
         }
-        pendingLines -= int(batch.size()) + (leftOut > 0);
+        pendingLines -= finished;
         s->idle.notify_all();
     }
 }
@@ -988,24 +1059,34 @@ void logThread(State* s) {
 void enqueue(State* s, QtMsgType type, const char* category, const QString& text) {
     const std::lock_guard lock(s->mutex);
     if (s->stopped) return;
-    const auto now = Clock::now();
+    const auto now = steadyMilliseconds();
     const QByteArray name = category ? category : "default";
-    s->allowance = std::min(kLineBurst, s->allowance + kLinesPerSecond * std::chrono::duration<double>(now - s->lastMessage).count());
-    s->lastMessage = now;
-    const bool repeated = now - s->lastLine < kRepeatTime && type == s->lastType && name == s->lastCategory && text == s->lastText;
-    if (repeated || s->allowance < 1 || s->queue.size() >= kMaxQueued) {
-        if (++s->leftOut > 1) return;
-        s->countTime = now + std::chrono::seconds(1);
-    } else {
+    const bool important = type == QtCriticalMsg || type == QtFatalMsg;
+    const bool repeated = !important && s->lastTime && now - s->lastTime < kRepeatMs && type == s->lastType && name == s->lastCategory && text == s->lastText;
+    // Errors have no limit but memory: by then the log couldn't hold them all anyway. A fatal message always gets through.
+    const bool accepted = type == QtFatalMsg || (important ? s->queuedChars < kMaxQueuedChars
+        : !repeated && s->queue.size() < kMaxQueued && s->limit.take(now));
+    if (!repeated) {
         // Names are removed from the whole message; a cut before that could take away what shows that it holds one.
-        s->queue.append({type, name, text.size() > kMaxMessageChars ? reducePaths(text).left(kMaxMessageChars) : text, nowMilliseconds()});
-        s->allowance -= 1;
-        s->lastLine = now;
+        const bool isLong = text.size() > kMaxMessageChars;
+        (accepted ? s->queue : s->recent).append({type, name, isLong ? reducePaths(text).left(kMaxMessageChars) : text, nowMilliseconds(), ++s->messages});
+        s->lastTime = now;
         s->lastType = type;
         s->lastCategory = name;
-        s->lastText = text.size() > kMaxMessageChars ? QString() : text;
+        s->lastText = isLong ? QString() : text;
     }
-    ++pendingLines;
+    if (accepted) {
+        s->queuedChars += s->queue.last().text.size();
+        ++pendingLines;
+    } else {
+        if (repeated) ++s->leftOut;
+        else if (s->recent.size() > kRecentLines) { s->recent.removeFirst(); ++s->leftOut; }
+        s->lastHeldBack = now;
+        if (s->holding) return;
+        s->holding = true;
+        s->countTime = now + kHeldBackMs;
+        ++pendingLines;
+    }
     if (!s->threadStarted) {
         s->threadStarted = true;
         try { std::thread(logThread, s).detach(); }
@@ -1018,15 +1099,14 @@ void onMessage(QtMsgType type, const QMessageLogContext& context, const QString&
     State* s = state;
     if (s->previous) s->previous(type, context, text);
     if (onLogThread) return;
-    if (s->verbose || (type != QtDebugMsg && type != QtInfoMsg)) {
+    // Qt's own details can hold names that no rule recognises, such as a window's title.
+    const bool detail = type == QtDebugMsg || type == QtInfoMsg;
+    if (!detail || (s->verbose && context.category && std::strncmp(context.category, "glancelot.", 10) == 0)) {
         try { enqueue(s, type, context.category, text); } catch (...) {}
     }
-    if (type == QtFatalMsg) {
-        detail::flush(kCrashFlushMs);
 #ifdef Q_OS_WIN
-        recordAbort(); // qFatal() ends the process right after this, past every handler
+    if (type == QtFatalMsg) recordAbort(); // qFatal() ends the process right after this, past every handler
 #endif
-    }
 }
 
 void setVariable(const char* name, const QString& value) {
@@ -1172,6 +1252,14 @@ Session::~Session() {
 }
 
 namespace detail {
+bool LineLimit::take(qint64 now) {
+    allowance = std::min(kBurst, allowance + kPerSecond * double(now - last) / 1000);
+    last = now;
+    if (allowance < 1) return false;
+    allowance -= 1;
+    return true;
+}
+
 bool flush(int milliseconds) {
     State* s = state;
     if (!s) return true;

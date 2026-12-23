@@ -23,7 +23,8 @@ enum class Process { App, Decoder };
 
 // One per process, at the top of main(). It adds the log to Qt's message handler (what the console prints stays the same) and
 // installs the crash handler. The app keeps its files in <configDirectory>/diagnostics and passes that folder to the
-// decoder through the environment. A decoder that no app started writes nothing.
+// decoder through the environment. A decoder that no app started writes nothing. Debug and information messages reach the
+// log only from the categories above.
 class Session {
 public:
     explicit Session(Process process, const QString& configDirectory = {});
@@ -63,6 +64,15 @@ inline constexpr int kDecoderCrashFiles = 3;
 inline constexpr qint64 kMaxCrashFileBytes = 2 * 1024 * 1024;
 
 namespace detail {
+// How many lines a process may write: a burst, then a steady rate. Time in milliseconds, from any start.
+class LineLimit {
+public:
+    static constexpr double kBurst = 100, kPerSecond = 10;
+    bool take(qint64 now);
+private:
+    double allowance = kBurst;
+    qint64 last = 0;
+};
 bool flush(int milliseconds);
 // Test seams: replace the step that writes the crash file, and crash on purpose. `kind` is access, abort, fatal, throw
 // or overflow, and the call returns only for an unknown kind.

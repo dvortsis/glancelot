@@ -24,7 +24,7 @@ In safe mode the settings folder is a temporary one, so your own folder stays un
 | `decoder-crash-1` to `decoder-crash-3` | 2 MiB each, the oldest is replaced |
 | `glancelot.log.lock`, `decoder.log.lock` | empty; they let several windows share a log |
 
-Crash files end in `.dmp` on Windows and `.txt` on Linux. All of it together stays within 19 MiB. While a crash file is written its name ends in `.tmp`. It takes the place of the oldest one only when it is complete.
+Crash files end in `.dmp` on Windows and `.txt` on Linux. All of it together stays within 19 MiB. While a crash file is written its name ends in `.tmp`. It takes the place of the oldest one only when it is complete. If the process is stopped before that, the unfinished file can stay, on top of those 19 MiB. The next crash of the same program removes it, on Linux once it is a minute old.
 
 If the folder can't be written, because the disk is full or the folder is read-only, Glancelot carries on without a log.
 
@@ -38,19 +38,19 @@ If the folder can't be written, because the disk is full or the folder is read-o
 
 It takes the messages of Glancelot, of Qt and of the interface files. The first line of each process that writes anything gives the version of Glancelot, Qt and the operating system.
 
-A process writes at most 100 lines at once and 10 a second after that. The same message again within 10 seconds is not written. A line such as `49 lines left out` gives the number.
+A process writes at most 100 warnings at once and 10 a second after that. The same warning again within 10 seconds is not written. Of the warnings over the limit, the newest 50 are kept in memory. They are written when the flood is over, when Glancelot closes, and before a crash, so the last lines are there when they matter. A line such as `49 lines left out` gives the number of those that are missing. Errors and the text of a crash are always written.
 
-Only warnings and worse are written. For more detail, start Glancelot with the environment variable `QT_LOGGING_RULES` set, for example to `glancelot.*=true`. The console then shows the same extra messages.
+Only warnings and worse are written. For more detail, start Glancelot with the environment variable `QT_LOGGING_RULES` set, for example to `glancelot.*=true`. The log then takes the details of Glancelot's own categories. Details from Qt can hold names that no rule recognises, such as the title of the window with the folder in it. They only go to the console, whatever the variable says.
 
 ### Names and folders
 
 In doubt, Glancelot removes too much. Nothing that could be a name is kept, even when part of the message is lost with it:
 
 - The text ends at the first path, web address or thumbnail address in it: `Cannot open C:/Users/Ann/a.jpg: denied` becomes `Cannot open [rest removed]`.
-- When it isn't clear where the name starts, the whole text goes, and the line says `[text removed]`. That is so for a file name without a folder, a relative path and percent-encoded text. Time, program, level and category stay.
+- When it isn't clear where the name starts, the whole text goes, and the line says `[text removed]`. That is so for a file name without a folder, a relative path, a colon in the middle of a name (`plan B:final`), an address of an unknown kind and percent-encoded text. On Linux it is also so for `\` and for a drive such as `C:`, because a name can hold them there. Time, program, level and category stay.
 - A file name is anything with a dot and an extension that has a letter in it, so every photo format counts, and other files too.
 - The check covers the whole message, line breaks included, before a long one is cut at 1,000 characters.
-- Only files built into Glancelot keep their place, such as `qrc:/qt/qml/Glancelot/ui/Main.qml:12:5`.
+- Only files built into Glancelot keep their place, such as `qrc:/qt/qml/Glancelot/ui/Main.qml:12:5`. An address with `..` in it doesn't count as one.
 
 A name without an extension and without a folder (`Paris`) can't be told from ordinary text and is not removed. Nor is the part before the space when a relative folder name ends in a space (`Paris /x`).
 
