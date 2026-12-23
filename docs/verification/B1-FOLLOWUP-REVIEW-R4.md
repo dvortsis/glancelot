@@ -115,10 +115,11 @@ The author's stand-alone tests, 34 passed unchanged.
 | Ticks change when the cursor goes to the photo | caught |
 | The placement doesn't look for the opened photo | caught |
 | The entered folder is noted before the navigation clears it | caught, 3 failures |
+| An opening doesn't move the grid's cursor | caught, 5 failures |
 | The grid goes to the photo outside the Both view too | **survives**; only the cursor's place in Grid view changes |
 | Changing to Both doesn't start the preview's timer | **survives**; by reading, the grid's listing starts it as well |
 
-Six more were planned and dropped when a full gate needed the PC.
+Five more were planned and dropped when a full gate needed the PC.
 
 ## Merging with other branches
 
