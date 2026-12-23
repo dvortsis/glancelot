@@ -100,3 +100,159 @@ None.
 - **Position of a scaled JPEG.** If the width or height is not a multiple of eight, the Fit is out of place by up to one pixel at the far side (measured: 0.47 pixels for 3997 by 2999 at 2048). Nobody sees it with the ladder off. Part 2 corrects it, and has the test.
 - **Merging.** `git merge-tree` against `main` is clean. Conflicts are expected with PR 55 (`CMakeLists.txt`, `viewer_controller.cpp`), PR 58 (`CMakeLists.txt`, `src/worker/main.cpp`) and PR 61 (`src/worker/main.cpp`), and with PRs 24, 27, 66 and 68 in `CMakeLists.txt` only. PR 24 and 27 also conflict in `cmake/ViewerSources.cmake`, and PR 12 in `ui/PhotoGrid.qml`; this branch does not touch either file, so those conflicts come from `main`.
 - **Not run:** the full gate, and anything on a hard disk or on a real camera's files. All photos were generated.
+
+## Part 2: a photo at the size of the window first (PR 69)
+
+- **Branch:** `claude/d1a-fit-first`, stacked on `claude/d1a-decode-tier` at `b82a48d`. Code and tests as of `e6ba1be`; what follows it only adds this document.
+- **What the user sees:** a large JPEG or RAW preview appears at the size of the window, then its full detail arrives without a visible change. Zooming past the first picture sharpens it in place.
+
+### What it does
+
+1. The ladder is on. A JPEG with at least twice the pixels that the window needs, and the JPEG inside a RAW file, come in two steps. Everything else is decoded once, as before.
+2. The canvas measures zoom, position and rotation in pixels of the photo, not of the picture it holds. It keeps the first picture as long as that has a pixel for every physical pixel on screen, and takes the full one in the next frame when it does not: zoom, loupe, rotation, a larger window, a denser monitor.
+3. The full decode runs beside the first step, once the photo has been the current one for 150 ms, if there is memory for both and the photo is not on a hard disk. Otherwise it runs after the first step. A step to another photo cancels both.
+4. Copying the picture waits for full detail and says so. If the user moves on or full detail fails, nothing is copied and the status says why.
+5. If memory is short, the scaled photo stays, the status says why, and the viewer tries again by itself.
+6. Pixels over 8 MiB are copied out of the decoder's buffer on a thread of their own.
+
+### Files
+
+Against the grant (`git diff --name-only b82a48d..`): the canvas files, `display_manager.cpp`, the three header additions, the image binding in `ui/Main.qml`, the translations and Amendment 2 were granted by the lead's answers; the rest is in the packet. `src/app/decode_ladder.hpp` is explained in part 1. `tests/picture_compare.hpp` and `tests/photo_canvas_tests.cpp` are new.
+
+The old `image` property of the viewer is gone; its only user in QML was the binding in `Main.qml`. The C++ accessor `image()` stays: copying, the first-frame trace in `app/main.cpp` and tests use it.
+
+### No visible jump
+
+Position, flat colour and edges are measured apart, because only edges may differ between two ways of scaling.
+
+| Pair | Largest shift | Flat areas | Largest change of a 16 by 16 pixel block |
+| --- | --- | --- | --- |
+| Real decoder, JPEG scaled to 1024 or 2048 against the full decode scaled down; three sizes, all eight EXIF orientations | 0.016 pixel | 0 of 255 | not limited |
+| Canvas at 100, 125 and 200 %, photo filling the window, upright and turned | 0.012 pixel | 0 | 4 |
+| Canvas at the moment of the swap, zoom 0.51, 0.75 and 1.0, at 100, 125 and 200 % | 0.010 pixel | 0 | 4 |
+| Real decoder and real canvas together, 24 MP JPEG and 45 MP RAW, at rest | the same picture, bit for bit | | 0 |
+| The same, zoomed in at the moment of the swap | seen side by side: no shift | | 1 |
+
+Limits in the tests: a quarter of a physical pixel, 1 of 255, and 10 (20 when zoomed) for a block. The canvas test also shows that a shift by one pixel is measured as one pixel.
+
+This found a real shift: for a JPEG whose sides are not multiples of eight, the codec rounds the scaled size up, so the picture was 0.47 pixels off at the far side at 2048 (3997 by 2999). The decoder now corrects it, in all eight orientations.
+
+If a file's identity can't be proven, as with a file that has several hard links or lies on some network drives, the full picture replaces the first at once, even at rest: it might show other contents. It has the same place and colour, and slightly different edges.
+
+### Numbers
+
+In the viewer controller, from opening a photo to its pixels being ready to draw. Generated photos in the disk cache, gate lock held, performance cores, the ways in alternation, memory allowance fixed. Medians of 5 in ms, lowest and highest in brackets.
+
+| Photo, longest side of the view | Before (one full decode) | First step | Full, one after the other | Full, side by side |
+| --- | --- | --- | --- | --- |
+| 12 MP, 2048 | 326 (306-336) | 224 (200-231) | 521 (497-644) | 379 (366-402) |
+| 24 MP, 3840 | 422 (374-501) | 316 (259-368) | 757 (678-801) | 497 (435-572) |
+| 24 MP, 2048 | 548 (472-624) | 248 (194-271) | 727 (686-787) | 569 (531-621) |
+| 48 MP, 3840 | 825 (738-915) | 426 (388-509) | 1241 (1151-1360) | 828 (760-940) |
+| 48 MP, 2048 | 883 (855-903) | 353 (338-459) | 1213 (1189-1238) | 1079 (992-1153) |
+| RAW with 45 MP JPEG, 3840 | 670 (625-823) | 378 (352-466) | 1129 (985-1296) | 814 (759-1006) |
+| RAW with 45 MP JPEG, 2048 | 827 (815-870) | 324 (285-334) | 1118 (1085-1197) | 918 (910-939) |
+
+A 12 MP JPEG in a 3840 view is decoded once, as before. The last two columns were measured without the settling time. The first step is 6 % faster to 9 % slower side by side than one after the other; the table shows it side by side.
+
+**Settling time** (another run: time to full detail at a view of 3840; then the processor time of twenty steps through 24 MP photos at a view of 2048, median of 2):
+
+| Settling time | 24 MP | 48 MP | RAW 45 MP | Step every 170 ms | Step every 250 ms | Step every 400 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 477 (440-665) | 866 (769-1276) | 747 (695-892) | 7.1 s, 78 processes | 11.2 s, 80 | 17.4 s, 80 |
+| **150 ms** | 597 (505-702) | 888 (860-1264) | 828 (774-928) | 6.0 s, 42 processes | 9.5 s, 80 | 15.3 s, 80 |
+| 250 ms | 681 (602-871) | 1054 (944-1208) | 932 (884-1038) | 6.1 s, 40 processes | 8.1 s, 40 | 12.8 s, 80 |
+| 350 ms | 779 (742-975) | 1140 (1022-1389) | 1082 (1008-1159) | 5.8 s, 40 processes | 8.2 s, 40 | 10.8 s, 62 |
+
+The lowest count of processes, 40, is two per step; each full decode seems to add up to two. At a view of 2048 the times of this run spread too widely to compare 0 with 150 ms.
+
+**A decoder started ahead of time** was built and measured, and is not in this pull request (packet DECODER-AHEAD). The code is in this branch's history: `c26dbad` is the last commit that has it. First step, without it and with it:
+
+| Photo | View of 3840 | View of 2048 |
+| --- | --- | --- |
+| 12 MP | 273 (217-321), 183 (171-220) | 191 (147-214), 114 (103-145) |
+| 24 MP | 346 (267-362), 274 (235-308) | 206 (204-325), 150 (123-174) |
+| 48 MP | 451 (428-461), 391 (347-401) | 248 (243-305), 215 (191-226) |
+| RAW with 24 MP JPEG | 327 (297-462), 265 (260-313) | 204 (175-251), 126 (116-165) |
+
+Full detail stays within 24 ms, except where the photo is decoded once anyway. The memory that a waiting decoder holds was not measured.
+
+**Interface thread:** the longest pause while a photo opens (medians of all runs) is 11 to 13 ms for 12 MP, 20 to 32 ms for 24 MP and 39 to 63 ms for 48 MP. Copying the pixels there took about 95 ms at 48 MP. What is left may be the release of the large buffers; that was not looked into.
+
+### Test output
+
+Built and run on Windows at `e6ba1be`, offscreen, one program at a time:
+
+```
+decode_tier_tests           Totals: 84 passed, 0 failed, 0 skipped, 0 blacklisted, 151442ms
+photo_canvas_tests          Totals: 23 passed, 0 failed, 0 skipped, 0 blacklisted, 5780ms
+decode_client_tests         Totals: 16 passed, 0 failed, 0 skipped, 0 blacklisted, 12698ms
+cache_tests                 Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 11194ms
+late_baseline_tests         Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 2315ms
+fs_watch_tests              Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 137848ms
+monitor_output_tests        Totals: 40 passed, 0 failed, 2 skipped, 0 blacklisted, 2677ms
+canvas_tests                Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 10ms
+reference_pin_tests         Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 67264ms
+resource_ledger_tests       Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 243ms
+acceptance_tests            Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 12217ms
+monitor_customization_tests Totals: 36 passed, 0 failed, 0 skipped, 0 blacklisted, 9520ms
+window_slot_tests           Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 50004ms
+format_tests                Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 13863ms
+```
+
+No baseline failures in these programs. The hosted jobs run the whole suite on the pull request.
+
+### Fail-before evidence
+
+Twenty-seven protections were taken out one at a time, and every one was noticed. The first twenty-two ran shortly before `e6ba1be`, with the experiment still in the code; the last five, for the points that had not been noticed at first and the position of the JPEG, after it was gone.
+
+| Taken out | First test that failed |
+| --- | --- |
+| The rules of part 1 that still apply (output floor, refresh waits, tier in `probe`, bucket limit in `probe`, only a scaled request may be raised, the codec must scale, live session, protocol) | eight tests, as in part 1 |
+| Correction of the scaled JPEG's position | `aScaledDecodeStaysInPlace` (8 rows) |
+| The side it is measured from when the photo is turned | `aScaledDecodeStaysInPlace` (4 rows) |
+| Full waits for the settling time, beside the first step | `fullWaitsForTheSettlingTime`, `quickStepsStartNoFull` |
+| Full waits for the settling time, after the first step | `quickStepsStartNoFull` (both ways) |
+| Memory for both decodes at once | `besideOnlyWithMemoryForBoth` |
+| A step cancels the full decode | `besideAStepAwayLeavesNothing` |
+| First step without memory for the whole photo | `aSmallAllowanceStillShowsAPhoto` |
+| Message when zooming without memory for full detail | `fullDetailRefusedForMemoryIsSaidAndTriedAgain` |
+| Trying again when there is memory | `fullDetailComesByItselfOnceThereIsMemory` |
+| RAW preview in two steps | `aLargeRawPreviewComesInTwoSteps` |
+| Copying waits for full detail | `copyWaitsForFullDetail` |
+| No copy when there is no full detail | `aCopyThatNeverGetsFullDetailLeavesTheClipboard` |
+| A waiting copy survives a late check of the file | `aLateBaselineRefreshesWithoutGoingDown` |
+| A replaced session never delivers its pixels | `aReplacedSessionNeverDeliversItsCopy` |
+| Both steps count as the same contents | `fitFirstThenFull` |
+| The canvas keeps its picture at rest | `theSwapDoesNotShow` (6 rows) |
+| The canvas takes the full picture when zoomed | `zoomTakesTheFullPhoto` (9 rows) |
+| The view carries over within a photo | `theLoupeStaysOpen` |
+| Changed contents are drawn at once | `changedContentsShowAtOnce` |
+
+Four were not noticed at first. Two tests were made stricter, and one check that the code made twice is now made once. The fourth test had a wrong premise: `QImageWriter` turns the pixels and writes no EXIF orientation, so no test had an orientation in the file. **That also holds for the row "JPEG, orientation 6" in part 1.** The tests now write the EXIF entry themselves, and pass.
+
+A fifth problem was in a test only: `aCopyThatNeverGetsFullDetailLeavesTheClipboard` failed on hosted Linux, because its scripted full decode was refused at once and not after the test let it go on.
+
+### Failure and cancellation cases covered
+
+Those of part 1 with the ladder on, and: thirty quick steps that start no full decode, side by side and one after the other; a step while both decodes run; a full decode that fails beside its first step; no memory for both, or only for the first step, and memory that comes back; a copy that waits while the user moves on, while full detail fails, and while the file is checked again; a result that is still being copied when its photo is gone.
+
+### Decisions taken
+
+- **150 ms settling time** (agreed with the lead). It covers a held key and quick tapping, and full detail still comes 21 to 28 % sooner than one after the other in the 3840 view, compared across two runs. 250 ms would also cover four steps a second and save about 15 % of the processor time there, but costs 84 to 166 ms on every photo.
+- **RAW in two steps,** both labelled `preview`. At 45 MP the first step is there 292 ms (3840) and 503 ms (2048) sooner than the whole preview was before.
+- **The full picture is not drawn until it is needed.** Drawing it at once would change the edges a little on every photo at rest, for no more detail.
+- **Quick copies stay where they were.** Up to 8 MiB are copied on the interface thread.
+
+### Open questions for the lead
+
+None.
+
+### Known limits and unverified
+
+- **Part 1's decoder still has the shift of up to a pixel,** so the ladder must stay off until this part is merged.
+- A picture that was pinned or taken as the reference while only the first step was there stays scaled if the user leaves the photo before the full detail comes.
+- When PR 55 is merged, the decode beside the first step should ask for memory with the strict number for background work, not with the one for a photo the user opens. Two photos of 67 MP need PR 55's new limit as well; by the sum they fit, with nothing to spare.
+- Merging: as in part 1. PRs 55, 58 and 61 conflict in `viewer_controller.cpp`, `src/worker/main.cpp` or `CMakeLists.txt`.
+- **Only a person can check:** the swap on real monitors with display scaling, and moving the window between two monitors of different density. All pictures here were drawn off screen. Real camera files, a hard disk and a network drive were not tried either.
+- The full suite and the gate were not run here.
