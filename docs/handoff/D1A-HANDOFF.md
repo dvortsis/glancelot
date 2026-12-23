@@ -4,8 +4,8 @@ Packet D1A comes as two stacked pull requests. This is part 1, PR 67. Part 2 (PR
 
 ## Part 1: decode tiers behind a switch (PR 67)
 
-- **Branch:** `claude/d1a-decode-tier`. Code and tests as of `d58e10e`; what follows it only adds this document.
-- **Base:** `4f2775846c4784236226554d2b0d89fba46438cf` (`main` after batch 5; not stacked).
+- **Branch:** `claude/d1a-decode-tier`. Code and tests as of `91ac1f5`; what follows it only adds this document.
+- **Base:** `4f2775846c4784236226554d2b0d89fba46438cf` (`main` after batch 5; not stacked). `main` at `55f646d` (batch 6) is merged in as `64cfe66`; see "The merge of `main`".
 - **What changes for the user:** nothing. `DecodeLadder::enabled` is false, and one full decode runs per photo as before. One new message exists for a viewer and a decoder of different versions, which happens only in a broken installation.
 
 ### What it does
@@ -19,7 +19,7 @@ Packet D1A comes as two stacked pull requests. This is part 1, PR 67. Part 2 (PR
 
 ### Files
 
-`git diff --name-only 4f27758..d58e10e` against the grant:
+`git diff --name-only 55f646d..91ac1f5` against the grant:
 
 | Files | Grant |
 | --- | --- |
@@ -31,15 +31,17 @@ Packet D1A comes as two stacked pull requests. This is part 1, PR 67. Part 2 (PR
 
 ### Test output
 
-Built and run on Windows from a clean configure of `d58e10e`, offscreen, one program at a time:
+Built and run on Windows, offscreen, one program at a time: the first at `91ac1f5`, the others at the merge `64cfe66`, after which only a test was added to the first.
 
 ```
-decode_tier_tests    Totals: 54 passed, 0 failed, 0 skipped, 0 blacklisted, 59413ms
-cache_tests          Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 10661ms
-decode_client_tests  Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 12126ms
-fs_watch_tests       Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 120830ms
-late_baseline_tests  Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 1899ms
-format_tests         Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 9505ms
+decode_tier_tests           Totals: 55 passed, 0 failed, 0 skipped, 0 blacklisted, 48684ms
+cache_tests                 Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 7853ms
+decode_client_tests         Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 12331ms
+late_baseline_tests         Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 1786ms
+fs_watch_tests              Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 118781ms
+format_tests                Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 10249ms
+diagnostics_tests           Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 36006ms
+own_plugins_tests           Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 30603ms
 ```
 
 `decode_client_tests` failed once in between: `startFromTheDecodedHandlerLeavesNoWorker` counted the leases a moment before the event loop had given the last one back. It waits for that now.
@@ -110,7 +112,21 @@ Part 2 shortens the last column, moves the copying of the pixels off the interfa
 | 9, a line that is a JSON array | An invalid response now. `aLineThatIsNoObjectIsRejected` |
 | 10, a Fit that is published again | Part 2 |
 
-**For the merge of `main`** (PRs 58 and 61 change `main()` of the decoder): the new `main()` must keep `diagnostics::Session` before the `QCoreApplication` and `setLibraryPaths` right after it. Two tests on that branch start the real decoder and fail without them: `tests/diagnostics_tests.cpp` (the crash of the decoder leaves a report) and `decoder` in `tests/own_plugins_tests.cpp`.
+B1 also has a test that doesn't depend on luck now: in `aRefreshWaitsForADecoderThatHasDelivered` the old decoder has delivered its picture and lives on. It fails every time without the fix.
+
+### The merge of `main`
+
+`64cfe66` merges `main` at `55f646d`. Two files conflicted:
+
+- `CMakeLists.txt`: both include lines are kept.
+- `src/worker/main.cpp`: this branch's decoder is kept. In its new `main()`, `diagnostics::Session` comes before the `QCoreApplication`, and `setLibraryPaths` right after it. These two lines and their includes are all that `main` had changed in the file.
+
+Each line was taken out once, and the decoder rebuilt:
+
+| Taken out | First test that failed |
+| --- | --- |
+| `diagnostics::Session` | `theAppAndTheDecoderAreCovered` in `tests/diagnostics_tests.cpp` (all 5 rows of the decoder) |
+| `setLibraryPaths` | `decoder` in `tests/own_plugins_tests.cpp` (3 failures) |
 
 ### Open questions for the lead
 
@@ -120,5 +136,5 @@ None.
 
 - **A file that hangs.** The refresh starts when the old decoder has ended, and Windows ends a process only when its read is over. On a network drive that doesn't answer, the refresh waits as long as that takes.
 - **Position of a scaled JPEG.** If the width or height is not a multiple of eight, the Fit is out of place by up to one pixel at the far side (measured: 0.47 pixels for 3997 by 2999 at 2048). Nobody sees it with the ladder off. Part 2 corrects it, and has the test.
-- **Merging.** `git merge-tree` against `main` is clean. Conflicts are expected with PR 55 (`CMakeLists.txt`, `viewer_controller.cpp`), PR 58 (`CMakeLists.txt`, `src/worker/main.cpp`) and PR 61 (`src/worker/main.cpp`), and with PRs 24, 27, 66 and 68 in `CMakeLists.txt` only. PR 24 and 27 also conflict in `cmake/ViewerSources.cmake`, and PR 12 in `ui/PhotoGrid.qml`; this branch does not touch either file, so those conflicts come from `main`.
+- **Merging.** PR 55 lands before this one and conflicts in `CMakeLists.txt` and `viewer_controller.cpp`, so `main` has to be merged once more.
 - **Not run:** the full gate, and anything on a hard disk or on a real camera's files. All photos were generated.
