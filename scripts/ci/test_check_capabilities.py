@@ -8,10 +8,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_capabilities as check  # noqa: E402
 
 ENTRIES = [
-    {"format": "JPEG", "variant": "Grey", "fixtures": ["grey.jpg", "grey-2.jpeg"]},
+    {"format": "JPEG", "variant": "Grey", "fixtures": {"grey.jpg": "JPEG", "grey-2.jpeg": "JPEG"}},
     {"format": "JPEG", "variant": "Turned", "tests": ["tests/a.cpp ATests::turned"]},
     {"format": "TGA", "variant": "Colour", "extensions": [".tga"], "tests": ["tests/a.cpp ATests::tga"]},
-    {"format": "JPEG", "variant": "CMYK", "fixtures": ["cmyk.jpg"], "gap": "Does not open"},
+    {"format": "JPEG", "variant": "CMYK", "fixtures": {"cmyk.jpg": "JPEG"}, "gap": "Does not open"},
 ]
 SOURCE = "void ATests::turned() {\n}\nvoid ATests::tga() {\n}\n"
 PAGE = """# Page
@@ -65,6 +65,13 @@ class Page(unittest.TestCase):
                 ("| Format | Variant | What happens | Fixture |\n", "", "needs the header"),
                 ("| `ATests::turned` |", "| `ATests::turned` | |", "four cells"),
                 ("\n## Viewing", "\n| HEIC | `.heic` | All | none |\n\n## Viewing", "outside the two tables"),
+                ("\n## Viewing", "\nFormat | Extension\n--- | ---\nHEIC | `.heic`\n\n## Viewing", "outside the two tables"),
+                ("\n## Viewing", "\n> | HEIC | `.heic` |\n\n## Viewing", "outside the two tables"),
+                ("\n\n### Known gaps", "\nHEIC | `.heic` | Colour | `a.heic`\n\n### Known gaps", 'a "|" in front'),
+                ("\n\n### Known gaps", "\nHEIC\n\n### Known gaps", 'a "|" in front'),
+                ("\n## Viewing", "\n<table><tr><td>HEIC</td></tr></table>\n\n## Viewing", "No HTML here"),
+                ("\n## Image formats", "\n<!--\n## Image formats", "can hide a table"),
+                ("### Known gaps", "```\n### Known gaps", "can hide a table"),
                 ("\n\nMore text.\n", "\n\n| HEIC |\n\n", "needs the header")):
             with self.subTest(new=new):
                 self.assertIn(words, self.found(old, new))
@@ -106,6 +113,8 @@ class List(unittest.TestCase):
                 ([{"format": "JPEG", "variant": "Grey"}], "no fixture and no test"),
                 ([grey | {"note": "x"}], "may hold"),
                 ([grey | {"gap": ""}], "a gap needs a text"),
+                ([grey | {"fixtures": ["grey.jpg"]}], "what the file holds"),
+                ([grey | {"fixtures": {"grey.jpg": ""}}], "what the file holds"),
                 ([grey | {"system": "windows"}], 'a system is "windows"'),
                 ([ENTRIES[3] | {"system": "windows"}], 'a system is "windows"'),
                 ([{"format": "A", "variant": "B", "tests": ["tests/a.cpp ATests::gone"]}], "has no test ATests::gone"),

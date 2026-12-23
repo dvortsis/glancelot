@@ -5,6 +5,9 @@ tests/format-fixtures.json lists them. tests/format_fixture_tests.cpp decodes ev
 extensions with the navigation allowlist; this script compares it with the page's two tables. It runs on every pull
 request, because one that changes only documents runs no C++ test. Standard library only.
 
+It reads those two tables and no prose: a format claimed in a sentence, or under another "##" heading, goes unnoticed.
+Anything else in the section that may show as a table is an error, and so is anything that may hide one.
+
 Usage: python scripts/ci/check_capabilities.py
 """
 import json
@@ -22,7 +25,7 @@ KEYS = {"format", "variant", "fixtures", "tests", "extensions", "gap", "system"}
 
 
 def names_of(entry):
-    return sorted(entry.get("fixtures", []) + [test.split(" ")[-1] for test in entry.get("tests", [])])
+    return sorted(list(entry.get("fixtures", {})) + [test.split(" ")[-1] for test in entry.get("tests", [])])
 
 
 def list_problems(entries, read):
@@ -43,7 +46,10 @@ def list_problems(entries, read):
             problems.append(f"{name}: a gap needs a text and fixtures.")
         if "system" in entry and (entry["system"] != "windows" or not entry.get("gap", "").endswith(" on Windows")):
             problems.append(f'{name}: a system is "windows", for a gap whose text ends in "on Windows".')
-        for fixture in entry.get("fixtures", []):
+        fixtures = entry.get("fixtures", {})
+        if not isinstance(fixtures, dict) or not all(isinstance(facts, str) and facts for facts in fixtures.values()):
+            problems.append(f"{name}: fixtures are names, each with what the file holds.")
+        for fixture in fixtures:
             if fixture in seen:
                 problems.append(f"{fixture}: listed twice.")
             seen.add(fixture)
@@ -70,6 +76,8 @@ def page_tables(page):
         return {}, [f'The page needs the heading "{SECTION}" once.']
     start = lines.index(SECTION)
     end = next((n for n in range(start + 1, len(lines)) if lines[n].startswith("## ")), len(lines))
+    problems += [f"HTML comments and code blocks can hide a table: {line}" for line in lines[:end] if re.search(r"<!--|^\s*(```|~~~)", line)]
+    problems += [f"No HTML here: {line}" for line in lines[start:end] if re.search(r"<[a-zA-Z/!?]", line)]
     used = set()
     for heading, header in TABLES.items():
         if lines[start:end].count(heading) != 1 or lines.count(heading) != 1:
@@ -84,16 +92,16 @@ def page_tables(page):
         used |= {at, at + 1}
         at += 2
         rows[heading] = []
-        while at < end and lines[at].startswith("|"):
+        while at < end and lines[at].strip():  # a table goes on until an empty line, with or without a "|" in front
             used.add(at)
-            if len(cells(lines[at])) == 4:
+            if lines[at].startswith("|") and len(cells(lines[at])) == 4:
                 rows[heading].append(cells(lines[at]))
             else:
-                problems.append(f"This row doesn't have four cells: {lines[at]}")
+                problems.append(f'This row needs four cells and a "|" in front: {lines[at]}')
             at += 1
     # A claim in another table would never be compared with anything.
-    problems += [f"A table row outside the two tables: {lines[n]}" for n in range(start, end)
-                 if lines[n].lstrip().startswith("|") and n not in used and len(rows) == len(TABLES)]
+    problems += [f'Text with a "|" outside the two tables: {lines[n]}' for n in range(start, end)
+                 if "|" in lines[n] and n not in used and len(rows) == len(TABLES)]
     return rows, problems
 
 
@@ -122,7 +130,7 @@ def page_problems(page, entries):
     extensions = {}
     for entry in works:
         extensions.setdefault(entry["format"], set()).update(
-            [Path(name).suffix for name in entry.get("fixtures", [])] + entry.get("extensions", []))
+            [Path(name).suffix for name in entry.get("fixtures", {})] + entry.get("extensions", []))
     formats, gaps = (rows[heading] for heading in TABLES)
     return (compare("Formats and variants", [((kind, variant), (quoted(suffixes), quoted(names))) for kind, suffixes, variant, names in formats],
                     [((e["format"], e["variant"]), (sorted(extensions[e["format"]]), names_of(e))) for e in works])

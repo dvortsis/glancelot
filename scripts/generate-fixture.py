@@ -10,6 +10,7 @@ The pixels to expect (.rgba files: 8-bit RGBA rows, top first) come from the pic
   tile       0, or the side of the picture's tiles: the pixels at a tile's edge aren't compared, because the file
              holds colour at half the resolution
   frames     the pictures in the file, with the delay in ms (0 for pages)
+  now        for a known gap: the picture that is shown instead, or the errors of the photo and the thumbnail
 tests/format_fixture_tests.cpp decodes the files.
 """
 import json
@@ -36,6 +37,12 @@ def scene(width=WIDTH, height=HEIGHT, seed=0, alpha=False):
             row.append((r, g, b, (0, 255, 128, 200, 60)[tile % 5] if alpha else 255))
         rows.append(row)
     return rows
+
+
+def steep_scene():
+    """Like the scene, with steps in the slope that are larger than the tolerance of a lossy file."""
+    return [[tuple(20 + (tile * step + start) % 100 + 5 * (x % TILE) + 4 * (y % TILE) for step, start in ((47, 0), (101, 60), (29, 120))) + (255,)
+             for x in range(WIDTH) for tile in [x // TILE + y // TILE * 5]] for y in range(HEIGHT)]
 
 
 def convert(picture, function):
@@ -563,7 +570,7 @@ def webp_animation(frames):
 # ---------------------------------------------------------------- TIFF
 def tiff_file(directories, order='<', magic=42, start=b''):
     """Directories in a chain, each a dictionary of tags. A value is a number or a list (16 or 32 bits, as it needs),
-    bytes, ('data', bytes or list) for the place of some data, ('long', number), or ('directories', list)."""
+    bytes, ('data', bytes or list) for the place of some data, ('long', number), ('ratio', number), or ('directories', list)."""
     out = bytearray((b'II' if order == '<' else b'MM') + struct.pack(order + 'HI', magic, 8 + len(start)) + start)
 
     def add(data):
@@ -582,9 +589,11 @@ def tiff_file(directories, order='<', magic=42, start=b''):
                     value = [add(part) for part in (value if isinstance(value, list) else [value])]
                 elif name == 'directories':
                     value = [write(inner, True) for inner in value]
-                kind = 4
+                kind = 5 if name == 'ratio' else 4
             if isinstance(value, bytes):
                 kind, count, data = 7, len(value), value
+            elif kind == 5:
+                count, data = 1, struct.pack(order + 'II', value, 1)
             else:
                 value = value if isinstance(value, list) else [value]
                 kind = kind or (3 if max(value) < 65536 else 4)
@@ -627,13 +636,16 @@ def pack_bits(data):
     return bytes(out)
 
 
+TIFF_RESOLUTION = {282: ('ratio', 72), 283: ('ratio', 72), 296: 2}  # 72 pixels to the inch; every baseline file has these
+
+
 def tiff_page(lines, bits, photometric, samples=1, compression=1, width=WIDTH, more=None):
     """Two strips."""
     middle = (len(lines) + 1) // 2
     code = {1: bytes, 5: tiff_lzw, 8: zlib.compress, 32773: pack_bits}[compression]
     strips = [code(b''.join(lines[:middle])), code(b''.join(lines[middle:]))]
     return {256: width, 257: len(lines), 258: [bits] * samples, 259: compression, 262: photometric, 273: ('data', strips), 277: samples,
-            278: middle, 279: [len(strip) for strip in strips], 284: 1} | (more or {})
+            278: middle, 279: [len(strip) for strip in strips], 284: 1} | TIFF_RESOLUTION | (more or {})
 
 
 def tiff_tiles(picture, side):
@@ -642,12 +654,12 @@ def tiff_tiles(picture, side):
         rows = [row[left:left + side] + [(0, 0, 0, 0)] * (left + side - WIDTH) for row in picture[top:top + side]]
         return b''.join(bytes_of(rows)).ljust(side * side * 3, b'\0')
     parts = [cut(y, x) for y in range(0, HEIGHT, side) for x in range(0, WIDTH, side)]
-    return {256: WIDTH, 257: HEIGHT, 258: [8] * 3, 259: 1, 262: 2, 277: 3, 284: 1, 322: side, 323: side, 324: ('data', parts), 325: [len(p) for p in parts]}
+    return {256: WIDTH, 257: HEIGHT, 258: [8] * 3, 259: 1, 262: 2, 277: 3, 284: 1, 322: side, 323: side, 324: ('data', parts), 325: [len(p) for p in parts]} | TIFF_RESOLUTION
 
 
 # ---------------------------------------------------------------- RAW: containers laid out like the cameras' own, with no sensor data
 def raw_files():
-    """Name, bytes and picture. Nearly every file holds a small preview of another picture as well."""
+    """Name, bytes, picture, and the one shown now if that is another. Nearly every file holds a small preview of another picture as well."""
     large_picture, small_picture = scene(96, 64, seed=7), scene(64, 64, seed=2)
     large, small = photo(large_picture), photo(small_picture)
     sensor = bytes(n * 7 % 251 for n in range(600))
@@ -683,9 +695,9 @@ def raw_files():
         'iiq': tiff_file([strip(large), raw], start=b'IIII' + bytes(4)),
     }
     for extension, data in files.items():
-        yield f'raw-preview.{extension}', data, large_picture
-    yield 'raw-preview-turned.arw', tiff_file([linked(photo(large_picture, orientation=6)), linked(small)]), quarter_turn(large_picture)
-    yield 'raw-one-linked-directory.nef', tiff_file([linked(small) | {0x14A: ('directories', [linked(large)])}], '>'), large_picture
+        yield f'raw-preview.{extension}', data, large_picture, None
+    yield 'raw-preview-turned.arw', tiff_file([linked(photo(large_picture, orientation=6)), linked(small)]), quarter_turn(large_picture), None
+    yield 'raw-one-linked-directory.nef', tiff_file([linked(small) | {0x14A: ('directories', [linked(large)])}], '>'), large_picture, small_picture
 
 
 # ---------------------------------------------------------------- the files
@@ -703,10 +715,11 @@ def format_files():
     profile = b'ICC_PROFILE\0\x01\x01' + linear_profile()
     yield 'jpeg-grey.jpg', jpeg([grey]), [grey_picture], lossy
     yield 'jpeg-colour.jpg', jpeg(to_ycc(colour)), [colour], lossy
-    yield 'jpeg-colour-420.jpeg', jpeg(to_ycc(colour, halved=True)), [colour], lossy | {'tile': TILE}
+    yield 'jpeg-colour-420.jpeg', jpeg(to_ycc(steep_scene(), halved=True)), [steep_scene()], lossy | {'tile': TILE}
     yield 'jpeg-progressive.jpg', jpeg(to_ycc(colour), progressive=True), [colour], lossy
-    yield 'jpeg-cmyk.jpg', ink_jpeg(False), [ink_scene()[1]], lossy
-    yield 'jpeg-ycck.jpg', ink_jpeg(True), [ink_scene()[1]], lossy
+    no_ink = {'now': {'photo': 'Cannot convert source pixels to the SDR working format.', 'thumbnail': 'Cannot convert thumbnail pixels.'}}
+    yield 'jpeg-cmyk.jpg', ink_jpeg(False), [ink_scene()[1]], lossy | no_ink
+    yield 'jpeg-ycck.jpg', ink_jpeg(True), [ink_scene()[1]], lossy | no_ink
     yield ('jpeg-icc.jpg', jpeg(to_ycc(colour), b'\xff\xe2' + struct.pack('>H', len(profile) + 2) + profile),
            [convert(colour, from_linear)], {'tolerance': 6})
 
@@ -738,7 +751,7 @@ def format_files():
     yield 'png-interlaced.png', png(clear, 8, 6, interlaced=True), [clear], exact
     yield ('png-icc.png', png(rgb, 8, 2, png_chunk(b'iCCP', b'linear\0\0' + zlib.compress(linear_profile()))),
            [convert(colour, from_linear)], close)
-    yield 'png-turned.png', png(rgb, 8, 2, png_chunk(b'eXIf', exif_orientation(6))), [quarter_turn(colour)], exact
+    yield 'png-turned.png', png(rgb, 8, 2, png_chunk(b'eXIf', exif_orientation(6))), [quarter_turn(colour)], {'now': colour}
 
     # BMP
     for depth in (1, 4, 8):
@@ -759,7 +772,8 @@ def format_files():
     backwards = [b''.join(bytes(pixel[::-1]) for pixel in row) for row in rgb]
     yield 'bmp-colour-24.bmp', bmp(backwards, 24), [colour], exact
     yield 'bmp-colour-32.bmp', bmp([b''.join(bytes([b, g, r, 0]) for r, g, b in row) for row in rgb], 32), [colour], exact
-    yield 'bmp-top-down.bmp', bmp(backwards, 24, top_down=True), [colour], exact
+    message = 'Invalid or unsupported image dimensions.'
+    yield 'bmp-top-down.bmp', bmp(backwards, 24, top_down=True), [colour], {'now': {'photo': message, 'thumbnail': message}}
     yield ('bmp-alpha.bmp', bmp([b''.join(bytes([b, g, r, a]) for r, g, b, a in row) for row in clear], 32, compression=3,
                                 masks=(0xFF0000, 0xFF00, 0xFF, 0xFF000000), header=108), [clear], exact)
 
@@ -798,7 +812,7 @@ def format_files():
     # APNG: the same file, as the picture it starts with and as all of its pictures
     animation = apng([clear, other, third], [100, 250, 70])
     yield 'apng-first-picture.apng', animation, [clear], exact
-    yield 'apng-animated.apng', animation, [(clear, 100), (other, 250), (third, 70)], exact
+    yield 'apng-animated.apng', animation, [(clear, 100), (other, 250), (third, 70)], {'now': clear}
 
     # TIFF
     lines = bytes_of(colour)
@@ -807,7 +821,8 @@ def format_files():
     steps = [bytes([*line[:3], *(line[i] - line[i - 3] & 255 for i in range(3, len(line)))]) for line in lines]
     yield 'tiff-lzw-predictor.tif', tiff_file([tiff_page(steps, 8, 2, 3, 5, more={317: 2})]), [colour], exact
     yield 'tiff-tiles.tif', tiff_file([tiff_tiles(colour, 32)]), [colour], exact
-    yield 'tiff-tiles-of-768-bytes.tif', tiff_file([tiff_tiles(colour, 16)]), [colour], exact
+    message = 'Image decode failed: Unable to read image data'
+    yield 'tiff-tiles-of-768-bytes.tif', tiff_file([tiff_tiles(colour, 16)]), [colour], {'now': {'photo': message, 'thumbnail': message}}
     yield 'tiff-grey-8.tif', tiff_file([tiff_page([bytes(row) for row in grey], 8, 1)]), [grey_picture], exact
     for name, order in (('little', '<'), ('big', '>')):
         rows = [struct.pack(f'{order}{WIDTH}H', *map(deep, row)) for row in grey]
@@ -821,7 +836,7 @@ def format_files():
     yield 'tiff-black-is-zero.tif', tiff_file([tiff_page(pack(numbers, 1), 1, 1)]), [picture], exact
     yield 'tiff-white-is-zero.tif', tiff_file([tiff_page(pack([[1 - n for n in row] for row in numbers], 1), 1, 0)]), [picture], exact
     ink, picture = ink_scene()
-    yield 'tiff-cmyk.tif', tiff_file([tiff_page(bytes_of(ink, 4), 8, 5, 4)]), [picture], close
+    yield 'tiff-cmyk.tif', tiff_file([tiff_page(bytes_of(ink, 4), 8, 5, 4)]), [picture], close | no_ink
     yield 'tiff-alpha.tif', tiff_file([tiff_page(bytes_of(clear, 4), 8, 2, 4, more={338: 2})]), [clear], {'tolerance': 4}
     yield 'tiff-turned.tif', tiff_file([tiff_page(lines, 8, 2, 3, more={274: 6})]), [quarter_turn(colour)], exact
     small = [row[:48] for row in third[:32]]
@@ -829,21 +844,25 @@ def format_files():
            [colour, other, small], exact)
 
     # RAW
-    for name, data, picture in raw_files():
-        yield name, data, [picture], lossy
+    for name, data, picture, now in raw_files():
+        yield name, data, [picture], lossy | ({'now': now} if now else {})
 
 
 def write_formats(folder):
     folder.mkdir(parents=True, exist_ok=True)
     manifest = []
+
+    def save(pixels, picture):
+        (folder / pixels).write_bytes(b''.join(bytes_of(picture, 4)))
+        return {'pixels': pixels, 'width': len(picture[0]), 'height': len(picture)}
     for name, data, frames, options in format_files():
         (folder / name).write_bytes(data)
         entry = {'file': name, 'tolerance': 0, 'tile': 0, 'frames': []} | options
         for n, frame in enumerate(frames):
             picture, delay = frame if isinstance(frame, tuple) else (frame, 0)
-            pixels = f'{name}.{n}.rgba'
-            (folder / pixels).write_bytes(b''.join(bytes_of(picture, 4)))
-            entry['frames'].append({'pixels': pixels, 'width': len(picture[0]), 'height': len(picture), 'delay': delay})
+            entry['frames'].append(save(f'{name}.{n}.rgba', picture) | {'delay': delay})
+        if isinstance(entry.get('now'), list):
+            entry['now'] = save(f'{name}.now.rgba', entry['now'])
         manifest.append(entry)
     (folder / 'manifest.json').write_text(json.dumps(manifest, indent=1) + '\n', encoding='utf-8')
     print(f'{len(manifest)} files')
