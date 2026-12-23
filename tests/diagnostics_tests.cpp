@@ -13,9 +13,11 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <QtTest>
+#include <cerrno>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
@@ -27,10 +29,12 @@
 #include <vector>
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <tlhelp32.h>
 #else
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #endif
 
@@ -81,6 +85,68 @@ void hangInWriter() {
     ready.wait(false);
     detail::crash(kind);
     std::exit(int(narrow[3]) + int(wide[4]) + int(heap.size()));
+}
+
+// Holds the log's thread from outside, as a stuck disk would. It is the thread that appears with the first message.
+QSet<quint32> threadIds() {
+    QSet<quint32> ids;
+#ifdef Q_OS_WIN
+    const HANDLE list = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Thread32First(list, &entry); more; more = Thread32Next(list, &entry))
+        if (entry.th32OwnerProcessID == GetCurrentProcessId()) ids.insert(entry.th32ThreadID);
+    CloseHandle(list);
+#else
+    for (const auto& name : QDir("/proc/self/task").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) ids.insert(name.toUInt());
+#endif
+    return ids;
+}
+#ifndef Q_OS_WIN
+int gate[2];
+std::atomic<int> atGate{};
+void waitAtGate(int) {
+    const int before = errno;
+    ++atGate;
+    char byte;
+    [[maybe_unused]] const auto got = ::read(gate[0], &byte, 1); // until releaseThreads()
+    errno = before;
+}
+#endif
+QSet<quint32> holdLogThread() {
+    const auto before = threadIds();
+    qCWarning(lcFiles, "the first line");
+    // When this returns, the thread waits for messages and holds no lock.
+    if (!detail::flush(30000)) return {};
+    const auto held = threadIds() - before;
+#ifdef Q_OS_WIN
+    for (const auto id : held) {
+        const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, id);
+        CONTEXT context{};
+        context.ContextFlags = CONTEXT_CONTROL;
+        // SuspendThread() returns early; reading the context waits until the thread has stopped.
+        if (!thread || SuspendThread(thread) == DWORD(-1) || !GetThreadContext(thread, &context)) return {};
+        CloseHandle(thread);
+    }
+#else
+    struct sigaction action{};
+    action.sa_handler = waitAtGate;
+    if (pipe(gate) != 0 || sigaction(SIGUSR1, &action, nullptr) != 0) return {};
+    for (const auto id : held) if (syscall(SYS_tgkill, getpid(), pid_t(id), SIGUSR1) != 0) return {};
+    while (atGate < held.size()) std::this_thread::yield(); // the test ends a child that takes too long
+#endif
+    return held;
+}
+void releaseThreads(const QSet<quint32>& held) {
+    for ([[maybe_unused]] const auto id : held) {
+#ifdef Q_OS_WIN
+        const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME, FALSE, id);
+        ResumeThread(thread);
+        CloseHandle(thread);
+#else
+        [[maybe_unused]] const auto put = ::write(gate[1], "x", 1);
+#endif
+    }
 }
 
 int child(int argc, char** argv) {
@@ -146,6 +212,18 @@ int child(int argc, char** argv) {
     if (mode == "flood-errors") {
         // Less than the 2 million characters that may wait, more than the log holds.
         for (int i = 0; i < 6000; ++i) qCCritical(lcFiles, "error %d %s", i, QByteArray(300, 'x').constData());
+        return detail::flush(30000) ? 0 : 9;
+    }
+    if (mode == "held-crash") {
+        if (holdLogThread().isEmpty()) return 7;
+        qCWarning(lcFiles, "never written");
+        detail::crash(argument);
+    }
+    if (mode == "held-errors") { // 3 million characters while nothing can be written
+        const auto held = holdLogThread();
+        if (held.isEmpty()) return 7;
+        for (int i = 0; i < 10000; ++i) qCCritical(lcFiles, "error %d %s", i, QByteArray(300, 'x').constData());
+        releaseThreads(held);
         return detail::flush(30000) ? 0 : 9;
     }
     if (mode == "flood-then") { // and then a crash, or a normal end
@@ -361,16 +439,6 @@ QByteArray lastLine(const QString& config, const QString& log = "glancelot") {
 class DiagnosticsTests final : public QObject {
     Q_OBJECT
 private slots:
-    void initTestCase() {
-#ifdef Q_OS_WIN
-        // Children inherit it: no crash or missing-file dialog, and no report to Windows for a crash made on purpose.
-        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-#else
-        const rlimit none{0, 0};
-        setrlimit(RLIMIT_CORE, &none);
-#endif
-    }
-
     void namesAndFoldersAreRemoved_data() {
         QTest::addColumn<QString>("text");
         QTest::addColumn<QString>("expected");
@@ -573,6 +641,18 @@ private slots:
         for (qsizetype i = 0; i < lines.size(); ++i)
             QVERIFY2(lines[i].contains(" E glancelot.files: error " + QByteArray::number(6000 - lines.size() + i) + " x"), lines[i].constData());
         QVERIFY(lines.size() > 1000);
+    }
+    // Only 2 million characters may wait. After that the newest 50 stay and the others are counted.
+    void waitingErrorsHaveAMemoryLimit() {
+        QTemporaryDir dir;
+        QCOMPARE(runChild(dir.path(), "held-errors").code, 0u);
+        const auto lines = content(dir.path() + "/diagnostics/glancelot.log").trimmed().split('\n');
+        QVERIFY(lines.size() > 51);
+        for (int i = 0; i < 50; ++i) QVERIFY2(lines[lines.size() - 50 + i].contains(" error " + QByteArray::number(9950 + i) + " x"), lines[lines.size() - 50 + i].constData());
+        const auto count = lines[lines.size() - 51];
+        QVERIFY2(count.endsWith(" lines left out"), count.constData());
+        const int waiting = 9950 - count.split(' ').value(5).toInt();
+        QVERIFY2(waiting * 311 > 2000000 && waiting * 311 < 2200000, count.constData());
     }
     // The code of the performance trace costs 3 ms at each start of the decoder, so it must not come in through this library.
     void theDecoderStaysSmall() {
@@ -1003,6 +1083,20 @@ private slots:
         // The fault is caught at once; otherwise the process only ends when the 5 s for the file are over.
         if (mode == "writer-faults") QVERIFY2(result.milliseconds < 5000, qPrintable(QString::number(result.milliseconds)));
     }
+    // A crash waits a moment for the log's thread. When that is stuck, there is still a crash line and a crash file.
+    void aStuckLogCostsNoCrashFile_data() {
+        QTest::addColumn<QString>("kind");
+        for (const char* kind : {"access", "abort", "fatal"}) QTest::newRow(kind) << kind;
+    }
+    void aStuckLogCostsNoCrashFile() {
+        QFETCH(QString, kind);
+        QTemporaryDir dir;
+        QVERIFY(sameCrash(runChild(dir.path(), "held-crash", kind), kind));
+        const auto log = content(dir.path() + "/diagnostics/glancelot.log");
+        QVERIFY2(log.contains("the first line") && !log.contains("never written"), log.constData());
+        QVERIFY2(log.contains(" F glancelot.crash: "), log.constData());
+        QCOMPARE(crashFileProblem(crashFile(dir.path(), "app", 1), kind), QString());
+    }
     void twoThreadsCrashAtOnce() {
         QTemporaryDir dir;
         for (int i = 0; i < 5; ++i) QVERIFY(sameCrash(runChild(dir.path(), "crash-threads", "access"), "access"));
@@ -1013,6 +1107,14 @@ private slots:
 };
 
 int main(int argc, char** argv) {
+    // Before anything can crash, and inherited by every program the tests start: no dialog, and no crash report, saved dump
+    // or core file from the system for a crash made on purpose. It holds for these processes only.
+#ifdef Q_OS_WIN
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+#else
+    const rlimit none{0, 0};
+    setrlimit(RLIMIT_CORE, &none);
+#endif
     if (argc > 1 && std::strcmp(argv[1], "--child") == 0) return child(argc, argv);
     QCoreApplication app(argc, argv);
     DiagnosticsTests tests;

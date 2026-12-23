@@ -6,8 +6,36 @@
 | Base | `1157ace1301de9da989f71bbabed902414387ce5` (`main`) |
 | Round 1 code tip, which "Results", "Fail-before evidence" and "Cost" ran on | `45d4a968bb357957b5750948630e40e64d59bdd1` |
 | Round 2 | `82696e3..44071d3` |
-| Round 3 | `7064fc9..c2eea77`, see the next section. Later commits change this document only |
+| Round 3 | `7064fc9..c2eea77` |
+| Round 4 | Tests and this document only, see the next section |
 | Rules, limits and file contents | `docs/DIAGNOSTICS.md` |
+
+## Round 4, after `docs/verification/DIAG-REVIEW-R3.md`
+
+No change to shipped code: only `tests/diagnostics_tests.cpp` and this file.
+
+| Review | Now |
+| --- | --- |
+| R3-1: crash text pushed out by an extreme flood | Accepted by the lead for 1.0, see "Known limits" |
+| R3-2: the 250 ms wait before a crash | `aStuckLogCostsNoCrashFile`: the log's thread is stuck, with a message waiting, and the process crashes in three ways. The crash line and a complete crash file must be there |
+| R3-2: the memory limit for errors | `waitingErrorsHaveAMemoryLimit`: 3 million characters of errors while the thread is stuck. Afterwards the log must show the newest 50 and a number of missing lines that fits the limit of 2 million characters |
+
+Both tests stop the log's thread from outside: suspended on Windows, held in a signal handler on Linux. That needs no hook in the shipped code and no fixed sleep. The only deadlines are the 30 s for writing the log and the 60 s for each child process.
+
+Fail-before on Windows, one change at a time in `src/app/diagnostics.cpp`, restored afterwards:
+
+| Removed | Failures | What the test saw |
+| --- | --- | --- |
+| The time limit in `waitForLog()` | 3 of 3 rows of `aStuckLogCostsNoCrashFile` | No crash line in the log |
+| `kMaxQueuedChars` for errors | `waitingErrorsHaveAMemoryLimit` | No line with a number of missing lines |
+
+**Crash dumps in the user's folder.** The tests cause none. The test program sets the Windows error mode `SEM_NOGPFAULTERRORBOX` (on Linux, a core file size of 0), and every program it starts inherits it. Windows then starts no crash reporting for them, so it saves no dump, not even for `abort()` and `qFatal()`. It changes no registry value and no folder, and ends with the processes. It is now set first thing in `main()`, so it also covers a child mode started by hand. Checked during the whole series, fail-before runs included: Windows recorded no crash of these programs, and the user's crash dump folder got no new file. A separate probe program has to set the same mode itself.
+
+Results on Windows: `diagnostics: 125 passed, 0 failed, 0 skipped`, and the two new tests five more times without a failure. `linux-viewer` and the Windows `viewer` passed on the round 3 head `2541743`
+
+## Known limits
+
+- **A flood that goes on during a crash can push the text of the crash out of the log.** All important lines survived up to 100,000 lines a second (review 3, lines of 100 characters), and nothing in the app logs that fast. The crash file is still written.
 
 ## Round 3, after `docs/verification/DIAG-REVIEW-R2.md`
 
