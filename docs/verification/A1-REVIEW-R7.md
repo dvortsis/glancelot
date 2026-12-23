@@ -3,7 +3,7 @@
 - **Verdict: CHANGES REQUIRED.** Two blocking findings: an ordinary click and an ordinary double-click can be lost. I found no wrong file in ordinary use; R7-N2 describes one that needs two grid toggles inside a double-click.
 - **Reviewed:** `git diff bbfbcb437c8100bb6c2f01b218e5a9593839704a 07b660c12328a7c71ca0dd4d984bfc9c92e84cac`
 - **Reviewer:** fresh context, wrote none of it, reviewed no earlier round. Windows 11, MSVC, Qt 6.8.3, offscreen, software backend, synthetic input, generated media
-- Each probe ran on this head, on `bbfbcb4`'s `ui/PhotoGrid.qml` and on `main`'s (`c46cd04`, unchanged on `main` since). Where a row names only some of them, the others are given beside it.
+- The probes ran on this head, on `bbfbcb4`'s `ui/PhotoGrid.qml` and on `main`'s (`c46cd04`, unchanged on `main` since), with two exceptions: the table in R7-B2 (b) has no `bbfbcb4` run, and the sixth review's matrix ran on this head only.
 
 ## Blocking
 
@@ -42,9 +42,16 @@ onCanceled: if (fileGrid.pathAt(cell.index) === cell.path && panel.pressedOn
 
 With it, every row above selects the file, and `aCancelledPressSelectsNothing`, `aClickSelectsTheFileThatWasPressed` and `aDragSelectsNothing` pass. Please add cases with 24 or more folders in tiles and 12 or more in details.
 
+One gap I didn't test: if a tick moves the item but leaves it in view, and the system then cancels the touch, this condition no longer sees a cancel. The file could be selected, which is R6-N2 again. Please cover that case too.
+
 ### R7-B2. A double-click right after scrolling still fails when the file under the pointer changes during it
 
-`ui/PhotoGrid.qml:328`, in `endPress`: `clickedOn = fileAt(x, y) === target.path ? target : null`. The first press is forgotten if another file is under the pointer at its release. The second press then only selects. There are two ways to get there. `main` opens a photo in both.
+Two places in `ui/PhotoGrid.qml` drop the first press, and the second press then only selects:
+
+- `endPress`, line 328, `clickedOn = fileAt(x, y) === target.path ? target : null`: another file is under the pointer at the first release.
+- `doubleClickAt`, line 352: the file changed after the release, so the two presses are on different files.
+
+There are two ways to get there. `main` opens a photo in both.
 
 **a. A tick arrives while the first press is down.** Scroll during a listing, then double-click. In tiles, one new folder is enough.
 
@@ -57,7 +64,7 @@ tiles, wheel, tick of 10       f02393       f02389        selects f02389       s
 
 A flick gives the same result. A tick *between* the two clicks is handled: `f02393` opens. An ordinary press has the same protection through `stillOn`, which also accepts the item's old place.
 
-**b. The view is still coasting. No listing is needed.** A press doesn't stop a wheel movement, as the comments and the handoff say it does: the view went on for up to 60 px while the button was down. Within about 80 ms of a notch the pointer can therefore be on another row by the release. Details rows are low, so it shows there most.
+**b. The view is still coasting. No listing is needed.** A press doesn't stop a wheel movement, as the comments and the handoff say it does: the view went on for up to 60 px while the button was down. Within about 80 ms of a notch the pointer can therefore be on another row by the release or by the second press. Details rows are low, so it shows there most.
 
 ```text
 one notch, a wait, two clicks 160 ms apart, pointer still; pointer at 20, 50 and 80 % of the item
@@ -71,12 +78,12 @@ tiles, 40 ms          2 of 3                         3 of 3
 tiles, 80-240 ms      12 of 12                       12 of 12
 ```
 
-Six of this head's nine failures are this finding: the file changed between the presses. In the other three, and in all three on `main`, the view kept the second press as well, so nothing could open. That is Qt's behaviour and not part of the finding.
+Six of this head's nine failures are this finding: the file changed between the presses, in five of them by the first release (in one it then changed again), and in one only after it. In the other three, and in all three on `main`, the view kept the second press as well, so nothing could open. That is Qt's behaviour and not part of the finding.
 
 **Suggestion.** The two causes need different answers.
 
 - For (a), use `stillOn(target, x, y)`. I tried it: all timed tiles cases, and the timed details cases, then open the first press's file, and the three new test functions still pass.
-- For (b), that alone is wrong: it opened `f00588` with the pointer on `f00589`, because the user's own scroll moved the view. There, note the file under the pointer at the release. I haven't tried this.
+- For (b), that alone is wrong: it opened `f00588` with the pointer on `f00589`, because the user's own scroll moved the view. What is needed: if the pointer hasn't moved, and only the view's own movement changed the file, the double-click opens the file under the second press. Noting the file at the first release isn't enough, because the view can move on after it. I haven't tried a fix for this.
 
 Please add a test for each, with real time passing between press and release. Sent back to back, the events hide (b).
 
@@ -95,7 +102,8 @@ Please add a test for each, with real time passing between press and release. Se
 
 | Second press | Result on this head |
 | --- | --- |
-| Same photo, also with 1 to 4 px of hand movement | Opens (wheel and flick), except R7-B2 |
+| Same photo | Opens, except R7-B2 |
+| Same photo, with 2 to 4 px of hand movement | Opens with real time between the events, 8 of 8. Sent back to back after a wheel notch, nothing happens, and the same on `bbfbcb4` and `main` |
 | Neighbour | Selects the neighbour, opens nothing |
 | Gap between two tiles | Nothing |
 | After more than the double-click interval | Selects |
@@ -138,7 +146,7 @@ Keep both, and add these two cases.
 | `q5` no check that the left button is still down | Survived |
 | `q6` a double-click with Ctrl or Shift opens | Survived |
 
-I ran the survivors against these four functions only. None of the committed tests is unable to fail.
+I ran the survivors against these four functions only. Each of the 13 new cases can fail: 11 failed under at least one of these mutations. The other two, "one file: click, notch, click" and "a dialog opened", fail on `bbfbcb4`'s grid according to the author's `mutations-review6.txt`; I didn't repeat that run.
 
 **Sleeps and cost.** The diff adds no `qWait` and no `sleep`. Nothing new runs in a tick. A delegate gets one more signal handler; `cellLayout` is one string for the whole grid, rebuilt only when the size changes.
 
@@ -159,7 +167,8 @@ All 13 new cases are in that `perf_enum_ui` run. It took 172 s in the hosted `vi
 ## Unverified
 
 - `input_ui`, which the author runs.
-- Any remedy for R7-B2 (b).
+- Any remedy for R7-B2 (b), and R7-B2 (b) on `bbfbcb4`.
+- A touch cancelled after a tick moved the item, with the remedy for R7-B1.
 - A real mouse, touch screen, touchpad, display or GPU. How far a view coasts was measured offscreen.
 - Cost per tick, by reading only.
 - The full Windows gate, which belongs to the tester.
