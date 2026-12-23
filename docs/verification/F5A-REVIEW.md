@@ -88,7 +88,7 @@ Proposed, before each of these steps: "If the window is maximized, restore it fi
 | Question | Result |
 | --- | --- |
 | PowerShell block, read | One path, `C:\GlancelotTest`, set once; everything it writes is below it. It stops if the folder exists. It doesn't delete, move or download |
-| PowerShell block, run | Windows PowerShell 5.1, only the target changed, two folders below my scratch folder: "Done." after 6 seconds, all seven folders and 30 files. A second run refused, and every file kept its checksum. `C:\GlancelotTest` was not created |
+| PowerShell block, run | Windows PowerShell 5.1, only the target changed, two folders below my scratch folder: "Done." after 6 seconds, all seven folders and 32 files. A second run refused, and every file kept its checksum. `C:\GlancelotTest` was not created |
 | Clean-up steps | Each names a folder that the runbook made. Safe once B-1 is fixed |
 | Delete steps | Each names the file and asks to check it. The question shows the name, Cancel has the focus, and one selected file can't take another along unasked |
 | No permanent deletion | The Windows code refuses any item that Windows would delete instead of recycle (`preDeleteDecision`). The message in `storage.md:50` is the app's |
