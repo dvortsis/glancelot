@@ -24,7 +24,14 @@ The pictures come from the software renderer that the tests use. It doesn't clip
 - **In a narrow bar the active tab carries the name.** A menu of tabs would have left more room, but it hides the tabs.
 - **Icons before a shorter name.** On the base, one tab in a frameless window of 540 px left 34 px, which showed "I…g". With 200 % text nothing was left.
 - **The name's room does not depend on the name**, so no tab moves while stepping through photos.
-- **Two tabs stay in view** wherever the bar can hold two of the shortest tabs, beside the name or with the name in the active tab. In a narrower bar the active tab takes the strip. The others are reached by scrolling, by the tab commands or from the keyboard. This came out of a failing `input_ui` test: my first version scrolled the first of two tabs away at 1180 px.
+- **The name costs a second tab its place in some windows.** Where the active tab carries the name, it leaves room for one more tab only if the name keeps about 96 px. The other tabs are then reached by scrolling, by the tab commands or from the keyboard. Measured with two tabs, the second one active, at 1400, 1250, 1180, 1000, 900, 760, 640 and 540 px:
+
+  | Folder names | Both tabs in view on the base, one now | One on the base, both now |
+  | --- | --- | --- |
+  | Short ("Harbour", "Family") | 640 framed; 1180 and 760 frameless | none |
+  | Long (36 characters) | none | 1000 framed; 1250 frameless |
+
+  At 540 px frameless the base showed no tab at all; now the active one shows.
 - **On a folder or another file in the Both view** the bar names that item, as the preview does.
 
 ### When PR 59 is in
@@ -111,7 +118,13 @@ PASS   : InputUiTests::cleanupTestCase()
 Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 20980ms
 ```
 
-The hosted Linux job on `dcbcd82` failed in two of my new cases, both through test data (a `/` in a file name, and a window too narrow for two tabs). Both are corrected in `125b079`. It also failed in `failed_open_ui`, `largePhotosOpenReloadAndFollowEachOther`. `main` failed there in the same way at `32cd4c5`, before this branch, and this change doesn't touch it.
+After `main` was merged in, the program's own tests passed again: `tab_file_name_ui` 1 of 1.
+
+The hosted Linux job ran the full suite on `dcbcd82`, which has the final QML. `folder_grid` and `input_ui` passed in full. Three things failed:
+
+- `unusualNamesShowAsWritten`: my Linux-only file name held a `/`. Corrected in `125b079`.
+- `twoTabsStayInViewBesideTheName` at 1180 px frameless: the test expected two tabs where the bar shows one (see the table above). `125b079` tests 1400 and 1250 px instead, so no test covers the hidden second tab.
+- `failed_open_ui`, `largePhotosOpenReloadAndFollowEachOther`: `main` failed there in the same way at `32cd4c5`, before this branch, and this change doesn't touch it.
 
 ## Grant check
 
@@ -147,3 +160,4 @@ The ui-design-skills for application interfaces, spacing, typography, responsive
 
 1. The window title still names the viewer's photo. In the Both view it can differ from the bar while the cursor is on a folder or a photo that is still loading. I left it, because it is outside the row.
 2. In the Grid view the bar names the open photo, as before, while Delete acts on the selection.
+3. With short folder names the second tab is hidden at 1180 px frameless, while Sort and "Show frame" still show. Should those two give way before the second tab does? That would change the order in which the bar drops things, so I left it.
