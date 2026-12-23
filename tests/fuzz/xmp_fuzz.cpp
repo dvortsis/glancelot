@@ -1,0 +1,40 @@
+// C1A: libFuzzer target for the XMP sidecar engine: read, then rewrite with several edits. Built only with
+// -DGLANCELOT_FUZZ=ON and clang, never part of ctest. Run, for example:
+//   xmp_fuzz -max_len=16384 -max_total_time=60 corpus/ tests/fuzz/corpus/xmp
+// It stops not only on a crash but also when an edit breaks a promise of the engine.
+#include "xmp_engine.hpp"
+#include <cstdlib>
+
+using namespace glancelot::xmp;
+
+static void require(bool kept) { if (!kept) std::abort(); }
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    // A deep copy keeps the buffer exactly `size` bytes long, so ASan sees any read past it.
+    const QByteArray bytes(reinterpret_cast<const char*>(data), static_cast<qsizetype>(size));
+    const QByteArray original(bytes.constData(), bytes.size());
+    const ReadResult before = read(bytes);
+    require((before.refusal == Refusal::None) || before.marks == Marks{});
+
+    const Edit edits[] = {{4, {}, {}}, {{}, Flag::Reject, {}}, {{}, Flag::Pick, {}}, {0, Flag::None, QString()},
+                          {{}, {}, QStringLiteral("Green")}, {5, {}, QStringLiteral("<\"&'>")}};
+    for (const Edit& edit : edits) {
+        const RewriteResult result = rewrite(bytes, edit);
+        require(result.refusal != Refusal::VerificationFailed); // the engine caught its own mistake
+        if (result.refusal != Refusal::None) {
+            require(result.bytes.isEmpty() && !result.changed);
+            continue;
+        }
+        require(before.refusal == Refusal::None && result.before == before.marks);
+        if (!result.changed) { require(result.bytes == bytes); continue; }
+        const ReadResult after = read(result.bytes);
+        require(after.refusal == Refusal::None && after.marks == result.after);
+        if (edit.stars) require(after.marks.stars == *edit.stars);
+        if (edit.flag) require(after.marks.flag == *edit.flag);
+        if (edit.label) require(after.marks.labelText == *edit.label);
+        const RewriteResult again = rewrite(result.bytes, edit);
+        require(again.refusal == Refusal::None && !again.changed && again.bytes == result.bytes);
+    }
+    require(bytes == original);
+    return 0;
+}
