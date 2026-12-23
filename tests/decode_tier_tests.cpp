@@ -1021,6 +1021,14 @@ private slots:
         QCOMPARE(bench.held.size(),3);
     }
 
+    void aReleasedPhotoIsNotDecodedToTheEnd() {
+        Bench bench;QVERIFY(bench.pinFitAndLeave({{"holdMarker",bench.control.filePath("never")}}));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.heldRunning()&&bench.viewer->imageFinal(),kDeadline);
+        bench.viewer->clearReference();
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.heldRunning()&&bench.done("b.jpg"),kDeadline);
+        QCOMPARE(bench.held.size(),1);
+    }
+
     void thePinnedPhotoGoesBeforeTheNeighbours() {
         Bench bench;
         QVERIFY(write(bench.control.filePath("near.jpg"),"generated"));

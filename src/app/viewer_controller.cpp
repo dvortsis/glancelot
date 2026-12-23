@@ -7,6 +7,7 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QSet>
 #include <QWindow>
 #include <QMimeData>
 #include "glancelot/viewer_controller.hpp"
@@ -739,7 +740,7 @@ struct ViewerController::Private {
         if(copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::Dropped; // moved on: the next status says so
         earlyFull.reset();earlyStep.reset();earlyWanted.reset();
         if(fullClient.active())fullClient.cancel([this]{notifyIoStatsChanged();});
-        heldBackoff=false;
+        heldBackoff=heldSaidMemory=false;
         // The next photo goes first. But somebody who compares many photos with a pinned one steps all the time, so a decode
         // that was stopped twice, or that the user waits for, runs on.
         if(heldClient.active()&&heldRevision!=heldWanted&&heldCancels<2){++heldCancels;heldClient.cancel([this]{notifyIoStatsChanged();});}
@@ -1001,7 +1002,17 @@ struct ViewerController::Private {
         return contentsOf(file,result.sourceToken,result.message.value("fileStamp").toString());
     }
     bool idle() const { return !loading&&!refinementPending&&!decodeClient.active()&&!fullClient.active(); }
-    void heldChanged() { QMetaObject::invokeMethod(q,[this]{if(idle())startHeld();},Qt::QueuedConnection); }
+    // The photos that are held have changed, or their turn may have come.
+    void heldChanged() {
+        QMetaObject::invokeMethod(q,[this]{
+            if(heldClient.active()&&!heldDelivered) { // released while it was being decoded: nobody waits for it now
+                const auto held=displayManager.scaledHeld();
+                if(std::none_of(held.begin(),held.end(),[this](const auto& one){return one.photo.revision==heldRevision;}))
+                    heldClient.cancel([this]{notifyIoStatsChanged();afterHeld();});
+            }
+            if(idle())startHeld();
+        },Qt::QueuedConnection);
+    }
     // Starts the decode of a photo that is held scaled. False if there is none to start.
     bool startHeld(bool onlyWanted=false) {
         if(heldClient.active())return true;

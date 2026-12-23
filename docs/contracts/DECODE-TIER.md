@@ -266,6 +266,7 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
   - the photo on screen goes first, the held photo next, prefetched neighbours last;
   - a step stops the decode of a held photo. One that was stopped twice, or whose photo the user has zoomed past its pixels, runs on beside the steps. If the photo on screen can't get its memory because of it, the first tier takes the memory back, and full detail waits;
   - a photo that was zoomed starts at the next pause, before the full detail of the photo on screen has come;
+  - when the photo is released, its decode stops;
   - without memory or budget it stays scaled, zooming says so with the usual message, and it is tried again as in "Full detail refused for memory".
 - **Persistent worker: not taken up.** A worker never sees two files. A worker that is started ahead of time and serves one photo was measured, and brings the first step 33 to 90 ms sooner; it comes as a packet of its own, DECODER-AHEAD, with a security review.
 
