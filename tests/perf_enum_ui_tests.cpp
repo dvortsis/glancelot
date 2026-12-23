@@ -1546,7 +1546,9 @@ private slots:
         const auto move = [&](QPoint to) { if (touch) mouse.touch(to, QEventPoint::Updated); else mouse.move(to); };
         if (touch) mouse.touch(at, QEventPoint::Pressed); else mouse.press(at);
         // Qt merges a finger's moves until the next frame, so the drag goes on until it shows.
-        QVERIFY(QTest::qWaitFor([&] { if (at.y() > start.y() - 300) move(at -= QPoint(0, 5)); return f.contentY() > y + 30; }, 10000));
+        const QPoint step(0, 5);
+        const auto dragOn = [&] { if (at.y() > start.y() - 300) move(at -= step); return f.contentY() > y + 30; };
+        QVERIFY(QTest::qWaitFor(dragOn, 10000));
         QVERIFY(f.view()->property("dragging").toBool());
         move(start);
         QVERIFY(f.finish());

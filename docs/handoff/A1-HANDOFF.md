@@ -3,7 +3,7 @@
 PR 1 of 2 for A1 (PERF-ENUM + F016). The continuation beyond the 100k cap ("Show more") is the stacked PR 2, as the lead approved. It has its own section in this file on its branch.
 
 - **Branch:** `claude/a1-perf-enum`
-- **Code tip:** `358e5f1`, after the seventh review. Commits after it change only this file and `docs/verification/A1/`. The seventh review was against `07b660c`, the sixth against `bbfbcb4`, the fifth against `5530197`, the fourth against `7fbee60`.
+- **Code tip:** the commit after `a13bb22`, which only rewords a wait in `aDragSelectsNothing` for `guard`; before it `358e5f1`, after the seventh review. Commits after it change only this file and `docs/verification/A1/`. The seventh review was against `07b660c`, the sixth against `bbfbcb4`, the fifth against `5530197`, the fourth against `7fbee60`.
 - **Exact base:** `ff56b6c`, the `main` commit merged in `aecf3fb` at the lead's request (batch 4). No conflict. Before that it was `c46cd04`, merged in `7e4ecca` (batch 3, one conflict; see the fifth review), `c26891d`, merged in `2df3733`, and `15a8fe8`, merged in `56f4a02`. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
 - **PR:** https://github.com/dvortsis/glancelot/pull/7
 
@@ -77,7 +77,7 @@ Two expectations changed with the rule. Two clicks with a wheel notch between th
 **Checks,** Windows, offscreen, performance cores, in a build slot:
 
 ```text
-perf_enum_ui          191 passed, 0 failed, 2 skipped, 552 s of the new 1200 s limit
+perf_enum_ui          191 passed, 0 failed, 2 skipped, 552 s of the new 1200 s limit (at 358e5f1)
 literal_text_ui        79 passed, 0 failed (at 49c9923)
 command_handlers_ui    35 passed, 0 failed (at 49c9923)
 input_ui              35 passed, 0 failed, 1 skipped, 152 s, under the gate lock
