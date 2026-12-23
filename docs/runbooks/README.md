@@ -12,7 +12,7 @@ Start at the top. Each runbook puts its most valuable check first, so you can st
 | [Exact pixels and display scaling](pixels-and-scaling.md) | Any Windows PC | 15 min | VIEW-04, UX-01 |
 | [Opening photos](decoding.md) | Any Windows PC | 10 min | PERF-04, META-04, SYS-02 |
 | [Second monitor](second-monitor.md) | Two monitors; different scaling and refresh rate are best | 15 min, plus 15 min optional | UX-10, VIEW-04, UX-01 |
-| [Storage](storage.md) | A USB stick; a hard disk and a network share if you have them | 15 min | PERF-05, NAV-08, FS-01 |
+| [Storage](storage.md) | A USB stick; a hard disk and a network share if you have them | 10 min with the stick; 10 more each for the disk and the share | PERF-05, NAV-08, FS-01 |
 | [Text size](text-size.md) | Any Windows PC | 10 min | UX-11 |
 | [Trackpad and wheel](trackpad.md) | A laptop trackpad; a mouse with a wheel | 10 min | IN-03 |
 | [Screen reader](screen-reader.md) | A PC with NVDA; a Linux desktop with Orca if you have one | 15 min | UX-11 |
@@ -39,7 +39,7 @@ This test build keeps its settings apart from your normal ones.
 This makes the folder `C:\GlancelotTest` with 20 numbered pictures and a few deliberately broken files. It changes nothing else, and it stops if the folder already exists. Nothing is downloaded.
 
 1. Open the Start menu, type `PowerShell` and open **Windows PowerShell**.
-2. Copy the whole block below, paste it into that window and press **Enter**.
+2. Copy the whole block below, paste it into that window and press **Enter**. If Windows warns that the text has several lines, choose to paste anyway.
 3. Wait for "Done." It takes about 10 seconds.
 
 ```powershell

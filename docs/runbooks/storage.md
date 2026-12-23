@@ -1,6 +1,6 @@
 # Storage: USB stick, hard disk and network share
 
-**You need:** a USB stick with nothing on it that you need. For check 3 a hard disk with spinning platters, inside the PC or external. For check 4 a shared folder on another PC or a NAS in which you may create files. **Time:** 15 minutes, plus copying.
+**You need:** a USB stick with nothing on it that you need. For check 3 a hard disk with spinning platters, inside the PC or external. For check 4 a shared folder on another PC or a NAS in which you may create files. **Time:** 10 minutes for checks 1 and 2 with the stick. About 10 more for the hard disk and 10 more for the share, plus copying.
 
 **Something missing?** Write `not runnable without a hard disk` or `not runnable without a network share` for that check.
 
@@ -14,7 +14,7 @@
 2. Copy `photo-01.jpg` to `photo-10.jpg` from `C:\GlancelotTest\photos` into it.
 3. Make the folder `C:\GlancelotTest\storage`.
 4. Copy `photo-11.jpg` to `photo-13.jpg` into `storage`.
-5. Copy about 200 photos of your own into the new folder `C:\GlancelotTest\many`. Copy them, don't move them.
+5. For checks 3 and 4 only: copy about 200 photos of your own into the new folder `C:\GlancelotTest\many`. Copy them, don't move them.
 
 ## 1. A drive that goes away
 
@@ -69,24 +69,26 @@
 ## 4. Network share
 
 1. Copy the folder `many` to the share, into a new folder named `glancelot-share`.
-2. In Glancelot, press **Ctrl+B** to show the folder panel.
-3. In the path field at the top of the panel, type the address of that folder, such as `\\server\share\glancelot-share\many`, and press **Enter**.
+2. In Explorer, open `glancelot-share\many` on the share.
+3. Drag a photo from it onto the Glancelot window.
 4. Repeat steps 4 to 6 of check 3.
 
-**You should see:** the first photo of the folder. The window reacts all the time, even if photos come slowly.
+**You should see:** the photo you dragged, then the grid of its folder. The window reacts all the time, even if photos come slowly.
 
 5. Copy `C:\GlancelotTest\storage\photo-12.jpg` into `many` on the share.
-6. In the grid, click `photo-12.jpg` and press **Delete**.
-7. Check the name, then select **Move to Recycle Bin**.
+6. In Glancelot, press **G** for the grid. If `photo-12.jpg` isn't there, press **F5**.
+7. Click `photo-12.jpg` and press **Delete**.
+8. Check the name, then select **Move to Recycle Bin**.
 
 **You should see:** the same as on the stick: the file is left in place, with a message. A file that is gone for good is a fail.
 
-8. Disconnect the network: pull the cable or turn Wi-Fi off.
-9. Press the **Right** arrow key a few times. Wait up to a minute.
+9. Double-click any photo to go back to the photo view.
+10. Disconnect the network: pull the cable or turn Wi-Fi off.
+11. Press the **Right** arrow key a few times. Wait up to a minute.
 
 **You should see:** a message, such as "Opening this photo timed out. Its drive may be slow or disconnected." You can still open Settings and close the window meanwhile.
 
-10. Connect the network again, wait until Explorer shows the share, and press **F5**.
+12. Connect the network again, wait until Explorer shows the share, and press **F5**.
 
 **You should see:** the photos again.
 

@@ -12,7 +12,7 @@ Docs only. Branch `claude/f5a-runbooks`, base `ae63f0558cf7a29762f4fbb64b61e964b
 | `screen-reader.md` | NVDA and Orca | 15 min |
 | `text-size.md` | text scale | 10 min |
 | `trackpad.md` | trackpad wheel and pan | 10 min |
-| `storage.md` | hard disk and SMB, disconnected drive | 15 min |
+| `storage.md` | hard disk and SMB, disconnected drive | 10 min with a stick, 10 more each for disk and share |
 | `windows-integration.md` | Explorer, clipboard, Recycle Bin, no network traffic (SYS-01) | 20 min |
 
 The times are estimates. Nobody has timed a run.
@@ -24,6 +24,8 @@ The times are estimates. Nobody has timed a run.
 - **Labels and keys:** names in bold were searched for in `ui/` and `src/app/`; the ones not found there are Windows' own, launcher files or put together at run time.
 - **Grant check:** `git diff --name-only ae63f05..HEAD` lists only `docs/runbooks/*` and this file.
 - **`ctest` and fail-before evidence:** not applicable. No code or test changed, and nothing was built.
+
+- **Order of steps:** each runbook was read against the code for the view, window and monitor that a step leaves behind. That found steps that began in the wrong place, now fixed.
 
 ## Unverified
 

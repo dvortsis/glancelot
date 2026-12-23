@@ -55,7 +55,7 @@ Known today: the row of small pictures needs one **Tab** for each photo. That is
 ## 5. Folders
 
 1. Drag `photo-01.jpg` onto the window again.
-2. Press **Ctrl+B**.
+2. Press **Ctrl+B**. If that hides the folder panel, press it again.
 3. Press the up and down arrow keys, then the right arrow key on a folder.
 
 **You should hear:** the name of each folder, and "current folder" on the one that is open.

@@ -50,6 +50,7 @@
 2. Do check 1 of [Exact pixels and display scaling](pixels-and-scaling.md).
 3. Drag the window to the other monitor. Don't press **1** again.
 4. Take the screenshot and count again.
+5. Drag the window back to your main display.
 
 **You should see:** `100%`, pure black and white dots and a difference of 799, on both monitors.
 
@@ -76,10 +77,13 @@ Note which window reacts to the arrow keys directly after **F8**, before you cli
 **You should see:** the window opens completely on the remaining monitor.
 
 4. Plug the second monitor in again.
+5. If the window isn't on your main display, drag it there.
 
 ## Part B (optional)
 
-These checks use one page: press **Ctrl+,**, select **Browsing**, then **Displays and workspaces…**.
+These checks use one page: press **Ctrl+,**, select **Browsing**, then **Displays and workspaces…**. Press the keys in the main Glancelot window: click it first if the photo on the second monitor was the last thing you used. Close the page with **Escape** when a step needs the main window.
+
+Before you start, drag `photo-01.jpg` onto the main window.
 
 ### 6. The list of displays
 
@@ -105,8 +109,8 @@ These checks use one page: press **Ctrl+,**, select **Browsing**, then **Display
 
 ### 8. Swap, scale and presets
 
-1. Press **F8**.
-2. On the **Displays** tab, select **Swap with controller**.
+1. Press **F8**, then click the main window.
+2. Open the page. On the **Displays** tab, select **Swap with controller**.
 
 **You should see:** the main window and the photo change places.
 
@@ -127,9 +131,10 @@ These checks use one page: press **Ctrl+,**, select **Browsing**, then **Display
 
 ### 9. Memory
 
-1. Press **Ctrl+Shift+Esc** and find Glancelot in the Task Manager.
-2. In Glancelot, press **F8** 10 times and wait 10 seconds. Write down the memory.
-3. Press **F8** 20 more times and wait 10 seconds. Write it down again.
+1. Drag `photo-01.jpg` onto the main window.
+2. Press **Ctrl+Shift+Esc** and find Glancelot in the Task Manager.
+3. In Glancelot, press **F8** 10 times and wait 10 seconds. Write down the memory.
+4. Press **F8** 20 more times and wait 10 seconds. Write it down again.
 
 **You should see:** about the same number both times. A number that keeps growing is a fail.
 
