@@ -76,7 +76,7 @@ def test_a_test_name_that_leaves_the_build_directory_is_refused(self):
    action(target)
    ```
 
-2. **A Linux bind mount inside a deleted folder is emptied.** `rmtree` goes into it, deletes the files, then stops with error 16. The old loop had no check for this either. It needs root or a private namespace, and nothing in this project mounts anything there.
+2. **A Linux bind mount inside a deleted folder is emptied.** `rmtree` goes into it, deletes the files, then stops with error 16. The old loop had no check for this either. It needs root or a private namespace, and nothing in this project mounts anything there. The brief says to block for any delete outside; I rank this lower on that ground, and the lead can decide otherwise.
 3. **The script needs Python 3.12** (`onexc`; `contextlib.chdir` needs 3.11). `docs/CI-GATE-RUNNER.md` line 63 only says "Python 3". An older one stops with an error, never with a pass.
 4. **A read-only junction inside a folder isn't deleted on Windows** (`WinError 5`). The run stops or warns, and the target is untouched.
 5. **On Windows `rmtree` lists a folder first and deletes later,** so the moment in which a swap inside it could matter is longer than in the old loop. Under the lead's decision this is no finding.
@@ -103,6 +103,7 @@ Known from round 2 and unchanged: a leftover `.deleting-<random>` folder, Python
 | This PC (`python` on the PATH) | 3.15.3 | checks the top, treats junctions inside as files; read and tried |
 | Hosted Windows `viewer` | 3.15.3, from the Qt action | the same |
 | Hosted Windows `core` | 3.12.10, from the image's list | the same; read and tried |
+| Hosted Windows gate, advisory | 3.12, from `setup-python` | the same; not run there |
 | Hosted Linux | 3.12.3 | works through folder handles, safe against swaps; tried |
 | Docker | the image never runs this script | not applicable |
 
@@ -115,7 +116,7 @@ Known from round 2 and unchanged: a leftover `.deleting-<random>` folder, Python
 | Folder that may not be listed | stops with `WinError 5` (Linux: error 13) | works once access is back |
 | Temporary folder in use | warning with the path | not touched, as documented |
 
-No failure counted as a pass. The handler acts only on a refused `unlink` or `rmdir`, and passes on everything else.
+No failure counted as a pass. The handler acts only on a refused `unlink` or `rmdir`, and passes on everything else. **It can change permissions outside:** on Linux those of TEMP itself and of a hard-linked file (note 1), on Windows only a hard-linked file's read-only flag.
 
 ## 3. Working directory
 
