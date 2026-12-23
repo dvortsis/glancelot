@@ -66,7 +66,7 @@ Every row is tested. A file name is a fixture that `scripts/generate-fixture.py 
 | TIFF | `.tif` `.tiff` | Orientation | `tiff-turned.tif` |
 | TIFF | `.tif` `.tiff` | Several pages | `tiff-pages.tiff` |
 | TGA | `.tga` | Uncompressed colour: 16, 24 and 32 bits, version 2 | `FormatTests::testTgaPictures` |
-| RAW | `.dng` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.sr2` `.raf` `.orf` `.rw2` `.pef` `.iiq` | Largest embedded JPEG preview | `raw-preview.dng`, `raw-preview.cr2`, `raw-preview.cr3`, `raw-preview.nef`, `raw-preview.nrw`, `raw-preview.arw`, `raw-preview.sr2`, `raw-preview.raf`, `raw-preview.orf`, `raw-preview.rw2`, `raw-preview.pef`, `raw-preview.iiq` |
+| RAW | `.dng` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.sr2` `.raf` `.orf` `.rw2` `.pef` `.iiq` | Largest embedded JPEG preview | `raw-preview.dng`, `raw-preview.cr2`, `raw-preview.cr3`, `raw-preview.nef`, `raw-preview.nrw`, `raw-preview.arw`, `raw-preview.sr2`, `raw-preview.raf`, `raw-preview.orf`, `raw-preview.rw2`, `raw-preview.pef`, `raw-preview.iiq`, `raw-one-linked-directory.nef`, `raw-odd-position.raf` |
 | RAW | `.dng` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.sr2` `.raf` `.orf` `.rw2` `.pef` `.iiq` | EXIF orientation of the preview | `raw-preview-turned.arw` |
 
 ### Known gaps
@@ -81,7 +81,6 @@ These files have a fixture too, and the test expects them to fail until the gap 
 | APNG | Animated | Only the first picture is shown | `apng-animated.apng` |
 | TIFF | CMYK | Does not open | `tiff-cmyk.tif` |
 | TIFF | Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes | Does not open on Windows | `tiff-tiles-of-768-bytes.tif` |
-| RAW | Largest preview in the only linked directory (SubIFD) | A smaller preview is shown | `raw-one-linked-directory.nef` |
 
 More about these formats:
 
