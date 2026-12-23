@@ -20,6 +20,21 @@ uv pip install --python .tools/python/Scripts/python.exe cmake==4.4.4 ninja==1.1
 
 Build script imports MSVC environment and local Qt. Run `dist/Glancelot/bin/glancelot.exe` (or deployed executable location reported by install) after packaging. For a developer launch, put the Qt bin directory on PATH and launch `build/glancelot.exe`. The decoder executable must remain beside the viewer.
 
+### TIFF plugin sources
+
+Every viewer build, on every platform, compiles its own TIFF plugin: the one of Qt Image Formats 6.8.3, with libtiff 4.7.2 (`cmake/TiffPlugin.cmake`). The first configure downloads two source archives and checks their size and SHA-256 against the pins in `cmake/TiffSources.cmake`. They stay in a cache folder, so later builds need no network. Core-only and fuzz builds need neither archive.
+
+| File | Address | SHA-256 |
+| --- | --- | --- |
+| `qtimageformats-everywhere-src-6.8.3.tar.xz` | https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtimageformats-everywhere-src-6.8.3.tar.xz | `049bfb99845e4801672aca07c3c4fc4c140f932a3a33faa899419579e33ef1c8` |
+| `tiff-4.7.2.tar.gz` | https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz | `672bd7d10aee4606171afb864f3570b83340f6a33e2c186dc0512f7145ffdf6a` |
+
+The cache folder is `GLANCELOT_SOURCE_CACHE` (a CMake variable or an environment variable). Without it, `scripts/build.ps1` uses `.tools/sources` in the main checkout, `scripts/linux-bootstrap.sh` uses `~/.cache/glancelot/sources`, and plain CMake uses `.tools/sources` if the checkout has a `.tools` folder, else `_sources` in the build folder. To build without network access, put both files there with their names unchanged, or fill a folder on another machine with `cmake -DGLANCELOT_SOURCE_CACHE=<folder> -P cmake/TiffSources.cmake` (needs Python 3).
+
+The plugin uses the zlib that Qt itself was built with. On Windows that is the copy inside Qt. Qt's Linux binaries use the system's, so a Linux build needs Ubuntu's `zlib1g-dev` (`scripts/linux-bootstrap.sh` and the Dockerfile install it), and running the app needs only `libz.so.1` (package `zlib1g`).
+
+The installed Qt is never changed. The build folder holds a copy of Qt's plugin folder with the new plugin (`qt/plugins`) and a `qt.conf` beside the executables that points to it, so the app and the tests run on the plugin that ships. Packages get the plugin file, not that `qt.conf`.
+
 Core-only validation: `./scripts/build.ps1 -BuildDir build-core -CoreOnly -Test`.
 
 ## Linux

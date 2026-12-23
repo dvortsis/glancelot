@@ -54,9 +54,12 @@ class Files(unittest.TestCase):
 
     def test_paths(self):
         for path in ("Dockerfile", ".dockerignore", "docker/start.py", "scripts/linux-bootstrap.sh",
-                     "scripts/docker_build_args.py", "src/app/fs_watch_linux.cpp", "src/platform/xdg/open.cpp"):
+                     "scripts/docker_build_args.py", "src/app/fs_watch_linux.cpp", "src/platform/xdg/open.cpp",
+                     "tools/platform/qt_sbom.py", "tools/platform/fetch_source.py", "cmake/TiffSources.cmake",
+                     "cmake/ImagePlugins.cmake"):
             self.assertTrue(self.reason(path), path)
-        for path in ("src/app/grid.cpp", "ui/Main.qml", "docs/DOCKER.md", "docs/verification/x-linux.txt", "README.md"):
+        for path in ("src/app/grid.cpp", "ui/Main.qml", "docs/DOCKER.md", "docs/verification/x-linux.txt", "README.md",
+                     "tools/platform/stage_windows.py", "cmake/NewTests.cmake"):
             self.assertIsNone(self.reason(path), path)
         self.assertTrue(self.reason("README.md", status="D"))
 

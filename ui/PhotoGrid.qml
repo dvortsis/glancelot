@@ -24,7 +24,7 @@ Rectangle {
     property string noticeText: ""
     property var resetViewport: null
     property string searchQuery: ""
-    property int preSearchRow: -1
+    property string preSearchPath: "" // the file type-ahead started from: rows move while a listing arrives
     property bool filterExpanded: false
     function openFilter() {
         filterExpanded = true
@@ -101,7 +101,8 @@ Rectangle {
     signal cursorMoved()
     property string goTo: ""          // the photo the host wants under the cursor whenever the listing has it
     property string enteredFolder: "" // the folder the user entered here last, until its first photo or any other navigation
-    onGoToChanged: goToPhoto(true)
+    property bool showGoTo: false     // it still has to come into view, unless the user scrolls first
+    onGoToChanged: { showGoTo = goTo.length > 0; goToPhoto() }
     signal dismissed()
     signal foldersRequested()
     // INPUT-02: a context menu was asked for at (x, y) in this pane over `row` (-1: empty area). The host owns the menu.
@@ -143,13 +144,15 @@ Rectangle {
         grid.positionViewAtIndex(row, GridView.Contain)
     }
     // The cursor's own single selection goes along; anything else that is selected stays as it is.
-    function goToPhoto(show) {
+    function goToPhoto() {
         const row = goTo.length ? fileGrid.rowOf(goTo) : -1, at = fileGrid.cursorRow, picked = fileGrid.selectedPaths()
         if (row < 0) return false
         if (row !== at) {
-            if (at < 0 ? picked.length === 0 : picked.length === 1 && picked[0] === fileGrid.pathAt(at)) place(row)
-            else { fileGrid.select(row, modeToggle); place(row, modeToggle) }
-        } else if (show) grid.positionViewAtIndex(row, GridView.Contain)
+            if (at < 0 ? picked.length === 0 : picked.length === 1 && picked[0] === fileGrid.pathAt(at)) fileGrid.select(row, modeReplace)
+            else { fileGrid.select(row, modeToggle); fileGrid.select(row, modeToggle) }
+        }
+        if (showGoTo) grid.positionViewAtIndex(row, GridView.Contain)
+        showGoTo = false
         return true
     }
     function focusGrid() { if (visible && inputEnabled) grid.forceActiveFocus(Qt.TabFocusReason) }
@@ -175,15 +178,29 @@ Rectangle {
     // True from entering the grid until its first listing places the cursor: a photo opened meanwhile (the grid
     // restored visible at start-up, before the start-up photo opens) becomes the cursor's target.
     property bool entering: false
+    // Set while rows come back to a folder that failed: where the user was, until the rows have landed.
+    property var recoveryViewport: null
+    // Using the grid before its listing has landed decides where it is: neither the placement waiting for the listing
+    // nor a return to the browsed position applies any more. With no rows yet, a key or click has done nothing.
+    function settleByUser() {
+        if (fileGrid.count === 0) return
+        recoveryViewport = null; showGoTo = false
+        if (fileGrid.loading && placeCursor) { placeCursor = false; entering = false; revealPath = "" }
+    }
     // Places the cursor once a listing has landed: on the revealed photo, else keeps it, else the first entry.
     // Runs once per grid entry or folder change; an ordinary refresh (external change) never moves the cursor,
     // replaces the selection or scrolls the view.
     function reveal() {
-        if (!visible || fileGrid.loading || !placeCursor || folderPath.length === 0) return
+        if (!visible || !placeCursor || folderPath.length === 0) return
+        if (goTo.length) { revealPath = goTo; showGoTo = true }
+        const row = revealPath.length ? fileGrid.rowOf(revealPath) : -1
+        // Before the listing has landed only what has a row can be placed: the photo as soon as it arrives, or the cursor
+        // once the order is final. A cursor with no row waits for the baseline, which may carry it across a rename.
+        const cursorHasItsRow = !revealPath.length && !fileGrid.arriving && fileGrid.cursorRow >= 0
+        if (fileGrid.loading && row < 0 && !cursorHasItsRow) return
         placeCursor = false; entering = false
-        if (goToPhoto(true)) { revealPath = ""; return }
+        if (goToPhoto()) { revealPath = ""; return }
         if (revealPath.length) {
-            const row = fileGrid.rowOf(revealPath)
             revealPath = ""
             if (row >= 0) { place(row); return }
         }
@@ -200,7 +217,9 @@ Rectangle {
         const offset = Math.max(0, grid.contentY - grid.originY)
         const first = Math.min(fileGrid.count - 1, Math.floor(offset / grid.cellHeight) * columns)
         const cursorTop = Math.floor(fileGrid.cursorRow / columns) * grid.cellHeight
-        resetViewport = { directory: folderPath, path: fileGrid.pathAt(first), offset: offset % grid.cellHeight,
+        // The row kept while rows arrived is the user's place; the first of its line may have come from outside the view.
+        const kept = fileGrid.arriving && followArrivalAnchor(offset) ? arrivalAnchor : null
+        resetViewport = { directory: folderPath, path: kept ? kept.path : fileGrid.pathAt(first), offset: kept ? kept.offset : offset % grid.cellHeight,
                           scroll: offset, cursorVisible: fileGrid.cursorRow >= 0 && cursorTop < offset + grid.height
                           && cursorTop + grid.cellHeight > offset }
     }
@@ -213,8 +232,77 @@ Rectangle {
         // Mouse-wheel browsing need not move the keyboard cursor. Preserve the visible item when a
         // scattered refresh resets the model, rather than pulling the viewport back to that cursor.
         const row = fileGrid.rowOf(saved.path)
+        grid.forceLayout() // rows that arrived since the last frame count towards contentHeight
         const offset = row >= 0 ? Math.floor(row / columns) * grid.cellHeight + saved.offset : saved.scroll
         grid.contentY = grid.originY + Math.max(0, Math.min(offset, grid.contentHeight - grid.height))
+    }
+    // Set by a model reset until the view has regenerated over the new rows; restoreAfterReset consumes it once.
+    property var viewportAfterReset: null
+    function restoreAfterReset() {
+        const pending = viewportAfterReset
+        if (!pending) return
+        viewportAfterReset = null
+        const saved = pending.saved
+        if (pending.arriving && saved && saved.scroll <= 0 && !saved.cursorVisible) return // at the top stays at the top, as in onLayoutChanged
+        restoreViewport(saved)
+    }
+    // Rows arriving above the view: GridView makes room for them in whole lines, so the remainder of every tick would add
+    // up. One row keeps its place on screen instead, for as long as it shows and the cursor and layout stay the same.
+    // Choosing afresh whenever the view moves would lose the remainder again on every tick of a slow scroll.
+    // The work depends on the rows in view, not on the rows in the folder.
+    property var arrivalAnchor: null
+    property bool holdingAnchor: false // between a tick's first insert and its countChanged
+    // Writing contentY would stop a flick and make a drag jump, so those run on untouched. A wheel notch is over in a
+    // moment, and being thrown back a line is worse than losing the end of it.
+    readonly property bool scrollRunsOn: grid.flicking || grid.dragging
+    // A press may become a drag, so nothing is written under it, but it has not scrolled: the row goes back after it.
+    readonly property bool pressIsHeld: presses.active // on an item, between them or on the scroll bar
+    // Whether the row kept so far is still the user's place with the view at y, taking up where the user scrolled it to.
+    function followArrivalAnchor(y) {
+        const anchor = arrivalAnchor
+        if (!anchor || anchor.cursor !== selectedPath || anchor.columns !== columns || anchor.cellHeight !== grid.cellHeight) return false
+        // GridView makes room by moving originY: with contentY as it was, whatever moved the rows was not the user.
+        if (Math.abs(anchor.y - y) < 0.5 || Math.abs(anchor.contentY - grid.contentY) < 0.5) return true
+        if (y < 0.5 && anchor.path !== selectedPath) return false // scrolled to the top
+        const row = fileGrid.rowOf(anchor.path), top = Math.floor(row / columns) * grid.cellHeight
+        if (row < 0 || top >= y + grid.height || top + grid.cellHeight <= y) return false
+        anchor.offset = y - top; anchor.y = y; anchor.contentY = grid.contentY
+        return true
+    }
+    function holdArrivalAnchor() {
+        if (holdingAnchor) return // the same tick's second insert
+        if (!visible || !fileGrid.arriving || placeCursor || fileGrid.count === 0 || scrollRunsOn) { arrivalAnchor = null; return }
+        holdingAnchor = true
+        grid.forceLayout() // rows an earlier tick left to the next frame, when nothing was held
+        const y = grid.contentY - grid.originY
+        if (followArrivalAnchor(y)) return
+        // selectedIndex, not fileGrid.cursorRow: the model's index already counts the rows about to be inserted.
+        const cursorTop = Math.floor(selectedIndex / columns) * grid.cellHeight
+        const onCursor = selectedIndex >= 0 && cursorTop < y + grid.height && cursorTop + grid.cellHeight > y
+        if (y < 0.5 && !onCursor) { arrivalAnchor = null; return } // at the top stays at the top
+        const row = onCursor ? selectedIndex : Math.min(fileGrid.count - 1, Math.floor((y + 0.5) / grid.cellHeight) * columns)
+        arrivalAnchor = { path: fileGrid.pathAt(row), offset: y - Math.floor(row / columns) * grid.cellHeight, y: y, contentY: grid.contentY,
+                          cursor: selectedPath, columns: columns, cellHeight: grid.cellHeight }
+    }
+    function keepArrivalAnchor() {
+        if (!holdingAnchor) return
+        holdingAnchor = false
+        if (!pressIsHeld) returnToAnchor()
+    }
+    function returnToAnchor() {
+        const row = arrivalAnchor ? fileGrid.rowOf(arrivalAnchor.path) : -1
+        if (row < 0) { arrivalAnchor = null; return }
+        grid.forceLayout()
+        const wanted = Math.floor(row / columns) * grid.cellHeight + arrivalAnchor.offset
+        const y = Math.max(0, Math.min(wanted, grid.contentHeight - grid.height))
+        if (Math.abs(grid.contentY - grid.originY - y) > 0.5) grid.contentY = grid.originY + y
+        arrivalAnchor.y = grid.contentY - grid.originY // where the view is, so that only the user can make it differ
+        arrivalAnchor.contentY = grid.contentY
+    }
+    // Failing again leaves no rows to return to, so the position waits for the next try.
+    function settleRecovery(saved) {
+        if (fileGrid.count === 0) resetViewport = saved
+        else restoreViewport(saved)
     }
     function activate() {
         const row = fileGrid.cursorRow
@@ -236,7 +324,53 @@ Rectangle {
     }
     function goUp() { if (inputEnabled && parentPath.length) enterFolder(parentPath) }
     function enterFolder(path) { noticeText = ""; viewer.navigateDirectory(path); enteredFolder = path; cursorMoved() }
+    // A press decides everything. It stops the view, and the file under it, by path, is what the click acts on, and the
+    // double-click that the click may begin, wherever the rows, the items or the view have gone by then.
+    property var pressedOn: null // {path, and its item's place in the view and the view's layout at the press}
+    property var clickedOn: null // the same, for the last click, and the cursor it left
+    readonly property string cellLayout: [grid.width, grid.cellWidth, grid.cellHeight].join()
+    function forgetPresses() { pressedOn = null; clickedOn = null }
+    function fileAt(x, y) { return fileGrid.pathAt(grid.indexAt(x + grid.contentX, y + grid.contentY)) }
+    // Before the view sees the press. While it moves it would keep the press, and a wheel notch would run on under it.
+    // A finger's press stays with a view it flicked, as on any touch screen: it stops the view and selects nothing, and a
+    // second flick from there goes faster. Qt starts no double-tap with it.
+    function beginPress(byTouch) {
+        if (!grid.moving || (byTouch && grid.flicking)) return
+        grid.cancelFlick() // ends a wheel notch too
+    }
+    function notePress(x, y) {
+        const cell = grid.itemAtIndex(grid.indexAt(x + grid.contentX, y + grid.contentY)), at = cell ? cell.mapToItem(grid, 0, 0) : null
+        const target = cell ? { path: cell.path, x: at.x, y: at.y, width: cell.width, height: cell.height, layout: cellLayout } : null
+        pressedOn = target && inPlaceOf(target, x, y) ? target : null // null between two items
+    }
+    // Whether (x, y) in the view is where the item was when it was pressed. A zoom or a resize leaves no such place.
+    function inPlaceOf(target, x, y) {
+        return target.layout === cellLayout && x >= target.x && x < target.x + target.width && y >= target.y && y < target.y + target.height
+    }
+    function releaseAt(x, y, modifiers) {
+        const target = pressedOn
+        forgetPresses()
+        // Between two items, the end of a double-click, or let go elsewhere.
+        if (!target || (!inPlaceOf(target, x, y) && fileAt(x, y) !== target.path)) return
+        const row = fileGrid.rowOf(target.path)
+        if (row >= 0) clickRow(row, modifiers)
+        target.cursor = selectedPath
+        clickedOn = target
+    }
+    // Comes with the second press, when the two are within the system's time and distance. It is for the first press's file,
+    // whatever is under the second. Only a zoom, a resize or a key that chose another file makes the second a click of its own.
+    function doubleClick(modifiers) {
+        const first = clickedOn
+        if (!first) return
+        const row = fileGrid.rowOf(first.path), sameFile = pressedOn && pressedOn.path === first.path
+        if (row >= 0 && (first.cursor !== selectedPath || (!sameFile && first.layout !== cellLayout))) return
+        forgetPresses()
+        if (row < 0 || (modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) return // gone, or a selection already made
+        select(row)
+        activate()
+    }
     function clickRow(row, modifiers) {
+        settleByUser()
         const ctrl = (modifiers & Qt.ControlModifier) !== 0, shift = (modifiers & Qt.ShiftModifier) !== 0
         fileGrid.select(row, ctrl && shift ? panel.modeExtendRange : shift ? panel.modeRange
                         : ctrl ? panel.modeToggle : panel.modeReplace)
@@ -273,8 +407,9 @@ Rectangle {
         return ""
     }
     onVisibleChanged: {
+        forgetPresses()
         searchQuery = ""
-        preSearchRow = -1
+        preSearchPath = ""
         searchTimer.stop()
         fileGrid.setActive(visible) // hidden: no listing, no rows, no thumbnail requests
         if (visible) Qt.callLater(enter)
@@ -283,9 +418,11 @@ Rectangle {
     // A grid restored as visible at start-up (a saved grid or combined mode) never sees a visibility change.
     Component.onCompleted: if (visible) { fileGrid.setActive(true); Qt.callLater(enter) }
     onDirectoryErrorChanged: if (visible && directoryError.length) showNotice(directoryError)
+    onInputEnabledChanged: forgetPresses() // a press on a dialog is not the first of two on the grid
     onFolderPathChanged: {
+        forgetPresses()
         searchQuery = ""
-        preSearchRow = -1
+        preSearchPath = ""
         searchTimer.stop()
         placeCursor = true
     }
@@ -293,12 +430,45 @@ Rectangle {
         target: fileGrid
         function onLoadingChanged() { if (panel.visible && !fileGrid.loading) Qt.callLater(panel.reveal) }
         function onSelectionChanged() { if (panel.goTo.length) Qt.callLater(panel.goToPhoto) }
-        function onModelAboutToBeReset() { panel.rememberViewport() }
-        function onModelReset() { Qt.callLater(panel.restoreViewport, panel.resetViewport) }
+        function onArrivingChanged() {
+            panel.arrivalAnchor = null
+            if (!panel.visible) return
+            if (fileGrid.arriving) {
+                const saved = panel.resetViewport
+                panel.recoveryViewport = fileGrid.count === 0 && saved && saved.directory === panel.folderPath ? saved : null
+                return
+            }
+            Qt.callLater(panel.reveal)
+            const recovery = panel.recoveryViewport
+            panel.recoveryViewport = null
+            if (recovery) Qt.callLater(panel.settleRecovery, recovery) // with or without a layout change
+        }
+        function onRowsAboutToBeInserted() { panel.holdArrivalAnchor() }
+        function onCountChanged() {
+            panel.keepArrivalAnchor()
+            if (panel.visible && fileGrid.arriving && panel.placeCursor && (panel.revealPath.length || panel.goTo.length)) Qt.callLater(panel.reveal)
+        }
+        // A reset (a filtered listing's definitive order, a refresh): the view only takes it after this handler, in the
+        // delegate model's own one-shot modelReset connection, where it regenerates at the top and then announces its
+        // count. The restore waits for that announcement, so it lands before any frame, as onLayoutChanged's does.
+        function onModelAboutToBeReset() { grid.forceLayout(); panel.rememberViewport() }
+        function onModelReset() {
+            panel.arrivalAnchor = null
+            panel.viewportAfterReset = { saved: panel.resetViewport, arriving: fileGrid.arriving }
+            Qt.callLater(panel.restoreAfterReset) // in case the view did not take the reset
+        }
+        // The definitive order of a listing that arrived: same rows, same delegates, same visible item.
+        // The last rows and this can come in one call, and the view applies rows in a frame: lay them out first, so the
+        // position read here and the rows it is read against agree.
+        function onLayoutAboutToBeChanged() { grid.forceLayout(); panel.rememberViewport() }
+        function onLayoutChanged() {
+            const saved = panel.resetViewport
+            if (saved && (saved.scroll > 0 || saved.cursorVisible)) panel.restoreViewport(saved) // now, before a frame can show the old position over the new rows; at the top stays at the top
+        }
         function onCurrentImageChanged() { if (panel.entering && panel.placeCursor) { panel.revealPath = fileGrid.currentImage; panel.entryCurrentPath = fileGrid.currentImage } }
     }
     Timer { id: noticeTimer; interval: 4000; onTriggered: panel.noticeText = "" }
-    Timer { id: searchTimer; interval: 3000; onTriggered: { searchQuery = ""; preSearchRow = -1 } }
+    Timer { id: searchTimer; interval: 3000; onTriggered: { searchQuery = ""; preSearchPath = "" } }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
 
     // Location header: parent route, folder name, item count and multi-selection count.
@@ -381,8 +551,13 @@ Rectangle {
                 textFormat: Text.PlainText
                 objectName: "gridItemCount"
                 visible: fileGrid.count > 0 && panel.width >= 480
-                text: fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(fileGrid.count.toLocaleString(Qt.locale(), "f", 0)))
-                                         : (fileGrid.count === 1 ? qsTr("1 item") : qsTr("%1 items").arg(fileGrid.count.toLocaleString(Qt.locale(), "f", 0)))
+                text: {
+                    const n = fileGrid.count.toLocaleString(Qt.locale(), "f", 0)
+                    if (fileGrid.arriving) return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match so far") : qsTr("%1 matches so far").arg(n))
+                                                                     : (fileGrid.count === 1 ? qsTr("1 item so far") : qsTr("%1 items so far").arg(n))
+                    return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(n))
+                                              : (fileGrid.count === 1 ? qsTr("1 item") : qsTr("%1 items").arg(n))
+                }
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
                 font.features: { "tnum": 1 }
@@ -506,7 +681,7 @@ Rectangle {
                         focusPolicy: Qt.NoFocus
                         implicitHeight: Theme.controlHeight - Theme.gapSm
                         implicitWidth: implicitHeight
-                        onClicked: { fileGrid.invertSelection(); panel.focusGrid() }
+                        onClicked: { panel.settleByUser(); fileGrid.invertSelection(); panel.focusGrid() }
                     }
                     UiButton {
                         objectName: "gridClearSelection"
@@ -517,7 +692,7 @@ Rectangle {
                         focusPolicy: Qt.NoFocus
                         implicitHeight: Theme.controlHeight - Theme.gapSm
                         implicitWidth: implicitHeight
-                        onClicked: { fileGrid.clearSelection(); panel.focusGrid() }
+                        onClicked: { panel.settleByUser(); fileGrid.clearSelection(); panel.focusGrid() }
                     }
                 }
             }
@@ -583,13 +758,28 @@ Rectangle {
                                Math.ceil(height / Math.max(1, Math.floor(panel.currentBucketSize / panel.columns) - 4)))
         cacheBuffer: cellHeight // one extra row; requests disappear with delegates and the hidden model
         boundsBehavior: Flickable.StopAtBounds
+        onCountChanged: panel.restoreAfterReset() // after a reset the view announces its count once it has regenerated
+        onMovementStarted: panel.settleByUser()
         keyNavigationEnabled: false
         activeFocusOnTab: true
         enabled: panel.inputEnabled
         Accessible.role: Accessible.List
         Accessible.name: "Items in " + panel.folderPath
         Accessible.description: qsTr("Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.")
-        ScrollBar.vertical: UiScrollBar { }
+        ScrollBar.vertical: UiScrollBar {
+            id: gridScrollBar
+            z: 1 // over the area that takes the clicks
+            property real pressedAt: 0
+            property real pressedContentY: 0
+            onPressedChanged: {
+                if (pressed) { panel.settleByUser(); pressedAt = visualPosition; pressedContentY = grid.contentY; return }
+                // Letting go applies the thumb's place to a list that has grown meanwhile. A thumb that was not moved
+                // has not scrolled. visualPosition, because Qt rescales position as a short thumb's list grows; 2 px, because
+                // the bar widens under the pointer, and its shortest thumb with it. The anchor has the press's contentY only if a tick came during it.
+                if (Math.abs(visualPosition - pressedAt) * height <= 2 && panel.arrivalAnchor && panel.arrivalAnchor.contentY === pressedContentY)
+                    panel.returnToAnchor()
+            }
+        }
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
             onWheel: event => {
@@ -616,6 +806,8 @@ Rectangle {
             if (panel.keyAction(event).length) event.accepted = true
         }
         Keys.onPressed: event => {
+            // A modifier alone has not done anything yet.
+            if ([Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta].indexOf(event.key) < 0) panel.settleByUser()
             if ((event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.ShiftModifier) && event.key === Qt.Key_F) {
                 panel.openFilter()
                 event.accepted = true
@@ -632,7 +824,7 @@ Rectangle {
             // Printable character (key >= 0x20 and key <= 0x7e, without Ctrl/Alt/Meta modifiers)
             if (event.key >= 0x20 && event.key <= 0x7e && !mods && event.text.length > 0) {
                 if (panel.searchQuery.length === 0) {
-                    panel.preSearchRow = fileGrid.cursorRow
+                    panel.preSearchPath = fileGrid.pathAt(fileGrid.cursorRow)
                 }
                 panel.searchQuery += event.text
                 const match = fileGrid.findMatch(panel.searchQuery, fileGrid.cursorRow >= 0 ? fileGrid.cursorRow : 0, true)
@@ -665,7 +857,7 @@ Rectangle {
             if (event.key === Qt.Key_Backspace && panel.searchQuery.length > 0) {
                 panel.searchQuery = panel.searchQuery.slice(0, -1)
                 if (panel.searchQuery.length === 0) {
-                    panel.preSearchRow = -1
+                    panel.preSearchPath = ""
                     searchTimer.stop()
                 } else {
                     const match = fileGrid.findMatch(panel.searchQuery, fileGrid.cursorRow >= 0 ? fileGrid.cursorRow : 0, true)
@@ -680,11 +872,10 @@ Rectangle {
 
             // Escape while searching
             if (event.key === Qt.Key_Escape && panel.searchQuery.length > 0) {
-                if (panel.preSearchRow >= 0 && panel.preSearchRow < fileGrid.count) {
-                    panel.select(panel.preSearchRow, panel.modeReplace)
-                }
+                const preSearch = panel.preSearchPath.length ? fileGrid.rowOf(panel.preSearchPath) : -1
+                if (preSearch >= 0) panel.select(preSearch, panel.modeReplace)
                 panel.searchQuery = ""
-                panel.preSearchRow = -1
+                panel.preSearchPath = ""
                 searchTimer.stop()
                 event.accepted = true
                 return
@@ -693,7 +884,7 @@ Rectangle {
             // Return / Enter while searching
             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && panel.searchQuery.length > 0) {
                 panel.searchQuery = ""
-                panel.preSearchRow = -1
+                panel.preSearchPath = ""
                 searchTimer.stop()
                 panel.activate()
                 event.accepted = true
@@ -738,14 +929,34 @@ Rectangle {
         // Right click: the item under the pointer, or the empty area. Left clicks stay with the delegates.
         TapHandler {
             acceptedButtons: Qt.RightButton
-            onTapped: point => {
-                // A handler declared in a Flickable belongs to its contentItem, so point.position already includes the scroll offset.
-                // The scene position doesn't depend on that: map it for the item lookup and for the menu's place.
+            property string pressedPath: "" // "" for the empty area
+            // A handler declared in a Flickable belongs to its contentItem, so point.position already includes the scroll offset.
+            // The scene position doesn't depend on that: map it for the item lookup and for the menu's place.
+            function rowUnder(point) {
                 const inContent = grid.contentItem.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
-                const row = grid.indexAt(inContent.x, inContent.y)
+                return grid.indexAt(inContent.x, inContent.y)
+            }
+            // The file that was pressed, as with the left button: rows can move before the release.
+            onPressedChanged: if (pressed) pressedPath = fileGrid.pathAt(rowUnder(point))
+            onTapped: point => {
+                panel.settleByUser()
+                const row = pressedPath.length ? fileGrid.rowOf(pressedPath) : -1
+                if (pressedPath.length && row < 0) return // gone
                 const at = panel.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
                 panel.contextRequested(at.x, at.y, row)
             }
+        }
+        // One area for every left press, over the items and under the scroll bar. An item's own area would go with it when a
+        // tick or the definitive order takes the item away, and the click with it.
+        MouseArea {
+            id: clicks
+            objectName: "gridClicks"
+            anchors.fill: parent // the view, not its content: it stays put while the items scroll under it
+            acceptedButtons: Qt.LeftButton
+            onPressed: mouse => panel.notePress(mouse.x, mouse.y)
+            onReleased: mouse => panel.releaseAt(mouse.x, mouse.y, mouse.modifiers)
+            onDoubleClicked: mouse => panel.doubleClick(mouse.modifiers)
+            onCanceled: panel.forgetPresses() // it became a drag, a dialog opened, or the system took the touch back
         }
         Keys.onBacktabPressed: event => { panel.foldersRequested(); event.accepted = true }
         Keys.onTabPressed: event => { if (panel.tabHandler) panel.tabHandler(); event.accepted = panel.tabHandler !== null }
@@ -782,16 +993,10 @@ Rectangle {
             Accessible.selected: isSelected
             Accessible.focusable: true
             Accessible.focused: isCursor && grid.activeFocus
-            Accessible.onPressAction: { panel.select(index); panel.activate() }
+            Accessible.onPressAction: { panel.settleByUser(); panel.select(index); panel.activate() }
             ToolTip.visible: hovered
             ToolTip.delay: 600
             ToolTip.text: name + (kind === "folder" && isLink ? " (link)" : "") + (kind === "file" ? " (not a supported photo)" : "") + (previewFailed ? " (preview unavailable)" : "")
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton
-                onClicked: mouse => panel.clickRow(cell.index, mouse.modifiers)
-                onDoubleClicked: mouse => { if (!(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) { panel.select(cell.index); panel.activate() } }
-            }
             // Selected = selection fill plus a primary ring; the keyboard cursor adds the focus ring while the grid has focus.
             background: Rectangle {
                 radius: Theme.radiusCard
@@ -815,8 +1020,9 @@ Rectangle {
                         objectName: "gridThumb" + cell.index
                         anchors.fill: parent
                         asynchronous: true
-                        // Only image rows have a source; the epoch term re-requests after an on-disk change.
-                        source: cell.image ? (fileGrid.epoch, fileGrid.thumbnailSource(cell.index, panel.thumbEdge)) : ""
+                        // Only image rows have a source; the epoch term re-requests after an on-disk change,
+                        // and the path term after a new order puts another row under this delegate.
+                        source: cell.image ? (fileGrid.epoch, cell.path, fileGrid.thumbnailSource(cell.index, panel.thumbEdge)) : ""
                         sourceSize.width: panel.thumbEdge
                         sourceSize.height: panel.thumbEdge
                         fillMode: Image.PreserveAspectFit
@@ -1105,6 +1311,16 @@ Rectangle {
         }
     }
 
+    // Over the view, so that it sees every press first. It takes none.
+    Item {
+        x: grid.x; y: grid.y; width: grid.width; height: grid.height
+        PointHandler {
+            id: presses
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onActiveChanged: if (active) panel.beginPress(point.device.type === PointerDevice.TouchScreen)
+        }
+    }
+
     Connections {
         target: fileGrid
         function onFilterChanged() {
@@ -1128,13 +1344,14 @@ Rectangle {
             }
             // F009
             else if (id === "view-details") panel.details = !panel.details
-            // INPUT-02
+            // INPUT-02. A selection made from a menu or key is as explicit as one made with a click: it settles an arriving
+            // listing's placement first (A1), as the Clear and Invert buttons do.
             else if (id === "grid-open") panel.activate()
             else if (id === "grid-up") panel.goUp()
-            else if (id === "grid-select-all") fileGrid.selectAll()
-            else if (id === "select-all") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) fileGrid.selectAll() }
-            else if (id === "clear-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) fileGrid.clearSelection() }
-            else if (id === "invert-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) fileGrid.invertSelection() }
+            else if (id === "grid-select-all") { panel.settleByUser(); fileGrid.selectAll() }
+            else if (id === "select-all") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.selectAll() } }
+            else if (id === "clear-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.clearSelection() } }
+            else if (id === "invert-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.invertSelection() } }
             else if (id === "grid-zoom-in") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomIn() }
             else if (id === "grid-zoom-out") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomOut() }
             else if (id === "grid-zoom-reset") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.resetZoom() }

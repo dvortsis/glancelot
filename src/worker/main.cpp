@@ -3,9 +3,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QLibraryInfo>
 #include <QBuffer>
 #include <QElapsedTimer>
 #include "glancelot/raw_preview.hpp" 
+#include "../app/diagnostics.hpp"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
@@ -14,6 +16,7 @@
 #include <cstring>
 #include <QDateTime>
 #include "../app/fs_source_token.hpp"
+#include "../app/hdr_color_range.hpp"
 #include "../app/image_formats.hpp"
 #include "../app/transfer_segment.hpp"
 #ifdef Q_OS_WIN
@@ -75,8 +78,9 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
         QBuffer buffer;
         buffer.setData(rawResult.jpegData);
         if (!buffer.open(QIODevice::ReadOnly)) { error = "Cannot open preview buffer."; return {}; }
-        QImageReader reader(&buffer);
+        QImageReader reader;
         reader.setAutoTransform(true);
+        if (!glancelot::detail::selectFormat(reader, buffer)) { error = "Unsupported preview format."; return {}; }
         const QSize stored = reader.size();
         if (!stored.isValid() || stored.width() > 32768 || stored.height() > 32768) { error = "Invalid or unsupported preview dimensions."; return {}; }
         const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
@@ -87,6 +91,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
         if ((std::max)(image.width(), image.height()) > edge)
             image = image.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
         if (!image.colorSpace().isValid()) image.setColorSpace(QColorSpace::SRgb);
+        glancelot::detail::keepHdrColorsInRange(image);
         image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
         return image;
     }
@@ -97,9 +102,9 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     const QDateTime initialModified = initialInfo.lastModified();
     QFile source;
     if (!openShared(source, path)) { error = "Cannot read this file."; return {}; }
-    QImageReader reader(&source);
+    QImageReader reader;
     reader.setAutoTransform(true);
-    if (!glancelot::detail::selectListedFormat(reader)) { error = "Unsupported format for thumbnails."; return {}; }
+    if (!glancelot::detail::selectFormat(reader, source)) { error = "Unsupported format for thumbnails."; return {}; }
     // Scale in the stored orientation; the EXIF transform is applied after decoding, so the final
     // aspect ratio is correct even when the orientation swaps the axes.
     const QSize stored = reader.size();
@@ -107,7 +112,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
     if (factor < 1.0)
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
-    QImage image = reader.read();
+    QImage image = glancelot::detail::readImage(reader);
     source.close();
     if (image.isNull()) { error = "Image decode failed: " + reader.errorString(); return {}; }
     const QFileInfo after(path);
@@ -115,6 +120,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     if ((std::max)(image.width(), image.height()) > edge)
         image = image.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     if (!image.colorSpace().isValid()) image.setColorSpace(QColorSpace::SRgb);
+    glancelot::detail::keepHdrColorsInRange(image);
     image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
     if (image.isNull() || image.format() != QImage::Format_RGBA8888 || image.width() > edge || image.height() > edge) {
         error = "Cannot convert thumbnail pixels."; return {};
@@ -150,7 +156,9 @@ int thumbnailServer() {
 }
 
 int main(int argc, char** argv) {
+    const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
     QCoreApplication app(argc, argv);
+    QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
     if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
     if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
         if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
@@ -178,8 +186,9 @@ int main(int argc, char** argv) {
         }
 
         QImageReader::setAllocationLimit(256);
-        QImageReader reader(previewBuf.get());
+        QImageReader reader;
         reader.setAutoTransform(true);
+        if (!glancelot::detail::selectFormat(reader, *previewBuf)) return fail("Unsupported RAW preview format.");
         const QSize size = reader.size();
         if (!size.isValid() || size.width() > 32768 || size.height() > 32768) return fail("Invalid or unsupported RAW preview dimensions.");
         const qint64 capacity = qint64(size.width()) * size.height() * 4;
@@ -201,6 +210,7 @@ int main(int argc, char** argv) {
 
         const bool tagged = image.colorSpace().isValid();
         if (!tagged) image.setColorSpace(QColorSpace::SRgb);
+        glancelot::detail::keepHdrColorsInRange(image);
         image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
         if (image.isNull() || image.format() != QImage::Format_RGBA8888) return fail("Cannot convert source pixels to the SDR working format.");
         const qint64 bytes = qint64(image.width()) * image.height() * 4;
@@ -224,9 +234,9 @@ int main(int argc, char** argv) {
     QFile source;
     if (!openShared(source, path)) return fail("Cannot read this file. Check that it exists and is accessible.");
     QImageReader::setAllocationLimit(256);
-    QImageReader reader(&source);
+    QImageReader reader;
     reader.setAutoTransform(true);
-    if (!glancelot::detail::selectListedFormat(reader)) return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, and TGA images.");
+    if (!glancelot::detail::selectFormat(reader, source)) return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, and TGA images.");
     const QSize size = reader.size();
     if (!size.isValid() || size.width() > 32768 || size.height() > 32768) return fail("Invalid or unsupported image dimensions.");
     const qint64 capacity = qint64(size.width()) * size.height() * 4;
@@ -239,13 +249,14 @@ int main(int argc, char** argv) {
     if (parseError.error != QJsonParseError::NoError || configuration.value("key").toString().isEmpty()) return fail("Invalid shared-memory admission request.");
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
-    QImage image = reader.read();
+    QImage image = glancelot::detail::readImage(reader);
     source.close();
     if (image.isNull()) return fail("Image decode failed: " + reader.errorString());
     const QFileInfo after(path);
     if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) return fail("File changed while decoding; retry when the writer finishes.");
     const bool tagged = image.colorSpace().isValid();
     if (!tagged) image.setColorSpace(QColorSpace::SRgb);
+    glancelot::detail::keepHdrColorsInRange(image);
     image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
     if (image.isNull() || image.format() != QImage::Format_RGBA8888) return fail("Cannot convert source pixels to the SDR working format.");
     const qint64 bytes = qint64(image.width()) * image.height() * 4;
