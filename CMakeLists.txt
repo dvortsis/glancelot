@@ -356,6 +356,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ResourceLedgerTests.cmake) # E1
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
+  include(cmake/BudgetSelfTest.cmake) # GATE-HERMETIC
   include(cmake/DiagnosticsTests.cmake) # DIAG
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

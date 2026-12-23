@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """Unit tests for ctest_report.py. Run from the repository root: python3 scripts/ci/test_ctest_report.py"""
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
 import ctest_report  # noqa: E402
@@ -71,6 +78,234 @@ class Report(unittest.TestCase):
         lines, annotations = ctest_report.report(Path(self.tmp.name), "Viewer")
         self.assertTrue(any("ctest did not run" in line for line in lines))
         self.assertEqual(annotations, [])
+
+    def test_a_data_tag_with_spaces_is_named_whole(self):
+        self.assertEqual(ctest_report.failures_in("FAIL!  : G::b(two words) Compared values\n"), ["G::b(two words)"])
+
+
+class OptIn(unittest.TestCase):
+    """The rule for required opt-in tests, per state of the machine."""
+    NAME = "CopyMoveTests::testOverwriteMoveCrossVolume"
+
+    def status(self, line, mode="auto", variables=(), selected=("copy_move",), registered=("copy_move",)):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "copy_move-results.txt").write_text(line, encoding="utf-8")
+            state = {"opt_in": mode, "variables": list(variables), "selected": list(selected),
+                     "registered": list(registered), "results": {"copy_move": "copy_move-results.txt"}}
+            return ctest_report.opt_in_status(folder, state, windows=False)[0][1]
+
+    def test_only_a_result_line_counts_as_run(self):
+        self.assertEqual(self.status(f"PASS   : {self.NAME}()\n"), "ran")
+        self.assertEqual(self.status(f"FAIL!  : {self.NAME}() wrong\n"), "ran")
+        self.assertEqual(self.status("PASS   : CopyMoveTests::other()\n", "require"), "skipped")
+
+    def test_a_skip_counts_when_the_variable_is_set_or_the_run_requires_it(self):
+        skip = f"SKIP   : {self.NAME}() Cannot create a folder on the other volume.\n"
+        self.assertEqual(self.status(skip), "not run here")
+        self.assertEqual(self.status(skip, variables=["GLANCELOT_CROSS_VOLUME_DIR"]), "skipped")
+        self.assertEqual(self.status(skip, "require"), "skipped")
+
+    def test_a_filtered_run_is_not_blamed_but_a_removed_test_is(self):
+        self.assertEqual(self.status("", "require", selected=["filter"]), "not selected")
+        self.assertEqual(self.status("", "require", selected=["filter"], registered=["filter"]), "skipped")
+
+    def test_the_summary_line(self):
+        items = ctest_report.REQUIRED_OPT_IN
+        self.assertEqual(ctest_report.opt_in_line([(item, "ran", "") for item in items]),
+                         "required opt-in tests: 3 ran, 0 skipped")
+        self.assertEqual(ctest_report.opt_in_line([(items[0], "ran", ""), (items[1], "not run here", "")]),
+                         "required opt-in tests: 1 ran, 0 skipped, 1 not run here")
+
+    def test_the_required_functions_exist(self):
+        tests = Path(__file__).resolve().parents[2] / "tests"
+        for item in ctest_report.REQUIRED_OPT_IN:
+            text = (tests / f"{item.test}_tests.cpp").read_text(encoding="utf-8")
+            self.assertIn(f"void {item.function.split('::')[1]}(", text)
+            self.assertIn(item.variable, text)
+
+
+def link_folder(link, target):
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, stdout=subprocess.DEVNULL)
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+class TemporaryFolder(unittest.TestCase):
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.root = Path(holder.name).resolve()
+        (self.root / "temp").mkdir()
+        (self.root / "checkout").mkdir()
+        patch = mock.patch.object(tempfile, "tempdir", str(self.root / "temp"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_deletes_its_own_folder_and_nothing_else(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("keep", encoding="utf-8")
+        neighbour = self.root / "temp" / "glt-00000000"  # looks like an older run's folder
+        neighbour.mkdir()
+        folder = ctest_report.TemporaryFolder(self.root / "checkout")
+        inside = Path(folder.path) / "deep"
+        inside.mkdir()
+        (inside / "read-only.txt").write_text("x", encoding="utf-8")
+        os.chmod(inside / "read-only.txt", 0o400)
+        link_folder(inside / "link", outside)
+        self.assertTrue(folder.delete())
+        self.assertFalse(os.path.lexists(folder.path))
+        self.assertTrue((outside / "keep.txt").exists(), "the target of a link was deleted")
+        self.assertTrue(neighbour.exists(), "a folder of another run was deleted")
+
+    def test_a_folder_that_took_its_place_is_left_alone(self):
+        folder = ctest_report.TemporaryFolder(self.root / "checkout")
+        os.rename(folder.path, folder.path + "-moved")
+        os.mkdir(folder.path)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertFalse(folder.delete())
+        self.assertTrue(os.path.isdir(folder.path))
+        self.assertIn("left alone", output.getvalue())
+
+    def test_an_existing_name_is_never_taken_over(self):
+        (self.root / "temp" / "glt-12345678").mkdir()
+        with mock.patch.object(ctest_report.secrets, "token_hex", return_value="12345678"):
+            with self.assertRaises(FileExistsError):
+                ctest_report.TemporaryFolder(self.root / "checkout")
+
+    def test_a_temporary_folder_inside_the_checkout_is_refused(self):
+        with self.assertRaises(SystemExit):
+            ctest_report.TemporaryFolder(self.root)
+
+
+# A stand-in for a QTest program: argv is its result file, a marker folder and what to do.
+PROBE = '''
+import json, os, sys, tempfile
+result, marks, what = sys.argv[2].rpartition(",")[0], sys.argv[3], sys.argv[4]
+def write(text):
+    with open(result, "w", encoding="utf-8") as handle: handle.write(text)
+mark = os.path.join(marks, os.path.basename(result))
+again = os.path.exists(mark)
+open(mark, "a").close()
+settings = os.path.join(os.environ["GLANCELOT_CONFIG_DIR"], "settings.json") if "GLANCELOT_CONFIG_DIR" in os.environ else ""
+if what == "environment":
+    leaked = tempfile.mkdtemp(prefix="probe_tests-")
+    with open(os.path.join(marks, "environment.json"), "w") as handle:
+        json.dump({"temp": [os.environ.get(n) for n in ("TEMP", "TMP", "TMPDIR")], "leaked": leaked,
+                   "settings": os.path.exists(settings)}, handle)
+    open(settings, "w").close()
+    write("PASS   : P::environment()\\n")
+elif what == "flaky" and not again:
+    open(settings, "w").close()
+    write("FAIL!  : P::firstTime() wrong\\n"); sys.exit(1)
+elif what == "flaky":
+    write("FAIL!  : P::settingsKept()\\n" if os.path.exists(settings) else "PASS   : P::firstTime()\\n")
+    sys.exit(os.path.exists(settings))
+elif what == "broken":
+    write("FAIL!  : P::%s() wrong\\n" % ("second" if again else "first")); sys.exit(1)
+elif what != "silent":
+    write(what + "\\n")
+'''
+
+
+@unittest.skipUnless(shutil.which("ctest") or os.environ.get("CI"), "ctest is not on the PATH")
+class Run(unittest.TestCase):
+    """`run` with the real ctest on a hand-written test list, which needs no CMake configure and no compiler."""
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        root = Path(holder.name).resolve()
+        self.build, self.marks, self.temp = root / "build", root / "marks", root / "temp"
+        for folder in (self.build, self.marks, self.temp):
+            folder.mkdir()
+        (root / "probe.py").write_text(PROBE, encoding="utf-8")
+        self.probe = root / "probe.py"
+
+    def tests(self, **what):
+        lines = []
+        for name, action in what.items():
+            home = self.build / "test-home" / name / "config"
+            home.mkdir(parents=True, exist_ok=True)
+            command = [sys.executable, self.probe, "-o", f"{(self.build / name).as_posix()}-results.txt,txt", self.marks, action]
+            if action == "missing":
+                command = [self.build / "no-such-program"]
+            quoted = " ".join(f"[==[{part.as_posix() if isinstance(part, Path) else part}]==]" for part in command)
+            lines += [f"add_test({name} {quoted})",
+                      f'set_tests_properties({name} PROPERTIES ENVIRONMENT "GLANCELOT_CONFIG_DIR={home.as_posix()}")']
+        (self.build / "CTestTestfile.cmake").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def run_suite(self, *options, ctest=(), variables=None):
+        environment = {name: value for name, value in os.environ.items() if not name.startswith("GLANCELOT_")}
+        environment.update({"TEMP": str(self.temp), "TMP": str(self.temp), "TMPDIR": str(self.temp)}, **(variables or {}))
+        script = Path(ctest_report.__file__).resolve()
+        done = subprocess.run([sys.executable, str(script), "run", "--build-dir", str(self.build), *options, "--", *ctest],
+                              env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return done.returncode, done.stdout.decode("utf-8", errors="replace")
+
+    def test_a_run_gets_its_own_temporary_folder_and_empty_settings(self):
+        self.tests(probe="environment")
+        for _ in range(2):  # the second run must not see what the first one wrote
+            code, output = self.run_suite()
+            self.assertEqual(code, 0, output)
+            seen = json.loads((self.marks / "environment.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(set(seen["temp"])), 1)
+            self.assertEqual(Path(seen["temp"][0]).parent, self.temp)
+            self.assertEqual(Path(seen["leaked"]).parent, Path(seen["temp"][0]))
+            self.assertFalse(seen["settings"], "settings of an earlier run were found")
+            self.assertEqual(list(self.temp.iterdir()), [], "the run left something in the temporary folder")
+
+    def test_a_retry_keeps_and_names_the_first_failure(self):
+        self.tests(flaky="flaky", good="PASS   : P::good()")
+        code, output = self.run_suite("--retry-failed", ctest=["--output-junit", "junit.xml"])
+        self.assertEqual(code, 0, output)
+        self.assertIn("- `flaky`: Failed then Passed; failed first: P::firstTime()", output)
+        self.assertIn("2 tests, 0 failed, 1 passed only on a retry.", output)
+        first = self.build / "Testing" / "run" / "attempt-1"
+        self.assertIn("P::firstTime() wrong", (first / "flaky-results.txt").read_text(encoding="utf-8"))
+        self.assertIn("PASS", (self.build / "flaky-results.txt").read_text(encoding="utf-8"))
+        self.assertTrue((self.build / "junit.xml").exists() and (self.build / "junit-retry.xml").exists())
+        _, annotations = ctest_report.report(self.build, "T")
+        self.assertIn("::warning title=Passed on retry::flaky (Failed then Passed; failed first: P::firstTime())", annotations)
+
+    def test_a_test_that_fails_twice_fails_the_run(self):
+        self.tests(broken="broken")
+        code, output = self.run_suite("--retry-failed")
+        self.assertNotEqual(code, 0)
+        self.assertIn("- `broken` (Failed then Failed): P::second(); first attempt: P::first()", output)
+
+    def test_without_the_switch_nothing_is_retried(self):
+        self.tests(flaky="flaky")
+        code, output = self.run_suite()
+        self.assertNotEqual(code, 0)
+        self.assertIn("- `flaky` (Failed): P::firstTime()", output)
+
+    def test_a_program_that_cannot_start_fails_the_run(self):
+        self.tests(gone="missing", good="PASS   : P::good()")
+        code, output = self.run_suite("--retry-failed")
+        self.assertNotEqual(code, 0)
+        self.assertIn("- `gone` (Not run then Not run)", output)
+
+    def test_an_old_result_is_no_evidence(self):
+        self.tests(copy_move="silent")
+        name = OptIn.NAME
+        (self.build / "copy_move-results.txt").write_text(f"PASS   : {name}()\n", encoding="utf-8")
+        code, output = self.run_suite(ctest=["-R", "copy_move"], variables={"GLANCELOT_CROSS_VOLUME_DIR": "x"})
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"- `copy_move` {name}: skipped (no result was recorded [GLANCELOT_CROSS_VOLUME_DIR is set])", output)
+
+    def test_a_skipped_opt_in_test_decides_the_exit_code(self):
+        self.tests(copy_move=f"SKIP   : {OptIn.NAME}() Set GLANCELOT_CROSS_VOLUME_DIR", other="PASS   : P::good()")
+        code, output = self.run_suite()
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"{OptIn.NAME}: not run here (covered by the hosted viewer job; GLANCELOT_CROSS_VOLUME_DIR is not set)", output)
+        code, output = self.run_suite(variables={"GLANCELOT_CROSS_VOLUME_DIR": "x"})
+        self.assertEqual(code, 1, output)
+        code, output = self.run_suite("--opt-in", "require")
+        self.assertEqual(code, 1, output)
+        code, output = self.run_suite("--opt-in", "require", ctest=["-R", "other"])  # a filtered run on purpose; the
+        self.assertIn("1 not selected", output)                                      # other two aren't in this list
 
 
 if __name__ == "__main__":
