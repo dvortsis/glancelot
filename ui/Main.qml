@@ -1250,7 +1250,7 @@ ApplicationWindow {
             text: app.plainStatus(app.changedStatus)
             visible: app.changedShown
             ownTabOrder: app.combinedMode
-            onLeft: forward => { if (forward) app.focusAfterPreview(); else canvas.forceActiveFocus(Qt.BacktabFocusReason) }
+            onKeyboardLeft: forward => { if (forward) app.focusAfterPreview(); else canvas.forceActiveFocus(Qt.BacktabFocusReason) }
         }
         Rectangle { // with no photo there is nothing to protect, so the empty state sits on the interface background
             id: previewEmptyBackground

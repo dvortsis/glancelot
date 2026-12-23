@@ -15,9 +15,9 @@ Rectangle {
     property real availableHeight: 0
     readonly property bool overflows: row.implicitHeight > scroller.height + 0.5
     property bool ownTabOrder: false // the Both view has its own Tab order; elsewhere Tab and Shift+Tab follow the window's
-    signal left(bool forward)        // the keyboard leaves the text: on to the next stop, or back to the photo
+    signal keyboardLeft(bool forward) // the keyboard leaves the text: on to the next stop, or back to the photo
     function focusText(reason) { if (!visible || !overflows) return false; scroller.forceActiveFocus(reason); return true }
-    onVisibleChanged: if (!visible) { scroller.contentY = 0; if (scroller.activeFocus) left(false) }
+    onVisibleChanged: if (!visible) { scroller.contentY = 0; if (scroller.activeFocus) keyboardLeft(false) }
     onOverflowsChanged: if (!overflows) scroller.contentY = 0
     onTextChanged: scroller.contentY = 0
     readonly property real verticalPadding: Theme.gapSm + Theme.gapXxs / 2
@@ -40,9 +40,9 @@ Rectangle {
         ScrollBar.vertical: UiScrollBar { objectName: "changedPhotoScrollBar"; policy: notice.overflows ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff } // in the text's right margin
         function scrollBy(step) { contentY = Math.max(0, Math.min(contentHeight - height, contentY + step)) }
         Keys.onShortcutOverride: event => event.accepted = notice.overflows && (event.key === Qt.Key_Up || event.key === Qt.Key_Down) || event.key === Qt.Key_Escape
-        Keys.onEscapePressed: notice.left(false)
-        Keys.onTabPressed: event => { event.accepted = notice.ownTabOrder; if (event.accepted) notice.left(true) }
-        Keys.onBacktabPressed: event => { event.accepted = notice.ownTabOrder; if (event.accepted) notice.left(false) }
+        Keys.onEscapePressed: notice.keyboardLeft(false)
+        Keys.onTabPressed: event => { event.accepted = notice.ownTabOrder; if (event.accepted) notice.keyboardLeft(true) }
+        Keys.onBacktabPressed: event => { event.accepted = notice.ownTabOrder; if (event.accepted) notice.keyboardLeft(false) }
         Accessible.role: Accessible.StaticText
         Accessible.name: notice.text
         Accessible.focusable: notice.overflows
