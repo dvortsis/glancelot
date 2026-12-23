@@ -4,6 +4,7 @@
 #include "b1_followup_test_folder.hpp"
 #include "directory_scan.hpp"
 #include "glancelot/settings_file.hpp"
+#include <QClipboard>
 #include <QDropEvent>
 #include <QMimeData>
 #include <atomic>
@@ -120,7 +121,9 @@ class B1FollowupOpenedUiTests final : public QObject {
         QCOMPARE(notices->property("phase").toString(), QString());
         QCOMPARE(h.viewer.directory(), folder);
         QCOMPARE(h.viewer.filePath(), photo);
-        QVariant targets; // export falls back to the photo in the preview, as copying the path does
+        h.viewer.trigger("copy-path"); // copying the path and export fall back to the photo that the preview names
+        QCOMPARE(leaf(QDir::fromNativeSeparators(QGuiApplication::clipboard()->text())), leaf(photo));
+        QVariant targets;
         QVERIFY(QMetaObject::invokeMethod(h.object("exportFlow"), "targets", Q_RETURN_ARG(QVariant, targets)));
         QCOMPARE(targets.toStringList(), QStringList{photo});
         QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QQuickItem*>("photoGrid"), "contextAtCursor")); // the menu key
@@ -541,6 +544,26 @@ private slots:
         if (way == "right-click") closeMenu(h);
         QTRY_COMPARE_WITH_TIMEOUT(shown(h), QString("p4.png"), kWait);
         QCOMPARE(taken(h), QStringList{"p4.png"});
+    }
+    // The rule belongs to the Both view: alone, the grid has no photo beside it, and commands take its own item.
+    void theGridAloneTakesItsOwnItem() {
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        startBoth(h, files.path("a/p2.png"));
+        if (QTest::currentTestFailed()) return;
+        h.viewer.trigger("view-grid");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && !flag(h, "combinedMode") && settled(h), kWait);
+        QVERIFY(QMetaObject::invokeMethod(named(h.window, "photoGrid"), "focusGrid"));
+        h.fileGrid.setFilter("notes", true);
+        QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.count() == 1 && settled(h), kWait);
+        click(h, 0);
+        QCOMPARE(taken(h), QStringList{"notes.txt"});
+        h.viewer.open(files.path("a/p3.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && leaf(h.viewer.filePath()) == "p3.png", kWait);
+        QCoreApplication::processEvents(); // the queued look at the cursor
+        QVERIFY(flag(h, "gridMode") && flag(h, "gridScope"));
+        QCOMPARE(taken(h), QStringList{"notes.txt"});
     }
     void tickedFilesAreStillTakenWhileTheFilterHidesThePhoto_data() {
         QTest::addColumn<bool>("both");
