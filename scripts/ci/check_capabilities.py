@@ -61,7 +61,7 @@ def list_problems(entries, read):
 
 
 def cells(line):
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+    return [cell.strip() for cell in line.strip().removeprefix("|").removesuffix("|").split("|")]
 
 
 def quoted(cell):
@@ -77,7 +77,7 @@ def page_tables(page):
     start = lines.index(SECTION)
     end = next((n for n in range(start + 1, len(lines)) if lines[n].startswith("## ")), len(lines))
     problems += [f"HTML comments and code blocks can hide a table: {line}" for line in lines[:end] if re.search(r"<!--|^\s*(```|~~~)", line)]
-    problems += [f"No HTML here: {line}" for line in lines[start:end] if re.search(r"<[a-zA-Z/!?]", line)]
+    problems += [f"No HTML here: {line}" for line in lines[:end] if re.search(r"<[a-zA-Z/!?]", line)]
     used = set()
     for heading, header in TABLES.items():
         if lines[start:end].count(heading) != 1 or lines.count(heading) != 1:
@@ -92,7 +92,7 @@ def page_tables(page):
         used |= {at, at + 1}
         at += 2
         rows[heading] = []
-        while at < end and lines[at].strip():  # a table goes on until an empty line, with or without a "|" in front
+        while at < end and lines[at].strip(" \t"):  # a table goes on until an empty line, with or without a "|" in front
             used.add(at)
             if lines[at].startswith("|") and len(cells(lines[at])) == 4:
                 rows[heading].append(cells(lines[at]))
@@ -102,6 +102,7 @@ def page_tables(page):
     # A claim in another table would never be compared with anything.
     problems += [f'Text with a "|" outside the two tables: {lines[n]}' for n in range(start, end)
                  if "|" in lines[n] and n not in used and len(rows) == len(TABLES)]
+    problems += [f"A table with one column: {line}" for line in lines[start:end] if re.fullmatch(r"[\s>*+\-\d.)]*(:-+:?|-+:)\s*", line)]
     return rows, problems
 
 

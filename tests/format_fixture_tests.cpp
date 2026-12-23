@@ -161,13 +161,15 @@ private:
         QStringList facts{size(number(16, 4, true), number(20, 4, true)),
                           QHash<quint32, QString>{{0, "grey"}, {2, "colour"}, {3, "palette"}, {4, "grey and alpha"}, {6, "colour and alpha"}}.value(kind, "unknown"), bits(depth)};
         if (number(28, 1, true)) facts << "interlaced";
-        int frames = 0;
+        int frames = 0, announced = 0; // without its acTL chunk, the file is a plain PNG
         for (qsizetype pos = 8; pos + 12 <= m_bytes.size(); pos += 12 + number(pos, 4, true)) {
             if (at("tRNS", pos + 4)) facts << "transparency";
             if (at("iCCP", pos + 4)) facts << "profile";
             if (at("eXIf", pos + 4)) facts << QStringLiteral("orientation %1").arg(orientation(pos + 8));
+            if (at("acTL", pos + 4)) announced = int(number(pos + 8, 4, true));
             if (at("fcTL", pos + 4)) ++frames;
         }
+        if (frames != announced) facts << "unknown";
         if (frames) facts << pictures(frames);
         return (frames ? "APNG " : "PNG ") + facts.join(", ");
     }

@@ -70,6 +70,12 @@ class Page(unittest.TestCase):
                 ("\n\n### Known gaps", "\nHEIC | `.heic` | Colour | `a.heic`\n\n### Known gaps", 'a "|" in front'),
                 ("\n\n### Known gaps", "\nHEIC\n\n### Known gaps", 'a "|" in front'),
                 ("\n## Viewing", "\n<table><tr><td>HEIC</td></tr></table>\n\n## Viewing", "No HTML here"),
+                ("\n## Viewing", "\nAlso shown\n:--\nHEIC\n\n## Viewing", "one column"),
+                ("\n## Viewing", "\n> Also shown\n> --:\n> HEIC\n\n## Viewing", "one column"),
+                ("\n\n### Known gaps", "\n\u00a0\nHEIC\n\n### Known gaps", 'a "|" in front: HEIC'),
+                ("| TGA |", "|| TGA |", "four cells"),
+                ("\n## Image formats", "\n<pre>\n## Image formats", "No HTML here"),
+                ("\n## Image formats", "\n<?x\n## Image formats", "No HTML here"),
                 ("\n## Image formats", "\n<!--\n## Image formats", "can hide a table"),
                 ("### Known gaps", "```\n### Known gaps", "can hide a table"),
                 ("\n\nMore text.\n", "\n\n| HEIC |\n\n", "needs the header")):
