@@ -3,7 +3,7 @@
 PR 1 of 2 for A1 (PERF-ENUM + F016). The continuation beyond the 100k cap ("Show more") is the stacked PR 2, as the lead approved. It has its own section in this file on its branch.
 
 - **Branch:** `claude/a1-perf-enum`
-- **Code tip:** the commit after `a13bb22`, which only rewords a wait in `aDragSelectsNothing` for `guard`; before it `358e5f1`, after the seventh review. Commits after it change only this file and `docs/verification/A1/`. The seventh review was against `07b660c`, the sixth against `bbfbcb4`, the fifth against `5530197`, the fourth against `7fbee60`.
+- **Code tip:** `55aa41d`. `ui/PhotoGrid.qml` is as at `358e5f1`; the commits since then change tests and documents. This is after the seventh review. Commits after it change only this file and `docs/verification/A1/`. The seventh review was against `07b660c`, the sixth against `bbfbcb4`, the fifth against `5530197`, the fourth against `7fbee60`.
 - **Exact base:** `ff56b6c`, the `main` commit merged in `aecf3fb` at the lead's request (batch 4). No conflict. Before that it was `c46cd04`, merged in `7e4ecca` (batch 3, one conflict; see the fifth review), `c26891d`, merged in `2df3733`, and `15a8fe8`, merged in `56f4a02`. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
 - **PR:** https://github.com/dvortsis/glancelot/pull/7
 
@@ -59,7 +59,7 @@ The "after" lines are in `docs/verification/A1/traces-after.txt` (`902a765`, gat
 
 **Correction.** The sixth round said a press stops a moving view. The review measured up to 60 px of wheel movement under the button. Qt's view keeps such a press, but the notch runs on. It is stopped explicitly now.
 
-**The nearest thing to holding updates.** While a button is down, ticks don't write the view's position, as before, now for the right button too. The rows themselves still arrive, so in tiles they can shift by a column under the button. Holding them back needs a way to pause the model, which means a change to `include/glancelot/directory_entry_model.hpp`, and it would stall the listing for as long as someone drags. The recorded path gives the right file without it.
+**The nearest thing to holding updates.** While a button is down, ticks don't write the view's position, as before, now for the right button too. The rows themselves still arrive, so the view under the button can change: tiles shift by a column or more, and at the top of a folder, 24 new folders in tiles or 12 in details push the pressed item out of view. This departs from "listing ticks don't move the view while a button is down". Only the click's target is held. Holding them back needs a way to pause the model, which means a change to `include/glancelot/directory_entry_model.hpp`, and it would stall the listing for as long as someone drags. The recorded path gives the right file without it.
 
 **Fingers.** A tap that stops a flick only stops it, as on `main` and as touch screens do. The two taps after it are a double-tap. Two causes, both in Qt 6.8.3:
 
@@ -78,14 +78,16 @@ Two expectations changed with the rule. Two clicks with a wheel notch between th
 
 ```text
 perf_enum_ui          191 passed, 0 failed, 2 skipped, 552 s of the new 1200 s limit (at 358e5f1)
+  changed since         5 passed, 0 failed (at 55aa41d: the hover test and aDragSelectsNothing)
 literal_text_ui        79 passed, 0 failed (at 49c9923)
 command_handlers_ui    35 passed, 0 failed (at 49c9923)
 input_ui              35 passed, 0 failed, 1 skipped, 152 s, under the gate lock
 ```
 
 - On the reviewed grid, 28 of the 92 cases in the new and changed tests fail. The rest are guards.
-- All 19 mutations of the new code are caught, and the 4 of the press and scroll-bar code that changed with it.
-- The reviewer's probes: every plain double-click that should open a file opened the first press's file, 155 of 155 in the first group. `yStop` passes, 124 of 124. Two probes in the first group fail: `yGuard(scroll)` expects a wheel notch under the button to cancel the click, which the new rule reverses, and `yStopTick(tiles tail 64 before)` stopped in its own setup.
+- All 20 mutations of the new code are caught, and the 4 of the press and scroll-bar code that changed with it.
+- The reviewer's probes, all on the final grid: every plain double-click that should open a file opened the first press's file, 155 of 155, and the view moved 0 px under the button in all 36 wheel probes. `yStop` passes, 124 of 124. Two of the other 214 fail. `yGuard(scroll)` expects a wheel notch under the button to cancel the click, which the new rule reverses; a drag still cancels it. `yStopTick(tiles tail 10 before)` stopped in its own setup.
+- Items under the click area still show hover (`anItemUnderTheClickAreaIsHovered`). The test turns hover on, because the offscreen platform has it off.
 - A touch drag from rest scrolls, on the reviewed grid and on this one (`aDragSelectsNothing(touch)`).
 
 ## Sixth review: APPROVED with notes, and what changed
@@ -812,6 +814,7 @@ The lead answered the second review's two product questions: Select all stays on
 ## Not verified
 
 - **Seventh round:** a real mouse, wheel, touchpad or touch screen. That a repeated flick keeps its extra speed rests on Qt's source and on the view still getting the finger's press; the speed itself was not measured.
+- **Seventh round:** `grid_ui`, `stack_confirm_ui`, `fs_watch_ui` and `monitor_customization_ui` also click cells and were not run on Windows. They passed on hosted Linux at `22578c4`. No hosted Windows run has finished for this round.
 
 - **Fifth round:** a real mouse or touch screen, and how often rows really move between two clicks. All events were synthetic, with their own clock.
 - **Fourth round:** a real wheel, touchpad, touch screen or display. Wheel, press and key events were synthetic, and the flick was started through `flick()`. Dragging the grid by touch, and a listing that ends while the scroll bar is held, were not tested. Touchpads that send pixel deltas (macOS, Wayland) were not tested. If the definitive order lands during a flick or drag, the view is restored as in earlier rounds, which ends a flick: that is once per listing, not per tick, and I did not test it.
