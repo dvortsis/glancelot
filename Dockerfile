@@ -46,10 +46,11 @@ RUN QT_QPA_PLATFORM=offscreen ctest --test-dir /build --output-on-failure
 
 # What the runtime image takes from Qt: without the unused plugin, and with the TIFF plugin of this build and its SBOM.
 # All of it happens here, before the copy, so no layer of the image holds the replaced files.
+# Both files are removed first: if the COPY of the TIFF plugin were lost, the list check below would stop the build.
 FROM qt AS qt-runtime
 COPY cmake/ImagePlugins.cmake tools/platform/qt_sbom.py /tmp/
 COPY --from=build /build/tiff-sources.json /tmp/
-RUN rm /opt/Qt/6.8.3/gcc_64/plugins/imageformats/libqicns.so
+RUN rm /opt/Qt/6.8.3/gcc_64/plugins/imageformats/libqicns.so /opt/Qt/6.8.3/gcc_64/plugins/imageformats/libqtiff.so
 COPY --from=build /build/qt/plugins/imageformats/libqtiff.so /opt/Qt/6.8.3/gcc_64/plugins/imageformats/libqtiff.so
 RUN cd /opt/Qt/6.8.3/gcc_64 && cmake -DGLANCELOT_PLUGIN_DIR=$PWD/plugins/imageformats -P /tmp/ImagePlugins.cmake && python3 /tmp/qt_sbom.py --qt-sbom sbom --plugin plugins/imageformats/libqtiff.so --sources /tmp/tiff-sources.json --output /tmp/sbom && rm -r sbom && mv /tmp/sbom sbom
 

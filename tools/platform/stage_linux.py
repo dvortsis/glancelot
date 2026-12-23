@@ -60,6 +60,14 @@ def copy_qml(repo, qt, destination):
             "fixed_application_style": "Basic", "unavailable_foreign_platform_styles": sorted(unavailable_styles)}
 
 
+def copy_plugins(repo, build, qt, plugins):
+    """Qt's image-format and GL plugins, and this build's TIFF plugin. Without the copy2 line, the check fails."""
+    for folder in ("imageformats", "xcbglintegrations"):
+        shutil.copytree(qt / "plugins" / folder, plugins / folder, ignore=shutil.ignore_patterns("libqicns.so", "libqtiff.so"))
+    shutil.copy2(build / "qt/plugins/imageformats/libqtiff.so", plugins / "imageformats/libqtiff.so")
+    check_image_plugins(repo, build, plugins / "imageformats")
+
+
 def stage(repo, build, qt, output, epoch, source_commit, source_dirty, toolchain_image):
     repo, build, qt, output = (Path(value).resolve() for value in (repo, build, qt, output))
     require(not output.exists(), "Linux package output must be new")
@@ -85,11 +93,7 @@ exec "$here/bin/glancelot" "$@"
     # contain QtWayland; do not claim native Wayland support from an X11 smoke.
     for name in ("libqxcb.so", "libqoffscreen.so", "libqminimal.so"):
         shutil.copy2(qt / "plugins/platforms" / name, root / "qt/plugins/platforms" / name)
-    for folder in ("imageformats", "xcbglintegrations"):
-        shutil.copytree(qt / "plugins" / folder, root / "qt/plugins" / folder, ignore=shutil.ignore_patterns("libqicns.so"))
-    # The TIFF plugin comes from this build.
-    shutil.copy2(build / "qt/plugins/imageformats/libqtiff.so", root / "qt/plugins/imageformats/libqtiff.so")
-    check_image_plugins(repo, build, root / "qt/plugins/imageformats")
+    copy_plugins(repo, build, qt, root / "qt/plugins")
     qml_imports = copy_qml(repo, qt, root / "qt/qml")
     (root / "QML-IMPORTS.json").write_bytes(encoded({"schema": 1, **qml_imports}))
     qt_sbom.write(qt / "sbom", root / "qt/plugins/imageformats/libqtiff.so", tiff_sources(build), root / "qt-sbom")

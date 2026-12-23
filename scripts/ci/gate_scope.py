@@ -18,10 +18,12 @@ import sys
 
 # What the image is built from, and this script, which the gated branch supplies itself.
 IMAGE_PATHS = re.compile(r"^(Dockerfile|\.dockerignore|\.gitattributes|docker/.*|scripts/linux-bootstrap\.sh|"
-                         r"scripts/docker_build_args\.py|scripts/ci/gate_scope\.py)$")
+                         r"scripts/docker_build_args\.py|scripts/ci/gate_scope\.py|tools/platform/(qt_sbom|fetch_source)\.py|"
+                         r"cmake/(TiffSources|ImagePlugins)\.cmake)$")
 # The Dockerfile copies these documents, so losing one breaks the build.
 SHIPPED = {"LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "assets/fonts/geist/OFL.txt"}
-# Folders the Dockerfile copies, then folders the build never reads. A new file anywhere else may be missing in the image.
+# Folders the Dockerfile copies, then folders the build doesn't read (of tools, only what IMAGE_PATHS names).
+# A new file anywhere else may be missing in the image.
 KNOWN_FOLDERS = {"cmake", "app", "assets", "include", "src", "ui", "tests", "translations", "scripts", "docker",
                  "docs", ".github", "tools"}
 LINUX_NAME = re.compile(r"(?:^|[/_.-])(?i:linux|posix|unix|xdg|wayland|x11|xcb|inotify)(?:[/_.-]|$)|"
