@@ -1,0 +1,22 @@
+********* Start testing of DecodeClientTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : DecodeClientTests::initTestCase()
+PASS   : DecodeClientTests::decodesThroughTheTransferSegment()
+PASS   : DecodeClientTests::memoryAllowanceFollowsThePriority(no figures)
+PASS   : DecodeClientTests::memoryAllowanceFollowsThePriority(plenty)
+PASS   : DecodeClientTests::memoryAllowanceFollowsThePriority(little free now)
+PASS   : DecodeClientTests::memoryAllowanceFollowsThePriority(small PC, little free)
+PASS   : DecodeClientTests::memoryAllowanceFollowsThePriority(commit low too)
+PASS   : DecodeClientTests::memoryAllowanceFollowsThePriority(commit lower than the free share)
+PASS   : DecodeClientTests::memoryAllowanceFollowsThePriority(nothing left)
+PASS   : DecodeClientTests::theProbeAsksForItsOwnPriority()
+PASS   : DecodeClientTests::malformedLineIsRejected()
+PASS   : DecodeClientTests::oversizedLineIsRejected()
+PASS   : DecodeClientTests::staleGenerationIsDropped()
+PASS   : DecodeClientTests::staleDecodedResultIsDropped()
+PASS   : DecodeClientTests::crashMidResponse()
+PASS   : DecodeClientTests::deadlineExpiry()
+PASS   : DecodeClientTests::decodeAndPrefetchDoNotCrossTalk()
+PASS   : DecodeClientTests::cleanupTestCase()
+Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 1872ms
+********* Finished testing of DecodeClientTests *********

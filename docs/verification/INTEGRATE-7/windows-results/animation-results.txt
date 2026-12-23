@@ -1,0 +1,22 @@
+********* Start testing of AnimationTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : AnimationTests::initTestCase()
+PASS   : AnimationTests::testInitialState()
+PASS   : AnimationTests::testStillImageNonAnimation()
+PASS   : AnimationTests::testAnimatedGifPlayback()
+PASS   : AnimationTests::testSpeedControlAndClamping()
+PASS   : AnimationTests::testLoopToggle()
+PASS   : AnimationTests::testMultipageTiffNavigation()
+PASS   : AnimationTests::testGenerationValidation()
+PASS   : AnimationTests::testSeekAndClamp()
+PASS   : AnimationTests::testClearLifecycle()
+PASS   : AnimationTests::testAnimatedWebp()
+PASS   : AnimationTests::testStillByFormat(GIF named PNG)
+PASS   : AnimationTests::testStillByFormat(GIF named NEF)
+PASS   : AnimationTests::testStillByFormat(pages in a DNG)
+PASS   : AnimationTests::testStillByFormat(pages in a CR2, upper case)
+PASS   : AnimationTests::testStillByFormat(unlisted format with several images, named PNG)
+PASS   : AnimationTests::testFileReplacedOnDisk()
+PASS   : AnimationTests::cleanupTestCase()
+Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 822ms
+********* Finished testing of AnimationTests *********
