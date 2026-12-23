@@ -1275,12 +1275,13 @@ tasks:
   - id: A2
     title: META-ROLES core (F042 core)
     owner: lead
-    state: "planned"
+    state: "ready"
     depends: ["A1", "PHASE2-CONTRACTS"]
     brief_notes: "See R3-N9 in docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md."
     requirements: ["NAV-06"]
     outcome: "docs/contracts/META-ROLES.md: lazy metadata fill for the visible window; captured and dimensions sorts shared by next and previous, filmstrip and grid; no per-delegate reads."
     acceptance: "The contract's 'Acceptance tests A2 must pass' in tests/meta_roles_tests.cpp and tests/meta_roles_ui_tests.cpp, and R3-N9; fresh review and a full gate"
+    state_note: "A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file."
   - id: B3
     title: Export dialog over selection_export (F070)
     owner: lead
@@ -1386,13 +1387,24 @@ tasks:
   - id: A1
     title: Incremental, cancellable folder listing (PERF-ENUM) and load-more
     owner: lead
-    state: "review"
+    state: "done"
     depends: [PHASE2-CONTRACTS]
     branch: claude/a1-perf-enum
     pr: 7
-    stacked: "PR 12 on claude/a1-load-more"
-    state_note: "Row added December 17, 2026 (audit F-022). Round 3 CHANGES REQUIRED (A1-REVIEW-R3.md on claude/review-a1): R3-B1 model-reset anchor, R3-I1 flake; a cloud fix session took the branches over on resume. Round 4 CHANGES REQUIRED (R4-B1, R4-I1). Stop rule, decided by the lead on December 21: if round 5 does not approve, PR 7 lands with the remaining defect as a recorded limit, and row A1-DRIFT-FIX carries the fix as 1.0 work that must be done before release. PR 12 (load-more) to 1.1 is blocked on user decision: PR 12 to 1.1. Round 5 CHANGES REQUIRED (R5-B1: a click during a listing could act on a neighbouring file); the fix round is on the branch. Round 6 APPROVED at bbfbcb4; a double-click right after scrolling, found there, is fixed in 07b660c and in review."
+    state_note: "Row added December 17, 2026 (audit F-022). Round 3 CHANGES REQUIRED (A1-REVIEW-R3.md on claude/review-a1): R3-B1 model-reset anchor, R3-I1 flake; a cloud fix session took the branches over on resume. Round 4 CHANGES REQUIRED (R4-B1, R4-I1). Stop rule, decided by the lead on December 21: if round 5 does not approve, PR 7 lands with the remaining defect as a recorded limit, and row A1-DRIFT-FIX carries the fix as 1.0 work that must be done before release. PR 12 (load-more) to 1.1 is blocked on user decision: PR 12 to 1.1. Round 5 CHANGES REQUIRED (R5-B1: a click during a listing could act on a neighbouring file); the fix round is on the branch. Round 6 APPROVED at bbfbcb4; a double-click right after scrolling, found there, is fixed in 07b660c and in review. Merged December 23, 2026 in PR 70 (55f646d) after the full gate on 8f3525b: Windows 76 of 76, Docker 75 of 75 (docs/verification/INTEGRATE-6/README.md). Round 8 APPROVED at 8f5e19c; what it left is row A1-FOLLOWUP. PR 12 (load-more) is 1.1."
     acceptance: "Fresh re-review of the fix diff and a full Windows and Docker gate on the integrated commit"
+  - id: A1-FOLLOWUP
+    title: "Clicks and menus while a folder is loading"
+    state: "implementing"
+    wave: 2
+    owner: "track"
+    branch: "claude/a1-followup"
+    pr: 71
+    depends: ["A1"]
+    requirements: ["UX-16", "UX-02"]
+    outcome: "A right-click while rows are arriving takes the photo under the pointer, a double-click on a menu entry never opens an earlier photo, and perf_enum_ui takes about 200 s or less."
+    acceptance: "The open points of docs/verification/A1-REVIEW-R8.md, each with a test that fails before the fix. Fresh review and a full gate; docs/handoff/A1-FOLLOWUP-HANDOFF.md"
+    granted_files: ["ui/PhotoGrid.qml", "tests/perf_enum_ui_tests.cpp", "tests/perf_enum_test_support.hpp", "cmake/PerfEnumTests.cmake"]
   - id: B1
     title: ASSET-GROUP in copy, move, rename and delete
     owner: lead
@@ -1587,7 +1599,7 @@ tasks:
     requirements: [UX-15, FS-02, META-07, SYS-06]
     owner: lead
     state: "implementing"
-    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines. From the visual audit (VIS-5, reports not yet published): V1-08, and the observation that a right-click on empty grid space offers the destructive row for the current selection. The rest of VIS-5 is MENU-COMPONENT. Leaving linked folders alone in a move went into B1 round 4 (lead, December 22). Started December 22 on batch 4. The grid menu's cases moved to MENU-TARGET."
+    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines. From the visual audit (VIS-5, reports not yet published): V1-08, and the observation that a right-click on empty grid space offers the destructive row for the current selection. The rest of VIS-5 is MENU-COMPONENT. Leaving linked folders alone in a move went into B1 round 4 (lead, December 22). Started December 22 on batch 4. The grid menu's cases moved to MENU-TARGET. Lead, December 23, after round 3: the viewer says that a photo was opened and the grid says that the user moved the cursor; nothing deduces it. Opening a photo decides what the preview shows; a reload or a rename doesn't."
     depends: [B1]
     wave: 2
     outcome: "Audit F-113: one shared action-target rule for delete, rename, cut and copy, so that in the combined view with the preview focused the target is the opened photo. A context menu follows the same rule: it acts on the item under the pointer, and a right-click on empty grid space offers no row that acts on the selection. Every destructive menu row shows its verb and destination in full at the menu's width, eliding only the name, and follows a separator, in the canvas, grid and folder-row menus. F-114: closing the window during a copy, move or Recycle Bin batch asks first, and the service waits for its worker. F-116: rename uses the no-replace primitive B1 adds, reports the real error, and says where the file is if a case-only rename cannot be finished or rolled back."
@@ -1644,14 +1656,26 @@ tasks:
     title: DECODE-TIER part a (tiers, labels, cache key, no stale replacement)
     requirements: [PERF-04, PERF-06, SYS-02]
     owner: lead
-    state: "ready"
-    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format."
+    state: "implementing"
+    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format. Lead, December 23: the photo on screen decodes in full beside the first step, 150 ms after it is shown; copying the image waits for full detail; RAW previews are included, PNG is not; a pinned photo is refined before any prefetch. image_canvas.cpp order: D1A, VIEW-05-07, D3, D4, C3."
     depends: [EN-05, PHASE2-CONTRACTS, EN-12, COLOUR-SPACE-DECISION]
     wave: 3
-    branch: claude/d1-decode-tier
+    branch: "claude/d1a-decode-tier"
     outcome: "docs/contracts/DECODE-TIER.md, first of two stacked PRs: fit-sized tier then full detail with identical orientation and colour; tier labels; tier in the decode-cache key; no stale or lower-tier replacement; measured launch, probe, decode and copy; the persistent-worker experiment behind a switch. From audit F-130: the first commit makes DecodeClient::start safe when a session is live; probe carries a protocol version; the brief cites symbols, not the contract's line numbers at b1d57cd."
     acceptance: "The contract's 'Acceptance tests D1 must pass' groups Identity across tiers, Fencing, Refresh (EN-11), Colour, Phase 1 state, Cancellation, Cache and Sequential memory, and the Failure cases for a wrong echoed tier, an oversized Fit result and source dimensions that differ, in tests/decode_tier_tests.cpp and tests/cache_tests.cpp; a test that starts a decode from inside the decoded handler and leaves no worker process after 100 rounds; a viewer paired with a worker of another protocol version reports that, not 'Expected one image path.' Fresh review and a full gate; docs/handoff/D1A-HANDOFF.md"
     granted_files: [src/worker/*, src/app/decode_cache.*, src/app/decode_client.hpp, src/app/decode_client.cpp, "src/app/viewer_controller.{cpp,hpp} (decode request and result region)", "include/glancelot/* (the frozen DECODE-TIER diffs only)", cmake/DecodeTierTests.cmake, "CMakeLists.txt (one include line)", tests/*]
+    pr: 67
+    stacked: "PR 69 on claude/d1a-fit-first; both land together"
+  - id: DECODER-AHEAD
+    title: "Start a decoder ahead of the next photo"
+    state: "planned"
+    wave: 3
+    owner: "track"
+    depends: ["D1A"]
+    requirements: ["PERF-04", "SYS-02"]
+    outcome: "A decoder process is started ahead for one photo, so that the first step appears 33 to 90 ms sooner (measured in D1A)."
+    acceptance: "A security review of the waiting process, a bound of one, measured times against the base. Fresh review and a full gate; docs/handoff/DECODER-AHEAD-HANDOFF.md"
+    granted_files: ["agreed with the lead at the start"]
   - id: D1B
     title: DECODE-TIER part b (corrupt versus unsupported, over 64 MP, animation in the worker)
     requirements: [PERF-06, ADV-06, FMT-02, FMT-03, SYS-02]
@@ -1691,12 +1715,13 @@ tasks:
     title: Hidden-items toggle wired to the listing
     requirements: [UX-17]
     owner: lead
-    state: planned
+    state: "ready"
     depends: [A1]
     wave: 4
     outcome: "The hidden-items control in Settings changes what the grid and the tree list (closes the UI-SETTINGS-01 discrepancy). It also makes files that OPERATION-JOURNAL leaves under hidden names visible. The other UX-17 clauses (folders-first, toolbar actions, revert) are not in this packet: they are with the user."
     acceptance: "tests/hidden_items_ui_tests.cpp: with the toggle off a dot-file and a hidden-attribute file are absent from grid and tree; on, both appear; the choice survives a restart; next and previous still step through images only. Fails on main. Fresh review and a full gate"
     granted_files: ["ui/SettingsDialog.qml (the existing control)", "src/app/directory_entry_model.* (listing filter; after PR 7 merges)", src/app/folder_tree_model.cpp, tests/hidden_items_ui_tests.cpp, cmake/HiddenItemsTests.cmake, "CMakeLists.txt (one include line)"]
+    state_note: "A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file."
   - id: RATING-BADGE
     title: Rating badge on grid tiles (slice of A4)
     requirements: [META-05]
@@ -1711,8 +1736,8 @@ tasks:
     title: A1 defect left open by the stop rule (a scrolled view drifts while a listing arrives)
     requirements: [UX-16, UX-02]
     owner: lead
-    state: planned
-    state_note: "Conditional. The lead's stop rule for A1 (December 21): if review round 5 does not approve, PR 7 lands with its remaining defect recorded as a known limit, on three conditions: the round-5 reviewer confirms it cannot select or act on the wrong file; the limit is on the capability page; and this row, a 1.0 row, is done before release. The rule moves the fix; it does not waive it. If round 5 approves PR 7 with the defect fixed, delete this row and remove it from F7's depends. Round 5 (December 22) found the row kept to 0.5 px, and two faults for this row: a scroll bar held as the listing ends jumps 80 to 467 lines, and dragging the grid during a listing slips about two lines or throws the view about 224 lines at the end. Neither acted on a wrong file. Round 6 approved PR 7; this row keeps the two scroll faults and the six surviving mutations of A1-REVIEW-R6.md (R6-N4)."
+    state: "done"
+    state_note: "Conditional. The lead's stop rule for A1 (December 21): if review round 5 does not approve, PR 7 lands with its remaining defect recorded as a known limit, on three conditions: the round-5 reviewer confirms it cannot select or act on the wrong file; the limit is on the capability page; and this row, a 1.0 row, is done before release. The rule moves the fix; it does not waive it. If round 5 approves PR 7 with the defect fixed, delete this row and remove it from F7's depends. Round 5 (December 22) found the row kept to 0.5 px, and two faults for this row: a scroll bar held as the listing ends jumps 80 to 467 lines, and dragging the grid during a listing slips about two lines or throws the view about 224 lines at the end. Neither acted on a wrong file. Round 6 approved PR 7; this row keeps the two scroll faults and the six surviving mutations of A1-REVIEW-R6.md (R6-N4). Not needed: A1 landed without the defect. Rounds 6 and 8 approved the fix (docs/verification/A1-REVIEW-R8.md), December 23, 2026."
     depends: [A1]
     wave: 4
     outcome: "Whatever round 5 leaves open of A1-REVIEW-R4.md (on claude/review-a1): R4-B1, a scrolled view drifting further with every arrival tick, and R4-I1, a view at the top thrown to the far end under a filter. The limit's line on docs/SUPPORTED-CAPABILITIES.md is removed."
@@ -1766,7 +1791,7 @@ tasks:
     requirements: [META-05, SYS-02]
     owner: lead
     state: "implementing"
-    state_note: "Starts with the round-trip experiment of audit B-09 (about 200 lines), whose result sizes the rest. Open, not with the user yet: the sidecar policy for JPEG, TIFF and DNG (F-134), because some editors may read sidecars only beside proprietary RAW files (unverified). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): made-up sidecars that follow the published schema first; real files from the user before release, never committed. Lead, December 22: sidecars are supported beside every format; which programs ignore one beside JPEG, TIFF or DNG is a documented limit."
+    state_note: "Starts with the round-trip experiment of audit B-09 (about 200 lines), whose result sizes the rest. Open, not with the user yet: the sidecar policy for JPEG, TIFF and DNG (F-134), because some editors may read sidecars only beside proprietary RAW files (unverified). Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): made-up sidecars that follow the published schema first; real files from the user before release, never committed. Lead, December 22: sidecars are supported beside every format; which programs ignore one beside JPEG, TIFF or DNG is a documented limit. Lead, December 22 and 23: only the bytes that change are replaced; UTF-16 is refused; a rejection keeps the old stars in RatingBeforeReject, and giving stars ends it; a rating of -1 with a pick of 0 or none is a rejection; a doubtful file never reads as rejected; IMG.CR2.jpg uses IMG.CR2.jpg.xmp."
     depends: [DEP-01-DECISION, PHASE2-CONTRACTS]
     wave: 4
     outcome: "A bounded RDF/XML subset reader and a token-preserving editor as a library: rating, pick or reject, colour label; unknown XML preserved at infoset level; the numeric caps and hard rejections of DEP-01; sidecar naming and collisions per ASSET-GROUP; conflict detection against a sidecar that changed since it was read. No file is written."
@@ -1793,7 +1818,7 @@ tasks:
     outcome: "Pick or reject, stars and colour labels with keyboard advance, in the grid and on the canvas; ephemeral marks distinct from saved metadata; culling progress and next-unreviewed; installs the sidecar rating overlay and invalidates rows after a write. If the user keeps the A-02 clauses in 1.0: a session tag command, a filter by tag, pick, reject or rating, and 'act on the filtered set' for delete, copy, move and path copy."
     acceptance: "tests/culling_ui_tests.cpp: a rating key on the canvas writes the sidecar through C1B (a journal record exists) and the grid badge changes without a relisting; with keyboard advance on, the next photo opens; next-unreviewed lands on the first unrated photo and reports when none is left; an ephemeral mark writes no file (source and sidecar hashes unchanged); the registry reports no conflict between the decided default keys and existing bindings in any scope. If the A-02 clauses are in: filter to rejects, delete them through the existing confirmation, and only those files are in the plan. Fresh review and a full gate"
     granted_files: [ui/CullingBar.qml, src/app/culling_controller.*, "ui/Main.qml (one component instance)", "src/app/command_registry.cpp (C2 block)", "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/culling_ui_tests.cpp, cmake/CullingTests.cmake, "CMakeLists.txt (one include line)"]
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1 to 5 stars, 0 clear, P pick, X reject, U unmark, 6 to 9 labels; actual size moves to Ctrl+1. Clauses 1 and 2 are in: a session tag, the filters, and delete, copy, move and copy path on the filtered set."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1 to 5 stars, 0 clear, P pick, X reject, U unmark, 6 to 9 labels; actual size moves to Ctrl+1. Clauses 1 and 2 are in: a session tag, the filters, and delete, copy, move and copy path on the filtered set. Lead, December 23: 'delete rejected photos' leaves out photos that also have stars unless the user includes them, and never takes a file whose marks conflict. Before release, real sidecars show whether Lightroom and Capture One keep RatingBeforeReject."
   # ---------------------------------------------------------------- Wave 4: compare and colour
   - id: C3
     title: 2-up and 4-up compare (COMPARE-PANES, F026)
@@ -1987,8 +2012,8 @@ tasks:
     title: Log categories and a local crash dump (December 17 F-031)
     requirements: [SYS-05]
     owner: lead
-    state: "review"
-    state_note: "Touches app/main.cpp, which B8A owns in Wave 4: land before B8A opens, or give B8A's session the two lines. Lead, December 22: release builds keep their symbol files beside the release, not in the package (F6). In safe mode the log goes with the temporary folder on a normal exit, and stays after a crash."
+    state: "done"
+    state_note: "Touches app/main.cpp, which B8A owns in Wave 4: land before B8A opens, or give B8A's session the two lines. Lead, December 22: release builds keep their symbol files beside the release, not in the package (F6). In safe mode the log goes with the temporary folder on a normal exit, and stays after a crash. Merged December 23, 2026 in PR 70 (55f646d) after the full gate on 8f3525b: Windows 76 of 76, Docker 75 of 75 (docs/verification/INTEGRATE-6/README.md)."
     depends: []
     wave: 5
     outcome: "Qt logging categories per subsystem; a size-capped local log file; a local crash dump on Windows and a core or backtrace file on Linux, written beside the log. Nothing leaves the machine."
@@ -1998,7 +2023,7 @@ tasks:
     pr: 58
   - id: DIAG-OPEN-FOLDER
     title: "Open diagnostics folder"
-    state: "planned"
+    state: "ready"
     wave: 5
     owner: "track"
     depends: ["DIAG"]
@@ -2006,6 +2031,7 @@ tasks:
     outcome: "A command opens the folder with the local log and crash files, and says so when there is none."
     acceptance: "A UI test for both cases. Fresh review and a full gate; docs/handoff/DIAG-OPEN-FOLDER-HANDOFF.md"
     granted_files: ["src/app/command_registry.cpp (its own block)", "the component that owns Help", "one test file"]
+    state_note: "DIAG is on main."
   - id: LOCALE
     title: Dates and sizes follow the system locale (December 17 F-029)
     requirements: []  # F-029 has no requirement row; UX-11 is the nearest
@@ -2073,7 +2099,7 @@ tasks:
     requirements: [SYS-05]
     owner: lead
     state: "review"
-    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Extended by the visual addendum, VIS-1: V1-02, V1-06, V1-40 (reports not yet published). Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording; the worker's own message stays D1B's. Lead, December 22: a failed automatic reload keeps the picture, never flashes an error, and leaves a message only if the new version still can't be read. Granted for it: two tests in tests/fs_watch_tests.cpp and the notice block of ui/DeleteFlow.qml."
+    state_note: "Found by the December 21 visual audit and confirmed in the code: ViewerController fail() leaves the old image in place. Extended by the visual addendum, VIS-1: V1-02, V1-06, V1-40 (reports not yet published). Lands before C2, because a rating or pick would go to the file named in the toolbar while another photo is shown. D1B later adds the corrupt-versus-unsupported wording; the worker's own message stays D1B's. Lead, December 22: a failed automatic reload keeps the picture, never flashes an error, and leaves a message only if the new version still can't be read. Granted for it: two tests in tests/fs_watch_tests.cpp and the notice block of ui/DeleteFlow.qml. Lead, December 22: the memory cap is 1.25 GiB; the photo the user opened may use max(40 % of free physical memory, min(25 % of total, 50 % of available commit)) under that cap; prefetch keeps 40 % of free."
     depends: [EN-12, SAFETY-02]
     wave: 1
     outcome: "Every failed open, whether the file is empty, cut short or has dimensions the decoder refuses, clears the canvas and the size label, disables zoom, fit and rotate, and shows an error state on the canvas that names the file and gives the reason, in the design the Both view already has. The error state does not hide with the bars; the status pill is kept for passing notes. For a file whose extension is supported, the error never repeats the worker's 'This alpha supports...' sentence. A notice that refuses an action carries an information or alert icon, never the success check mark."
@@ -2118,8 +2144,8 @@ tasks:
     title: "Grid header that tells the truth and holds still (no-match state, fixed control positions, fit in the Both view)"
     requirements: ["UX-16", "UX-02"]
     owner: "lead"
-    state: "planned"
-    state_note: "Visual audit VIS-3, the 1.0 part: V1-03, V1-07, V1-13, V1-37 (reports not yet published). Waits for A1 (PR 7) and E6 (PR 25), which both rewrite ui/PhotoGrid.qml. The rest of VIS-3 is GRID-HEADER-POLISH."
+    state: "ready"
+    state_note: "Visual audit VIS-3, the 1.0 part: V1-03, V1-07, V1-13, V1-37 (reports not yet published). Waits for A1 (PR 7) and E6 (PR 25), which both rewrite ui/PhotoGrid.qml. The rest of VIS-3 is GRID-HEADER-POLISH. A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file."
     depends: ["A1", "E6"]
     wave: 4
     outcome: "A filter or type chip that matches nothing shows a no-results state that names the query and offers Clear filter, not 'This folder is empty'. No header control changes its horizontal position when the selection, a chip or the filter changes. The Invert selection button has an icon, and an icon name that is not defined is reported. In the Both view, side by side, the header fits its pane: nothing crosses into the preview and the folder name stays readable."
@@ -2369,7 +2395,7 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
   - id: OWN-PLUGINS-FIRST
     title: "Use the image plugins that ship with the app"
-    state: "review"
+    state: "done"
     wave: 5
     owner: "track"
     depends: ["TIFF-READER-UPDATE"]
@@ -2379,6 +2405,7 @@ tasks:
     granted_files: ["app/main.cpp", "src/worker/main.cpp", "tests/own_plugins_tests.cpp"]
     branch: "claude/own-plugins-first"
     pr: 61
+    state_note: "Merged December 23, 2026 in PR 70 (55f646d) after the full gate on 8f3525b: Windows 76 of 76, Docker 75 of 75 (docs/verification/INTEGRATE-6/README.md)."
   - id: INCOMPLETE-PHOTO
     title: "Say so when a photo is incomplete"
     state: "planned"
