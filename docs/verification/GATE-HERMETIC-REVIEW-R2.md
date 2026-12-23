@@ -130,3 +130,25 @@ Both work today. Each needs one test.
 - A PC without long-path support, and a real `-CoreOnly` build.
 - The gate lock around `build.ps1 -Test`: my runs on the copy skipped it, to leave the shared lock folder alone.
 - The full suite and the two consecutive gates.
+
+## Confirmation
+
+- **Result: APPROVED on content.** All three blocking findings are fixed and I found nothing new that blocks. Reviewed: `c3544b8..ff6e90912ae6b5f45c12d0aa7f323397a9795b17`, one commit, four files
+- **`fresh-review` is not posted: one part is not mechanical.** The commit also replaces the script's own delete loop with `shutil.rmtree` and a new handler for read-only files. I had not described that, and it is the code that deletes. AGENTS.md asks for a new fresh reviewer for such a part. The rest is what I described, or what the lead's request names (`NO_QTEST`, counts that must fit)
+
+**1. Deleting.** I ran my swap through the whole runner, in the first round of deletes and in the one before the retry: build folder or its parent, right before `check_owned`, `set_aside`, `remove_tree`, `make_owned` and the last `unlink`. That is 20 cases per version:
+
+```
+c3544b8   swapped in 20 of 20              files outside lost in 12
+ff6e909   Windows refuses the swap, 20/20  nothing lost, exit 0 (the flaky test passed on its retry)
+```
+
+The new delete also refused a junction in place of `test-home`, `test-home/<test>`, `Testing`, `Testing/run`, `Testing/Temporary` and a result file. It removed a junction inside a test's folder without touching the target, whose read-only file kept its flag, and it deleted read-only files. Swaps that need the random name were not tried again: by the lead's decision, the script does not protect against a program that attacks on purpose. The script and `docs/CI-GATE-RUNNER.md` say so.
+
+**2. Proof.** No `Totals:` line, a count that doesn't fit, and an unknown program without a result file each fail; the PR's tests cover them. The 12 names in `NO_QTEST` are exactly the registered tests without a result file, by reading the CMake files. Normal runs still pass: twice in a row, `-R`, `-E`, `-I`, `-j4`, `--rerun-failed`, a flaky test with retry, relative, upper-case and short paths, a build folder that is a junction, and build paths up to 233 characters.
+
+**3. Tests.** 40 of 40 pass, none skipped. Seven deliberate errors, all caught: subfolder rule off, retry after any exit code, not working in the build folder, `Totals:` not needed, count ignored, unknown program accepted, reported failure not counted.
+
+**Not blocking:** the exit code looks only at the last ctest's logs, the report at both. A stand-in for ctest that returns 0 on the retry, empties its log and removes the list of failures still gives exit 0 with "1 failed". The real ctest with an emptied test list gives 1, so I know of no real case.
+
+**Unverified:** Linux, the hosted jobs on this head, and that every QTest program in the suite writes `Totals:`; the hosted viewer jobs will show that. The full gates.
