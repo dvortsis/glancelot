@@ -161,6 +161,7 @@ private:
     }
 
     void keep(const Preview& preview) {
+        if (preview.width <= 0 || preview.height <= 0) return; // sensor data can be stored as a kind of JPEG too, which has no size here
         const auto rank = [](const Preview& p) { return std::pair(qint64(p.width) * p.height, p.length); };
         if (!m_best || rank(*m_best) < rank(preview)) m_best = preview;
     }

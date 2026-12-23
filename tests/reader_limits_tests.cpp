@@ -6,6 +6,15 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QtEndian>
+#include <filesystem>
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN // without it, small is a macro
+#include <windows.h>
+#include <winioctl.h>
+#else
+#include <sys/stat.h>
+#endif
 #include "glancelot/animation_controller.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "image_formats.hpp"
@@ -107,6 +116,28 @@ protected:
     qint64 readData(char* data, qint64 most) override { return left-- > 0 && pos() < end ? QBuffer::readData(data, qMin(most, end - pos())) : -1; }
 };
 
+// Makes the file longer without taking up space for it. False if the file system can't do that.
+bool lengthen(const QString& path, qint64 size) {
+    const std::filesystem::path native(path.toStdU16String());
+#ifdef Q_OS_WIN
+    const HANDLE file = CreateFileW(native.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD returned = 0;
+    LARGE_INTEGER end;
+    end.QuadPart = size;
+    const bool done = DeviceIoControl(file, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr) && SetFilePointerEx(file, end, nullptr, FILE_BEGIN) && SetEndOfFile(file);
+    FILE_STANDARD_INFO info{};
+    const bool known = GetFileInformationByHandleEx(file, FileStandardInfo, &info, sizeof(info));
+    CloseHandle(file);
+    return done && known && info.EndOfFile.QuadPart == size && info.AllocationSize.QuadPart < 1024 * 1024;
+#else
+    std::error_code error;
+    std::filesystem::resize_file(native, std::uintmax_t(size), error);
+    struct stat info {};
+    return !error && stat(native.c_str(), &info) == 0 && info.st_size == size && qint64(info.st_blocks) * 512 < 1024 * 1024;
+#endif
+}
+
 QSize previewSize(const QByteArray& raw) {
     const auto result = glancelot::RawPreviewExtractor::extractPreviewFromData(reinterpret_cast<const uchar*>(raw.constData()), raw.size());
     return result.success ? QSize(result.width, result.height) : QSize();
@@ -133,7 +164,11 @@ private slots:
     void linkedDirectoriesAreRead_data();
     void linkedDirectoriesAreRead();
     void otherDataIsNoDirectory();
-    void longLengthIsNoPreview();
+    void linkedDirectoriesComeFirst();
+    void sensorDataIsNoPreview_data();
+    void sensorDataIsNoPreview();
+    void statedLengthHasALimit();
+    void statedLengthFitsIntoTheFile();
     void previewsAreFoundAnywhere_data();
     void previewsAreFoundAnywhere();
     void bytesByChanceAreNoPreview();
@@ -184,28 +219,30 @@ QList<QImage> ReaderLimitsTests::thumbnails(const QStringList& paths) {
 // The pixels that no frame covers have one fixed colour.
 void ReaderLimitsTests::thumbnailCanvasIsFilled() {
     QStringList paths;
-    for (int round = 0; round < 2; ++round) {
-        for (int n = 1; n <= 2; ++n) paths << write(QStringLiteral("photo%1%2.png").arg(round).arg(n), saved(scene(kCanvas, round * 10 + n), "png"));
-        paths << write(QStringLiteral("part%1.webp").arg(round), animation({m_first, m_second}, false));
+    QList<QImage> expected;
+    for (int n = 0; n < 6; ++n) {
+        const Placed first = n % 2 ? m_first : Placed{scene(kCanvas, n + 3), {0, 0}}; // with a part of the canvas open, and covered
+        paths << write(QStringLiteral("canvas%1.webp").arg(n), animation({first, m_second}, false));
+        expected << canvasWith({first});
     }
     const QList<QImage> shown = thumbnails(paths);
     QCOMPARE(shown.size(), paths.size());
-    for (const int n : {2, 5}) QCOMPARE(difference(shown[n], canvasWith({m_first})), QString());
+    for (int n = 0; n < 6; ++n) QCOMPARE(difference(shown[n], expected[n]), QString());
 }
 
 // As the decoder reads a photo, also when it is scaled.
 void ReaderLimitsTests::pictureCanvasIsFilled() {
-    QByteArray bytes = animation({m_first, m_second}, false);
-    for (int round = 0; round < 4; ++round) {
-        { const QImage before = scene(kCanvas, round), other = scene(kCanvas, round + 4); }
+    for (int round = 0; round < 6; ++round) {
+        const Placed first = round % 2 ? m_first : Placed{scene(kCanvas, round + 3), {0, 0}};
+        QByteArray bytes = animation({first, m_second}, false);
         QBuffer source(&bytes);
         QVERIFY(source.open(QIODevice::ReadOnly));
         QImageReader reader;
         QVERIFY(glancelot::detail::selectFormat(reader, source));
-        if (round == 3) reader.setScaledSize(kCanvas / 2);
+        if (round == 5) reader.setScaledSize(kCanvas / 2);
         const QImage image = glancelot::detail::readImage(reader);
         QVERIFY(reader.device() == &source);
-        if (round < 3) QCOMPARE(difference(image, canvasWith({m_first})), QString());
+        if (round < 5) QCOMPARE(difference(image, canvasWith({first})), QString());
         else {
             QCOMPARE(image.size(), kCanvas / 2);
             QCOMPARE(image.pixel(95, 75), 0U);
@@ -219,7 +256,6 @@ void ReaderLimitsTests::fileThatCannotBeReadGivesNoPicture() {
     int shown = 0, failed = 0;
     for (int reads = 0; reads < 40; ++reads)
         for (const bool play : {false, true}) {
-            { const QImage before = scene(kCanvas, reads), other = scene(kCanvas, reads + 4); }
             Failing source(&bytes);
             QVERIFY(source.open(QIODevice::ReadOnly | QIODevice::Unbuffered));
             source.left = 1000;
@@ -251,7 +287,6 @@ void ReaderLimitsTests::playedCanvasIsFilled() {
     if (!readable) first = {scene(kCanvas, 3), {0, 0}, false}; // it would have covered the canvas
     const QString path = write(QStringLiteral("played%1.webp").arg(readable), animation({first, m_second}, false));
     for (int round = 0; round < 3; ++round) {
-        { const QImage before = scene(kCanvas, round), other = scene(kCanvas, round + 4); }
         glancelot::AnimationController controller;
         QSignalSpy loaded(&controller, &glancelot::AnimationController::loaded);
         controller.load(path, quint64(round) + 1);
@@ -301,7 +336,9 @@ void ReaderLimitsTests::previewSearchEnds_data() {
     const quint32 preview = linked.add(RawFile::directory(RawFile::preview(at, jpeg)));
     const quint32 list = quint32(linked.bytes.size()), main = list + 19 * 4;
     linked.add(le(main, 4).repeated(18) + le(preview, 4));
-    linked.add(RawFile::directory({{0x014A, 19, list}}, main));
+    const QByteArray first = saved(scene({80, 64}, 6), "jpg"); // found if the others aren't, so that there is no scan
+    linked.add(RawFile::directory(QList<RawFile::Entry>{{0x014A, 19, list}} + RawFile::preview(main + 2 + 3 * 12 + 4, first), main));
+    linked.add(first);
     linked.first(main);
     QTest::newRow("directories") << linked.bytes << QSize(96, 64);
     RawFile empty;
@@ -432,15 +469,76 @@ void ReaderLimitsTests::otherDataIsNoDirectory() {
     QCOMPARE(previewSize(raw.bytes), QSize(128, 96));
 }
 
-void ReaderLimitsTests::longLengthIsNoPreview() {
-    const QByteArray small = saved(scene({96, 64}, 5), "jpg"), large = saved(scene({128, 96}, 6), "jpg");
-    for (const quint32 length : {0x7FFFFFFFU, 0x80000000U, 0x80001000U, 0xFFFFFFFFU}) {
-        RawFile raw;
-        const quint32 smallAt = raw.add(small), largeAt = raw.add(large);
-        const quint32 next = raw.add(RawFile::directory({{0x0201, 1, largeAt}, {0x0202, 1, length}}));
-        raw.first(raw.add(RawFile::directory(RawFile::preview(smallAt, small), next)));
-        QCOMPARE(previewSize(raw.bytes), QSize(96, 64));
+// The linked directories are read before a chain that is longer than the limit.
+void ReaderLimitsTests::linkedDirectoriesComeFirst() {
+    const QByteArray large = saved(scene({128, 96}, 6), "jpg");
+    RawFile raw;
+    const quint32 linked = raw.add(RawFile::directory(RawFile::preview(raw.add(large), large)));
+    quint32 next = 0;
+    for (int n = 0; n < 300; ++n) next = raw.add(RawFile::directory({{0x0100, 1, 100}}, next));
+    const QByteArray small = saved(scene({96, 64}, 5), "jpg");
+    const quint32 smallAt = raw.add(small);
+    raw.first(raw.add(RawFile::directory(RawFile::preview(smallAt, small) + QList<RawFile::Entry>{{0x014A, 1, linked}}, next)));
+    QCOMPARE(previewSize(raw.bytes), QSize(128, 96));
+}
+
+void ReaderLimitsTests::sensorDataIsNoPreview_data() {
+    QTest::addColumn<int>("links");
+    QTest::newRow("one linked directory") << 1;
+    QTest::newRow("two linked directories") << 2;
+}
+
+// Sensor data as lossless JPEG in the linked directories, and the preview where no directory leads to it.
+void ReaderLimitsTests::sensorDataIsNoPreview() {
+    QFETCH(int, links);
+    const QByteArray sensor = QByteArray("\xFF\xD8\xFF\xC3\0\x0B\x0E\x01\0\x01\x40\x01\0\x11\0\xFF\xDA\0\x08\x01\0\0\x01\0\0", 25) + QByteArray(32768, 'S') + "\xFF\xD9";
+    const QByteArray preview = saved(scene({96, 64}, 5), "jpg");
+    RawFile raw;
+    QByteArray list;
+    for (int n = 0; n < links; ++n) {
+        const quint32 at = raw.add(sensor);
+        list += le(raw.add(RawFile::directory({{0x0103, 1, 7, 3}, {0x0111, 1, at}, {0x0117, 1, quint32(sensor.size())}})), 4);
     }
+    const quint32 value = links == 1 ? qFromLittleEndian<quint32>(list.constData()) : raw.add(list);
+    raw.first(raw.add(RawFile::directory({{0x014A, quint32(links), value}})));
+    QCOMPARE(previewSize(raw.bytes + QByteArray(2000, 'R')), QSize());
+    QCOMPARE(previewSize(raw.bytes + preview + QByteArray(2000, 'R')), QSize(96, 64));
+}
+
+// Two previews in a chain: the small one, then the large one with the length that is stated for it.
+static RawFile withStatedLength(const QByteArray& small, const QByteArray& large, quint32 length, quint32& largeAt) {
+    RawFile raw;
+    const quint32 smallAt = raw.add(small);
+    const quint32 main = quint32(raw.bytes.size()), next = main + 2 + 2 * 12 + 4;
+    raw.first(main);
+    raw.add(RawFile::directory(RawFile::preview(smallAt, small), next));
+    largeAt = next + 2 + 2 * 12 + 4;
+    raw.add(RawFile::directory({{0x0201, 1, largeAt}, {0x0202, 1, length}}));
+    raw.add(large);
+    return raw;
+}
+
+// In a file that is as long as it has to be.
+void ReaderLimitsTests::statedLengthHasALimit() {
+    const QByteArray small = saved(scene({96, 64}, 5), "jpg"), large = saved(scene({128, 96}, 6), "jpg");
+    constexpr quint32 length = 0x80001000U;
+    quint32 largeAt = 0;
+    const QString path = write("long.dng", withStatedLength(small, large, length, largeAt).bytes);
+    QVERIFY(!path.isEmpty());
+    const auto remove = qScopeGuard([&] { QFile::remove(path); });
+    if (!lengthen(path, qint64(largeAt) + length + 1024)) QSKIP("The temporary folder's file system can't make a long file that takes up no space.");
+    const auto result = glancelot::RawPreviewExtractor::extractPreview(path);
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(QSize(result.width, result.height), QSize(96, 64));
+    QCOMPARE(result.jpegData, small);
+}
+
+void ReaderLimitsTests::statedLengthFitsIntoTheFile() {
+    const QByteArray small = saved(scene({96, 64}, 5), "jpg"), large = saved(scene({128, 96}, 6), "jpg");
+    quint32 largeAt = 0;
+    const quint32 size = quint32(large.size());
+    QCOMPARE(previewSize(withStatedLength(small, large, size, largeAt).bytes), QSize(128, 96)); // up to the last byte
+    QCOMPARE(previewSize(withStatedLength(small, large, size + 1, largeAt).bytes), QSize(96, 64));
 }
 
 void ReaderLimitsTests::previewsAreFoundAnywhere_data() {
