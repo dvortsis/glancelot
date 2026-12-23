@@ -2151,13 +2151,15 @@ tasks:
     title: "The current file's name stays visible when two or more tabs are open"
     requirements: ["FS-02", "UX-05"]
     owner: "lead"
-    state: "planned"
+    state: implementing
     state_note: "Visual audit V1-36 (VIS-7; reports not yet published), observed on c326602: with two or more tabs the tab strip replaces the title, so in photo view no bar shows the file name, and a frameless or full-screen window shows it nowhere. Same priority as FAILED-OPEN-CLEAR and required before C2, because the user must always see which file Delete, rename or a rating acts on. Waits for SAFETY-02, which edits the same labels."
     depends: ["SAFETY-02"]
     wave: 1
     outcome: "Whenever a photo is open, the bars show its file name, elided in the middle with the extension kept, whatever the number of tabs and whether the window is framed, frameless or full screen."
     acceptance: "tests/tab_file_name_ui_tests.cpp, shown to fail on the base: with three tabs open in photo view, one visible label in the bars has the current file's name as its text, and it changes when the user steps to the next photo; the same with the window frameless and in full screen; with one tab the name appears once. Fresh review and a full gate"
     granted_files: ["ui/Main.qml (the title label and tab strip of the top toolbar)", "tests/tab_file_name_ui_tests.cpp", "cmake/TabFileNameTests.cmake", "CMakeLists.txt (one include line)"]
+    branch: claude/tab-file-name
+    pr: 78
   - id: DIALOG-FRAME
     title: "One rule for every dialog (placement, first focus, footer order, Escape)"
     requirements: ["UX-11", "SYS-06"]
