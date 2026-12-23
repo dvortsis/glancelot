@@ -72,7 +72,7 @@ Both work today. Wanted: a test for each.
 
 If another program holds the log's lock file, the lines still waiting are lost. The crash line and the crash file are written (6 of 6).
 
-**Names.** 51 texts, each under both systems' rules. Nothing with a path, a drive, an extension or percent-encoding stayed: quotes, brackets, several names, line breaks, `\\?\` and UNC paths, forward slashes, Cyrillic letters, `DOMAIN\name`.
+**Names.** 58 texts, each under both systems' rules. Nothing with a path, a drive, an extension or percent-encoding stayed: quotes, brackets, several names, line breaks, `\\?\` and UNC paths, forward slashes, Cyrillic letters, `DOMAIN\name`.
 
 **Text before `C:\` or `\` on Windows.** It stays, as in `rename Paris to C:\x`, which becomes `rename Paris to [rest removed]`. That can only leak a name without an extension or folder, the documented gap. I found no message today that has one there: the app's three warnings are fixed texts, and Qt's put the path first or after fixed words. Not a finding.
 
