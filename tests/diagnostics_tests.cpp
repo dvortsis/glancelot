@@ -852,10 +852,13 @@ private slots:
         QTemporaryDir dir;
         const auto plain = runChild(dir.path(), "crash-plain", kind);
         QCOMPARE(tree(dir.path()), QStringList());
-        QVERIFY(sameCrash(plain, kind));
+        // Without the stack that the log reserves, Windows may have no room to report an overflow. It then ends the process
+        // with an access violation instead (seen on a hosted machine).
+        const bool noRoom = kind == "overflow" && plain.finished && plain.crashed && plain.code == 0xC0000005u;
+        QVERIFY(noRoom || sameCrash(plain, kind));
         const auto result = runChild(dir.path(), "crash-logged", kind);
         QVERIFY(sameCrash(result, kind));
-        QCOMPARE(result.code, plain.code);
+        if (!noRoom) QCOMPARE(result.code, plain.code);
         QVERIFY2(result.milliseconds < 20000, qPrintable(QString::number(result.milliseconds)));
         QCOMPARE(crashFileProblem(crashFile(dir.path(), "app", 1), kind), QString());
         const auto log = content(dir.path() + "/diagnostics/glancelot.log");
