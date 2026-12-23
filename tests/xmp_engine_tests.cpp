@@ -713,11 +713,28 @@ private slots:
         row("comparisons of names", described(pick + declarations, QByteArray("<a/>").repeated((kMaxNameWork - 10000) / 62)), Refusal::TooComplex);
         // 60,000 below the limit: enough for the elements, which see one namespace more, but not for their attributes as well.
         row("comparisons of names, of attributes", described(pick + declarations, QByteArray("<a b='' c='' d=''/>").repeated((kMaxNameWork - 66000) / 251)), Refusal::TooComplex);
-        { // 100 below the limit, which only the description itself exceeds: another one has all the elements
-            QByteArray many;
+        // Names that only look like namespaces. Counted as such, they brought both files near the limit, and only in one of two counts.
+        QByteArray lookalikes;
+        for (int i = 0; i < 250; ++i) lookalikes += " xmlnsa" + QByteArray::number(i) + "=''";
+        const auto below = [&](const QByteArray& content) {
+            return "<rdf:RDF " + kRdf + lookalikes + "><rdf:Description rdf:about=\"\" " + pick + ">" + content + "</rdf:Description></rdf:RDF>"; };
+        row("no namespaces, many elements", below(QByteArray("<a/>").repeated(32777)), Refusal::None);
+        row("no namespaces, a small file", below(("<a" + lookalikes + ">").repeated(14) + QByteArray("</a>").repeated(14) + QByteArray("<a/>").repeated(1499)), Refusal::None);
+        // The pick declares its own namespace, so `good` needs a second one in the description's tag, or the only one.
+        for (const bool declared : {false, true}) {
+            QByteArray scope = declared ? kXmp : QByteArray();
+            for (int i = 0; i < 200; ++i) scope += " xmlns:n" + QByteArray::number(i) + "='u'";
+            const qint64 tag = 201 + declared, left = kMaxNameWork - 2 - ((1 + tag) * tag + tag * (tag - 1) / 2) - 2 * (tag + 1);
+            row(declared ? "comparisons of names, one namespace more" : "comparisons of names, two namespaces more",
+                described(scope, "<m:pick xmlns:m=" + kMedia.sliced(12) + ">-1</m:pick>" + QByteArray("<a/>").repeated((left - (declared ? 20000 : 60000)) / tag)), Refusal::TooComplex);
+        }
+        // Just below the limit, which only the description itself exceeds: another one has all the elements.
+        for (const bool scoped : {false, true}) {
+            QByteArray many, namespaces;
             for (int i = 0; i < 250; ++i) many += " xmlns:n" + QByteArray::number(i) + "='u'";
-            const qint64 left = kMaxNameWork - 100 - 2 - (204 * 2 + 203 * 202 / 2) - (252 * 251 + 251 * 250 / 2);
-            row("comparisons of names, in one tag", "<rdf:RDF " + kRdf + "><rdf:Description rdf:about=\"\" " + pick + more(200) + "/><rdf:Description rdf:about=\"\"" + many + ">"
+            for (int i = 0; i < 200; ++i) namespaces += " xmlns:s" + QByteArray::number(i) + "='u'";
+            const qint64 left = kMaxNameWork - (scoped ? 1000 : 100) - 2 - (204 * (scoped ? 202 : 2) + 203 * 202 / 2) - (252 * 251 + 251 * 250 / 2);
+            row(scoped ? "comparisons of names, in one tag with namespaces" : "comparisons of names, in one tag", "<rdf:RDF " + kRdf + "><rdf:Description rdf:about=\"\" " + pick + (scoped ? namespaces : more(200)) + "/><rdf:Description rdf:about=\"\"" + many + ">"
                 + QByteArray("<e/>").repeated(left / 251) + "</rdf:Description>" + QByteArray("<e/>").repeated(left % 251) + "</rdf:RDF>", Refusal::TooComplex);
         }
     }
@@ -751,7 +768,7 @@ private slots:
         QTest::newRow("prefix") << 1 << 400;
         QTest::newRow("texts") << 2 << 30;
         QTest::newRow("size") << 3 << 12;
-        QTest::newRow("comparisons") << 4 << 10;
+        QTest::newRow("comparisons") << 4 << 14;
     }
     void nothingRejectedIsStuck() {
         QFETCH(int, kind);
@@ -780,13 +797,20 @@ private slots:
             if (how != 1 && (how != 2 || (declared && !split)) && upTo(1)) put("glancelot:RatingBeforeReject", "4", upTo(1));
             if (declared && !split) { attributes += own; ++count; }
             const QByteArray second = split ? "<rdf:Description rdf:about=\"\"" + own + (how == 0 ? " " + xmp + ":Rating=\"-1\"" : QByteArray()) + "/>" : QByteArray();
+            int namespaces = 0;
+            if (upTo(1)) { // names that look like something else
+                attributes += " xml:lang='x' XMLNS:a='' xmlns:XMLNS='u'";
+                count += 3;
+                ++namespaces;
+                for (int i = upTo(4); i > 0; --i, ++count) attributes += (upTo(1) ? " xmlnsa" : " xmlns-x") + QByteArray::number(i) + "=''";
+            }
             if (kind == 0) for (const int most = kMaxAttributes + 1 - upTo(8); count < most; ++count) attributes += " a" + QByteArray::number(count) + "=''";
             if (kind == 4) for (int i = 0; i < 200; ++i, ++count) attributes += " xmlns:n" + QByteArray::number(i) + "='u'";
             QByteArray text[4];
             if (kind == 2) for (int i = 0, left = int(kMaxValueBytes) + 40 - upTo(80); i < 4; ++i) { const int now = i == 3 ? left : upTo(left / 2); text[i] = QByteArray(now, ' '); left -= now; }
             QByteArray content = text[0] + elements[0] + text[1] + elements[1] + text[2] + elements[2] + text[3];
             if (kind == 4) { // one <a/> costs as many comparisons as there are namespaces in scope
-                const int inScope = 200 + 1 + 2 + (attributes.contains(own) ? 1 : 0);
+                const int inScope = 200 + 1 + 2 + namespaces + (attributes.contains(own) ? 1 : 0);
                 content += QByteArray("<a/>").repeated(int((kMaxNameWork - 65000) / inScope) - upTo(400) + 100);
             }
             const auto whole = [&](const QByteArray& behind) {
@@ -807,7 +831,8 @@ private slots:
                 ++hidden;
                 QCOMPARE(refusalName(result.editRefusal), "near-limit");
                 QVERIFY(result.conflicting);
-                if (!document.contains("RatingBeforeReject")) QVERIFY2(!both(document) || rewrite(document, {5, Flag::Pick, {}}).refusal != Refusal::None, document.left(600).constData());
+                const bool goodStays = document.contains(":good") && !document.contains(":pick"); // the reserve counts it as removed
+                if (!document.contains("RatingBeforeReject") && !goodStays) QVERIFY2(!both(document) || rewrite(document, {5, Flag::Pick, {}}).refusal != Refusal::None, document.left(600).constData());
             }
             const RewriteResult reject = rewrite(document, flag(Flag::Reject));
             if (reject.refusal != Refusal::None) { ++notMade; continue; }

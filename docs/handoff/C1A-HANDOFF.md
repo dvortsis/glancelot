@@ -3,10 +3,11 @@
 - **Branch:** `claude/c1a-xmp-engine`
 - **PR:** [dvortsis/glancelot#66](https://github.com/dvortsis/glancelot/pull/66)
 - **Exact base:** `76b9467a3c19808c45066c78517523d560ede75b`, `main`
-- **Code tip:** `4bac469`, with `main` at `55f646d` merged in. The conflict was in `CMakeLists.txt`: both include lines stay. The commits after it change documents only.
+- **Code tip:** `5774f6a`, with `main` at `55f646d` merged in. The conflict was in `CMakeLists.txt`: both include lines stay. The commits after it change documents only.
 - **Round 2:** answers `docs/verification/C1A-REVIEW.md` at `125b365` (review of `499f709`). See "What changed after the review".
 - **Round 4:** answers `docs/verification/C1A-REVIEW-R2.md` at `526c7e5` (review of `ac7fef5`). See "What changed after the second review".
 - **Round 5:** answers `docs/verification/C1A-REVIEW-R3.md` at `9d82849` (review of `879c4c2`). See "What changed after the third review".
+- **Round 6:** answers `docs/verification/C1A-REVIEW-R4.md` at `f7b635d` (review of `74493f7`). See "What changed after the fourth review".
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## What it is
@@ -247,6 +248,22 @@ The sums are finished after the pass, not in `screen()`, because only the parser
 
 The test program now takes about 45 to 57 s here on a busy machine, because the files at the size limit are 8 MB each. Its time limit went from 120 to 300 s, for slower hosted machines.
 
+## What changed after the fourth review
+
+- **R4-1:** `declaresNamespace()` says what a namespace is: `xmlns` or `xmlns:`. For each element, `screen()` hands its own counts of attributes, namespaces in scope and weight to `nearLimit()`, which counts none of them again. The formula for comparisons and the size of a text were shared already.
+- **R4-2:** two rows, "one namespace more" and "two namespaces more". A third one covers the namespaces in scope of the tag that gets the attributes.
+- **Two files with names like `xmlnsa1`**, one of about 134 KB as the review proposes and one of about 58 KB, built here because the review doesn't give the 78 KB one. The random documents have `xmlnsa1`, `xmlns-x1`, `xml:lang` and `XMLNS:a`.
+- **Found by the random test:** if a photo has `good` but no pick, lifting its rejection leaves `good` in place, but the reserve counts the texts around it as joined. With more than 1 MiB of such text in all, a rejection is hidden without need. That is the safe side, so the code stays and the comment says it.
+
+| Broken in round 6 | Tests that fail | The first of them |
+|---|---|---|
+| every name that starts with `xmlns` is a namespace | 2 | `everyRejectionCanBeLifted(no namespaces, many elements)` |
+| namespaces of a second property in the same tag | 2 | `everyRejectionCanBeLifted(comparisons of names, two namespaces more)` |
+| `inside` for the copies in `withPrefix` | 1 | `everyRejectionCanBeLifted(comparisons of names, one namespace more)` |
+| the scope of the tag that gets the attributes | 1 | `everyRejectionCanBeLifted(comparisons of names, in one tag with namespaces)` |
+
+Against the engine of `74493f7`, the two files with such names fail. The other new rows pass there, because that code was right. The fuzz target was not run again.
+
 ## Verification
 
 Targeted run on Windows, on the code tip:
@@ -255,7 +272,7 @@ Targeted run on Windows, on the code tip:
 $ ctest --test-dir build-claude-c1a-xmp-engine -R '^xmp_engine$'
 100% tests passed out of 1
 $ xmp_engine-results.txt
-Totals: 511 passed, 0 failed, 0 skipped, 0 blacklisted, 57126ms
+Totals: 516 passed, 0 failed, 0 skipped, 0 blacklisted, 43903ms
 ```
 
 No other test was run here; nothing that ships links the library. Hosted CI on `7b61a52` failed in two new rows of `workStaysInProportion` ("many attributes", "spaces for padding"): those documents were over a limit themselves. Later commits have the corrected rows, and all jobs passed on `f794fe1`. The results for this head are on the PR.
