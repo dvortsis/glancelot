@@ -5,8 +5,83 @@
 | Branch | `claude/diag`, not stacked |
 | Base | `1157ace1301de9da989f71bbabed902414387ce5` (`main`) |
 | Round 1 code tip, which "Results", "Fail-before evidence" and "Cost" ran on | `45d4a968bb357957b5750948630e40e64d59bdd1` |
-| Round 2 | `82696e3..44071d3`, see the next section. Later commits change this document only |
+| Round 2 | `82696e3..44071d3` |
+| Round 3 | `7064fc9..c2eea77`, see the next section. Later commits change this document only |
 | Rules, limits and file contents | `docs/DIAGNOSTICS.md` |
+
+## Round 3, after `docs/verification/DIAG-REVIEW-R2.md`
+
+| Review | Now |
+| --- | --- |
+| R2-1: the last lines before a crash | A fatal message is always written, and errors have no limit on their number. Of the warnings over the limit, the newest 50 are kept in memory. They are written before the crash lines, at a normal end, and one second after the flood is over. One line gives the number of those missing |
+| R2-1: a crash waited 1.2 s after a flood | The crash handler sets a flag that the log thread looks at every 20 ms while it holds lines back. The wait is limited to 250 ms by the clock |
+| R2-2: a name's start taken as certain | A drive without a separator after it, and an address of an unknown kind, never are. A drive with a separator, and a backslash, only on Windows. The rule takes the system as a parameter, so both forms are tested on both systems |
+| R2-3: Qt's details | Debug and information messages reach the log only from `glancelot.*`, whatever `QT_LOGGING_RULES` says. The test lets Qt itself print a window title |
+| R2-4: two dump filters | A second thread with the text in all its registers, and an exception with the text in all 15 parameters |
+| Cost | The reviewer was right, see "Cost" |
+| Notes | An address with `..` isn't a built-in file. `.tmp` files are in the document, and the next crash removes them |
+
+Decisions in this round:
+
+- **On Windows, `C:\` and `\` still start a path for certain.** No Windows name can hold either, and without this nearly every message with a path would be lost there completely. `Secret plan B:final` is no such case and is removed completely on both systems.
+- **Errors have one limit left: memory.** When 2 million characters are waiting because the disk can't keep up, further errors count as warnings do. A fatal message has no limit.
+- **Lines held back keep their own time.** After a flood, such a line can stand after a later error. Writing them with every error would undo the limit when errors and warnings mix.
+- **`forLog()` has its own list of formats.** A test compares it with `isSupportedImage()` for every extension of up to four letters and digits, in both directions.
+- **The title test doesn't start the app.** Offscreen the app never prints its title, so the test makes a Qt Quick window with a child window, which is what makes Qt print it.
+
+The ten changes that no test noticed in review 2:
+
+| Change | Now |
+| --- | --- |
+| Other threads' registers not filtered | `otherThreadsAreFilteredToo` |
+| Exception parameters after the second kept | `exceptionParametersAreFiltered` |
+| The decoder's log as large as the app's | `theDecodersLogIsSmaller` |
+| Numbers of up to five bytes kept on the stack | `otherThreadsAreFilteredToo` |
+| The same in registers | `otherThreadsAreFilteredToo` |
+| Nested exception pointer kept | `theNestedExceptionIsLeftOut` |
+| A left-over `.tmp` not used again | `leftOverFilesAreUsedAndRemoved` |
+| The limit never recovers | `theLimitRecovers` |
+| No wait for the log before a crash | `theLastLinesSurviveAFlood` |
+| No flush after a fatal message | That flush is gone; the crash handler's wait does it, see the row above |
+
+Fail-before on Windows, one change at a time, with the test functions named for it:
+
+| Broken on purpose | Failures | Tests that noticed |
+| --- | --- | --- |
+| Other threads' registers not filtered | 2 | `otherThreadsAreFilteredToo` |
+| Exception parameters after the second kept | 1 | `exceptionParametersAreFiltered` |
+| The decoder's log as large as the app's | 1 | `theDecodersLogIsSmaller` |
+| Numbers of up to five bytes kept on the stack | 1 | `otherThreadsAreFilteredToo` |
+| The same in registers | 1 | `otherThreadsAreFilteredToo` |
+| Nested exception pointer kept | 1 | `theNestedExceptionIsLeftOut` |
+| Left-over `.tmp` files not removed | 1 | `leftOverFilesAreUsedAndRemoved` |
+| A left-over `.tmp` not used again | 1 | `leftOverFilesAreUsedAndRemoved` |
+| The limit never recovers | 1 | `theLimitRecovers` |
+| No wait for the log before a crash | 4 | `theLastLinesSurviveAFlood` |
+| A crash doesn't ask for the lines held back | 4 | `theLastLinesSurviveAFlood` |
+| A fatal message counts for the limit | 1 | `theLastLinesSurviveAFlood` |
+| Errors count for the limit | 7 | `theLastLinesSurviveAFlood`, `errorsHaveNoLimit` |
+| The first lines over the limit kept, not the newest | 6 | `theLastLinesSurviveAFlood` |
+| Lines held back not put in order | 1 | `theLastLinesSurviveAFlood` (fatal) |
+| Qt's details written | 2 | `theWindowTitleStaysOutOfTheLog`, `moreDetailOnRequest` |
+| A drive in the middle of a name taken as certain | 9 | `namesAndFoldersAreRemoved` |
+| A drive seen only after a space | 2 | `namesAndFoldersAreRemoved` |
+| Any address kind taken as certain | 1 | `namesAndFoldersAreRemoved` |
+| `..` allowed in a built-in address | 1 | `namesAndFoldersAreRemoved` |
+| A format missing in the list of `forLog()` | 1 | `everyFormatIsRecognised` |
+| A fatal message doesn't set the flag itself | **0** | None. The crash handler sets the same flag right after it. Setting it with the message only closes the short time between the two, in which the log thread could write the fatal message ahead of the lines held back |
+
+On Linux the same tests pass on hosted CI (`linux-viewer`, on `c2eea77`). The two Linux changes (the clean-up of `.tmp` files, the wait before a crash) have no fail-before run there.
+
+Results on Windows, at `c2eea77`:
+
+```
+viewer_acceptance 12.68   thumbnails 7.05   format 0.19   recovery 16.20   recovery_startup 0.84   recovery_controller 17.07
+recovery_process 43.13   build_info 0.62   literal_text_ui 17.43   decode_client 1.90   diagnostics 41.54
+11 of 11 passed; diagnostics: 121 passed, 0 failed, 0 skipped
+```
+
+Files changed in this round: `src/app/diagnostics.*`, `tests/diagnostics_tests.cpp`, `cmake/DiagnosticsTests.cmake`, `docs/DIAGNOSTICS.md` and this file. All granted. `git merge-tree` finds no conflict with `main` or with PR 61 (`ccd6997`), so `main` is not merged in.
 
 ## Round 2, after `docs/verification/DIAG-REVIEW.md`
 
@@ -69,7 +144,7 @@ Fail-before, one change at a time, all 95 tests each time:
 | The unfinished file isn't deleted | 3 | `aFailedCrashFileCostsNoOlderOne` |
 | The newest crash file is replaced | 1 | `onlyTheNewestCrashFilesAreKept` |
 
-The Linux parts of this round (the crash file's name, long paths) have no fail-before run. Cost was not measured again: start-up does no new work, and the new check runs on the log thread, except for messages over 4,000 characters.
+The Linux parts of this round (the crash file's name, long paths) have no fail-before run. Cost was not measured again, which was a mistake: this round made each start of the decoder about 2 to 3 ms slower. See "Cost".
 
 Files changed in this round: `src/app/diagnostics.cpp`, `src/app/diagnostics.hpp`, `tests/diagnostics_tests.cpp`, `cmake/DiagnosticsTests.cmake` (the library now links `glancelot_core` for the format list), `docs/DIAGNOSTICS.md` and this file. All granted.
 
@@ -167,6 +242,20 @@ The change "a crash in the handler isn't caught" went unnoticed at first: the pr
 The last four rows and "Stack values not filtered" ran on the final code. There the stack row has a sixth failure, `anAddressMadeOfTextIsLeftOut`. The other rows ran before the last code commit, which changed the version for the decoder, the Linux address rule and the register flags in the dump. The Linux-only check in `anAddressMadeOfTextIsLeftOut` has no fail-before run.
 
 ## Cost
+
+**Correction in round 3.** The review was right: round 2 made each start of the decoder slower. Measured again on the PC under the gate lock, all programs in turn in every round, from launch until the decoder has read the photo's size and ends because nobody answers it. "Difference" is the median of the differences within a round, with its 95% range.
+
+| Decoder, 600 runs each | Time | Difference in time | Difference in processor cycles |
+| --- | --- | --- | --- |
+| Base (without the two lines in `src/worker/main.cpp`) | 87.65 ms (80.62 to 94.43) | | |
+| Base, a second copy | 87.20 ms (80.26 to 95.50) | -0.6 ms (-1.1 to 0.0) | -0.6 M (-2.0 to 0.5) |
+| Round 2 state | 89.33 ms (82.74 to 97.21) | **2.1 ms (1.3 to 2.6)** | 4.6 M (3.6 to 5.8) |
+| Now | 86.97 ms (80.77 to 96.38) | 0.3 ms (-0.5 to 1.0) | -0.4 M (-1.3 to 1.0) |
+
+An earlier series, 400 runs each, showed where it went. With the code linked in but `Session` returning at once, the cost was already complete (3.0 ms, 7.4 M cycles). Leaving out the crash handler or the message handler saved nothing measurable. The cause was `forLog()`: since round 2 it used `isSupportedImage()`, whose library brought the 2.5 MB buffer of the performance trace into the decoder, set up at every start. The library no longer links `glancelot_core`, and `theDecoderStaysSmall` checks it: the round 2 decoder contains the text it looks for, the base and the present one don't. All runs were slower than in round 1 because the PC was busier. The app holds that buffer anyway, so its start is not affected.
+
+Round 1, before that library came in:
+
 
 Measured on the PC under the gate lock, base and new programs in turn, offscreen, release builds. Medians, with the middle half of the runs in brackets.
 
