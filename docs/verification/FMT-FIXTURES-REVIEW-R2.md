@@ -1,6 +1,6 @@
 # FMT-FIXTURES review, round 2
 
-**Verdict: CHANGES REQUIRED**
+**Verdict: APPROVED** at `dbdc82f19e1d94e88c73cac116f44cc0ccb2619d`; see "Confirmation" at the end. At `16a4687` it was CHANGES REQUIRED, and the text up to there describes that head.
 
 - **Pull request:** 74, `claude/fmt-fixtures`
 - **Reviewed:** `8cfbd08d2267d6b099b5808d7e9cdd94a1d4ef94`..`16a468792318cfe7b1171687912b00fcd9f9f357`, the fix diff only
@@ -126,3 +126,22 @@ linux-viewer  72/76 Test #72: format_fixtures   Passed    2.02 sec    100% tests
 
 - The Docker build and the full gate.
 - Files from real cameras and other programs; all fixtures are generated.
+
+## Confirmation
+
+**APPROVED.** Only `16a468792318cfe7b1171687912b00fcd9f9f357`..`dbdc82f19e1d94e88c73cac116f44cc0ccb2619d` was checked, by the same reviewer. The fix is mechanical.
+
+- **The four forms fail now,** on the real page and in the self-test, which has six new cases for them. With the previous script, exactly those six fail. The one-column table is also caught with `:-:`, in a quote and in a list; `<!X` and `<details>` before the section are caught too.
+- **The page as it is passes.**
+- **`acTL`:** by reading, a missing chunk or another count adds "unknown" to what the test finds in the file, so the comparison with the list fails. The author's run shows it for both APNG files. The C++ part wasn't built or run again here.
+- Notes 2 to 4 are unchanged and don't block.
+
+```
+$ python scripts/ci/check_capabilities.py
+docs/SUPPORTED-CAPABILITIES.md matches tests/format-fixtures.json: 42 variants.
+$ python scripts/ci/test_check_capabilities.py
+Ran 6 tests in 0.004s
+OK
+```
+
+**Unverified:** hosted CI on this head was still pending. The author reports 173 passed on Windows.
