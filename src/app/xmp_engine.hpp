@@ -20,8 +20,8 @@ inline constexpr int kMaxDepth = 64;                       // the root element i
 inline constexpr int kMaxElements = 200000;
 inline constexpr int kMaxAttributes = 256;                 // per element, namespace declarations included
 inline constexpr qsizetype kMaxValueBytes = 1024 * 1024;   // one attribute value, or the text between two tags, as written
-// Not in DEP-01. For each element: the namespaces in scope, times the names to look up. The limits above alone would let a
-// small file cost minutes.
+// Not in DEP-01. For each element: the namespaces in scope, times the names to look up. Without it, a document within the
+// limits above could still make the parser do work that grows with the square of its size.
 inline constexpr qint64 kMaxNamespaceLookups = qint64(1) << 26;
 inline constexpr qsizetype kMaxLabelLength = 256;          // a label this engine writes
 
