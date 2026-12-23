@@ -134,7 +134,9 @@ bool namesAnEntity(QByteArrayView text) {
 constexpr QByteArrayView kBom("\xEF\xBB\xBF");
 
 // The limits and the hard refusals, before the XML parser sees anything. `text` has no byte order mark.
-Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work) {
+// `tight` says that ending a rejection might take it past a limit. That adds at most three attributes and three namespaces,
+// each behind the white space of another attribute, and it can join the texts on both sides of a removed element.
+Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work, bool& tight) {
     if (!text.isValidUtf8()) return Refusal::InvalidText;
     for (const char c : text)
         if (static_cast<unsigned char>(c) < 0x20 && !isSpace(c)) return Refusal::InvalidText;
@@ -143,6 +145,8 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work)
     Lexer lexer(text);
     std::vector<int> scope{0}; // namespaces declared up to each open element
     qint64 names = 0;          // see kMaxNameWork
+    qsizetype space = 0;       // the longest before an attribute
+    tight = false;
     qsizetype run = 0;         // text since the last tag
     int elements = 0;
     for (;;) {
@@ -151,7 +155,9 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work)
         work += token.end - token.begin;
         const QByteArrayView body = lexer.view({token.begin, token.end});
         switch (token.piece) {
-        case Piece::Finished: return Refusal::None;
+        case Piece::Finished:
+            tight = tight || text.size() + 6 * space > kMaxBytes - 4096;
+            return Refusal::None;
         case Piece::Broken: return Refusal::Malformed;
         case Piece::Doctype: return Refusal::Doctype;
         case Piece::Comment: break;
@@ -162,6 +168,7 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work)
         case Piece::CData:
             run += token.piece == Piece::Text ? body.size() : body.size() - 12; // without <![CDATA[ and ]]>
             if (run > kMaxValueBytes) return Refusal::ValueTooLong;
+            tight = tight || run > kMaxValueBytes / 2;
             if (token.piece == Piece::Text && namesAnEntity(body)) return Refusal::Entity;
             break;
         case Piece::Declaration: {
@@ -196,6 +203,8 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work)
                 else if (name.size() > kMaxNameBytes || (declares && value.size() > kMaxNameBytes)) refusal = Refusal::NameTooLong;
                 else if (namesAnEntity(value)) refusal = Refusal::Entity;
                 namespaces += declares;
+                space = std::max(space, a.name.begin - a.space);
+                tight = tight || (declares && name.size() > kMaxNameBytes - 64);
                 return refusal == Refusal::None;
             });
             if (refusal != Refusal::None) return refusal;
@@ -205,6 +214,7 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work)
             names += now;
             work += now;
             if (names > kMaxNameWork) return Refusal::TooComplex;
+            tight = tight || attributes > kMaxAttributes - 16 || names > kMaxNameWork / 16;
             if (token.piece == Piece::Start) scope.push_back(inScope);
             break;
         }
@@ -239,6 +249,8 @@ struct Document {
     Place inRdf;                       // for a description of our own, if there is none
     QByteArray rdfName;                // as written
     bool rdfIsEmptyTag{};
+    bool tight{};                      // see screen()
+    qsizetype tail{};                  // where the root element ends
     Span padding;                      // the white space before <?xpacket end?>
     QByteArray digest;                 // of everything but the properties above
     QByteArray digests[kProperties];   // of each of those
@@ -331,7 +343,7 @@ public:
         if (digests) digests_.emplace();
     }
     Document run() {
-        if (out_.refusal = screen(text_, cancel_, out_.work); out_.refusal != Refusal::None) return std::move(out_);
+        if (out_.refusal = screen(text_, cancel_, out_.work, out_.tight); out_.refusal != Refusal::None) return std::move(out_);
         Span root;
         while (!xml_.atEnd()) {
             if (cancel_.stop_requested()) return refuse(Refusal::Cancelled);
@@ -372,14 +384,19 @@ private:
         none.work = out_.work;
         return none;
     }
+    // The white space before the first <?xpacket end?>. An edit can use up all of it, and then it must not find another one.
     void findPadding(Span root) {
+        out_.tail = root.end;
         out_.padding = {root.end, root.end};
         if (!text_.first(root.begin).contains("<?xpacket begin")) return;
         Lexer lexer(text_.sliced(root.end));
         Token last;
-        for (Token token = lexer.next(); token.piece != Piece::Finished; last = token, token = lexer.next())
-            if (last.piece == Piece::Text && last.end > last.begin && token.piece == Piece::Instruction && text_.sliced(root.end + token.begin).startsWith("<?xpacket end"))
-                out_.padding = {root.end + last.begin, root.end + last.end};
+        for (Token token = lexer.next(); token.piece != Piece::Finished; last = token, token = lexer.next()) {
+            if (token.piece != Piece::Instruction || !text_.sliced(root.end + token.begin).startsWith("<?xpacket end")) continue;
+            const bool spaces = last.piece == Piece::Text && last.end > last.begin;
+            out_.padding = {root.end + (spaces ? last.begin : token.begin), root.end + token.begin};
+            return;
+        }
     }
     void blockEdits(Refusal refusal) { if (out_.editRefusal == Refusal::None) out_.editRefusal = refusal; }
 
@@ -594,21 +611,24 @@ struct State {
     bool minusRating{}, minusPick{}; // there is a -1 somewhere
     bool picked{};                   // there is a pick of 1 somewhere
     bool unclear{};                  // a rating or a pick that can't be read
+    bool rated{};                    // there is a rating, of whatever kind
     bool ours{};                     // RatingBeforeReject is there, so the rejection was made here
     int kept{};                      // what it says, 0 if that is nothing useful
     Flag flag{Flag::None};
-    int stars{};                     // the photo's stars: those a rating of -1 hides, too
+    int stars{};                     // the photo's stars: also those a rating of -1 hides, or that are left when another
+                                     // program has removed the rating
+    bool onlyKept() const { return !rated && stars > 0; } // in our property alone, so an edit has to write them
     QString label;
     bool listed{}; // darktable's list has a color
     bool conflicting{};
 };
 // The rules for rejected photos (the handoff has them as a table). Deleting rejects relies on them, so whatever is
-// doubtful is not rejected.
-void judge(State& state, bool good) {
+// doubtful is not rejected. `stuck`: this engine couldn't end a rejection here, so there must not seem to be one.
+void judge(State& state, bool good, bool stuck) {
     const bool minus = state.rating == -1;
-    state.stars = minus ? state.kept : state.rating.value_or(0);
+    state.stars = minus || !state.rated ? state.kept : state.rating.value_or(0);
     // Two ratings or two picks, one of them -1; a mark nobody can read; or a "good" beside a rejecting pick.
-    const bool doubtful = (state.minusRating && !minus) || (state.minusPick && state.pick != -1) || state.unclear || (state.minusPick && good);
+    const bool doubtful = (state.minusRating && !minus) || (state.minusPick && state.pick != -1) || state.unclear || (state.minusPick && good) || stuck;
     bool rejected = false;
     if (minus) rejected = !state.picked;                           // a pick of 0 says nothing: Lightroom writes it by default
     else if (state.pick == -1) rejected = !state.ours;             // ours, and rated since by another program: lifted
@@ -616,8 +636,15 @@ void judge(State& state, bool good) {
     if ((state.minusRating || state.pick == -1) && !rejected && (minus || !state.ours || doubtful)) state.conflicting = true;
     state.flag = rejected ? Flag::Reject : state.pick == 1 ? Flag::Pick : Flag::None;
 }
-State stateOf(const Document& document) {
+// Whether replacing or removing these properties would lose nothing.
+bool simple(const Document& document, unsigned properties) {
+    return std::all_of(document.found.begin(), document.found.end(), [&](const Occurrence& o) { return o.simple || !(properties & bit(o.property)); });
+}
+constexpr unsigned kOfRejection = bit(Rating) | bit(Pick) | bit(Good) | bit(Kept);
+State stateOf(const Document& document, bool stuck = false) {
     State state;
+    stuck = stuck || document.editRefusal != Refusal::None || !simple(document, kOfRejection);
+    state.conflicting = document.editRefusal != Refusal::None; // which part of the file counts?
     std::optional<QString> label;
     std::optional<Label> listed;
     std::optional<int> kept;
@@ -635,6 +662,7 @@ State stateOf(const Document& document) {
     };
     for (const Occurrence& o : document.found) {
         if (o.property == ColorList) for (const QString& item : o.items) keep(listed, darktableColor(item));
+        state.rated = state.rated || o.property == Rating;
         if (o.property == Rating) number(o, 5, state.rating, state.minusRating);
         if (o.property == Pick) {
             number(o, 1, state.pick, state.minusPick);
@@ -653,7 +681,7 @@ State stateOf(const Document& document) {
     if (state.minusRating && !state.rating) state.rating = -1;
     if (state.minusPick && !state.pick) state.pick = -1;
     state.kept = kept.value_or(0);
-    judge(state, good);
+    judge(state, good, stuck);
     state.listed = listed.has_value();
     state.label = label.value_or(QString());
     // darktable reads xmp:Label first and its own list only if that is missing or empty. So does this.
@@ -682,8 +710,6 @@ struct Assignment { Property property; std::optional<QString> text; };
 using Plan = std::vector<Assignment>;
 Plan planOf(const Edit& edit, const State& now, const Document& document) {
     const auto has = [&](Property p) { return std::any_of(document.found.begin(), document.found.end(), [&](const Occurrence& o) { return o.property == p; }); };
-    const auto simple = [&](unsigned properties) {
-        return std::all_of(document.found.begin(), document.found.end(), [&](const Occurrence& o) { return o.simple || !(properties & bit(o.property)); }); };
     Plan plan;
     const auto set = [&](Property p, const QString& text) { plan.push_back({p, text}); };
     const auto remove = [&](Property p) { if (has(p)) plan.push_back({p, std::nullopt}); };
@@ -698,7 +724,7 @@ Plan planOf(const Edit& edit, const State& now, const Document& document) {
         set(Good, QStringLiteral("false"));
         set(Kept, QString::number(edit.stars.value_or(now.stars))); // always, also 0: it says that the rejection is ours
     } else if (edit.stars || edit.flag) {
-        if (edit.stars || now.minusRating) set(Rating, QString::number(edit.stars.value_or(now.stars)));
+        if (edit.stars || now.minusRating || now.onlyKept()) set(Rating, QString::number(edit.stars.value_or(now.stars)));
         if (edit.flag == Flag::Pick) {
             set(Pick, QStringLiteral("1"));
             set(Good, QStringLiteral("true"));
@@ -706,8 +732,9 @@ Plan planOf(const Edit& edit, const State& now, const Document& document) {
             endPick();
         }
         remove(Kept);
-    } else if (has(Kept) && !now.minusRating && !now.unclear && simple(bit(Kept) | bit(Pick) | bit(Good))) {
+    } else if (has(Kept) && !now.minusRating && !now.unclear && simple(document, kOfRejection)) {
         // Another program has rated the photo since we rejected it. Both go together: the pick alone would reject it again.
+        if (now.onlyKept()) set(Rating, QString::number(now.stars));
         if (now.minusPick) endPick();
         remove(Kept);
     }
@@ -796,14 +823,18 @@ Splice newDescription(const Document& document, const std::vector<Splice>& attri
 }
 // Takes the bytes an edit adds out of an xpacket's padding, or gives them back, so that the packet keeps its size.
 // Only spaces count. Without any, there is no padding to keep.
-void adjustPadding(QByteArrayView text, Span padding, std::vector<Splice>& splices) {
+void adjustPadding(QByteArrayView text, const Document& document, std::vector<Splice>& splices) {
+    const Span padding = document.padding;
     qsizetype growth = 0;
     for (const Splice& splice : splices) growth += splice.with.size() - (splice.at.end - splice.at.begin);
     QByteArray spaces = text.sliced(padding.begin, padding.end - padding.begin).toByteArray();
     const qsizetype last = spaces.lastIndexOf(' ');
     if (growth == 0 || last < 0) return;
     if (growth < 0) {
-        spaces.insert(last + 1, -growth, ' ');
+        // Text behind the root element has a limit, too. Past it, the file just gets shorter.
+        const qsizetype room = kMaxValueBytes - (text.size() - document.tail);
+        if (room <= 0) return;
+        spaces.insert(last + 1, std::min(-growth, room), ' ');
     } else {
         QByteArray kept(spaces.size(), Qt::Uninitialized);
         qsizetype to = kept.size();
@@ -864,24 +895,9 @@ Label labelFromText(const QString& text) {
     return Label::Custom;
 }
 
-ReadResult read(const QByteArray& document, std::stop_token cancel) {
-    ReadResult result;
-    if (document.isEmpty()) return result;
-    const Document parsed = walk(document, false, cancel);
-    result.refusal = parsed.refusal;
-    result.work = parsed.work;
-    result.editRefusal = parsed.refusal != Refusal::None ? parsed.refusal : parsed.editRefusal;
-    if (parsed.refusal != Refusal::None) return result;
-    const State state = stateOf(parsed);
-    result.marks = marksOf(state);
-    result.hasStars = state.rating.has_value();
-    result.hasFlag = state.pick.has_value() || state.minusRating;
-    result.hasLabel = !state.label.isEmpty();
-    result.conflicting = state.conflicting;
-    return result;
-}
-
-RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_token cancel) {
+namespace {
+// The edit itself. `was` and `is` get what the document said before it and, if it changed, after it.
+RewriteResult apply(const QByteArray& document, const Edit& edit, const std::stop_token& cancel, Document* was = nullptr, Document* is = nullptr) {
     RewriteResult result;
     const auto refuse = [](Refusal refusal) { RewriteResult none; none.refusal = refusal; return none; };
     if (edit.stars && (*edit.stars < 0 || *edit.stars > 5)) return refuse(Refusal::InvalidEdit);
@@ -890,13 +906,12 @@ RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_to
     result.created = document.isEmpty();
     const QByteArray source = result.created ? QByteArray(kNewDocument) : document;
     unsigned needed = 0; // what has to be in a form this engine can edit
-    if (edit.stars || edit.flag) needed |= bit(Rating) | bit(Pick) | bit(Good) | bit(Kept);
+    if (edit.stars || edit.flag) needed |= kOfRejection;
     if (edit.label) needed |= bit(LabelName) | bit(ColorList);
     Document before = walk(source, true, cancel);
     if (before.refusal != Refusal::None) return refuse(before.refusal);
     if (before.editRefusal != Refusal::None) return refuse(before.editRefusal);
-    for (const Occurrence& o : before.found)
-        if ((needed & bit(o.property)) && !o.simple) return refuse(Refusal::UnsupportedForm);
+    if (!simple(before, needed)) return refuse(Refusal::UnsupportedForm);
     const State state = stateOf(before);
     result.before = result.after = marksOf(state);
     result.work = before.work;
@@ -932,10 +947,12 @@ RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_to
     if (splices.empty()) {
         result.created = false;
         result.bytes = document;
+        if (was) *was = std::move(before);
         return result;
     }
 
-    adjustPadding(QByteArrayView(source).sliced(bom), before.padding, splices);
+    adjustPadding(QByteArrayView(source).sliced(bom), before, splices);
+    if (cancel.stop_requested()) return refuse(Refusal::Cancelled);
     std::stable_sort(splices.begin(), splices.end(), [](const Splice& a, const Splice& b) { return a.at.begin < b.at.begin; });
     qsizetype copied = 0;
     for (const Splice& splice : splices) {
@@ -947,11 +964,12 @@ RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_to
     result.bytes += QByteArrayView(source).sliced(copied);
 
     // Nothing is returned that this engine could not read back, that lacks the edit, or that lost anything else.
-    const Document after = walk(result.bytes, true, cancel, added);
+    Document after = walk(result.bytes, true, cancel, added);
     result.work += after.work;
     switch (after.refusal) {
     case Refusal::None: break;
-    case Refusal::Cancelled: case Refusal::TooLarge: case Refusal::TooManyElements: case Refusal::TooManyAttributes: case Refusal::TooComplex: return refuse(after.refusal);
+    case Refusal::Cancelled: case Refusal::TooLarge: case Refusal::TooManyElements: case Refusal::TooManyAttributes: case Refusal::TooComplex:
+    case Refusal::ValueTooLong: case Refusal::NameTooLong: return refuse(after.refusal);
     default: return refuse(Refusal::VerificationFailed);
     }
     if (!sameButFor(changes, before, after) || after.editRefusal != Refusal::None) return refuse(Refusal::VerificationFailed);
@@ -964,6 +982,59 @@ RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_to
     result.after = marksOf(stateOf(after));
     if (result.after != expectedAfter(edit, state)) return refuse(Refusal::VerificationFailed);
     result.changed = true;
+    if (was) *was = std::move(before);
+    if (is) *is = std::move(after);
+    return result;
+}
+// The marks as every caller gets them. A photo is reported as rejected only if that can be ended: whoever deletes rejected
+// photos relies on it. `stuck` gets the reason why not. Only a document near a limit has to be tried out.
+State settled(const QByteArray& document, const Document& parsed, const std::stop_token& cancel, Refusal& stuck, qint64& work) {
+    const State state = stateOf(parsed);
+    stuck = parsed.editRefusal;
+    if (stuck == Refusal::None && (state.minusRating || state.minusPick) && !simple(parsed, kOfRejection)) stuck = Refusal::UnsupportedForm;
+    if (state.flag != Flag::Reject || !parsed.tight) return state;
+    // With stars, each flag changes everything that either does alone.
+    for (const Edit& lift : {Edit{5, Flag::None, {}}, Edit{5, Flag::Pick, {}}}) {
+        const RewriteResult tried = apply(document, lift, cancel);
+        work += tried.work;
+        if (tried.refusal == Refusal::None) continue;
+        stuck = tried.refusal;
+        return stateOf(parsed, true);
+    }
+    return state;
+}
+}
+
+ReadResult read(const QByteArray& document, std::stop_token cancel) {
+    ReadResult result;
+    if (document.isEmpty()) return result;
+    const Document parsed = walk(document, false, cancel);
+    result.refusal = result.editRefusal = parsed.refusal;
+    result.work = parsed.work;
+    if (parsed.refusal != Refusal::None) return result;
+    const State state = settled(document, parsed, cancel, result.editRefusal, result.work);
+    if (cancel.stop_requested()) {
+        result.refusal = result.editRefusal = Refusal::Cancelled;
+        return result;
+    }
+    result.marks = marksOf(state);
+    result.hasStars = state.rating.has_value() || state.onlyKept();
+    result.hasFlag = state.pick.has_value() || state.minusRating;
+    result.hasLabel = !state.label.isEmpty();
+    result.conflicting = state.conflicting;
+    return result;
+}
+
+RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_token cancel) {
+    Document before, after;
+    RewriteResult result = apply(document, edit, cancel, &before, &after);
+    if (result.refusal != Refusal::None) return result;
+    const auto refuse = [](Refusal refusal) { RewriteResult none; none.refusal = refusal; return none; };
+    Refusal stuck = Refusal::None;
+    result.before = result.after = marksOf(settled(document, before, cancel, stuck, result.work));
+    if (result.changed) result.after = marksOf(settled(result.bytes, after, cancel, stuck, result.work));
+    if (cancel.stop_requested()) return refuse(Refusal::Cancelled);
+    if (edit.flag == Flag::Reject && result.after.flag != Flag::Reject) return refuse(stuck); // never one that couldn't be ended
     return result;
 }
 
@@ -996,7 +1067,8 @@ QString stemOf(const QString& name) { // as ASSET-GROUP splits it: up to the las
     const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
     return dot > 0 ? name.first(dot) : name;
 }
-// Whether a file of this name may have a sidecar of its own: what ASSET-GROUP puts in a group and what the viewer opens.
+// Whether a file of this name may have a sidecar of its own: what ASSET-GROUP puts in a group, what the viewer
+// opens, and other formats.
 // A list of its own, because this library links nothing of the viewer; everyPhotoFormatOwnsItsFullName compares them.
 bool namesAPhoto(const QString& name) {
     static constexpr QLatin1StringView kExtensions[] = {
@@ -1006,9 +1078,18 @@ bool namesAPhoto(const QString& name) {
         QLatin1StringView("mp4"), QLatin1StringView("dng"), QLatin1StringView("cr2"), QLatin1StringView("cr3"), QLatin1StringView("nef"),
         QLatin1StringView("nrw"), QLatin1StringView("arw"), QLatin1StringView("sr2"), QLatin1StringView("raf"), QLatin1StringView("orf"),
         QLatin1StringView("rw2"), QLatin1StringView("pef"), QLatin1StringView("iiq")};
+    // Nothing here opens or groups these, but darktable and others write IMG.SRW.xmp for them: raw formats, PSD and HIF.
+    static constexpr QLatin1StringView kOthers[] = {
+        QLatin1StringView("3fr"), QLatin1StringView("ari"), QLatin1StringView("arq"), QLatin1StringView("bay"), QLatin1StringView("cap"),
+        QLatin1StringView("crw"), QLatin1StringView("dcr"), QLatin1StringView("dcs"), QLatin1StringView("drf"), QLatin1StringView("eip"),
+        QLatin1StringView("erf"), QLatin1StringView("fff"), QLatin1StringView("gpr"), QLatin1StringView("hif"), QLatin1StringView("k25"),
+        QLatin1StringView("kdc"), QLatin1StringView("mdc"), QLatin1StringView("mef"), QLatin1StringView("mos"), QLatin1StringView("mrw"),
+        QLatin1StringView("psd"), QLatin1StringView("ptx"), QLatin1StringView("raw"), QLatin1StringView("rwl"), QLatin1StringView("rwz"),
+        QLatin1StringView("srf"), QLatin1StringView("srw"), QLatin1StringView("x3f")};
     const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
-    return dot > 0 && std::any_of(std::begin(kExtensions), std::end(kExtensions),
-        [&](QLatin1StringView e) { return QStringView(name).sliced(dot + 1).compare(e, Qt::CaseInsensitive) == 0; });
+    if (dot <= 0) return false;
+    const auto matches = [&](QLatin1StringView e) { return QStringView(name).sliced(dot + 1).compare(e, Qt::CaseInsensitive) == 0; };
+    return std::any_of(std::begin(kExtensions), std::end(kExtensions), matches) || std::any_of(std::begin(kOthers), std::end(kOthers), matches);
 }
 }
 
@@ -1037,7 +1118,9 @@ SidecarChoice sidecarsOf(const assets::Member& photo, const assets::GroupingSnap
                 else choice.ambiguous = true;
             }
         }
-        if (group.stemKey == stem.toStdString() && !usable) ownsStem = false;
+        const bool sameStem = group.stemKey == stem.toStdString();
+        if ((member || sameStem) && group.members.size() >= assets::kMaxMembers) choice.incomplete = true; // it may have lost some
+        if (sameStem && !usable) ownsStem = false;
     }
     choice.existing.insert(choice.existing.end(), plain.begin(), plain.end());
     if (choice.existing.empty()) {

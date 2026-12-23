@@ -40,9 +40,11 @@ enum class Refusal : std::uint8_t {
     Malformed,              // not well-formed XML; a file that was cut off ends here
     NotXmp,                 // well-formed, without an rdf:RDF
     SeveralSubjects,        // edit only: the descriptions are about different resources
-    UnsupportedForm,        // edit only: a value to change has qualifiers, children or comments that would be lost
+    UnsupportedForm,        // edit only: a value to change has qualifiers, children or comments that would be lost, or there
+                            // are two rdf:RDF
     InvalidEdit,            // the request itself is not possible
-    VerificationFailed,     // the result was not what was asked for. Always a defect in this engine; nothing is returned
+    VerificationFailed,     // the result was not what was asked for; nothing is returned. A defect in this engine, as far as is
+                            // known: a result past a limit is refused with that limit's reason
 };
 const char* refusalName(Refusal refusal); // a stable name for logs and the worker protocol, never shown to the user
 
@@ -58,6 +60,10 @@ struct Marks {
     int starsBeforeReject{};   // while a rejection by rating -1 hides them and the file still knows them, else 0
     Label label{Label::None};
     QString labelText;         // as the file has it, also for the known names
+    // Rejected, and yet rated: Lightroom keeps the stars of a rejected photo, and a photo rejected here looks the same after
+    // a program that drops our property has rated it. Deleting rejected photos has to leave these out unless the user
+    // includes them.
+    bool rejectedWithStars() const { return flag == Flag::Reject && stars > 0; }
     bool operator==(const Marks&) const = default;
 };
 struct ReadResult {
@@ -66,8 +72,11 @@ struct ReadResult {
     // Whether the sidecar says anything about each mark. If not, metadata inside the photo may still apply.
     bool hasStars{}, hasFlag{}, hasLabel{};
     bool conflicting{};        // the file holds one mark twice with different values, of which `marks` has the first,
-                               // or marks that contradict each other about a rejection, which then doesn't count
-    Refusal editRefusal{Refusal::None}; // why rewrite() would refuse every edit of this file, known before the user tries
+                               // or marks that contradict each other about a rejection, which then doesn't count, or
+                               // a rejection that rewrite() couldn't end, which doesn't count either, or two subjects
+    // Known before the user tries: why rewrite() would refuse every edit of this file, or, if it has the marks of a
+    // rejection, an edit that ends it. So with Flag::Reject this is always None.
+    Refusal editRefusal{Refusal::None};
     qint64 work{};             // bytes looked at and names compared, for tests and logs. It stays in proportion to the size
 };
 // An empty document is a sidecar without marks.
@@ -77,7 +86,9 @@ ReadResult read(const QByteArray& document, std::stop_token cancel = {});
 //  - Reject is written as rating -1, the XMP convention, with the pick value that Lightroom reads. The stars go into a
 //    property of our own, RatingBeforeReject, which is always there (0 for none) and marks the rejection as ours.
 //  - Pick or no flag ends any rejection and brings the stars back. Stars end it too, with the new value.
-//  - Once another program has changed the rating, our rejection is over. The next write removes what is left of it.
+//  - Once another program has changed or removed the rating, our rejection is over. The next write removes what is left of
+//    it. If the rating was removed, the stars from before the rejection count again, and that write puts them back.
+//  - A photo is not rejected if the file has no room for what ends a rejection.
 //  - A label replaces all colors in darktable's list, which can have several.
 struct Edit {
     // 0 to 5. Together with Reject: the stars to bring back later. Pass them when the sidecar has no stars but the photo
@@ -125,7 +136,8 @@ struct SidecarChoice {
     std::vector<std::filesystem::path> existing; // IMG.CR2.xmp before IMG.xmp. An edit belongs in each of them
     std::filesystem::path create;                // the name for a new one; empty when `existing` is not
     bool ambiguous{};   // an IMG.xmp is there that may describe another photo: it is not in `existing`
-    bool incomplete{};  // the snapshot can't say whether a sidecar exists, so look for both names before creating one
+    bool incomplete{};  // the snapshot can't say whether a sidecar exists, so look for both names before creating one.
+                        // Also when the photo's group is full (assets::kMaxMembers), as it may have left some out
 };
 // `photo` needs its path and role. A role that does not own the plain name (a TIFF or PNG, which may stand beside a RAW)
 // gets IMG.tif.xmp as its new sidecar, so that it never describes the RAW. So does IMG.CR2.jpg: IMG.CR2.xmp is the RAW's.
