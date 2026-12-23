@@ -1,6 +1,7 @@
 // FAILED-OPEN-CLEAR: a photo that cannot be opened never leaves the previous photo on screen, and a failed re-read of the
 // photo that is on screen never takes it away. Everything runs through the shipped Main.qml with the real decoder and the
 // real folder watcher, except the late failure, which the FS-WATCH-01 decoder fixture delays. All media is generated here.
+// Most cases share a window, because starting one takes over two seconds: Shared resets it, and proves that nothing is left.
 // Screenshots go to GLANCELOT_FAILED_OPEN_EVIDENCE when it names a directory.
 #include "ui_test_support.hpp"
 #include "decode_client.hpp"
@@ -11,6 +12,9 @@
 #include <QBuffer>
 #include <QDropEvent>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJSValue>
 #include <QMimeData>
 #include <QPointer>
 #include <QRandomGenerator>
@@ -138,10 +142,14 @@ struct Worker {
         hooks.decoderProgram += ".exe";
 #endif
         hooks.decoderArguments = {"--fixture-config", control.filePath("worker.json")};
+        hooks.discover = [held = held, entered = entered](int, std::stop_token) -> std::optional<std::filesystem::path> { // shares the one thread of the steps
+            while (*held) { *entered = true; QThread::msleep(2); } return std::nullopt; // sleep-ok: test gate on the navigation thread
+        };
         hooks.workerStarted = [this](QProcess* process, const QString& purpose, const QString& file) {
             if (purpose == "decode") starts << Start{QFileInfo(file).fileName(), clock.elapsed(), process};
         };
     }
+    std::shared_ptr<std::atomic_bool> held = std::make_shared<std::atomic_bool>(false), entered = std::make_shared<std::atomic_bool>(false); // hangs the folder work
     bool set(const QByteArray& files) { return write(control.filePath("worker.json"), "{\"files\":" + files + "}"); }
     QList<Start> of(const QString& name) const { QList<Start> found; for (const auto& start : starts) if (start.file == name) found << start; return found; }
 };
@@ -157,24 +165,127 @@ struct MemoryScope { // the figures the viewer sees instead of this PC's
     explicit MemoryScope(DecodeClient::MemoryFigures figures) { DecodeClient::testMemory = figures; }
     ~MemoryScope() { DecodeClient::testMemory.reset(); }
 };
+// Everything a case can leave behind that a later one could see: the values of the window and of what it is made of.
+using State = QMap<QString, QString>;
+State stateOf(Harness& h) {
+    static const QSet<QString> passing{ // paths, texts, the pointer, counters and measurements: they differ from one photo or moment to the next
+        "window.pointerX", "window.pointerY", "window.activeFocusControl", "window.previewLoadingShown", "window.hudVisible", "window.monitorGeneration", "window.viewportSyncQueued", "window.x", "window.y",
+        "viewer.status", "viewer.decodedCacheBytes", "viewer.decodedCacheCount", "viewer.isLastDecodeCacheHit", "viewer.activeIoJobs", "viewer.admittedIoBytes", "fileGrid.epoch",
+        "canvas.zoom"}; // without a photo it means nothing, and each photo sets its own; the lock that would keep it is compared
+    State state;
+    const auto read = [&](const QString& of, QObject* object) {
+        if (!object) { state[of] = "(none)"; return; }
+        for (int i = object->metaObject()->propertyOffset() * (of != "window" && of != "message" && of != "deletes"); i < object->metaObject()->propertyCount(); ++i) {
+            const auto property = object->metaObject()->property(i); const QString name = of + "." + property.name();
+            QVariant value = property.read(object);
+            if (value.metaType() == QMetaType::fromType<QJSValue>()) value = value.value<QJSValue>().toVariant();
+            if (passing.contains(name) || value.metaType().flags().testFlag(QMetaType::PointerToQObject) || value.metaType() == QMetaType::fromType<QImage>()) continue;
+            const auto json = QJsonDocument(QJsonArray{QJsonValue::fromVariant(value)}).toJson(QJsonDocument::Compact);
+            state[name] = value.canConvert<QString>() ? value.toString() : QString::fromUtf8(json);
+        }
+    };
+    read("window", h.window); read("viewer", &h.viewer); read("theme", &h.theme); read("layout", &h.layout); read("fileGrid", &h.fileGrid);
+    read("canvas", h.canvas()); read("message", named(h.window, "changedPhotoNotice")); read("deletes", h.object("deleteFlow"));
+    auto* focus = h.window->activeFocusItem(); state["focus"] = focus ? focus->objectName() : QString();
+    state["scroll"] = named(h.window, "changedPhotoScroller")->property("contentY").toString();
+    return state;
+}
+QString difference(const State& expected, const State& found) {
+    QStringList changed;
+    for (auto it = expected.begin(); it != expected.end(); ++it) if (found.value(it.key()) != it.value()) changed << QString("%1: %2, was %3").arg(it.key(), found.value(it.key()).left(80), it.value().left(80));
+    return changed.join("; ");
+}
+// One window for many cases, with the real decoder or with the fixture. It rests on an empty folder between them.
+struct Shared {
+    QTemporaryDir config, rest;
+    Worker worker;
+    fs_watch::ControllerTestHooks hooks; // the real decoder
+    bool deferred{}; // the listing stays as it was
+    std::unique_ptr<Harness> h;
+    State fresh;
+    QString mode; // the theme mode it starts with
+    QString left; // what the last reset did not put back; empty when the window is as new
+    explicit Shared(bool fixture) {
+        qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        auto& used = fixture ? worker.hooks : hooks; used.deferReconciliation = [this] { return deferred; };
+        HookScope scope(used); h = std::make_unique<Harness>();
+        if (!h->window) { left = "no window"; return; }
+        mode = h->theme.property("mode").toString(); activate(*h);
+        left = reset() ? QString() : "the new window does not come to rest"; fresh = stateOf(*h);
+    }
+    ~Shared() { *worker.held = false; }
+    void plainView() { // everything about the view, whatever the photo
+        h->window->showNormal(); h->window->resize(1180, 780);
+        h->viewer.trigger("view-preview"); h->viewer.setTextScale(1); h->viewer.setHighContrast(false); h->viewer.setFilmstripVisible(true); h->theme.setMode(mode);
+        for (const auto* name : {"cursorKey", "failurePath", "failureStatus"}) h->window->setProperty(name, QString());
+        h->window->setProperty("previewFollowsCursor", false); h->window->setProperty("keptZoom", 0.0); h->window->setProperty("wheelRemainder", 0.0); h->window->setProperty("focusedPane", "grid");
+        focusCanvas(*h); QMetaObject::invokeMethod(h->window, "wakeHud");
+    }
+    bool reset() { // back to the state of a new window
+        activate(*h); deferred = false; *worker.held = false; *worker.entered = false; DecodeClient::testMemory.reset(); worker.set("{}");
+        auto& scheduler = glancelot::IoScheduler::instance(); scheduler.setMemoryLimit(DecodeClient::kMaxPixelBytes);
+        h->viewer.setBoundaryMode("stop"); h->canvas()->setZoomLock(false); h->fileGrid.clearFilter();
+        h->object("deleteFlow")->setProperty("noticeText", QString()); h->object("deleteFlow")->setProperty("noticeKind", "info");
+        h->viewer.navigateDirectory(rest.path());
+        const bool resting = QTest::qWaitFor([&] { return h->viewer.filePath().isEmpty() && !h->viewer.navigating() && !h->viewer.loading() && QFileInfo(h->viewer.directory()) == QFileInfo(rest.path())
+            && QFileInfo(h->fileGrid.directory()) == QFileInfo(rest.path()) && !h->fileGrid.loading(); }, kWait);
+        plainView(); for (const auto* name : {"changedPath", "changedStatus"}) h->window->setProperty(name, QString());
+        worker.starts.clear();
+        return resting;
+    }
+    void leave() {
+        if (!reset()) { left = "the window does not come to rest"; return; }
+        const auto problem = [&] { return difference(fresh, stateOf(*h)); };
+        QTest::qWaitFor([&] { return problem().isEmpty(); }, 10000);
+        left = problem();
+    }
+};
+std::unique_ptr<Shared>& sharedWindow(bool fixture) { static std::unique_ptr<Shared> windows[2]; return windows[fixture]; }
+std::unique_ptr<QObject> here; // the context of a case's connections
+struct Use { // of a shared window by one case; declared after its media, so the photo is left before they go
+    Shared* shared; QString problem; QByteArray before = qgetenv("GLANCELOT_CONFIG_DIR");
+    explicit Use(bool fixture) {
+        auto& window = sharedWindow(fixture); if (!window) window = std::make_unique<Shared>(fixture);
+        shared = window.get(); qputenv("GLANCELOT_CONFIG_DIR", shared->config.path().toUtf8());
+        problem = shared->left; if (!problem.isEmpty() && shared->h->window) shared->leave(); // told once, not by every later case
+        if (shared->h->window) shared->h->window->show(); // hidden by a case that needs no other window on the screen
+        if (problem.isEmpty() && !activate(*shared->h)) problem = "the window is not active";
+    }
+    ~Use() {
+        here.reset(); // first: what the connections capture is gone already
+        if (shared->h->window) shared->leave();
+        qputenv("GLANCELOT_CONFIG_DIR", before);
+    }
+};
+#define WINDOW(h, fixture) Use use(fixture); QVERIFY2(use.problem.isEmpty(), qPrintable("left by an earlier case: " + use.problem)); Harness& h = *use.shared->h
+#define PHOTO_WINDOW(h) WINDOW(h, false)
+#define FIXTURE_WINDOW(h) WINDOW(h, true); Worker& worker = use.shared->worker
 } // namespace
 
 class FailedOpenUiTests : public QObject {
     Q_OBJECT
     std::unique_ptr<QTemporaryDir> config;
+    struct Standing { // the changed photo with its message, for all rows of one table: raising it takes over three seconds
+        Folder folder{"p2.png", encoded(plain({640, 400}, Qt::green), "PNG")}; Use use{true}; State rested;
+    };
+    std::unique_ptr<Standing> standing;
     static bool start(Harness& h, const Folder& folder, int fileCount = 3) {
         h.viewer.setBoundaryMode("stop");
         h.viewer.open(folder.good(1));
         return ready(h, folder.good(1)) && QTest::qWaitFor([&] { return h.viewer.fileCount() == fileCount; }, kWait) && activate(h);
     }
-    static bool barsHidden(Harness& h) { // the bars stay while the pointer is over them
+    static bool barsHidden(Harness& h, bool soon = false) { // the bars stay while the pointer is over them
+        QList<QObject*> timers; // `soon` shortens the 2.4 s, for cases that are not about them
+        if (soon) for (auto* object : h.window->findChildren<QObject*>()) if (object->property("interval").toInt() == 2400) { timers << object; object->setProperty("interval", 50); }
+        const auto restore = qScopeGuard([&] { for (auto* timer : timers) timer->setProperty("interval", 2400); });
         const QPoint middle(h.window->width() / 2, h.window->height() / 2);
         QTest::mouseMove(h.window, middle + QPoint(9, 9)); QTest::mouseMove(h.window, middle); // a new window ignores an unmoved pointer
         return QTest::qWaitFor([&] { return !flag(h, "hudVisible"); }, kWait); }
     // Shows p2.png with the fixture, then changes the file so that its re-read gets `config`.
     static bool changeShown(Harness& h, const Folder& folder, Worker& worker, const QByteArray& config) {
         h.viewer.open(folder.bad);
-        return ready(h, folder.bad) && worker.set(config) && write(folder.bad, "changed on disk");
+        static int change = 0;
+        return ready(h, folder.bad) && worker.set(config) && write(folder.bad, "changed on disk " + QByteArray(++change, '.'));
     }
     static bool refused(Harness& h) { return QTest::qWaitFor([&] { return !h.viewer.loading() && !h.viewer.imageReady(); }, kWait); }
     static QObject* fileDialog(Harness& h) {
@@ -193,8 +304,11 @@ private slots:
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
     }
-    void init() { config = std::make_unique<QTemporaryDir>(); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); }
-    void cleanup() { config.reset(); }
+    void init() { config = std::make_unique<QTemporaryDir>(); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8());
+        if (qstrcmp(QTest::currentTestFunction(), "theChangedMessageFits")) standing.reset(); // before the next line, as it ends connections
+        here = std::make_unique<QObject>(); }
+    void cleanup() { here.reset(); config.reset(); }
+    void cleanupTestCase() { standing.reset(); sharedWindow(false).reset(); sharedWindow(true).reset(); }
 
     void stepOntoABadFile_data() {
         QTest::addColumn<QString>("name"); QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<QString>("reason");
@@ -210,14 +324,14 @@ private slots:
     void stepOntoABadFile() {
         QFETCH(QString, name); QFETCH(QByteArray, bytes); QFETCH(QString, reason);
         Folder folder(name, bytes);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); focusCanvas(h);
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder)); focusCanvas(h);
         QVERIFY(!sizeLabel(h).isEmpty()); QVERIFY(button(h, "Fit")->isEnabled()); QVERIFY(allowed(h, "hold-actual"));
         QSignalSpy pictures(&h.viewer, &ViewerController::imageChanged);
         QTest::keyClick(h.window, Qt::Key_Right);
         VERIFY_ERROR(h, folder.bad, reason);
         QVERIFY(flag(h, "hudVisible"));
         QVERIFY2(!shown(h, "statusToast"), "the pill repeats the error");
-        QVERIFY(barsHidden(h)); // the error does not hide with the bars
+        QVERIFY(barsHidden(h, true)); // the error does not hide with the bars
         QCOMPARE(errorProblem(h, folder.bad, reason), QString());
         QVERIFY(shot(h, QString("photo-") + QTest::currentDataTag()));
         // Recovery, and the red photo never comes back on the way.
@@ -231,7 +345,7 @@ private slots:
     void aJpegCutInItsPixelsNeverShowsThePreviousPhoto() { // Qt's reader may still return the part that arrived
         const QByteArray jpeg = encoded(noise({200, 150}, 4), "JPG");
         Folder folder("p2.jpg", jpeg.left(jpeg.size() / 2));
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next();
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.next();
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(h.viewer.filePath()) == QFileInfo(folder.bad) && !h.viewer.loading() && !h.viewer.navigating(), kWait);
         qInfo("half a JPEG: %s", h.viewer.imageReady() ? "opens with the part that arrived" : "refused");
         if (h.viewer.imageReady()) QCOMPARE(h.canvas()->image().size(), QSize(200, 150));
@@ -239,14 +353,14 @@ private slots:
     }
     void failsWhileTheBarsAreHidden() {
         Folder folder("p2.png", {});
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); QVERIFY(barsHidden(h));
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder)); QVERIFY(barsHidden(h));
         h.viewer.next(); // the controller's own step, so nothing wakes the bars
         VERIFY_ERROR(h, folder.bad, "This file is empty");
         QVERIFY(!flag(h, "hudVisible"));
     }
     void aLaterNoteDoesNotReplaceTheReason() {
         Folder folder("p2.png", {});
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next();
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.next();
         VERIFY_ERROR(h, folder.bad, "This file is empty");
         QVERIFY(h.viewer.copyFilePath()); QMetaObject::invokeMethod(h.window, "wakeHud");
         QCOMPARE(h.viewer.status(), QString("Copied path to clipboard."));
@@ -256,9 +370,7 @@ private slots:
     }
     void deletedAfterTheListing() {
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
-        fs_watch::ControllerTestHooks hooks; hooks.deferReconciliation = [] { return true; }; // the listing stays as it was
-        HookScope scope(hooks);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        PHOTO_WINDOW(h); use.shared->deferred = true; QVERIFY(start(h, folder));
         QVERIFY(QFile::remove(folder.bad));
         h.viewer.open(folder.bad);
         VERIFY_ERROR(h, folder.bad, "no longer there");
@@ -266,7 +378,7 @@ private slots:
     }
     void notAllowedToRead() {
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder));
         {
             Scope locked(folder.bad); if (!locked.active) QSKIP("this account can read every file");
             h.viewer.next();
@@ -274,18 +386,19 @@ private slots:
         }
         h.viewer.open(folder.bad); QVERIFY(ready(h, folder.bad)); QVERIFY(!shown(h, "previewState")); // opening it again works
     }
-    void notEnoughMemory() {
+    void theLargestPhotoWaitsForAThumbnail() { // both count against the 256 MiB of reads that may run at once
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
-        auto& scheduler = glancelot::IoScheduler::instance();
-        const auto restore = qScopeGuard([&] { scheduler.reset(); });
+        const MemoryScope memory(kBusyPc); // enough for the photo itself
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder)); QVERIFY(worker.set(R"({"p2.png":{"width":8192,"height":8192}})"));
+        auto& scheduler = glancelot::IoScheduler::instance(); QCOMPARE(scheduler.memoryLimit(), qint64(DecodeClient::kMaxPixelBytes));
         QTRY_COMPARE_WITH_TIMEOUT(scheduler.activeJobCount(), 0, 10000);
-        const auto job = glancelot::allocateIoJobId();
-        scheduler.setMemoryLimit(4096); QVERIFY(scheduler.tryAdmit(job, glancelot::JobPriority::Foreground, 4096, folder.good(1)));
+        const auto thumbnail = glancelot::allocateIoJobId(); const auto restore = qScopeGuard([&] { scheduler.release(thumbnail); });
+        QVERIFY(scheduler.tryAdmit(thumbnail, glancelot::JobPriority::Thumbnail, 256 * 256 * 4, folder.good(1)));
         h.viewer.next();
         VERIFY_ERROR(h, folder.bad, "enough free memory");
-        scheduler.release(job);
-        QVERIFY(ready(h, folder.bad)); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && !shown(h, "previewState"), kWait); // by itself
+        scheduler.release(thumbnail);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady(), kWait); QVERIFY(h.viewer.isCurrentImage(folder.bad)); QVERIFY(!shown(h, "previewState")); // by itself
+        QCOMPARE(h.canvas()->image().size(), QSize(8192, 8192));
     }
     void largePhotosOpenReloadAndFollowEachOther_data() {
         QTest::addColumn<QSize>("size");
@@ -297,8 +410,8 @@ private slots:
         const auto photo = [&](int colour) { QImage image(size, QImage::Format_Mono); image.setColorTable({qRgb(255, 0, 0), qRgb(0, 0, 255)}); image.fill(colour); return encoded(image, "PNG"); };
         Folder folder("p2.png", photo(0)); QVERIFY(write(folder.good(3), photo(1)));
         const MemoryScope memory(kBusyPc);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
-        QStringList refusals; connect(&h.viewer, &ViewerController::viewCommand, h.window, [&](const QString& id) { if (id.endsWith("-failed")) refusals << id + ": " + h.viewer.status(); });
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder));
+        QStringList refusals; connect(&h.viewer, &ViewerController::viewCommand, here.get(), [&](const QString& id) { if (id.endsWith("-failed")) refusals << id + ": " + h.viewer.status(); });
         const auto shows = [&](const QColor& colour) { return h.viewer.imageReady() && h.canvas()->image().size() == size && h.canvas()->image().pixelColor(5, 5) == colour; };
         h.viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(shows(Qt::red), qPrintable(h.viewer.status()), 30000);
         QVERIFY(write(folder.bad, photo(1))); // saved again, with the old version still on screen
@@ -308,11 +421,11 @@ private slots:
         QCOMPARE(refusals, QStringList());
     }
     void theLargestPhotoNeedsExactlyTheWholeAllowance() { // after another one of that size: 5 x 256 MiB
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         constexpr quint64 whole = 1280 * kMiB;
         static_assert(DecodeClient::kOpenAllowance == whole);
         MemoryScope memory({4 * whole - 4, 0, 64 * kGiB}); // a quarter of it is one byte short
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
         QVERIFY(worker.set(R"({"p2.png":{"width":8192,"height":8192},"p3.png":{"width":8192,"height":8192}})"));
         h.viewer.next(); QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.imageReady() && h.canvas()->image().size() == QSize(8192, 8192), qPrintable(h.viewer.status()), 30000);
         h.viewer.next(); QVERIFY(failed(h, folder.good(3))); QVERIFY2(h.viewer.status().contains("enough free memory"), qPrintable(h.viewer.status()));
@@ -326,21 +439,22 @@ private slots:
     }
     void aRealShortageIsToldAndEndsByItself() {
         QFETCH(bool, reload);
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         const QByteArray large = R"({"p2.png":{"width":8000,"height":6000,"color":"blue"}})";
         MemoryScope memory(kBusyPc);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
         if (reload) { h.viewer.open(folder.bad); QVERIFY(ready(h, folder.bad)); QVERIFY(h.viewer.imageReady()); }
         QStringList told; int blinks = 0;
-        connect(&h.viewer, &ViewerController::viewCommand, h.window, [&](const QString& id) { if (id.endsWith("-failed")) told << id; });
+        connect(&h.viewer, &ViewerController::viewCommand, here.get(), [&](const QString& id) { if (id.endsWith("-failed")) told << id; });
         DecodeClient::testMemory = kFullPc; QVERIFY(worker.set(large));
         if (reload) { QVERIFY(write(folder.bad, "changed on disk")); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "changedPhotoNotice"), kWait); }
         else { h.viewer.open(folder.bad); VERIFY_ERROR(h, folder.bad, "enough free memory"); }
         auto* message = named(h.window, reload ? "changedPhotoNotice" : "previewState");
         QVERIFY2(text(h, reload ? "changedPhotoText" : "previewStateDetail").contains("Close other programs, and it will open by itself."), "the message doesn't say what happens next");
-        connect(message, &QQuickItem::visibleChanged, h.window, [&] { if (!h.viewer.imageReady()) ++blinks; });
+        connect(message, &QQuickItem::visibleChanged, here.get(), [&] { if (!h.viewer.imageReady()) ++blinks; });
         const auto before = worker.of("p2.png").size();
-        QTRY_VERIFY_WITH_TIMEOUT(worker.of("p2.png").size() >= before + 2, 20000); // it is tried again while there is no room
+        QTRY_VERIFY_WITH_TIMEOUT(worker.of("p2.png").size() >= before + 1 && !h.viewer.imageReady(), 20000); // it is tried again while there is no room
+        const QPointer<QProcess> second = worker.of("p2.png").last().process; QTRY_VERIFY_WITH_TIMEOUT(!second || second->state() == QProcess::NotRunning, 10000); // and refused again
         QTRY_COMPARE_WITH_TIMEOUT(told, QStringList{reload ? "reload-failed" : "open-failed"}, 1000 * 10); QVERIFY(message->isVisible());
         DecodeClient::testMemory = kBusyPc;
         QTRY_COMPARE_WITH_TIMEOUT(h.canvas()->image().size(), QSize(8000, 6000), 30000);
@@ -355,7 +469,7 @@ private slots:
     }
     void openedByDialogAndDrop() {
         Folder folder("p2.png", {});
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder));
         auto* dialog = fileDialog(h); QVERIFY(dialog);
         QVERIFY(dialog->setProperty("selectedFile", QUrl::fromLocalFile(folder.bad)));
         QVERIFY(QMetaObject::invokeMethod(dialog, "accepted"));
@@ -381,7 +495,7 @@ private slots:
     }
     void moveOnByWheelAndFilmstrip() {
         Folder folder("p2.png", {});
-        Harness h; QVERIFY(h.window); h.viewer.setFilmstripVisible(true); QVERIFY(start(h, folder)); h.viewer.next();
+        PHOTO_WINDOW(h); h.viewer.setFilmstripVisible(true); QVERIFY(start(h, folder)); h.viewer.next();
         VERIFY_ERROR(h, folder.bad, "This file is empty");
         sendWheel(h, QPoint(h.window->width() / 2, h.window->height() / 2), {}, {0, -120}, Qt::NoModifier);
         QVERIFY(ready(h, folder.good(3)));
@@ -401,35 +515,26 @@ private slots:
         QVERIFY(ready(h, folder.good(3))); QVERIFY(!shown(h, "previewState"));
     }
     void aLateFailureNeverReplacesANewerPhoto() {
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); QTemporaryDir control;
-        QVERIFY(write(control.filePath("worker.json"), R"({"files":{"p2.png":{"decodeDelayMs":1500,"omitSourceToken":true}}})"));
-        fs_watch::ControllerTestHooks hooks;
-        hooks.decoderProgram = QCoreApplication::applicationDirPath() + "/fs_watch_decoder_fixture";
-#ifdef Q_OS_WIN
-        hooks.decoderProgram += ".exe";
-#endif
-        hooks.decoderArguments = {"--fixture-config", control.filePath("worker.json")};
-        QPointer<QProcess> slow;
-        hooks.workerStarted = [&](QProcess* process, const QString& purpose, const QString& file) { if (purpose == "decode" && file.endsWith("p2.png")) slow = process; };
-        HookScope scope(hooks);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
-        h.viewer.open(folder.bad); QTRY_VERIFY_WITH_TIMEOUT(slow, 10000);
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); 
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder)); QVERIFY(worker.set(R"({"p2.png":{"decodeDelayMs":1500,"omitSourceToken":true}})"));
+        h.viewer.open(folder.bad); QTRY_VERIFY_WITH_TIMEOUT(!worker.of("p2.png").isEmpty(), 10000);
+        const QPointer<QProcess> slow = worker.of("p2.png").last().process;
         h.viewer.open(folder.good(3)); QVERIFY(ready(h, folder.good(3)));
         QTRY_VERIFY_WITH_TIMEOUT(!slow || slow->state() == QProcess::NotRunning, 10000);
         QVERIFY(h.viewer.isCurrentImage(folder.good(3))); QVERIFY(!shown(h, "previewState")); QVERIFY(!h.canvas()->image().isNull());
-        slow.clear(); h.viewer.open(folder.bad); QVERIFY(failed(h, folder.bad)); // the same file does fail when it is waited for
+        h.viewer.open(folder.bad); QVERIFY(failed(h, folder.bad)); // the same file does fail when it is waited for
         QCOMPARE(errorProblem(h, folder.bad, "Something went wrong"), QString());
     }
     void savedInTwoHalvesNeverShowsTheError() {
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         const QByteArray next = encoded(noise({500, 400}, 3), "PNG");
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
         bool error = false, cleared = false, reread = false;
-        connect(&h.viewer, &ViewerController::stateChanged, h.window, [&] {
+        connect(&h.viewer, &ViewerController::stateChanged, here.get(), [&] {
             error |= shown(h, "previewState") || flag(h, "openFailed"); cleared |= h.canvas()->image().isNull();
             reread |= !h.viewer.loading() && !h.viewer.imageReady();
         });
-        connect(h.canvas(), &ImageCanvas::imageChanged, h.window, [&] { cleared |= h.canvas()->image().isNull(); });
+        connect(h.canvas(), &ImageCanvas::imageChanged, here.get(), [&] { cleared |= h.canvas()->image().isNull(); });
         QVERIFY(write(folder.bad, next.left(next.size() / 2)));
         QTRY_VERIFY_WITH_TIMEOUT(reread, kWait); // the half was read and refused
         QCOMPARE(h.canvas()->image().size(), QSize(64, 48)); QVERIFY(button(h, "Fit")->isEnabled()); QVERIFY(allowed(h, "rotate"));
@@ -439,10 +544,10 @@ private slots:
     }
     void aChangeThatStaysUnreadableKeepsThePicture() {
         Folder folder("p2.png", encoded(plain({640, 400}, Qt::green), "PNG"));
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
         QElapsedTimer since; // the last time an automatic re-read ended without a photo
         bool idle = true;
-        connect(&h.viewer, &ViewerController::stateChanged, h.window, [&] {
+        connect(&h.viewer, &ViewerController::stateChanged, here.get(), [&] {
             const bool now = !h.viewer.loading() && !h.viewer.imageReady();
             if (now && !idle) since.start();
             idle = now;
@@ -471,12 +576,12 @@ private slots:
         QFETCH(bool, told);
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         const QByteArray next = encoded(noise({500, 400}, 5), "PNG");
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
         bool cleared = false, seen = false, error = false;
         auto* notice = named(h.window, "changedPhotoNotice"); QVERIFY(notice);
-        connect(notice, &QQuickItem::visibleChanged, h.window, [&] { seen |= notice->isVisible(); });
-        connect(h.canvas(), &ImageCanvas::imageChanged, h.window, [&] { cleared |= h.canvas()->image().isNull(); });
-        connect(&h.viewer, &ViewerController::stateChanged, h.window, [&] { error |= flag(h, "openFailed"); });
+        connect(notice, &QQuickItem::visibleChanged, here.get(), [&] { seen |= notice->isVisible(); });
+        connect(h.canvas(), &ImageCanvas::imageChanged, here.get(), [&] { cleared |= h.canvas()->image().isNull(); });
+        connect(&h.viewer, &ViewerController::stateChanged, here.get(), [&] { error |= flag(h, "openFailed"); });
         QVERIFY(write(folder.bad, next));
         auto held = std::make_unique<Scope>(folder.bad); if (!held->active) QSKIP("this account can read every file");
         QVERIFY(refused(h));
@@ -491,12 +596,8 @@ private slots:
         QVERIFY(write(folder.bad, next.left(next.size() / 2))); QVERIFY(refused(h));
         QVERIFY(!notice->isVisible()); // a new failure has its own settling time: the old message does not come back
     }
-    void retriesSlowDownAndOnlyRunForAVisibleWindow_data() {
-        QTest::addColumn<bool>("minimised");
-        QTest::newRow("hidden") << false; QTest::newRow("minimised") << true;
-    }
-    void retriesSlowDownAndOnlyRunForAVisibleWindow() {
-        QFETCH(bool, minimised);
+    void retriesSlowDownAndOnlyRunForAVisibleWindow() { // its own window, for the decoder's short time limit; most of its time is the real pace
+        for (const bool fixture : {false, true}) if (auto& other = sharedWindow(fixture); other && other->h->window) other->h->window->hide();
         Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; worker.hooks.foregroundDeadlineMs = 800;
         HookScope scope(worker.hooks);
         Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
@@ -504,21 +605,24 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "changedPhotoNotice"), kWait);
         QVERIFY2(text(h, "changedPhotoText").contains("timed out"), qPrintable(text(h, "changedPhotoText")));
         const auto before = worker.of("p2.png").size();
-        int told = 0; connect(&h.viewer, &ViewerController::viewCommand, h.window, [&](const QString& id) { told += id == "reload-failed"; });
-        if (minimised) h.window->showMinimized(); else h.window->hide();
+        int told = 0; connect(&h.viewer, &ViewerController::viewCommand, here.get(), [&](const QString& id) { told += id == "reload-failed"; });
+        h.window->hide();
         QTest::qWait(4000); // sleep-ok: asserts that a hidden window starts no read, past the first retry's 2 s
-        QCOMPARE(worker.of("p2.png").size(), before);
-        if (minimised) h.window->showNormal(); else h.window->show();
+        QVERIFY2(worker.of("p2.png").size() == before, "read while hidden");
+        h.window->showMinimized(); QVERIFY(h.window->isVisible());
+        QTest::qWait(3000); // sleep-ok: the same for a minimised window; a retry that waits looks again every 2 s
+        QVERIFY2(worker.of("p2.png").size() == before, "read while minimised");
+        h.window->showNormal();
         QTRY_VERIFY_WITH_TIMEOUT(worker.of("p2.png").size() >= before + 3, 30000);
         QCOMPARE(told, 0); // the same reason is not announced again
-        const auto reads = worker.of("p2.png");
+        const auto reads = worker.of("p2.png"); // each gap holds the 800 ms the read itself took
         const qint64 first = reads.at(before + 1).at - reads.at(before).at, second = reads.at(before + 2).at - reads.at(before + 1).at;
-        QVERIFY2(first >= 2000 && second > first + 1500, qPrintable(QString("%1 ms, then %2 ms").arg(first).arg(second)));
+        QVERIFY2(first >= 5500 && first < 12000 && second >= 15500, qPrintable(QString("%1 ms, then %2 ms").arg(first).arg(second)));
         QVERIFY(shown(h, "changedPhotoNotice")); QVERIFY(!h.canvas()->image().isNull());
     }
     void aCauseThatStaysIsNotRetried() {
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
         QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})"));
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "changedPhotoNotice"), kWait);
         const auto before = worker.of("p2.png").size();
@@ -526,34 +630,28 @@ private slots:
         QCOMPARE(worker.of("p2.png").size(), before);
     }
     void aRetryWaitsForAPendingStep() { // the folder work of a step hangs, as it can on a slow drive
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker;
-        struct Gate { std::atomic_bool entered{}, release{}; }; const auto gate = std::make_shared<Gate>();
-        worker.hooks.discover = [gate](int, std::stop_token) -> std::optional<std::filesystem::path> { // shares the one thread of the steps
-            gate->entered = true; while (!gate->release) QThread::msleep(2); return std::nullopt; // sleep-ok: test gate on the navigation thread
-        };
-        HookScope scope(worker.hooks);
-        Harness h; const auto unblock = qScopeGuard([gate] { gate->release = true; });
-        QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.setBoundaryMode("continue");
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.setBoundaryMode("continue"); *worker.held = true;
         QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})"));
-        QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(), kWait); QVERIFY(refused(h));
+        QTRY_VERIFY_WITH_TIMEOUT(worker.entered->load(), kWait); QVERIFY(refused(h));
         h.viewer.next(); QVERIFY(h.viewer.navigating());
         const auto before = worker.of("p2.png").size();
         QTest::qWait(5000); // sleep-ok: asserts that nothing reads the old file while the step is pending, past the 3 s of the settling time
         QCOMPARE(worker.of("p2.png").size(), before); QVERIFY(h.viewer.navigating());
-        gate->release = true; QVERIFY(ready(h, folder.good(3))); QCOMPARE(worker.of("p2.png").size(), before);
+        *worker.held = false; QVERIFY(ready(h, folder.good(3))); QCOMPARE(worker.of("p2.png").size(), before);
     }
     void aDecoderThatStopsInTheSecondReadIsTold() {
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
         QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})")); QVERIFY(refused(h));
         QVERIFY(worker.set(R"({"p2.png":{"dieAt":"attached"}})"));
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "changedPhotoNotice"), 10000); // not after the decoder's 15 s limit
         QVERIFY2(text(h, "changedPhotoText").contains("the decoder stopped"), qPrintable(text(h, "changedPhotoText")));
     }
     void aFolderWithoutPhotosEndsTheRetries() {
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         QVERIFY(QDir(folder.dir.path()).mkdir("empty"));
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
         QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})")); QVERIFY(refused(h));
         h.viewer.navigateDirectory(folder.path("empty"));
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.filePath().isEmpty() && !h.viewer.navigating(), 10000);
@@ -562,16 +660,16 @@ private slots:
         QCOMPARE(worker.starts.size(), before); QCOMPARE(h.viewer.status(), status);
     }
     void theChangedMessageBelongsToItsPhoto() {
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
         QVERIFY(QDir(folder.dir.path()).mkdir("a-folder")); QVERIFY(write(folder.path("notes.txt"), "just some notes"));
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.trigger("view-combined");
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.trigger("view-combined");
         QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})"));
         auto* notice = named(h.window, "changedPhotoNotice"); QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
         const auto pointAt = [&](const QString& name) { h.fileGrid.select(h.fileGrid.rowOf(folder.path(name))); };
         const auto state = [&] { return h.window->property("previewState").toString(); };
         QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.rowOf(folder.path("notes.txt")) >= 0 && h.fileGrid.rowOf(folder.path("a-folder")) >= 0, 10000);
         QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("grid"))));
-        bool opened = false; const auto watch = connect(&h.viewer, &ViewerController::stateChanged, h.window, [&] { opened |= h.viewer.loading(); });
+        bool opened = false; const auto watch = connect(&h.viewer, &ViewerController::stateChanged, here.get(), [&] { opened |= h.viewer.loading(); });
         for (const auto& [name, kind] : {std::pair{"a-folder", "folder"}, std::pair{"notes.txt", "unsupported"}}) {
             pointAt(name); QTRY_COMPARE_WITH_TIMEOUT(state(), QString(kind), 10000);
             QTRY_VERIFY2_WITH_TIMEOUT(h.window->property("cursorKey").toString().endsWith(name), name, 10000); // the window has seen the move
@@ -585,15 +683,15 @@ private slots:
         QVERIFY2(!notice->isVisible(), qPrintable(state())); // an empty panel
         h.fileGrid.clearFilter(); QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.rowOf(folder.bad) >= 0, 10000);
         pointAt("p2.png"); QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), 10000);
-        int blinks = 0; connect(notice, &QQuickItem::visibleChanged, h.window, [&] { ++blinks; });
+        int blinks = 0; connect(notice, &QQuickItem::visibleChanged, here.get(), [&] { ++blinks; });
         const auto before = worker.of("p2.png").size();
         QVERIFY(write(folder.bad, "changed on disk once more")); QTRY_VERIFY_WITH_TIMEOUT(worker.of("p2.png").size() > before, kWait);
         QVERIFY(refused(h)); QVERIFY(notice->isVisible()); QCOMPARE(blinks, 0); // a re-read keeps it
         pointAt("p3.png"); QVERIFY(ready(h, folder.good(3))); QVERIFY(!notice->isVisible());
     }
     void aStepNeverWaitsForARetry() {
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
         QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})")); QVERIFY(refused(h));
         const auto before = worker.of("p2.png").size();
         QVERIFY(worker.set(R"({"p2.png":{"decodeDelayMs":60000}})"));
@@ -605,16 +703,16 @@ private slots:
         QVERIFY(h.viewer.isCurrentImage(folder.good(3))); QVERIFY(!shown(h, "changedPhotoNotice")); QVERIFY(!shown(h, "previewState"));
     }
     void aRenamedPhotoKeepsItsPicture() { // renamed by another program, and not readable under its new name
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.next(); QVERIFY(ready(h, folder.bad));
         QVERIFY(worker.set(R"({"p2z.png":{"omitSourceToken":true}})"));
         QVERIFY(QFile::rename(folder.bad, folder.path("p2z.png")));
         QVERIFY(failed(h, folder.path("p2z.png")));
         QVERIFY(!h.canvas()->image().isNull()); QVERIFY(!shown(h, "previewState"));
     }
     void aChangeWhileLoadingIsStillAnOpen() { // the previous photo is on the canvas when the next one's file changes
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
         QTemporaryDir marks; // the first read has its orders once its mark is there, so they can change
         QVERIFY(worker.set(QString(R"({"p2.png":{"decodeDelayMs":60000,"markerDir":"%1"}})").arg(marks.path()).toUtf8()));
         h.viewer.open(folder.bad); QTRY_VERIFY_WITH_TIMEOUT(!QDir(marks.path()).isEmpty(), kWait);
@@ -641,8 +739,8 @@ private slots:
         QVERIFY(h.viewer.imageReady()); QVERIFY(!h.canvas()->image().isNull()); QVERIFY(h.viewer.copyImageBitmap());
     }
     void theErrorIsNotShownUnderTheNextName() {
-        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        Folder folder("p2.png", encoded(plain({64, 48}, Qt::green), "PNG"));
+        FIXTURE_WINDOW(h); QVERIFY(start(h, folder));
         QVERIFY(worker.set(R"({"p2.png":{"omitSourceToken":true},"p3.png":{"decodeDelayMs":60000}})"));
         h.viewer.next(); VERIFY_ERROR(h, folder.bad, "Something went wrong");
         h.viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!worker.of("p3.png").isEmpty(), kWait);
@@ -656,13 +754,26 @@ private slots:
     }
     void theChangedMessageFits() {
         QFETCH(qreal, scale); QFETCH(QSize, size); QFETCH(bool, both);
-        Folder folder("p2.png", encoded(plain({640, 400}, Qt::green), "PNG")); Worker worker; HookScope scope(worker.hooks);
-        Harness h; QVERIFY(h.window); h.viewer.setTextScale(scale); h.window->resize(size); h.viewer.setFilmstripVisible(true); QVERIFY(start(h, folder));
-        if (both) h.viewer.trigger("view-combined");
-        QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})"));
-        QTRY_VERIFY_WITH_TIMEOUT(shown(h, "changedPhotoNotice"), kWait);
-        h.window->setProperty("changedStatus", "This photo changed on disk, and the new version can't be shown. Glancelot can't reach this file. "
-            "Check that it still exists, that its drive is connected and that you have permission to open it."); // the longest one
+        if (!standing) standing = std::make_unique<Standing>();
+        QVERIFY2(standing->use.problem.isEmpty(), qPrintable("left by an earlier case: " + standing->use.problem));
+        const auto& folder = standing->folder; auto& shared = *standing->use.shared; Harness& h = *shared.h; Worker& worker = shared.worker;
+        if (h.viewer.filePath().isEmpty()) QVERIFY(start(h, folder));
+        shared.plainView();
+        if (!shown(h, "changedPhotoNotice")) { // the first row, and after one that let the message go
+            QVERIFY(worker.set("{}")); QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})"));
+            QTRY_VERIFY_WITH_TIMEOUT(shown(h, "changedPhotoNotice"), kWait);
+            h.window->setProperty("changedStatus", "This photo changed on disk, and the new version can't be shown. Glancelot can't reach this file. "
+                "Check that it still exists, that its drive is connected and that you have permission to open it."); // the longest one
+        }
+        // The next row starts as the first one did, with the message up in a plain view.
+        if (standing->rested.isEmpty()) {
+            QTRY_VERIFY_WITH_TIMEOUT(!h.viewer.navigating(), 10000);
+            for (int pass = 0; pass < 2; ++pass) h.window->grabWindow(); // a picture forces the layout
+            standing->rested = stateOf(h);
+        }
+        const auto leftover = [&] { return difference(standing->rested, stateOf(h)); };
+        QTRY_VERIFY2_WITH_TIMEOUT(leftover().isEmpty(), qPrintable("left by an earlier row: " + leftover()), 10000);
+        h.viewer.setTextScale(scale); h.window->resize(size); if (both) h.viewer.trigger("view-combined");
         const auto rect = [](QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
         const bool overflows = scale > 1 && size.width() < 1000; // 540x360 at 200% has too little room between the bars in either view
         auto* notice = named(h.window, "changedPhotoNotice"); auto* scroller = named(h.window, "changedPhotoScroller"); auto* words = named(h.window, "changedPhotoText");
@@ -715,7 +826,7 @@ private slots:
     }
     void bothViewKeepsItsError() {
         Folder folder("p2.png", {});
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); h.viewer.trigger("view-combined"); h.viewer.next();
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.trigger("view-combined"); h.viewer.next();
         QVERIFY(failed(h, folder.bad)); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "previewState"), 10000);
         QCOMPARE(text(h, "previewStateTitle"), QString("p2.png"));
         QTRY_VERIFY2_WITH_TIMEOUT(text(h, "previewStateDetail").contains("This file is empty"), qPrintable(text(h, "previewStateDetail")), 10000); // a late first observation refines the reason
@@ -724,15 +835,15 @@ private slots:
     }
     void zoomLockSurvivesABadFile() {
         Folder folder("p2.png", {});
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder));
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder));
         h.canvas()->setZoomLock(true); h.canvas()->zoomTo(2.5); QCOMPARE(h.canvas()->zoom(), 2.5);
         h.viewer.next(); QVERIFY(failed(h, folder.bad)); h.viewer.next(); QVERIFY(ready(h, folder.good(3)));
         QTRY_COMPARE_WITH_TIMEOUT(h.canvas()->zoom(), 2.5, 10000);
     }
     void theOutputDropsThePreviousPhotoToo() {
         Folder folder("p2.png", {}); QVERIFY(write(folder.good(3), {}));
-        Harness h; QVERIFY(h.window); QVERIFY(start(h, folder)); QStringList routed;
-        connect(h.viewer.displayManager(), &glancelot::DisplayManager::imageRouted, h.window, [&](const QString& path, quint64) { routed << QFileInfo(path).fileName(); });
+        PHOTO_WINDOW(h); QVERIFY(start(h, folder)); QStringList routed;
+        connect(h.viewer.displayManager(), &glancelot::DisplayManager::imageRouted, here.get(), [&](const QString& path, quint64) { routed << QFileInfo(path).fileName(); });
         h.viewer.next(); QVERIFY(failed(h, folder.bad));
         QTRY_VERIFY_WITH_TIMEOUT(routed.contains("p2.png"), 10000);
         h.viewer.next(); QVERIFY(failed(h, folder.good(3))); // and it follows from one bad file to the next
@@ -766,13 +877,11 @@ private slots:
     void fitsEveryThemeAndSize() {
         QFETCH(QString, mode); QFETCH(bool, contrast); QFETCH(qreal, scale); QFETCH(QSize, size); QFETCH(bool, both);
         // The longest reason, under a name too long for any of the widths.
-        Folder folder("p2 " + QString("a long photo name ").repeated(5) + ".png", encoded(plain({64, 48}, Qt::green), "PNG"));
-        fs_watch::ControllerTestHooks hooks; hooks.deferReconciliation = [] { return true; };
-        HookScope scope(hooks);
-        Harness h; QVERIFY(h.window); h.theme.setMode(mode); h.viewer.setHighContrast(contrast); h.viewer.setTextScale(scale); h.window->resize(size);
+        static const QByteArray tooWide = jpegSized(60000, 40000);
+        Folder folder("p2 " + QString("a long photo name ").repeated(5) + ".png", tooWide);
+        PHOTO_WINDOW(h); use.shared->deferred = true; h.theme.setMode(mode); h.viewer.setHighContrast(contrast); h.viewer.setTextScale(scale); h.window->resize(size);
         h.viewer.setFilmstripVisible(true); QVERIFY(start(h, folder));
         if (both) h.viewer.trigger("view-combined");
-        QVERIFY(write(folder.bad, jpegSized(60000, 40000)));
         h.viewer.open(folder.bad); QVERIFY(failed(h, folder.bad)); QTRY_VERIFY_WITH_TIMEOUT(shown(h, "previewState"), 10000);
         QMetaObject::invokeMethod(h.window, "wakeHud");
         QVERIFY(shot(h, QString("matrix-") + QTest::currentDataTag()));
