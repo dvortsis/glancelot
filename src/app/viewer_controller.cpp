@@ -13,6 +13,7 @@
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
+#include "glancelot/raw_preview.hpp"
 #include "glancelot/command_registry.hpp"
 #include "binding_validation.hpp"
 #include "recovery_session.hpp"

@@ -406,8 +406,8 @@ private slots:
         const auto before=scheduler.profile();
         QList<quint64> running;
         const auto restore=qScopeGuard([&]{for(const auto id:running)scheduler.release(id);scheduler.setProfile(before);});
-        scheduler.setProfile(glancelot::StorageProfile(profile));
         Bench bench;QVERIFY(bench.start(Bench::large()));
+        scheduler.setProfile(glancelot::StorageProfile(profile)); // after the viewer applied its own setting
         for(int i=0;i<jobs;++i) {
             running<<glancelot::allocateIoJobId();
             QVERIFY(scheduler.tryAdmit(running.last(),JobPriority::Thumbnail,1024,bench.path("a.jpg")));
@@ -590,15 +590,15 @@ private slots:
 
     void theOutputNeverGoesDownATier() {
         DisplayManager manager;QSignalSpy routed(&manager,&DisplayManager::imageRouted);
-        QImage small(8,6,QImage::Format_RGBA8888),large(80,60,QImage::Format_RGBA8888);small.fill(Qt::red);large.fill(Qt::blue);
-        manager.updateImage("a",small,5,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),1);
-        manager.updateImage("a",large,5,DecodeTier::Full,{80,60});QCOMPARE(routed.count(),2);
-        manager.updateImage("a",small,5,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),2);  // late
-        manager.updateImage("a",large,5,DecodeTier::Full,{80,60});QCOMPARE(routed.count(),3); // published again
-        manager.updateImage("b",small,6,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),4);  // a new photo starts over
-        manager.updateImage("a",large,5,DecodeTier::Full,{80,60});QCOMPARE(routed.count(),4);
+        QImage scaled(8,6,QImage::Format_RGBA8888),whole(80,60,QImage::Format_RGBA8888);scaled.fill(Qt::red);whole.fill(Qt::blue);
+        manager.updateImage("a",scaled,5,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),1);
+        manager.updateImage("a",whole,5,DecodeTier::Full,{80,60});QCOMPARE(routed.count(),2);
+        manager.updateImage("a",scaled,5,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),2);  // late
+        manager.updateImage("a",whole,5,DecodeTier::Full,{80,60});QCOMPARE(routed.count(),3); // published again
+        manager.updateImage("b",scaled,6,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),4);  // a new photo starts over
+        manager.updateImage("a",whole,5,DecodeTier::Full,{80,60});QCOMPARE(routed.count(),4);
         manager.updateImage({},{},6);QCOMPARE(routed.count(),5);                               // cleared, then tried again
-        manager.updateImage("b",small,6,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),6);
+        manager.updateImage("b",scaled,6,DecodeTier::Fit,{80,60});QCOMPARE(routed.count(),6);
     }
 };
 
