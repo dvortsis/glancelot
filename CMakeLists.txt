@@ -351,6 +351,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
   include(cmake/ProvenanceTests.cmake) # REL-01
+  include(cmake/OwnPluginsTests.cmake) # OWN-PLUGINS-FIRST
   include(cmake/ResourceLedgerTests.cmake) # E1
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
