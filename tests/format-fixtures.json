@@ -1,0 +1,103 @@
+[
+  {"format": "JPEG", "variant": "Grey", "fixtures": {"jpeg-grey.jpg": "JPEG 80x48, baseline, grey"}},
+  {"format": "JPEG", "variant": "Colour, full and half colour resolution", "fixtures": {
+    "jpeg-colour.jpg": "JPEG 80x48, baseline, 3 colours",
+    "jpeg-colour-420.jpeg": "JPEG 80x48, baseline, 3 colours, half resolution"}},
+  {"format": "JPEG", "variant": "Progressive", "fixtures": {"jpeg-progressive.jpg": "JPEG 80x48, progressive, 3 colours"}},
+  {"format": "JPEG", "variant": "ICC profile, converted to sRGB", "fixtures": {"jpeg-icc.jpg": "JPEG 80x48, baseline, 3 colours, profile"}},
+  {"format": "JPEG", "variant": "EXIF orientation", "tests": ["tests/acceptance_tests.cpp AcceptanceTests::jpegOrientationApplied"]},
+  {"format": "PNG", "variant": "Grey: 1, 2, 4, 8 and 16 bits", "fixtures": {
+    "png-grey-1.png": "PNG 80x48, grey, 1 bit",
+    "png-grey-2.png": "PNG 80x48, grey, 2 bits",
+    "png-grey-4.png": "PNG 80x48, grey, 4 bits",
+    "png-grey-8.png": "PNG 80x48, grey, 8 bits",
+    "png-grey-16.png": "PNG 80x48, grey, 16 bits"}},
+  {"format": "PNG", "variant": "Colour: 8 and 16 bits", "fixtures": {
+    "png-colour-8.png": "PNG 80x48, colour, 8 bits",
+    "png-colour-16.png": "PNG 80x48, colour, 16 bits"}},
+  {"format": "PNG", "variant": "Palette: 1, 2, 4 and 8 bits", "fixtures": {
+    "png-palette-1.png": "PNG 80x48, palette, 1 bit",
+    "png-palette-2.png": "PNG 80x48, palette, 2 bits",
+    "png-palette-4.png": "PNG 80x48, palette, 4 bits",
+    "png-palette-8.png": "PNG 80x48, palette, 8 bits"}},
+  {"format": "PNG", "variant": "Alpha channel: grey and colour, 8 and 16 bits", "fixtures": {
+    "png-alpha-8.png": "PNG 80x48, colour and alpha, 8 bits",
+    "png-alpha-16.png": "PNG 80x48, colour and alpha, 16 bits",
+    "png-grey-alpha-8.png": "PNG 80x48, grey and alpha, 8 bits",
+    "png-grey-alpha-16.png": "PNG 80x48, grey and alpha, 16 bits"}},
+  {"format": "PNG", "variant": "Transparent colours without an alpha channel", "fixtures": {
+    "png-transparent-palette.png": "PNG 80x48, palette, 4 bits, transparency",
+    "png-transparent-grey.png": "PNG 80x48, grey, 8 bits, transparency",
+    "png-transparent-colour.png": "PNG 80x48, colour, 8 bits, transparency"}},
+  {"format": "PNG", "variant": "Interlaced", "fixtures": {"png-interlaced.png": "PNG 80x48, colour and alpha, 8 bits, interlaced"}},
+  {"format": "PNG", "variant": "ICC profile, converted to sRGB", "fixtures": {"png-icc.png": "PNG 80x48, colour, 8 bits, profile"}},
+  {"format": "BMP", "variant": "Palette: 1, 4 and 8 bits", "fixtures": {
+    "bmp-palette-1.bmp": "BMP 80x48, palette, 1 bit",
+    "bmp-palette-4.bmp": "BMP 80x48, palette, 4 bits",
+    "bmp-palette-8.bmp": "BMP 80x48, palette, 8 bits"}},
+  {"format": "BMP", "variant": "Run-length: 8 bits", "fixtures": {"bmp-run-length.bmp": "BMP 80x48, palette, 8 bits, run-length"}},
+  {"format": "BMP", "variant": "Colour: 16, 24 and 32 bits", "fixtures": {
+    "bmp-colour-16.bmp": "BMP 80x48, colour, 16 bits",
+    "bmp-colour-565.bmp": "BMP 80x48, colour, 16 bits, masks f800 7e0 1f 0",
+    "bmp-colour-24.bmp": "BMP 80x48, colour, 24 bits",
+    "bmp-colour-32.bmp": "BMP 80x48, colour, 32 bits"}},
+  {"format": "BMP", "variant": "Alpha channel", "fixtures": {"bmp-alpha.bmp": "BMP 80x48, colour, 32 bits, masks ff0000 ff00 ff ff000000"}},
+  {"format": "GIF", "variant": "Still, with and without interlacing", "fixtures": {
+    "gif-still.gif": "GIF87a 80x48, 1 picture",
+    "gif-interlaced.gif": "GIF89a 80x48, 1 picture, interlaced"}},
+  {"format": "GIF", "variant": "Transparent colour", "fixtures": {"gif-transparent.gif": "GIF89a 80x48, 1 picture, transparent colour"}},
+  {"format": "GIF", "variant": "Animated", "fixtures": {"gif-animated.gif": "GIF89a 80x48, 4 pictures, transparent colour"}},
+  {"format": "WebP", "variant": "Lossless, with and without alpha", "fixtures": {
+    "webp-lossless.webp": "WebP 80x48, lossless",
+    "webp-lossless-alpha.webp": "WebP 80x48, lossless with alpha"}},
+  {"format": "WebP", "variant": "Lossy, with and without alpha", "fixtures": {
+    "webp-lossy.webp": "WebP 80x48, lossy",
+    "webp-lossy-alpha.webp": "WebP 80x48, lossy with alpha"}},
+  {"format": "WebP", "variant": "Animated", "fixtures": {"webp-animated.webp": "WebP 80x48, 4 pictures, lossless with alpha"}},
+  {"format": "APNG", "variant": "First picture only, as a still", "fixtures": {"apng-first-picture.apng": "APNG 80x48, colour and alpha, 8 bits, 3 pictures"}},
+  {"format": "TIFF", "variant": "Uncompressed, LZW, ZIP and PackBits", "fixtures": {
+    "tiff-uncompressed.tif": "TIFF II, 80x48, colour, 8 bits, 2 strips, uncompressed",
+    "tiff-lzw.tif": "TIFF II, 80x48, colour, 8 bits, 2 strips, LZW",
+    "tiff-lzw-predictor.tif": "TIFF II, 80x48, colour, 8 bits, 2 strips, LZW, differences",
+    "tiff-zip.tif": "TIFF II, 80x48, colour, 8 bits, 2 strips, ZIP",
+    "tiff-packbits.tif": "TIFF II, 80x48, colour, 8 bits, 2 strips, PackBits"}},
+  {"format": "TIFF", "variant": "Tiles, 8-bit colour", "fixtures": {"tiff-tiles.tif": "TIFF II, 80x48, colour, 8 bits, tiles of 32x32, uncompressed"}},
+  {"format": "TIFF", "variant": "Grey: 8 and 16 bits", "fixtures": {
+    "tiff-grey-8.tif": "TIFF II, 80x48, grey, 8 bits, 2 strips, uncompressed",
+    "tiff-grey-16-little-endian.tif": "TIFF II, 80x48, grey, 16 bits, 2 strips, uncompressed",
+    "tiff-grey-16-big-endian.tif": "TIFF MM, 80x48, grey, 16 bits, 2 strips, uncompressed"}},
+  {"format": "TIFF", "variant": "Colour: 16 bits", "fixtures": {
+    "tiff-colour-16-little-endian.tif": "TIFF II, 80x48, colour, 16 bits, 2 strips, uncompressed",
+    "tiff-colour-16-big-endian.tif": "TIFF MM, 80x48, colour, 16 bits, 2 strips, uncompressed"}},
+  {"format": "TIFF", "variant": "Palette: 8 bits", "fixtures": {"tiff-palette.tif": "TIFF II, 80x48, palette, 8 bits, 2 strips, uncompressed"}},
+  {"format": "TIFF", "variant": "Black and white", "fixtures": {
+    "tiff-black-is-zero.tif": "TIFF II, 80x48, grey, 1 bit, 2 strips, uncompressed",
+    "tiff-white-is-zero.tif": "TIFF II, 80x48, grey from white, 1 bit, 2 strips, uncompressed"}},
+  {"format": "TIFF", "variant": "Alpha channel", "fixtures": {"tiff-alpha.tif": "TIFF II, 80x48, colour and alpha, 8 bits, 2 strips, uncompressed"}},
+  {"format": "TIFF", "variant": "Orientation", "fixtures": {"tiff-turned.tif": "TIFF II, 80x48, colour, 8 bits, 2 strips, uncompressed, orientation 6"}},
+  {"format": "TIFF", "variant": "Several pages", "fixtures": {"tiff-pages.tiff": "TIFF II, 80x48, colour, 8 bits, 2 strips, uncompressed; 80x48, colour, 8 bits, 2 strips, LZW; 48x32, colour, 8 bits, 2 strips, uncompressed"}},
+  {"format": "TGA", "variant": "Uncompressed colour: 16, 24 and 32 bits, version 2", "extensions": [".tga"], "tests": ["tests/format_tests.cpp FormatTests::testTgaPictures"]},
+  {"format": "RAW", "variant": "Largest embedded JPEG preview", "fixtures": {
+    "raw-preview.dng": "RAW II 2a: 64x64 strip (none, 96x64 strip)",
+    "raw-preview.cr2": "RAW II 2a CR: 96x64 strip, 64x64 linked, none",
+    "raw-preview.cr3": "RAW crx: JPEG files 64x64, 96x64",
+    "raw-preview.nef": "RAW MM 2a: 64x64 linked (96x64 linked, none)",
+    "raw-preview.nrw": "RAW II 2a: 64x64 linked (96x64 linked, none)",
+    "raw-preview.arw": "RAW II 2a: 96x64 linked (none), 64x64 linked",
+    "raw-preview.sr2": "RAW II 2a: 96x64 linked, 64x64 linked",
+    "raw-preview.raf": "RAW FUJIFILM: JPEG files 96x64",
+    "raw-preview.orf": "RAW II 4f52: none (none), none; JPEG files 64x64, 96x64",
+    "raw-preview.rw2": "RAW II 55: none; JPEG files 96x64",
+    "raw-preview.pef": "RAW MM 2a: none, 64x64 linked, 96x64 linked",
+    "raw-preview.iiq": "RAW II 2a IIII: 96x64 strip, none"}},
+  {"format": "RAW", "variant": "EXIF orientation of the preview", "fixtures": {"raw-preview-turned.arw": "RAW II 2a: 96x64 orientation 6 linked, 64x64 linked"}},
+  {"format": "JPEG", "variant": "CMYK", "fixtures": {
+    "jpeg-cmyk.jpg": "JPEG 80x48, baseline, 4 inks, Adobe 0",
+    "jpeg-ycck.jpg": "JPEG 80x48, baseline, 4 inks, Adobe 2"}, "gap": "Does not open"},
+  {"format": "PNG", "variant": "EXIF orientation", "fixtures": {"png-turned.png": "PNG 80x48, colour, 8 bits, orientation 6"}, "gap": "Shown as stored, not turned"},
+  {"format": "BMP", "variant": "Top row first", "fixtures": {"bmp-top-down.bmp": "BMP 80x48, colour, 24 bits, top row first"}, "gap": "Does not open"},
+  {"format": "APNG", "variant": "Animated", "fixtures": {"apng-animated.apng": "APNG 80x48, colour and alpha, 8 bits, 3 pictures"}, "gap": "Only the first picture is shown"},
+  {"format": "TIFF", "variant": "CMYK", "fixtures": {"tiff-cmyk.tif": "TIFF II, 80x48, 4 inks, 8 bits, 2 strips, uncompressed"}, "gap": "Does not open"},
+  {"format": "TIFF", "variant": "Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes", "fixtures": {"tiff-tiles-of-768-bytes.tif": "TIFF II, 80x48, colour, 8 bits, tiles of 16x16, uncompressed"}, "gap": "Does not open on Windows", "system": "windows"},
+  {"format": "RAW", "variant": "Largest preview in the only linked directory (SubIFD)", "fixtures": {"raw-one-linked-directory.nef": "RAW MM 2a: 64x64 linked (96x64 linked)"}, "gap": "A smaller preview is shown"}
+]
