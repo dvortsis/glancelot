@@ -2704,8 +2704,8 @@
         <translation>[Sõméthîñg wéñt wrõñg whîlé õpéñîñg thîs phõtõ. Õpéñ ît àgàîñ, õr çhõõsé àñõthér phõtõ.]</translation>
     </message>
     <message>
-        <source>There isn&apos;t enough free memory to open this photo. Close other programs, then open it again.</source>
-        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý tõ õpéñ thîs phõtõ. Çlõsé õthér prõgràms, théñ õpéñ ît àgàîñ.]</translation>
+        <source>There isn&apos;t enough free memory to open this photo. Close other programs, and it will open by itself.</source>
+        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý tõ õpéñ thîs phõtõ. Çlõsé õthér prõgràms, àñd ît wîll õpéñ by îtsélf.]</translation>
     </message>
     <message>
         <source>This photo could not be opened, because the decoder stopped. The file may be damaged. Try another copy of the file.</source>
