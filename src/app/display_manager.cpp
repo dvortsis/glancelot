@@ -352,16 +352,36 @@ struct DisplayManager::Private {
     // A pin, a reference or a comparison taken while the photo was still scaled follows it to full detail. The holder then
     // shares the pixels of the current frame, so that costs no memory. A current frame that was withheld refines nothing.
     void refineHolders() {
-        if (currentImage.isNull()) return;
-        const auto follow = [this](PhotoImage& holder) {
-            if (!currentImage.refines(holder)) return false;
-            holder = currentImage;
+        if (!currentImage.isNull()) giveDetail(currentImage);
+    }
+    bool giveDetail(PhotoImage photo) {
+        // The holder stays the photo it was, so every canvas keeps its view.
+        const auto follow = [&photo](PhotoImage& holder) {
+            if (!photo.hasMoreDetailThan(holder)) return false;
+            holder.pixels = photo.pixels; holder.tier = photo.tier; holder.moreDetail = photo.moreDetail;
             return true;
         };
-        follow(comparisonImage);
-        follow(pinnedImage);
-        if (pinnedImage.cacheKey() == currentImage.cacheKey() && mode == PresentationMode::Pinned) applyImagesToWindow();
-        if (follow(referenceImage)) emit q->referenceChanged();
+        const bool reference = follow(referenceImage);
+        bool output = false;
+        for (auto* holder : {&comparisonImage, &pinnedImage, &previousImage, &pendingImage}) output = follow(*holder) || output;
+        if (follow(currentImage)) { output = true; tierFloor = (std::max)(tierFloor, tierRank(photo.tier)); }
+        if (output) applyImagesToWindow();
+        if (reference) emit q->referenceChanged();
+        return reference || output;
+    }
+    bool comparing() const { return mode == PresentationMode::Comparison; }
+    bool previousShown() const { return comparing() && comparisonImage.isNull() && pinnedImage.isNull(); }
+    // The bytes that must stay if every holder that `photo` would refine had its pixels, `bytes` large.
+    qint64 essentialBytesWith(const PhotoImage& photo, qint64 bytes) const {
+        QSet<qint64> keys;
+        qint64 total = bytes;
+        keys.insert(photo.cacheKey());
+        for (const PhotoImage* im : {&currentImage, &pinnedImage, &referenceImage, pendingValid ? &pendingImage : nullptr,
+                                     comparing() ? &comparisonImage : nullptr, previousShown() ? &previousImage : nullptr}) {
+            if (!im || im->isNull() || keys.contains(im->cacheKey()) || photo.hasMoreDetailThan(*im)) continue;
+            keys.insert(im->cacheKey()); total += im->sizeInBytes();
+        }
+        return total;
     }
 
     void applyImagesToWindow() {
@@ -869,6 +889,35 @@ void DisplayManager::clearReferenceImage() {
 QImage DisplayManager::referenceImage() const { return d->referenceImage.pixels; }
 PhotoImage DisplayManager::referencePhoto() const { return d->referenceImage; }
 QString DisplayManager::referencePath() const { return d->referencePath; }
+
+QList<DisplayManager::HeldPhoto> DisplayManager::scaledHeld() const {
+    QList<HeldPhoto> held;
+    const auto add = [&](const QString& path, const PhotoImage& photo) {
+        if (path.isEmpty() || photo.identity == 0 || !photo.isScaled()) return;
+        for (const auto& other : held) if (other.photo.cacheKey() == photo.cacheKey()) return;
+        const qint64 bytes = qint64(photo.size().width()) * photo.size().height() * 4;
+        held.append({path, photo, d->essentialBytesWith(photo, bytes) <= s_imageBudgetBytes});
+    };
+    add(d->referencePath, d->referenceImage);
+    add(d->pinnedPath, d->pinnedImage);
+    if (d->active) add(d->currentPath, d->currentImage);
+    if (d->comparing()) add(d->comparisonPath, d->comparisonImage);
+    if (d->previousShown()) add(d->previousPath, d->previousImage);
+    return held;
+}
+
+bool DisplayManager::refineHeld(const PhotoImage& photo) {
+    Private::LedgerSync ledgerSync{*d};   // E1
+    if (photo.isNull() || d->essentialBytesWith(photo, photo.sizeInBytes()) > s_imageBudgetBytes) return false;
+    if (!d->giveDetail(photo)) return false;
+    // Only what the output is not showing makes room.
+    if (d->retainedBytes() > s_imageBudgetBytes && !d->previousShown()) { d->previousImage = PhotoImage(); d->previousPath.clear(); }
+    if (d->retainedBytes() > s_imageBudgetBytes && !d->comparing()) {
+        d->comparisonImage = PhotoImage(); d->comparisonPath.clear(); d->comparisonGeneration = 0;
+    }
+    if (d->retainedBytes() > s_imageBudgetBytes && !d->pendingValid) { d->pendingImage = PhotoImage(); d->pendingPath.clear(); }
+    return true;
+}
 
 static bool isValidFitMode(const QString& mode) {
     return (mode == QLatin1String("shrink") || mode == QLatin1String("fit") ||

@@ -10,7 +10,7 @@ if(BUILD_TESTING)
   target_link_libraries(decode_tier_tests PRIVATE glancelot_core glancelot_platform Qt6::Quick Qt6::GuiPrivate Qt6::QuickPrivate Qt6::Test Qt6::Concurrent)
   add_dependencies(decode_tier_tests glancelot-decoder fs_watch_decoder_fixture)
   add_test(NAME decode_tier COMMAND decode_tier_tests -o "${CMAKE_CURRENT_BINARY_DIR}/decode-tier-results.txt,txt" -o -,txt)
-  set_tests_properties(decode_tier PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+  set_tests_properties(decode_tier PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 600)
   glancelot_test_labels(decode_tier LABELS process)
   # The canvas draws both tiers into a texture that the test reads back. No window is ever shown.
   qt_add_executable(photo_canvas_tests tests/photo_canvas_tests.cpp src/render/image_canvas.cpp src/render/image_canvas.hpp)

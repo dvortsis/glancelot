@@ -109,6 +109,8 @@ int main(int argc,char** argv) {
     if(config.contains("decodedSourceWidth")){config["width"]=config.value("decodedSourceWidth");}
     QJsonObject reply=describe({{"phase","decoded"},{"stride",width*4},{"color",config.value("description").toString("sRGB fixture")},{"tagged",config.value("tagged").toBool()}});
     if(!config.value("omitSourceToken").toBool())reply["sourceToken"]=token();
+    const QFileInfo now(file);
+    reply["fileStamp"]=config.value("fileStamp").toString(QStringLiteral("%1:%2").arg(now.size()).arg(now.lastModified().toMSecsSinceEpoch()));
     if(config.value("decodedSwapped").toBool()){reply["width"]=height;reply["height"]=width;reply["stride"]=height*4;} // as many bytes, on its side
     if(config.contains("decodedFinal"))reply["final"]=config.value("decodedFinal");
     if(!send(reply))return 3;

@@ -160,6 +160,13 @@ public:
     QImage referenceImage() const;
     PhotoImage referencePhoto() const;
     QString referencePath() const;
+    // Photos that outlive the selection they were taken from: the reference, the output's pin, a held output and what it
+    // is compared with. Those listed are still scaled. `fits`: the image budget has room for all of its pixels.
+    struct HeldPhoto { QString path; PhotoImage photo; bool fits{}; };
+    QList<HeldPhoto> scaledHeld() const;
+    // Gives them the pixels of `photo` where it is the same picture with more of them. Nothing else changes: no mode, path,
+    // view or status. False if nothing took it, or if the budget has no room.
+    bool refineHeld(const PhotoImage& photo);
 
     // Per-output fit mode, remembered by display id and restored when that output reopens.
     Q_INVOKABLE void setOutputFitMode(const QString& mode);

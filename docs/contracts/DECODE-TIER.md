@@ -262,6 +262,11 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
 - **Settling.** No Full starts, beside its Fit or after it, before its photo has been the current one for `DecodeLadder::settleMs`, 150 ms. Whoever steps faster than that decodes Fits only.
 - **Memory for a small photo.** A photo for which the ladder does not pay is still shown scaled if there is memory for that and none for the whole.
 - **Pixels leave the transfer buffer on a thread of their own** when they are more than 8 MiB, so the interface does not stop for them. The worker's exit is handled after its picture.
+- **A photo that is held after its selection** (December 23, 2026, agreed with the lead). The reference, the pin of the output, a held output and what it is compared with refine to full detail also when the user has gone on to another photo. `DisplayManager::scaledHeld` names those that are still scaled and says whether the image budget has room for all of their pixels; `refineHeld` gives them the pixels and changes nothing else, so zoom, position and rotation stay. `PhotoImage::sourceToken` names the file and its contents: the proven revision or, where the system can't prove one, the size and time of change that `decoded` reports as `fileStamp`. Pixels with another name never take the place of what was pinned. The rules:
+  - the photo on screen goes first, the held photo next, prefetched neighbours last;
+  - a step stops the decode of a held photo. One that was stopped twice, or whose photo the user has zoomed past its pixels, runs on beside the steps. If the photo on screen can't get its memory because of it, the first tier takes the memory back, and full detail waits;
+  - a photo that was zoomed starts at the next pause, before the full detail of the photo on screen has come;
+  - without memory or budget it stays scaled, zooming says so with the usual message, and it is tried again as in "Full detail refused for memory".
 - **Persistent worker: not taken up.** A worker never sees two files. A worker that is started ahead of time and serves one photo was measured, and brings the first step 33 to 90 ms sooner; it comes as a packet of its own, DECODER-AHEAD, with a security review.
 
 ## Not covered

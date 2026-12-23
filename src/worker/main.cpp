@@ -332,7 +332,8 @@ int decodePhoto(const PhotoRequest& requested) {
     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
     reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged},
         {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : "Untagged source assumed sRGB"},
-        {"sourceToken",verifiedToken}}, image.size()));
+        {"sourceToken",verifiedToken},
+        {"fileStamp", QStringLiteral("%1:%2").arg(initialSize).arg(initialModified.toMSecsSinceEpoch())}}, image.size()));
     // Parent copies the immutable pixels before acknowledging. No original file handle is held here.
     if (!std::fgets(request, sizeof(request), stdin)) return 1;
     return 0;

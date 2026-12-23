@@ -4,6 +4,7 @@
 #include <functional>
 #include <QMetaType>
 #include <QSize>
+#include <QString>
 
 namespace glancelot {
 
@@ -16,6 +17,7 @@ struct PhotoImage {
     quint64 identity{};                  // the selection it was decoded for; 0: unknown
     quint64 revision{};                  // equal and not 0: the same file contents, so the tiers show the same picture
     DecodeTier tier{DecodeTier::Full};
+    QString sourceToken;                 // names the file it was read from and its contents; empty: unknown
     std::function<void()> moreDetail;    // set on a scaled tier: a canvas calls it when it shows more pixels than there are
 
     PhotoImage() = default;
@@ -36,6 +38,12 @@ struct PhotoImage {
         // A RAW file has two steps of the same tier: its preview scaled, and the whole preview.
         const bool more = tierRank(tier) > tierRank(other.tier) || (tier == other.tier && pixels.width() > other.pixels.width());
         return more && samePhoto(other) && revision != 0 && revision == other.revision;
+    }
+    bool isScaled() const { return !isNull() && pixels.width() < size().width(); }
+    // The same picture with more pixels, also if it was decoded for a later selection.
+    bool hasMoreDetailThan(const PhotoImage& other) const {
+        const bool contents = !sourceToken.isEmpty() && sourceToken == other.sourceToken;
+        return refines(other) || (contents && !isNull() && !other.isNull() && size() == other.size() && pixels.width() > other.pixels.width());
     }
 };
 
