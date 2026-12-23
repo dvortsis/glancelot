@@ -106,6 +106,8 @@ public:
         }
         return true;
     }
+    // What a token of text counts for kMaxValueBytes: a CDATA section without <![CDATA[ and ]]>.
+    static qsizetype textSize(const Token& token) { return token.end - token.begin - (token.piece == Piece::CData ? 12 : 0); }
     QByteArrayView view(Span span) const { return text_.sliced(span.begin, span.end - span.begin); }
 
 private:
@@ -133,10 +135,16 @@ bool namesAnEntity(QByteArrayView text) {
 
 constexpr QByteArrayView kBom("\xEF\xBB\xBF");
 
+// What one element costs of kMaxNameWork: see there. Its attributes include the namespaces that it declares.
+constexpr qint64 comparisons(qint64 attributes, qint64 inScope) { return (1 + attributes) * inScope + attributes * (attributes - 1) / 2; }
+
+// Whether the element at `begin` keeps two characters apart that mean something else together: a CR and an LF, or ]] and >.
+bool separates(QByteArrayView text, qsizetype begin) { return begin > 0 && (text[begin - 1] == '\r' || text[begin - 1] == ']'); }
+
 // The limits and the hard refusals, before the XML parser sees anything. `text` has no byte order mark.
-// `tight` says that ending a rejection might take it past a limit. That adds at most three attributes and three namespaces,
-// each behind the white space of another attribute, and it can join the texts on both sides of a removed element.
-Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work, bool& tight) {
+// `names` gets the sum that kMaxNameWork limits. `weights` gets, for each element, how much one more namespace in scope would
+// have added to that sum up to there: a comparison for the element and one for each of its attributes.
+Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work, qint64& names, std::vector<int>& weights) {
     if (!text.isValidUtf8()) return Refusal::InvalidText;
     for (const char c : text)
         if (static_cast<unsigned char>(c) < 0x20 && !isSpace(c)) return Refusal::InvalidText;
@@ -144,9 +152,8 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work,
 
     Lexer lexer(text);
     std::vector<int> scope{0}; // namespaces declared up to each open element
-    qint64 names = 0;          // see kMaxNameWork
-    qsizetype space = 0;       // the longest before an attribute
-    tight = false;
+    names = 0;
+    weights.assign(1, 0);
     qsizetype run = 0;         // text since the last tag
     int elements = 0;
     for (;;) {
@@ -155,9 +162,7 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work,
         work += token.end - token.begin;
         const QByteArrayView body = lexer.view({token.begin, token.end});
         switch (token.piece) {
-        case Piece::Finished:
-            tight = tight || text.size() + 6 * space > kMaxBytes - 4096;
-            return Refusal::None;
+        case Piece::Finished: return Refusal::None;
         case Piece::Broken: return Refusal::Malformed;
         case Piece::Doctype: return Refusal::Doctype;
         case Piece::Comment: break;
@@ -166,9 +171,8 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work,
             break;
         case Piece::Text:
         case Piece::CData:
-            run += token.piece == Piece::Text ? body.size() : body.size() - 12; // without <![CDATA[ and ]]>
+            run += lexer.textSize(token);
             if (run > kMaxValueBytes) return Refusal::ValueTooLong;
-            tight = tight || run > kMaxValueBytes / 2;
             if (token.piece == Piece::Text && namesAnEntity(body)) return Refusal::Entity;
             break;
         case Piece::Declaration: {
@@ -203,18 +207,16 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work,
                 else if (name.size() > kMaxNameBytes || (declares && value.size() > kMaxNameBytes)) refusal = Refusal::NameTooLong;
                 else if (namesAnEntity(value)) refusal = Refusal::Entity;
                 namespaces += declares;
-                space = std::max(space, a.name.begin - a.space);
-                tight = tight || (declares && name.size() > kMaxNameBytes - 64);
                 return refusal == Refusal::None;
             });
             if (refusal != Refusal::None) return refusal;
             if (!valid) return Refusal::Malformed;
             const int inScope = scope.back() + namespaces;
-            const qint64 now = qint64(1 + attributes) * inScope + qint64(attributes) * (attributes - 1) / 2;
+            const qint64 now = comparisons(attributes, inScope);
             names += now;
             work += now;
             if (names > kMaxNameWork) return Refusal::TooComplex;
-            tight = tight || attributes > kMaxAttributes - 16 || names > kMaxNameWork / 16;
+            weights.push_back(weights.back() + 1 + attributes);
             if (token.piece == Piece::Start) scope.push_back(inScope);
             break;
         }
@@ -236,6 +238,8 @@ struct Occurrence {
 // An rdf:Description that a new property can go into.
 struct Place {
     int description{};             // counted from 1
+    int attributes{}, inScope{};   // what the tag has, and the namespaces that count for it
+    int element{}, inside{};       // its number, and the weight of everything in it: see screen()
     qsizetype at{};
     QByteArray separator;
     QByteArray prefixes[kSpaces];  // empty if none is in scope
@@ -249,7 +253,9 @@ struct Document {
     Place inRdf;                       // for a description of our own, if there is none
     QByteArray rdfName;                // as written
     bool rdfIsEmptyTag{};
-    bool tight{};                      // see screen()
+    qsizetype size{};                  // of the file
+    qint64 names{};                    // the sum that kMaxNameWork limits
+    qsizetype joined{};                // the longest text there would be without RatingBeforeReject and good
     qsizetype tail{};                  // where the root element ends
     Span padding;                      // the white space before <?xpacket end?>
     QByteArray digest;                 // of everything but the properties above
@@ -259,8 +265,11 @@ struct Document {
 struct Binding { int depth{}; QString prefix, uri; };
 
 Place placeIn(const Lexer& lexer, const Token& tag) {
-    Place place{0, lexer.name(tag).end, " ", {}, {}};
+    Place place;
+    place.at = lexer.name(tag).end;
+    place.separator = " ";
     lexer.attributes(tag, [&](const Attribute& a) {
+        ++place.attributes;
         place.at = a.value.end + 1;
         place.separator = lexer.view({a.space, a.name.begin}).toByteArray();
         return true;
@@ -330,6 +339,9 @@ struct Added {
     unsigned properties{};               // that may be in it
     struct Declaration { int description{}, space{}; QString prefix; };
     std::vector<Declaration> declarations;
+    struct Tag { const Place* place{}; int attributes{}, namespaces{}; }; // what each description gets
+    std::vector<Tag> tags;
+    qsizetype longestName{};
 };
 
 // Reads a whole document. The parser and the lexer go through it side by side and have to agree on every tag, so a byte
@@ -343,7 +355,7 @@ public:
         if (digests) digests_.emplace();
     }
     Document run() {
-        if (out_.refusal = screen(text_, cancel_, out_.work, out_.tight); out_.refusal != Refusal::None) return std::move(out_);
+        if (out_.refusal = screen(text_, cancel_, out_.work, out_.names, weights_); out_.refusal != Refusal::None) return std::move(out_);
         Span root;
         while (!xml_.atEnd()) {
             if (cancel_.stop_requested()) return refuse(Refusal::Cancelled);
@@ -403,8 +415,9 @@ private:
     // Moves the lexer to the tag the parser is at.
     bool advance(bool start) {
         if (!start && std::exchange(closed_, false)) return true; // the end of <a/>
-        do tag_ = lexer_.next();
-        while (tag_.piece < Piece::Start);
+        textBefore_ = 0;
+        while ((tag_ = lexer_.next()).piece < Piece::Start)
+            if (tag_.piece == Piece::Text || tag_.piece == Piece::CData) textBefore_ += Lexer::textSize(tag_);
         if (tag_.piece != Piece::End && tag_.piece != Piece::Start && tag_.piece != Piece::Empty) return false;
         closed_ = tag_.piece == Piece::Empty;
         return start == (tag_.piece != Piece::End) && xml_.qualifiedName() == utf8(lexer_.view(lexer_.name(tag_)));
@@ -412,11 +425,14 @@ private:
     bool isRdf(QLatin1StringView name) const { return xml_.name() == name && xml_.namespaceUri() == kRdfUri; }
 
     void start() {
+        ++element_;
         if (rdf_ == 0 ? depth_ <= 2 : inRdf_ && depth_ == rdf_ + 1) // what a description can see: x:xmpmeta, rdf:RDF, its own
             for (const auto& d : xml_.namespaceDeclarations()) bindings_.push_back({depth_, d.prefix().toString(), d.namespaceUri().toString()});
         if (open_ != NoProperty) insideProperty();
-        else if (inDescription_ && depth_ == rdf_ + 2) startProperty();
-        else if (inRdf_ && depth_ == rdf_ + 1 && isRdf(QLatin1StringView("Description"))) startDescription();
+        else if (inDescription_ && depth_ == rdf_ + 2) {
+            startProperty();
+            joinText((open_ == Good || open_ == Kept) && !separates(text_, tag_.begin));
+        } else if (inRdf_ && depth_ == rdf_ + 1 && isRdf(QLatin1StringView("Description"))) startDescription();
         else if (depth_ == 1 && (xml_.name() == QLatin1StringView("xmpmeta") || xml_.name() == QLatin1StringView("xapmeta"))) meta_ = xml_.namespaceUri() == kMetaUri;
         else if ((depth_ == 1 || (depth_ == 2 && meta_)) && isRdf(QLatin1StringView("RDF"))) {
             if (rdf_) blockEdits(Refusal::UnsupportedForm); // a second one: which counts is anybody's guess
@@ -459,6 +475,12 @@ private:
             }
         } else if (inDescription_ && depth_ == rdf_ + 1) {
             inDescription_ = false;
+            if (!emptyDescription_) joinText(false);
+            const auto close = [&](std::optional<Place>& place) {
+                if (place && place->element == descriptionElement_) place->inside = weights_[size_t(element_)] - weights_[size_t(descriptionElement_)];
+            };
+            close(out_.first);
+            for (auto& place : out_.withPrefix) close(place);
         } else if (inRdf_ && depth_ == rdf_) {
             inRdf_ = false;
         }
@@ -489,8 +511,25 @@ private:
             return a.description == descriptions_ && a.prefix == d.prefix() && kSpaceUris[a.space] == d.namespaceUri(); });
     }
 
+    // The text between two tags of a description counts as one with the text behind the next tag if an edit may remove that.
+    void joinText(bool removable) {
+        joined_ += textBefore_;
+        out_.joined = std::max(out_.joined, joined_);
+        if (!removable) joined_ = 0;
+    }
+    Place placeHere() const {
+        Place place = placeIn(lexer_, tag_);
+        place.description = descriptions_;
+        place.inScope = int(bindings_.size());
+        place.element = element_;
+        return place;
+    }
+
     void startDescription() {
         inDescription_ = true;
+        emptyDescription_ = tag_.piece == Piece::Empty;
+        descriptionElement_ = element_;
+        joined_ = 0;
         const auto attributes = xml_.attributes();
         if (std::exchange(addedDescription_, false)) { // rewrite() put this one in: it holds nothing but the edit
             hidden_ = true;
@@ -504,8 +543,7 @@ private:
         }
         // Later descriptions see the same prefixes from outside, so only their own declarations can add one.
         if (!out_.first) {
-            out_.first = placeIn(lexer_, tag_);
-            out_.first->description = descriptions_;
+            out_.first = placeHere();
             findPrefixes(*out_.first, bindings_, out_.work);
             for (int i = 0; i < kSpaces; ++i)
                 if (!out_.first->prefixes[i].isEmpty()) out_.withPrefix[i] = out_.first;
@@ -513,8 +551,7 @@ private:
             for (const auto& d : xml_.namespaceDeclarations()) {
                 const auto space = std::find(std::begin(kSpaceUris), std::end(kSpaceUris), d.namespaceUri()) - std::begin(kSpaceUris);
                 if (space == kSpaces || d.prefix().isEmpty() || out_.withPrefix[space]) continue;
-                out_.withPrefix[space] = placeIn(lexer_, tag_);
-                out_.withPrefix[space]->description = descriptions_;
+                out_.withPrefix[space] = placeHere();
                 out_.withPrefix[space]->prefixes[space] = d.prefix().toUtf8();
             }
         }
@@ -581,7 +618,10 @@ private:
     Token tag_;
     std::vector<Binding> bindings_;
     QString about_;
-    int depth_{}, rdf_{}, descriptions_{};
+    int depth_{}, rdf_{}, descriptions_{}, element_{}, descriptionElement_{};
+    std::vector<int> weights_;
+    qsizetype textBefore_{}, joined_{}; // the text before the tag, and with that before removable elements in front of it
+    bool emptyDescription_{};
     bool closed_{}, meta_{}, inRdf_{}, inDescription_{};
     Property open_{NoProperty};
 };
@@ -592,7 +632,9 @@ Document walk(const QByteArray& bytes, bool digests, const std::stop_token& canc
     else if (bytes.startsWith("\xFF\xFE") || bytes.startsWith("\xFE\xFF") || bytes.startsWith(QByteArrayView("<\0", 2)) || bytes.startsWith('\0'))
         refused.refusal = Refusal::Encoding; // UTF-16 or UTF-32, with or without a byte order mark
     if (refused.refusal != Refusal::None) return refused;
-    return Walker(QByteArrayView(bytes).sliced(bytes.startsWith(kBom) ? kBom.size() : 0), digests, added, cancel).run();
+    Document document = Walker(QByteArrayView(bytes).sliced(bytes.startsWith(kBom) ? kBom.size() : 0), digests, added, cancel).run();
+    document.size = bytes.size();
+    return document;
 }
 
 std::optional<int> wholeNumber(const QString& text, int low, int high) {
@@ -782,26 +824,37 @@ void replaceValue(const Occurrence& o, const QString& text, std::vector<Splice>&
     else splices.push_back({o.value, value});
 }
 void removeProperty(const Occurrence& o, QByteArrayView text, std::vector<Splice>& splices) {
-    // Between a CR and an LF, or between ]] and >, an element keeps two characters apart that mean something else together.
-    // There it stays, without a value, which every reader takes as none.
-    const bool stays = !o.attribute && o.whole.begin > 0 && (text[o.whole.begin - 1] == '\r' || text[o.whole.begin - 1] == ']');
+    // An element that separates two characters stays, without a value, which every reader takes as none.
+    const bool stays = !o.attribute && separates(text, o.whole.begin);
     if (!stays) splices.push_back({o.whole, {}});
     else if (!o.text.isEmpty()) splices.push_back({o.value, {}});
 }
 void addProperties(const Plan& missing, const Document& document, std::vector<Splice>& splices, Added& log) {
     for (int i = 0; i < kSpaces; ++i) {
         const Place& place = document.withPrefix[i] ? *document.withPrefix[i] : *document.first;
+        Added::Tag now{&place};
         QByteArray prefix = place.prefixes[i], added;
         for (const Assignment& change : missing) {
             if (kNames[change.property].uri != kSpaceUris[i]) continue;
             if (prefix.isEmpty()) {
                 prefix = place.unused[i];
                 log.declarations.push_back({place.description, i, QString::fromUtf8(prefix)});
+                ++now.attributes;
+                ++now.namespaces;
                 added += place.separator + "xmlns:" + prefix + "=\"" + QByteArray(kSpaceUris[i].data()) + '"';
             }
+            ++now.attributes;
+            log.longestName = std::max<qsizetype>(log.longestName, prefix.size() + 1 + kNames[change.property].name.size());
             added += place.separator + prefix + ':' + QByteArray(kNames[change.property].name.data()) + "=\"" + escaped(*change.text) + '"';
         }
-        if (!added.isEmpty()) splices.push_back({{place.at, place.at}, added});
+        if (added.isEmpty()) continue;
+        splices.push_back({{place.at, place.at}, added});
+        const auto same = std::find_if(log.tags.begin(), log.tags.end(), [&](const Added::Tag& t) { return t.place->at == place.at; });
+        if (same == log.tags.end()) log.tags.push_back(now);
+        else {
+            same->attributes += now.attributes;
+            same->namespaces += now.namespaces;
+        }
     }
 }
 // Whether a and b agree on everything but the values of the properties in `changed`.
@@ -868,6 +921,7 @@ const char* refusalName(Refusal refusal) {
     case Refusal::NotXmp: return "not-xmp";
     case Refusal::SeveralSubjects: return "several-subjects";
     case Refusal::UnsupportedForm: return "unsupported-form";
+    case Refusal::NearLimit: return "near-limit";
     case Refusal::InvalidEdit: return "invalid-edit";
     case Refusal::VerificationFailed: return "verification-failed";
     }
@@ -986,22 +1040,51 @@ RewriteResult apply(const QByteArray& document, const Edit& edit, const std::sto
     if (is) *is = std::move(after);
     return result;
 }
-// The marks as every caller gets them. A photo is reported as rejected only if that can be ended: whoever deletes rejected
-// photos relies on it. `stuck` gets the reason why not. Only a document near a limit has to be tried out.
-State settled(const QByteArray& document, const Document& parsed, const std::stop_token& cancel, Refusal& stuck, qint64& work) {
-    const State state = stateOf(parsed);
-    stuck = parsed.editRefusal;
-    if (stuck == Refusal::None && (state.minusRating || state.minusPick) && !simple(parsed, kOfRejection)) stuck = Refusal::UnsupportedForm;
-    if (state.flag != Flag::Reject || !parsed.tight) return state;
-    // With stars, each flag changes everything that either does alone.
-    for (const Edit& lift : {Edit{5, Flag::None, {}}, Edit{5, Flag::Pick, {}}}) {
-        const RewriteResult tried = apply(document, lift, cancel);
-        work += tried.work;
-        if (tried.refusal == Refusal::None) continue;
-        stuck = tried.refusal;
-        return stateOf(parsed, true);
+// Whether an edit that ends a rejection could take this document past a limit. Nothing is tried out: the pass that read the
+// document has counted everything needed. Why no such edit can exceed what is reserved here:
+//  1. Such an edit sets stars, no flag or a pick, or stars with either. It writes no more than a rating of one digit, a pick of
+//     one digit and good="true". Every other change removes RatingBeforeReject or `good`. So the first loop has all growth.
+//  2. What is missing goes in as attributes, by the same addProperties() and in the same places. This counts its bytes, its
+//     names (a new prefix is always short), and for each tag its attributes and namespaces; an edit that adds fewer of them costs less in every sum.
+//  3. A namespace more in a tag costs `inside` comparisons below it, and nothing elsewhere.
+//  4. Removing elements joins the texts around them. `joined` is the longest there can be if all of them go.
+//  5. No element is added, because a rejected photo has a description, so elements and depth stay as they are.
+// What this doesn't deduct is what the same edit removes or takes from the padding: at most that far from a limit, a rejection
+// is hidden without need.
+bool nearLimit(const Document& document) {
+    qsizetype size = document.size;
+    Plan missing;
+    for (const Assignment& change : Plan{{Rating, QStringLiteral("5")}, {Pick, QStringLiteral("1")}, {Good, QStringLiteral("true")}}) {
+        bool present = false;
+        for (const Occurrence& o : document.found) {
+            if (o.property != change.property) continue;
+            present = true;
+            const qsizetype grows = o.emptyTag ? change.text->size() + o.name.size() + 2 : change.text->size() - (o.value.end - o.value.begin);
+            size += std::max<qsizetype>(grows, 0); // as replaceValue() writes it
+        }
+        if (!present) missing.push_back(change);
     }
-    return state;
+    std::vector<Splice> splices;
+    Added added;
+    addProperties(missing, document, splices, added);
+    for (const Splice& splice : splices) size += splice.with.size();
+    qint64 names = document.names;
+    for (const Added::Tag& tag : added.tags) {
+        const Place& p = *tag.place;
+        if (p.attributes + tag.attributes > kMaxAttributes) return true;
+        names += comparisons(p.attributes + tag.attributes, p.inScope + tag.namespaces) - comparisons(p.attributes, p.inScope) + qint64(tag.namespaces) * p.inside;
+    }
+    return size > kMaxBytes || names > kMaxNameWork || added.longestName > kMaxNameBytes || document.joined > kMaxValueBytes;
+}
+// The marks as every caller gets them. A photo is reported as rejected only if that can be ended: whoever deletes rejected
+// photos relies on it. `stuck` gets the reason why not.
+State settled(const Document& document, Refusal& stuck) {
+    const State state = stateOf(document);
+    stuck = document.editRefusal;
+    if (stuck == Refusal::None && (state.minusRating || state.minusPick) && !simple(document, kOfRejection)) stuck = Refusal::UnsupportedForm;
+    if (state.flag != Flag::Reject || !nearLimit(document)) return state;
+    stuck = Refusal::NearLimit;
+    return stateOf(document, true);
 }
 }
 
@@ -1012,11 +1095,7 @@ ReadResult read(const QByteArray& document, std::stop_token cancel) {
     result.refusal = result.editRefusal = parsed.refusal;
     result.work = parsed.work;
     if (parsed.refusal != Refusal::None) return result;
-    const State state = settled(document, parsed, cancel, result.editRefusal, result.work);
-    if (cancel.stop_requested()) {
-        result.refusal = result.editRefusal = Refusal::Cancelled;
-        return result;
-    }
+    const State state = settled(parsed, result.editRefusal);
     result.marks = marksOf(state);
     result.hasStars = state.rating.has_value() || state.onlyKept();
     result.hasFlag = state.pick.has_value() || state.minusRating;
@@ -1031,9 +1110,8 @@ RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_to
     if (result.refusal != Refusal::None) return result;
     const auto refuse = [](Refusal refusal) { RewriteResult none; none.refusal = refusal; return none; };
     Refusal stuck = Refusal::None;
-    result.before = result.after = marksOf(settled(document, before, cancel, stuck, result.work));
-    if (result.changed) result.after = marksOf(settled(result.bytes, after, cancel, stuck, result.work));
-    if (cancel.stop_requested()) return refuse(Refusal::Cancelled);
+    result.before = result.after = marksOf(settled(before, stuck));
+    if (result.changed) result.after = marksOf(settled(after, stuck));
     if (edit.flag == Flag::Reject && result.after.flag != Flag::Reject) return refuse(stuck); // never one that couldn't be ended
     return result;
 }

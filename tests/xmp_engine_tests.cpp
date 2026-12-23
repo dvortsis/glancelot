@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QRandomGenerator>
 #include <QXmlStreamReader>
 #include <QtTest>
 #include <atomic>
@@ -360,10 +361,8 @@ private slots:
     }
     // Stopped while it runs: a second thread asks once the first is somewhere in the document.
     void cancelsInTheMiddle() {
-        const QByteArray content = QByteArray("<a b='1234567890'>text</a>").repeated(kMaxElements - 2), rated = described(kXmp + " xmp:Rating=\"3\"", content);
-        // The last one is near a limit, so most of the time goes into trying out whether the rejection can be ended.
-        const QByteArray joined = described(kXmp + " xmp:Rating=\"-1\"", QByteArray(kMaxValueBytes * 3 / 4, ' ') + content.first(40000 * 26));
-        for (const auto& [large, edit] : {std::pair(rated, false), std::pair(rated, true), std::pair(joined, false)}) {
+        const QByteArray content = QByteArray("<a b='1234567890'>text</a>").repeated(kMaxElements - 2), large = described(kXmp + " xmp:Rating=\"3\"", content);
+        for (const bool edit : {false, true}) {
             int early = 0, late = 0;
             QElapsedTimer whole;
             whole.start();
@@ -660,7 +659,11 @@ private slots:
     void everyRejectionCanBeLifted_data() {
         QTest::addColumn<QByteArray>("document");
         QTest::addColumn<Refusal>("reason"); // None: it is rejected, and can be lifted
-        const auto row = [](const char* name, const QByteArray& d, Refusal r) { QTest::newRow(name) << d << r; };
+        QTest::addColumn<Refusal>("limit");  // that an edit would pass, if that is the reason
+        const auto row = [](const char* name, const QByteArray& d, Refusal r) {
+            const bool form = r == Refusal::None || r == Refusal::SeveralSubjects || r == Refusal::UnsupportedForm;
+            QTest::newRow(name) << d << (form ? r : Refusal::NearLimit) << r;
+        };
         const QByteArray all = kXmp + " " + kMedia + " " + kOwn, pick = kMedia + " xmpDM:pick=\"-1\"", both = all + " xmp:Rating=\"-1\" xmpDM:pick=\"-1\"";
         const auto more = [](int count) { QByteArray out; for (int i = 0; i < count; ++i) out += " a" + QByteArray::number(i) + "=''"; return out; };
         const auto commented = [](const char* name, const char* value) { return "<" + QByteArray(name) + ">" + value + "<!-- mine --></" + name + ">"; };
@@ -682,43 +685,158 @@ private slots:
         const QByteArray base = described(pick);
         const auto sized = [&](qsizetype size) { return base + "<!--" + QByteArray(size - base.size() - 7, 'x') + "-->"; };
         row("size, some room", sized(kMaxBytes - 200), Refusal::None);
+        row("size, 20 bytes of room", sized(kMaxBytes - 20), Refusal::TooLarge);
         row("size, no room", sized(kMaxBytes), Refusal::TooLarge);
         const QByteArray wide = "xmlns:xmpDM" + QByteArray("=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\"") + QByteArray(kMaxBytes / 3, ' ') + "xmpDM:pick=\"-1\"";
         row("size, copied white space", described(wide), Refusal::TooLarge);
         const QByteArray text(600 * 1024, ' ');
         row("texts that would join", described(both, text + "<xmpDM:good>false</xmpDM:good>" + text), Refusal::ValueTooLong);
+        const QByteArray part(400 * 1024, ' '), good = "<xmpDM:good>false</xmpDM:good>";
+        row("three texts that would join", described(both, part + good + part + "<glancelot:RatingBeforeReject>4</glancelot:RatingBeforeReject>" + part), Refusal::ValueTooLong);
+        row("texts with an element between them", described(both, text + good + "<a/>" + text), Refusal::None);
+        row("texts with an element that stays", described(both, text + "\r" + good + text), Refusal::None);
         row("shorter ones", described(both, text + "<xmpDM:good>false</xmpDM:good>"), Refusal::None);
         const auto prefix = [&](int size) { return described(kMedia + " xmpDM:pick=\"-1\" xmlns:" + QByteArray(size, 'p') + kXmp.sliced(9)); };
         row("a long prefix", prefix(kMaxNameBytes - 7), Refusal::None);
         row("a longer prefix", prefix(kMaxNameBytes - 6), Refusal::NameTooLong);
         row("many elements", described(pick, QByteArray("<a/>").repeated(kMaxElements - 2)), Refusal::None);
+        row("many elements with content", described(kXmp + " xmp:Rating=\"-1\"", QByteArray("<a b='1234567890'>text</a>").repeated(kMaxElements - 2)), Refusal::None);
+        const QByteArray longName(180, 'p'), media = "xmlns:" + longName + kMedia.sliced(11);
+        row("many elements that would grow", described(kXmp + " xmp:Rating=\"-1\" " + media, ("<" + longName + ":good/>").repeated(23000)), Refusal::TooLarge);
+        // The shape of a file with many masks: far more comparisons than usual, and still far from the limit.
+        QByteArray masks = " xmlns:crs='c'";
+        for (int i = 0; i < 40; ++i) masks += " xmlns:s" + QByteArray::number(i) + "='u'";
+        const auto settings = [](int count) { QByteArray out; for (int i = 0; i < count; ++i) out += " crs:Setting" + QByteArray::number(100 + i) + "=\"0.500000\""; return out; };
+        row("a file with 1000 masks", described(both + masks + settings(200), "<crs:Masks><rdf:Seq>" + ("<rdf:li><rdf:Description" + settings(45) + "/></rdf:li>\n").repeated(1000) + "</rdf:Seq></crs:Masks>"), Refusal::None);
         QByteArray declarations;
         for (int i = 0; i < 60; ++i) declarations += " xmlns:n" + QByteArray::number(i) + "='u'";
         row("comparisons of names", described(pick + declarations, QByteArray("<a/>").repeated((kMaxNameWork - 10000) / 62)), Refusal::TooComplex);
+        // 60,000 below the limit: enough for the elements, which see one namespace more, but not for their attributes as well.
+        row("comparisons of names, of attributes", described(pick + declarations, QByteArray("<a b='' c='' d=''/>").repeated((kMaxNameWork - 66000) / 251)), Refusal::TooComplex);
+        { // 100 below the limit, which only the description itself exceeds: another one has all the elements
+            QByteArray many;
+            for (int i = 0; i < 250; ++i) many += " xmlns:n" + QByteArray::number(i) + "='u'";
+            const qint64 left = kMaxNameWork - 100 - 2 - (204 * 2 + 203 * 202 / 2) - (252 * 251 + 251 * 250 / 2);
+            row("comparisons of names, in one tag", "<rdf:RDF " + kRdf + "><rdf:Description rdf:about=\"\" " + pick + more(200) + "/><rdf:Description rdf:about=\"\"" + many + ">"
+                + QByteArray("<e/>").repeated(left / 251) + "</rdf:Description>" + QByteArray("<e/>").repeated(left % 251) + "</rdf:RDF>", Refusal::TooComplex);
+        }
     }
     void everyRejectionCanBeLifted() {
         QFETCH(QByteArray, document);
         QFETCH(Refusal, reason);
+        QFETCH(Refusal, limit);
         const ReadResult result = read(document);
         QCOMPARE(refusalName(result.refusal), "none");
         QCOMPARE(refusalName(result.editRefusal), refusalName(reason));
         QCOMPARE(result.marks.flag, reason == Refusal::None ? Flag::Reject : Flag::None);
         QCOMPARE(result.conflicting, reason != Refusal::None);
         int refused = 0;
-        for (const Edit& edit : {stars(0), flag(Flag::None), flag(Flag::Pick), Edit{3, Flag::Pick, {}}}) {
+        // Between them, the first two write and remove whatever any of these does. The others only cost time with a large file.
+        QList<Edit> edits{Edit{3, Flag::Pick, {}}, flag(Flag::None)};
+        if (document.size() < 200000) edits << stars(0) << flag(Flag::Pick);
+        for (const Edit& edit : edits) {
             const RewriteResult lifted = rewrite(document, edit);
-            if (lifted.refusal != Refusal::None) { ++refused; QCOMPARE(refusalName(lifted.refusal), refusalName(reason)); continue; }
+            if (lifted.refusal != Refusal::None) { ++refused; QCOMPARE(refusalName(lifted.refusal), refusalName(limit)); continue; }
             QCOMPARE(lifted.before, result.marks);
             QCOMPARE(read(lifted.bytes).marks, lifted.after);
             QVERIFY(lifted.after.flag != Flag::Reject);
         }
         QCOMPARE(refused > 0, reason != Refusal::None);
     }
+    // Random documents just below, at and above each limit, in every form the marks can have.
+    void nothingRejectedIsStuck_data() {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<int>("documents");
+        QTest::newRow("attributes") << 0 << 400;
+        QTest::newRow("prefix") << 1 << 400;
+        QTest::newRow("texts") << 2 << 30;
+        QTest::newRow("size") << 3 << 12;
+        QTest::newRow("comparisons") << 4 << 10;
+    }
+    void nothingRejectedIsStuck() {
+        QFETCH(int, kind);
+        QFETCH(int, documents);
+        QRandomGenerator random(20261223 + kind);
+        const auto upTo = [&](int n) { return int(random.bounded(n + 1)); };
+        int rejected = 0, hidden = 0, made = 0, notMade = 0, tooFar = 0;
+        for (int n = 0; n < documents; ++n) {
+            QByteArray xmp = "xmp", media = "xmpDM";
+            if (kind == 1) (upTo(1) ? xmp : media) = QByteArray(kMaxNameBytes - 14 + upTo(9), 'p');
+            // The first description may lack a namespace, and the second one then has it.
+            const bool split = upTo(3) == 0;
+            const QByteArray spaces = " xmlns:" + media + kMedia.sliced(11) + " " + kOwn, own = " xmlns:" + xmp + kXmp.sliced(9);
+            const bool declared = kind == 1 || split || upTo(1);
+            QByteArray attributes, elements[3];
+            int count = 3;
+            const auto put = [&](const QByteArray& name, const QByteArray& value, bool element) {
+                if (element) elements[upTo(2)] += "<" + name + ">" + value + "</" + name + ">";
+                else { attributes += " " + name + "=\"" + value + "\""; ++count; }
+            };
+            const int how = upTo(3); // by the rating, by the pick, by both, not at all
+            if (declared && !split && how != 1) put(xmp + ":Rating", how == 3 ? "3" : "-1", upTo(1));
+            if (how == 1 || how == 2) put(media + ":pick", "-1", upTo(1));
+            else if (upTo(1)) put(media + ":pick", "0", upTo(1));
+            for (int i = upTo(kind == 2 ? 3 : 1); i > 0; --i) elements[upTo(2)] += upTo(1) ? "<" + media + ":good>false</" + media + ":good>" : "<" + media + ":good/>";
+            if (how != 1 && (how != 2 || (declared && !split)) && upTo(1)) put("glancelot:RatingBeforeReject", "4", upTo(1));
+            if (declared && !split) { attributes += own; ++count; }
+            const QByteArray second = split ? "<rdf:Description rdf:about=\"\"" + own + (how == 0 ? " " + xmp + ":Rating=\"-1\"" : QByteArray()) + "/>" : QByteArray();
+            if (kind == 0) for (const int most = kMaxAttributes + 1 - upTo(8); count < most; ++count) attributes += " a" + QByteArray::number(count) + "=''";
+            if (kind == 4) for (int i = 0; i < 200; ++i, ++count) attributes += " xmlns:n" + QByteArray::number(i) + "='u'";
+            QByteArray text[4];
+            if (kind == 2) for (int i = 0, left = int(kMaxValueBytes) + 40 - upTo(80); i < 4; ++i) { const int now = i == 3 ? left : upTo(left / 2); text[i] = QByteArray(now, ' '); left -= now; }
+            QByteArray content = text[0] + elements[0] + text[1] + elements[1] + text[2] + elements[2] + text[3];
+            if (kind == 4) { // one <a/> costs as many comparisons as there are namespaces in scope
+                const int inScope = 200 + 1 + 2 + (attributes.contains(own) ? 1 : 0);
+                content += QByteArray("<a/>").repeated(int((kMaxNameWork - 65000) / inScope) - upTo(400) + 100);
+            }
+            const auto whole = [&](const QByteArray& behind) {
+                return "<rdf:RDF " + kRdf + "><rdf:Description rdf:about=\"\"" + spaces + attributes + ">" + content + "</rdf:Description>" + second + "</rdf:RDF>" + behind; };
+            QByteArray document = whole({});
+            if (kind == 3) document = whole("<!--" + QByteArray(kMaxBytes - document.size() - 7 + 5 - upTo(130), 'x') + "-->");
+
+            const ReadResult result = read(document);
+            if (result.refusal != Refusal::None) { ++tooFar; continue; }
+            const bool marked = document.contains("-1");
+            const auto both = [&](const QByteArray& d) { return rewrite(d, stars(5)).refusal == Refusal::None && rewrite(d, flag(Flag::None)).refusal == Refusal::None; };
+            if (result.marks.flag == Flag::Reject) {
+                ++rejected;
+                QCOMPARE(result.editRefusal, Refusal::None);
+                QVERIFY2(both(document), document.left(600).constData());
+                QVERIFY2(rewrite(document, {5, Flag::Pick, {}}).refusal == Refusal::None, document.left(600).constData());
+            } else if (marked) { // hidden: only if one of them really fails, apart from what the same edit would free
+                ++hidden;
+                QCOMPARE(refusalName(result.editRefusal), "near-limit");
+                QVERIFY(result.conflicting);
+                if (!document.contains("RatingBeforeReject")) QVERIFY2(!both(document) || rewrite(document, {5, Flag::Pick, {}}).refusal != Refusal::None, document.left(600).constData());
+            }
+            const RewriteResult reject = rewrite(document, flag(Flag::Reject));
+            if (reject.refusal != Refusal::None) { ++notMade; continue; }
+            ++made;
+            QCOMPARE(read(reject.bytes).marks.flag, Flag::Reject);
+            QVERIFY2(both(reject.bytes), document.left(600).constData());
+        }
+        qInfo("rejected %d, hidden %d, refused %d; rejections made %d, refused %d", rejected, hidden, tooFar, made, notMade);
+        QVERIFY(rejected > 0 && hidden > 0 && made > 0 && notMade > 0);
+    }
+    void aRejectionTakesNoSecondPass() { // counted: bytes looked at and names compared
+        const QByteArray filled = QByteArray("<a b=''>text</a>").repeated(1000);
+        QByteArray wide;
+        for (int i = 4; i < kMaxAttributes; ++i) wide += " a" + QByteArray::number(i) + "=''";
+        for (const QByteArray& more : {QByteArray(), wide}) {
+            const auto document = [&](const char* rating) { return described(kXmp + more + " xmp:Rating=\"" + rating + "\"", filled); };
+            QCOMPARE(read(document("03")).marks.stars, 3);
+            QCOMPARE(read(document("-1")).work, read(document("03")).work);
+            QCOMPARE(rewrite(document("-1"), stars(5)).work, rewrite(document("03"), stars(5)).work);
+        }
+    }
     void rejectsOnlyWhatCanBeLifted() {
         const QByteArray text(600 * 1024, ' ');
         const QByteArray document = described(kXmp + " " + kMedia + " xmp:Rating=\"3\"", text + "<xmpDM:good>true</xmpDM:good>" + text);
-        QCOMPARE(refusalName(rewrite(document, flag(Flag::Reject)).refusal), "value-too-long");
+        QCOMPARE(refusalName(rewrite(document, flag(Flag::Reject)).refusal), "near-limit");
         QCOMPARE(rewrite(document, stars(1)).after.stars, 1);
+        const QByteArray part(400 * 1024, ' '), good = "<xmpDM:good>false</xmpDM:good>";
+        const QByteArray twice = described(kXmp + " " + kMedia + " xmp:Rating=\"3\"", part + good + part + good + part);
+        QCOMPARE(refusalName(rewrite(twice, flag(Flag::Reject)).refusal), "near-limit");
     }
     void aLabelKeepsWhatItCantRemove() { // a rejection that is over, and something in it that would be lost
         const QByteArray over = kXmp + " " + kMedia + " " + kOwn + " xmp:Rating=\"2\" xmpDM:pick=\"-1\" glancelot:RatingBeforeReject=\"4\"";
@@ -734,6 +852,8 @@ private slots:
         const RewriteResult result = rewrite(document, label("Red"));
         QCOMPARE(result.refusal, Refusal::None);
         QVERIFY(result.bytes.contains("RatingBeforeReject=\"4\""));
+        // Without the marks of a rejection, a value in such a form is no reason to refuse every edit.
+        QCOMPARE(refusalName(read(described(kXmp, "<xmp:Rating>3<!-- mine --></xmp:Rating>")).editRefusal), "none");
     }
     void anEmptiedPropertyIsNone() { // what an edit leaves behind a CR
         const QByteArray document = described(kXmp + " " + kMedia + " " + kOwn + " xmp:Rating=\"2\"", "\r<glancelot:RatingBeforeReject>4</glancelot:RatingBeforeReject>\n");
@@ -950,6 +1070,8 @@ private slots:
         QVERIFY(sidecarsOf(raw, folder(same), false).incomplete); // more than a group holds
         QVERIFY(sidecarsOf(raw, folder(same.first(int(assets::kMaxMembers))), false).incomplete);
         QVERIFY(!sidecarsOf(raw, folder(same.first(int(assets::kMaxMembers) - 1)), false).incomplete);
+        // A TIFF beside a RAW is in no group, but its sidecar may be among those left out.
+        QVERIFY(sidecarsOf(photo("IMG.tif", assets::Role::Derived), folder(same + QStringList{"IMG.tif"}), false).incomplete);
         QVERIFY(!sidecarsOf(photo("OTHER.CR2", assets::Role::Raw), folder(same + QStringList{"OTHER.CR2", "OTHER.xmp"}), false).incomplete);
         QVERIFY(sidecarsOf(photo("IMG.gif", assets::Role::Other), folder({"IMG.gif", "IMG.gif.xmp"}), false).incomplete); // never grouped
     }

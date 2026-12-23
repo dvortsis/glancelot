@@ -13,5 +13,5 @@ if(BUILD_TESTING)
   # glancelot_platform only for assets::groupListing, which the naming tests feed.
   target_link_libraries(xmp_engine_tests PRIVATE glancelot_xmp glancelot_platform Qt6::Test)
   add_test(NAME xmp_engine COMMAND xmp_engine_tests -o "${CMAKE_CURRENT_BINARY_DIR}/xmp_engine-results.txt,txt" -o -,txt)
-  set_tests_properties(xmp_engine PROPERTIES TIMEOUT 120)
+  set_tests_properties(xmp_engine PROPERTIES TIMEOUT 300)
 endif()
