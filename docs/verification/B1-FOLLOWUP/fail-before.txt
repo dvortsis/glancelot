@@ -329,3 +329,16 @@ file: src/app/mutation_service.cpp
 edit: if (!validation.value(QStringLiteral("isCaseOnly")).toBool() || (  ->  if ((
 FAIL!  : B1FollowupUiTests::aRefusedRenameIsNotTriedAnotherWay() Compared lists have different sizes.
 Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 10ms
+
+The same change against the test that removes the item, at 2d19762:
+=== mutation falls-back-to-the-open-photo
+file: ui/Main.qml
+edit: return paneAvailable("preview") && previewItem.length > 0 ? {  ->  if (previewItem.length === 0) return { origin: "command", folder: "", current: viewer.filePath, paths: [viewer.filePath] } return paneAvailable("preview") && previewItem.length > 0 ? {
+FAIL!  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(notes.txt) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3751ms
+FAIL!  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(album) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3552ms
+FAIL!  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(p1.png) Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3633ms
+open-photo-behind, grid-first and photo-first pass this test: after the removal the preview shows nothing, or what the grid and the open photo
+also are. The table above catches them.

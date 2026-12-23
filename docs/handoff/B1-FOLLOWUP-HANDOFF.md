@@ -92,7 +92,7 @@ Most of the `copy_move_service.cpp` diff is mechanical. The batch worker used `s
 
 ## Fail-before
 
-[fail-before.txt](../verification/B1-FOLLOWUP/fail-before.txt): 17 UI changes, 6 service changes and 3 Linux-only changes in the first round, each caught, plus the new tests against the base. Part 5 is the fix round: 22 more, each caught.
+[fail-before.txt](../verification/B1-FOLLOWUP/fail-before.txt): 17 UI changes, 6 service changes and 3 Linux-only changes in the first round, each caught, plus the new tests against the base. Part 5 is the fix round: 22 more, each caught. The test that removes the item fails when the fallback to the open photo is put back.
 
 - `theGridsSelectionIsTheTargetWhileTheGridHasTheKeys` guards behaviour the base already had. The `photo-first` change shows that it can fail.
 - The `other-item-not-checked` change first survived on Linux: the file was moved aside and put back. The test now checks that it is never moved.
@@ -110,6 +110,8 @@ Most of the `copy_move_service.cpp` diff is mechanical. The batch worker used `s
 In `ui/Main.qml` the fix round also touches `onInputFocusItemChanged` and `settingsDialog.onClosed`, for commands run from command search over the tree. Clicking into the metadata panel now also ends the tree's claim on the commands.
 
 `translations/glancelot_en_XA.ts` is regenerated (792 messages, 16 new). `ui/TransferHud.qml` didn't need a change. `scripts/ci/pr_guard.py --base origin/main`: 0 errors.
+
+The target's `folder` still comes from `viewer.directory`. It can't differ from the grid's folder, which `src/app/file_grid_wiring.hpp` sets from it, and only the read-only-drive notice uses it.
 
 ## ctest
 
