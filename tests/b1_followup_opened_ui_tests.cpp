@@ -39,7 +39,7 @@ struct HeldListing {
         tuning.patienceMs = 0; tuning.minArrivalRows = 1; tuning.batchRows = 1;
         directory_scan::testSeam.enumerator = [folder = QDir(folder).canonicalPath(), allowed = allowed](const std::filesystem::path& directory, bool, std::stop_token cancel, std::size_t, const directory_scan::Sink& sink) {
             directory_scan::Outcome outcome;
-            const QDir dir(displayPath(directory));
+            const QDir dir(directory_scan::displayPath(directory));
             const auto names = dir.entryList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
             const bool held = dir.canonicalPath() == folder;
             for (int i = 0; i <= names.size(); ++i) {
