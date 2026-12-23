@@ -3,8 +3,8 @@
 PR 1 of 2 for A1 (PERF-ENUM + F016). The continuation beyond the 100k cap ("Show more") is the stacked PR 2, as the lead approved. It has its own section in this file on its branch.
 
 - **Branch:** `claude/a1-perf-enum`
-- **Code tip:** `9c60dd1`, after the sixth review's notes. Commits after it change only this file and `docs/verification/A1/`. The sixth review was against `bbfbcb4`, the fifth against `5530197`, the fourth against `7fbee60`.
-- **Exact base:** `c46cd04`, the `main` commit merged in `7e4ecca` at the lead's request (batch 3, with PR 48). One conflict, resolved by hand; see the fifth review. Before that it was `c26891d`, merged in `2df3733`, and `15a8fe8`, merged in `56f4a02`. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
+- **Code tip:** `358e5f1`, after the seventh review. Commits after it change only this file and `docs/verification/A1/`. The seventh review was against `07b660c`, the sixth against `bbfbcb4`, the fifth against `5530197`, the fourth against `7fbee60`.
+- **Exact base:** `ff56b6c`, the `main` commit merged in `aecf3fb` at the lead's request (batch 4). No conflict. Before that it was `c46cd04`, merged in `7e4ecca` (batch 3, one conflict; see the fifth review), `c26891d`, merged in `2df3733`, and `15a8fe8`, merged in `56f4a02`. Not stacked. The third review was against `5018b8f`, the second against `ac49031`, the first against `3a14044`.
 - **PR:** https://github.com/dvortsis/glancelot/pull/7
 
 ## What a user sees
@@ -44,7 +44,53 @@ The "after" lines are in `docs/verification/A1/traces-after.txt` (`902a765`, gat
 - At 100k the identity baseline is over its byte budget, so no probes run and "done" follows the definitive order closely.
 - Closing during arrival took 13 ms against 29 ms before. The worker stopped at 1279 entries with a 1024-row queue.
 
+## Seventh review: CHANGES REQUIRED, and what changed
+
+`docs/verification/A1-REVIEW-R7.md` on `claude/review-a1-r7` (`88e1569`), against `07b660c`. Two blocking findings, solved with the lead's one rule instead of separate patches: **a press decides everything**. This replaces the press handling described for the fifth and sixth reviews below. Evidence is in `docs/verification/A1/mutations-review7.txt`.
+
+**How a press works now,** all in `ui/PhotoGrid.qml`:
+
+- One `MouseArea` fills the view and takes every left press. The items had one each, and an item that a tick pushed out of the view took the press with it (R7-B1). This one can't go away.
+- A passive handler over the grid sees the press first. If the view is moving, it stops it, a wheel notch included. So the view no longer keeps the press for itself, the area gets it, and an ordinary click follows.
+- The press records the file under it by path. The click acts on that file. A double-click opens the first press's file, whatever the view, the rows or the second press did (R7-B2 a and b).
+- If that file has gone, nothing happens.
+- The record goes at a drag, a cancelled touch, a dialog, a folder change and when the grid is left or opened.
+- A press still counts only if it is let go at the item's place, or on the same file. A zoom, a resize or a key that chose another file between two clicks still makes the second a click of its own. Those aren't the view's movement.
+
+**Correction.** The sixth round said a press stops a moving view. The review measured up to 60 px of wheel movement under the button. Qt's view keeps such a press, but the notch runs on. It is stopped explicitly now.
+
+**The nearest thing to holding updates.** While a button is down, ticks don't write the view's position, as before, now for the right button too. The rows themselves still arrive, so in tiles they can shift by a column under the button. Holding them back needs a way to pause the model, which means a change to `include/glancelot/directory_entry_model.hpp`, and it would stall the listing for as long as someone drags. The recorded path gives the right file without it.
+
+**Fingers.** A tap that stops a flick only stops it, as on `main` and as touch screens do. The two taps after it are a double-tap. Two causes, both in Qt 6.8.3:
+
+- Stopping the view before it sees the finger would lose the extra speed of a repeated flick.
+- Qt starts a double-tap only with a tap that an item accepted (review note N3).
+
+**The review's other notes.** N1: a Ctrl or Shift click on a moving view is now an ordinary one. N2: the record goes when the grid is left. The two guards that survived mutation are gone with the code they guarded. Both cases are tested: the definitive order lands under a press, then a dialog opens or the user drags.
+
+**Two mistakes on the way,** both caught by the tests in hosted CI and here. A child declared in a `GridView` stays on the view, not in its content. My first area therefore slid away as the view scrolled, and it covered the scroll bar. The bar now has `z: 1`.
+
+**Tests.** `aPressDecides` is the table: tiles and details; the definitive order, 12 and 24 folders a tick, a wheel notch, a flick; before the press, during it, between two presses and during the second; click, Ctrl, Shift, right-click, tap and double-click. Each case names the exact file. Beside it: `aTapThatStopsAFlickSelectsNothing`, `aCancelledPressSelectsNothing` (9 rows), `aClickIsForgotten`, `aDoubleClickWithAModifierOpensNothing` and `aPressLetGoAfterAZoomSelectsNothing`.
+
+Two expectations changed with the rule. Two clicks with a wheel notch between them now open the first file even if another one is under the second, and a click on a view that a notch is still moving now selects.
+
+**Checks,** Windows, offscreen, performance cores, in a build slot:
+
+```text
+perf_enum_ui          191 passed, 0 failed, 2 skipped, 552 s of the new 1200 s limit
+literal_text_ui        79 passed, 0 failed (at 49c9923)
+command_handlers_ui    35 passed, 0 failed (at 49c9923)
+input_ui              35 passed, 0 failed, 1 skipped, 152 s, under the gate lock
+```
+
+- On the reviewed grid, 28 of the 92 cases in the new and changed tests fail. The rest are guards.
+- All 19 mutations of the new code are caught, and the 4 of the press and scroll-bar code that changed with it.
+- The reviewer's probes: every plain double-click that should open a file opened the first press's file, 155 of 155 in the first group. `yStop` passes, 124 of 124. Two probes in the first group fail: `yGuard(scroll)` expects a wheel notch under the button to cancel the click, which the new rule reverses, and `yStopTick(tiles tail 64 before)` stopped in its own setup.
+- A touch drag from rest scrolls, on the reviewed grid and on this one (`aDragSelectsNothing(touch)`).
+
 ## Sixth review: APPROVED with notes, and what changed
+
+The press handling described here was replaced in the seventh round, and its claim that a press stops the view was wrong.
 
 `docs/verification/A1-REVIEW-R6.md` on `claude/review-a1-r6` (`de48446`), against `bbfbcb4`. No blocking finding. The lead asked for its notes R6-N1, N2 and N3 before the merge. Fail-before evidence is in `docs/verification/A1/mutations-review6.txt`.
 
@@ -77,7 +123,7 @@ The rule for the second press:
 perf_enum_ui     111 passed, 0 failed, 2 skipped, 311 s of the 800 s limit
 literal_text_ui   79 passed, 0 failed
 new cases         15 passed, 0 failed (two of them were added after the full run above; same ui/PhotoGrid.qml)
-input_ui         not run yet: the full gate holds the lock
+input_ui          35 passed, 0 failed, 1 skipped, 96 s (gate lock, after this section was written)
 ```
 
 - Without the fix, 7 of the 13 cases in the three test functions fail. The other 6 are guards.
@@ -260,6 +306,8 @@ The totals now come from the selected keys, once, and are kept until the rows or
 - **N6** (`fs_watch` log line shows zeros). No oracle reads it.
 
 ## Files changed
+
+**Seventh round.** `ui/PhotoGrid.qml` and `tests/perf_enum_ui_tests.cpp`, and `cmake/PerfEnumTests.cmake` (the timeout, 800 to 1200 s: the longer suite took 552 to 716 s here beside other builds, and 197 s on hosted Linux), all in the PR's grant, besides the merge of `main` and `docs/`. No UI string changed.
 
 **Fifth round.** This round's own commits, `729e127` and `b0e7385`, change `tests/perf_enum_ui_tests.cpp` and `ui/PhotoGrid.qml`, both in the PR's grant, as do `569daf9` (the test only) and the sixth round's `9c60dd1`. `git diff --name-only 5530197..569daf9` also lists everything the merge of `main` brought in.
 
@@ -718,6 +766,10 @@ Budget and listing tests from that run, oracles unchanged:
 
 ## Decisions taken
 
+- **Seventh round: one click area over the view, not one per item.** The reviewer's patch for R7-B1 told a cancel from an item that a tick had moved by comparing its position. It left a gap: a tick moves the item, it stays in view, then the touch is cancelled. With one area there is nothing to tell apart: a cancel is always a cancel.
+- **Seventh round: rows are not held back under a press.** See the seventh review's section.
+- **Seventh round: a zoom, a resize or a key between two clicks still separates them.** The rule names the view's movement, and these three are the user's own choices.
+
 - **Fifth round: the release is handled in `onReleased`, not `onClicked`.** The reviewer's trial patch kept `onClicked`. Qt gives none if the item has moved away from the pointer and the mouse moves by even a pixel, or if the item was destroyed, so the click was lost.
 - **Fifth round: "the same item" is judged by its place on screen at the press.** Comparing files alone cannot tell a row that moved from a pointer that did.
 - **Fifth round: the second click acts only while the first click's file still has the cursor.** A key pressed in between chose something else.
@@ -758,6 +810,8 @@ Budget and listing tests from that run, oracles unchanged:
 The lead answered the second review's two product questions: Select all stays on the rows that have arrived, and the footer says so.
 
 ## Not verified
+
+- **Seventh round:** a real mouse, wheel, touchpad or touch screen. That a repeated flick keeps its extra speed rests on Qt's source and on the view still getting the finger's press; the speed itself was not measured.
 
 - **Fifth round:** a real mouse or touch screen, and how often rows really move between two clicks. All events were synthetic, with their own clock.
 - **Fourth round:** a real wheel, touchpad, touch screen or display. Wheel, press and key events were synthetic, and the flick was started through `flick()`. Dragging the grid by touch, and a listing that ends while the scroll bar is held, were not tested. Touchpads that send pixel deltas (macOS, Wayland) were not tested. If the definitive order lands during a flick or drag, the view is restored as in earlier rounds, which ends a flick: that is once per listing, not per tick, and I did not test it.
