@@ -108,7 +108,6 @@ jobs:
           $first = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($env:TEMP))
           $drive = [IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.DriveType -eq 'Fixed' -and
               $_.Name -ne $first -and $_.AvailableFreeSpace -gt 100MB } | Select-Object -First 1
-          "Drive found: $drive"; $drive = $null  # temporary, removed in the next commit: prove the virtual disk
           if ($drive) { $root = $drive.Name; "Second volume: $root" }
           else {
               $disk = Join-Path $env:RUNNER_TEMP 'second-volume.vhdx'
