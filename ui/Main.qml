@@ -75,7 +75,7 @@ ApplicationWindow {
     // What a file command acts on when the preview is the target: the item the preview shows or names, never the photo opened
     // before it. Empty while the preview shows no item. It is built from what the preview panel itself draws from.
     readonly property string previewItem: ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(previewState) >= 0 ? "" : previewSubject
-    function syncMode() { gridMode = paneLayout.contentMode === "grid" }
+    function syncMode() { leavesGrid = gridMode; gridMode = paneLayout.contentMode === "grid"; leavesGrid = false }
     onGridModeChanged: { if (gridMode) stopSlideshow(); if (gridMode !== (paneLayout.contentMode === "grid")) paneLayout.setContentMode(gridMode ? "grid" : "preview") }
     onCombinedModeChanged: {
         previewDebounce.stop(); splitDrag = -1
@@ -121,6 +121,7 @@ ApplicationWindow {
     property string cursorDue: ""   // the cursor still has to go to the opened photo: "listing" is on its way, or "absent" from it
     property bool tabMoved: false   // this turn changed the tabs, so opening the same photo again counts too
     property var gridEnters: null   // while a folder opens: whether the grid itself went there, and so places its own cursor
+    property bool leavesGrid: false // while the mode changes from the grid alone
     function photoOpened() {
         if (!combinedMode) return
         previewDebounce.stop()
@@ -129,13 +130,14 @@ ApplicationWindow {
         if (cursorDue.length) cursorMaybeMoved()
     }
     function startPreview() { // from the grid, the item under its cursor; from the photo, that photo
-        previewFollowsCursor = fileGrid.cursorRow >= 0 && !isDetached("grid"); cursorDue = ""
-        if (previewFollowsCursor) schedulePreview(); else photoOpened()
+        if (!leavesGrid) { photoOpened(); return }
+        previewFollowsCursor = true; cursorDue = ""; cursorKey = "" // looked at again once the grid lists its folder in its new place
+        Qt.callLater(cursorMaybeMoved)
     }
     function noteOpened() {
         if (viewer.directoryPending) { if (gridEnters === null) gridEnters = !tabMoved && focusWithin(photoGrid); return }
         const entered = gridEnters === true, key = pathKey(viewer.filePath)
-        gridEnters = null
+        if (!viewer.navigating || key !== openedKey) gridEnters = null // the folder is announced before its photo opens
         if (key === openedKey && !(tabMoved && viewer.loading)) return
         openedKey = key
         if (!combinedMode) return
@@ -187,6 +189,7 @@ ApplicationWindow {
     }
     Connections {
         target: viewer
+        function onViewCommand(id) { if (id === "explicit-navigation") app.gridEnters = null }
         function onTabsChanged() { app.tabMoved = true; Qt.callLater(() => app.tabMoved = false) }
         function onStateChanged() { if (viewer.directoryPending) previewDebounce.stop(); app.noteOpened() } // a folder change discards a pending preview
     }

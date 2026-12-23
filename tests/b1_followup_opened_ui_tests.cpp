@@ -123,6 +123,12 @@ class B1FollowupOpenedUiTests final : public QObject {
             field->setProperty("text", f.path("b"));
             QTest::keyClick(h.window, Qt::Key_Return);
         };
+        const Way widerScope = [](Harness& h, TwoFolders& f) { // the folders above, so that there is a next folder
+            h.viewer.openFolder(f.root.path());
+            QTRY_VERIFY_WITH_TIMEOUT(settled(h) && leaf(h.viewer.filePath()) == "p1.png", kWait);
+            h.viewer.next();
+            QTRY_VERIFY_WITH_TIMEOUT(settled(h) && leaf(h.viewer.filePath()) == "p2.png", kWait);
+        };
         return {
             {"tab, same folder", tab("a/p4.png"), "a/notes.txt", trigger("tab-previous"), "p2.png"},
             {"tab, same folder, from a photo", tab("a/p1.png"), "a/p4.png", trigger("tab-previous"), "p2.png"},
@@ -137,7 +143,7 @@ class B1FollowupOpenedUiTests final : public QObject {
             {"slideshow", none, "a/notes.txt", slideshow, "p3.png"},
             {"next", none, "a/notes.txt", invoke("next"), "p3.png"},
             {"previous", none, "a/notes.txt", invoke("previous"), "p1.png"},
-            {"next folder", none, "a/notes.txt", invoke("next-folder"), "q1.png"},
+            {"next folder", widerScope, "a/notes.txt", invoke("next-folder"), "q1.png"},
             {"wheel over the preview", none, "a/notes.txt", wheel, "p3.png"},
             {"folder tree", none, "a/notes.txt", [](Harness& h, TwoFolders& f) { h.viewer.openFolder(f.path("b")); }, "q1.png"}, // what a click on its row calls
             {"path bar", none, "a/notes.txt", address, "q1.png"},
@@ -154,25 +160,13 @@ class B1FollowupOpenedUiTests final : public QObject {
             {"delete, the next photo opens", none, "a/p2.png", remove, "p3.png"},
         };
     }
-private slots:
-    void initTestCase() {
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
-        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
-        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
-    }
-    void init() { config = std::make_unique<QTemporaryDir>(); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); }
-    void cleanup() { qunsetenv("GLANCELOT_CONFIG_DIR"); config.reset(); }
-
-    void theOpenedPhotoIsShownAndTaken_data() {
+    static void addCases() {
         QTest::addColumn<int>("index");
-        QTest::addColumn<QString>("pane");
         const auto all = cases();
-        for (int i = 0; i < all.size(); ++i)
-            for (const char* pane : {"grid", "preview"}) QTest::newRow(qPrintable(QString("%1; %2").arg(all[i].name, pane))) << i << pane;
+        for (int i = 0; i < all.size(); ++i) QTest::newRow(all[i].name) << i;
     }
-    void theOpenedPhotoIsShownAndTaken() {
+    void openAndTake(const QString& pane) {
         QFETCH(int, index);
-        QFETCH(QString, pane);
         const Case way = cases().at(index);
         TwoFolders files;
         Harness h;
@@ -185,13 +179,15 @@ private slots:
         if (QTest::currentTestFailed()) return;
         focusPane(h, pane);
         if (QTest::currentTestFailed()) return;
-        // At every step on the way: a command takes the item that is named, or, while the grid has no listing yet, nothing.
+        // At every step on the way a command takes the item that is named. While the grid doesn't list the opened photo yet, it
+        // acts on its own item, and while a folder is opening the preview names nothing.
         QStringList wrong;
         const auto look = [&] {
             QVariant target;
             QMetaObject::invokeMethod(h.window, "actionTarget", Q_RETURN_ARG(QVariant, target));
             const QString current = leaf(target.toMap()["current"].toString());
-            if (!current.isEmpty() && h.window->property("focusRegion").toString() != "tree" && current != shown(h)) wrong << shown(h) + " shown, " + current + " taken";
+            const bool ownItem = pane == "grid" && (shown(h).isEmpty() || h.fileGrid.rowOf(h.viewer.filePath()) < 0);
+            if (!ownItem && !current.isEmpty() && h.window->property("focusRegion").toString() != "tree" && current != shown(h)) wrong << shown(h) + " shown, " + current + " taken";
         };
         way.open(h, files);
         if (QTest::currentTestFailed()) return;
@@ -211,6 +207,22 @@ private slots:
         h.fileGrid.select(h.fileGrid.rowOf(other));
         QTRY_COMPARE_WITH_TIMEOUT(shown(h), leaf(other), kWait);
         QCOMPARE(taken(h), QStringList{leaf(other)});
+    }
+private slots:
+    void initTestCase() {
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+    }
+    void init() { config = std::make_unique<QTemporaryDir>(); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); }
+    void cleanup() { qunsetenv("GLANCELOT_CONFIG_DIR"); config.reset(); }
+
+    void theOpenedPhotoIsShownAndTakenFromTheGrid_data() { addCases(); }
+    void theOpenedPhotoIsShownAndTakenFromTheGrid() { openAndTake("grid"); }
+    void theOpenedPhotoIsShownAndTakenFromThePreview_data() { addCases(); }
+    void theOpenedPhotoIsShownAndTakenFromThePreview() {
+        if (qEnvironmentVariableIsSet("GLANCELOT_B1FU_SPLIT")) QSKIP("runs as its own test, b1_followup_opened_preview_ui");
+        openAndTake("preview");
     }
     // Start-up: a saved session, and a start with a file (each start of the program has its own window).
     void aStartInTheBothViewShowsItsPhoto_data() {
@@ -367,9 +379,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(grid->window() && grid->window() != h.window, kWait);
         h.viewer.trigger("view-preview");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "combinedMode") && !flag(h, "gridMode"), kWait);
-        h.window->requestActivate();
+        QTRY_VERIFY_WITH_TIMEOUT([&] { if (!h.window->isActive()) h.window->requestActivate(); return h.window->isActive() && !flag(h, "gridScope"); }(), kWait);
         focusCanvas(h);
-        QTRY_VERIFY_WITH_TIMEOUT(h.window->isActive() && !flag(h, "gridScope"), kWait);
         QCOMPARE(cursor(h), QString("notes.txt"));
         QCOMPARE(taken(h), QStringList{"p2.png"});
     }

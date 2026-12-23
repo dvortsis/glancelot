@@ -12,7 +12,7 @@ bool write(const QString& path) { QFile file(path); return file.open(QIODevice::
 class B1FollowupTargetsUiTests final : public QObject {
     Q_OBJECT
     std::unique_ptr<QTemporaryDir> config;
-    // The combined view with the grid's cursor on p1 and the preview, which has the keys, stepped to p3.
+    // The combined view with p1 and p4 selected in the grid, and the preview, which has the keys, stepped to p3.
     void stepThePreview(Harness& h, const Media& media) {
         h.window->resize(1180, 780);
         QVERIFY(openFolder(h, media) && activate(h));
@@ -20,14 +20,17 @@ class B1FollowupTargetsUiTests final : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && h.fileGrid.count() == media.count && !named(h.window, "photoGrid")->property("placeCursor").toBool(), kWait);
         QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("grid"))));
         QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridScope"), kWait);
-        h.fileGrid.select(h.fileGrid.rowOf(media.path(0)));
+        h.fileGrid.select(h.fileGrid.rowOf(media.path(3)));
+        h.fileGrid.select(h.fileGrid.rowOf(media.path(0)), DirectoryEntryModel::Toggle);
+        const QStringList picked = h.fileGrid.selectedPaths();
+        QCOMPARE(picked.size(), 2);
         QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("preview"))));
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "gridScope") && h.canvas()->hasActiveFocus(), kWait);
         for (int i = 1; i <= 2; ++i) {
             QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QString("next"))));
             QTRY_COMPARE_WITH_TIMEOUT(QDir::cleanPath(h.viewer.filePath()), QDir::cleanPath(media.path(i)), kWait);
         }
-        QCOMPARE(h.fileGrid.selectedPaths(), QStringList{h.fileGrid.pathAt(h.fileGrid.rowOf(media.path(0)))}); // what the old rule took
+        QCOMPARE(h.fileGrid.selectedPaths(), picked); // what the old rule took
     }
     QStringList deletePlan(Harness& h) {
         QStringList paths;

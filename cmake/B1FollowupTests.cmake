@@ -26,4 +26,10 @@ if(BUILD_TESTING)
     set_tests_properties(${b1_suite} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 400)
     glancelot_test_labels(${b1_suite} LABELS ui process)
   endforeach()
+  # The long table runs once for each pane, side by side.
+  set_property(TEST b1_followup_opened_ui APPEND PROPERTY ENVIRONMENT "GLANCELOT_B1FU_SPLIT=1")
+  add_test(NAME b1_followup_opened_preview_ui COMMAND b1_followup_opened_ui_tests theOpenedPhotoIsShownAndTakenFromThePreview
+    -o "${CMAKE_CURRENT_BINARY_DIR}/b1_followup_opened_preview_ui-results.txt,txt" -o -,txt)
+  set_tests_properties(b1_followup_opened_preview_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 400)
+  glancelot_test_labels(b1_followup_opened_preview_ui LABELS ui process)
 endif()
