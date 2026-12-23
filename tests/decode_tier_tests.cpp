@@ -576,6 +576,24 @@ private slots:
         QCOMPARE(bench.overlaps,0);
     }
 
+    // A decoder that has delivered the full photo but lives on: the refresh starts when it is gone, and never beside it.
+    void aRefreshWaitsForADecoderThatHasDelivered() {
+        Bench bench;auto scan=std::make_shared<Gate>();
+        holdFirstScan(bench.hooks,scan,bench.media.path());
+        const auto unblock=qScopeGuard([scan]{scan->release.store(true);});
+        bool baseline=false;bench.hooks.pending=[&](const fs_watch::Observation& value){baseline=baseline||value.baseline;};
+        QVERIFY(bench.start(Bench::large({{"color","red"},{"tiers",QJsonObject{{"full",QJsonObject{{"repeatColor","red"},{"neverEnds",true}}}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()&&bench.viewer->imageFinal(),kDeadline);
+        QVERIFY(!baseline);QCOMPARE(bench.workers.size(),2);
+        const QPointer<QProcess> old=bench.workers.last();
+        QVERIFY(old&&old->state()==QProcess::Running);
+        QVERIFY(bench.script(Bench::large({{"color","blue"}})));
+        scan->release.store(true);
+        QTRY_VERIFY_WITH_TIMEOUT(centre(*bench.viewer)==QColor(Qt::blue)&&bench.viewer->imageFinal()&&bench.idle(),kDeadline);
+        QCOMPARE(bench.workers.size(),3);QCOMPARE(bench.overlaps,0);
+    }
+
     void aLateBaselineThatProvesTheFitLeavesFullRunning() {
         Bench bench;const auto go=bench.control.filePath("go");
         auto scan=std::make_shared<Gate>();
