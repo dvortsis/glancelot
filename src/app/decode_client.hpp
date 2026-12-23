@@ -13,7 +13,9 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QProcess>
+#include <QPointer>
 #include <QSize>
+#include <QThreadPool>
 #include <QStringList>
 #include <QTimer>
 #include <functional>
@@ -46,6 +48,7 @@ public:
     static constexpr qint64 kMaxEdge=32768;
     static constexpr qint64 kMaxPixelBytes=256LL*1024*1024;
     static constexpr int kDefaultDeadlineMs=15000;
+    static constexpr qint64 kCopyInPlaceBytes=8LL*1024*1024; // a larger picture is copied on a thread of its own
 
     // One worker launch. workerArguments() is the one place that maps a request to argv.
     struct Request {
@@ -57,12 +60,12 @@ public:
         QString program;                      // empty: glancelot-decoder next to the application
         QStringList leadingArguments;         // test seams, placed before the worker's own arguments
         DecodeTier tier{DecodeTier::Full};
-        int edge{};                           // Fit only: the bucket (isFitBucket)
+        int edge{};                           // Fit and a scaled Preview: the bucket (isFitBucket). 0: not scaled
     };
     // What a probe says about the photo, already checked against the request.
     struct Probe {
         QSize size;           // of the tier that was asked for, as displayed
-        QSize sourceSize;     // of the whole photo, as displayed; empty when the worker can't know it (a RAW preview)
+        QSize sourceSize;     // of the whole photo, as displayed (of the whole preview for a RAW file)
         bool scales{};        // the codec scales while it decodes, so a smaller tier costs less than the whole photo
     };
     struct Result {
@@ -70,7 +73,7 @@ public:
         QString sourceToken;  // validated; may be empty (an unproven revision)
         QJsonObject message;  // the worker's decoded message (e.g. "color")
         DecodeTier tier{DecodeTier::Full}; // the tier that was admitted
-        int edge{};           // its bucket, Fit only
+        int edge{};           // its bucket; 0: not scaled, so this is the last tier of the photo
         QSize sourceSize;     // see Probe
     };
     // Every handler runs only for the current request: same generation, same process. After a handler that
@@ -79,8 +82,8 @@ public:
     struct Handlers {
         std::function<void()> outputReady;                          // every readyRead, before the fence
         std::function<void(QProcess*)> started;
-        // Fit only: true to have the same worker decode the whole photo instead. The memory check, the lease and the
-        // transfer segment that follow are then for the whole photo. A Full request is never lowered.
+        // A scaled tier only: true to have the same worker decode the whole photo instead. The memory check, the lease and the
+        // transfer segment that follow are then for the whole photo. No request is ever lowered.
         std::function<bool(const Probe&)> raiseToFull;
         std::function<bool(qint64 bytes,quint64 allowance)> fits;   // memory headroom for a probe; false fails it
         std::function<void(DecodeFailure,const QString& detail)> failed;
@@ -110,6 +113,7 @@ public:
     bool owns(const QProcess* candidate) const { return candidate&&candidate==process; }
     QPointer<QProcess> runningProcess() const { return process; }
     quint64 generation() const { return request.generation; }
+    qint64 admitted() const { return admittedBytes; }
 
     static QString defaultProgram();
     static QStringList workerArguments(const Request& request);
@@ -120,6 +124,8 @@ private:
     bool current(const QProcess* candidate) const { return owns(candidate)&&request.generation==currentGeneration(); }
     void fail(DecodeFailure failure,const QString& detail={});
     void readOutput(QProcess* candidate);
+    void deliver(QProcess* candidate,Result result);
+    void prepareStandby();
     bool probe(QProcess* candidate,const QJsonObject& message);
 
     QObject* owner;
@@ -130,9 +136,15 @@ private:
     std::shared_ptr<const Handlers> handlers=std::make_shared<Handlers>();
     QProcess* process{};
     std::shared_ptr<IoJobLease> lease;
-    std::unique_ptr<TransferSegment> transfer;
+    std::shared_ptr<TransferSegment> transfer;
+    quint64 session{};                 // names one start(): a copy that ends after its session is dropped
+    bool copying{};                    // the worker is done and its pixels are on the way out of the transfer segment
+    std::function<void()> ended;       // the worker's exit, held until the copy is delivered
+    QPointer<QProcess> standby;        // DecodeLadder::standbyWorker: started, codecs loaded, no file seen yet
+    QThreadPool copyThread;
     qint64 admittedBytes{};
     DecodeTier admittedTier{DecodeTier::Full};
+    int admittedEdge{};
     QSize admittedSource;
     QByteArray output;
     QTimer deadline;

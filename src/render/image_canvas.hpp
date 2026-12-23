@@ -1,4 +1,5 @@
 #pragma once
+#include "glancelot/photo_image.hpp"
 #include "canvas_texture_admission.hpp"
 #include <memory>
 #include <QQuickRhiItem>
@@ -11,7 +12,9 @@
 // All viewport distances are logical pixels; zoom is physical pixels per source pixel.
 class ImageCanvas : public QQuickRhiItem {
     Q_OBJECT
-    Q_PROPERTY(QImage image READ image WRITE setImage NOTIFY imageChanged)
+    // Takes a glancelot::PhotoImage or a QImage. A better tier of the photo already shown changes the pixels only: zoom,
+    // position, rotation and loupe stay. Another photo starts a new view.
+    Q_PROPERTY(QVariant image READ imageValue WRITE setImageValue NOTIFY imageChanged)
     Q_PROPERTY(qreal zoom READ zoom NOTIFY viewChanged)
     Q_PROPERTY(QString fitMode READ fitMode NOTIFY viewChanged)
     Q_PROPERTY(int rotation READ rotation NOTIFY viewChanged)
@@ -27,8 +30,12 @@ class ImageCanvas : public QQuickRhiItem {
 public:
     explicit ImageCanvas(QQuickItem* parent = nullptr);
     ~ImageCanvas() override;
-    QImage image() const { return m_image; }
-    void setImage(const QImage& image);
+    QImage image() const { return m_photo.pixels; }
+    void setImage(const QImage& image) { setPhoto(image); }
+    const glancelot::PhotoImage& photo() const { return m_photo; }
+    void setPhoto(const glancelot::PhotoImage& photo);
+    QVariant imageValue() const { return QVariant::fromValue(m_photo); }
+    void setImageValue(const QVariant& value);
     qreal zoom() const { return m_zoom; }
     QString fitMode() const { return m_fitMode; }
     int rotation() const { return m_rotation; }
@@ -101,7 +108,9 @@ private:
     friend class ImageRenderer;
     qreal dpr() const;
     void refreshFit();
-    QImage m_image;
+    void askForDetail();
+    QSize sourceSize() const { return m_photo.size(); } // all geometry is in these pixels
+    glancelot::PhotoImage m_photo;
     QImage m_outputColorLut;
     qreal m_zoom{1};
     qreal m_lastDpr{1};

@@ -248,6 +248,19 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
   - prefetched neighbours keep their present priority.
 - **Admission of a refinement.** A Full that the shared decode memory refuses only because other jobs hold it waits for one of them to end. It ends the ladder only when memory is short whatever the other jobs do.
 
+## Amendment 2 (December 22, 2026, D1A)
+
+- **The ladder is on.** `DecodeLadder::enabled` is true. A JPEG whose pixels are at least twice those of the Fit is shown at the size of the window first; everything else is decoded once.
+- **Size of a Fit.** Its longest side is exactly the bucket, whatever the codec could do more cheaply, so a Fit has every pixel that a view of that size shows.
+- **RAW previews come in two steps too.** `--tier preview --edge N` is the embedded preview scaled, and `final` is false for it; the whole preview follows. Both are `preview`, and neither is ever called `fit` or `full`. The viewer may raise the scaled one in place with `"tier": "preview"`. The size of the source is now that of the preview: it is the largest picture the viewer can show of the file, and the canvas needs one size for both steps. This replaces the bullet on RAW previews in Amendment 1. In the cache, a scaled preview has its bucket in the key, and the whole preview takes its place. The apply rule counts the whole preview as higher than a scaled one.
+- **Protocol 2**, for the scaled preview and the source size of RAW files.
+- **One value for a canvas.** `PhotoImage` (`include/glancelot/photo_image.hpp`) carries the pixels, the size of the source, the selection, the revision and the tier. `ViewerController::photo` replaces the property `image`, so no canvas can see new pixels with an old size. `IPresentationWindow` gets `setPrimaryPhoto` and `setSecondaryPhoto`; an implementation that has neither shows the pixels alone, as before. COMPARE-PANES builds on these calls and is not changed by them.
+- **What the canvas does with a better tier.** Zoom, position, rotation and loupe are in pixels of the source and stay. The canvas keeps drawing the texture it has for as long as that has at least as many pixels as the picture takes on the screen, in physical pixels, at the current zoom. It is checked for every frame, so enlarging the window, moving it to a denser monitor, zooming, turning or the loupe brings in the full pixels in the next frame.
+- **Copying waits.** An action that hands out pixels never hands out a scaled photo. It waits for the last tier; if that does not come, or the user moves on, nothing is handed out and the status says so.
+- **Full detail refused for memory.** The Fit stays and the status says why. Zooming past the Fit shows the usual message about memory. The viewer looks again after 2 seconds and then less and less often, up to once a minute, and whenever someone zooms past the Fit; it starts a decode only if the memory is there.
+- **Pixels leave the transfer buffer on a thread of their own** when they are more than 8 MiB, so the interface does not stop for them. The worker's exit is handled after its picture.
+- **Persistent worker: not taken up.** The experiment is a worker started ahead of time (`--standby`, `DecodeLadder::standbyWorker`, off). It loads the codecs, takes one request from its input and ends. No process ever sees two files, so there is no state to reset and no request id.
+
 ## Not covered
 
 - Tile semantics, the tile cache, region decode capability and pan cancellation (D5). Only the enum value and `DecodeRegion` are reserved.

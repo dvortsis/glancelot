@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include "glancelot/contracts.hpp"
 #include "glancelot/raw_preview.hpp" 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
@@ -160,19 +161,20 @@ int thumbnailServer() {
 // One photo at one tier (docs/contracts/DECODE-TIER.md).
 struct PhotoRequest {
     glancelot::DecodeTier tier{glancelot::DecodeTier::Full};
-    int edge{}; // Fit only: no side of the result is longer
+    int edge{}; // Fit, or a scaled Preview: no side of the result is longer. 0: not scaled
     QString path;
 };
 
-// argv: [path] is Full, [--tier fit --edge N path] and [--tier preview path] the other two. Nothing else is a request.
+// argv: [path] is Full, [--tier fit --edge N path] is Fit, [--tier preview path] is the whole preview of a RAW file and
+// [--tier preview --edge N path] the same preview scaled. Nothing else is a request.
 std::optional<PhotoRequest> photoRequest(const QStringList& arguments) {
     using glancelot::DecodeTier;
     if (arguments.size() == 1 && !arguments[0].startsWith("--")) return PhotoRequest{DecodeTier::Full, 0, arguments[0]};
     if (arguments.size() == 3 && arguments[0] == "--tier" && arguments[1] == "preview") return PhotoRequest{DecodeTier::Preview, 0, arguments[2]};
-    if (arguments.size() == 5 && arguments[0] == "--tier" && arguments[1] == "fit" && arguments[2] == "--edge") {
+    if (arguments.size() == 5 && arguments[0] == "--tier" && (arguments[1] == "fit" || arguments[1] == "preview") && arguments[2] == "--edge") {
         bool number = false;
         const int edge = arguments[3].toInt(&number);
-        if (number && glancelot::detail::isFitBucket(edge)) return PhotoRequest{DecodeTier::Fit, edge, arguments[4]};
+        if (number && glancelot::detail::isFitBucket(edge)) return PhotoRequest{arguments[1] == "fit" ? DecodeTier::Fit : DecodeTier::Preview, edge, arguments[4]};
     }
     return std::nullopt;
 }
@@ -236,15 +238,15 @@ int decodePhoto(const PhotoRequest& requested) {
         return fail(raw ? "RAW preview exceeds the 256 MiB decoded-image limit." : "Image exceeds the 256 MiB decoded-image limit.");
 
     DecodeTier tier = requested.tier;
-    const QSize fit = tier == DecodeTier::Fit ? fitSize(stored, requested.edge) : stored;
-    QSize target = fit;
-    // The size of a RAW photo itself is unknown: only its preview has been read.
-    const QSize sourceSize = raw ? QSize(0, 0) : oriented(stored);
+    bool scaled = requested.edge > 0;
+    QSize target = scaled ? fitSize(stored, requested.edge) : stored;
+    // Of a RAW file this is the size of the preview, the largest picture the viewer can show of it.
+    const QSize sourceSize = oriented(stored);
     const auto describe = [&](QJsonObject message, const QSize& size) {
         message["tier"] = QString::fromLatin1(glancelot::decodeTierName(tier).data());
         message["width"] = size.width(); message["height"] = size.height();
         message["sourceWidth"] = sourceSize.width(); message["sourceHeight"] = sourceSize.height();
-        message["final"] = tier != DecodeTier::Fit;
+        message["final"] = !scaled;
         if (raw) message["extractUs"] = double(extractUs);
         return message;
     };
@@ -256,10 +258,13 @@ int decodePhoto(const PhotoRequest& requested) {
     const auto configuration = QJsonDocument::fromJson(QByteArray(request), &parseError).object();
     if (parseError.error != QJsonParseError::NoError || configuration.value("key").toString().isEmpty()) return fail("Invalid shared-memory admission request.");
     if (configuration.contains("tier")) {
-        // The viewer may raise a Fit request to Full once it knows the size, for which it has admitted the memory.
-        if (requested.tier != DecodeTier::Fit || configuration.value("tier").toString() != "full") return fail("Invalid tier in the admission request.");
-        if (sourceBytes > maxSourceBytes(DecodeTier::Full, scales)) return fail("Image exceeds the 256 MiB decoded-image limit.");
-        tier = DecodeTier::Full;
+        // The viewer may raise a scaled request once it knows the size, for which it has admitted the memory: a Fit to
+        // Full, and a scaled preview to the whole preview.
+        const auto whole = raw ? DecodeTier::Preview : DecodeTier::Full;
+        if (!scaled || configuration.value("tier").toString() != glancelot::decodeTierName(whole).data()) return fail("Invalid tier in the admission request.");
+        if (sourceBytes > maxSourceBytes(whole, scales)) return fail("Image exceeds the 256 MiB decoded-image limit.");
+        tier = whole;
+        scaled = false;
         target = stored;
     }
     const qint64 capacity = bytesOf(target);
@@ -294,17 +299,37 @@ int decodePhoto(const PhotoRequest& requested) {
     if (!std::fgets(request, sizeof(request), stdin)) return 1;
     return 0;
 }
+
+int servePhoto(const QStringList& arguments) {
+    if (!arguments.isEmpty() && arguments.at(0) == "--source-revision") {
+        if(arguments.size()!=2||!QDir::isAbsolutePath(arguments.at(1)))return fail("Expected an absolute source path.");
+        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(arguments.at(1))}});
+        return 0;
+    }
+    const auto request = photoRequest(arguments);
+    if (!request) return fail("Expected one image path.");
+    return decodePhoto(*request);
+}
+
+// Started ahead of time, it loads the codecs and waits for one line, {"arguments":[...]}. It serves that one request as if
+// started with those arguments, and ends: no process ever sees two files.
+int standby() {
+    QImageReader::supportedImageFormats();
+    QByteArray line;
+    if (!readRequestLine(line)) return 0; // the viewer closed, or did not need it
+    const auto values = QJsonDocument::fromJson(line).object().value("arguments").toArray();
+    QStringList arguments;
+    for (const auto& value : values) {
+        if (!value.isString()) return fail("Invalid standby request.");
+        arguments << value.toString();
+    }
+    return servePhoto(arguments);
+}
 }
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
-    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
-        if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
-        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});
-        return 0;
-    }
-    const auto request = photoRequest(app.arguments().mid(1));
-    if (!request) return fail("Expected one image path.");
-    return decodePhoto(*request);
+    if (app.arguments().size() == 2 && app.arguments().at(1) == "--standby") return standby();
+    return servePhoto(app.arguments().mid(1));
 }

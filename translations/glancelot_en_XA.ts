@@ -2756,6 +2756,18 @@
         <translation>[Sçàléd prévîéw: %1]</translation>
     </message>
     <message>
+        <source>Copying as soon as the photo is in full detail…</source>
+        <translation>[Çõpýîñg às sõõñ às thé phõtõ îs îñ fûll détàîl…]</translation>
+    </message>
+    <message>
+        <source>Nothing was copied: %1</source>
+        <translation>[Ñõthîñg wàs çõpîéd: %1]</translation>
+    </message>
+    <message>
+        <source>Nothing was copied: you moved to another photo first.</source>
+        <translation>[Ñõthîñg wàs çõpîéd: ýõû mõvéd tõ àñõthér phõtõ fîrst.]</translation>
+    </message>
+    <message>
         <source>This tab&apos;s folder is unavailable: %1. Retry when it is back, or open another photo.</source>
         <translation>[Thîs tàb&apos;s fõldér îs ûñàvàîlàblé: %1. Rétrý whéñ ît îs bàçk, õr õpéñ àñõthér phõtõ.]</translation>
     </message>

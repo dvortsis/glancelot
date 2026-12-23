@@ -952,7 +952,7 @@ ApplicationWindow {
             objectName: "canvas"
             x: app.paneRect("preview").x; y: app.paneRect("preview").y
             width: app.paneRect("preview").width; height: app.paneRect("preview").height
-            image: viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.image
+            image: viewer.animationController && viewer.animationController.active && !viewer.animationController.frameImage.isNull ? viewer.animationController.frameImage : viewer.photo
             background: "#191919" // photo backdrop, deliberately independent of the interface palette
             focus: !app.gridMode
             visible: app.paneAvailable("preview")

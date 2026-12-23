@@ -11,7 +11,7 @@ namespace glancelot::detail {
 struct DecodeCacheKey {
     QString source;                 // fs_watch::key of the file
     DecodeTier tier{DecodeTier::Full};
-    int sizeBucket{};               // Fit only
+    int sizeBucket{};               // Fit and a scaled Preview; 0: not scaled
     // Full is the source verbatim. The other tiers add '\x1f' + tier name + ':' + bucket.
     QString encoded() const;
 };
@@ -28,7 +28,7 @@ class DecodeCache {
 public:
     static constexpr int capacityKiB=128*1024;
     static int costKiB(const QImage& pixels) { return int((pixels.sizeInBytes()+1023)/1024); }
-    // Dominance: a request is met by any whole-image tier at or above it (for Fit, by an equal or larger bucket).
+    // Dominance: a request is met by any whole-image tier at or above it (and in the same tier, by an equal or larger bucket or by the whole picture).
     bool contains(const DecodeCacheKey& key) const;
     // The highest tier that meets the request under the same non-empty token, else a null image. `hit` names its tier,
     // bucket included.

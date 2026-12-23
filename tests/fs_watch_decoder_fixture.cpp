@@ -36,10 +36,10 @@ int main(int argc,char** argv) {
     QJsonParseError error;const auto document=QJsonDocument::fromJson(controls,&error);
     if(error.error!=QJsonParseError::NoError||!document.isObject())return 2;
     const bool revision=args[3]=="--source-revision";
-    // --tier fit --edge N, or --tier preview, as the real worker takes them.
+    // --tier fit --edge N, or --tier preview with or without --edge N, as the real worker takes them.
     const QString asked=args[3]=="--tier"?args.value(4):QStringLiteral("full");
-    const int edge=asked=="fit"&&args.value(5)=="--edge"?args.value(6).toInt():0;
-    if(args.size()!=(revision?5:asked=="fit"?8:asked=="preview"?6:4)||(asked=="fit"&&edge<=0))return 2;
+    const int edge=asked!="full"&&args.value(5)=="--edge"?args.value(6).toInt():0;
+    if(args.size()!=(revision?5:edge>0?8:asked=="preview"?6:4)||(asked=="fit"&&edge<=0))return 2;
     const auto file=args.last();if(!QFileInfo(file).isAbsolute())return 2;
     auto config=document.object();
     const auto overrides=config.value("files").toObject().value(QFileInfo(file).fileName()).toObject();
@@ -51,22 +51,22 @@ int main(int argc,char** argv) {
         if(!config.value("omitRevisionToken").toBool())reply["sourceToken"]=config.contains("revisionToken")?config.value("revisionToken"):token();
         return send(reply)?0:3;
     }
-    // "tiers":{"fit":{...},"full":{...}} changes any setting for one tier. "width" and "height" are the whole photo's.
+    // "tiers":{"fit":{...},"full":{...}} changes any setting for one tier; "fit" is a scaled preview too. "width" and "height" are the whole photo's.
     const auto forTier=[&](const QString& tier){
         const auto own=config.value("tiers").toObject().value(tier).toObject();
         for(auto it=own.begin();it!=own.end();++it)config[it.key()]=it.value();
     };
-    forTier(asked);
-    QString tier=asked;
+    forTier(edge>0?QStringLiteral("fit"):asked);
+    QString tier=asked;bool scaled=edge>0;
     const auto whole=[&]{return QSize(config.value("width").toInt(32),config.value("height").toInt(24));};
     QSize size=whole();
-    if(asked=="fit"&&(size.width()>edge||size.height()>edge))size.scale(edge,edge,Qt::KeepAspectRatio);
+    if(scaled&&(size.width()>edge||size.height()>edge))size.scale(edge,edge,Qt::KeepAspectRatio);
     if(config.contains("resultWidth"))size=QSize(config.value("resultWidth").toInt(),config.value("resultHeight").toInt());
     const auto describe=[&](QJsonObject message) {
         message["width"]=size.width();message["height"]=size.height();
         message["tier"]=config.value("echoTier").toString(tier);
         message["sourceWidth"]=whole().width();message["sourceHeight"]=whole().height();
-        message["final"]=tier!="fit";message["scales"]=config.value("scales").toBool();
+        message["final"]=!scaled;message["scales"]=config.value("scales").toBool();
         return message;
     };
     if(config.contains("logFile")) { // one line per decode process, to check order and overlap
@@ -78,8 +78,9 @@ int main(int argc,char** argv) {
     const auto admission=receive();
     const auto key=admission.value("key").toString();if(key.isEmpty())return 3;
     if(admission.contains("tier")) {
-        if(asked!="fit"||admission.value("tier").toString()!="full")return 4;
-        tier="full";forTier(tier);size=whole();
+        const QString wanted=asked=="preview"?asked:QStringLiteral("full");
+        if(!scaled||admission.value("tier").toString()!=wanted)return 4;
+        tier=wanted;scaled=false;forTier(tier);size=whole();
     }
     const int width=size.width(),height=size.height();
     // STACK-CONFIRM R4-B1: "dieAt" ends this process abruptly, as a kill or a crash would, at one point of the transfer. It first

@@ -4,19 +4,20 @@
 
 namespace glancelot::detail {
 namespace {
-// Every key a source can have, best first: Full, Fit from the largest bucket down, Preview.
+// Every key a source can have, best first: Full, Fit from the largest bucket down, the whole Preview, scaled Previews.
 constexpr auto ladder=[] {
-    std::array<std::pair<DecodeTier,int>,7> steps{};
+    std::array<std::pair<DecodeTier,int>,12> steps{};
     std::size_t at=0;
     steps[at++]={DecodeTier::Full,0};
     for(int edge=kFitBucketMaxEdge;edge>=kFitBucketMinEdge;edge/=2)steps[at++]={DecodeTier::Fit,edge};
     steps[at++]={DecodeTier::Preview,0};
+    for(int edge=kFitBucketMaxEdge;edge>=kFitBucketMinEdge;edge/=2)steps[at++]={DecodeTier::Preview,edge};
     return steps;
 }();
-static_assert(ladder.front().first==DecodeTier::Full&&ladder.back().first==DecodeTier::Preview);
+static_assert(ladder.front().first==DecodeTier::Full&&ladder.back()==std::pair{DecodeTier::Preview,kFitBucketMinEdge});
 bool meets(const std::pair<DecodeTier,int>& step,const DecodeCacheKey& wanted) {
     if(tierRank(step.first)!=tierRank(wanted.tier))return tierRank(step.first)>tierRank(wanted.tier);
-    return step.second>=wanted.sizeBucket;
+    return step.second==0||(wanted.sizeBucket>0&&step.second>=wanted.sizeBucket);
 }
 }
 QString DecodeCacheKey::encoded() const {
@@ -49,7 +50,7 @@ bool DecodeCache::insert(const DecodeCacheKey& key,QImage pixels,const QString& 
         const auto* cached=cache.object(other);
         if(!cached)continue;
         if(cached->sourceToken!=sourceToken)cache.remove(other);
-        else if(tierRank(step.first)>tierRank(key.tier))higher=true;
+        else if(tierRank(step.first)>tierRank(key.tier)||(step.first==key.tier&&step.second==0&&key.sizeBucket>0))higher=true;
     }
     const int cost=costKiB(pixels);
     if(higher||cost>cache.maxCost())return false;
