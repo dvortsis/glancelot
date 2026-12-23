@@ -185,17 +185,10 @@ qint64 maxSourceBytes(glancelot::DecodeTier tier, bool scales) {
     return tier != glancelot::DecodeTier::Fit ? kMaxDecodedBytes : scales ? kFitMaxSourceBytesScaling : kFitMaxSourceBytesWhole;
 }
 
-// The size of a Fit decode in the stored orientation. The JPEG codec scales by eighths while it decodes, which costs less
-// than the whole picture, so a JPEG gets the largest such size within the edge and is not scaled a second time.
-QSize fitSize(const QSize& stored, int edge, bool scales) {
-    const int longest = (std::max)(stored.width(), stored.height());
-    if (longest <= edge) return stored;
-    if (scales) {
-        int eighths = 7;
-        const auto scaled = [&](int length) { return (length * eighths + 7) / 8; };
-        while (eighths > 1 && scaled(longest) > edge) --eighths;
-        if (scaled(longest) <= edge) return {scaled(stored.width()), scaled(stored.height())};
-    }
+// The size of a scaled decode in the stored orientation: exactly the edge, so that the result has every pixel that a view of
+// that size shows. The JPEG codec scales to the next larger eighth while it decodes and Qt does the rest, which costs little.
+QSize fitSize(const QSize& stored, int edge) {
+    if ((std::max)(stored.width(), stored.height()) <= edge) return stored;
     return stored.scaled(edge, edge, Qt::KeepAspectRatio).expandedTo({1, 1});
 }
 
@@ -243,7 +236,7 @@ int decodePhoto(const PhotoRequest& requested) {
         return fail(raw ? "RAW preview exceeds the 256 MiB decoded-image limit." : "Image exceeds the 256 MiB decoded-image limit.");
 
     DecodeTier tier = requested.tier;
-    const QSize fit = tier == DecodeTier::Fit ? fitSize(stored, requested.edge, scales) : stored;
+    const QSize fit = tier == DecodeTier::Fit ? fitSize(stored, requested.edge) : stored;
     QSize target = fit;
     // The size of a RAW photo itself is unknown: only its preview has been read.
     const QSize sourceSize = raw ? QSize(0, 0) : oriented(stored);

@@ -431,7 +431,15 @@ struct ViewerController::Private {
                     const bool proven=!registered.isEmpty()&&registered==shownToken; // also for pixels too large to cache
                     if(!(shown&&proven)) {
                         const bool background=shown;
-                        cancel();cacheReuseAllowed=false;quietDecode=background;decode(path,generation);
+                        const auto refresh=[this,token=generation,background] {
+                            if(token!=generation||decodeClient.active())return;
+                            quietDecode=background;decode(path,token);
+                        };
+                        cacheReuseAllowed=false;
+                        if(refinementPending&&decodeClient.active()) { // its Full first gives back its memory
+                            decodeClient.cancel([this,refresh]{notifyIoStatsChanged();refresh();});
+                            cancel();refinementPending=true;
+                        } else {cancel();refresh();}
                     }
                 }
             }

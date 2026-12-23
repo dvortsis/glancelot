@@ -44,11 +44,11 @@ int main(int argc,char** argv) {
     auto config=document.object();
     const auto overrides=config.value("files").toObject().value(QFileInfo(file).fileName()).toObject();
     for(auto it=overrides.begin();it!=overrides.end();++it)config[it.key()]=it.value();
-    const auto token=config.value("sourceToken").isUndefined()?QJsonValue("r1:"+QString(64,'a')):config.value("sourceToken");
+    const auto token=[&]{return config.value("sourceToken").isUndefined()?QJsonValue("r1:"+QString(64,'a')):config.value("sourceToken");};
     auto pause=[&](const char* key){QThread::msleep(unsigned(qBound(0,config.value(key).toInt(),60000)));};
     if(revision) {
         pause("revisionDelayMs");QJsonObject reply{{"phase","revision"}};
-        if(!config.value("omitRevisionToken").toBool())reply["sourceToken"]=config.contains("revisionToken")?config.value("revisionToken"):token;
+        if(!config.value("omitRevisionToken").toBool())reply["sourceToken"]=config.contains("revisionToken")?config.value("revisionToken"):token();
         return send(reply)?0:3;
     }
     // "tiers":{"fit":{...},"full":{...}} changes any setting for one tier. "width" and "height" are the whole photo's.
@@ -107,7 +107,7 @@ int main(int argc,char** argv) {
     std::memcpy(memory.data(),image.constBits(),size_t(image.sizeInBytes()));
     if(config.contains("decodedSourceWidth")){config["width"]=config.value("decodedSourceWidth");}
     QJsonObject reply=describe({{"phase","decoded"},{"stride",width*4},{"color",config.value("description").toString("sRGB fixture")},{"tagged",config.value("tagged").toBool()}});
-    if(!config.value("omitSourceToken").toBool())reply["sourceToken"]=token;
+    if(!config.value("omitSourceToken").toBool())reply["sourceToken"]=token();
     if(!send(reply))return 3;
     char ack[16]{};const bool acknowledged=std::fgets(ack,sizeof(ack),stdin);
     dieAt("acknowledged");

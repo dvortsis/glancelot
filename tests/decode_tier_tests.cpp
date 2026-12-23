@@ -223,9 +223,7 @@ private slots:
             QCOMPARE(QSize(message["sourceWidth"].toInt(),message["sourceHeight"].toInt()),shown);
         QCOMPARE(QSize(fit.probe["width"].toInt(),fit.probe["height"].toInt()),fit.pixels.size());
         QCOMPARE(fit.probe.value("scales").toBool(),format=="jpeg");
-        // At most the bucket, and no more than one JPEG step (an eighth of the photo) under it.
-        const int longest=std::max(fit.pixels.width(),fit.pixels.height());
-        QVERIFY2(longest<=1024&&longest>=1024-500,qPrintable(QString::number(longest)));
+        QCOMPARE(std::max(fit.pixels.width(),fit.pixels.height()),1024); // every pixel that a view of this size shows
         QCOMPARE(fit.pixels.width()<fit.pixels.height(),turnedAndTagged);
         QCOMPARE(fit.last.value("tagged").toBool(),turnedAndTagged);QCOMPARE(fit.last.value("color"),full.last.value("color"));
 
