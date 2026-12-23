@@ -790,6 +790,10 @@ private slots:
         const RewriteResult shorter = rewrite(packet + QByteArray(kMaxValueBytes - 1, ' ') + "<?xpacket end='w'?>", label({}));
         QCOMPARE(refusalName(shorter.refusal), "none");
         QCOMPARE(shorter.bytes.size(), packet.size() - label_.size() + kMaxValueBytes - 1 + 19);
+        const qsizetype spaces = kMaxValueBytes - 11 - 19 - 5; // room for five more
+        const RewriteResult some = rewrite(packet + QByteArray(spaces, ' ') + "<?xpacket end='w'?>", label({}));
+        QCOMPARE(refusalName(some.refusal), "none");
+        QCOMPARE(some.bytes.size(), packet.size() - label_.size() + spaces + 5 + 19);
     }
     void paddingAbsorbsTheEdit() {
         const QByteArray source = sample("awkward-packet");
