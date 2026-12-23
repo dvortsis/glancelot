@@ -1315,7 +1315,7 @@ private slots:
     void aPressDecides() {
         QFETCH(bool, details); QFETCH(QString, moves); QFETCH(int, folders); QFETCH(QString, when); QFETCH(QStringList, acts);
         ArrivalFixture f; QVERIFY(f.startStepped(folders)); QVERIFY(f.readyForInput());
-        if (details) { f.photoGrid()->setProperty("details", true); QTRY_COMPARE_WITH_TIMEOUT(f.columns(), 1, 10000); f.layOut(); }
+        if (details) { f.photoGrid()->setProperty("details", true); QTRY_COMPARE_WITH_TIMEOUT(f.columns(), 1, 10000); runPlacements(); f.layOut(); }
         Mouse mouse(f);
         auto& grid = f.h->fileGrid;
         QObject* menu = f.h->object("gridContextMenu"); QVERIFY(menu);

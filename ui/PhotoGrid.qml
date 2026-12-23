@@ -933,7 +933,7 @@ Rectangle {
         MouseArea {
             id: clicks
             objectName: "gridClicks"
-            x: grid.contentX; y: grid.contentY; z: 1
+            x: grid.contentX; y: grid.contentY; z: 2 // GridView gives its items 1
             width: grid.width; height: grid.height
             acceptedButtons: Qt.LeftButton
             onPressed: mouse => panel.notePress(mouse.x, mouse.y)
