@@ -1,8 +1,8 @@
 # GATE-HERMETIC handoff
 
 - **Branch:** `claude/gate-hermetic`, PR 73. The tip is the PR's head.
-- **Base:** `55f646d` (`origin/main`). Not stacked. `main` has only added documents since then, so it wasn't merged in.
-- **State: ready for review.** All hosted jobs passed on `e3c502a` (run [51357433785](https://github.com/dvortsis/glancelot/actions/runs/51357433785)). The commit after it changes one step of `build.yml` and this handoff.
+- **Base:** `55f646d` (`origin/main`). Not stacked, and `main` hasn't been merged in since.
+- **State: fixed after review, waiting for the re-review.** All hosted jobs passed on `068b29a`, the runner fixes (run [51397402374](https://github.com/dvortsis/glancelot/actions/runs/51397402374)): Windows 78 tests, Linux 77, no retries, `3 ran, 0 skipped`. The commit after it changes only `tests/pathbar_ui_tests.cpp` and this handoff.
 
 ## What changed
 
@@ -16,7 +16,7 @@
 
 All changed files are in the queue row's grant, except these:
 
-- Granted later by the lead: `scripts/performance-cores.ps1`, `scripts/ci/test_ctest_report.py`, `tests/folder_tree_tests.cpp`.
+- Granted later by the lead: `scripts/performance-cores.ps1`, `scripts/ci/test_ctest_report.py`, `tests/folder_tree_tests.cpp`, `tests/pathbar_ui_tests.cpp`.
 - Named in the brief: this handoff and `docs/verification/GATE-HERMETIC/README.md`.
 
 ## How the hosted job proves that the opt-in tests ran
@@ -47,15 +47,29 @@ If an image ever has no second volume, the setup step stops the job with one sen
 THROWS: This runner image has no second local volume for the cross-volume test: use an image that has one, or add a step here that creates one.
 ```
 
-## One flake on Linux
+## `pathbar_ui`: the test was wrong, not the app
 
-In the same run, `linux-viewer` passed 77 of 77, but `pathbar_ui` only on its retry. The report named the first failure:
+`breadcrumbsJumpToAncestors` clicked the middle of the parent folder's breadcrumb. The bar (263 px wide, starting at x = 8) shows the end of the path, so a longer name pushes that middle out on the left. Measured through ctest, with the old test:
 
-```
-- `pathbar_ui`: Failed then Passed; failed first: PathBarUiTests::breadcrumbsJumpToAncestors()
-```
+| Length of the TEMP folder's name | Parent in the bar | Click at window x | Result |
+| --- | --- | --- | --- |
+| 1 | 22 to 66 | 52 | passes |
+| 12 | -56 to 65 | 13 | passes |
+| 17 | -86 to 70 | 0, left of the bar | fails |
+| 23 | -134 to 64 | -27 | fails |
 
-The test clicks the parent folder in the breadcrumbs. That parent is the TEMP folder, so with this change it is the run's own `glt-` folder. The first attempt took 32 s and the folder didn't change within the test's 10 s limit. The retry took 1.8 s in the same TEMP folder, which by then held everything the suite had left there, so leftovers alone don't explain it. The cause isn't known, and one run can't rule this change out. The one other hosted run checked, 51361499736 without this change, passed the test in 1.7 s.
+A click on the part that shows opens the folder at every length tried. A parent that is wholly scrolled out comes back by dragging the bar. So a visible breadcrumb always works, and `ui/FolderTree.qml` is unchanged.
+
+The test now makes folders with names of its own (short, middle scrolled out, wholly scrolled out), waits until the bar is laid out, drags if it has to, and clicks the part that shows. It no longer depends on TEMP.
+
+The old test also took its position 50 ms after the tree appeared, and in one measurement the bar wasn't laid out at first. That may explain the one failure on Linux in run 51357433785, but it isn't proven.
+
+## Fixes after the review (`GATE-HERMETIC-REVIEW.md`)
+
+- **Deletes.** Before the first ctest starts, and again before each delete, every path is checked from the build directory down. A link or junction on the way, a path outside, or a folder without the marker `.glancelot-test-run` fails the run before anything is deleted. Links inside a folder are removed, never followed. The check comes before the first ctest because even `ctest -N` rewrites `LastTest.log`, through a junction too.
+- **Tests that never ran.** No test selected, a selected test that never started in the first attempt, and a passed test without results all fail, with and without `--retry-failed`. Selected means what `ctest -N` lists for the same arguments.
+- **The two changes that weren't caught** (the link check in `remove_tree`, first results copied instead of moved) now have tests.
+- **Non-blocking notes:** the runner's tests also run on Windows in CI (`core`); a test missing from a `-CoreOnly` build is named as that; a disabled test no longer counts as failed. Not changed: a read-only file outside that a test hard-links into TEMP loses its read-only flag. The file itself survives.
 
 ## Test output
 
@@ -72,7 +86,7 @@ Targeted run on this PC, through the new runner:
 required opt-in tests: 0 ran, 0 skipped, 3 not run here
 ```
 
-Across that run and four runs of five UI tests, nothing changed in the `*_tests*` folders of local application data. `python scripts/ci/test_ctest_report.py`: 24 tests, OK.
+Across that run and four runs of five UI tests, nothing changed in the `*_tests*` folders of local application data. `python scripts/ci/test_ctest_report.py`: 35 tests, OK, on Windows with junctions and in the hosted `guard` job with symlinks.
 
 `build.ps1 -Test` was tried in PowerShell 7 and 5.1 on a scratch copy with the configure and build lines removed and a stand-in test list: `-RetryFailed` and a filtered run in both, `-OptIn require` in 7 only.
 
@@ -98,7 +112,26 @@ That is 3 to 7 s for five tests, runner included. Pair 2 is noisy: most of its d
 
 The unit tests were run against eleven broken copies of the runner, and each one was caught: no own TEMP, settings not cleared, old results kept, first attempt not kept, settings kept for the retry, skip ignored, missing program counted as passed, links followed, another folder deleted, TEMP inside the checkout allowed, retry result ignored.
 
+After the review, the new unit tests were run against the reviewed runner (`9c21d70`): 11 failures and 11 errors, counting subtests. Eleven more broken copies were each caught: link checks off, marker check off, no check before the first ctest, result files not checked, `remove_tree` following a link, first results left in place, not-started tests ignored, only the retry looked at, empty results accepted, disabled tests counted, inner links followed.
+
+`build.ps1 -Test -Package` on a scratch copy without configure and build, in PowerShell 7 and 5.1:
+
+| Test list | Reviewed runner | Now |
+| --- | --- | --- |
+| One good test | exit 0, packages | exit 0, packages |
+| Empty, no `CTestTestfile.cmake`, or a filter that matches nothing (also with `-RetryFailed`) | exit 0, packages | exit 1, no packaging |
+
+`pathbar_ui` on this PC through ctest, with TEMP folder names of 1, 12, 17 and 40 characters: all three rows pass each time. With the old click on the breadcrumb's middle, and no drag:
+
+```
+PASS   : breadcrumbsJumpToAncestors(short names)                      68 of 68 px visible
+FAIL!  : breadcrumbsJumpToAncestors(parent's middle scrolled out)     83 of 356 px visible
+FAIL!  : breadcrumbsJumpToAncestors(parent scrolled out)              0 of 132 px visible
+```
+
 ## Decisions taken
+
+- **CMake still empties `test-home` at configure.** The reviewer showed that it removes a junction there without touching the target.
 
 - **Opt-in tests (changed acceptance, lead decision).** They are required in the hosted Windows `viewer` job. On the gate PC they are named "not run here" while their variable is unset; if it is set and the test still skips, the gate fails. `GLANCELOT_TRASH_SMOKE` is no longer set in `windows-gate.yml`, because it would use the owner's Recycle Bin. `-OptIn require` makes them mandatory.
 - **No retry in the gate.** `-RetryFailed` is a switch for local runs.
@@ -111,7 +144,7 @@ The unit tests were run against eleven broken copies of the runner, and each one
 
 - **Hosted CI on the last commit.** The results above are from the commit before it.
 - **The full suite with strict budgets,** which only the gate runs.
-- **The cause of the `pathbar_ui` flake** above.
+- **The cause of the one `pathbar_ui` failure on Linux** above.
 - **The two consecutive full gates:** steps in [the README](../verification/GATE-HERMETIC/README.md). Its helper and setting steps were tried with two tests.
 - **Crash dialogs.** ctest starts tests with Windows' default error mode. This change adds nothing that crashes, and doesn't change that mode.
 
