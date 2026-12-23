@@ -2,6 +2,7 @@
 #include "glancelot/asset_group.hpp" // Member, GroupingSnapshot: types only, nothing to link
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -20,15 +21,17 @@ inline constexpr int kMaxDepth = 64;                       // the root element i
 inline constexpr int kMaxElements = 200000;
 inline constexpr int kMaxAttributes = 256;                 // per element, namespace declarations included
 inline constexpr qsizetype kMaxValueBytes = 1024 * 1024;   // one attribute value, or the text between two tags, as written
-// Not in DEP-01. For each element: the namespaces in scope, times the names to look up. Without it, a document within the
-// limits above could still make the parser do work that grows with the square of its size.
-inline constexpr qint64 kMaxNamespaceLookups = qint64(1) << 26;
+// Added to DEP-01 with C1A. Without them, a small document could keep the parser and this engine busy for minutes.
+inline constexpr qsizetype kMaxNameBytes = 256;            // the name of an element, an attribute or a namespace
+// Comparisons of names that a document makes the parser do: for each element, the namespaces in scope times the names to
+// look up, and every two of its attributes, which must not have the same name.
+inline constexpr qint64 kMaxNameWork = qint64(1) << 23;
 inline constexpr qsizetype kMaxLabelLength = 256;          // a label this engine writes
 
 enum class Refusal : std::uint8_t {
     None,
     Cancelled,
-    TooLarge, TooDeep, TooManyElements, TooManyAttributes, ValueTooLong, TooManyNamespaces,
+    TooLarge, TooDeep, TooManyElements, TooManyAttributes, ValueTooLong, NameTooLong, TooComplex,
     Doctype,                // any DOCTYPE
     Entity,                 // a reference to anything but the five entities XML itself defines
     ProcessingInstruction,  // anything but xpacket outside the root element
@@ -52,7 +55,7 @@ Label labelFromText(const QString& text);
 struct Marks {
     int stars{};               // 0 to 5
     Flag flag{Flag::None};
-    int starsBeforeReject{};   // 1 to 5 while a rejection by rating -1 hides them and the file still knows them, else 0
+    int starsBeforeReject{};   // while a rejection by rating -1 hides them and the file still knows them, else 0
     Label label{Label::None};
     QString labelText;         // as the file has it, also for the known names
     bool operator==(const Marks&) const = default;
@@ -62,18 +65,24 @@ struct ReadResult {
     Marks marks;
     // Whether the sidecar says anything about each mark. If not, metadata inside the photo may still apply.
     bool hasStars{}, hasFlag{}, hasLabel{};
-    bool conflicting{};        // the file holds one mark twice with different values; `marks` has the first
+    bool conflicting{};        // the file holds one mark twice with different values, of which `marks` has the first,
+                               // or marks that contradict each other about a rejection, which then doesn't count
     Refusal editRefusal{Refusal::None}; // why rewrite() would refuse every edit of this file, known before the user tries
+    qint64 work{};             // bytes looked at and names compared, for tests and logs. It stays in proportion to the size
 };
 // An empty document is a sidecar without marks.
 ReadResult read(const QByteArray& document, std::stop_token cancel = {});
 
-// What the user set. An unset member leaves that mark as it is, apart from the two rules below.
-//  - Reject is written as rating -1, the XMP convention, which replaces the stars. The file keeps them in a property of our
-//    own, RatingBeforeReject. It counts only while the rating is -1, and any write removes it when it no longer does.
-//  - Pick or no flag ends such a rejection and brings the stars back. Stars end it too, with the new value.
+// What the user set. An unset member leaves that mark as it is, apart from these rules:
+//  - Reject is written as rating -1, the XMP convention, with the pick value that Lightroom reads. The stars go into a
+//    property of our own, RatingBeforeReject, which is always there (0 for none) and marks the rejection as ours.
+//  - Pick or no flag ends any rejection and brings the stars back. Stars end it too, with the new value.
+//  - Once another program has changed the rating, our rejection is over. The next write removes what is left of it.
+//  - A label replaces all colors in darktable's list, which can have several.
 struct Edit {
-    std::optional<int> stars;        // 0 to 5; more than 0 together with Reject is an InvalidEdit
+    // 0 to 5. Together with Reject: the stars to bring back later. Pass them when the sidecar has no stars but the photo
+    // itself does (ReadResult::hasStars is false); else unmarking writes 0, which hides the photo's own.
+    std::optional<int> stars;
     std::optional<Flag> flag;
     std::optional<QString> label;    // empty clears it
 };
@@ -83,9 +92,15 @@ struct RewriteResult {
     bool changed{};                  // false: there is nothing to write
     bool created{};                  // the input was empty
     Marks before, after;
+    qint64 work{};                   // as in ReadResult
 };
 // Pass an empty document for a sidecar that is missing or has no bytes. The input is never modified.
 RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_token cancel = {});
+
+namespace detail {
+// The comparison every rewrite() ends with, for tests: whether two documents agree on everything but these properties.
+bool differOnlyIn(const QStringList& properties, const QByteArray& before, const QByteArray& after);
+}
 
 // What was on disk when a sidecar was read. The time alone proves nothing: a rating can change within one clock tick, at
 // the same size. So the content decides.
@@ -109,10 +124,11 @@ Change compare(const Fingerprint& whenRead, const Fingerprint& now);
 struct SidecarChoice {
     std::vector<std::filesystem::path> existing; // IMG.CR2.xmp before IMG.xmp. An edit belongs in each of them
     std::filesystem::path create;                // the name for a new one; empty when `existing` is not
-    bool ambiguous{};   // an IMG.xmp is there that may describe another photo of that name: it is not in `existing`
-    bool incomplete{};  // the listing was cut off, so look for both names before creating one
+    bool ambiguous{};   // an IMG.xmp is there that may describe another photo: it is not in `existing`
+    bool incomplete{};  // the snapshot can't say whether a sidecar exists, so look for both names before creating one
 };
 // `photo` needs its path and role. A role that does not own the plain name (a TIFF or PNG, which may stand beside a RAW)
-// gets IMG.tif.xmp as its new sidecar, so that it never describes the RAW.
-SidecarChoice sidecarsOf(const assets::Member& photo, const assets::GroupingSnapshot& folder);
+// gets IMG.tif.xmp as its new sidecar, so that it never describes the RAW. So does IMG.CR2.jpg: IMG.CR2.xmp is the RAW's.
+// `truncated` is what groupListing() was given: a snapshot doesn't say it about a photo without companions.
+SidecarChoice sidecarsOf(const assets::Member& photo, const assets::GroupingSnapshot& folder, bool truncated);
 }

@@ -71,6 +71,12 @@ Net effect for 1.0: no new library. What follows is the October 22 estimate for 
 - UTF-16 and UTF-32 are refused with a reason of their own.
 - Rejecting writes rating -1 and keeps the stars in our own property `RatingBeforeReject`, in the namespace `https://github.com/dvortsis/glancelot/xmp/1.0/`. That is a name only, never opened, and it never changes.
 
+**Second amendment, December 23, 2026 (lead, after the C1A review).**
+
+- Two more limits: 256 bytes for the name of an element, an attribute or a namespace, and 2^23 comparisons of names in a document. The parser looks every name up in a list of the namespaces in scope and compares every two attributes of an element. Without these limits, a file inside all the others could take minutes. Real names stay under 100 bytes, and a real sidecar needs well under a million comparisons (estimate).
+- `RatingBeforeReject` is always written with our rejection, as 0 when there were no stars, so it also says that the rejection is ours. The rules are the table in `docs/handoff/C1A-HANDOFF.md`.
+- Only the properties an edit plans to change, and the namespace declarations it adds, are left out of the final comparison.
+
 The caveat below describes the writer and no longer applies.
 
 Caveat: output is infoset-identical, not byte-identical (`QXmlStreamWriter` normalises quoting and whitespace inside tags); C1's tests must state that. Notices: none. Change it if: C1 fixtures show the subset is too narrow for real sidecars, in which case Exiv2 0.28.x is the fallback (GPL-compatible, best maintained), accepting data-model-level preservation and documenting it against META-05. If Exiv2 is ever adopted: build it without WebReady/curl (`EXIV2_ENABLE_WEBREADY=OFF`, `EXIV2_ENABLE_CURL=OFF`), which the no-cloud rule requires anyway and which removes the code most of the 2026-08-30 advisories were in, and check the expired tag-signing key against the release attestation before pinning.

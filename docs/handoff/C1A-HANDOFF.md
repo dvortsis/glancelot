@@ -1,9 +1,10 @@
 # C1A handoff: the XMP sidecar engine
 
 - **Branch:** `claude/c1a-xmp-engine`
-- **PR:** [dvortsis/glancelot#66](https://github.com/dvortsis/glancelot/pull/66), draft
+- **PR:** [dvortsis/glancelot#66](https://github.com/dvortsis/glancelot/pull/66)
 - **Exact base:** `76b9467a3c19808c45066c78517523d560ede75b`, `main`
-- **Code tip:** `dffc886`. This handoff is the commit after it.
+- **Code tip:** `3fccb5d`. The commits after it change documents only.
+- **Round 2:** answers `docs/verification/C1A-REVIEW.md` at `125b365` (review of `499f709`). See "What changed after the review".
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## What it is
@@ -34,14 +35,14 @@ How a result is protected:
 
 1. A small lexer finds the exact bytes of each tag and attribute. It walks beside the parser, and the document is refused if the two disagree on any tag.
 2. Only properties directly in a top-level `rdf:Description` count, matched by namespace. A rating in the history or in a placed image is never touched.
-3. The result is parsed again with every limit, must hold exactly the requested values, and must have the same digest of everything else. If not, `verification-failed` is returned and no bytes.
+3. The result is parsed again with every limit, must hold exactly the requested values, must show the marks that the edit asked for, and must have the same digest of everything else. Only the properties the edit plans to change, and the declarations it adds, are left out of that. If not, `verification-failed` is returned and no bytes.
 
 ## Refusals
 
 Each has its own reason (`refusalName`), returns no bytes and never changes the input.
 
 - DEP-01's limits: 8 MiB, depth 64, 200,000 elements, 256 attributes for each element, 1 MiB for an attribute value or the text between two tags. Tested just below, at and just above.
-- **One more limit:** namespaces in scope times names to look up, 2^26 for a document. Without it, a document within DEP-01's limits could still cause work that grows with the square of its size.
+- **Two more limits:** 256 bytes for a name, and 2^23 comparisons of names in a document. Reason and numbers under "Speed".
 - DOCTYPE; any entity but XML's own five; processing instructions other than `xpacket` around the root.
 - UTF-16, UTF-32 and any declaration that isn't UTF-8. DEP-01 asks for this, and none of the three applications is known to write them. Text that isn't valid UTF-8 has a separate reason.
 - An edit of a value with qualifiers, child elements or comments; descriptions about different resources; two `rdf:RDF`. These files can still be read.
@@ -50,16 +51,53 @@ Each has its own reason (`refusalName`), returns no bytes and never changes the 
 
 | Edit | Written |
 |---|---|
-| Stars 1 to 5, or 0 | `xmp:Rating` |
-| Reject | `xmp:Rating="-1"`, `xmpDM:pick="-1"`, `xmpDM:good="false"`, and the stars, if any, in `glancelot:RatingBeforeReject` |
+| Stars 1 to 5, or 0 | `xmp:Rating`. Any rejection ends: `xmpDM:pick="0"`, `xmpDM:good` and `RatingBeforeReject` removed |
+| Reject | `xmp:Rating="-1"`, `xmpDM:pick="-1"`, `xmpDM:good="false"`, and the stars, or 0, in `glancelot:RatingBeforeReject` |
 | Pick | `xmpDM:pick="1"`, `xmpDM:good="true"`; a rating of -1 becomes the kept stars, or 0 |
 | No flag | `xmpDM:pick="0"` where one exists, `xmpDM:good` removed; a rating of -1 becomes the kept stars, or 0 |
 | Label | `xmp:Label`, and `darktable:colorlabels` where that list has an entry |
 | No label | `xmp:Label` removed, and darktable's list emptied |
 
+darktable can put several colors on a photo. **Setting or clearing a label replaces the whole list, so its other colors go.** `conflicting` says beforehand that there are several.
+
+An element is emptied instead of removed where it stands right behind a CR or a `]`, because the text around it could then mean something else.
+
 A property that exists is changed where it is, in every place it occurs. A new one is added as an attribute, with the file's own prefix and white space. If there is no `rdf:Description`, one is added.
 
-**The kept stars.** `RatingBeforeReject` is in the namespace `https://github.com/dvortsis/glancelot/xmp/1.0/`, which is a name only and is never opened. It counts only while the rating is -1, must be 1 to 5, is never written without stars, and is removed by the first write that finds it out of date. If another program dropped it, unmarking gives 0 stars.
+`RatingBeforeReject` is in the namespace `https://github.com/dvortsis/glancelot/xmp/1.0/`, which is a name only and is never opened.
+
+## Rejected photos
+
+What a file means. "Ours" is `RatingBeforeReject`: 0 to 5, or a value that can't be read, which counts as present with 0 stars.
+
+| `xmp:Rating` | `xmpDM:pick` | Ours | Reads as |
+|---|---|---|---|
+| -1 | none, 0 or -1 | present | Rejected by us. No stars shown; `starsBeforeReject` has them |
+| -1 | none, 0 or -1 | none | Rejected by another program, such as darktable. Its stars, if there were any, are lost |
+| -1 | 1 | any | **Not rejected**, because the marks contradict each other. Shown as a pick. The stars are ours, or 0; `conflicting` |
+| none, 0 to 5 | -1 | none | Rejected by another program, such as Lightroom. The stars are shown |
+| none, 0 to 5 | -1 | present | **Not rejected**: another program has changed the rating since. Its rating counts |
+| none, 0 to 5 | 1 | any | Picked, with its stars |
+| none, 0 to 5 | none or 0 | any | No flag, with its stars |
+
+A pick of 0 only says that no flag is set, and Lightroom writes it by default. So it doesn't lift a rating of -1 (lead decision, December 23).
+
+Also **not rejected**, with `conflicting`: two different ratings or picks of which one is -1, a rating or pick beside a -1 that can't be read, and `pick="-1"` with `good="true"`.
+
+What each action does to any row. "The stars" are those the table gives, shown or not.
+
+| Action | Rating | Pick and good | Ours |
+|---|---|---|---|
+| Stars n | n | a -1 becomes 0, good removed; a pick stays | removed |
+| Reject | -1 | -1, `false` | the stars, or those given with the edit |
+| Pick | -1 becomes the stars | 1, `true` | removed |
+| No flag | -1 becomes the stars | 0 where there is one, good removed | removed |
+| Label only, rating isn't -1, ours is present | unchanged | a -1 becomes 0, good removed | removed |
+| Label only, anything else | unchanged | unchanged | unchanged |
+
+`rejectionTable` tests all 256 combinations of rating (none, 0 to 5, -1), pick (none, 0, 1, -1) and ours (none, 0 to 5, invalid), with eight actions on each.
+
+**Known limit:** if another program rates the photo and later rejects it again with -1, our older stars count again. The file looks exactly as we left it.
 
 ## Compatibility
 
@@ -96,11 +134,16 @@ A property that exists is changed where it is, in every place it occurs. A new o
 - A new sidecar is `IMG.xmp`, as Lightroom and Capture One name it. It is `IMG.NEF.xmp` if another photo may own the plain name.
 - An `IMG.xmp` that may describe two photos is not used, and `ambiguous` says so.
 - A TIFF, PNG or other file that doesn't own the plain name gets `IMG.tif.xmp`.
-- `incomplete` means that the listing was cut off. C1B then has to look for both names itself.
+- **`IMG.CR2.jpg` gets `IMG.CR2.jpg.xmp`**, because `IMG.CR2.xmp` is the name of the RAW's sidecar. It doesn't read `IMG.CR2.xmp` either, even when the RAW isn't there; `ambiguous` says so. This holds when the name without its last extension ends in a photo or video extension that ASSET-GROUP or the viewer knows.
+- `incomplete` means that the snapshot can't say: the listing was cut off, or the format is never grouped (GIF, BMP, TGA). C1B then has to look for both names itself. The caller passes whether the listing was cut off, because a snapshot has no entry for a photo that stands alone.
+
+**ASSET-GROUP** doesn't forbid this. It attaches `IMG.CR2.xmp` to `IMG.CR2.jpg` by stem when the RAW is missing, for deleting and moving, and leaves the choice of sidecar to C1. Grouping is unchanged.
 
 ## For C1B
 
 - Create a new sidecar so that it fails if one appeared in the meantime. Compare fingerprints just before the replace.
+- **Rejecting a photo whose stars are only inside the photo:** when `hasStars` is false, pass the photo's own stars with the rejection, `{stars, Reject}`. Otherwise unmarking writes 0, which hides them. The same goes for a rating such as 3.5.
+- `sidecarsOf` needs to know whether the listing was cut off.
 - `changed == false` needs no journal entry.
 - `Marks::starsBeforeReject` has the stars of a rejected photo, for the UI.
 - `glancelot_xmp` can be linked to the decoder alone, which helps the "no XMP parse in the viewer" test.
@@ -116,108 +159,172 @@ A property that exists is changed where it is, in every place it occurs. A new o
 - **`xmpDM:good` alone is no flag.** Video programs use it for good takes, and `false` would show every clip as rejected.
 - **Label names match exactly.** `red` is custom text, because it is not the name an application writes.
 - **`xmp:Label` wins over darktable's list**, as in darktable, and `conflicting` is set. If someone changes a color in darktable after Glancelot wrote one, the old one can still show here.
-- **Stars on a photo rejected with -1 end the rejection**, as in darktable. A Lightroom rejection with stars keeps both.
-- **A label edit also removes an out-of-date `RatingBeforeReject`**, because it is a write.
+- **Reading `{stars, Reject}` as "these are the stars to bring back"**. It was refused before.
+- **A label edit doesn't touch such a contradiction**, only a rejection that is over.
+- **Undoing an edit** gives the same marks and size, but not always the same bytes: spaces taken from several padding lines come back on the last one.
+- **`end="r"`** (read-only) is ignored, because it is about packets inside other files.
 - **Padding:** the packet keeps its size while there are spaces to use. Without any, the file grows; a sidecar may.
 - **`x:xmpmeta` without an `rdf:RDF` is refused** as `not-xmp`. Nothing says what such a file is.
 - **0 stars is written as 0**, so that it also overrides a rating inside the photo.
 
 ## Open questions for the lead
 
-1. The fuzz lines below need your grant.
+None.
+
+## What changed after the review
+
+| Finding | Now |
+|---|---|
+| B1, rejections that don't end | The rules above, with the table test and the sequences from the review |
+| B2, slow reading | Names are hashed as written, not with their namespace. Prefixes are looked up for two tags of a document. Two new limits. `read` makes no digest. Every token checks for a stop |
+| B3, `IMG.CR2.jpg` | See "Naming" |
+| 1, `incomplete` | A parameter |
+| 2, stars inside the photo | `{stars, Reject}`, and "For C1B" |
+| 3, `verification-failed` for good edits | All three fixed |
+| 4, label edit and an unreadable -1 | The property stays |
+| 5, 6, 8 | Written down here and in the header |
+| 7, final comparison | One digest for each property and one for the rest. `detail::differOnlyIn` lets a test call it |
+| Four surviving mutations | Each has a test |
 
 ## Verification
 
-Targeted run on Windows, on `3e99aa1`. The code tip after it changes one comment:
+Targeted run on Windows, on the code tip:
 
 ```
 $ ctest --test-dir build-claude-c1a-xmp-engine -R '^xmp_engine$'
 100% tests passed out of 1
 $ xmp_engine-results.txt
-Totals: 160 passed, 0 failed, 0 skipped, 0 blacklisted, 2481ms
+Totals: 460 passed, 0 failed, 0 skipped, 0 blacklisted, 12306ms
 ```
 
-No other test was run here. The library is linked to nothing that ships, so no baseline failure applies. The hosted jobs had not finished when this was written.
+No other test was run here; nothing that ships links the library. Hosted CI on `7b61a52` failed in two new rows of `workStaysInProportion` ("many attributes", "spaces for padding"): those documents were over a limit themselves. Later commits have the corrected rows. The results for this head are on the PR.
 
-**Fail-before.** The engine is new, so no test can run against the base. Instead, 53 protections were broken one at a time, with the tests run after each. In the first round six survived. Four needed a test, which they now have. The cancel check existed three times, and one was removed. The DOCTYPE check is doubled on purpose. The five others were run again, and the table has the final result.
+**Fail-before.** 90 protections were broken one at a time, with the whole test program run after each. "NEW" are those of this round, "SURVIVOR" the four mutations the reviewer found uncaught, and "EDITOR" a planted error that the final comparison has to catch. The first run of this round left two uncaught (a stop while parsing, an emptied property). Both now have a test and were run again.
 
-| Broken | Tests that fail | Note |
+| Broken | Tests that fail | The first of them |
 |---|---|---|
-| size cap | 2 |  |
-| size cap off by one | 2 |  |
-| depth off by one | 1 |  |
-| element cap | 1 |  |
-| attribute cap | 2 |  |
-| attribute value cap | 1 |  |
-| text run counted per part | 1 |  |
-| namespace budget | 1 |  |
-| DOCTYPE screen reason | 2 |  |
-| entity in text | 1 |  |
-| entity in attribute | 1 |  |
-| processing instruction inside root | 1 |  |
-| processing instruction name | 1 |  |
-| declared encoding | 2 |  |
-| UTF-16 without mark | 1 |  |
-| invalid UTF-8 | 1 |  |
-| control characters | 1 |  |
-| parser errors | 7 |  |
-| cancel, both checks | 1 |  |
-| nested values are not ours | 1 |  |
-| namespace checked | 2 |  |
-| qualifier refused | 1 |  |
-| comment refused | 2 |  |
-| simple check in rewrite | 6 |  |
-| several subjects | 1 |  |
-| second RDF | 1 |  |
-| every occurrence edited | 8 |  |
-| escaping | 1 |  |
-| single quote escaping | 1 |  |
-| taken prefix | 1 |  |
-| default namespace is no prefix | 1 |  |
-| darktable list follows | 3 |  |
-| result size and caps | 2 |  |
-| hash decides | 1 |  |
-| ambiguous sidecar | 3 |  |
-| TIFF never takes the RAW's name | 1 |  |
-| quadratic entity search | 1 |  |
-| stars kept on reject | 3 |  |
-| kept stars restored | 1 |  |
-| kept stars count only at -1 | 4 |  |
-| kept stars validated | 2 |  |
-| kept stars removed | 12 |  |
-| no kept stars when there were none | 1 |  |
-| a label edit leaves them | 1 |  |
-| the file's own line endings | 1 |  |
-| padding takes up the edit | 1 |  |
-| padding needs a wrapper | 1 |  |
-| an edit past the limits, new description | 2 |  |
-| DOCTYPE let through by the first check | 0 | survives: the parser refuses it too |
-| SPLICE BUG: value one byte short, check on | 32 |  |
-| SPLICE BUG: value one byte short, check off | 32 |  |
-| SPLICE BUG: eats the next attribute, check on | 17 |  |
-| SPLICE BUG: eats the next attribute, check off | 17 | only one of the two comparisons was off, and the other still caught it |
+| size cap off by one | 2 | `limits` |
+| size cap | 2 | `limits` |
+| depth off by one | 1 | `limits` |
+| element cap | 2 | `limits` |
+| attribute cap | 2 | `limits` |
+| attribute value cap | 1 | `limits` |
+| text run counted per part | 1 | `limits` |
+| NEW element name cap | 1 | `limits` |
+| NEW attribute name cap | 1 | `limits` |
+| NEW namespace cap | 2 | `limits` |
+| NEW name work cap | 1 | `limits` |
+| NEW pairs of attributes not counted | 1 | `limits` |
+| NEW hashing the namespace with every name | 2 | `workStaysInProportion` |
+| NEW prefixes searched for every description | 1 | `workStaysInProportion` |
+| NEW no cancel while parsing | 1 | `cancelsInTheMiddle` |
+| NEW no cancel while screening and parsing | 2 | `cancels` |
+| DOCTYPE screen reason | 2 | `refuses` |
+| entity in text | 1 | `refuses` |
+| entity in attribute | 1 | `refuses` |
+| processing instruction inside root | 1 | `refuses` |
+| processing instruction name | 1 | `refuses` |
+| declared encoding | 2 | `refuses` |
+| UTF-16 without mark | 1 | `refuses` |
+| invalid UTF-8 | 1 | `refuses` |
+| control characters | 1 | `refuses` |
+| parser errors | 7 | `refuses` |
+| nested values are not ours | 1 | `readsEachApplicationsForm` |
+| namespace checked | 2 | `readsEachApplicationsForm` |
+| qualifier refused | 1 | `refusesAnEditThatWouldLoseSomething` |
+| comment refused | 2 | `refusesAnEditThatWouldLoseSomething` |
+| unsupported form in rewrite | 8 | `doubtfulFilesAreNotRejected` |
+| several subjects | 2 | `refusesAnEditThatWouldLoseSomething` |
+| SURVIVOR about without a prefix | 1 | `refusesAnEditThatWouldLoseSomething` |
+| second RDF | 1 | `refusesAnEditThatWouldLoseSomething` |
+| SURVIVOR a list in rdf:Bag | 1 | `editTable` |
+| every occurrence edited | 927 | `editTable` |
+| escaping | 1 | `editTable` |
+| single quote escaping | 1 | `editTable` |
+| taken prefix | 2 | `editTable` |
+| SURVIVOR a shadowed prefix is used | 2 | `workStaysInProportion` |
+| default namespace is no prefix | 1 | `editTable` |
+| the file's own line endings | 1 | `editTable` |
+| darktable list follows | 4 | `editTable` |
+| NEW too many elements after an edit | 1 | `refusesAnEditThatWouldLoseSomething` |
+| NEW element between CR and LF | 1 | `editTable` |
+| NEW element between ]] and > | 1 | `editTable` |
+| padding takes up the edit | 2 | `aCommentBeforeThePaddingSurvives` |
+| padding needs a wrapper | 1 | `paddingAbsorbsTheEdit` |
+| NEW a comment before the padding | 1 | `aCommentBeforeThePaddingSurvives` |
+| an rdf:RDF that is an empty tag | 2 | `editTable` |
+| NEW a rejection by rating ignores the pick | 10 | `rejectionTable` |
+| ROUND 3 a pick of 0 lifts a rejection, as before | 9 | `rejectionTable` |
+| ROUND 3 two picks, one of them -1 | 1 | `doubtfulFilesAreNotRejected` |
+| ROUND 3 only the first pick counts | 1 | `doubtfulFilesAreNotRejected` |
+| NEW another program's rating doesn't end ours | 50 | `rejectionTable` |
+| NEW doubtful files are rejected | 5 | `doubtfulFilesAreNotRejected` |
+| NEW two ratings | 1 | `doubtfulFilesAreNotRejected` |
+| NEW unreadable marks | 3 | `doubtfulFilesAreNotRejected` |
+| NEW a good take beside a rejecting pick | 1 | `doubtfulFilesAreNotRejected` |
+| NEW a -1 beats another rating | 449 | `readsEachApplicationsForm` |
+| NEW no conflict reported | 21 | `rejectionTable` |
+| NEW newer rating called a conflict | 50 | `rejectionTable` |
+| NEW an emptied property still says ours | 1 | `anEmptiedPropertyIsNone` |
+| kept stars validated | 5 | `keptStars` |
+| kept stars shown | 436 | `editTable` |
+| NEW no property without stars | 57 | `editTable` |
+| NEW stars given with a rejection are lost | 221 | `rejectionTable` |
+| NEW stars leave Lightroom's pick | 132 | `editTable` |
+| property removed when a rejection ends | 1131 | `rejectedStarsComeBack` |
+| NEW a label leaves an old rejection | 197 | `keptStars` |
+| NEW a label removes only the property | 49 | `rejectionTable` |
+| NEW a label drops the stars of an unreadable rejection | 1 | `aLabelLeavesARejectionItCantRead` |
+| NEW other marks not compared | 1 | `comparisonSeesEveryDifference` |
+| SURVIVOR declarations not compared | 1 | `comparisonSeesEveryDifference` |
+| NEW any declaration of ours allowed | 1 | `comparisonSeesEveryDifference` |
+| NEW a mark may move to another description | 1 | `comparisonSeesEveryDifference` |
+| hash decides | 1 | `comparesFingerprints` |
+| ambiguous sidecar | 3 | `choosesSidecars` |
+| TIFF never takes the RAW's name | 1 | `choosesSidecars` |
+| NEW IMG.CR2.jpg creates the RAW's sidecar | 3 | `choosesSidecars` |
+| NEW IMG.CR2.jpg reads the RAW's sidecar | 2 | `choosesSidecars` |
+| NEW a photo format is missing | 1 | `everyPhotoFormatOwnsItsFullName` |
+| NEW a photo alone in a cut-off listing | 1 | `saysWhenAListingCantTell` |
+| NEW a format that is never grouped | 1 | `saysWhenAListingCantTell` |
+| quadratic entity search | 1 | `hostileTextIsReadOnce` |
+| EDITOR value one byte short | 1514 | `editChangesOnlyTheValue` |
+| EDITOR eats the next attribute | 1335 | `editTable` |
+| EDITOR a stars edit also drops the pick | 392 | `editChangesOnlyTheValue` |
+| EDITOR the same, marks not compared either | 392 | `editChangesOnlyTheValue` |
+| NEW marks after an edit not compared | **0** |  |
 
-"SPLICE BUG" plants an error in the editor. With the final comparison on, the engine answers `verification-failed` and returns nothing. With it off, the first bug returned a damaged value.
+One survives, "marks after an edit not compared": it is a second net under the plan of an edit, which `rejectionTable` tests directly. No input can reach it while the plan is right.
 
-**Fuzzing** on Windows, clang with address and undefined-behaviour checks, 56 seconds from the samples: 28,823 runs, no finding. The target also stops when an edit breaks a promise: a second rewrite changes something, the marks differ from the request, or the stars don't come back after a rejection.
+**Round 3** (a pick of 0): with the old rule put back, exactly the eight rows with rating -1 and pick 0 and `aPickOfZeroLiftsNothing` fail. The mutations of the rules for doubtful files were run again. The others, the fuzz run and the times are from round 2; only `judge()` and the reading of the pick changed since.
 
-**Speed**, measured once while other builds were running, so these are upper bounds:
+**Fuzzing** on Windows, clang with address and undefined-behaviour checks: 20779 runs in 56 seconds, no finding. The target also stops when the work is out of proportion to the size, and when a photo with new stars still reads as rejected.
 
-| Document | Read | Rewrite, with its check |
-|---|---|---|
-| Lightroom sample, 1 KB | 0.34 ms | 0.59 ms |
-| 5.2 MB, 199,001 elements | 1.2 s | 2.2 s |
+## Speed
 
-**Cancelling** is checked every 256 tokens. The test covers a stop before the start, not one in the middle.
+Best of five while other builds were running, on the documents that are slowest inside every limit. "Parser alone" is `QXmlStreamReader` reading the document and doing nothing else. "Stop" is the longest of 78 delays between a stop request, at different moments of a read or a rewrite, and the return.
 
-**Failure cases covered:** every refusal, limits at, below and above, a cancelled read and rewrite, no room for another attribute or for more bytes. The input's bytes are compared after each.
+| Document | Size | Parser alone | `read` | `rewrite` | Stop |
+|---|---|---|---|---|---|
+| ordinary, 199,998 elements | 7.4 MB | 199 ms | 423 ms | 1218 ms | 17 ms |
+| 8 texts of 1 MiB | 7.3 MB | 67 ms | 97 ms | 293 ms | 48 ms |
+| 250 attributes each | 0.6 MB | 157 ms | 176 ms | 401 ms | 1 ms |
+| 250 longer attributes each | 2.1 MB | 227 ms | 274 ms | 624 ms | 3 ms |
+| 250 longest prefixes in scope | 8.1 MB | 575 ms | 1045 ms | 2128 ms | 4 ms |
+| one name in 120 namespaces | 4.7 MB | 133 ms | 171 ms | 418 ms | 19 ms |
+
+- The time now grows with the size. The files of the review that took 1.4 to 105 s have names of 1 KiB to 64 KiB and are refused as `name-too-long`; the same shape with the longest allowed name is in the tests.
+- **The aim of 200 ms at the limit is not met for every document.** The parser alone needs that long for 200,000 elements, and longer with the longest prefixes. A sidecar of a few KB takes well under a millisecond.
+- **Why 2^23:** the budget allows 100,000 elements with two attributes each and 25 namespaces in scope. That is far more than the sidecars known to me; no real one was measured.
+- `workStaysInProportion` counts bytes looked at and names compared for eight such documents. Its time limits (10 and 20 s) are only a net for work that nothing counts.
 
 ## Unverified
 
 - Every application, as the table says.
-- Fuzzing on Linux and the proposed CI lines on a runner. Only the step's shell script was run here, with stand-in programs.
+- That names in real sidecars stay under 256 bytes and their work under the budget. The user's files will show it.
+- Fuzzing on Linux: that is PR 68.
 - Whether Lightroom and Capture One keep `RatingBeforeReject`. If one drops it, the stars of a rejected photo are lost at its next save.
-- Memory was not measured. It is bounded by the file limit.
+- Memory was not measured here. The reviewer measured 74 MB to read and 136 MB to rewrite 5.2 MB; the digests are small.
 
 ## Files changed (grant check)
 
@@ -241,102 +348,4 @@ tests/xmp_engine_tests.cpp
 
 All granted; `docs/DEP-DECISIONS.md` by the lead's message for the amendment. `tests/fuzz/corpus/xmp/` holds the samples for both the tests and the fuzzer, with a `.gitattributes` that keeps their line endings.
 
-## Proposed diff (lead-owned files)
-
-`cmake/SafetyTests.cmake` and the `fuzz-smoke` job. The job's Fuzz step was run here in a shell with stand-in programs: both pass, either one fails, and a manual run.
-
-```diff
-diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
-index 324e79b..1b4f42a 100644
---- a/.github/workflows/build.yml
-+++ b/.github/workflows/build.yml
-@@ -44,6 +44,7 @@ jobs:
-             # The checkout is GitHub's merge commit, so its first parent is the base.
-             changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- 'src/app/metadata_*' \
-               'include/glancelot/metadata_*' include/glancelot/io_scheduler.hpp src/app/shared_file_read.hpp src/app/image_formats.hpp 'src/app/raw_preview.*' include/glancelot/raw_preview.hpp \
-+              'src/app/xmp_engine.*' include/glancelot/asset_group.hpp include/glancelot/file_operations.hpp \
-               tests/fuzz CMakeLists.txt cmake/SafetyTests.cmake scripts/linux-bootstrap.sh .github/workflows/build.yml)"
-             if [ -n "$changed" ]; then fuzz=true; fi
-           fi
-@@ -176,22 +177,23 @@ jobs:
-         run: |
-           scripts/linux-bootstrap.sh --qt-only
-           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang-18 libclang-rt-18-dev
--      - name: Build the fuzz target
-+      - name: Build the fuzz targets
-         run: |
-           cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$HOME/Qt/6.8.3/gcc_64" \
-             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DGLANCELOT_FUZZ=ON -DBUILD_TESTING=OFF
--          cmake --build build-fuzz --target metadata_fuzz --parallel 4
-+          cmake --build build-fuzz --target metadata_fuzz xmp_fuzz --parallel 4
-       # Each committed input in its own process, so one failure doesn't hide the next. These inputs are public.
-       - name: Replay the committed corpus
-         run: |
-           failed=0
--          for input in tests/fuzz/corpus/seeds/*.bin tests/fuzz/corpus/regressions/*.bin; do
--            if build-fuzz/metadata_fuzz -timeout=10 -rss_limit_mb=2048 -artifact_prefix="$RUNNER_TEMP/" "$input" \
-+          for input in tests/fuzz/corpus/seeds/*.bin tests/fuzz/corpus/regressions/*.bin tests/fuzz/corpus/xmp/*.xmp; do
-+            case "$input" in *.xmp) target=xmp_fuzz;; *) target=metadata_fuzz;; esac
-+            if "build-fuzz/$target" -timeout=10 -rss_limit_mb=2048 -artifact_prefix="$RUNNER_TEMP/" "$input" \
-                 > "$RUNNER_TEMP/replay.log" 2>&1; then
-               echo "ok    $input"
-             else
-               failed=1
--              echo "::error file=$input::the metadata parser fails on this committed input"
-+              echo "::error file=$input::$target fails on this committed input"
-               grep -m 1 -E 'runtime error:|ERROR: ' "$RUNNER_TEMP/replay.log" || true
-             fi
-           done
-@@ -205,6 +207,7 @@ jobs:
-           if [ -z "$MINUTES" ]; then
-             # A fixed seed and run count, so the same commit gives the same result; the time is only a safety cap.
-             options=(-seed=1 -runs=2000000 -max_total_time=240 -max_len=4096 -timeout=25 -rss_limit_mb=2048)
-+            xmp_options=(-seed=1 -runs=100000 -max_total_time=120 -max_len=8192 -timeout=25 -rss_limit_mb=2048)
-           else
-             if ! [[ $MINUTES =~ ^[0-9]{1,3}$ ]] || ((10#$MINUTES < 1 || 10#$MINUTES > 300)); then
-               echo "::error::minutes must be a whole number from 1 to 300"; exit 1
-@@ -212,15 +215,20 @@ jobs:
-             # A new seed each time, so repeated long runs cover new ground.
-             options=("-seed=$((GITHUB_RUN_ID % 4294967295 + 1))" "-max_total_time=$((10#$MINUTES * 60))"
-                      -max_len=262144 -timeout=120 -rss_limit_mb=4096)
-+            xmp_options=()
-           fi
--          mkdir "$RUNNER_TEMP/work"
--          command=(build-fuzz/metadata_fuzz "${options[@]}" -reload=0 -print_final_stats=1)
--          corpus=(tests/fuzz/corpus/seeds tests/fuzz/corpus/regressions)
--          echo "${command[*]} <empty folder> ${corpus[*]}"
--          if "${command[@]}" -artifact_prefix="$RUNNER_TEMP/" "$RUNNER_TEMP/work" "${corpus[@]}" \
--              > "$RUNNER_TEMP/fuzz.log" 2>&1; then
--            grep -E '^(Done |stat::)' "$RUNNER_TEMP/fuzz.log"
--          else
-+          fuzz() { # <target> <corpus folders> -- <options>
-+            local target=$1; shift
-+            local corpus=(); while [ "$1" != -- ]; do corpus+=("$1"); shift; done; shift
-+            mkdir "$RUNNER_TEMP/work-$target"
-+            local command=("build-fuzz/$target" "$@" -reload=0 -print_final_stats=1)
-+            echo "${command[*]} <empty folder> ${corpus[*]}"
-+            "${command[@]}" -artifact_prefix="$RUNNER_TEMP/" "$RUNNER_TEMP/work-$target" "${corpus[@]}" \
-+              > "$RUNNER_TEMP/fuzz.log" 2>&1 && grep -E '^(Done |stat::)' "$RUNNER_TEMP/fuzz.log"
-+          }
-+          # The long manual run stays with the metadata parser, whose minutes the user asks for.
-+          if ! fuzz metadata_fuzz tests/fuzz/corpus/seeds tests/fuzz/corpus/regressions -- "${options[@]}" ||
-+              { [ "${#xmp_options[@]}" -gt 0 ] && ! fuzz xmp_fuzz tests/fuzz/corpus/xmp -- "${xmp_options[@]}"; }; then
-             echo "::error::The fuzzer found a failing input. Details are withheld, because this log is public."
-             echo "Reproduce it locally with the command above (tests/fuzz/corpus/README.md), and report it to the"
-             echo "lead privately: no input, stack trace or description in a pull request, commit or issue."
-diff --git a/cmake/SafetyTests.cmake b/cmake/SafetyTests.cmake
-index a91b7d2..ea58488 100644
---- a/cmake/SafetyTests.cmake
-+++ b/cmake/SafetyTests.cmake
-@@ -60,4 +60,10 @@ if(GLANCELOT_FUZZ)
-   set(glancelot_fuzz_flags -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
-   target_compile_options(metadata_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1)
-   target_link_options(metadata_fuzz PRIVATE ${glancelot_fuzz_flags})
-+  # C1A: the XMP sidecar engine, compiled in for the same reason.
-+  qt_add_executable(xmp_fuzz tests/fuzz/xmp_fuzz.cpp src/app/xmp_engine.cpp src/app/xmp_engine.hpp)
-+  target_include_directories(xmp_fuzz PRIVATE include src/app)
-+  target_link_libraries(xmp_fuzz PRIVATE Qt6::Core)
-+  target_compile_options(xmp_fuzz PRIVATE ${glancelot_fuzz_flags} -g -O1)
-+  target_link_options(xmp_fuzz PRIVATE ${glancelot_fuzz_flags})
- endif()
-```
+The fuzz lines for CI are in PR 68 (`lead/xmp-fuzz`).
