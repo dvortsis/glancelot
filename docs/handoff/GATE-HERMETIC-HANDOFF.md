@@ -1,8 +1,8 @@
 # GATE-HERMETIC handoff
 
-- **Branch:** `claude/gate-hermetic`, PR 73 (draft). The tip is the PR's head.
-- **Base:** `55f646d` (`origin/main`). Not stacked.
-- **State: not finished.** No hosted build had completed when this was written. See "Unverified".
+- **Branch:** `claude/gate-hermetic`, PR 73. The tip is the PR's head.
+- **Base:** `55f646d` (`origin/main`). Not stacked. `main` has only added documents since then, so it wasn't merged in.
+- **State: ready for review.** All hosted jobs passed on `e3c502a` (run [51357433785](https://github.com/dvortsis/glancelot/actions/runs/51357433785)). The commit after it changes one step of `build.yml` and this handoff.
 
 ## What changed
 
@@ -28,7 +28,34 @@ They no longer run on the gate PC by default. The hosted Windows `viewer` job ru
 - "Ran" needs a `PASS` or `FAIL!` line for that function in the result file of the same run; old result files are deleted first. A skip or a missing line fails the job.
 - The result files are in the artifact `viewer-windows-tests-<run>-<attempt>`.
 
-**No hosted run has shown this line yet.**
+From the `viewer` log of run 51357433785, on `e3c502a`:
+
+```
+Second volume: D:\
+100% tests passed, 0 tests failed out of 78
+Total Test time (real) = 1455.58 sec
+78 tests, 0 failed, 0 passed only on a retry.
+required opt-in tests: 3 ran, 0 skipped
+- `copy_move` CopyMoveTests::testOverwriteMoveCrossVolume: ran
+- `file_operation_service` FileOperationServiceTests::realTrashSmoke: ran
+- `file_operation_service` FileOperationServiceTests::realTrashLockedFileStays: ran
+```
+
+If an image ever has no second volume, the setup step stops the job with one sentence that says what to do. That was tried on this PC with a free-space limit no drive meets:
+
+```
+THROWS: This runner image has no second local volume for the cross-volume test: use an image that has one, or add a step here that creates one.
+```
+
+## One flake on Linux
+
+In the same run, `linux-viewer` passed 77 of 77, but `pathbar_ui` only on its retry. The report named the first failure:
+
+```
+- `pathbar_ui`: Failed then Passed; failed first: PathBarUiTests::breadcrumbsJumpToAncestors()
+```
+
+The test clicks the parent folder in the breadcrumbs. That parent is the TEMP folder, so with this change it is the run's own `glt-` folder. The first attempt took 32 s and the folder didn't change within the test's 10 s limit. The retry took 1.8 s in the same TEMP folder, which by then held everything the suite had left there, so leftovers alone don't explain it. The cause isn't known, and one run can't rule this change out. The one other hosted run checked, 51361499736 without this change, passed the test in 1.7 s.
 
 ## Test output
 
@@ -77,13 +104,14 @@ The unit tests were run against eleven broken copies of the runner, and each one
 - **No retry in the gate.** `-RetryFailed` is a switch for local runs.
 - **One cache folder per test,** not per build directory, because the measured cost is small. The pipeline cache has no path setting, so it is off in tests.
 - **The runner is in `ctest_report.py`,** so Windows and Linux share one implementation.
+- **No virtual disk as a stand-in for a second volume (lead decision).** An earlier version of `build.yml` created one; it was removed because it was never proven.
 - **A TEMP folder that can't be deleted** is a warning with its path, not a failure.
 
 ## Unverified
 
-- **Hosted CI.** The Windows, Linux and core jobs had not finished. The full suite has not run with this change anywhere.
-- **The real-trash tests on a hosted runner.** They have not run there before.
-- **The virtual disk** that `build.yml` creates when the hosted image has no second drive. Commit `9dbc7f9` forced it as a trial and the next commit removes that. No result was read.
+- **Hosted CI on the last commit.** The results above are from the commit before it.
+- **The full suite with strict budgets,** which only the gate runs.
+- **The cause of the `pathbar_ui` flake** above.
 - **The two consecutive full gates:** steps in [the README](../verification/GATE-HERMETIC/README.md). Its helper and setting steps were tried with two tests.
 - **Crash dialogs.** ctest starts tests with Windows' default error mode. This change adds nothing that crashes, and doesn't change that mode.
 

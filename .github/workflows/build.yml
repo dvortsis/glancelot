@@ -99,8 +99,8 @@ jobs:
       - run: cmake -S . -B build -DBUILD_TESTING=ON -DGLANCELOT_SOURCE_CACHE="$HOME/.cache/glancelot/sources"
       - run: cmake --build build --config Release --parallel 4
       # The required opt-in tests (docs/CI-GATE-RUNNER.md) always run here, because the gate PC may have no second volume
-      # and its Recycle Bin is the owner's. Hosted images usually have a second drive; if not, a small virtual disk stands
-      # in for it. Both exist only on this throwaway machine.
+      # and its Recycle Bin is the owner's. The folder is on the image's second drive, a throwaway like the
+      # rest of the machine.
       - name: Set up the required opt-in tests
         shell: pwsh
         run: |
@@ -108,19 +108,11 @@ jobs:
           $first = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($env:TEMP))
           $drive = [IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.DriveType -eq 'Fixed' -and
               $_.Name -ne $first -and $_.AvailableFreeSpace -gt 100MB } | Select-Object -First 1
-          if ($drive) { $root = $drive.Name; "Second volume: $root" }
-          else {
-              $disk = Join-Path $env:RUNNER_TEMP 'second-volume.vhdx'
-              $script = Join-Path $env:RUNNER_TEMP 'second-volume.txt'
-              @("create vdisk file=`"$disk`" maximum=512 type=expandable", "select vdisk file=`"$disk`"", 'attach vdisk',
-                'create partition primary', 'format fs=ntfs quick label=glancelot', 'assign') | Set-Content -LiteralPath $script
-              diskpart /s $script
-              if ($LASTEXITCODE) { throw 'Creating the second volume failed.' }
-              $letter = (Get-Volume -FileSystemLabel glancelot).DriveLetter
-              if (-not $letter) { throw 'The second volume has no drive letter.' }
-              $root = "${letter}:\"; "Second volume: $root, a virtual disk"
+          if (-not $drive) {
+              throw 'This runner image has no second local volume for the cross-volume test: use an image that has one, or add a step here that creates one.'
           }
-          $folder = (New-Item -ItemType Directory (Join-Path $root "glancelot-cross-volume-$env:GITHUB_RUN_ID")).FullName
+          "Second volume: $($drive.Name)"
+          $folder = (New-Item -ItemType Directory (Join-Path $drive.Name "glancelot-cross-volume-$env:GITHUB_RUN_ID")).FullName
           "GLANCELOT_CROSS_VOLUME_DIR=$folder" >> $env:GITHUB_ENV
           'GLANCELOT_TRASH_SMOKE=1' >> $env:GITHUB_ENV
       # One run for the whole suite, budget tests included, then one retry of what failed, for timing noise. The report
