@@ -14,10 +14,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const QByteArray bytes(reinterpret_cast<const char*>(data), static_cast<qsizetype>(size));
     const QByteArray original(bytes.constData(), bytes.size());
     const ReadResult before = read(bytes);
+    // Work in proportion to the size, whatever the document looks like.
+    require(before.work <= 2 * bytes.size() + kMaxNameWork);
     require((before.refusal == Refusal::None) || before.marks == Marks{});
 
     const Edit edits[] = {{4, {}, {}}, {{}, Flag::Reject, {}}, {{}, Flag::Pick, {}}, {0, Flag::None, QString()},
-                          {{}, {}, QStringLiteral("Green")}, {5, {}, QStringLiteral("<\"&'>")}};
+                          {{}, {}, QStringLiteral("Green")}, {{}, {}, QString()}, {5, {}, QStringLiteral("<\"&'>")}};
     for (const Edit& edit : edits) {
         const RewriteResult result = rewrite(bytes, edit);
         require(result.refusal != Refusal::VerificationFailed); // the engine caught its own mistake
@@ -29,7 +31,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         if (!result.changed) { require(result.bytes == bytes); continue; }
         const ReadResult after = read(result.bytes);
         require(after.refusal == Refusal::None && after.marks == result.after);
-        if (edit.stars) require(after.marks.stars == *edit.stars);
+        if (edit.stars) require(after.marks.flag != Flag::Reject && after.marks.stars == *edit.stars);
         if (edit.flag) require(after.marks.flag == *edit.flag);
         if (edit.label) require(after.marks.labelText == *edit.label);
         const RewriteResult again = rewrite(result.bytes, edit);

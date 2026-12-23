@@ -36,7 +36,6 @@ constexpr std::array<PropertyName, kProperties> kNames{{
 constexpr int kSpaces = 3;
 constexpr QLatin1StringView kSpaceUris[kSpaces] = {kXmpUri, kMediaUri, kOwnUri};
 constexpr QLatin1StringView kSpacePrefixes[kSpaces] = {QLatin1StringView("xmp"), QLatin1StringView("xmpDM"), QLatin1StringView("glancelot")};
-bool isSpaceUri(QStringView uri) { return std::find(std::begin(kSpaceUris), std::end(kSpaceUris), uri) != std::end(kSpaceUris); }
 constexpr unsigned bit(Property property) { return 1u << property; }
 Property propertyOf(QStringView uri, QStringView name) {
     for (unsigned i = 0; i < kProperties; ++i)
@@ -135,7 +134,7 @@ bool namesAnEntity(QByteArrayView text) {
 constexpr QByteArrayView kBom("\xEF\xBB\xBF");
 
 // The limits and the hard refusals, before the XML parser sees anything. `text` has no byte order mark.
-Refusal screen(QByteArrayView text, const std::stop_token& cancel) {
+Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work) {
     if (!text.isValidUtf8()) return Refusal::InvalidText;
     for (const char c : text)
         if (static_cast<unsigned char>(c) < 0x20 && !isSpace(c)) return Refusal::InvalidText;
@@ -143,12 +142,13 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel) {
 
     Lexer lexer(text);
     std::vector<int> scope{0}; // namespaces declared up to each open element
-    qint64 lookups = 0;
+    qint64 names = 0;          // see kMaxNameWork
     qsizetype run = 0;         // text since the last tag
     int elements = 0;
-    for (unsigned count = 0;; ++count) {
-        if (count % 256 == 0 && cancel.stop_requested()) return Refusal::Cancelled;
+    for (;;) {
+        if (cancel.stop_requested()) return Refusal::Cancelled; // costs next to nothing, and one token is at most the file
         const Token token = lexer.next();
+        work += token.end - token.begin;
         const QByteArrayView body = lexer.view({token.begin, token.end});
         switch (token.piece) {
         case Piece::Finished: return Refusal::None;
@@ -184,21 +184,27 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel) {
             run = 0;
             if (++elements > kMaxElements) return Refusal::TooManyElements;
             if (scope.size() > size_t(kMaxDepth)) return Refusal::TooDeep;
+            const Span tag = lexer.name(token);
+            if (tag.end - tag.begin > kMaxNameBytes) return Refusal::NameTooLong;
             int attributes = 0, namespaces = 0;
             Refusal refusal = Refusal::None;
             const bool valid = lexer.attributes(token, [&](const Attribute& a) {
-                const QByteArrayView value = lexer.view(a.value);
+                const QByteArrayView name = lexer.view(a.name), value = lexer.view(a.value);
+                const bool declares = name.startsWith("xmlns");
                 if (++attributes > kMaxAttributes) refusal = Refusal::TooManyAttributes;
                 else if (value.size() > kMaxValueBytes) refusal = Refusal::ValueTooLong;
+                else if (name.size() > kMaxNameBytes || (declares && value.size() > kMaxNameBytes)) refusal = Refusal::NameTooLong;
                 else if (namesAnEntity(value)) refusal = Refusal::Entity;
-                namespaces += lexer.view(a.name).startsWith("xmlns");
+                namespaces += declares;
                 return refusal == Refusal::None;
             });
             if (refusal != Refusal::None) return refusal;
             if (!valid) return Refusal::Malformed;
             const int inScope = scope.back() + namespaces;
-            lookups += qint64(1 + attributes) * inScope;
-            if (lookups > kMaxNamespaceLookups) return Refusal::TooManyNamespaces;
+            const qint64 now = qint64(1 + attributes) * inScope + qint64(attributes) * (attributes - 1) / 2;
+            names += now;
+            work += now;
+            if (names > kMaxNameWork) return Refusal::TooComplex;
             if (token.piece == Piece::Start) scope.push_back(inScope);
             break;
         }
@@ -219,6 +225,7 @@ struct Occurrence {
 };
 // An rdf:Description that a new property can go into.
 struct Place {
+    int description{};             // counted from 1
     qsizetype at{};
     QByteArray separator;
     QByteArray prefixes[kSpaces];  // empty if none is in scope
@@ -233,18 +240,26 @@ struct Document {
     QByteArray rdfName;                // as written
     bool rdfIsEmptyTag{};
     Span padding;                      // the white space before <?xpacket end?>
-    QByteArray digest;                 // of everything but the ignored properties
+    QByteArray digest;                 // of everything but the properties above
+    QByteArray digests[kProperties];   // of each of those
+    qint64 work{};
 };
 struct Binding { int depth{}; QString prefix, uri; };
 
-Place placeIn(const Lexer& lexer, const Token& tag, const std::vector<Binding>& bindings, bool findUnused) {
-    Place place{lexer.name(tag).end, " ", {}, {}};
+Place placeIn(const Lexer& lexer, const Token& tag) {
+    Place place{0, lexer.name(tag).end, " ", {}, {}};
     lexer.attributes(tag, [&](const Attribute& a) {
         place.at = a.value.end + 1;
         place.separator = lexer.view({a.space, a.name.begin}).toByteArray();
         return true;
     });
+    return place;
+}
+// The prefixes in scope. Its cost grows with the square of their number, so this is only for the two tags of a document
+// that need it: rdf:RDF and the first description. At most three tags' declarations are in scope there.
+void findPrefixes(Place& place, const std::vector<Binding>& bindings, qint64& work) {
     const auto uriOf = [&](const QString& prefix) {
+        work += qint64(bindings.size());
         const auto last = std::find_if(bindings.rbegin(), bindings.rend(), [&](const Binding& b) { return b.prefix == prefix; });
         return last == bindings.rend() ? QString() : last->uri;
     };
@@ -252,54 +267,74 @@ Place placeIn(const Lexer& lexer, const Token& tag, const std::vector<Binding>& 
         const auto bound = std::find_if(bindings.rbegin(), bindings.rend(),
             [&](const Binding& b) { return !b.prefix.isEmpty() && b.uri == kSpaceUris[i] && uriOf(b.prefix) == kSpaceUris[i]; });
         if (bound != bindings.rend()) place.prefixes[i] = bound->prefix.toUtf8();
-        if (!findUnused) continue;
         QString name = kSpacePrefixes[i];
         for (int n = 1; !uriOf(name).isEmpty(); ++n) name = kSpacePrefixes[i] + QString::number(n);
         place.unused[i] = name.toUtf8();
     }
-    return place;
 }
 
 // Hashes what a document says. White space inside tags and the choice of quotes don't count; text, comments, prefixes,
-// CDATA sections, the order of attributes and every byte around the root element do.
+// CDATA sections, the order of attributes and every byte around the root element do. A name is hashed as written: with the
+// declarations hashed too, it can't come to mean another namespace, and a long namespace costs only what it takes in the file.
 class Digest {
 public:
     void add(char kind, std::initializer_list<QStringView> fields) {
         inText_ = false;
-        hash_.addData(QByteArrayView(&kind, 1));
-        for (const QStringView field : fields) put(field);
+        put(QByteArrayView(&kind, 1));
+        for (const QStringView field : fields) {
+            const qint64 size = field.size();
+            put(QByteArrayView(reinterpret_cast<const char*>(&size), sizeof size));
+            put(QByteArrayView(reinterpret_cast<const char*>(field.utf16()), field.size() * 2));
+        }
     }
     void text(QStringView text) { // the parser may hand over one text in several parts
         if (!inText_) add('t', {});
         inText_ = true;
-        hash_.addData(QByteArrayView(reinterpret_cast<const char*>(text.utf16()), text.size() * 2));
+        put(QByteArrayView(reinterpret_cast<const char*>(text.utf16()), text.size() * 2));
     }
-    void raw(QByteArrayView bytes) { add('r', {}); hash_.addData(bytes); }
-    QByteArray result() const { return hash_.result(); }
+    void raw(QByteArrayView bytes) { add('r', {}); put(bytes); }
+    QByteArray result() { flush(); return hash_.result(); }
+    qint64 bytes() const { return bytes_; }
 
 private:
-    void put(QStringView field) {
-        const qint64 size = field.size();
-        hash_.addData(QByteArrayView(reinterpret_cast<const char*>(&size), sizeof size));
-        hash_.addData(QByteArrayView(reinterpret_cast<const char*>(field.utf16()), field.size() * 2));
+    void put(QByteArrayView bytes) { // many small pieces: hashing each on its own takes several times as long
+        bytes_ += bytes.size();
+        waiting_ += bytes;
+        if (waiting_.size() >= 32 * 1024) flush();
+    }
+    void flush() {
+        hash_.addData(waiting_);
+        waiting_.resize(0); // keeps the memory
     }
     QCryptographicHash hash_{QCryptographicHash::Sha256};
+    QByteArray waiting_;
+    qint64 bytes_{};
     bool inText_{};
+};
+
+// What rewrite() put into a document on purpose, so that the second walk can tell it from everything else.
+struct Added {
+    bool description{};                  // the first one is new and holds nothing but `properties`
+    unsigned properties{};               // that may be in it
+    struct Declaration { int description{}, space{}; QString prefix; };
+    std::vector<Declaration> declarations;
 };
 
 // Reads a whole document. The parser and the lexer go through it side by side and have to agree on every tag, so a byte
 // range always belongs to the name the parser reported.
 class Walker {
 public:
-    Walker(QByteArrayView text, unsigned ignored, bool added, const std::stop_token& cancel)
-        : text_(text), ignored_(ignored), added_(added), cancel_(cancel), lexer_(text), xml_(QUtf8StringView(text.data(), text.size())) {
+    // Without `digests` it only reads: that is all read() needs, and takes half the time.
+    Walker(QByteArrayView text, bool digests, const Added& added, const std::stop_token& cancel)
+        : text_(text), added_(added), addedDescription_(added.description), cancel_(cancel), lexer_(text), xml_(QUtf8StringView(text.data(), text.size())) {
         xml_.setEntityExpansionLimit(0);
+        if (digests) digests_.emplace();
     }
     Document run() {
-        if (out_.refusal = screen(text_, cancel_); out_.refusal != Refusal::None) return std::move(out_);
+        if (out_.refusal = screen(text_, cancel_, out_.work); out_.refusal != Refusal::None) return std::move(out_);
         Span root;
-        for (unsigned count = 0; !xml_.atEnd(); ++count) {
-            if (count % 256 == 0 && cancel_.stop_requested()) return refuse(Refusal::Cancelled);
+        while (!xml_.atEnd()) {
+            if (cancel_.stop_requested()) return refuse(Refusal::Cancelled);
             const auto type = xml_.readNext();
             if (type == QXmlStreamReader::DTD) return refuse(Refusal::Doctype);
             if (type == QXmlStreamReader::StartElement) {
@@ -317,19 +352,24 @@ public:
         if (xml_.hasError()) return refuse(Refusal::Malformed);
         if (!rdf_) return refuse(Refusal::NotXmp);
         findPadding(root);
-        digest_.raw(text_.first(root.begin));
-        digest_.raw(text_.sliced(root.end, out_.padding.begin - root.end));
-        for (qsizetype i = out_.padding.begin; i < out_.padding.end; ++i) // the number of spaces may change, nothing else
-            if (text_[i] != ' ') digest_.raw(text_.sliced(i, 1));
-        digest_.raw(text_.sliced(out_.padding.end));
-        out_.digest = digest_.result();
+        if (digests_) {
+            Digest& rest = digests_->back();
+            rest.raw(text_.first(root.begin));
+            // The number of spaces in the padding may change, nothing else.
+            const QByteArray padding = text_.sliced(out_.padding.begin, out_.padding.end - out_.padding.begin).toByteArray().replace(' ', QByteArrayView());
+            rest.raw(text_.sliced(root.end, out_.padding.begin - root.end).toByteArray() + padding + text_.sliced(out_.padding.end).toByteArray());
+            for (unsigned i = 0; i < kProperties; ++i) out_.digests[i] = (*digests_)[i].result();
+            out_.digest = rest.result();
+            for (const Digest& digest : *digests_) out_.work += digest.bytes();
+        }
         return std::move(out_);
     }
 
 private:
-    static Document refuse(Refusal refusal) {
+    Document refuse(Refusal refusal) const {
         Document none;
         none.refusal = refusal;
+        none.work = out_.work;
         return none;
     }
     void findPadding(Span root) {
@@ -368,23 +408,28 @@ private:
                 inRdf_ = true;
                 out_.rdfIsEmptyTag = tag_.piece == Piece::Empty;
                 out_.rdfName = xml_.qualifiedName().toUtf8();
-                out_.inRdf = placeIn(lexer_, tag_, bindings_, true);
+                out_.inRdf = placeIn(lexer_, tag_);
+                findPrefixes(out_.inRdf, bindings_, out_.work);
                 out_.inRdf.at = tag_.end;
                 out_.inRdf.separator = " ";
             }
         }
-        if (skipping()) return;
+        if (!digests_ || hidden_) return;
         const bool described = inDescription_ && depth_ == rdf_ + 1;
-        digest_.add('<', {xml_.namespaceUri(), xml_.qualifiedName()});
+        const QString number = described || depth_ == rdf_ + 2 ? QString::number(descriptions_) : QString();
+        Digest& digest = digestHere();
+        if (open_ != NoProperty && depth_ == rdf_ + 2) digest.add('p', {number}); // which description holds it
+        digest.add('<', {xml_.qualifiedName()});
         for (const auto& d : xml_.namespaceDeclarations())
-            if (!isSpaceUri(d.namespaceUri())) digest_.add('n', {d.prefix(), d.namespaceUri()});
+            if (!described || !wasAdded(d)) digest.add('n', {d.prefix(), d.namespaceUri()});
         for (const auto& a : xml_.attributes()) {
             const Property property = described ? propertyOf(a.namespaceUri(), a.name()) : NoProperty;
-            if (property == NoProperty || !(ignored_ & bit(property))) digest_.add('a', {a.namespaceUri(), a.qualifiedName(), a.value()});
+            if (property == NoProperty) digest.add('a', {a.qualifiedName(), a.value()});
+            else (*digests_)[property].add('a', {number, a.qualifiedName(), a.value()});
         }
     }
     void end() {
-        if (!skipping()) digest_.add('>', {});
+        if (digests_ && !hidden_) digestHere().add('>', {});
         hidden_ = false; // it has no content
         if (open_ != NoProperty) {
             Occurrence& now = out_.found.back();
@@ -415,31 +460,46 @@ private:
                 now.simple = false;
             }
         }
-        if (skipping() || depth_ == 0) return; // around the root, run() takes the bytes themselves
-        if (type == QXmlStreamReader::Characters && !xml_.isCDATA()) digest_.text(xml_.text());
-        else if (type == QXmlStreamReader::Characters) digest_.add('c', {xml_.text()});
-        else if (type == QXmlStreamReader::Comment) digest_.add('!', {xml_.text()});
-        else digest_.add('?', {xml_.processingInstructionTarget(), xml_.processingInstructionData(), xml_.text()});
+        if (!digests_ || hidden_ || depth_ == 0) return; // around the root, run() takes the bytes themselves
+        if (type == QXmlStreamReader::Characters && !xml_.isCDATA()) digestHere().text(xml_.text());
+        else if (type == QXmlStreamReader::Characters) digestHere().add('c', {xml_.text()});
+        else if (type == QXmlStreamReader::Comment) digestHere().add('!', {xml_.text()});
+        else digestHere().add('?', {xml_.processingInstructionTarget(), xml_.processingInstructionData(), xml_.text()});
     }
-    bool skipping() const { return hidden_ || (open_ != NoProperty && (ignored_ & bit(open_))); }
+    Digest& digestHere() { return (*digests_)[open_]; } // NoProperty is the last one, for the rest
+    bool wasAdded(const QXmlStreamNamespaceDeclaration& d) const {
+        return std::any_of(added_.declarations.begin(), added_.declarations.end(), [&](const Added::Declaration& a) {
+            return a.description == descriptions_ && a.prefix == d.prefix() && kSpaceUris[a.space] == d.namespaceUri(); });
+    }
 
     void startDescription() {
         inDescription_ = true;
         const auto attributes = xml_.attributes();
-        if (std::exchange(added_, false)) { // rewrite() put this one in: it holds nothing but the edit
+        if (std::exchange(addedDescription_, false)) { // rewrite() put this one in: it holds nothing but the edit
             hidden_ = true;
             if (tag_.piece != Piece::Empty) blockEdits(Refusal::UnsupportedForm);
             for (const auto& a : attributes) {
                 const Property property = propertyOf(a.namespaceUri(), a.name());
-                if (property == NoProperty ? !a.value().isEmpty() || a.name() != QLatin1StringView("about") : !(ignored_ & bit(property))) blockEdits(Refusal::UnsupportedForm);
+                if (property == NoProperty ? !a.value().isEmpty() || a.name() != QLatin1StringView("about") : !(added_.properties & bit(property))) blockEdits(Refusal::UnsupportedForm);
             }
+        } else {
+            ++descriptions_;
         }
-        // A later description sees other prefixes than the first only if it declares some.
-        if (!out_.first || (!(out_.withPrefix[0] && out_.withPrefix[1] && out_.withPrefix[2]) && !xml_.namespaceDeclarations().isEmpty())) {
-            const Place place = placeIn(lexer_, tag_, bindings_, !out_.first);
-            if (!out_.first) out_.first = place;
+        // Later descriptions see the same prefixes from outside, so only their own declarations can add one.
+        if (!out_.first) {
+            out_.first = placeIn(lexer_, tag_);
+            out_.first->description = descriptions_;
+            findPrefixes(*out_.first, bindings_, out_.work);
             for (int i = 0; i < kSpaces; ++i)
-                if (!out_.withPrefix[i] && !place.prefixes[i].isEmpty()) out_.withPrefix[i] = place;
+                if (!out_.first->prefixes[i].isEmpty()) out_.withPrefix[i] = out_.first;
+        } else {
+            for (const auto& d : xml_.namespaceDeclarations()) {
+                const auto space = std::find(std::begin(kSpaceUris), std::end(kSpaceUris), d.namespaceUri()) - std::begin(kSpaceUris);
+                if (space == kSpaces || d.prefix().isEmpty() || out_.withPrefix[space]) continue;
+                out_.withPrefix[space] = placeIn(lexer_, tag_);
+                out_.withPrefix[space]->description = descriptions_;
+                out_.withPrefix[space]->prefixes[space] = d.prefix().toUtf8();
+            }
         }
         for (const auto& a : attributes) {
             // Older files write `about` without a prefix.
@@ -492,29 +552,29 @@ private:
     }
 
     QByteArrayView text_;
-    unsigned ignored_;
-    bool added_;     // the first description is one that rewrite() added
+    const Added& added_;
+    bool addedDescription_;  // the next description is the one that rewrite() added
     bool hidden_{};  // the parser is at that one
     const std::stop_token& cancel_;
     Lexer lexer_;
     QXmlStreamReader xml_;
     Document out_;
-    Digest digest_;
+    std::optional<std::array<Digest, kProperties + 1>> digests_; // one for each property, and one for the rest
     Token tag_;
     std::vector<Binding> bindings_;
     QString about_;
-    int depth_{}, rdf_{};
+    int depth_{}, rdf_{}, descriptions_{};
     bool closed_{}, meta_{}, inRdf_{}, inDescription_{};
     Property open_{NoProperty};
 };
 
-Document walk(const QByteArray& bytes, unsigned ignored, const std::stop_token& cancel, bool added = false) {
+Document walk(const QByteArray& bytes, bool digests, const std::stop_token& cancel, const Added& added = {}) {
     Document refused;
     if (bytes.size() > kMaxBytes) refused.refusal = Refusal::TooLarge;
     else if (bytes.startsWith("\xFF\xFE") || bytes.startsWith("\xFE\xFF") || bytes.startsWith(QByteArrayView("<\0", 2)) || bytes.startsWith('\0'))
         refused.refusal = Refusal::Encoding; // UTF-16 or UTF-32, with or without a byte order mark
     if (refused.refusal != Refusal::None) return refused;
-    return Walker(QByteArrayView(bytes).sliced(bytes.startsWith(kBom) ? kBom.size() : 0), ignored, added, cancel).run();
+    return Walker(QByteArrayView(bytes).sliced(bytes.startsWith(kBom) ? kBom.size() : 0), digests, added, cancel).run();
 }
 
 std::optional<int> wholeNumber(const QString& text, int low, int high) {
@@ -529,42 +589,79 @@ std::optional<Label> darktableColor(const QString& item) {
 }
 
 struct State {
-    std::optional<int> rating, pick, kept;
+    std::optional<int> rating, pick; // a value of 0 or more beats a -1 beside it: a contradiction never rejects
+    bool minusRating{}, minusPick{}; // there is a -1 somewhere
+    bool unclear{};                  // a rating or a pick that can't be read
+    bool ours{};                     // RatingBeforeReject is there, so the rejection was made here
+    int kept{};                      // what it says, 0 if that is nothing useful
+    Flag flag{Flag::None};
+    int stars{};                     // the photo's stars: those a rating of -1 hides, too
     QString label;
     bool listed{}; // darktable's list has a color
     bool conflicting{};
 };
+// The rules for rejected photos (the handoff has them as a table). Deleting rejects relies on them, so whatever is
+// doubtful is not rejected.
+void judge(State& state, bool good) {
+    const bool minus = state.rating == -1;
+    state.stars = minus ? state.kept : state.rating.value_or(0);
+    // Two ratings, one of them -1; a mark nobody can read; or a "good" beside a rejecting pick.
+    const bool doubtful = (state.minusRating && !minus) || state.unclear || (state.minusPick && good);
+    bool rejected = false;
+    if (minus) rejected = state.pick.value_or(-1) == -1;           // a pick of 0 or 1 says it was lifted
+    else if (state.pick == -1) rejected = !state.ours;             // ours, and rated since by another program: lifted
+    if (doubtful) rejected = false;
+    if ((state.minusRating || state.pick == -1) && !rejected && (minus || !state.ours || doubtful)) state.conflicting = true;
+    state.flag = rejected ? Flag::Reject : state.pick == 1 ? Flag::Pick : Flag::None;
+}
 State stateOf(const Document& document) {
     State state;
     std::optional<QString> label;
     std::optional<Label> listed;
-    const auto keep = [&](auto& kept, const auto& value) {
+    std::optional<int> kept;
+    bool good = false;
+    const auto keep = [&](auto& first, const auto& value) {
         if (!value) return;
-        if (!kept) kept = value;
-        else if (*kept != *value) state.conflicting = true;
+        if (!first) first = value;
+        else if (*first != *value) state.conflicting = true;
+    };
+    const auto number = [&](const Occurrence& o, int high, std::optional<int>& first, bool& minus) {
+        const auto value = o.simple ? wholeNumber(o.text, -1, high) : std::nullopt;
+        if (!value) state.unclear = true;
+        else if (*value == -1) minus = true;
+        else keep(first, value);
     };
     for (const Occurrence& o : document.found) {
         if (o.property == ColorList) for (const QString& item : o.items) keep(listed, darktableColor(item));
+        if (o.property == Rating) number(o, 5, state.rating, state.minusRating);
+        if (o.property == Pick) number(o, 1, state.pick, state.minusPick);
+        if (o.property == Kept) {
+            state.ours = state.ours || !o.simple || !o.text.trimmed().isEmpty();
+            if (!kept && o.simple) kept = wholeNumber(o.text, 0, 5);
+        }
         if (!o.simple) continue;
-        if (o.property == Rating) keep(state.rating, wholeNumber(o.text, -1, 5));
-        if (o.property == Pick) keep(state.pick, wholeNumber(o.text, -1, 1));
-        if (o.property == Kept && !state.kept) state.kept = wholeNumber(o.text, 1, 5);
+        if (o.property == Good) good = good || o.text.trimmed().compare(QLatin1StringView("true"), Qt::CaseInsensitive) == 0;
         if (o.property == LabelName) keep(label, std::optional(o.text.trimmed()));
     }
-    if (state.rating != -1) state.kept.reset(); // another program has changed the rating since: its value wins
+    if (state.minusRating && state.rating) state.conflicting = true;
+    if (state.minusPick && state.pick) state.conflicting = true;
+    if (state.minusRating && !state.rating) state.rating = -1;
+    if (state.minusPick && !state.pick) state.pick = -1;
+    state.kept = kept.value_or(0);
+    judge(state, good);
     state.listed = listed.has_value();
     state.label = label.value_or(QString());
     // darktable reads xmp:Label first and its own list only if that is missing or empty. So does this.
     if (listed && state.label.isEmpty()) state.label = labelText(*listed);
     else if (listed && labelFromText(state.label) != *listed) state.conflicting = true;
-    if (state.rating == -1 && state.pick == 1) state.conflicting = true;
     return state;
 }
 Marks marksOf(const State& state) {
     Marks marks;
-    marks.stars = std::max(0, state.rating.value_or(0));
-    marks.flag = state.rating == -1 || state.pick == -1 ? Flag::Reject : state.pick == 1 ? Flag::Pick : Flag::None;
-    marks.starsBeforeReject = state.kept.value_or(0);
+    const bool hidden = state.flag == Flag::Reject && state.rating == -1;
+    marks.stars = hidden ? 0 : state.stars;
+    marks.flag = state.flag;
+    marks.starsBeforeReject = hidden ? state.stars : 0;
     marks.labelText = state.label;
     marks.label = labelFromText(state.label);
     return marks;
@@ -580,37 +677,62 @@ struct Assignment { Property property; std::optional<QString> text; };
 using Plan = std::vector<Assignment>;
 Plan planOf(const Edit& edit, const State& now, const Document& document) {
     const auto has = [&](Property p) { return std::any_of(document.found.begin(), document.found.end(), [&](const Occurrence& o) { return o.property == p; }); };
+    const auto simple = [&](unsigned properties) {
+        return std::all_of(document.found.begin(), document.found.end(), [&](const Occurrence& o) { return o.simple || !(properties & bit(o.property)); }); };
     Plan plan;
     const auto set = [&](Property p, const QString& text) { plan.push_back({p, text}); };
-    std::optional<int> rating = edit.stars, kept;
+    const auto remove = [&](Property p) { if (has(p)) plan.push_back({p, std::nullopt}); };
+    const auto endPick = [&] { // of a rejection, or of a pick
+        const int pick = edit.flag ? 0 : std::max(0, now.pick.value_or(0));
+        set(Pick, QString::number(pick));
+        if (pick == 0) remove(Good);
+    };
     if (edit.flag == Flag::Reject) {
-        if (!edit.stars) kept = now.rating == -1 ? now.kept : now.rating;
-        rating = -1;
-    } else if (!edit.stars && now.rating == -1) {
-        if (edit.flag) rating = now.kept.value_or(0);
-        else kept = now.kept;
-    }
-    if (rating) set(Rating, QString::number(*rating));
-    // Every write leaves our property right: there while it is needed, gone when it isn't.
-    if (kept.value_or(0) > 0) set(Kept, QString::number(*kept));
-    else if (has(Kept)) plan.push_back({Kept, std::nullopt});
-
-    if (edit.flag == Flag::Pick || edit.flag == Flag::Reject) {
-        const bool pick = edit.flag == Flag::Pick;
-        set(Pick, pick ? QStringLiteral("1") : QStringLiteral("-1"));
-        set(Good, pick ? QStringLiteral("true") : QStringLiteral("false"));
-    } else if ((edit.flag && has(Pick)) || (edit.stars && now.rating == -1 && now.pick == -1)) {
-        set(Pick, QStringLiteral("0"));
-        plan.push_back({Good, std::nullopt});
+        set(Rating, QStringLiteral("-1"));
+        set(Pick, QStringLiteral("-1"));
+        set(Good, QStringLiteral("false"));
+        set(Kept, QString::number(edit.stars.value_or(now.stars))); // always, also 0: it says that the rejection is ours
+    } else if (edit.stars || edit.flag) {
+        if (edit.stars || now.minusRating) set(Rating, QString::number(edit.stars.value_or(now.stars)));
+        if (edit.flag == Flag::Pick) {
+            set(Pick, QStringLiteral("1"));
+            set(Good, QStringLiteral("true"));
+        } else if (now.minusPick || (edit.flag && has(Pick))) {
+            endPick();
+        }
+        remove(Kept);
+    } else if (has(Kept) && !now.minusRating && !now.unclear && simple(bit(Kept) | bit(Pick) | bit(Good))) {
+        // Another program has rated the photo since we rejected it. Both go together: the pick alone would reject it again.
+        if (now.minusPick) endPick();
+        remove(Kept);
     }
     if (edit.label) {
-        plan.push_back({LabelName, edit.label->isEmpty() ? std::nullopt : edit.label});
+        if (edit.label->isEmpty()) remove(LabelName);
+        else set(LabelName, *edit.label);
         if (now.listed) { // left alone, it would bring the old color back in darktable
             const auto index = std::find(kDarktableColors.begin(), kDarktableColors.end(), labelFromText(*edit.label));
             set(ColorList, index == kDarktableColors.end() ? QString() : QString::number(index - kDarktableColors.begin()));
         }
     }
     return plan;
+}
+// What the edited document has to say, whatever the plan was.
+Marks expectedAfter(const Edit& edit, const State& now) {
+    Marks marks = marksOf(now);
+    if (edit.flag == Flag::Reject) {
+        marks.starsBeforeReject = edit.stars.value_or(now.stars);
+        marks.stars = 0;
+        marks.flag = Flag::Reject;
+    } else if (edit.stars || edit.flag) {
+        marks.stars = edit.stars.value_or(now.stars);
+        marks.starsBeforeReject = 0;
+        marks.flag = edit.flag.value_or(marks.flag == Flag::Reject ? Flag::None : marks.flag);
+    }
+    if (edit.label) {
+        marks.labelText = *edit.label;
+        marks.label = labelFromText(*edit.label);
+    }
+    return marks;
 }
 bool holds(const Occurrence& o, const QString& text) {
     if (o.property == ColorList) return o.items.isEmpty() || (o.items.size() == 1 && o.items.first().trimmed() == text); // empty says nothing
@@ -627,7 +749,14 @@ void replaceValue(const Occurrence& o, const QString& text, std::vector<Splice>&
     else if (o.emptyTag) splices.push_back({{o.whole.end - 2, o.whole.end}, ">" + value + "</" + o.name + ">"}); // the /> of <a/>
     else splices.push_back({o.value, value});
 }
-void addProperties(const Plan& missing, const Document& document, std::vector<Splice>& splices) {
+void removeProperty(const Occurrence& o, QByteArrayView text, std::vector<Splice>& splices) {
+    // Between a CR and an LF, or between ]] and >, an element keeps two characters apart that mean something else together.
+    // There it stays, without a value, which every reader takes as none.
+    const bool stays = !o.attribute && o.whole.begin > 0 && (text[o.whole.begin - 1] == '\r' || text[o.whole.begin - 1] == ']');
+    if (!stays) splices.push_back({o.whole, {}});
+    else if (!o.text.isEmpty()) splices.push_back({o.value, {}});
+}
+void addProperties(const Plan& missing, const Document& document, std::vector<Splice>& splices, Added& log) {
     for (int i = 0; i < kSpaces; ++i) {
         const Place& place = document.withPrefix[i] ? *document.withPrefix[i] : *document.first;
         QByteArray prefix = place.prefixes[i], added;
@@ -635,12 +764,19 @@ void addProperties(const Plan& missing, const Document& document, std::vector<Sp
             if (kNames[change.property].uri != kSpaceUris[i]) continue;
             if (prefix.isEmpty()) {
                 prefix = place.unused[i];
+                log.declarations.push_back({place.description, i, QString::fromUtf8(prefix)});
                 added += place.separator + "xmlns:" + prefix + "=\"" + QByteArray(kSpaceUris[i].data()) + '"';
             }
             added += place.separator + prefix + ':' + QByteArray(kNames[change.property].name.data()) + "=\"" + escaped(*change.text) + '"';
         }
         if (!added.isEmpty()) splices.push_back({{place.at, place.at}, added});
     }
+}
+// Whether a and b agree on everything but the values of the properties in `changed`.
+bool sameButFor(unsigned changed, const Document& a, const Document& b) {
+    for (unsigned i = 0; i < kProperties; ++i)
+        if (!(changed & bit(Property(i))) && a.digests[i] != b.digests[i]) return false;
+    return a.digest == b.digest;
 }
 // Puts what addProperties() made for the inside of a tag into a description of its own.
 Splice newDescription(const Document& document, const std::vector<Splice>& attributes) {
@@ -685,7 +821,8 @@ const char* refusalName(Refusal refusal) {
     case Refusal::TooManyElements: return "too-many-elements";
     case Refusal::TooManyAttributes: return "too-many-attributes";
     case Refusal::ValueTooLong: return "value-too-long";
-    case Refusal::TooManyNamespaces: return "too-many-namespaces";
+    case Refusal::NameTooLong: return "name-too-long";
+    case Refusal::TooComplex: return "too-complex";
     case Refusal::Doctype: return "doctype";
     case Refusal::Entity: return "entity";
     case Refusal::ProcessingInstruction: return "processing-instruction";
@@ -725,14 +862,15 @@ Label labelFromText(const QString& text) {
 ReadResult read(const QByteArray& document, std::stop_token cancel) {
     ReadResult result;
     if (document.isEmpty()) return result;
-    const Document parsed = walk(document, 0, cancel);
+    const Document parsed = walk(document, false, cancel);
     result.refusal = parsed.refusal;
+    result.work = parsed.work;
     result.editRefusal = parsed.refusal != Refusal::None ? parsed.refusal : parsed.editRefusal;
     if (parsed.refusal != Refusal::None) return result;
     const State state = stateOf(parsed);
     result.marks = marksOf(state);
     result.hasStars = state.rating.has_value();
-    result.hasFlag = state.pick.has_value() || state.rating == -1;
+    result.hasFlag = state.pick.has_value() || state.minusRating;
     result.hasLabel = !state.label.isEmpty();
     result.conflicting = state.conflicting;
     return result;
@@ -741,44 +879,50 @@ ReadResult read(const QByteArray& document, std::stop_token cancel) {
 RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_token cancel) {
     RewriteResult result;
     const auto refuse = [](Refusal refusal) { RewriteResult none; none.refusal = refusal; return none; };
-    if (edit.stars && (*edit.stars < 0 || *edit.stars > 5 || (*edit.stars > 0 && edit.flag == Flag::Reject))) return refuse(Refusal::InvalidEdit);
+    if (edit.stars && (*edit.stars < 0 || *edit.stars > 5)) return refuse(Refusal::InvalidEdit);
     if (edit.label && !validLabel(*edit.label)) return refuse(Refusal::InvalidEdit);
 
     result.created = document.isEmpty();
     const QByteArray source = result.created ? QByteArray(kNewDocument) : document;
-    unsigned touched = bit(Kept);
-    if (edit.stars || edit.flag) touched |= bit(Rating) | bit(Pick) | bit(Good);
-    if (edit.label) touched |= bit(LabelName) | bit(ColorList);
-    Document before = walk(source, touched, cancel);
+    unsigned needed = 0; // what has to be in a form this engine can edit
+    if (edit.stars || edit.flag) needed |= bit(Rating) | bit(Pick) | bit(Good) | bit(Kept);
+    if (edit.label) needed |= bit(LabelName) | bit(ColorList);
+    Document before = walk(source, true, cancel);
     if (before.refusal != Refusal::None) return refuse(before.refusal);
     if (before.editRefusal != Refusal::None) return refuse(before.editRefusal);
     for (const Occurrence& o : before.found)
-        if ((touched & bit(o.property)) && !o.simple) return refuse(Refusal::UnsupportedForm);
+        if ((needed & bit(o.property)) && !o.simple) return refuse(Refusal::UnsupportedForm);
     const State state = stateOf(before);
     result.before = result.after = marksOf(state);
+    result.work = before.work;
 
     // Every place that holds a property gets the new value, so no program finds an old one.
     const Plan plan = planOf(edit, state, before);
+    unsigned changes = 0;
+    for (const Assignment& change : plan) changes |= bit(change.property);
     std::vector<Splice> splices;
     Plan missing;
+    Added added;
+    added.properties = changes;
+    const qsizetype bom = source.startsWith(kBom) ? kBom.size() : 0;
     for (const Assignment& change : plan) {
         bool present = false;
         for (const Occurrence& o : before.found) {
             if (o.property != change.property) continue;
             present = true;
-            if (!change.text) splices.push_back({o.whole, {}});
+            if (!change.text) removeProperty(o, QByteArrayView(source).sliced(bom), splices);
             else if (!holds(o, *change.text)) replaceValue(o, *change.text, splices);
         }
         if (!present && change.text) missing.push_back(change);
     }
-    const bool addsDescription = !before.first && !missing.empty();
-    if (addsDescription) {
+    if (!before.first && !missing.empty()) {
+        added.description = true;
         before.first = before.inRdf;
         std::vector<Splice> attributes;
-        addProperties(missing, before, attributes);
+        addProperties(missing, before, attributes, added);
         splices.push_back(newDescription(before, attributes));
     } else {
-        addProperties(missing, before, splices);
+        addProperties(missing, before, splices, added);
     }
     if (splices.empty()) {
         result.created = false;
@@ -786,7 +930,6 @@ RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_to
         return result;
     }
 
-    const qsizetype bom = source.startsWith(kBom) ? kBom.size() : 0;
     adjustPadding(QByteArrayView(source).sliced(bom), before.padding, splices);
     std::stable_sort(splices.begin(), splices.end(), [](const Splice& a, const Splice& b) { return a.at.begin < b.at.begin; });
     qsizetype copied = 0;
@@ -799,22 +942,32 @@ RewriteResult rewrite(const QByteArray& document, const Edit& edit, std::stop_to
     result.bytes += QByteArrayView(source).sliced(copied);
 
     // Nothing is returned that this engine could not read back, that lacks the edit, or that lost anything else.
-    const Document after = walk(result.bytes, touched, cancel, addsDescription);
+    const Document after = walk(result.bytes, true, cancel, added);
+    result.work += after.work;
     switch (after.refusal) {
     case Refusal::None: break;
-    case Refusal::Cancelled: case Refusal::TooLarge: case Refusal::TooManyAttributes: case Refusal::TooManyNamespaces: return refuse(after.refusal);
+    case Refusal::Cancelled: case Refusal::TooLarge: case Refusal::TooManyElements: case Refusal::TooManyAttributes: case Refusal::TooComplex: return refuse(after.refusal);
     default: return refuse(Refusal::VerificationFailed);
     }
-    if (after.digest != before.digest || after.editRefusal != Refusal::None) return refuse(Refusal::VerificationFailed);
+    if (!sameButFor(changes, before, after) || after.editRefusal != Refusal::None) return refuse(Refusal::VerificationFailed);
     for (const Assignment& change : plan) {
         const auto count = std::count_if(after.found.begin(), after.found.end(), [&](const Occurrence& o) { return o.property == change.property; });
         const bool right = std::all_of(after.found.begin(), after.found.end(), [&](const Occurrence& o) {
-            return o.property != change.property || (change.text && o.simple && holds(o, *change.text)); });
+            return o.property != change.property || (o.simple && (change.text ? holds(o, *change.text) : !o.attribute && o.text.isEmpty())); });
         if (!right || (change.text && count == 0)) return refuse(Refusal::VerificationFailed);
     }
     result.after = marksOf(stateOf(after));
+    if (result.after != expectedAfter(edit, state)) return refuse(Refusal::VerificationFailed);
     result.changed = true;
     return result;
+}
+
+bool detail::differOnlyIn(const QStringList& properties, const QByteArray& before, const QByteArray& after) {
+    unsigned changed = 0;
+    for (unsigned i = 0; i < kProperties; ++i)
+        if (properties.contains(kNames[i].name)) changed |= bit(Property(i));
+    const Document a = walk(before, true, {}), b = walk(after, true, {});
+    return a.refusal == Refusal::None && b.refusal == Refusal::None && sameButFor(changed, a, b);
 }
 
 Fingerprint fingerprint(const QByteArray& document, qint64 modified) {
@@ -838,20 +991,38 @@ QString stemOf(const QString& name) { // as ASSET-GROUP splits it: up to the las
     const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
     return dot > 0 ? name.first(dot) : name;
 }
+// Whether a file of this name may have a sidecar of its own: what ASSET-GROUP puts in a group and what the viewer opens.
+// A list of its own, because this library links nothing of the viewer; everyPhotoFormatOwnsItsFullName compares them.
+bool namesAPhoto(const QString& name) {
+    static constexpr QLatin1StringView kExtensions[] = {
+        QLatin1StringView("jpg"), QLatin1StringView("jpeg"), QLatin1StringView("heic"), QLatin1StringView("heif"), QLatin1StringView("avif"),
+        QLatin1StringView("jxl"), QLatin1StringView("tif"), QLatin1StringView("tiff"), QLatin1StringView("png"), QLatin1StringView("apng"),
+        QLatin1StringView("webp"), QLatin1StringView("gif"), QLatin1StringView("bmp"), QLatin1StringView("tga"), QLatin1StringView("mov"),
+        QLatin1StringView("mp4"), QLatin1StringView("dng"), QLatin1StringView("cr2"), QLatin1StringView("cr3"), QLatin1StringView("nef"),
+        QLatin1StringView("nrw"), QLatin1StringView("arw"), QLatin1StringView("sr2"), QLatin1StringView("raf"), QLatin1StringView("orf"),
+        QLatin1StringView("rw2"), QLatin1StringView("pef"), QLatin1StringView("iiq")};
+    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+    return dot > 0 && std::any_of(std::begin(kExtensions), std::end(kExtensions),
+        [&](QLatin1StringView e) { return QStringView(name).sliced(dot + 1).compare(e, Qt::CaseInsensitive) == 0; });
+}
 }
 
-SidecarChoice sidecarsOf(const assets::Member& photo, const assets::GroupingSnapshot& folder) {
+SidecarChoice sidecarsOf(const assets::Member& photo, const assets::GroupingSnapshot& folder, bool truncated) {
     const auto key = [&](const QString& name) { return folder.caseSensitive ? name : name.toCaseFolded(); };
     const QString name = key(nameOf(photo.path)), stem = key(stemOf(nameOf(photo.path)));
     SidecarChoice choice;
     std::vector<std::filesystem::path> plain;
-    bool ownsStem = photo.role == assets::Role::Raw || photo.role == assets::Role::Rendered;
+    // IMG.CR2.xmp describes IMG.CR2, so IMG.CR2.jpg can neither read nor create it, whether or not the RAW is there.
+    const bool stemIsAPhoto = namesAPhoto(stem);
+    bool ownsStem = !stemIsAPhoto && (photo.role == assets::Role::Raw || photo.role == assets::Role::Rendered);
+    // A snapshot leaves out files that stand alone and formats it doesn't group, so it can't always say.
+    choice.incomplete = truncated || photo.role == assets::Role::Other;
     for (const assets::Group& group : folder.groups) {
         const auto has = [&](assets::GroupFlag flag) { return (group.flags & std::uint32_t(flag)) != 0; };
         choice.incomplete = choice.incomplete || has(assets::GroupFlag::Incomplete);
         const bool member = std::any_of(group.members.begin(), group.members.end(),
             [&](const assets::Member& m) { return m.role != assets::Role::Sidecar && key(nameOf(m.path)) == name; });
-        const bool usable = member && !has(assets::GroupFlag::Collision) && !has(assets::GroupFlag::AmbiguousSidecar);
+        const bool usable = member && !stemIsAPhoto && !has(assets::GroupFlag::Collision) && !has(assets::GroupFlag::AmbiguousSidecar);
         for (const assets::Member& m : group.members) {
             if (m.role != assets::Role::Sidecar) continue;
             const QString described = key(stemOf(nameOf(m.path)));
