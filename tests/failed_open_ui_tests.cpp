@@ -574,6 +574,7 @@ private slots:
         bool opened = false; const auto watch = connect(&h.viewer, &ViewerController::stateChanged, h.window, [&] { opened |= h.viewer.loading(); });
         for (const auto& [name, kind] : {std::pair{"a-folder", "folder"}, std::pair{"notes.txt", "unsupported"}}) {
             pointAt(name); QTRY_COMPARE_WITH_TIMEOUT(state(), QString(kind), 10000);
+            QTRY_VERIFY2_WITH_TIMEOUT(h.window->property("cursorKey").toString().endsWith(name), name, 10000); // the window has seen the move
             QVERIFY2(!notice->isVisible(), name); QCOMPARE(h.viewer.filePath(), QFileInfo(folder.bad).absoluteFilePath());
             pointAt("p2.png"); QTRY_VERIFY2_WITH_TIMEOUT(notice->isVisible(), name, 10000);
             QTest::qWait(400); // sleep-ok: asserts that coming back does not open the photo again, past the preview's 120 ms delay
