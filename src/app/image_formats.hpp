@@ -81,36 +81,28 @@ inline bool selectFormat(QImageReader& reader, QIODevice& source) {
 }
 
 // Reads the first picture; the reader goes on behind it. The canvas of an animated WebP file is transparent where no
-// frame covers it. The reader does that for files that say they have alpha. Another file whose first frame doesn't cover
-// the canvas is read again as if it said so. For that, an animated file is read into memory once, and the reader gets those
-// bytes only, so the second time can't fail. The copy must outlive the reader's use of it. If the file can't be read,
-// there is no picture, and the reader has no device any more.
+// frame covers it. The reader does that only for files that say they have alpha. So if the first frame doesn't cover the
+// canvas, what was read is dropped, and the file is read again from a copy in memory that says so. The copy must outlive
+// the reader's use of it. If that fails, there is no picture, and the reader has no device any more.
 inline QImage readFirstPicture(QImageReader& reader, QBuffer& copy) {
     if (reader.format() != "webp" || !reader.supportsAnimation()) return reader.read();
     const QSize size = reader.size();
-    QIODevice& source = *reader.device();
-    QByteArray bytes = source.seek(0) ? source.readAll() : QByteArray();
-    if (bytes.isEmpty() || bytes.size() != source.size()) bytes.clear();
-    const auto start = [&] {
-        copy.close();
-        copy.setData(bytes);
-        copy.open(QIODevice::ReadOnly);
-        reader.setDevice(&copy);
-        reader.setFormat("webp");
-    };
-    start();
-    if (bytes.isEmpty() || reader.size() != size) {
-        reader.setDevice(nullptr);
-        return {};
-    }
     QImage first = reader.read();
     if (!first.isNull() && reader.currentImageRect() == QRect(QPoint(), size)) return first;
-    constexpr char animated = 0x02, alpha = 0x10; // RIFF, size, WEBP, VP8X, size, flags
-    if (bytes.size() < 21 || bytes.mid(12, 4) != "VP8X" || !(bytes[20] & animated) || (bytes[20] & alpha)) return first;
     first = {};
-    bytes[20] = char(bytes[20] | alpha);
-    start();
-    return reader.read();
+    QIODevice& source = *reader.device();
+    copy.setData(source.seek(0) ? source.readAll() : QByteArray());
+    QByteArray& bytes = copy.buffer(); // RIFF, size, WEBP, VP8X, size, flags
+    constexpr char animated = 0x02, alpha = 0x10;
+    const bool animation = bytes.size() > 20 && bytes.mid(12, 4) == "VP8X" && (bytes[20] & animated);
+    if (animation) bytes[20] = char(bytes[20] | alpha);
+    if (animation && copy.open(QIODevice::ReadOnly)) {
+        reader.setDevice(&copy);
+        reader.setFormat("webp");
+        if (reader.size() == size) return reader.read();
+    }
+    reader.setDevice(nullptr);
+    return {};
 }
 
 // Reads the picture of a reader that selectFormat set up. Use it in place of QImageReader::read, except where only
@@ -122,7 +114,7 @@ inline QImage readImage(QImageReader& reader) {
         QBuffer copy;
         QIODevice* source = reader.device();
         const QImage first = readFirstPicture(reader, copy);
-        reader.setDevice(source); // the copy ends here
+        if (reader.device() != source) reader.setDevice(source); // the copy ends here
         return first;
     }
     if (format != "tga" && format != "bmp") return reader.read();

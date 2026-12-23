@@ -42,7 +42,7 @@ struct TiffReader {
 constexpr int kMaxDirectories = 256;
 constexpr int kMaxEntries = 16384;
 constexpr int kMaxDirectoryEntries = 1024;
-// Larger than any camera's preview, and safe for every type that holds a length.
+// Larger than any camera's preview.
 constexpr qint64 kMaxPreviewBytes = 512 * 1024 * 1024;
 // For all previews of a file together: steps through their headers, and bytes searched in vain for their ends.
 constexpr qint64 kMaxHeaderSteps = 64 * 1024 * 1024;
@@ -66,7 +66,7 @@ public:
         std::vector<qint64> pending{first}; // the next one last
         int directories = 0;
         int entries = 0;
-        while (!pending.empty() && directories < kMaxDirectories && entries < kMaxEntries) {
+        while (!pending.empty() && directories < kMaxDirectories) {
             const qint64 directory = pending.back();
             pending.pop_back();
             if (directory <= 0 || !tiff.canRead(directory, 2) || visited.contains(directory)) continue;

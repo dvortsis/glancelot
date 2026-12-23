@@ -96,14 +96,15 @@ struct RawFile {
     static QList<Entry> preview(quint32 at, const QByteArray& jpeg) { return {{0x0201, 1, at}, {0x0202, 1, quint32(jpeg.size())}}; }
 };
 
-// A file that can be read a number of times only.
+// A file that can be read a number of times only, and only up to a place.
 class Failing final : public QBuffer {
 public:
     using QBuffer::QBuffer;
     int left = 0;
+    qint64 end = 0;
 
 protected:
-    qint64 readData(char* data, qint64 size) override { return left-- > 0 ? QBuffer::readData(data, size) : -1; }
+    qint64 readData(char* data, qint64 most) override { return left-- > 0 && pos() < end ? QBuffer::readData(data, qMin(most, end - pos())) : -1; }
 };
 
 QSize previewSize(const QByteArray& raw) {
@@ -222,13 +223,17 @@ void ReaderLimitsTests::fileThatCannotBeReadGivesNoPicture() {
             Failing source(&bytes);
             QVERIFY(source.open(QIODevice::ReadOnly | QIODevice::Unbuffered));
             source.left = 1000;
+            source.end = bytes.size();
             QBuffer copy;
             QImageReader reader;
             QVERIFY(glancelot::detail::selectFormat(reader, source));
-            source.left = reads;
+            if (play) QCOMPARE(reader.imageCount(), 2);
+            source.left = reads % 20;
+            if (reads >= 20) source.end = bytes.size() - 1;
             const QImage image = play ? glancelot::detail::readFirstPicture(reader, copy) : glancelot::detail::readImage(reader);
             ++(image.isNull() ? failed : shown);
-            if (image.isNull()) QVERIFY(!play || reader.read().isNull()); // no later frame either
+            QVERIFY(image.isNull() || reads < 20); // a part of the file isn't enough
+            if (image.isNull()) QVERIFY(!play || !reader.device()); // no later frame either
             else QCOMPARE(difference(image, canvasWith({m_first})), QString());
         }
     QVERIFY(shown > 0 && failed > 0);
@@ -267,10 +272,11 @@ void ReaderLimitsTests::coveredCanvasIsReadOnce_data() {
     QTest::addColumn<bool>("covered");
     QTest::newRow("covered") << false << true;
     QTest::newRow("covered, with alpha") << true << true;
+    QTest::newRow("open") << false << false;
     QTest::newRow("open, with alpha") << true << false;
 }
 
-// The reader gets these files as they are.
+// The copy is only for files whose first frame leaves a part of the canvas open.
 void ReaderLimitsTests::coveredCanvasIsReadOnce() {
     QFETCH(bool, alpha);
     QFETCH(bool, covered);
@@ -281,7 +287,7 @@ void ReaderLimitsTests::coveredCanvasIsReadOnce() {
     QImageReader reader;
     QVERIFY(glancelot::detail::selectFormat(reader, source));
     const QImage image = glancelot::detail::readFirstPicture(reader, copy);
-    QVERIFY(copy.data() == bytes);
+    QCOMPARE(copy.data().isEmpty(), covered);
     QCOMPARE(difference(image, canvasWith({first})), QString());
     QCOMPARE(difference(reader.read(), canvasWith({first, m_second})), QString()); // it goes on where it was
 }
@@ -400,7 +406,7 @@ void ReaderLimitsTests::linkedDirectoriesAreRead() {
     QCOMPARE(previewSize(raw.bytes), QSize(128, 96));
 }
 
-// A link to something else, before the directory with the large preview, doesn't use up the limits. A 16-bit value
+// Links to something else, before the directory with the large preview, don't use up the limits. A 16-bit value
 // takes only half of its field.
 void ReaderLimitsTests::otherDataIsNoDirectory() {
     const QByteArray small = saved(scene({96, 64}, 5), "jpg"), large = saved(scene({128, 96}, 6), "jpg");
@@ -409,15 +415,20 @@ void ReaderLimitsTests::otherDataIsNoDirectory() {
     QByteArray other;
     quint32 value = 1;
     for (int n = 0; n < 300000; ++n) other += le((value = value * 69069 + 1) >> 16, 2);
-    other.replace(0, 2, le(40000, 2)); // as many entries as fit
-    const quint32 otherAt = raw.add(other), next = raw.add(RawFile::directory(RawFile::preview(largeAt, large)));
+    QByteArray list;
+    for (int n = 0; n < 19; ++n) {
+        other.replace(n * 100, 2, le(quint32(40000 + n), 2)); // as many entries as fit
+        list += le(quint32(raw.bytes.size() + n * 100), 4);
+    }
+    raw.add(other);
+    const quint32 listAt = raw.add(list), next = raw.add(RawFile::directory(RawFile::preview(largeAt, large)));
     auto preview = RawFile::preview(smallAt, small);
     preview[1].type = 3;
     preview[1].value |= 0x12340000;
     QVERIFY(small.size() < 65536);
     raw.first(raw.add(RawFile::directory(preview)));
     QCOMPARE(previewSize(raw.bytes), QSize(96, 64));
-    raw.first(raw.add(RawFile::directory(preview + QList<RawFile::Entry>{{0x014A, 1, otherAt}}, next)));
+    raw.first(raw.add(RawFile::directory(preview + QList<RawFile::Entry>{{0x014A, 19, listAt}}, next)));
     QCOMPARE(previewSize(raw.bytes), QSize(128, 96));
 }
 
