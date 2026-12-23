@@ -7,7 +7,9 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QImage>
+#include <QQuickWindow>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
@@ -41,6 +43,9 @@ const char kSecret[] = "PrivateMarkerInMemory";
 const char *const kSegmentName = " in diagnostics_tests.exe+0x", *const kAbortName = " F glancelot.crash: ";
 #else
 const char *const kSegmentName = " F glancelot.crash: SIGSEGV in diagnostics_tests+0x", *const kAbortName = " F glancelot.crash: SIGABRT in ";
+#endif
+#ifdef Q_OS_WIN
+constexpr DWORD kOwnCode = 0xE0001234;
 #endif
 const char kAddress[] = "4d61726b6572"; // "Marker" in letters, as an address
 
@@ -83,7 +88,7 @@ int child(int argc, char** argv) {
     const QString config = qEnvironmentVariable("DIAG_TEST_CONFIG");
     if (mode == "console-plain" || mode == "crash-plain") {
         if (mode == "crash-plain") detail::crash(argument);
-        qWarning("a warning"); qInfo("some information"); qCWarning(lcDecoder) << "in" << QString("C:/Photos/a.jpg"); qCInfo(lcDecoder) << "quiet";
+        qWarning("a warning"); qInfo("some information"); qCWarning(lcDecoder) << "in" << QString("/Photos/a.jpg"); qCInfo(lcDecoder) << "quiet";
         return 0;
     }
     if (mode == "log-file") {
@@ -100,9 +105,15 @@ int child(int argc, char** argv) {
         return detail::flush(30000) ? 0 : 9;
     }
     Session session(argument == "decoder" ? Process::Decoder : Process::App, config);
-    if (mode == "quiet") { qDebug("debug"); qInfo("info"); qCInfo(lcViewer) << "info"; return 0; }
+    if (mode == "quiet") { 
+        static const QLoggingCategory window("qt.quick.window", QtWarningMsg);
+        qDebug("debug"); qInfo("info"); qCInfo(lcViewer) << "info"; qCDebug(lcViewer) << "detail";
+        qCDebug(window, "Updating Main(title=\"Secret trip\")");
+        if (window.isDebugEnabled()) qCWarning(window, "a warning of Qt");
+        return 0;
+    }
     if (mode == "console") {
-        qWarning("a warning"); qInfo("some information"); qCWarning(lcDecoder) << "in" << QString("C:/Photos/a.jpg"); qCInfo(lcDecoder) << "quiet";
+        qWarning("a warning"); qInfo("some information"); qCWarning(lcDecoder) << "in" << QString("/Photos/a.jpg"); qCInfo(lcDecoder) << "quiet";
         return 0;
     }
     if (mode == "lines") { // few enough that nothing is left out
@@ -120,6 +131,28 @@ int child(int argc, char** argv) {
         for (int i = 0; i < 50; ++i) qCWarning(lcFiles, "the same");
         qCWarning(lcFiles, "another");
         return detail::flush(30000) ? 0 : 9;
+    }
+    if (mode == "window") {
+        int count = 1;
+        char name[] = "diagnostics_tests";
+        char* arguments[] = {name, nullptr};
+        QGuiApplication app(count, arguments);
+        QQuickWindow window;
+        window.setTitle("SecretFolder");
+        QWindow child(&window);
+        qCWarning(lcViewer, "the end");
+        return 0;
+    }
+    if (mode == "flood-errors") {
+        for (int i = 0; i < 10000; ++i) qCCritical(lcFiles, "error %d %s", i, QByteArray(300, 'x').constData());
+        return detail::flush(30000) ? 0 : 9;
+    }
+    if (mode == "flood-then") { // and then a crash, or a normal end
+        for (int i = 0; i < 300; ++i) qCWarning(lcFiles, "warning %d", i);
+        qCCritical(lcFiles, "an error");
+        qCWarning(lcFiles, "the last warning");
+        if (argument != "exit") detail::crash(argument);
+        return 0;
     }
     if (mode == "warn-text") { qCWarning(lcFolders, "%s", argument.constData()); return 0; }
     if (mode == "warn") { qCWarning(lcFolders) << "one line"; return 0; }
@@ -143,6 +176,35 @@ int child(int argc, char** argv) {
         detail::crash("access");
     }
 #ifdef Q_OS_WIN
+    if (mode == "crash-registers") {
+        // Another thread with the text in its registers and on its stack. It is never started.
+        std::uint64_t marker = 0;
+        std::memcpy(&marker, argument.constData(), std::min<size_t>(8, size_t(argument.size())));
+        const HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD { return 0; }, nullptr, CREATE_SUSPENDED, nullptr);
+        CONTEXT context{};
+        context.ContextFlags = CONTEXT_FULL | CONTEXT_FLOATING_POINT;
+        if (!thread || !GetThreadContext(thread, &context)) return 7;
+        for (DWORD64 CONTEXT::* reg : {&CONTEXT::Rax, &CONTEXT::Rcx, &CONTEXT::Rdx, &CONTEXT::Rbx, &CONTEXT::Rbp, &CONTEXT::Rsi, &CONTEXT::Rdi,
+                 &CONTEXT::R8, &CONTEXT::R9, &CONTEXT::R10, &CONTEXT::R11, &CONTEXT::R12, &CONTEXT::R13, &CONTEXT::R14, &CONTEXT::R15}) context.*reg = marker;
+        for (auto& value : context.FltSave.XmmRegisters) { value.Low = marker; value.High = LONGLONG(marker); }
+        if (!SetThreadContext(thread, &context)) return 7;
+        std::uint64_t* top = reinterpret_cast<std::uint64_t*>(context.Rsp);
+        MEMORY_BASIC_INFORMATION memory{};
+        VirtualQuery(top, &memory, sizeof(memory));
+        const auto end = reinterpret_cast<std::uint64_t*>(static_cast<char*>(memory.BaseAddress) + memory.RegionSize);
+        for (auto* slot = top; slot < end; ++slot) if (!*slot) *slot = marker;
+        detail::crash("access");
+    }
+    if (mode == "crash-parameters") {
+        ULONG_PTR values[EXCEPTION_MAXIMUM_PARAMETERS];
+        for (auto& value : values) std::memcpy(&value, argument.constData(), 8);
+        RaiseException(kOwnCode, 0, EXCEPTION_MAXIMUM_PARAMETERS, values);
+    }
+    if (mode == "crash-nested") {
+        static EXCEPTION_RECORD inner{kOwnCode, 0, nullptr, nullptr, 0, {}};
+        EXCEPTION_RECORD outer{kOwnCode, EXCEPTION_NONCONTINUABLE, &inner, nullptr, 0, {}};
+        RtlRaiseException(&outer);
+    }
     if (mode == "crash-large") { // more used stack than a crash file may hold
         std::atomic<int> ready{};
         for (int i = 0; i < 4; ++i) std::thread([&ready] {
@@ -270,6 +332,19 @@ QString crashFileProblem(const QString& path, [[maybe_unused]] const QString& ki
     return {};
 }
 
+#ifdef Q_OS_WIN
+// Eight bytes of the exception stream: at 8 the code, at 16 the nested record, at 32 the number of parameters.
+quint64 exceptionField(const QByteArray& bytes, quint32 field) {
+    const auto word = [&bytes](quint32 at) { return qsizetype(at) + 4 <= bytes.size() ? qFromLittleEndian<quint32>(bytes.constData() + at) : 0u; };
+    for (quint32 i = 0, directory = word(12); i < word(8); ++i)
+        if (word(directory + i * 12) == 6) {
+            const quint32 at = word(directory + i * 12 + 8) + field;
+            return field == 32 ? word(at) : word(at) | quint64(word(at + 4)) << 32;
+        }
+    return ~quint64(0);
+}
+#endif
+
 // As UTF-8 or as UTF-16.
 bool holds(const QByteArray& bytes, const QString& text) {
     return bytes.contains(text.toUtf8()) || bytes.contains(QByteArray(reinterpret_cast<const char*>(text.utf16()), text.size() * 2));
@@ -304,24 +379,42 @@ private slots:
         row("version", "Glancelot 0.1.0 with Qt 6.8.3. Ready", "Glancelot 0.1.0 with Qt 6.8.3. Ready");
         row("times", "at 12:30:05 in 3 steps", "at 12:30:05 in 3 steps");
         row("own marker", "Cannot open <path jpg>: denied", "Cannot open <path jpg>: denied");
-        row("windows", "Cannot open C:\\Users\\Ann\\a.jpg: denied", "Cannot open [rest removed]");
-        row("forward slashes", "Cannot open C:/Users/Ann/a", "Cannot open [rest removed]");
-        row("drive only", "Cannot open D:Ann", "Cannot open [rest removed]");
-        row("drive and folder", "Cannot open D:Ann\\x", "Cannot open [rest removed]");
-        row("quoted", "Cannot open \"C:\\\\Users\\\\Ann\\\\x y\" now", "Cannot open [rest removed]");
+        // A drive and a backslash are certain only on Windows. Elsewhere a name can hold them.
+#ifdef Q_OS_WIN
+        const char* drive = "Cannot open [rest removed]";
+#else
+        const char* drive = all;
+#endif
+        row("windows", "Cannot open C:\\Users\\Ann\\a.jpg: denied", drive);
+        row("forward slashes", "Cannot open C:/Users/Ann/a", drive);
+        row("drive only", "Cannot open D:Ann", all);
+        row("drive and folder", "Cannot open D:Ann\\x", all);
+        row("drive after a sign", "path=C:Secret", all);
+        row("drive after a bracket", "open(D:Secret)", all);
+        row("drive in a name", "Failed: Secret plan B:final.jpg", all);
+        row("drive in a name, no extension", "Failed: Secret plan B:final", all);
+        row("drive first in a name", "Failed: B:final Secret.jpg", all);
+        row("other scheme", "Cannot open Secret trip:/x", all);
+        row("no drive", "T::x and QObject::connect", "T::x and QObject::connect");
+#ifndef Q_OS_WIN
+        row("backslash in a name", "Failed: Secret \\x.jpg", all);
+        row("backslash in a name, no extension", "Failed: Secret \\x", all);
+        row("drive and separator in a name", "Failed: Secret plan B:\\final.jpg", all);
+#endif
+        row("quoted", "Cannot open \"C:\\\\Users\\\\Ann\\\\x y\" now", drive);
         row("apostrophe in folder", "Cannot open '/home/ann/Ben's trip/x' now", "Cannot open [rest removed]");
-        row("unc", "Cannot open \\\\server\\Ann\\a", "Cannot open [rest removed]");
-        row("long form", "Cannot open \\\\?\\C:\\Ann\\a", "Cannot open [rest removed]");
-        row("one backslash", "Cannot open \\Users\\Ann\\x", "Cannot open [rest removed]");
-        row("device", "Cannot open \\Device\\HarddiskVolume3\\Ann", "Cannot open [rest removed]");
+        row("unc", "Cannot open \\\\server\\Ann\\a", drive);
+        row("long form", "Cannot open \\\\?\\C:\\Ann\\a", drive);
+        row("one backslash", "Cannot open \\Users\\Ann\\x", drive);
+        row("device", "Cannot open \\Device\\HarddiskVolume3\\Ann", drive);
         row("posix", "open (/home/ann/x) failed", "open [rest removed]");
         row("home", "open ~/Ann/x", "open [rest removed]");
         row("file url", "at file:///C:/Users/Ann/My%20Photos: no", "at [rest removed]");
         row("web address", "see https://example/ann", "see [rest removed]");
         row("thumbnail address", "QML Image: Failed image://thumb/12/160/QzovVXNlcnMvQW5u", "QML Image: Failed [rest removed]");
         row("path first", "/home/ann/x is missing", all);
-        row("path after a line break", "first\n  C:/Ann/b\r\nlast\n", "first [rest removed]");
-        row("line break in a folder", "Cannot open C:/Users/Ann/First\nSecret half", "Cannot open [rest removed]");
+        row("path after a line break", "first\n  /home/Ann/b\r\nlast\n", "first [rest removed]");
+        row("line break in a folder", "Cannot open /home/Ann/First\nSecret half", "Cannot open [rest removed]");
         // The start of the name is unclear, so nothing stays.
         row("relative", "Cannot open Ben's trip/x", all);
         row("relative, parent", "Cannot open ..\\Ann\\x", all);
@@ -339,9 +432,10 @@ private slots:
         // Files built into the program. This one is built into the test.
         row("built in", "qrc:/diagnostics/Built.qml:12:5: TypeError: no x", "qrc:/diagnostics/Built.qml:12:5: TypeError: no x");
         row("built in, second line", "failed\nqrc:/diagnostics/Built.qml:12: no x", "failed qrc:/diagnostics/Built.qml:12: no x");
-        row("built in, then a path", "qrc:/diagnostics/Built.qml:12: open C:/Ann", "qrc:/diagnostics/Built.qml:12: open [rest removed]");
+        row("built in, then a path", "qrc:/diagnostics/Built.qml:12: open /home/Ann", "qrc:/diagnostics/Built.qml:12: open [rest removed]");
         row("built in, then a name", "qrc:/diagnostics/Built.qml:12: open Ann.jpg", "qrc:/diagnostics/Built.qml:12 [rest removed]");
         row("not built in", "open qrc:/diagnostics/Ann.qml", "open [rest removed]");
+        row("built in, with a detour", "open qrc:/Ann/../diagnostics/Built.qml", "open [rest removed]");
         row("control characters", "a\tb\x1b[31mc", "a b [31mc");
     }
     void namesAndFoldersAreRemoved() {
@@ -360,7 +454,7 @@ private slots:
         };
         visit({});
         for (const char* known : {"jpg", "apng", "webp", "tiff", "cr3", "sr2"}) QVERIFY2(formats.contains(known), known);
-        const QStringList names{"Secret", "Ben's cat", "my Secret holiday", "Secret.trip.2024", "Trip: Secret", QString::fromUtf8("Käthe 配置 Жук"),
+        const QStringList names{"Secret", "Ben's cat", "Secret plan B:final", "my Secret holiday", "Secret.trip.2024", "Trip: Secret", QString::fromUtf8("Käthe 配置 Жук"),
             "Secret 'n' roll", "First\nSecret half", "Secret " + QString(5000, 'x'), "Secret (1)", "100% Secret"};
         for (const auto& format : formats)
             for (const auto& name : names)
@@ -368,7 +462,7 @@ private slots:
                     const QString file = name + '.' + extension;
                     for (const char* text : {"Failed: %1", "%1", "\"%1\" could not be read", "Cannot open '%1': denied", "copy %1 to x"})
                         QCOMPARE(reducePaths(QString(text).arg(file)), QString("[text removed]"));
-                    for (const char* text : {"Cannot open C:/Users/Ann/%1: denied", "Cannot open \"/home/Ann/%1\"", "Cannot open file:///home/%1"})
+                    for (const char* text : {"Cannot open /home/Ann/%1: denied", "Cannot open \"/home/Ann/%1\"", "Cannot open file:///home/%1"})
                         QCOMPARE(reducePaths(QString(text).arg(file)), QString("Cannot open [rest removed]"));
                     QCOMPARE(forLog("/home/Ann/" + file), QString("<path %1>").arg(format));
                 }
@@ -418,8 +512,65 @@ private slots:
             else written += line.contains(" W glancelot.files: line ");
         }
         QCOMPARE(written + leftOut, 10000);
-        QVERIFY2(written >= 100 && written <= 110 + result.milliseconds / 100, qPrintable(QString::number(written)));
+        QVERIFY2(written >= 150 && written <= 160 + result.milliseconds / 100, qPrintable(QString::number(written)));
         QVERIFY2(counts >= 1 && counts <= 2 + result.milliseconds / 1000, qPrintable(QString::number(counts)));
+    }
+    void theLimitRecovers() {
+        detail::LineLimit limit;
+        const auto taken = [&limit](qint64 now) { int count = 0; while (limit.take(now)) ++count; return count; };
+        QCOMPARE(taken(5000), 100);
+        QCOMPARE(taken(5000), 0);
+        QCOMPARE(taken(6000), 10);
+        QCOMPARE(taken(3600000), 100);
+    }
+    // The newest lines matter most: those before a crash, and the crash's own text.
+    void theLastLinesSurviveAFlood_data() {
+        QTest::addColumn<QString>("kind");
+        for (const char* kind : {"access", "abort", "fatal", "throw", "overflow", "exit"}) QTest::newRow(kind) << kind;
+    }
+    void theLastLinesSurviveAFlood() {
+        QFETCH(QString, kind);
+        QTemporaryDir dir;
+        const auto result = runChild(dir.path(), "flood-then", kind);
+        if (kind == "exit") QCOMPARE(result.code, 0u); else QVERIFY(sameCrash(result, kind));
+        const auto log = content(dir.path() + "/diagnostics/glancelot.log");
+        QStringList order;
+        static const QRegularExpression shape("^\\S+ app \\d+ (\\w) (\\S+): (.*)$");
+        int warnings = 0;
+        for (const auto& line : log.trimmed().split('\n')) {
+            const auto match = shape.match(QString::fromUtf8(line));
+            QVERIFY2(match.hasMatch(), line.constData());
+            if (match.captured(3).startsWith("warning ")) { ++warnings; order.append(match.captured(3)); }
+            else if (match.captured(1) != "F" || match.captured(2) != "glancelot.crash") order.append(match.captured(3));
+        }
+        order.removeFirst(); // the versions
+        const int more = kind == "fatal" ? 1 : 0;
+        QCOMPARE(order.value(order.size() - 1 - more), QString("the last warning"));
+        if (more) QCOMPARE(order.last(), QString("deliberate test crash"));
+        QCOMPARE(order.value(order.size() - 2 - more), QString("an error"));
+        QCOMPARE(order.value(order.size() - 3 - more), QString("warning 299"));
+        // 50 of the newest, the last warning included, and one line with the number of those that are missing.
+        QVERIFY2(warnings >= 149 && warnings < 160, qPrintable(QString::number(warnings)));
+        QCOMPARE(order.filter("lines left out"), QStringList(QString("%1 lines left out").arg(300 - warnings)));
+        QCOMPARE(order.indexOf(QString("%1 lines left out").arg(300 - warnings)), warnings - 49);
+    }
+    void errorsHaveNoLimit() {
+        QTemporaryDir dir;
+        QCOMPARE(runChild(dir.path(), "flood-errors").code, 0u);
+        const auto lines = (content(dir.path() + "/diagnostics/glancelot.1.log") + content(dir.path() + "/diagnostics/glancelot.log")).trimmed().split('\n');
+        // None is missing among those the two files hold.
+        for (qsizetype i = 0; i < lines.size(); ++i)
+            QVERIFY2(lines[i].contains(" E glancelot.files: error " + QByteArray::number(10000 - lines.size() + i) + " x"), lines[i].constData());
+        QVERIFY(lines.size() > 2000);
+    }
+    void theDecodersLogIsSmaller() {
+        QTemporaryDir dir;
+        QCOMPARE(runChild(dir.path(), "flood-errors", "decoder", {{"GLANCELOT_DIAGNOSTICS_DIR", dir.path() + "/diagnostics"}}).code, 0u);
+        for (const char* name : {"decoder.log", "decoder.1.log"}) {
+            const auto size = QFileInfo(dir.path() + "/diagnostics/" + name).size();
+            QVERIFY2(size > 0 && size <= 512 * 1024, qPrintable(QString::number(size)));
+        }
+        QCOMPARE(tree(dir.path()).size(), 4); // the folder, two files and the lock
     }
     void repeatsAreCounted() {
         QTemporaryDir dir;
@@ -498,15 +649,30 @@ private slots:
     }
     void moreDetailOnRequest() {
         QTemporaryDir dir;
-        QCOMPARE(runChild(dir.path(), "quiet", {}, {{"QT_LOGGING_RULES", "glancelot.*=true"}}).code, 0u);
+        const auto result = runChild(dir.path(), "quiet", {}, {{"QT_LOGGING_RULES", "*=true"}});
+        QCOMPARE(result.code, 0u);
         const auto log = content(dir.path() + "/diagnostics/glancelot.log");
-        QVERIFY(log.contains(" D default: debug\n"));
         QVERIFY(log.contains(" I glancelot.viewer: info\n"));
+        QVERIFY(log.contains(" D glancelot.viewer: detail\n"));
+        QVERIFY(log.contains(" W qt.quick.window: a warning of Qt\n"));
+        // Details from anywhere else stay on the console.
+        QVERIFY(result.errors.contains("title=\"Secret trip\""));
+        QVERIFY2(!log.contains("Secret") && !log.contains(" default: "), log.constData());
+    }
+    // With this rule Qt itself prints the title of a window that gets a child window. In the app it has the folder's name.
+    void theWindowTitleStaysOutOfTheLog() {
+        QTemporaryDir dir;
+        const auto result = runChild(dir.path(), "window", {}, {{"QT_LOGGING_RULES", "qt.quick.window=true"}});
+        QCOMPARE(result.code, 0u);
+        QVERIFY2(result.errors.contains("SecretFolder"), "Qt didn't print the title, so this shows nothing");
+        const auto log = content(dir.path() + "/diagnostics/glancelot.log");
+        QVERIFY(log.contains(" W glancelot.viewer: the end\n"));
+        QVERIFY2(!log.contains("SecretFolder"), log.constData());
     }
     void theConsoleShowsWhatItDid() {
         QTemporaryDir dir;
         const auto before = runChild(dir.path(), "console-plain"), after = runChild(dir.path(), "console");
-        QVERIFY(before.errors.contains("C:/Photos/a.jpg"));
+        QVERIFY(before.errors.contains("/Photos/a.jpg"));
         QCOMPARE(after.errors, before.errors);
         const auto log = content(dir.path() + "/diagnostics/glancelot.log");
         QVERIFY2(log.contains(" W default: a warning\n"), log.constData());
@@ -735,6 +901,50 @@ private slots:
 #ifdef Q_OS_LINUX
         if (mode == "writer-faults") return; // the second fault ends the process at once; the unfinished file is used again later
 #endif
+        QCOMPARE(QDir(dir.path() + "/diagnostics").entryList({"*.tmp"}, QDir::Files), QStringList());
+    }
+#ifdef Q_OS_WIN
+    void otherThreadsAreFilteredToo_data() {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("eight letters") << "Zq7XwKv9";
+        QTest::newRow("five letters") << "Zq7Xw"; // a small number, but not small enough to keep
+    }
+    void otherThreadsAreFilteredToo() {
+        QFETCH(QString, text);
+        QTemporaryDir dir;
+        QVERIFY(sameCrash(runChild(dir.path(), "crash-registers", text), "access"));
+        const auto bytes = content(crashFile(dir.path(), "app", 1));
+        QCOMPARE(crashFileProblem(crashFile(dir.path(), "app", 1), "access"), QString());
+        QVERIFY(!holds(bytes, text));
+    }
+    void exceptionParametersAreFiltered() {
+        QTemporaryDir dir;
+        const auto result = runChild(dir.path(), "crash-parameters", "Zq7XwKv9");
+        QCOMPARE(result.code, quint32(kOwnCode));
+        const auto bytes = content(crashFile(dir.path(), "app", 1));
+        QVERIFY(bytes.startsWith("MDMP"));
+        QCOMPARE(exceptionField(bytes, 32), quint64(15)); // all of them were there
+        QVERIFY(!holds(bytes, "Zq7XwKv9"));
+    }
+    void theNestedExceptionIsLeftOut() {
+        QTemporaryDir dir;
+        QCOMPARE(runChild(dir.path(), "crash-nested").code, quint32(kOwnCode));
+        const auto bytes = content(crashFile(dir.path(), "app", 1));
+        QVERIFY(bytes.startsWith("MDMP"));
+        QCOMPARE(quint32(exceptionField(bytes, 8)), quint32(kOwnCode));
+        QCOMPARE(exceptionField(bytes, 16), quint64(0));
+    }
+#endif
+    void leftOverFilesAreUsedAndRemoved() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("diagnostics"));
+        for (int i = 1; i <= kAppCrashFiles; ++i) {
+            QFile file(dir.path() + QString("/diagnostics/app-crash-%1.tmp").arg(i));
+            QVERIFY(file.open(QIODevice::ReadWrite) && file.write("half") == 4 && file.flush());
+            QVERIFY(file.setFileTime(QDateTime::currentDateTimeUtc().addDays(-2), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(sameCrash(runChild(dir.path(), "crash", "access"), "access"));
+        QCOMPARE(crashFileProblem(crashFile(dir.path(), "app", 1), "access"), QString());
         QCOMPARE(QDir(dir.path() + "/diagnostics").entryList({"*.tmp"}, QDir::Files), QStringList());
     }
     void onlyTheNewestCrashFilesAreKept() {

@@ -14,11 +14,11 @@ target_link_libraries(glancelot-decoder PRIVATE glancelot_diagnostics)
 if(BUILD_TESTING)
   # Starts itself, the app and the decoder as child processes, and crashes them on purpose.
   qt_add_executable(diagnostics_tests tests/diagnostics_tests.cpp)
-  target_link_libraries(diagnostics_tests PRIVATE glancelot_diagnostics glancelot_core Qt6::Core Qt6::Gui Qt6::Test Threads::Threads)
+  target_link_libraries(diagnostics_tests PRIVATE glancelot_diagnostics glancelot_core Qt6::Core Qt6::Gui Qt6::Quick Qt6::Test Threads::Threads)
   target_compile_definitions(diagnostics_tests PRIVATE GLANCELOT_APP_PATH="$<TARGET_FILE:glancelot>"
     GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>" GLANCELOT_TEST_VERSION="${GLANCELOT_VERSION_FULL}")
   # Stands for an interface file of the program.
-  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/diagnostics-tests/Built.qml" "// For diagnostics_tests\n")
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/diagnostics-tests/Built.qml" "import QtQml\nQtObject {}\n")
   qt_add_resources(diagnostics_tests diagnostics_built_in PREFIX /diagnostics BASE "${CMAKE_CURRENT_BINARY_DIR}/diagnostics-tests"
     FILES "${CMAKE_CURRENT_BINARY_DIR}/diagnostics-tests/Built.qml")
   add_dependencies(diagnostics_tests glancelot glancelot-decoder)
