@@ -78,7 +78,7 @@ public:
         }
         for (auto* parent : QGuiApplication::topLevelWindows())
             for (auto* child : parent->findChildren<QObject*>())
-                if (QByteArray(child->metaObject()->className()).startsWith("QQuickFileDialogImpl") && child->property("visible").toBool()) {
+                if (child->inherits("QQuickFileDialogImpl") && child->property("visible").toBool()) {
                     note("dialog");
                     timer.stop();
                     return;
