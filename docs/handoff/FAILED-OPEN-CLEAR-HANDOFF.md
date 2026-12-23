@@ -177,7 +177,7 @@ R4  the message's height has no limit             theChangedMessageFits, both 20
 
 Survivors, and why they have no test:
 
-- **M4** (`open()` does not stop the timer) and **M5** (the timer's handler does not check the state) cover for each other, so removing one changes nothing the user sees.
+- **M4** (`open()` does not stop the timer): the timer's handler checks the state, so a late timer does nothing. **M5**, that check, has a test since round 3; the reason given here before was wrong.
 - **M12** (the "on screen" check in `fail()`): a reload starts only when the photo is on screen, and every way to another photo goes through `open()`, which ends the reload. The check is a second barrier.
 
 Not tested: the 15-second step itself, only that the second pause is longer than the first; low memory as a retried cause; and the wait for a pending step, because the test of a step during a hanging retry covers only the cancel.
@@ -196,3 +196,94 @@ command_routing 7 passed      late_baseline 6 passed        fs_watch_ui 3 passed
 ```
 
 Hosted, full suite, on `5b6fd4d`, the final product code: Windows 69 of 69, Linux 68 of 68, `folder_grid` and `input_ui` included. On Linux, `failed_open_ui` passed only on its retry: `theChangedMessageFits(200-540)` measured the room before the bars were back. The last test commit waits for them. That commit has not run on this PC, because a full gate held it; the hosted run on the PR's head covers it.
+
+# Round 3: the second review's findings
+
+Review: `docs/verification/FAILED-OPEN-CLEAR-REVIEW-R2.md` on `claude/review-failed-open-r2` (`700ce2d`), of `7311f1b`. Code range: `7311f1b..9e731242827032d48ca385928b6076779cf05b3c`. Where this section and the text above differ, this section holds.
+
+| Finding | Fix |
+| --- | --- |
+| 1 the message over another item | `changedShown`: only while the preview shows that photo. A re-read of the photo keeps it, so it doesn't blink. Coming back with the grid's cursor no longer opens the photo again, which would have dropped the picture and the message. |
+| 2 large photos and low memory | See "Memory" below. |
+| 3 keyboard in the Both view | Tab: photo, message, split handle, grid. Shift+Tab goes back the same way. In the photo view the order is unchanged. Up and Down scroll; Escape returns to the photo. The scroll area has the text as its name and the role "static text". When the message goes, the focus returns to the photo and the scroll position to the top. |
+| 4 retries without a test | Each of the six has one; see "Mutations". |
+| Note: `reloadCanPass` | Removed. |
+
+The notes about the first read for a hidden window and about a folder that can't be listed are unchanged.
+
+## Memory
+
+**Cause, reproduced.** With the old rule, `largePhotosOpenReloadAndFollowEachOther` fails at 48 MP on the first open when 512 MB is free. With only the old 1 GiB cap, the 60 MP photo opens, but fails when it is saved again.
+
+**Rule** (`DecodeClient::memoryAllowance(priority)`):
+
+- Opened photo: min(1.25 GiB, max(40% of free, min(25% of total, 50% of what can still be committed))). The cap is `(kBuffersPerDecode + 1) * kMaxPixelBytes`; the controller's check uses the same constant.
+- Prefetched neighbour: min(1 GiB, 40% of free), as before.
+- Exact boundary: one 8192x8192 photo after another needs exactly 1.25 GiB. It opens at that allowance and is refused at one byte less (`theLargestPhotoNeedsExactlyTheWholeAllowance`).
+- Linux: only the cap applies there, today and after this change. The cap had the same defect, so the new one applies. Free memory isn't looked at, so the other defect can't occur.
+- `DecodeClient::testMemory` replaces the PC's figures. It exists only with `GLANCELOT_FS_WATCH_TESTING`.
+
+**A real shortage.** An open refused for lack of memory is now tried again at the pace of the other retries (2 s, 5 s, every 15 s), for a visible window only, and the error doesn't blink. Before, only a changed photo was tried again.
+
+## Decisions taken, round 3
+
+1. The message now ends "Close other programs, and it will open by itself." It said "then open it again", which is no longer needed.
+2. Only lack of memory makes a failed *open* retry. A locked or missing file still waits for a change or for the user, as before.
+3. The prefetch cap stays at 1 GiB, because "as today" includes the cap.
+4. In the Both view the message comes right after the photo, not at the end of the order.
+
+## For the lead
+
+1. **Two documents state the old rule** and weren't granted: `docs/contracts/RESOURCE-LEDGER.md` (lines 14, 36 and 88) and `docs/PERFORMANCE-STRATEGY.md` (line 36).
+2. **By reading only:** `IoScheduler` also limits running jobs to 256 MiB together. A photo close to the 67 MP limit is refused if a thumbnail is being made at that moment. It now opens by itself about 2 s later, after a short error. The fix belongs in `io_scheduler.cpp`, which this packet doesn't own.
+3. If free memory is ample but almost nothing can be committed, the 40% share still admits the photo, as the decided formula says. The transfer buffer or the copy then fails with the same message.
+
+## Mutations, round 3
+
+One change each, against the test named. All caught.
+
+```
+the message ignores what the preview shows     theChangedMessageBelongsToItsPhoto
+the message hides during a re-read             theChangedMessageBelongsToItsPhoto
+coming back opens the photo again              theChangedMessageBelongsToItsPhoto
+Tab can't reach it (photo view)                theChangedMessageFits(200-540)
+Tab / Shift+Tab skips it (Both view), 2 rows   theChangedMessageFits(200-540-both)
+the focused pane stays the grid                theChangedMessageFits(200-540-both)
+Escape not handled / left to shortcuts, 2 rows theChangedMessageFits(200-540)
+no accessible name                             theChangedMessageFits(200-540)
+the focus stays on the hidden message          theChangedMessageFits(200-540)
+the scroll position stays                      theChangedMessageFits(200-540)
+old memory rule                                largePhotosOpenReloadAndFollowEachOther(48 MP), open
+old 1 GiB cap                                  largePhotosOpenReloadAndFollowEachOther(60 MP), reload
+an open is announced at each retry             aRealShortageIsToldAndEndsByItself(open)
+-- the reviewer's six --
+a retry doesn't wait for a pending step        aRetryWaitsForAPendingStep
+a minimised window counts as visible           retriesSlowDownAndOnlyRunForAVisibleWindow(minimised)
+low memory isn't retried                       aRealShortageIsToldAndEndsByItself
+the same reason is announced each time         retriesSlowDownAndOnlyRunForAVisibleWindow(hidden)
+a crash in the second read isn't handled       aDecoderThatStopsInTheSecondReadIsTold
+M5 the timer doesn't check the state           aFolderWithoutPhotosEndsTheRetries
+-- the five not reached --
+"success" as the default notice                refusalsNeverCarryTheCheckMark
+no "success" passed                            refusalsNeverCarryTheCheckMark
+a scroll bar that hides                        theChangedMessageFits(200-540)
+no Down key                                    theChangedMessageFits(200-540)
+the message isn't reset                        aFileHeldByAnotherProgramHealsByItself
+```
+
+## Test results, round 3
+
+Local, Windows, offscreen, on `9e73124`. The commit after it only adds this section and raises the time limit of `failed_open_ui` from 900 to 1500 s, because the run took 608 s on a busy PC.
+
+```
+failed_open_ui 86 passed        decode_client 18 passed         command_handlers_ui 35 passed
+literal_text_ui 79 passed       translation_coverage_ui 10 passed
+stack_confirm_ui 30 passed, 1 skipped                           late_baseline 6 passed
+0 failed in each
+```
+
+`fs_watch`, `input_ui`, `cache` and `folder_grid` were not run here, because budget tests need the gate lock. The hosted jobs on the PR's head run them.
+
+Merges by `git merge-tree`: `main` (`4f27758`) is clean. PR 59 (`b51b6c1`) conflicts in `ui/Main.qml` and PR 58 (`ace02e7`) in `CMakeLists.txt`, as the review says. PR 67 (`b82a48d`) conflicts in `CMakeLists.txt`, `decode_client.cpp` and `viewer_controller.cpp`.
+
+Unverified: a real GPU, a real screen reader, and a PC that is really short of memory; the tests set the figures.
