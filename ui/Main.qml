@@ -1731,11 +1731,13 @@ ApplicationWindow {
         // Neither depends on the name itself, so stepping through photos never moves a tab.
         readonly property bool tabbed: viewer.tabs.length > 1
         readonly property real nameWidth: Math.round(Theme.controlHeight * 5.5 * Theme.textScale)
-        readonly property bool nameInTab: tabbed && horizontalBar && (yieldLevel > 0 || afterShowFrame < nameWidth + Theme.gapSm + barGridtopbar.columnSpacing)
+        readonly property real tabRoom: 4 * Theme.controlHeight + Theme.gapXxs // a short tab with its close button
+        readonly property real besideRoom: Math.max(nameWidth, 2 * tabRoom - 2 * Theme.controlHeight) + Theme.gapSm + barGridtopbar.columnSpacing // what two tabs and the name need on top of titleMinimum
+        readonly property bool nameInTab: tabbed && horizontalBar && (yieldLevel > 0 || afterShowFrame < besideRoom)
         // The file the bars name. In the Both view that is the item the preview shows, which can differ from the photo opened last.
         readonly property string shownFile: !app.combinedMode ? viewer.fileName
             : ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(app.previewState) >= 0 ? "" : app.leafName(app.previewSubject)
-        readonly property bool fitLockLabel: !horizontalBar || yieldLevel === 0 && afterShowFrame - (tabbed && !nameInTab ? nameWidth + Theme.gapSm + barGridtopbar.columnSpacing : 0) >= lockLabelMeasure.implicitWidth - Theme.controlHeight
+        readonly property bool fitLockLabel: !horizontalBar || yieldLevel === 0 && afterShowFrame - (tabbed && !nameInTab ? besideRoom : 0) >= lockLabelMeasure.implicitWidth - Theme.controlHeight
         UiButton { id: lockLabelMeasure; visible: false; iconName: "lock"; text: qsTr("Layout locked") } // width of the labelled lock
         Rectangle { // edge against the canvas when no filmstrip sits below
             objectName: "topBarEdge"
@@ -1882,7 +1884,7 @@ ApplicationWindow {
                 Layout.fillWidth: visible
                 Layout.preferredHeight: Theme.controlHeight
                 Layout.preferredWidth: Theme.controlHeight * 5 // the strip takes the room left over; its content never sets the bar's width
-                Layout.minimumWidth: 0
+                Layout.minimumWidth: topPanel.tabbed && !topPanel.nameInTab && topPanel.horizontalBar ? 2 * topPanel.tabRoom : 0 // two tabs stay in view beside the name
                 Layout.horizontalStretchFactor: 3 // next to the name
                 Layout.maximumWidth: topPanel.nameInTab ? Number.POSITIVE_INFINITY : viewer.tabs.length * (Theme.controlHeight * 7 + Theme.gapXxs) // the widest its tabs get; the name takes the rest
                 clip: true
@@ -1897,9 +1899,13 @@ ApplicationWindow {
                 // tooltip and accessible name), the strip scrolls when the tabs still do not fit, and the active tab with
                 // its close button is always scrolled into view. The New tab button sits outside the scrolling part.
                 // A tab plus its close button always fits the strip, down to the narrowest window (R3-N1).
-                readonly property real tabCap: topPanel.nameInTab ? Math.max(Theme.controlHeight * 1.5, width - (topPanel.yieldLevel > 1 ? 0 : Theme.controlHeight)) : Math.max(Theme.controlHeight * 1.5, Math.min(Math.max(Theme.controlHeight * 3, Math.min(Theme.controlHeight * 6, Math.floor(width / 2) - Theme.controlHeight)), width - Theme.controlHeight))
+                // The active tab that names the file leaves room for one more tab while the name stays readable.
+                readonly property real namedWidth: width - (topPanel.yieldLevel > 1 ? 0 : Theme.controlHeight)
+                readonly property real tabRoomLeft: topPanel.tabRoom + Theme.gapXxs
+                readonly property real tabCap: topPanel.nameInTab ? Math.max(Theme.controlHeight * 1.5, namedWidth - tabRoomLeft >= topPanel.nameMinimum + 2 * Theme.gapMd ? namedWidth - tabRoomLeft : namedWidth) : Math.max(Theme.controlHeight * 1.5, Math.min(Math.max(Theme.controlHeight * 3, Math.min(Theme.controlHeight * 6, Math.floor((width - Theme.gapXxs) / 2) - Theme.controlHeight)), width - Theme.controlHeight))
                 function reveal(item) {
                     if (!item || width <= 0) return
+                    if (!interactive) { contentX = 0; return } // every tab fits, also after the strip was narrower
                     const left = item.x, right = item.x + item.width
                     if (left < contentX) contentX = Math.max(0, left)
                     else if (right > contentX + width) {
@@ -1938,7 +1944,7 @@ ApplicationWindow {
                                 objectName: "tab-" + index
                                 readonly property bool namesFile: topPanel.nameInTab && modelData.active && topPanel.shownFile.length > 0
                                 text: modelData.title
-                                width: namesFile ? tabStrip.tabCap : Math.min(implicitWidth, tabStrip.tabCap)
+                                width: namesFile ? tabStrip.tabCap : Math.min(implicitWidth, topPanel.nameInTab ? Theme.controlHeight * 3 : tabStrip.tabCap)
                                 // The label elides inside the capped width (a layout would not shrink it); the natural width
                                 // still comes from the text, so a short name keeps a short tab.
                                 contentItem: Item {
@@ -1994,7 +2000,7 @@ ApplicationWindow {
                 elide: Text.ElideMiddle
                 horizontalAlignment: Text.AlignLeft // a right-to-left name stays beside the tabs
                 Layout.fillWidth: true
-                Layout.minimumWidth: topPanel.tabbed && topPanel.horizontalBar ? topPanel.nameWidth : 0
+                Layout.minimumWidth: topPanel.tabbed && topPanel.horizontalBar ? topPanel.nameMinimum : 0
                 Layout.preferredWidth: topPanel.tabbed && topPanel.horizontalBar ? topPanel.nameWidth : -1
                 Layout.horizontalStretchFactor: topPanel.tabbed ? 1 : -1
                 Layout.leftMargin: topPanel.tabbed && topPanel.horizontalBar ? Theme.gapSm : 0

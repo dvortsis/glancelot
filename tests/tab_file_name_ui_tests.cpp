@@ -250,6 +250,27 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(places(), before, 10000);
         }
     }
+    // The name takes no tab away: two folders with long names both stay in view, each with its close button.
+    void twoTabsStayInViewBesideTheName() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const auto first = folderWith(root, "A walk in the mountains of the north", {"IMG_20260412_153000.png"}), second = folderWith(root, "Studio portraits of the whole family", {"IMG_20260412_153001.png"});
+        QVERIFY(!first.isEmpty() && !second.isEmpty());
+        Harness h; QVERIFY(h.window); QVERIFY(opens(h, first + "/IMG_20260412_153000.png")); QVERIFY(activate(h));
+        QVERIFY(addTab(h, 2)); QVERIFY(opens(h, second + "/IMG_20260412_153001.png"));
+        for (const bool frameless : {false, true}) for (const int width : {1180, 1000}) {
+            h.window->setProperty("frameless", frameless); QVERIFY(sized(h, {width, 700}));
+            const QString where = QString("%1 px%2").arg(width).arg(frameless ? ", frameless" : "");
+            NAMED(h, h.viewer.fileName(), where);
+            const auto outside = [&] {
+                QStringList all; const auto strip = inScene(named(h.window, "tabStrip")).adjusted(-0.5, -0.5, 0.5, 0.5);
+                for (const char* name : {"tab-0", "tabClose-0", "tab-1", "tabClose-1"}) if (auto* item = named(h.window, name); !item || !strip.contains(inScene(item))) all << name;
+                return all.join(", ");
+            };
+            const bool inView = QTest::qWaitFor([&] { return outside().isEmpty(); }, kWait);
+            shot(h, QString("two-tabs-%1").arg(where).replace(", ", "-").replace(' ', '-'));
+            QVERIFY2(inView, qPrintable(where + ": out of view: " + outside()));
+        }
+    }
 };
 
 QTEST_MAIN(TabFileNameUiTests)
