@@ -164,7 +164,7 @@ The author is right, and I correct my first review: my probe measured before the
 
 By the code, a user can click any visible part of a breadcrumb. The bar clips at its edges, nothing in the panel lies over it, and the resize strip at the panel's edge ends before the bar and is off in the main window. A breadcrumb that is scrolled out comes back by dragging. The click in the middle of the visible part was tested; every single pixel was not.
 
-The new test passed 5 of 5 times on this PC, three of them with TEMP folder names of 1, 17 and 33 characters, which decided the result before.
+The new test passed 5 of 5 times on this PC, three of them with TEMP folder names of 1, 17 and 39 characters, which decided the result before.
 
 ### Deliberate errors
 
