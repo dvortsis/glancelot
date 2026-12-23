@@ -47,7 +47,8 @@ struct TableWindow {
         if (h->window->property("modalOpen").toBool()) QTest::keyClick(h->window, Qt::Key_Escape);
         QMetaObject::invokeMethod(view(), "cancelFlick");
         h->fileGrid.clearFilter(); h->fileGrid.setFilterPersistent(false);
-        for (const char* name : {"details", "bucketIndex"}) grid()->setProperty(name, fresh.value(QString("photoGrid.") + name));
+        for (const char* name : {"details", "bucketIndex", "filterExpanded"}) grid()->setProperty(name, fresh.value(QString("photoGrid.") + name));
+        h->viewer.setProperty("metadataVisible", fresh.value("viewer.metadataVisible"));
         const auto left = [&] { return !h->window->property("modalOpen").toBool() && !menu->property("visible").toBool() && !grid()->isVisible() && h->fileGrid.count() == 0; };
         if (!QTest::qWaitFor([&] { return !h->window->property("modalOpen").toBool(); }, 10000)) return false;
         if (grid()->isVisible()) h->viewer.trigger("grid");
@@ -55,12 +56,14 @@ struct TableWindow {
         runPlacements();
         return done;
     }
-    // Every plain property of the grid, its view, its model and the window, and whether the grid's object properties are
-    // set. `folder` is written as "<folder>". Left out are counters, which only go up, and a flag that is up for a moment.
+    // Every plain property of the grid, its view, its model, the viewer and the window, and whether the grid's object properties are
+    // set. `folder` is written as "<folder>". Left out are counters, which only go up,
+    // the viewer's cache and file reads, and a flag that is up for a moment.
     QVariantMap state(const QString& folder) const {
-        static const QStringList leftOut{"fileGrid.epoch", "photoGrid.pressCount", "window.monitorGeneration", "window.viewportSyncQueued"};
+        static const QStringList leftOut{"fileGrid.epoch", "photoGrid.pressCount", "window.monitorGeneration", "window.viewportSyncQueued",
+            "viewer.activeIoJobs", "viewer.admittedIoBytes", "viewer.decodedCacheBytes", "viewer.decodedCacheCount"};
         QVariantMap all;
-        for (const auto& [name, object] : {std::pair<QString, QObject*>{"photoGrid", grid()}, {"view", view()}, {"window", h->window}, {"fileGrid", &h->fileGrid}}) {
+        for (const auto& [name, object] : {std::pair<QString, QObject*>{"photoGrid", grid()}, {"view", view()}, {"window", h->window}, {"fileGrid", &h->fileGrid}, {"viewer", &h->viewer}}) {
             const QMetaObject* meta = object->metaObject();
             for (int i = 0; i < meta->propertyCount(); ++i) {
                 const QString key = name + '.' + meta->property(i).name();
