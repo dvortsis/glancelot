@@ -751,6 +751,7 @@ Rectangle {
         Accessible.description: qsTr("Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.")
         ScrollBar.vertical: UiScrollBar {
             id: gridScrollBar
+            z: 1 // over the area that takes the clicks
             property real pressedAt: 0
             property real pressedContentY: 0
             onPressedChanged: {
@@ -928,13 +929,12 @@ Rectangle {
                 panel.contextRequested(at.x, at.y, row)
             }
         }
-        // One area for every left press, over the items and as large as the view. An item's own area would go with it when a
+        // One area for every left press, over the items and under the scroll bar. An item's own area would go with it when a
         // tick or the definitive order takes the item away, and the click with it.
         MouseArea {
             id: clicks
             objectName: "gridClicks"
-            x: grid.contentX; y: grid.contentY; z: 2 // GridView gives its items 1
-            width: grid.width; height: grid.height
+            anchors.fill: parent // the view, not its content: it stays put while the items scroll under it
             acceptedButtons: Qt.LeftButton
             onPressed: mouse => panel.notePress(mouse.x, mouse.y)
             onReleased: mouse => panel.releaseAt(mouse.x, mouse.y, mouse.modifiers)
