@@ -1562,6 +1562,7 @@ private slots:
         Mouse mouse(f);
         const QPoint at = mouse.inView(0.42, 0.45);
         QQuickItem* cell = cellForRow(f.view(), f.h->fileGrid.rowOf(mouse.fileAt(at))); QVERIFY(cell);
+        cell->setProperty("hoverEnabled", true); // off by default on the offscreen platform
         QVERIFY(!cell->property("hovered").toBool());
         mouse.send(at, Qt::NoButton, Qt::NoButton, QEvent::MouseMove, {});
         QTRY_VERIFY_WITH_TIMEOUT(cell->property("hovered").toBool(), 10000);
