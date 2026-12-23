@@ -1022,6 +1022,7 @@ struct ViewerController::Private {
         };
         // Include decoder source/converted buffers, shared transfer and parent copy.
         handlers.fits=[this](qint64 bytes,quint64 allowance) {
+            allowance=glancelot::detail::DecodeLadder::instance().allowance(allowance);
             const quint64 admitted=quint64(bytes)*4+quint64(image.sizeInBytes())+quint64(cache.bytes());
             if (admitted>allowance) { cache.clear();notifyCacheChanged(); if (quint64(bytes)*4+quint64(image.sizeInBytes())>allowance) return false; }
             return true;

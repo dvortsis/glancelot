@@ -12,6 +12,10 @@ struct DecodeLadder {
     // The longest side of the view in physical pixels. 0 asks the open windows; tests set it.
     int viewEdge{};
 
+    // Tests: the memory a decode may use, in bytes, so that the PC they run on does not matter. 0 asks the system.
+    quint64 memoryLimit{};
+    quint64 allowance(quint64 system) const { return memoryLimit ? memoryLimit : system; }
+
     static DecodeLadder& instance() { static DecodeLadder ladder; return ladder; }
 
     // A Fit decode pays only if the whole photo has at least this many times its pixels, and only if the codec scales while

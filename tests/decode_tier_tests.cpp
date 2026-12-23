@@ -125,6 +125,8 @@ class DecodeTierTests : public QObject {
         int overlaps{},revisions{};
         explicit Bench(bool ladder=true) {
             DecodeLadder::instance().enabled=ladder;DecodeLadder::instance().viewEdge=1024;
+            // The free memory of the PC that runs this must not decide the result.
+            if(!DecodeLadder::instance().memoryLimit)DecodeLadder::instance().memoryLimit=4*quint64(DecodeClient::kMaxPixelBytes);
             hooks.baselineDeadlineMs=5000;
             hooks.decoderProgram=fixtureProgram();
             hooks.decoderArguments={"--fixture-config",control.filePath("worker.json")};
