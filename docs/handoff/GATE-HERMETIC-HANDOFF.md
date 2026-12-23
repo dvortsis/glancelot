@@ -68,9 +68,24 @@ The old test also took its position 50 ms after the tree appeared, and in one me
 
 - **Deletes.** Before the first ctest starts, and again before each round of deletes, every path is checked from the build directory down. A link or junction on the way, a path outside, or a folder without the marker `.glancelot-test-run` fails the run before anything is deleted. Links inside a folder are removed, never followed. The check comes before the first ctest because even `ctest -N` rewrites `LastTest.log`, through a junction too.
 - **A folder swapped for a link between the check and the delete.** `test-home` and `Testing` get a new random name first, are checked again under it, and only then is anything in them deleted; afterwards they get their name back. The whole top folder is renamed, not the one to delete in it: renaming `test-home/<test>` through a junction would move the outside folder in. Result files must lie directly in the build directory. The test swaps the folder right before the rename, and right before the delete.
-- **Tests that never ran.** No test selected, a selected test that never started in the first attempt, and a passed test without results all fail, with and without `--retry-failed`. Selected means what `ctest -N` lists for the same arguments.
+- **Tests that never ran.** No test selected, a selected test that never started in the first attempt, and a passed test without proof (see round 2) all fail, with and without `--retry-failed`. Selected means what `ctest -N` lists for the same arguments.
 - **The two changes that weren't caught** (the link check in `remove_tree`, first results copied instead of moved) now have tests.
 - **Non-blocking notes:** the runner's tests also run on Windows in CI (`core`); a test missing from a `-CoreOnly` build is named as that; a disabled test no longer counts as failed. Not changed: a read-only file outside that a test hard-links into TEMP loses its read-only flag. The file itself survives.
+
+## Fixes after round 2 (`GATE-HERMETIC-REVIEW-R2.md`)
+
+- **The build folder or its parent swapped for a link.** The runner makes the build folder its working directory while it deletes, checks once that it is still the same folder, and uses relative paths. Windows then refuses the swap. On Linux the swap works, but the deletes stay in the original folder; `shutil.rmtree` uses `dir_fd` there. The remaining limit is in the script's description.
+- **Wrong passes.** A passed test needs a `Totals:` line that counts no failure; a test marked `WILL_FAIL` needs one that does. Twelve programs without QTest are listed in `NO_QTEST`; any other test without a result file fails. The run also fails whenever its report counts a failed test, whatever ctest returned.
+- **Tests** for result files in a subfolder and for a retry after another exit code than 8.
+- **Removed:** the script's own delete loop, the marker-last order, the `realpath` comparison per path, a doubled check, and `--no-tests=error`. A folder on Linux that nobody may read is no longer forced open; the run then warns or stops.
+
+| Broken on purpose | Result |
+| --- | --- |
+| `c3544b8`, build folder or parent swapped before any of four steps | all eight cases fail |
+| `c3544b8`, no `Totals:` line, a counted failure, unknown program, retry that does nothing but returns 0 | exit 0, tests fail |
+| Subfolder rule off; retry after any exit code; `Totals:` not needed; count ignored; unknown program accepted; failed test not counted | each caught |
+
+The swap test also passed under Linux (WSL), where the swap really happens. **Not verified here:** that all QTest programs write `Totals:`; the hosted viewer jobs on this head show it.
 
 ## Test output
 
@@ -87,7 +102,7 @@ Targeted run on this PC, through the new runner:
 required opt-in tests: 0 ran, 0 skipped, 3 not run here
 ```
 
-Across that run and four runs of five UI tests, nothing changed in the `*_tests*` folders of local application data. `python scripts/ci/test_ctest_report.py`: 36 tests, OK, on this PC with junctions. The hosted `guard` job runs them with symlinks.
+Across that run and four runs of five UI tests, nothing changed in the `*_tests*` folders of local application data. `python scripts/ci/test_ctest_report.py`: 40 tests, OK, on this PC with junctions. The hosted `guard` job runs them with symlinks.
 
 `build.ps1 -Test` was tried in PowerShell 7 and 5.1 on a scratch copy with the configure and build lines removed and a stand-in test list: `-RetryFailed` and a filtered run in both, `-OptIn require` in 7 only.
 

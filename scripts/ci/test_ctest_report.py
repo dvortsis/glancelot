@@ -184,7 +184,9 @@ PROBE = '''
 import json, os, sys, tempfile
 result, marks, what = sys.argv[2].rpartition(",")[0], sys.argv[3], sys.argv[4]
 def write(text):
-    with open(result, "w", encoding="utf-8") as handle: handle.write(text)
+    failed = text.count("FAIL!")
+    with open(result, "w", encoding="utf-8") as handle:
+        handle.write(text + "Totals: 1 passed, %d failed, 0 skipped, 0 blacklisted, 1ms\\n" % failed)
 mark = os.path.join(marks, os.path.basename(result))
 again = os.path.exists(mark)
 open(mark, "a").close()
@@ -204,6 +206,8 @@ elif what == "flaky":
     sys.exit(os.path.exists(settings))
 elif what == "broken":
     write("FAIL!  : P::%s() wrong\\n" % ("second" if again else "first")); sys.exit(1)
+elif what.startswith("raw:"):  # exactly this, without a Totals line
+    with open(result, "w", encoding="utf-8") as handle: handle.write(what[4:])
 elif what != "silent":
     write(what + "\\n")
 '''
@@ -233,6 +237,8 @@ class Run(unittest.TestCase):
             command = [sys.executable, self.probe, "-o", f"{(self.build / name).as_posix()}-results.txt,txt", self.marks, action]
             if action == "missing":
                 command = [self.build / "no-such-program"]
+            if action == "no QTest":
+                command = [sys.executable, "--version"]
             quoted = " ".join(f"[==[{part.as_posix() if isinstance(part, Path) else part}]==]" for part in command)
             lines += [f"add_test({name} {quoted})",
                       f'set_tests_properties({name} PROPERTIES ENVIRONMENT "GLANCELOT_CONFIG_DIR={home.as_posix()}")']
@@ -304,7 +310,7 @@ class Run(unittest.TestCase):
         options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", retry_failed=True, title="T")
         with mock.patch.object(ctest_report.subprocess, "run", once), mock.patch.object(tempfile, "tempdir", str(self.temp)):
             with contextlib.redirect_stdout(io.StringIO()):
-                ctest_report.run(options, ["-Q"])
+                self.assertEqual(ctest_report.run(options, ["-Q"]), 1, "the retry's exit code 0 was believed")
         self.assertEqual(len(calls), 1)
         self.assertTrue((self.build / "Testing" / "run" / "attempt-1" / "flaky-results.txt").exists())
         self.assertFalse((self.build / "flaky-results.txt").exists(), "the first attempt's results pass for the retry's")
@@ -337,13 +343,44 @@ class Run(unittest.TestCase):
             self.assertNotEqual(code, 0, output)
             self.assertIn("later was selected but never started", output)
 
-    def test_a_test_that_passes_without_results_fails(self):
-        self.tests(good="PASS   : P::good()", silent="silent", empty="")
+    def test_a_test_that_passes_without_proof_fails(self):
+        self.tests(good="PASS   : P::good()", silent="silent", empty="raw:", cut="raw:PASS   : P::first()\nPASS   : P::sec",
+                   wrong="FAIL!  : P::wrong()", unknown="no QTest", navigation="no QTest")
         for code, output in self.both():
             self.assertEqual(code, 1, output)
-            self.assertIn("silent passed but wrote no results to silent-results.txt", output)
-            self.assertIn("empty passed but wrote no results to empty-results.txt", output)
-            self.assertNotIn("good passed but", output)
+            for name in ("silent", "empty", "cut"):
+                self.assertIn(f"{name} passed but {name}-results.txt has no Totals line", output)
+            self.assertIn("wrong passed but wrong-results.txt counts 1 failed", output)
+            self.assertIn("unknown has no QTest result file and is not in NO_QTEST", output)
+            for name in ("good", "navigation"):
+                self.assertNotRegex(output, rf"  {name} (passed|has)")
+
+    def test_a_test_that_should_fail_must_count_a_failure(self):
+        for text, expected in (("FAIL!  : P::x()", 0), ("PASS   : P::x()", 1)):
+            with self.subTest(text=text):
+                self.tests(strict=text)
+                listing = self.build / "CTestTestfile.cmake"  # exit code 3 stands for the failure
+                command = listing.read_text(encoding="utf-8").replace("PROPERTIES", "PROPERTIES WILL_FAIL TRUE", 1)
+                listing.write_text(command, encoding="utf-8")
+                self.probe.write_text(PROBE + "sys.exit(3)\n", encoding="utf-8")
+                code, output = self.run_suite()
+                self.assertEqual(code, expected, output)
+
+    def test_only_an_ordinary_failure_is_retried(self):
+        self.tests(flaky="flaky")
+        real, codes = subprocess.run, []
+
+        def dies(command, **options):  # ctest crashes after its last test
+            done = real(command, **options)
+            if "--show-only=json-v1" not in command:
+                codes.append(done.returncode)
+                done.returncode = -1
+            return done
+        options = mock.Mock(build_dir=str(self.build), config=None, opt_in="auto", retry_failed=True, title="T")
+        with mock.patch.object(ctest_report.subprocess, "run", dies), mock.patch.object(tempfile, "tempdir", str(self.temp)):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ctest_report.run(options, ["-Q"]), -1)
+        self.assertEqual(codes, [8], "it was retried")
 
     def test_a_disabled_test_is_neither_missing_nor_failed(self):
         self.tests(good="PASS   : P::good()", off="disabled")
@@ -401,6 +438,15 @@ class Run(unittest.TestCase):
         link_folder(self.build / "sub", folder)
         self.refused(*folder.iterdir())
 
+    def test_a_result_file_in_a_subfolder_is_refused(self):
+        self.tests(good="PASS   : P::good()")
+        listing, old = self.build / "CTestTestfile.cmake", self.build / "sub" / "good-results.txt"
+        text = listing.read_text(encoding="utf-8")
+        listing.write_text(text.replace("/good-results.txt", "/sub/good-results.txt"), encoding="utf-8")
+        old.parent.mkdir()
+        old.write_text("keep", encoding="utf-8")
+        self.refused(old)
+
     def test_a_result_file_outside_the_build_directory_is_refused(self):
         self.tests(good="PASS   : P::good()")
         listing, folder = self.build / "CTestTestfile.cmake", self.outside()
@@ -434,7 +480,7 @@ class Run(unittest.TestCase):
         real, swaps = getattr(ctest_report, function), []
 
         def hook(path, *rest):
-            if not swaps and (path == place or place.name in path.parts[-2].split(".")):
+            if not swaps and str(path).startswith(place.name):
                 swaps.append(path)
                 if place.exists():
                     os.rename(place, self.build / "moved-away")
@@ -460,6 +506,46 @@ class Run(unittest.TestCase):
                     shutil.rmtree(self.build)  # removes a link in it, without following it
                     self.build.mkdir()
                     shutil.rmtree(self.build.parent / "outside")
+
+    def test_a_swapped_build_directory_or_parent_is_not_followed(self):
+        """Right before a step, the folder is swapped for a link to a look-alike. Windows must refuse the swap."""
+        def fill(folder):
+            for name in ("test-home/good/x", "Testing/run/x", "Testing/Temporary/LastTest.log", "good-results.txt",
+                         f"test-home/good/{ctest_report.MARKER}", f"Testing/run/{ctest_report.MARKER}"):
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_text("keep", encoding="utf-8")
+
+        def files(folder):
+            return {path.relative_to(folder): path.read_text(encoding="utf-8") for path in folder.rglob("*") if path.is_file()}
+        # The fourth rename gives Testing its name back; after it only the result file is left to delete.
+        steps = (("check_owned", 1), ("set_aside", 1), ("remove_tree", 1), ("rename", 4))
+        for number, (level, (function, call)) in enumerate((level, step) for level in ("build", "above") for step in steps):
+            with self.subTest(swapped=level, before=function):
+                root = self.temp / str(number)
+                build, outside = root / "above" / "build", root / "outside"
+                place = build if level == "build" else build.parent
+                fill(build)
+                fill(outside if level == "build" else outside / "build")
+                before, real, calls, swapped = files(outside), getattr(ctest_report, function), [], []
+
+                def hook(*arguments):
+                    calls.append(arguments)
+                    if len(calls) == call:
+                        try:
+                            os.rename(place, root / "moved-away")
+                            link_folder(place, outside)
+                            swapped.append(place)
+                        except PermissionError:
+                            pass
+                    return real(*arguments)
+                with mock.patch.object(ctest_report, function, hook):
+                    ctest_report.clear(build, [Path("test-home/good")], [Path("Testing/Temporary/LastTest.log"),
+                                       Path("good-results.txt")], [Path("Testing/run")])
+                self.assertGreaterEqual(len(calls), call)
+                self.assertEqual(bool(swapped), os.name != "nt")
+                self.assertEqual(files(outside), before)
+                self.assertFalse(((root / "moved-away" if swapped and level == "build" else build if not swapped
+                                   else root / "moved-away" / "build") / "good-results.txt").exists())
 
     def test_remove_tree_refuses_a_link_itself(self):
         folder, link = self.outside(), self.build / "link"
