@@ -142,9 +142,15 @@ constexpr qint64 comparisons(qint64 attributes, qint64 inScope) { return (1 + at
 bool separates(QByteArrayView text, qsizetype begin) { return begin > 0 && (text[begin - 1] == '\r' || text[begin - 1] == ']'); }
 
 // The limits and the hard refusals, before the XML parser sees anything. `text` has no byte order mark.
-// `names` gets the sum that kMaxNameWork limits. `weights` gets, for each element, how much one more namespace in scope would
-// have added to that sum up to there: a comparison for the element and one for each of its attributes.
-Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work, qint64& names, std::vector<int>& weights) {
+// Whether an attribute declares a namespace. xmlnsa="" is an ordinary attribute, also for the parser.
+bool declaresNamespace(QByteArrayView name) { return name == "xmlns" || name.startsWith("xmlns:"); }
+// What screen() counted for one element. nearLimit() starts from these numbers, so both mean the same by them.
+struct Counted {
+    int attributes{}, inScope{};   // what the tag has, and the namespaces that count for it
+    int weight{};                  // how many comparisons one more namespace in scope would have added up to here
+};
+// `names` gets the sum that kMaxNameWork limits, `counted` an entry for each element. The first of them has number 1.
+Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work, qint64& names, std::vector<Counted>& counted) {
     if (!text.isValidUtf8()) return Refusal::InvalidText;
     for (const char c : text)
         if (static_cast<unsigned char>(c) < 0x20 && !isSpace(c)) return Refusal::InvalidText;
@@ -153,7 +159,7 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work,
     Lexer lexer(text);
     std::vector<int> scope{0}; // namespaces declared up to each open element
     names = 0;
-    weights.assign(1, 0);
+    counted.assign(1, {});
     qsizetype run = 0;         // text since the last tag
     int elements = 0;
     for (;;) {
@@ -201,7 +207,7 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work,
             Refusal refusal = Refusal::None;
             const bool valid = lexer.attributes(token, [&](const Attribute& a) {
                 const QByteArrayView name = lexer.view(a.name), value = lexer.view(a.value);
-                const bool declares = name.startsWith("xmlns");
+                const bool declares = declaresNamespace(name);
                 if (++attributes > kMaxAttributes) refusal = Refusal::TooManyAttributes;
                 else if (value.size() > kMaxValueBytes) refusal = Refusal::ValueTooLong;
                 else if (name.size() > kMaxNameBytes || (declares && value.size() > kMaxNameBytes)) refusal = Refusal::NameTooLong;
@@ -216,7 +222,7 @@ Refusal screen(QByteArrayView text, const std::stop_token& cancel, qint64& work,
             names += now;
             work += now;
             if (names > kMaxNameWork) return Refusal::TooComplex;
-            weights.push_back(weights.back() + 1 + attributes);
+            counted.push_back({attributes, inScope, counted.back().weight + 1 + attributes});
             if (token.piece == Piece::Start) scope.push_back(inScope);
             break;
         }
@@ -238,8 +244,8 @@ struct Occurrence {
 // An rdf:Description that a new property can go into.
 struct Place {
     int description{};             // counted from 1
-    int attributes{}, inScope{};   // what the tag has, and the namespaces that count for it
-    int element{}, inside{};       // its number, and the weight of everything in it: see screen()
+    Counted counted;
+    int element{}, inside{};       // its number, and the weight of everything in it
     qsizetype at{};
     QByteArray separator;
     QByteArray prefixes[kSpaces];  // empty if none is in scope
@@ -269,7 +275,6 @@ Place placeIn(const Lexer& lexer, const Token& tag) {
     place.at = lexer.name(tag).end;
     place.separator = " ";
     lexer.attributes(tag, [&](const Attribute& a) {
-        ++place.attributes;
         place.at = a.value.end + 1;
         place.separator = lexer.view({a.space, a.name.begin}).toByteArray();
         return true;
@@ -355,7 +360,7 @@ public:
         if (digests) digests_.emplace();
     }
     Document run() {
-        if (out_.refusal = screen(text_, cancel_, out_.work, out_.names, weights_); out_.refusal != Refusal::None) return std::move(out_);
+        if (out_.refusal = screen(text_, cancel_, out_.work, out_.names, counted_); out_.refusal != Refusal::None) return std::move(out_);
         Span root;
         while (!xml_.atEnd()) {
             if (cancel_.stop_requested()) return refuse(Refusal::Cancelled);
@@ -477,7 +482,7 @@ private:
             inDescription_ = false;
             if (!emptyDescription_) joinText(false);
             const auto close = [&](std::optional<Place>& place) {
-                if (place && place->element == descriptionElement_) place->inside = weights_[size_t(element_)] - weights_[size_t(descriptionElement_)];
+                if (place && place->element == descriptionElement_) place->inside = counted_[size_t(element_)].weight - place->counted.weight;
             };
             close(out_.first);
             for (auto& place : out_.withPrefix) close(place);
@@ -520,7 +525,7 @@ private:
     Place placeHere() const {
         Place place = placeIn(lexer_, tag_);
         place.description = descriptions_;
-        place.inScope = int(bindings_.size());
+        place.counted = counted_[size_t(element_)];
         place.element = element_;
         return place;
     }
@@ -619,7 +624,7 @@ private:
     std::vector<Binding> bindings_;
     QString about_;
     int depth_{}, rdf_{}, descriptions_{}, element_{}, descriptionElement_{};
-    std::vector<int> weights_;
+    std::vector<Counted> counted_;
     qsizetype textBefore_{}, joined_{}; // the text before the tag, and with that before removable elements in front of it
     bool emptyDescription_{};
     bool closed_{}, meta_{}, inRdf_{}, inDescription_{};
@@ -1050,7 +1055,7 @@ RewriteResult apply(const QByteArray& document, const Edit& edit, const std::sto
 //  4. Removing elements joins the texts around them. `joined` is the longest there can be if all of them go.
 //  5. No element is added, because a rejected photo has a description, so elements and depth stay as they are.
 // What this doesn't deduct is what the same edit removes or takes from the padding: at most that far from a limit, a rejection
-// is hidden without need.
+// is hidden without need. The same goes for texts around a `good` that would stay, because there is no pick.
 bool nearLimit(const Document& document) {
     qsizetype size = document.size;
     Plan missing;
@@ -1070,9 +1075,9 @@ bool nearLimit(const Document& document) {
     for (const Splice& splice : splices) size += splice.with.size();
     qint64 names = document.names;
     for (const Added::Tag& tag : added.tags) {
-        const Place& p = *tag.place;
+        const Counted& p = tag.place->counted;
         if (p.attributes + tag.attributes > kMaxAttributes) return true;
-        names += comparisons(p.attributes + tag.attributes, p.inScope + tag.namespaces) - comparisons(p.attributes, p.inScope) + qint64(tag.namespaces) * p.inside;
+        names += comparisons(p.attributes + tag.attributes, p.inScope + tag.namespaces) - comparisons(p.attributes, p.inScope) + qint64(tag.namespaces) * tag.place->inside;
     }
     return size > kMaxBytes || names > kMaxNameWork || added.longestName > kMaxNameBytes || document.joined > kMaxValueBytes;
 }
