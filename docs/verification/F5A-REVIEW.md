@@ -1,6 +1,6 @@
 # F5A review: PR 82
 
-**Verdict: CHANGES REQUIRED** at `005590ec25dd5ffe7fe238ae544989cbe67a5174`. Six findings block; each needs only a few words of text.
+**Verdict: APPROVED** at `6142da57bc12b92fe011a4e6ea24f50490e2d0ae`; see [Confirmation](#confirmation). The first round, at `005590ec25dd5ffe7fe238ae544989cbe67a5174`, asked for changes: the six findings under "Blocking".
 
 - **Reviewer:** a fresh-context local Opus subagent. I wrote none of this packet.
 - **Reviewed:** `git diff ae63f0558cf7a29762f4fbb64b61e964b8cfbe45 005590ec25dd5ffe7fe238ae544989cbe67a5174`: `docs/runbooks/*` and `docs/handoff/F5A-HANDOFF.md`, against the code at that commit.
@@ -105,3 +105,19 @@ Proposed, before each of these steps: "If the window is maximized, restore it fi
 - The block was run as a script file, not pasted into a window.
 - The times are the author's estimates. Names in Windows, Paint and NVDA come from general knowledge.
 - `guard` was still pending on this head when I looked.
+
+## Confirmation
+
+By the same reviewer, for `git diff 005590ec25dd5ffe7fe238ae544989cbe67a5174 6142da57bc12b92fe011a4e6ea24f50490e2d0ae`. Only the runbooks and the handoff changed, and the fixes are mechanical wording changes. By reading; nothing was tried in the app.
+
+- **Findings:** B-1 to B-6 and N-1 to N-9 are all in. The step numbers that other steps refer to are still right.
+- **The user's own photos:** they're only ever copied, with **Ctrl+C** and **Ctrl+V**, and the user then checks that the originals are still there. The clean-up in `storage.md`, `decoding.md` and the README checks this again before deleting, and stops if one is missing.
+- **Cut and paste** (`storage.md`, check 2): file and folder are checked before the cut, and the folder again before the paste. If either drag fails, the check after it stops the user. The path field shows `viewer.directory`, the folder that **Ctrl+V** pastes into.
+- **Delete and rename in Glancelot:** each has a selection check first. The user reads the name in the question before confirming a delete. In `text-size.md` and `screen-reader.md` the question is only looked at and closed with **Escape**.
+- **Replace** (`decoding.md`, check 3): the folder in Explorer is checked before each paste, and only `current.jpg` is on the clipboard.
+- **Deleting folders:** each names a folder that the runbook made, and asks to check the name.
+- **PowerShell block:** only the text of the "already exists" message changed. Run again in a folder of my own, with only the target changed: "Done.", seven folders and 32 files. A second run refused and changed no file. `C:\GlancelotTest` was not created.
+
+Not blocking, **N-10** `storage.md:102`: a long share path may not fit in the path field, so its end can be out of sight. The folder name above the grid shows the same thing, and holding the mouse over the field shows the whole path.
+
+`guard` was still pending on this head when I looked.
