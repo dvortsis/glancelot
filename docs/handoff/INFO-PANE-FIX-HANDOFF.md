@@ -2,7 +2,7 @@
 
 - **Branch:** `claude/info-pane-fix`, PR [#79](https://github.com/dvortsis/glancelot/pull/79). The tip is the head of the PR.
 - **Base:** `origin/main` `7a75bc0`, not stacked.
-- **Merged in:** `origin/main` `ae63f05`. The only conflict was the include line in `CMakeLists.txt`, where both lines stay.
+- **Merged in:** `origin/main` `ae63f05`, then `03906e6` (batch 9 is `f2a0a39`). The conflicts were the include line in `CMakeLists.txt`, where both lines stay, and this packet's own queue row.
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022.
 
 ## Cause
@@ -21,8 +21,8 @@ The inspector showed only when two settings agreed: the saved layout's visibilit
 ## Decisions taken
 
 - **A locked layout still lets Info open and close the pane**, for the session only. The lock protects the saved layout, not the view.
-- **A frozen inspector can be closed too.** Before, it ignored Info. Its saved state doesn't change.
-- **A preset or a layout reset** sets the inspector to the value it saves.
+- **A frozen inspector can be closed too**, for the session. Before, it ignored Info. A frozen layout comes back exactly as it was frozen, so the inspector is open again after a restart (confirmed by the lead).
+- **A preset or a layout reset** sets the inspector to the value it saves when that changes the saved value. One case is left: open the inspector with I while the layout is locked, unlock, then reset. The saved value was closed all along, so the inspector stays open until the next I. The fix needs changes where layout presets and resets start, in `Main.qml` and `SettingsDialog.qml`, and a separate one for display presets, which apply later. That is more than this packet should carry.
 - **A locked layout keeps a detached inspector's window**, as it did before.
 - **No change to `viewer_controller.cpp`.** Its toggle was right; the workspace ignored it.
 
@@ -55,6 +55,16 @@ FAIL!  : InfoPaneUiTests::onIsTheSelectedState() 'button->property("variant").to
 tests\info_pane_ui_tests.cpp(107) : failure location
 Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 3067ms
 ```
+
+The review found that `longValuesWrapBetweenWords` usually passed on the base: it measured before the value had its new width. It now waits for that width. With the base's `ui/MetadataHud.qml` it failed five times out of five, without `GLANCELOT_INFO_PANE_EVIDENCE`, each time like this:
+
+```text
+FAIL!  : InfoPaneUiTests::longValuesWrapBetweenWords() 'lines[i].endsWith(' ') || lines[i + 1].startsWith(' ')' returned FALSE. (300 px: "a boat at dawn by the old pier with t" / "wo men and a red dog on")
+tests\info_pane_ui_tests.cpp(183) : failure location
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2216ms
+```
+
+With the fix it passed three times out of three.
 
 `metadata_tests` with the base's `metadata_parser.cpp`:
 
@@ -103,7 +113,18 @@ Neighbours, once each:
 100% tests passed out of 4
 ```
 
-After `main` was merged in, `info_pane_ui` and `metadata` passed again, 2 of 2. The hosted full suite passed on Windows and Linux on `a76c220`, which has the final product code of this branch.
+After the review's fix and the merge of `03906e6`, the program's own tests passed again, at 200 % too:
+
+```text
+1/2 Test #33: metadata .........................   Passed    1.25 sec
+2/2 Test #78: info_pane_ui .....................   Passed   69.35 sec
+100% tests passed out of 2
+
+200 %
+Totals: 8 passed, 0 failed, 0 skipped, 0 blacklisted, 19697ms
+```
+
+The neighbours were not run again. The hosted full suite passed on Windows and Linux on `a76c220`, which has the final product code of this branch.
 
 Failure and cancellation cases: a locked and a frozen layout, a detached inspector, a restart with the pane open and closed, a blank keyword ahead of the XMP ones.
 
