@@ -6,7 +6,7 @@
 - Base: `0b3bdfe562ddb70904efe2b262b9fa841f5f04c6` (integration batch 10). This PR's own content is `git diff 0b3bdfe5 791c7420`.
 - Fresh reviewer, who worked on neither the packet nor its first review. Windows 11, Release, offscreen, software renderer. All line numbers are those of the head.
 
-Round 1's points are closed, and the bar named what Delete takes in every state that I tried. The one fault is in what this PR adds for the keyboard in narrow windows.
+Round 1's points are closed, and wherever Delete takes something, the bar named exactly that in every state that I tried. Where Delete takes nothing, the bar names the photo shown (note 9). The one fault is in what this PR adds for the keyboard in narrow windows.
 
 ## Finding
 
@@ -26,6 +26,7 @@ Afterwards the keys were put back on the photo and the pointer was left at rest:
 700 px, bars awake (probeStaleFocus)
 700 base          | focus canvas | focusedTab 2 | browsing false | width 247   (tab 2 is active)
 700 keys on 0     | focus tab-0  | focusedTab 0 | browsing true  | width 120
+700 then next     | focus (none) | focusedTab 0 | browsing true  | width 120
 700 canvas        | focus canvas | focusedTab 0 | browsing true  | width 120
 
 540 px, frameless, 200 % text, bars at rest (probeStaleQuiet)
@@ -52,7 +53,7 @@ With it, all three ways end with `focusedTab -1`, the full width (238 px) and on
 
 ## The 3 seconds after a drag
 
-Good for a user, and better than dropping the drag at once: without it, the tab that was dragged into view could not be tapped. Measured at 540 px: after a drag of 120 px in about a quarter of a second, the tab stayed, and a tap 0.8 s later opened it (4 of 4). The strip can't move under a finger that is held down, because the finger counts as hovering and the timer then leaves the strip alone.
+Good for a user, and better than dropping the drag at once: without it, the tab that was dragged into view could not be tapped. Measured at 540 px: after a drag of 120 px in about a quarter of a second, the tab stayed, and a tap 0.8 s later opened it (4 of 4). By reading, the strip doesn't move under a finger that is held down: a finger counts as hovering, and the timer then leaves the strip alone. I have no run in which a finger was held on a visible tab until the time ran out, so whether that tap lands is open.
 
 Note 1 is worth taking along in the same push.
 
@@ -66,13 +67,27 @@ Note 1 is worth taking along in the same push.
 6. "Reveal in file manager" takes the cursor's file even when one other file is ticked (`ui/PhotoGrid.qml` from about 1399; the author's open question 2).
 7. "Info" in the status bar is partly off the window at 540 px with 200 % text. I didn't compare this with the version before the PR.
 8. `targetReads` (`ui/Main.qml` 1813) is a counter in the product that only a test reads. The test's `problem()` gives C4834 warnings where its result is dropped.
+9. When Delete takes nothing, the bar names the photo shown. The handoff says so. It happens when a filter hides everything in the Grid view, and with the keys in the folder tree after a switch to a tab with another folder. Nothing wrong can be deleted, but the lead's rule was "exactly what a command such as Delete would take", so the lead should know.
+
+## Round 1 and the points from reading round 2
+
+| Point | State | Shown by |
+| --- | --- | --- |
+| 1. Grid and Both name another file than Delete | closed | `theBarsNameWhatDeleteTakes`, random sequences |
+| 2. Slideshow in the Both view | closed, without an exception for it, as decided | `theSlideshowNamesThePhotoOnScreen` |
+| 3. Name gone with the top bar hidden and larger text | closed | `theStatusBarKeepsRoomForTheName` |
+| 4. A turn of the wheel removes the name | closed for the wheel; finding 1 is a new way to lose it | `theNameStaysWhileTheTabsScroll` |
+| Tree rows change while the keys are there | closed | `theFolderTreeNamesItsFolder`, twelve tab switches |
+| Cost of a large selection | closed | `aHugeSelectionIsOnlyCounted`, timing below |
+| "No photo open" and a jump while a folder loads | closed, see note 5 | `theBarKeepsStillWhileAFolderLoads` |
+| The named tab stays narrow after a touch drag | closed | `aClickOnATabLands`, and the section above |
 
 ## What was checked
 
-**The name against Delete and Rename.** 0 differences in:
+**The name against Delete and Rename.** When Delete takes something, there were 0 differences in the runs below. When it takes nothing, there is no name to compare with, so those looks count for nothing here.
 
-- six random sequences of 260 actions each (views, keys in the grid, photo, tree and toolbar, ticks, ranges, filter, tabs, slideshow, files renamed and removed outside, a broken photo, an empty folder): 25,109 comparisons, 7,046 of them with nothing to take. The folder icon and the target of Rename for a single file were compared too.
-- twelve tab switches with the keys in the folder tree: 115,013 comparisons
+- six random sequences of 260 actions each (views, keys in the grid, photo, tree and toolbar, ticks, ranges, filter, tabs, slideshow, files renamed and removed outside, a broken photo, an empty folder): 25,109 looks, 7,046 of them with nothing to take. The folder icon and the target of Rename for a single file were compared too.
+- twelve tab switches with the keys in the folder tree: 115,013 looks. After each switch Delete ended up taking nothing, and I didn't count how many looks had a target.
 - the grid in its own window: four situations
 
 **Tests that fail without their fix.** I undid one thing at a time in `ui/Main.qml` and ran one test function each. 12 of 12 were caught:
@@ -111,6 +126,7 @@ Note 1 is worth taking along in the same push.
 
 ## Not verified
 
+- A pinned photo and the reference window: I found no test of the bar's name for them and didn't try them. Full screen and hidden bars are covered by the author's `theBarsNameThePhotoInEveryWindow` and `theNameStaysWhereverTheBarsAre`, which passed.
 - A real screen, graphics driver, touch screen, screen reader or fonts for Hebrew, Arabic and Japanese. Touch was simulated.
 - The full Windows run on this PC, which is the tester's.
 - `folder_grid`, `input_ui`, `b1_followup_opened_ui` and `info_pane_ui` were not run locally. The hosted results stand for them.
