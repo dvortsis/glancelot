@@ -1,6 +1,32 @@
 # INFO-PANE-FIX review
 
-**Verdict: CHANGES REQUIRED** (one test; the product code can stay as it is)
+**Verdict: APPROVED** at `c102cfecd52e96d13205c659d6bf120d150d3edd`. The first round, at `73788b063d8c26dbccfe002004db8a9a9b417ae2`, was CHANGES REQUIRED for one test.
+
+## Confirmation at `c102cfecd52e96d13205c659d6bf120d150d3edd`
+
+Same reviewer, only what changed since `73788b0`. The blocker is fixed, and nothing new was found.
+
+**What changed.** One added line in `tests/info_pane_ui_tests.cpp`, the handoff, and a merge of `main` at `03906e63a3ed10be4b44ec7eb5c38afbd370fcf1`. The PR's own changes to `ui`, `src`, `cmake`, `tests` and `CMakeLists.txt` are otherwise the same lines as before.
+
+**The merge** (`06a5de2ccc2fff5c73747b8575c658748c201c6f`). No code was decided by hand. Repeated with `git merge-tree`, it conflicts only in `docs/WORK-QUEUE.yaml`, and the committed merge differs from the automatic one only there: this packet's row keeps `state: review`, and `main`'s new FAILED-OPEN-RACE row stays.
+
+**The wrap test** now waits until the value's own width is the pane's width less 40 px, which matches the widths measured in the first round (220 px at 260 px, 260 px at 300 px). Run without `GLANCELOT_INFO_PANE_EVIDENCE`, so without pictures:
+
+```text
+with the fix, whole program:       Totals: 8 passed, 0 failed, 0 skipped, 0 blacklisted, 24633ms
+with the fix, the wrap test:       passed 3 of 3 (2396, 2855 and 2476 ms)
+main's ui/MetadataHud.qml instead: failed 6 of 6 (2680, 2281, 2172, 1756, 2067 and 1833 ms), each time with
+
+FAIL!  : InfoPaneUiTests::longValuesWrapBetweenWords() 'lines[i].endsWith(' ') || lines[i + 1].startsWith(' ')' returned FALSE. (300 px: "a boat at dawn by the old pier with t" / "wo men and a red dog on")
+tests\info_pane_ui_tests.cpp(183) : failure location
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2680ms
+```
+
+**The lead's decisions.** A frozen layout comes back as it was frozen (note 2), and a preset or reset after I under a locked layout stays a known limit (note 1). The handoff states both.
+
+**Not run again:** 150 % and 200 %, `metadata_tests`, the mutations of the product code, and the neighbouring programs with the new `main`. The hosted build had not finished when this was written.
+
+Everything below is the first round, unchanged.
 
 - **PR:** [#79](https://github.com/dvortsis/glancelot/pull/79), head `73788b063d8c26dbccfe002004db8a9a9b417ae2`
 - **Compared with:** `origin/main` `ae63f0558cf7a29762f4fbb64b61e964b8cfbe45`
