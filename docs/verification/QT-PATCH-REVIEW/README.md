@@ -21,7 +21,7 @@ This was a reading exercise. Advisories, upstream source and our own code were r
 
 "Fixed" means that the row was open in the first review and that a change in this repository has closed it.
 
-**No row holds up 1.0 any more.** The first review left 16 rows open: 2 that needed a fix and 14 that were unknown. All 16 are closed, and the changes that closed them are on `main` already. **No row depends on batch 11**; only the line numbers do.
+**No row holds up 1.0 any more.** The first review left 16 rows open: 2 that needed a fix and 14 that were unknown. All 16 are closed, and the changes that closed them are on `main` already. **No fix depends on batch 11.** The line numbers do, and so does one sentence about CVE-2025-5992, marked below.
 
 ### How the 16 rows were closed
 
@@ -30,28 +30,28 @@ This was a reading exercise. Advisories, upstream source and our own code were r
 | 14 libtiff rows | `5385ea2d`, `b3b4e9f6`, `ad5160e2`, `8abfc7b2` | We build the `qtiff` plugin ourselves, with libtiff 4.7.2 in place of 4.7.0: `cmake/TiffPlugin.cmake`, with pinned checksums in `cmake/TiffSources.cmake` | `tests/tiff_plugin_tests.cpp`: `pluginComesFromTheBuild` shows that this plugin is the one in use, and `decoderChecksTheSampledSize` covers #753. The other 13 rows have no test of their own. Their proof is the pinned source, listed below |
 | CVE-2025-5683 | `39c81dca`, `b3b4e9f6`, `8abfc7b2` | The ICNS plugin isn't shipped, and packaging stops if the plugin list differs: `cmake/ImagePlugins.cmake`, `CMakeLists.txt:377-384`, `Dockerfile:53-55` | `image_plugin_list` and `packaging_checks` (`tools/platform/test_packaging_checks.py`) |
 | | `69d07b3d`, `405df822`, `46af3a2c` | The app names the format itself and never lets Qt choose a reader (`selectFormat`, `src/app/image_formats.hpp:119`). It uses its own image plugins even if `QT_PLUGIN_PATH` names others | `tests/own_plugins_tests.cpp` |
-| CVE-2025-5992 | `69d07b3d` | Qt itself is unchanged. `keepHdrColorsInRange` (`src/app/hdr_color_range.hpp:11`) brings the colours of PQ and HLG pictures into range before each of the decoder's four conversions: `src/worker/main.cpp:99,128,218,264` | `testHdrColorsInRange` and `testOtherColorsUnchanged` in `tests/format_tests.cpp` (`42063c00`) |
+| CVE-2025-5992 | `69d07b3d` | Qt itself is unchanged. `keepHdrColorsInRange` (`src/app/hdr_color_range.hpp:11`) brings the colours of PQ and HLG pictures into range before each of the decoder's four conversions: `src/worker/main.cpp:99,128,218,264`. **Batch 11 only:** it adds a conversion for CMYK pictures (`inkToRgb`, `src/app/image_formats.hpp:278`) without that call. It needs none: these pictures have 8 bits per colour, and Qt reads the PQ or HLG mark only from RGB profiles | `testHdrColorsInRange` and `testOtherColorsUnchanged` in `tests/format_tests.cpp` (`42063c00`) |
 
 These tests passed in the full gate of batch 9 on Windows and Linux: [`docs/verification/INTEGRATE-9`](../INTEGRATE-9). Batch 11 has its own gate.
 
-Where libtiff 4.7.2 has each fix, in its `libtiff` folder:
+Where libtiff 4.7.2 has each fix, in its `libtiff` folder. The 4.7.0 source in Qt's own archive has none of these lines:
 
 | Row | File and line | What it does |
 | --- | --- | --- |
 | #753 | `tif_getimage.c:3242` | Refuses a picture smaller than its subsampling block |
-| #79 | `tif_getimage.c:946,1237,1337,1398` | Checks sizes for overflow |
+| #79 | `tif_getimage.c:1196,1346` | Halves the largest width allowed for flipped pictures, so that the row skip can't overflow |
 | #663 | `tif_dir.c:738-755` | Counts a custom value only once its memory is there |
-| #670 | `tif_fax3.c:297` | Gives up after a fixed number of reads past the end |
-| #698 | `tif_lzw.c:417,736` | Remembers a read error and stops there |
+| #670 | `tif_fax3.c:305,313` | Gives up after a fixed number of bad line lengths or bad code words |
+| #698 | `tif_lzw.c:736` | Remembers that the data ended early, so that the next read stops |
 | #755 | `tif_dirinfo.c:649-654` | Resets the field count when an allocation fails |
-| #777 | `tif_read.c:1545` | Refuses zero strips per image |
+| #777 | `tif_read.c:1545` | Refuses zero strips per image. The issue's second part concerns writing, which the app doesn't do; it is fixed in 4.7.2 too (ChangeLog) |
 | #789 | `tif_pixarlog.c:183` and the lines like it | Adds the right neighbour for any number of samples |
 | #792 | `tif_getimage.c:1750` | Computes the row skip as the other routines do |
 | #854 | `tif_read.c:130` | Treats a failed read as an empty one |
-| !897 | `tif_aux.c:147-183` | Shared overflow checks for sizes and offsets |
+| !897 | `tif_aux.c:149-183`, ChangeLog of June 16, 2026 | Overflow checks for sizes and offsets. The issue behind it, #846, is about the tool tiffcrop |
 | Commit 2878ab05 | `tif_tile.c:57-90`, `tif_strip.c:59` | Overflow checks in `TIFFComputeTile` and `TIFFComputeStrip` |
 | `DumpModeSeek` | `tif_dumpmode.c:100-115` | Refuses to seek past the data |
-| `_TIFFCheckRealloc` | `tif_dirinfo.c:640-654` | Checks the result |
+| `_TIFFCheckRealloc` | `tif_dirinfo.c:640-656,1256-1273` | Keeps the old array when it can't be enlarged |
 
 **Recommendation: stay on Qt 6.8.3 for 1.0.** The open-source 6.8 releases after 6.8.3 (6.8.4 to 6.8.6) come as source only, so moving means building all of Qt for both platforms. Fixes marked 6.8.7 or later are available to open-source users only as separate patches, so the move would not end this review either.
 
@@ -146,7 +146,7 @@ Neither the `Dockerfile` nor `BUILDING.md` installs these modules.
 | [CVE-2026-13326](https://www.cve.org/CVERecord?id=CVE-2026-13326) | Qt NFC | 6.9 Medium | 6.8.9 | Not affected | Module not shipped |
 | [CVE-2026-110944](https://www.cve.org/CVERecord?id=CVE-2026-110944) | Qt HTTP Server | 2.7 Low | 6.11.3 | Not affected | Module not shipped |
 | [CVE-2026-118968](https://www.cve.org/CVERecord?id=CVE-2026-118968) | Qt Multimedia | 1.0 Low | 6.12.1 | Not affected | Module not shipped; 6.11.0 and later only |
-| [CVE-2026-124750](https://www.cve.org/CVERecord?id=CVE-2026-124750) | Qt WebEngine | Not looked up | Not looked up | Not affected | Module not shipped; 6.8.8 and 6.8.9 only |
+| [CVE-2026-124750](https://www.cve.org/CVERecord?id=CVE-2026-124750) | Qt WebEngine | 4.3 Medium | Not stated | Not affected | Module not shipped; of 6.8, only 6.8.8 and 6.8.9 |
 
 ### libtiff 4.7.2 (in the qtiff plugin)
 
@@ -235,9 +235,9 @@ Qt's reader is [`qpnghandler.cpp`](https://github.com/qt/qtbase/blob/v6.8.3/src/
 | [CVE-2025-66293](https://www.cve.org/CVERecord?id=CVE-2025-66293) | libpng, simplified API | 7.1 High | 1.6.52 | Not affected | Simplified API, which Qt's PNG reader doesn't use |
 | [CVE-2026-22695](https://www.cve.org/CVERecord?id=CVE-2026-22695) | libpng, simplified API | 6.1 Medium | 1.6.54 | Not affected | Simplified API, which Qt's PNG reader doesn't use; 1.6.51 to 1.6.53 only |
 | [CVE-2026-22801](https://www.cve.org/CVERecord?id=CVE-2026-22801) | libpng, simplified API | 6.8 Medium | 1.6.54 | Not affected | Simplified API, which Qt's PNG reader doesn't use |
-| [CVE-2026-40930](https://github.com/pnggroup/libpng/security/advisories/GHSA-c4v6-gxrq-6g2x) | libpng, APNG | Not looked up | Not looked up | Not affected | Only the 1.8 development branch and copies with the APNG patch |
-| [CVE-2026-3713](https://www.cve.org/CVERecord?id=CVE-2026-3713) | libpng, `pnm2png` tool | Not looked up | Not looked up | Not affected | Contributed tool, not built or shipped |
-| [CVE-2025-28162](https://www.cve.org/CVERecord?id=CVE-2025-28162), [CVE-2025-28164](https://www.cve.org/CVERecord?id=CVE-2025-28164) | libpng | Not looked up | 1.6.47 | Not affected | 1.6.43 to 1.6.46 only |
+| [CVE-2026-40930](https://github.com/pnggroup/libpng/security/advisories/GHSA-c4v6-gxrq-6g2x) | libpng, APNG | 5.4 Medium | Not stated | Not affected | Only the 1.8 development branch and copies with the APNG patch |
+| [CVE-2026-3713](https://www.cve.org/CVERecord?id=CVE-2026-3713) | libpng, `pnm2png` tool | 4.8 Medium (4.0) | Not stated | Not affected | Contributed tool, not built or shipped |
+| [CVE-2025-28162](https://www.cve.org/CVERecord?id=CVE-2025-28162), [CVE-2025-28164](https://www.cve.org/CVERecord?id=CVE-2025-28164) | libpng | 5.5 Medium | Not stated | Not affected | 1.6.43 to 1.6.46 only |
 
 ### Other bundled libraries
 
