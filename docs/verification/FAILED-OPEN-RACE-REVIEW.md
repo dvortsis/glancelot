@@ -70,7 +70,7 @@ The same missing check delays a true message. A thumbnail holds the memory, the 
 
 **2. Who gets the share.** The opened photo. No prefetch starts while it loads, and one that starts during a quiet check is stopped when the check goes on. A lost wake-up is not possible: the share is given back, and the refusal is handled, on the same thread, and the notice comes after the share is back. No double start was seen.
 
-**3. Memory.** By reading, `Retirement::disposed` and the shared lease give each share back once. In the probes nothing was left after 40 rounds of decoders that were killed, crashed or ended while being stopped, and 5 failed starts. The most held at once was 256 MiB, in 80 fast steps between photos of 48 and 67 MP.
+**3. Memory.** By reading, `Retirement::disposed` and the shared lease give each share back once. In the probes nothing was left after 40 rounds of decoders that were killed, crashed or ended while being stopped, and 5 failed starts. The most held at once was 256 MiB, in 80 fast steps between photos of 48 and 67 MP (29 of them got as far as a decoder).
 
 **4. The test.** It holds the first decoder's end back, so it meets the race every time. With the new condition off, which is what `main` does, all 3 rows fail. The better failure text is correct.
 
@@ -127,7 +127,7 @@ probeSmallOneHangsLargeOneEnds() opened after ms 2277
    Actual   (a.told.join("|")): "open-failed: There isn't enough free memory to open this photo. ..."
 ```
 
-**Rules.** No fixed sleep was added. The new cases add about 9 s, most of it the real 5 s. Only `viewer_controller.cpp`, `failed_open_ui_tests.cpp` and the handoff changed. The first two are granted according to the handoff; the queue on `main` had no row for this packet when I looked. The hosted checks are green on this head, `linux-viewer` included.
+**Rules.** No fixed sleep was added. The "it hangs" row waits the real 5 s and then for the next retry. Only `viewer_controller.cpp`, `failed_open_ui_tests.cpp` and the handoff changed. The first two are granted in the packet's queue row. The hosted checks are green on this head, `linux-viewer` included.
 
 ## Unverified
 
