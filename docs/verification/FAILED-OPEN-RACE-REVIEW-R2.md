@@ -8,7 +8,7 @@
 | Reviewed head | `6c9791ee451224d496dfea71cc72b4ebcc931349` |
 | Scope | `git diff 0a04d830 6c9791ee`, read in the context of the whole PR |
 | Round 1 | `0a04d830ca5447488c00631fd754f241432e6004`, `docs/verification/FAILED-OPEN-RACE-REVIEW.md` on `claude/review-failed-open-race` |
-| Compared with | the merge base, `ae63f0558cf7a29762f4fbb64b61e964b8cfbe45`; batch 10 at `43b04ead` (`c0970c74` also read); PR 69 at `827a882f` |
+| Compared with | the merge base, `ae63f0558cf7a29762f4fbb64b61e964b8cfbe45`; batch 10 at `0b3bdfe5`; PR 69 at `827a882f` |
 | Reviewer | A fresh session that worked on neither the packet nor round 1 |
 
 All five points of round 1 are closed. A photo now waits for memory, not for every stopped decoder. The case that took 7.1 s in round 1 opens in 0.4 s without a message; the merge base needs 2.3 s and shows the error. Nothing blocks. One rare case got slower (note 1), and one correct line has no test (note 2).
@@ -27,10 +27,10 @@ Line numbers are those of the reviewed head.
 
 ## Notes, none blocking
 
-1. **Nobody wakes a photo of about 67 MP if a thumbnail takes the last bit of memory during the wait.** `viewer_controller.cpp:693` looks for room only when a stopped decoder ends. If a thumbnail starts after the refusal and still runs at the last of those ends, there is no room, and the thumbnail's own end isn't noticed. The photo then waits the full 5 s, shows the error, and opens at the retry: 7341 ms, against 2294 ms on the merge base. This is new in this round. Thumbnails hold at most 2 x 256 KiB, so only photos above about 66.98 MP are affected (the limit is 67.1 MP), and the thumbnail has to start within the few milliseconds that a decoder needs to end. It never happened in 80 real steps to a 67 MP photo. Fix, when somebody is in this code again: also look when `IoScheduler::admissionAvailable` is sent. It fits OPEN-BEFORE-THUMBNAILS.
+1. **Nobody wakes a photo of about 67 MP if a thumbnail takes the last bit of memory during the wait.** `viewer_controller.cpp:693` looks for room only when a stopped decoder ends. If a thumbnail starts after the refusal and still runs at the last of those ends, there is no room, and the thumbnail's own end isn't noticed. The photo then waits the full 5 s, shows the error, and opens at the retry: 7341 ms, against 2294 ms on the merge base. This is new in this round. Thumbnails hold at most 2 x 256 KiB, so only photos above about 66.98 MP are affected (the limit is 67.1 MP), and the thumbnail has to start within the few milliseconds that a decoder needs to end. How often that happens was not measured: the timed steps below never met the race. Fix, when somebody is in this code again: also look when `IoScheduler::admissionAvailable` is sent. It fits OPEN-BEFORE-THUMBNAILS.
 2. **`afterEnding={}` in `cancel()` (`:710`) has no test.** Round 1 saw no harm without it. There is some: when the watcher's first look comes during the wait, the same photo is read again with the same generation, so the check in `decode()` lets the old wait start a second decoder over the running one. A probe with the line removed showed that. The shipped line is right; a test for a late first look during the wait would keep it so.
-3. **One share isn't counted.** `decode_client.cpp:171-176` takes the lease before it creates the transfer memory, and sets `admittedBytes` after it. If that memory can't be created, `admitted()` is 0 although the lease holds the photo's size. The next large photo may then be refused at once, as on `main`. The budget itself stays right. By reading only.
-4. **`admittedBytes` isn't cleared when a decoder ends by itself** (`decode_client.cpp:123`). It does no harm here, because `cancel()` comes before every start. No start with an old value was seen in any run.
+3. **One share isn't counted.** `decode_client.cpp:174-178` takes the lease before it creates the transfer memory, and sets `admittedBytes` after it. If that memory can't be created, `admitted()` is 0 although the lease holds the photo's size. The next large photo may then be refused at once, as on `main`. The budget itself stays right. By reading only.
+4. **`admittedBytes` isn't cleared when a decoder ends by itself** (`decode_client.cpp:95-96`). It does no harm here, because `cancel()` comes before every start. No start with an old value was seen in any run.
 
 ## The questions of the brief
 
@@ -38,7 +38,7 @@ Line numbers are those of the reviewed head.
 
 **2. Something newer during the wait.** Another photo, a second read of the same photo, and closing the viewer all end the wait. For 6 s after the photo had opened, no error took its place. After closing, nothing was held and no process was left.
 
-**3. Speed.** The hanging small decoder, once each (from opening the photo again):
+**3. Speed.** The hanging small decoder, once each (from opening the photo again). The base ran under the gate lock and this PR beside other builds, which only works against the PR:
 
 | | Opened after | Message |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Fast steps through 8 large photos with the real decoder, 4 runs each in the orde
 | 60 MP, next halfway | 420 ms | 421 ms |
 | 67 MP, next halfway | 452 ms | 457 ms |
 
-The runs of one build differ by more than that (2738 to 2882 ms for the first row on the base), so I see no real difference. An earlier set of 3 runs, always with the base first, had the PR 1 to 29 ms slower per step; in the balanced order 1 to 10 ms were left, which is within the noise. No step was refused in either build.
+The runs of one build differ by more than that (2738 to 2882 ms for the first row on the base), so I see no real difference, although the PR is the slower one in all four rows. Its build also carried the probes' switches and the base did not. These steps show the ordinary path, not the wait: no step was refused in either build. An earlier set of 3 runs, always with the base first, had the PR 1 to 29 ms slower per step; in the balanced order 1 to 10 ms were left, which is within the noise.
 
 **4. A photo that can't fit** is told at once: "no room, because of a thumbnail" passes without the 5 s running out, and fails if the check before waiting is removed. A photo above the 67 MP limit never reaches this code.
 
@@ -94,8 +94,8 @@ Unchanged build of the head, Windows, offscreen, on the performance cores:
 failed_open_ui_tests   Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 192535ms
 decode_client_tests    Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 1876ms
 io_scheduler_tests     Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 142ms
-the race tests + largePhotosOpenReloadAndFollowEachOther, 8 runs beside 16 busy processes:
-  11 passed, 0 failed each time, 20 to 90 s
+the race tests + largePhotosOpenReloadAndFollowEachOther, 8 runs, the first 4 beside 16 busy processes:
+  11 passed, 0 failed each time; 52 to 90 s under load, 20 to 29 s without
 ```
 
 Probes, the merge base and then this PR:
