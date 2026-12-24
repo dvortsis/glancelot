@@ -2005,6 +2005,7 @@ tasks:
     owner: lead
     state: implementing
     branch: "claude/fmt-ico"
+    pr: 93
     depends: []
     wave: 4
     outcome: "The .ico line in the navigation allowlist and the capability page row; the displayed size is the largest embedded image."
