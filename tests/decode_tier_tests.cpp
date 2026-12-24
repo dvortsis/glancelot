@@ -839,6 +839,31 @@ private slots:
         QCOMPARE(bench.viewer->photo().pixels.size(),QSize(width,height));
         QCOMPARE(told.size(),first&&hangs?1:0);
     }
+    // The same for a full decode that ran beside the first step of the photo that was left.
+    void aStepWaitsForTheFullBesideIt() {
+        Bench bench;DecodeLadder::instance().beside=true;DecodeLadder::instance().memoryLimit=40*quint64(DecodeClient::kMaxPixelBytes);
+        const QJsonObject fit{{"holdMarker",bench.control.filePath("fit")}},full{{"holdMarker",bench.control.filePath("never")}};
+        const QJsonObject large{{"width",8192},{"height",8192},{"scales",false}};
+        QVERIFY(bench.start(Bench::large({{"width",8000},{"height",6000},{"files",QJsonObject{{"a.jpg",QJsonObject{{"tiers",QJsonObject{{"fit",fit},{"full",full}}}}},{"b.jpg",large}}}})));
+        QStringList told;
+        connect(bench.viewer.get(),&ViewerController::viewCommand,this,[&](const QString& id){if(id.endsWith("-failed"))told<<id;});
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()==2&&bench.viewer->fileCount()==3&&IoScheduler::instance().admittedBytes()>qint64(8000)*6000*4,kDeadline);
+        QCOMPARE(bench.overlaps,1); // side by side
+        const QPointer<QProcess> before=bench.workers.last();QVERIFY(before&&!before->arguments().contains("--tier"));
+        QVERIFY(write(bench.control.filePath("fit"),"go"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&IoScheduler::instance().admittedBytes()==qint64(8000)*6000*4,kDeadline);
+        before->blockSignals(true);
+        const auto end=[&]{if(before&&before->signalsBlocked()){before->blockSignals(false);emit before->finished(9,QProcess::CrashExit);}};
+        const auto restore=qScopeGuard(end);
+        auto* limit=bench.viewer->findChild<QTimer*>("endingWait");QVERIFY(limit);
+        bench.viewer->next();
+        QTRY_VERIFY_WITH_TIMEOUT(limit->isActive()||!told.isEmpty(),kDeadline);
+        QCOMPARE(told,QStringList());QVERIFY(before);QVERIFY(bench.viewer->loading());
+        end();
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.done("b.jpg"),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(told,QStringList());QCOMPARE(bench.viewer->photo().pixels.size(),QSize(8192,8192));
+    }
     // The watcher's first look comes while the photo waits, and it is read again, by now a small one that has room. The decoder
     // it waited for ends after that. The old wait must be over, or it would start a second decoder over the running one.
     void aLateLookEndsTheWait() {
@@ -859,7 +884,7 @@ private slots:
         auto* limit=bench.viewer->findChild<QTimer*>("endingWait");QVERIFY(limit);
         bench.viewer->open(photo);
         QTRY_VERIFY_WITH_TIMEOUT(limit->isActive()&&!bench.decodeRunning(),kDeadline);
-        QVERIFY(gate->entered);
+        QTRY_VERIFY_WITH_TIMEOUT(gate->entered,kDeadline);
         QVERIFY(bench.script(Bench::large({{"files",QJsonObject{{"x.jpg",QJsonObject{{"width",800},{"height",600},{"holdMarker",bench.control.filePath("go")}}}}}})));
         const auto started=bench.workers.size();
         gate->release=true;
