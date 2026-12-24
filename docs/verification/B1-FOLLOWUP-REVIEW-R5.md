@@ -13,7 +13,7 @@ For the lead and the implementer. Fresh reviewer (Claude Opus); implemented none
 
 ## Must fix: three protections without a test
 
-Each was removed on its own, and the stand-alone tests of `b1_followup_opened_ui` stayed green (56 passed each time; the four tables weren't run with it). The other suites in the table ran with several changes at once.
+Each was removed on its own, and the stand-alone tests of `b1_followup_opened_ui` stayed green (56 passed each time; the four tables weren't run with it; by reading, none of their 29 ways uses another spelling, right-clicks a ticked file, or goes from a detached grid to the message). The other suites in the table ran with several changes at once.
 
 | Protection | Without it | Other suites that stayed green |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ preview focused, both            all take the photo
 
 ## 2. Does the rule get in the way? Hardly
 
-A file chosen by click or by keys (a photo, a text file, a folder), then 16 situations such as slow listings, sort, refresh, rename and delete from outside, and setting and undoing a filter. 90 passed, 6 didn't apply. Two failed only because my check compared letter case: after a rename that changes only case, the same file's old name shows for a moment.
+A file chosen by click or by keys (a photo, a text file, a folder), then 16 situations such as slow listings, sort, refresh, rename and delete from outside, and setting and undoing a filter: 96 cases. 88 passed, 6 didn't apply. Two failed only because my check compared letter case: after a rename that changes only case, the same file's old name shows for a moment.
 
 A command took nothing only:
 
@@ -172,7 +172,7 @@ Eleven, against the 22 stand-alone tests (56 passed unchanged). The `focusRegion
 | `changedNotice` not in `focusRegion`, `ui/Main.qml:153` | **survives**; not blocking |
 | The user's scrolling doesn't cancel "bring the photo into view", `ui/PhotoGrid.qml:210` | **survives**; not blocking, moves only the view |
 
-For `focusRegion`: my own probe put the focus on the message straight from the folder tree. Without the line, a command then took nothing.
+For `focusRegion`: my own probe put the focus on the message straight from the folder tree. Without the line, a command then took nothing. It doesn't block: the clause is PR 55's own and already on `main`, the merge only kept it, and I set the focus by a call, not by keys.
 
 ## 7. Budget suites
 
@@ -185,6 +185,7 @@ folder_grid   74 passed, 0 failed, 4 skipped   224 s (limit 400)
 
 ## Not blocking
 
+- **The guard's refusal has no test** (section 5). It protects the tests, not the product, and it works.
 - **Enter with no item under the cursor** says nothing, where other commands say "Select a file first." (`ui/PhotoGrid.qml:332`, by reading).
 - **While a folder is opening,** the preview names nothing, and the grid takes the item the user chose there. The handoff says so.
 
@@ -201,5 +202,5 @@ folder_grid   74 passed, 0 failed, 4 skipped   224 s (limit 400)
 
 - The four tables, `stack_confirm_ui`, `pathbar_ui`, `tabs_recovery`, `viewer_acceptance` and `fs_watch_ui` weren't run here; hosted CI ran the full suite.
 - "Show in folder" was only read, because running it opens a window.
-- Linux: hosted CI only. Test 1 skips there.
+- Linux: hosted CI only. The three new tests never ran there; test 1 skips there.
 - A real network drive, window manager or second monitor.
