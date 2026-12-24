@@ -363,6 +363,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
   include(cmake/XmpTests.cmake) # C1A
   include(cmake/DiagnosticsTests.cmake) # DIAG
+  include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
