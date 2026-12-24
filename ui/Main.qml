@@ -960,7 +960,7 @@ ApplicationWindow {
         id: nameLabel
         property bool folder: false
         readonly property real iconRoom: folder ? Theme.iconSize + Theme.gapXs : 0
-        readonly property real textLeft: leftPadding + (availableWidth - contentWidth) * (effectiveHorizontalAlignment === Text.AlignHCenter ? 0.5 : effectiveHorizontalAlignment === Text.AlignRight ? 1 : 0)
+        readonly property real textLeft: leftPadding + (width - leftPadding - rightPadding - contentWidth) * (effectiveHorizontalAlignment === Text.AlignHCenter ? 0.5 : effectiveHorizontalAlignment === Text.AlignRight ? 1 : 0)
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
         leftPadding: app.rtl ? 0 : iconRoom

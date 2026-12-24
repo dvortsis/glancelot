@@ -38,7 +38,7 @@ QList<QQuickItem*> naming(Harness& h, const QString& name) {
 QString drawn(QQuickItem* label) {
     const QFontMetricsF metrics(label->property("font").value<QFont>());
     const auto text = label->property("text").toString();
-    return label->property("truncated").toBool() ? metrics.elidedText(text, Qt::TextElideMode(label->property("elide").toInt()), label->property("availableWidth").toReal()) : text;
+    return label->property("truncated").toBool() ? metrics.elidedText(text, Qt::TextElideMode(label->property("elide").toInt()), label->width() - label->property("leftPadding").toReal() - label->property("rightPadding").toReal()) : text;
 }
 void wake(Harness& h) { QMetaObject::invokeMethod(h.window, "wakeHud"); }
 bool sized(Harness& h, QSize size) {
