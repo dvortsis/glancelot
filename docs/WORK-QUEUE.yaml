@@ -1981,7 +1981,8 @@ tasks:
     title: The Open dialog and five strings name every supported format
     requirements: [FMT-02, FMT-03, FMT-06]
     owner: lead
-    state: ready
+    state: implementing
+    branch: "claude/open-filter-strings"
     state_note: "Audit F-126 (A-07; D-10 for the --help text). The two ui/PhotoGrid.qml strings wait for PR 7 to merge or go to the A1 session, as B3-FOLLOWUPS does. The worker's own message belongs to D1B. Seen by F5A too: the Open dialog, About and the grid name only JPEG and PNG."
     depends: []
     wave: 4
