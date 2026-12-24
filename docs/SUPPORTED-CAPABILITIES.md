@@ -2,14 +2,14 @@
 
 What the current alpha on `main` does, per platform, and what is still unverified. It describes delivered behaviour, not the full requirement inventory in [REQUIREMENTS.md](REQUIREMENTS.md). Every row names the code or the verification record it rests on. When this page and the code disagree, the code wins; please report the mismatch.
 
-Last checked against `main` at `f325ef6` (October 22, 2026).
+Last checked in full against `main` at `f325ef6` (October 22, 2026). The test results, the image formats, the "Colour" row, "File operations", and the F053, F054 and F015 rows of "Also delivered" were checked at `03906e6` (December 23, 2026).
 
 ## Platforms at a glance
 
 | Platform | Status | How it is tested | Evidence |
 | --- | --- | --- | --- |
-| **Windows 11 x64** | Primary platform. Native C++20 / Qt 6.8.3 Quick app with a GPU canvas, plus a portable ZIP. | Full suite through `scripts/build.ps1 -Test` on the gate machine: 43 of 43 on `ec05e42`. Later runs with unchanged product and test code hit timing failures in `folder_tree`, `folder_grid` and `fs_watch` under load (`docs/verification/gate-triage-2026-10-22/README.md`; packet EN-11). A clean-machine install has not been qualified. | `docs/verification/lead-integrate-all-2026-10-22/README.md`; `BUILDING.md` |
-| **Linux, Docker browser desktop** (amd64) | Supported. The same Qt app runs on a Linux server and is streamed to a browser through TigerVNC/noVNC. | `docker build` compiles the app and runs the full suite offscreen: 43 of 43 on `ec05e42`. | `Dockerfile`; `docs/DOCKER.md`; `docs/verification/DOCKER-BROWSER.md` |
+| **Windows 11 x64** | Primary platform. Native C++20 / Qt 6.8.3 Quick app with a GPU canvas, plus a portable ZIP. | Full suite through `scripts/build.ps1 -Test` on the gate machine: 82 of 82 on `f326ef5` (December 23, 2026), twice in a row. A clean-machine install has not been qualified. | `docs/verification/INTEGRATE-9/README.md`; `BUILDING.md` |
+| **Linux, Docker browser desktop** (amd64) | Supported. The same Qt app runs on a Linux server and is streamed to a browser through TigerVNC/noVNC. | `docker build` compiles the app and runs the full suite offscreen: 81 of 81 on `f326ef5` (December 23, 2026). | `Dockerfile`; `docs/DOCKER.md`; `docs/verification/DOCKER-BROWSER.md`; `docs/verification/INTEGRATE-9/README.md` |
 | **Linux, native desktop** | Experimental. A local X11/XWayland package for Ubuntu 24.04 x86_64 exists. No native Wayland plugin. | Package built and smoke-tested in a separate Ubuntu runtime with software OpenGL: PNG and JPEG decode and real screenshot colours. No test on a physical desktop. | `tools/platform/LINUX-PACKAGE.md`; `docs/verification/PLATFORM-01.md` |
 | macOS | Not supported. | None. | — |
 
@@ -86,7 +86,7 @@ These files have a fixture too, and the test expects them to fail until the gap 
 
 More about these formats:
 
-- **All fixtures are generated.** No real camera files are tested, so no camera model is named here. The per-camera matrix in FMT-06 is open.
+- **All fixtures are generated.** No real camera files are tested, so no camera model is named here. Files from any camera model may work if they hold a JPEG preview that Glancelot can find. When real files have been tested, this page will name their camera models, and others may still work (FMT-06).
 - **RAW:** Glancelot shows an embedded JPEG preview, not the developed RAW data (`src/app/raw_preview.cpp`). A file without a preview gives an error (`FormatTests::testRawAbsentPreview`).
 - **TIFF:** read by Qt's plugin, built with libtiff 4.7.2 (`cmake/TiffPlugin.cmake`). JPEG-compressed TIFF is not supported. Pages have no invented timing (`AnimationTests::testMultipageTiffNavigation`).
 - **TGA:** the file needs the version 2 footer. RLE, grey, colour-mapped, right-to-left, interleaved and premultiplied files, and files with an image ID, are refused (`FormatTests::testTgaRefused`).
@@ -98,7 +98,7 @@ More about these formats:
 Known format limits, from the UX audit of `6cc87ee` (`docs/verification/AUDIT-UX-6cc87ee.md`):
 
 - **Large images:** an image over the 256 MiB limit is refused with a message. There is no reduced-size fallback yet.
-- **Damaged files:** a damaged or non-image file is reported with the "This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, and TGA images" message rather than as damaged.
+- **Damaged files:** Glancelot can't always tell a damaged file from one that isn't a photo. The message then says that the file may be damaged or may have the wrong extension (`workerReason` in `src/app/viewer_controller.cpp`).
 - **Animation decoding:** animation frames are decoded in the viewer process rather than the decoder process, with no byte cap on the 64 pre-decoded frames. Large animations can use a lot of memory.
 
 ## Viewing
@@ -114,26 +114,26 @@ Known format limits, from the UX audit of `6cc87ee` (`docs/verification/AUDIT-UX
 | Per-window resume of the last photo, by window opening order | Yes | Each window's last folder and photo are stored in the `glancelot-config` volume; resume after recreating the container is **unverified** | WINDOW-RESUME-01; `docs/verification/DOCKER-BROWSER.md` (its "not verified" list) |
 | Remappable commands, command palette (**Ctrl+Shift+P**), shortcut cheat sheet (**F1**), scoped keyboard/mouse/wheel input, chords and holds | Yes | Yes; keyboard input through noVNC is unverified (DOCKER-BROWSER-01) | `docs/verification/INPUT-02.md`, `SHORTCUTS-HELP-01.md` |
 | 80 built-in themes (40 families, light and dark) | Yes | Yes | `docs/verification/THEMES.md` |
-| Colour | 8-bit sRGB working pixels; the main canvas is SDR and does not use the monitor's ICC profile | Same | `src/worker/main.cpp`; COLOR-01 and COLOR-04 are open |
+| Colour | Photos are converted to 8-bit sRGB. A wide-gamut photo (Adobe RGB, Display P3, ProPhoto) is shown within sRGB, so its most saturated colours are reduced. A photo without a profile counts as sRGB. Animation frames and the pages of a multipage TIFF are not converted yet, so their colours can differ. The main canvas is SDR and does not use the monitor's ICC profile. | Same | `src/worker/main.cpp`, `src/app/animation_controller.cpp`. Release 1.0 stays in sRGB ([decision](decisions/2026-12-22-open-1.0-decisions.md)); COLOR-01 and COLOR-04 are open |
 
-### Merged, corrections outstanding
+### Also delivered
 
-These features were merged with the Claude stack at `3b2b0db` (October 22, 2026). They build and pass the full suites on `ec05e42`. They are not yet done: frozen corrections and a fresh confirmation review are outstanding (STACK-CORRECTION-01; `docs/handoff/LEAD-WRAPUP-2026-10-22.md`). On `f325ef6` the four correction packets (STACK-F0xx) are in review and STACK-CONFIRM has not started. Expect changes.
+These features came with the October 2026 stack. Their corrections are done and reviewed. The rows for high contrast (F053), localization (F054) and tabs (F015) were checked in the code on December 23, 2026. The other rows rest on that review (`docs/verification/STACK-CONFIRM-REVIEW-R5.md`) and the work queue.
 
-| Feature | What exists | Open issue |
+| Feature | What exists | Limits |
 | --- | --- | --- |
-| Breadcrumbs and path completion (F002) | Path bar breadcrumbs, cancellable completion | Confirmation only |
-| Zoom presets, zoom lock, navigator (F037) | 50/200/400% presets, keep zoom across photos | Confirmation only |
-| Slideshow (F031) | Start/stop, faster/slower | Confirmation only |
-| Reference window (F040) | Pin a photo in a separate window | Must share memory accounting with the second-display "pin" output (STACK-F040-PINNED) |
-| Focus mode and named layout presets (F049) | Hide bars and panels; cycle presets | Must obey layout lock and keep unknown settings (STACK-F049-PRESETS) |
-| Details view in the grid (F009) | Details or thumbnails toggle | Confirmation only |
+| Breadcrumbs and path completion (F002) | Path bar breadcrumbs, cancellable completion | — |
+| Zoom presets, zoom lock, navigator (F037) | 50/200/400% presets, keep zoom across photos | — |
+| Slideshow (F031) | Start/stop, faster/slower | The timer doesn't wait for an animation to finish (E5) |
+| Reference window (F040) | Pin a photo in a separate window | No check yet for platforms that can't support it |
+| Focus mode and named layout presets (F049) | Hide bars and panels; cycle presets | — |
+| Details view in the grid (F009) | Details or thumbnails toggle | — |
 | Grid badges (F014) | File-type and failed-preview badges | Rating, dimension and quality badges not delivered |
-| Shortcut recorder (F051) | Record chords, explain conflicts | Confirmation only |
+| Shortcut recorder (F051) | Record chords, explain conflicts | Other keyboard layouts and input methods are not tested (E5-REQ) |
 | Accessibility audit (F052) | Every interactive control has an accessible name in tests | No NVDA/Orca trial |
-| High contrast and large targets (F053) | High-contrast palette, 44 px targets | OS high-contrast detection not delivered |
-| Localization and right-to-left (F054) | Pseudo-locale catalog, RTL mirroring | Newer strings not yet wrapped (STACK-F054-COVERAGE) |
-| Tabs (F015) | Tab strip with saved locations | Tabs do not persist through crash recovery yet (STACK-F015-RECOVERY) |
+| High contrast and large targets (F053) | High contrast follows the desktop while the app runs: Windows contrast themes, GNOME's high-contrast setting or a HighContrast GTK theme. **Settings → Appearance → Palette → High contrast → Always on** keeps it on. 44 px targets (`src/app/system_contrast.hpp`, `ui/ThemePicker.qml`, `tests/high_contrast_ui_tests.cpp`) | Other Linux desktops are not detected; use Always on there. Real desktops are **unverified** ([runbook](E6-HIGH-CONTRAST-RUNBOOK.md)) |
+| Localization and right-to-left (F054) | Pseudo-locale catalog, RTL mirroring | The app is in English only. Some strings, such as the delete dialog's and the grid's, can't be translated yet |
+| Tabs (F015) | Tab strip with saved locations, restored with the window (`src/app/recovery_checkpoint.cpp`, `tests/tabs_recovery_tests.cpp`) | — |
 | File-type filter chips (F042, chips only) | Type chips in the grid header | Rating, orientation and date chips not delivered |
 
 ## File operations
@@ -141,23 +141,22 @@ These features were merged with the Claude stack at `3b2b0db` (October 22, 2026)
 Viewing never writes to your photos. Every change below happens only on an explicit command, and each command is remappable:
 
 - **Confirmed first:** delete, rename and new folder open a dialog (`ui/DeleteFlow.qml`, `ui/RenameFlow.qml`).
-- **Runs at once:** paste starts immediately, with no confirmation.
+- **Asks only when there is something to decide:** paste runs at once if nothing stands in the way (`ui/TransferFlow.qml`). It asks first when:
+  - a name is already taken in the folder; you choose Keep both or Skip. A copy pasted into its own folder doesn't ask and gets a numbered name;
+  - a file has companions, such as a RAW original or an `.xmp` sidecar; you choose whether they go along;
+  - an item can't be copied or moved, the folder is gone, or not everything could be checked.
 
 | Operation | Default key | Windows | Native Linux | Docker | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | Delete to Recycle Bin / Trash (selection, current photo, current folder) | **Delete**, **Ctrl+Delete**, **Ctrl+Shift+Delete** | Recycle Bin through the Windows shell; an item that would be deleted permanently is refused | freedesktop.org Trash (`QFile::moveToTrash`) | `/photos` is mounted read-only, so deletion is refused there (inferred, not observed) | `src/app/platform_trash.hpp`; `docs/verification/DELETE-01.md`, `DELETE-KEYS-01.md` |
 | Rename file or folder; new folder | **F2**; **Ctrl+Shift+N** | Yes | Yes (tests run in Docker) | Read-only mount: not possible in `/photos` (inferred, not observed) | `docs/verification/RENAME-01.md` |
-| Copy, cut, paste files in a background queue with pause, resume and cancel | **Ctrl+X**, **Ctrl+V** (copy has no default key) | Yes | Yes (tests run in Docker) | Only into a writable mount | Paste always keeps both files on a name clash: the new copy gets a numbered name and the existing file is untouched (`CopyMoveService::pasteTo` uses `CollisionPolicy::RenameBoth`, `src/app/copy_move_service.cpp`). Cross-volume moves copy, check the size, then remove the source; the check compares sizes only, not content. `docs/verification/COPY-MOVE-01.md` |
+| Copy, cut, paste files in a background queue with pause, resume and cancel | **Ctrl+X**, **Ctrl+V** (copy has no default key) | Yes | Yes (tests run in Docker) | Only into a writable mount | On a name clash, Keep both gives the new file a numbered name and Skip leaves it out. The existing file is untouched either way; there is no Overwrite (`CopyMoveService::confirmTransfer` refuses it, `src/app/copy_move_service.cpp`). Cross-volume moves copy, check the size, then remove the source; the check compares sizes only, not content. `docs/verification/COPY-MOVE-01.md` |
 | Copy file path, copy file, copy image to the clipboard | **Ctrl+C**, **Ctrl+Shift+C**, **Ctrl+Alt+C** | Yes | Yes | Inside the remote desktop only | `docs/verification/CLIPBOARD-OPS-01.md` |
 | Reveal in file manager; open terminal here | **Ctrl+Alt+R**; **Ctrl+Alt+T** | Explorer; Windows Terminal or PowerShell | `xdg-open`; `$TERMINAL` or a known emulator | No file manager or terminal is installed in the image | `docs/verification/PLATFORM-OPS-01.md`, `PLATFORM-TEST-ENV-01.md` |
 
-Known issue, COPY-SAFETY-01 (open, `ready`):
+A photo's companions (the RAW or JPEG of a pair, and sidecars) can be copied, moved and deleted with it. Files are renamed one at a time: a set renamed together is previewed and then refused (`ui/RenameFlow.qml`). Overwrite and renaming a pair together are planned for 1.1 ([decision](decisions/2026-12-22-overwrite-and-pair-rename-1.1.md)).
 
-- The copy service also has Skip and Overwrite policies, but no UI reaches them today.
-- Its Overwrite path truncates an existing target before copying, and deletes the target if the copy fails or is cancelled (`src/app/copy_move_service.cpp`).
-- The fix is queued; until it lands, Overwrite is unsafe.
-
-Not delivered yet: undo, an operation journal, batch rename, drag and drop, and grouping a RAW file with its JPEG or sidecar (tracks B1 to B6 in `docs/handoff/LEAD-PLAN-2026-10-22.md`). On a read-write Docker mount, where the Trash ends up is **unverified**.
+Not delivered yet: undo, batch rename, drag and drop of files between folders, and a record of unfinished operations that is checked after a crash (the journal exists in the code, but no operation uses it yet). On a read-write Docker mount, where the Trash ends up is **unverified**.
 
 ## Second display (monitor output)
 
@@ -190,7 +189,7 @@ See [DOCKER.md](DOCKER.md) for setup.
 - **One shared desktop.** All browser clients share one desktop and one viewer session. Browser file upload and drag-in are not implemented.
 - **Fixed desktop size.** The remote desktop has a fixed size (`GLANCELOT_DESKTOP_SIZE`, 560x400 to 3840x2160) and renders with Mesa software OpenGL. Physical-pixel zoom, colour accuracy and refresh rate are not meaningful through this route.
 - **WebP, TIFF and TGA.** The image includes Qt's `qtimageformats` module (EN-02); all three are tested in the Docker build. See [Image formats](#image-formats).
-- **Authentication.** Only classic VNC password authentication is offered. It does not encrypt traffic. Use a trusted LAN or VPN, or a reverse proxy with authenticated HTTPS.
+- **Authentication.** Only classic VNC password authentication is offered. It does not encrypt traffic. The desktop is reachable from the same machine only by default (Docker Engine 28.0.0 or later); access from a network needs a reverse proxy with its own sign-in ([why](DOCKER.md#access-from-a-network)).
 - **Unverified container behaviour.** Not verified: pixel-level browser clicks, `docker compose` itself, resume after container recreation, Unraid, ARM and GPU acceleration (DOCKER-BROWSER-01 in the work queue; `docs/verification/DOCKER-BROWSER.md`).
 
 ## Unverified on physical hardware
@@ -202,14 +201,14 @@ None of the following has been measured on real hardware. Headless and software-
 | Mixed DPI and fractional scaling (125/150/175%) on real monitors; physical 1:1 pixel check | Unverified | VIEW-04, CANVAS-UI, MONITOR-VERIFY-01 |
 | ICC colour management on the main canvas | Not implemented (SDR sRGB only) | COLOR-01; packet D4 |
 | Per-monitor ICC accuracy on the second-display output | Software path only; unverified | MONITOR-VERIFY-01 |
-| HDR output, wide gamut, high bit-depth sources | Not implemented | COLOR-04 |
+| HDR output, wide-gamut output, more than 8 bits per colour | Not implemented: photos are converted to 8-bit sRGB | COLOR-02, COLOR-04 |
 | High refresh rate (120/144 Hz) presentation and frame pacing | Unverified | PERF-RENDER; packet D3 |
 | Native Linux on X11 and Wayland compositors, GPU acceleration, other distributions | Unverified; no Wayland plugin in the package | PLATFORM-01, MONITOR-VERIFY-01 |
 | Monitor hotplug, suspend/resume, GPU loss | Unverified | MONITOR-VERIFY-01 |
 | Screen readers (NVDA, Orca), real keyboard layouts and IME, trackpad gestures | Unverified | F052, IN-03; packet E5 (IME and layouts) |
 | Clean-machine Windows install; HDD and SMB share performance | Unverified | PLATFORM-01; packet F6 |
 
-Which planned items are in release 1.0 and which follow in 1.x is set by the [1.0 scope decision](decisions/2026-12-17-v1-scope.md).
+Which planned items are in release 1.0 and which follow in 1.x is set by the [1.0 scope decision](decisions/2026-12-17-v1-scope.md) and the [decisions of December 22, 2026](decisions/2026-12-22-open-1.0-decisions.md).
 
 ## Not part of the viewer
 

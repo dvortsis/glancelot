@@ -1649,12 +1649,14 @@ tasks:
     title: The 1.0 working colour space
     requirements: [COLOR-01, COLOR-02]
     owner: lead
-    state: "ready"
+    state: "review"
+    branch: "lead/docs-1.0-decisions"
+    pr: 90
     depends: []
     wave: 3
     outcome: "Audit F-129: one of (a) 1.0 works in sRGB, D4 wires the existing output LUT to the main canvas, and COLOR-02 'full' moves to 1.x by a recorded amendment; or (b) D1 carries a pixel-format field in probe and decoded, so a wider format can be added without a protocol change. Docs-only."
     acceptance: "A decision file under docs/decisions/. Under (a): docs/SUPPORTED-CAPABILITIES.md says wide-gamut sources are shown within sRGB, and REQUIREMENTS.md COLOR-02 carries the amendment. Under (b): D1A's acceptance gains 'DecodeClient validates bytes == width * height * bytesPerPixel(format)'"
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1.0 works in sRGB, option (a). Left to do: the REQUIREMENTS.md and SUPPORTED-CAPABILITIES.md wording, in a reviewed docs PR."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1.0 works in sRGB, option (a). The REQUIREMENTS.md and SUPPORTED-CAPABILITIES.md wording is in PR 90, with the other decisions of that day."
   - id: D1A
     title: DECODE-TIER part a (tiers, labels, cache key, no stale replacement)
     requirements: [PERF-04, PERF-06, SYS-02]
