@@ -211,7 +211,7 @@ class CommandTests(unittest.TestCase):
             self.write(folder / "lib/broken.so", make()[:90])
             code, output = self.run_check("--folder", folder)
             self.assertEqual(code, 0, output)
-            self.assertRegex(output, r"other\.so \(\w+\): without stack-checks")
+            self.assertRegex(output, r"other\.so \(\w+\): not found: stack-checks")
             self.assertRegex(output, r"broken\.so: can't be checked: ")
             self.write(folder / plugin, make(off="stack-checks"))
             code, output = self.run_check("--folder", folder)

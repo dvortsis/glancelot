@@ -382,12 +382,12 @@ def main(arguments=None):
         print("  counted " + ", ".join(f"{name}: {number}" for name, number in counted.items()))
 
     if others:
-        print("Other files, not built here (reported only):")
+        print("Other files, not built here (reported only; a small one may have no code that needs a protection):")
         for path in others:
             try:
                 kind, result, _ = check_file(path)
                 missing = [protection for protection, problem in result.items() if problem]
-                print(f"  {path.name} ({kind}): {'without ' + ', '.join(missing) if missing else 'all present'}")
+                print(f"  {path.name} ({kind}): {'not found: ' + ', '.join(missing) if missing else 'all present'}")
             except (Malformed, OSError) as error:
                 print(f"  {path.name}: can't be checked: {error}")
 
