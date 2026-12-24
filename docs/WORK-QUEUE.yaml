@@ -2003,7 +2003,8 @@ tasks:
     title: ICO on the navigation allowlist (FMT-11, ICO only)
     requirements: [FMT-11]
     owner: lead
-    state: ready
+    state: implementing
+    branch: "claude/fmt-ico"
     depends: []
     wave: 4
     outcome: "The .ico line in the navigation allowlist and the capability page row; the displayed size is the largest embedded image."
