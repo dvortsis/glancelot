@@ -1864,11 +1864,10 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_F6); QTRY_VERIFY(canvas->hasActiveFocus());
         QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY(h.view()->hasActiveFocus()); // Escape returns to the grid
         QVERIFY(h.window->property("combinedMode").toBool());
-        // Arrow keys on the preview step through photos; the preview then shows the viewer's photo, not the cursor.
+        // Arrow keys on the preview step through photos, and the grid's cursor goes along.
         QTest::keyClick(h.window, Qt::Key_F6); QTRY_VERIFY(canvas->hasActiveFocus());
-        const int cursor = h.selected();
         QTest::keyClick(h.window, Qt::Key_Left); QTRY_VERIFY(h.viewer.filePath().endsWith("e.png") && h.viewer.imageReady());
-        QCOMPARE(h.selected(), cursor); QTRY_COMPARE(previewState(h), QString(""));
+        QCOMPARE(h.selected(), h.fileGrid.rowOf(media.file("e.png"))); QTRY_COMPARE(previewState(h), QString(""));
     }
     void folderAndUnsupportedCursorShowStatesAndNeverDecode() {
         CombinedFolder media; QVERIFY(media.root.isValid());

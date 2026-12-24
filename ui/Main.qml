@@ -37,8 +37,11 @@ ApplicationWindow {
     readonly property bool combinedMode: paneLayout.contentMode === "combined" && !gridMode
     property string focusedPane: "grid"        // combined mode: the content pane that owns keys
     property real splitDrag: -1                // transient split ratio while the handle is dragged (never persisted)
-    property bool previewFollowsCursor: false  // false: the preview shows what the viewer itself navigated to
-    property string cursorKey: ""
+    // Both view: what the preview shows. "opened": the viewer's photo, and the grid's cursor goes to it whenever it is listed.
+    // "cursor": the item under the grid's cursor. The controller's photoOpened and the grid's cursorMoved set it, whichever came
+    // last. Without an open photo it is "cursor"; the photo on its own (Photo view) counts as opened.
+    property string previewSource: "cursor"
+    readonly property bool previewFollowsCursor: previewSource === "cursor"
     property string splitMessage: ""
     readonly property bool modeCompact: width < 760 || !topPanel.horizontalBar || topPanel.modeSpace < modeSelector.implicitWidth + barGridtopbar.columnSpacing
     readonly property var contentModes: [
@@ -101,11 +104,17 @@ ApplicationWindow {
     readonly property string previewSubject: combinedMode && previewFollowsCursor && paneAvailable("grid") && fileGrid.cursorRow >= 0 ? fileGrid.pathAt(fileGrid.cursorRow) : viewer.filePath
     function pathKey(path) { const p = String(path).replace(/\\/g, "/"); return Qt.platform.os === "windows" ? p.toLowerCase() : p }
     function leafName(path) { const p = String(path).replace(/\\/g, "/").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) }
-    function syncMode() { gridMode = paneLayout.contentMode === "grid" }
+    // What a file command acts on when the preview is the target: the item the preview shows or names, never the photo opened
+    // before it. Empty while the preview shows no item. It is built from what the preview panel itself draws from.
+    readonly property string previewItem: ["loading-folder", "no-folder", "inaccessible", "empty", "none"].indexOf(previewState) >= 0 ? "" : previewSubject
+    function syncMode() {
+        gridMode = paneLayout.contentMode === "grid"
+        if (paneLayout.contentMode === "preview" && viewer.filePath.length) previewSource = "opened"
+    }
     onGridModeChanged: { if (gridMode) stopSlideshow(); if (gridMode !== (paneLayout.contentMode === "grid")) paneLayout.setContentMode(gridMode ? "grid" : "preview") }
     onCombinedModeChanged: {
         previewDebounce.stop(); splitDrag = -1
-        if (combinedMode) { previewFollowsCursor = false; focusedPane = "grid" }
+        if (combinedMode) { focusedPane = "grid"; Qt.callLater(schedulePreview) }
     }
     Component.onCompleted: {
         syncMode()
@@ -136,23 +145,16 @@ ApplicationWindow {
     function focusAfterPreview() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
-            if (focusWithin(treePanel)) focusRegion = "tree"
+            const host = Object.keys(detachedHosts).find(hostHasKeys)
+            if (host) keysHost = host
+            else if (!modalOpen && (inputFocusItem === canvas || [photoGrid, treePanel, topPanel, filmstripPanel, bottomPanel, metadataPanel, changedNotice].some(focusWithin))) keysHost = ""
+            if (focusWithin(treePanel)) { focusRegion = "tree"; treeFocusItem = inputFocusItem }
             else if (focusWithin(photoGrid)) focusRegion = "grid"
-            else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel)) focusRegion = "canvas"
+            else if (inputFocusItem === canvas || focusWithin(changedNotice) || focusWithin(topPanel) || focusWithin(filmstripPanel) || focusWithin(bottomPanel) || focusWithin(metadataPanel)) focusRegion = "canvas"
         }
         if (!combinedMode || !inputFocusItem) return
         if (focusWithin(photoGrid)) focusedPane = "grid"
         else if (inputFocusItem === canvas || focusWithin(changedNotice)) focusedPane = "preview"
-    }
-    // A cursor move made in the grid (keys, pointer, entering a folder) drives the preview; a relisting while the
-    // preview has focus does not. Multi-selection changes that leave the cursor in place never reach the preview.
-    function cursorMaybeMoved() {
-        const key = fileGrid.cursorRow >= 0 ? pathKey(fileGrid.pathAt(fileGrid.cursorRow)) : ""
-        if (key === cursorKey) return
-        cursorKey = key
-        if (!combinedMode || !focusWithin(photoGrid)) return
-        previewFollowsCursor = true
-        schedulePreview()
     }
     // Debounced so a held arrow key issues one decode for the item it stops on; the controller's generation drops
     // any result that a newer open has replaced.
@@ -170,11 +172,21 @@ ApplicationWindow {
     }
     Connections {
         target: fileGrid
-        function onSelectionChanged() { Qt.callLater(app.cursorMaybeMoved) }
+        function onSelectionChanged() { Qt.callLater(app.schedulePreview) }
     }
     Connections {
         target: viewer
-        function onStateChanged() { if (viewer.directoryPending) previewDebounce.stop() } // a folder change discards a pending preview
+        function onStateChanged() {
+            if (viewer.directoryPending) previewDebounce.stop() // a folder change discards a pending preview
+            if (viewer.filePath.length === 0) app.previewSource = "cursor"
+        }
+        // A folder that the user enters from the grid opens its first photo too, behind the grid's own cursor. This doesn't clear
+        // enteredFolder: if a photo opens there by itself again without a navigation (a subfolder stepped into is deleted), the
+        // preview stays on the cursor's item too. Shown and taken agree either way.
+        function onPhotoOpened(path, automatic) {
+            const entered = photoGrid.enteredFolder
+            if (!automatic || entered.length === 0 || app.pathKey(photoGrid.parentOf(path)) !== app.pathKey(entered)) app.previewSource = "opened"
+        }
     }
     Timer {
         id: previewDebounce
@@ -345,9 +357,12 @@ ApplicationWindow {
     property var detachedHosts: ({})
     property double monitorGeneration: 0
     readonly property var inputFocusItem: {
-        for (const id of Object.keys(detachedHosts)) if(detachedHosts[id].active) return detachedHosts[id].activeFocusItem
+        for (const id of Object.keys(detachedHosts)) if(hostHasKeys(id)) return detachedHosts[id].activeFocusItem
         return app.activeFocusItem
     }
+    // A detached window counts as active whenever this window is, because it belongs to it. Only the one with the keys has a focus item.
+    function hostHasKeys(id) { const host = detachedHosts[id]; return !!host && host.active && host.activeFocusItem !== null }
+    property string keysHost: "" // the detached pane that had the keys last, or "" for this window; a dialog here doesn't change it
     function isDetached(id) { return monitor && monitor.paneRoutes[id] && monitor.paneRoutes[id].detached === true }
     function paneAvailable(id) { return isDetached(id) || (id === "grid" ? workspace._gridShown : workspace._previewShown) }
     function paneRect(id) {
@@ -422,7 +437,8 @@ ApplicationWindow {
         }
         detachedHosts=hosts
     }
-    onClosing: {
+    onClosing: close => {
+        if(!transferFlow.mayClose()) { close.accepted=false; return } // files are being moved: ask first
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
@@ -514,13 +530,12 @@ ApplicationWindow {
     function invoke(id) {
         if (!routeAllows(id)) { const reason=commandBlockedReason(id); if(reason.length)showSplitMessage(reason); return }
         if (slideshowOn && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) stopSlideshow()
-        if (combinedMode && ["next", "previous", "next-folder", "previous-folder"].indexOf(id) >= 0) previewFollowsCursor = false
         viewer.trigger(id); wakeHud(); if(modalOpen)app.requestActivate()
     }
-    readonly property bool gridScope: detachedHosts.grid && detachedHosts.grid.active ? true : detachedHosts.preview && detachedHosts.preview.active ? false : gridMode || (combinedMode && focusedPane === "grid")
+    readonly property bool gridScope: detachedHosts.grid && keysHost === "grid" ? true : detachedHosts.preview && keysHost === "preview" ? false : gridMode || (combinedMode && focusedPane === "grid")
     function focusContent() { const id=gridScope ? "grid" : "preview"; if(detachedHosts[id])detachedHosts[id].requestActivate(); if (gridMode || (combinedMode && focusedPane === "grid")) photoGrid.focusGrid(); else canvas.forceActiveFocus() }
     function showCanvas() {
-        if (combinedMode) { previewFollowsCursor = false; focusPane("preview"); wakeHud(); return } // an explicit open
+        if (combinedMode) { focusPane("preview"); wakeHud(); return }
         gridMode = false; canvas.forceActiveFocus(); wakeHud()
     }
 
@@ -534,6 +549,7 @@ ApplicationWindow {
     // The pane that last held keyboard focus; popups and dialogs do not change it, so a context menu opened from the
     // tree still counts as the tree's.
     property string focusRegion: "canvas"
+    property var treeFocusItem: null // what in the tree had the keys last
     readonly property var scopeRank: ({ tree: 0, grid: 1, canvas: 2, workspace: 3, global: 4 })
     function scopeOf(id) { return commandInfo[id] ? commandInfo[id].scope : "global" }
     function commandBlockedReason(id) {
@@ -547,6 +563,25 @@ ApplicationWindow {
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
         return ""
     }
+    // The one rule for what delete, rename, cut and copy act on: what the pane with the keys shows. That is the folder under the
+    // tree's cursor, the grid's selection (else its cursor), or the item in the preview. A pane that shows nothing gives nothing:
+    // another pane's item is never taken instead, because cut and copy don't ask first.
+    // `paths` is empty when there is nothing to act on; `current` is the one item a command for a single item takes.
+    function actionTarget() {
+        const none = { origin: "", folder: "", current: "", paths: [] }
+        if (focusRegion === "tree") {
+            const treeFolder = treePanel.currentSelectedFolder()
+            return treeFolder.length > 0 ? { origin: "tree", folder: "", current: treeFolder, paths: [treeFolder] } : none // none: a drive
+        }
+        if (gridScope) {
+            const picked = paneAvailable("grid") ? photoGrid.deletionTargets() : []
+            // Several ticked files and a cursor that isn't on the opened photo: there is no one item.
+            const one = photoGrid.targetPath().length > 0 ? photoGrid.targetPath() : photoGrid.awaitsPhoto() && picked.length > 1 ? "" : picked[0]
+            return picked.length > 0 ? { origin: "command", folder: fileGrid.directory, current: one, paths: picked } : none
+        }
+        return paneAvailable("preview") && previewItem.length > 0 ? { origin: "command", folder: viewer.directory, current: previewItem, paths: [previewItem] } : none
+    }
+    function nothingToTake() { deleteFlow.showNotice(qsTr("Select a file first.")) }
     // Whether the focused pane lets a command's key act. This one predicate gates shortcuts and context-menu rows.
     function scopeAllows(id) {
         if (commandBlockedReason(id).length || needsPicture(id)) return false
@@ -668,7 +703,7 @@ ApplicationWindow {
             const step = pixel !== 0 ? pixel * 2 : delta
             if (wheelRemainder !== 0 && (step > 0) !== (wheelRemainder > 0)) wheelRemainder = 0 // a reversal starts afresh
             wheelRemainder += step
-            if (Math.abs(wheelRemainder) >= 120) { previewFollowsCursor = false; stopSlideshow() }
+            if (Math.abs(wheelRemainder) >= 120) stopSlideshow()
             while (wheelRemainder >= 120) { viewer.previous(); wheelRemainder -= 120 }
             while (wheelRemainder <= -120) { viewer.next(); wheelRemainder += 120 }
         }
@@ -1426,6 +1461,8 @@ ApplicationWindow {
         z: -3 // Stable controller layer survives native reparenting.
         objectName: "photoGrid"
         host: app
+        goTo: app.combinedMode && app.previewSource === "opened" ? viewer.filePath : ""
+        onCursorMoved: { app.previewSource = "cursor"; app.schedulePreview() }
         x: app.paneRect("grid").x; y: app.paneRect("grid").y
         width: app.paneRect("grid").width; height: app.paneRect("grid").height
         visible: app.paneAvailable("grid")
@@ -1440,7 +1477,7 @@ ApplicationWindow {
         tabHandler: app.combinedMode ? (() => app.focusPane("preview")) : null
         Keys.onPressed: event => { if (app.combinedMode && event.key === Qt.Key_F6) { app.focusPane("preview"); event.accepted = true } }
         deleteBlocked: deleteFlow.isReadOnly(fileGrid.directory)
-        onDeleteRequested: paths => deleteFlow.request(paths, "grid", fileGrid.directory)
+        onDeleteRequested: paths => { if (paths.length) deleteFlow.request(paths, "grid", fileGrid.directory); else app.nothingToTake() }
     }
     // ---- INPUT-02 context menus (F055): canvas and grid here; the tree row and path bar menus live in FolderTree.
     // Every row is a registered command with its live binding. Right click, the Menu key and Shift+F10 open them.
@@ -1462,18 +1499,9 @@ ApplicationWindow {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: UiScrollBar {}
         }
-        background: Rectangle {
-            implicitWidth: 368 // the longest row (label and binding) never elides
-            radius: Theme.radiusControl
-            color: Theme.surface
-            border.width: Theme.borderWidth
-            border.color: Theme.border
-        }
+        background: CommandMenuItem.Backdrop { menu: menu }
     }
-    component MenuRule: MenuSeparator {
-        padding: 0; topPadding: Theme.gapXxs; bottomPadding: Theme.gapXxs
-        contentItem: Rectangle { implicitWidth: 120; implicitHeight: Theme.borderWidth; color: Theme.border }
-    }
+    component MenuRule: CommandMenuItem.Rule {}
     // A long file name keeps both ends so a destructive row stays on one line and still names its target.
     function menuName(name) { return name.length > 30 ? name.slice(0, 18) + "…" + name.slice(-10) : name }
     function openCanvasMenu(x, y) {
@@ -1484,7 +1512,7 @@ ApplicationWindow {
     // first, like a file manager, so "Move to the Recycle Bin" always names what it will move.
     function openGridMenu(x, y, row) {
         if (modalOpen) return
-        if (row >= 0 && fileGrid.selectedPaths().indexOf(fileGrid.pathAt(row)) < 0) photoGrid.select(row)
+        if (row >= 0) photoGrid.chooseForMenu(row)
         photoGrid.focusGrid()
         gridMenu.row = row
         gridMenu.targets = photoGrid.deletionTargets()
@@ -1508,7 +1536,9 @@ ApplicationWindow {
         MenuRule {}
         CommandMenuItem {
             host: app; commandId: "delete-current-file"; iconName: "trash"; danger: true
-            label: viewer.fileName.length ? app.fillText(qsTr("Move “%1” to the %2"), [app.menuName(viewer.fileName), deleteFlow.trashName]) : qsTr("Move the photo to the %1").arg(deleteFlow.trashName)
+            enabled: allowed && app.previewItem.length > 0
+            label: app.previewItem.length ? "" : qsTr("Move the photo to the %1").arg(deleteFlow.trashName)
+            pattern: qsTr("Move “%1” to the %2"); targetName: app.leafName(app.previewItem); destination: deleteFlow.trashName
         }
     }
     ContextMenu {
@@ -2037,7 +2067,6 @@ ApplicationWindow {
         id: deleteFlow
         objectName: "deleteFlow"
         host: app
-        gridPane: photoGrid; treePane: treePanel
         anchors.fill: parent
         z: 25
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
@@ -2046,7 +2075,7 @@ ApplicationWindow {
         id: renameFlow
         objectName: "renameFlow"
         host: app
-        gridPane: photoGrid; treePane: treePanel
+        treePane: treePanel
         mutationService: viewer.mutationService
         anchors.fill: parent
         z: 26
@@ -2056,8 +2085,9 @@ ApplicationWindow {
         id: transferFlow
         objectName: "transferFlow"
         host: app
-        gridPane: photoGrid; treePane: treePanel
+        treePane: treePanel
         service: viewer.copyMoveService
+        trashFlow: deleteFlow
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
@@ -2314,7 +2344,8 @@ ApplicationWindow {
         anchors.centerIn: parent
         width: Math.min(800, app.width - 2 * Theme.gapLg)
         height: Math.min(640, app.height - 2 * Theme.gapLg)
-        onClosed: app.focusContent()
+        // Command search closes before it runs a command, so the tree gets the keys back: the command acts on its folder.
+        onClosed: if (app.focusRegion === "tree" && treePanel.visible && app.treeFocusItem) app.treeFocusItem.forceActiveFocus(Qt.PopupFocusReason); else app.focusContent()
     }
     ShortcutCheatSheet {
         id: shortcutsCheatSheet
