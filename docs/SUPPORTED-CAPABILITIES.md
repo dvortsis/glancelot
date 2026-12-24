@@ -87,7 +87,7 @@ These files have a fixture too, and the test expects them to fail until the gap 
 More about these formats:
 
 - **All fixtures are generated.** No real camera files are tested, so no camera model is named here. The per-camera matrix in FMT-06 is open.
-- **CMYK without a profile:** the colours are those of ideal inks on white paper, so print colours look brighter than on paper. JPEG files with the marker of Adobe's programs hold ink upside down, others as it is.
+- **CMYK without a profile:** the colours are those of ideal inks on white paper, so print colours look brighter than on paper. The profile of a TIFF file is used if it has just the four inks. JPEG files with the marker of Adobe's programs hold ink upside down, others as it is.
 - **Known limits that stay for now:** animated APNG, and on Windows the TIFF tiles in the table above.
 - **RAW:** Glancelot shows an embedded JPEG preview, not the developed RAW data (`src/app/raw_preview.cpp`). A file without a preview gives an error (`FormatTests::testRawAbsentPreview`).
 - **TIFF:** read by Qt's plugin, built with libtiff 4.7.2 (`cmake/TiffPlugin.cmake`). JPEG-compressed TIFF is not supported. Pages have no invented timing (`AnimationTests::testMultipageTiffNavigation`).

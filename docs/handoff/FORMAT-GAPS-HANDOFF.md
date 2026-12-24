@@ -2,8 +2,8 @@
 
 - **Branch:** `claude/format-gaps`
 - **PR:** [dvortsis/glancelot#85](https://github.com/dvortsis/glancelot/pull/85)
-- **Exact base:** `15792eb6d69b5497d8849cb5ef204b9c2dead8f3`, the head of `claude/reader-limits` (PR 75), on which this PR is stacked
-- **Code tip:** `1d376b29ebf1283c2fac173af89bfaa0e4e68277`; the commit after it changes this handoff only
+- **Exact base:** `03906e63a3ed10be4b44ec7eb5c38afbd370fcf1`, `main` with PR 75, merged in after the first review
+- **Code tip:** `d84ba33f75df5dae4d7004bdb12b78d24d061b93`; the commit after it changes this handoff and the capabilities page only
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## What changed
@@ -15,9 +15,24 @@
 - **TIFF with each colour in a plane of its own:** 8-bit files open, as before. With CMYK or 16-bit colour Qt's plugin never read them right, so they are refused, and the capabilities page lists them as a known gap.
 - **Capabilities page:** four rows moved from the known gaps to the claims. Animated APNG and the small TIFF tiles on Windows stay.
 
+## After the first review
+
+The review is `docs/verification/FORMAT-GAPS-REVIEW.md` on `claude/review-format-gaps`.
+
+- **Adobe's marker is found as libjpeg finds it** (finding 2). Bytes that belong to no segment are passed over, up to 16 MB of them.
+- **A file that changes while it is read is named as such** (finding 3), in `src/worker/main.cpp`, as a commit of its own. Every failure after the size is announced compares the file's revision first, for RAW previews too. Without a known first revision, the message says what went wrong, as before. A thumbnail compares size and time before it reports a failed decode. PR 69 changes the same lines and lands first, so this commit will be made again on top of it.
+- **16-bit colour TIFF that is named a palette without having one opens again** (finding 4), as libtiff takes it for red, green and blue. BigTIFF has tests now.
+- **Each tile starts empty**. The build compiles a changed copy of one file of Qt's TIFF plugin (`cmake/TiffPlugin.cmake`). Configure stops if the line to change isn't there exactly once. The archive is checked first, as before, and stays as it is. The copy, the notices and the SBOM name the change and its date. Windows and Linux both build this plugin.
+- **Every TIFF picture is read into an empty one,** and a BMP picture with a palette is made one in colour before it is scaled.
+- **Capabilities page:** a TIFF file's profile is used if it has just the four inks (note 5).
+
+**For the gate:** this changes what the image is built from, so Docker runs.
+
 ## Decisions taken
 
-- **Everything is in `readImage` and `selectFormat`,** which the photo and the thumbnail already use, so `src/worker/main.cpp` needs no change on this base.
+- **The change to the plugin is made by CMake,** not by a patch file, which would need a patch program on every build machine.
+- **BMP pictures with a palette look slightly different when they are shrunk to between half and the whole size.** Qt has another way to scale such pictures there. In a test picture the largest difference was 33 of 255, at hard edges, and the mean 0.3. Smaller sizes are the same byte for byte.
+- **Everything about formats is in `readImage` and `selectFormat`,** which the photo and the thumbnail already use.
 - **The first `eXIf` chunk counts, and nothing else.** XMP and other text chunks are ignored, as Qt does for JPEG, so nothing is applied twice.
 - **CMYK JPEG without the Adobe marker is plain ink.** Programs differ here, and the format itself has no rule. The other choice was to take every CMYK JPEG for one of Adobe's, as Qt does.
 - **The profile's own conversion comes from Qt.** A profile that can't be read, or is for other colours, is ignored.
@@ -28,25 +43,30 @@
 ## Files changed (grant check)
 
 ```
-$ git diff --name-only 15792eb6d69b5497d8849cb5ef204b9c2dead8f3..HEAD
+$ git diff --name-only 03906e63a3ed10be4b44ec7eb5c38afbd370fcf1..HEAD
 CMakeLists.txt
+THIRD_PARTY_NOTICES.md
 cmake/FormatGapsTests.cmake
+cmake/TiffPlugin.cmake
 docs/SUPPORTED-CAPABILITIES.md
 docs/handoff/FORMAT-GAPS-HANDOFF.md
 scripts/generate-fixture.py
 src/app/animation_controller.cpp
 src/app/image_formats.hpp
 src/app/metadata_parser.cpp
+src/worker/main.cpp
 tests/format-fixtures.json
 tests/format_fixture_tests.cpp
 tests/format_gaps_tests.cpp
+tests/fs_watch_tests.cpp
+tools/platform/qt_sbom.py
 ```
 
-The lead granted the include line in `CMakeLists.txt`, the two calls in `src/app/animation_controller.cpp` and the one in `src/app/metadata_parser.cpp`. The rest is in the packet's grant.
+The lead granted the include line in `CMakeLists.txt`, the two calls in `src/app/animation_controller.cpp` and the one in `src/app/metadata_parser.cpp`. After the review it also granted `src/worker/main.cpp`, `cmake/TiffPlugin.cmake`, the sentence in `THIRD_PARTY_NOTICES.md` and the comment in `tools/platform/qt_sbom.py`, where a sentence at the top of the file became untrue too. `tests/fs_watch_tests.cpp` got the test for `src/worker/main.cpp`, next to those for the same thing. The rest is in the packet's grant.
 
 ## Fail-before evidence
 
-One part changed at a time on Windows, in `format_gaps_tests` and `format_fixture_tests`.
+One part changed at a time on Windows, in `format_gaps_tests`, `format_fixture_tests` and the two tests of failed decodes in `fs_watch_tests`.
 
 | Change | Tests that fail |
 | --- | --- |
@@ -66,40 +86,68 @@ One part changed at a time on Windows, in `format_gaps_tests` and `format_fixtur
 | CMYK profile ignored | `format_fixtures`: `jpeg-cmyk-icc.jpg`, `tiff-cmyk-icc.tif` |
 | Plain ink taken for Adobe's | `format_fixtures`: `jpeg-cmyk-plain.jpg` |
 | Adobe's ink taken for plain | `inkIsScaled`, `inkIsTurned`; `format_fixtures`: 3 CMYK files |
+| Bytes in front of Adobe's marker end the search | `adobeMarkerIsFound`: zero bytes, many bytes, another segment |
+| FF bytes in front of it not skipped | `adobeMarkerIsFound`: FF bytes |
+| `FF 00` taken for a marker | `adobeMarkerIsFound`: FF 00 |
+| A length read for marker 01 | `adobeMarkerIsFound`: a segment without a length |
+| The palette's name kept for 16-bit colour | `tiffRowsHoldEveryColour`; `sixteenBitColourIsRead`: 4 rows |
+| BigTIFF directories read as those of plain TIFF | `sixteenBitColourIsRead`: the 4 BigTIFF rows |
+| The revision isn't compared when a decode fails | `fs_watch`: `decodeRejectsSameTupleEditAfterAdmissionProbe`; `failedDecodeNamesTheNewRevision`: both changed files |
+| Every failure is called a change | `failedDecodeNamesTheNewRevision`: both unchanged files; `format_fixtures`: 3 files that don't open |
+| RAW previews left out | `failedDecodeNamesTheNewRevision`: the changed RAW file |
 | Pages read plainly | `inkOnALatePage`; `format_fixtures`: `tiff-cmyk-pages.tif` |
 
 ## Test output
 
 ```
-format_gaps_tests      Totals: 81 passed, 0 failed, 0 skipped, 0 blacklisted, 619ms
-format_fixture_tests   Totals: 192 passed, 0 failed, 0 skipped, 0 blacklisted, 12809ms   (expected failures among them)
+format_gaps_tests      Totals: 100 passed, 0 failed
+format_fixture_tests   Totals: 192 passed, 0 failed   (expected failures among them)
+
+1/9 Test #23: fs_watch .........................***Failed  105.97 sec
+2/9 Test #34: animation ........................   Passed    0.95 sec
+3/9 Test #39: format ...........................   Passed   11.15 sec
+4/9 Test #68: reader_limits ....................   Passed    3.63 sec
+5/9 Test #78: format_fixtures ..................   Passed   13.66 sec
+6/9 Test #79: format_gaps ......................   Passed    1.65 sec
+7/9 Test #80: tiff_plugin ......................   Passed    0.18 sec
+8/9 Test #81: qt_sources .......................   Passed    0.42 sec
+9/9 Test #82: packaging_checks .................   Passed    2.61 sec
+
+fs_watch again, under the gate lock: 100% tests passed out of 1, 99.15 sec
 
 $ python scripts/ci/check_capabilities.py
 docs/SUPPORTED-CAPABILITIES.md matches tests/format-fixtures.json: 43 variants.
 ```
 
-`format`, `animation` and `reader_limits` passed too.
+`fs_watch` is one of the budget tests. It failed once, while other builds ran: `continuousNativeChangesCannotStarvePublication` took longer than 1.2 s. It passed in the run before that and under the gate lock.
 
 ## Ordinary files
 
-The decoder of the base and this one, over 2,931 generated files, 40 changed ones for each fixture among them: 192 differ, all of them CMYK, top-down BMP, turned PNG, or TIFF with planes. Every other answer is the same byte for byte, and no process ended early.
+The decoder of `main` with PR 75 and this one, over 2,972 generated files, 40 changed ones for each fixture among them. As they are, 218 differ, all of them CMYK, top-down BMP, turned PNG, or TIFF with planes. Shrunk to 48 pixels, 357 do: the same kinds, and BMP files with a palette (see "Decisions taken"). Every other answer is the same byte for byte, and no process ended early.
 
-Thumbnail of a picture of 3000 by 2000 pixels, median of 13 alternating runs, in ms:
+Thumbnail of a picture of 3000 by 2000 pixels, median of 13 alternating runs under the gate lock, in ms. The answers were the same.
 
-| File | Base | Now |
+| File | Before | Now |
 | --- | --- | --- |
-| PNG, 6 MB | 119.0 | 124.0 |
-| PNG, 16 bits, 6 MB | 121.5 | 122.1 |
-| JPEG | 21.2 | 21.2 |
-| BMP | 43.4 | 42.3 |
-| TIFF | 28.8 | 28.2 |
-| TIFF, 16 bits | 45.7 | 42.3 |
+| PNG | 95.9 | 96.6 |
+| PNG, 16 bits | 121.9 | 124.5 |
+| JPEG | 19.9 | 19.8 |
+| BMP | 39.0 | 39.3 |
+| TIFF | 29.7 | 32.5 |
+| TIFF, 16 bits | 47.6 | 43.0 |
+| TIFF, tiles | 34.2 | 32.2 |
+| TIFF, tiles, 16 bits | 50.1 | 42.6 |
+| TIFF, grey | 23.5 | 23.6 |
+| TIFF, black and white, 8000 by 8000 | 110.3 | 108.5 |
+
+An 8-bit colour TIFF takes about 2.5 ms longer, because its picture is emptied first.
 
 A CMYK picture takes a second picture of the same size while it is converted, and a PNG one while it is turned by 90 degrees. JPEG files that are turned already do that.
 
 ## Unverified
 
 - Real files from print programs.
+- A thumbnail of a file that changes while it is read, and a photo without a known first revision: no test can bring these about at the right moment.
 - Docker. Hosted Linux runs the same tests.
 
 ## Open questions for the lead
