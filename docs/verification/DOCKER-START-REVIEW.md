@@ -63,3 +63,21 @@ check in docs/DOCKER.md, from bash on the host: 101, 403
 - Signing in and using the desktop in a browser.
 - The CTest entry. The test script was run directly.
 - A Linux host or Unraid. The container ran on Docker Desktop for Windows.
+
+## Confirmation of the fixes
+
+**Verdict: APPROVED** at `9269226146c56cf75b984dc9fdb1baae66a8c565`. The same reviewer read `git diff 60352f45 92692261` (one commit, 6 files, +67/-15), which applies notes 1 to 5.
+
+- **Decision unchanged.** `is_allowed` is not in the diff. The new advice about the proxy's `Host` is chosen inside the refused branch, and both kinds of advice end in the same 403.
+- **One name for the setting.** `compose.yaml` passes `GLANCELOT_ALLOWED_ORIGINS`, and `start.py` reads that name from the plugin's `SETTING`, so `docker run -e` works with it too. The old name is left only in the handoff, in the record of the earlier head and the sentence about the rename.
+- **A rejected value is not printed.** The error gives the position of the entry only.
+- **Docs.** The proxy's `Host`, the LAN address and the advice to run the check once are there and match the code.
+
+```text
+Windows, Python 3.15.3:   Ran 10 tests in 1.685s    OK
+Ubuntu 24.04 (WSL):       Ran 10 tests in 17.300s   OK
+```
+
+Note, not blocking: the example `http://tower.local:6080` (`docs/DOCKER.md:57`) is a direct address, while the paragraph above it asks for a proxy with a sign-in. "This doesn't replace the proxy" would make that plain.
+
+The container was not run again for this confirmation; the handoff has the author's output. Note 6 (keep both include lines) and the list under "Unverified" still apply.
