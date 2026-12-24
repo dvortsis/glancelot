@@ -6,7 +6,7 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | --- | --- |
 | Branch | `claude/build-hardening`, PR 97 |
 | Base | `98fa2dcccabc80116ae14548e2b4ce872b60bd51` (`main`) |
-| Commits | `1e2b4d6` the change; `8017227` the two test names in `scripts/ci/ctest_report.py`; `480faf6` a fix to the check script; then this document |
+| Commits | `1e2b4d6` the change; `8017227` the two test names in `scripts/ci/ctest_report.py`; `480faf6` a fix to the check script; then this document, with a clearer report line in the script and its test |
 | Review diff | `git diff 98fa2dc <tip>` |
 
 ## What changed
@@ -71,7 +71,7 @@ Each protection switched off in turn, with the decoder and the plugin really reb
 
 ## Speed (Windows)
 
-**The measurement can't detect differences below about 5 %.** Two copies of the same base build differ by up to that much.
+**The measurement can't detect differences below about 5 %.** In a single run, two copies of the same base build differed by a few percent in decoding, and by up to 7.4 % in the viewer's start.
 
 Method: gate lock, performance cores, builds in turn, up to 75 rounds from three runs, the first round of each left out. Decoding is the time from memory admission to "decoded". `base2` is the second copy of the base. The full set was measured in all three runs, the builds without one protection in two. The viewer ran offscreen with the software renderer.
 
@@ -116,7 +116,7 @@ The cost of one protection, as the full set against the build without it:
 
 `git diff --name-only 98fa2dc..<tip>`: `BUILDING.md`, `CMakeLists.txt`, `cmake/BuildHardening.cmake`, `cmake/BuildHardeningTests.cmake`, `docs/WORK-QUEUE.yaml` (own row), `docs/handoff/BUILD-HARDENING-HANDOFF.md`, `tools/platform/check_hardening.py`, `tools/platform/test_check_hardening.py`: all granted in the brief. `scripts/ci/ctest_report.py` is lead-owned: the lead granted it for this one change, the two names in `NO_QTEST` (label `lead-grant`). `cmake/TiffPlugin.cmake` needed no change.
 
-`git merge-tree` of `480faf6`: no conflict with `lead/integrate-10` (`0b3bdfe`) or `main` (`6bdc980`). With `claude/format-gaps` (`4196be2`) there is one in `docs/SUPPORTED-CAPABILITIES.md`, a file that this branch doesn't touch; PR 85 has the same conflict with `main`. Batch 11 adds `docker_start` to `NO_QTEST`: keep all names.
+`git merge-tree` of the tip: no conflict with `main` (`6bdc980`) or `lead/integrate-10` (`0b3bdfe`). With `lead/integrate-11` (`63dbd61`) there is the expected one in `NO_QTEST`: keep all names, `docker_start` included. With `claude/format-gaps` (`4196be2`) there is one in `docs/SUPPORTED-CAPABILITIES.md`, a file that this branch doesn't touch; PR 85 has the same conflict with `main`.
 
 ## Results on Windows
 
@@ -191,10 +191,11 @@ On `1e2b4d6` (run 51502239797) every test passed, 84 of 84 on Windows and 83 of 
 - **A real Debug, sanitizer or RelWithDebInfo build on this PC**, stopped before it ran to free the machine. What is shown is the decision above, and hosted `fuzz-smoke`. A RelWithDebInfo link should be tried once for linker warnings.
 - Whether the cost in decoding is below 2 % (see "Speed"), and any cost on Linux, which was not measured. There only the plugin's binding changes.
 - The native Windows display, a real graphics driver and native dialogs with CFG and CET on. The runs here were offscreen. Worth a look in the next manual test.
+- `recovery_process` with shadow stacks on. It was left out here, and whether the hosted machine enforces them is not known. The full gate on this PC covers it.
 - Processors without shadow stacks: Windows ignores the flag there.
 - With the Visual Studio generator (hosted Windows job) there is no list of compile options, so `build_hardening` checks the files only.
 - The unpacked Linux package. The script handles its layout on generated files.
 
 ## Open questions for the lead
 
-None.
+None. `gate_scope.py` answers `docker=true` for this branch, so its full gate includes Docker.
