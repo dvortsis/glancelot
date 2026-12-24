@@ -54,8 +54,43 @@ docs/SUPPORTED-CAPABILITIES.md matches tests/format-fixtures.json: 43 variants.
 pr_guard: code=True, 0 error(s)
 ```
 
+**BMP rows.** 8, 24 and 32 bits with the top row first, and 0, 1, 5,000 and 70,000 bytes between the header and the pixels: every pixel right.
+
+**Mutations.** One change at a time; both test programs of the packet were run on each.
+
+| Change | Result |
+| --- | --- |
+| TIFF planes accepted | 3 tests fail |
+| Orientations 5 and 7 swapped | 17 tests fail |
+| Only the first page of a TIFF looked at | `inkOnALatePage` fails |
+| A late page read plainly | `inkOnALatePage` fails |
+| Position in the PNG not put back | 88 tests fail |
+| PNG chunk limit lowered to 64 | `longPngIsTurned` fails |
+| Info leaves out orientation 7 | `infoSaysHowThePngIsTurned` fails |
+| Plain ink not turned back | `jpeg-cmyk-plain.jpg` fails |
+| Fill bytes in front of Adobe's marker not skipped | no test fails: finding 2 asks for one |
+| BigTIFF directories read as those of plain TIFF | no test fails. Files of 16-bit colour and grey and of CMYK in both byte orders open here; please add one |
+| Lowest BMP height accepted | no test fails; the file is still refused by its size |
+| Older BMP header taken for a signed one | no test fails; its number can't be negative there |
+| BMP device doesn't note the new position | no test fails; the check of BMP rows above covers the real code |
+| A failed profile conversion ends the read | no test fails; profiles that can't be read never get that far |
+
+The lead has the result of one more.
+
+**Speed.** Whole pictures of 3000 by 2000 pixels, median of 9 alternating pairs with 5 reads each, in ms. Other work ran on the PC, so differences of a few ms mean nothing. For PNG, three more rounds of 15 pairs gave 117.4 to 117.0, 124.3 to 137.5 and 134.6 to 133.0: no steady difference.
+
+| File | Base | Now |
+| --- | --- | --- |
+| PNG, 9.6 MB | 124.6 | 133.8 |
+| JPEG | 45.0 | 44.2 |
+| BMP | 26.9 | 27.8 |
+| TIFF | 17.0 | 17.0 |
+| TIFF, 16 bits | 40.8 | 39.2 |
+
+A CMYK JPEG of 8100 by 8100 pixels without a profile, near the size limit, opens with a peak of 254 MB in the process.
+
 ## Not checked
 
 - Linux and Docker
 - Real files from print programs
-- Speed and peak memory: this PC is busy with full gates; the results follow here
+- Finding 3 by a run of its own
