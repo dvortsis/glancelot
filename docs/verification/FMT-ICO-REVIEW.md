@@ -67,7 +67,7 @@ open_filter_ui ...................   Passed    9.60 sec
 ## Merging
 
 - **PR 85** (`4196be2e`): one conflict, in `CMakeLists.txt`, between the include lines of PR 91 and PR 85. Keep both. `image_formats.hpp` merges by itself, and the only conflict in meaning is N-2.
-- **`lead/integrate-10`** (`c0970c74`): no conflict with this branch. PR 85 and the batch conflict with each other in `docs/SUPPORTED-CAPABILITIES.md`, with or without this PR.
+- **`lead/integrate-10`** (`0b3bdfe5`): no conflict with this branch. PR 85 and the batch conflict with each other in `docs/SUPPORTED-CAPABILITIES.md`, with or without this PR.
 - All three together were built once:
 
 ```text
