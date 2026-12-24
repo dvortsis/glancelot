@@ -514,3 +514,15 @@ Earlier rounds:
 - A real window manager: minimizing, the detached panes and large text were run offscreen only.
 
 UI skills read before the QML changes: application-interface-design, layout-spacing and component-geometry.
+
+## Linux test fix after round 5
+
+Hosted `linux-viewer` on batch 10 (`c0970c74`) failed twice in `theChangedMessageTakesTheKeysFromADetachedGrid`: at 480x320 and 200 % text the message still fits there, so it never becomes scrollable and Tab never reaches it. Test only; the app is unchanged. The test now shrinks the window until the text no longer fits, and a failure prints the sizes.
+
+Docker build stage (Ubuntu 24.04, offscreen, software backend), old size, two runs, both failed:
+
+```text
+FAIL!  : ... 'tooSmallForTheText()' returned FALSE. (window 480x320, visible 1, message 186 high, text 168 of 168)
+```
+
+With the change: three of three runs passed, and the whole program gave `Totals: 58 passed, 0 failed, 117 skipped`. The skips are the opening tables, which run as tests of their own.
