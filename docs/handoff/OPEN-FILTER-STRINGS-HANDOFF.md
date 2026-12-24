@@ -25,10 +25,33 @@ The table is `kPhotoExtensions` in `src/core/navigation.cpp`. `isSupportedImage(
 | File | Why |
 | --- | --- |
 | `src/core/navigation.cpp`, `src/core/photo_extensions.hpp` (new) | The lead's brief asks for one list as the source of the allowlist, the filter and the sentences. The accessor has a private header, so `include/glancelot/navigation.hpp` is unchanged |
+| `include/glancelot/viewer_controller.hpp` (two lines) | The row says `src/app/viewer_controller.hpp`, but the header is here. It gets the one read-only property |
+| `src/app/viewer_controller.cpp`, two texts | Besides the property, the first status and the message for an unsupported file named JPEG and PNG |
 | `tests/grid_ui_tests.cpp` (two lines) | `startupStatusAndEmptyState` expects the old first status word for word |
 | `docs/runbooks/screen-reader.md` (one line) | It quotes the old spoken sentence |
 | `translations/glancelot_en_XA.ts` | The pseudo-locale follows the strings (AGENTS.md) |
 | `docs/WORK-QUEUE.yaml` | Own row only |
+
+`git diff --name-only 03906e63..HEAD`:
+
+```text
+CMakeLists.txt
+app/startup_intent.cpp
+cmake/OpenFilterTests.cmake
+docs/WORK-QUEUE.yaml
+docs/handoff/OPEN-FILTER-STRINGS-HANDOFF.md
+docs/runbooks/screen-reader.md
+include/glancelot/viewer_controller.hpp
+src/app/viewer_controller.cpp
+src/core/navigation.cpp
+src/core/photo_extensions.hpp
+tests/grid_ui_tests.cpp
+tests/open_filter_ui_tests.cpp
+translations/glancelot_en_XA.ts
+ui/Main.qml
+ui/PhotoGrid.qml
+ui/SettingsDialog.qml
+```
 
 ## Fail-before evidence
 
@@ -50,7 +73,13 @@ FAIL!  : theHelpTextNamesNoFormat() (A local-first native photo viewer. JPEG/PNG
 Totals: 2 passed, 6 failed, 0 skipped, 0 blacklisted, 67899ms
 ```
 
-The two that passed are `initTestCase` and `cleanupTestCase`.
+The two that passed are `initTestCase` and `cleanupTestCase`. The changed line in `tests/grid_ui_tests.cpp`, against the same base versions:
+
+```text
+FAIL!  : GridUiTests::startupStatusAndEmptyState() Compared values are not the same
+   Actual   (h.viewer.status())                : "Open a JPEG or PNG to begin."
+   Expected (QString("Open a photo to begin.")): "Open a photo to begin."
+```
 
 ## Targeted tests on the code tip (Windows, offscreen)
 
