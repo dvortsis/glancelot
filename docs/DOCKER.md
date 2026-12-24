@@ -7,6 +7,7 @@ Glancelot can run on an x86-64 Docker server and be viewed in a browser. This is
 From a checkout on a Linux Docker host (including an Unraid terminal), set up a password file outside the checkout, so that it can't be committed by accident. If you made one in `.secrets/` inside the checkout earlier, move it out, because Git does not ignore that folder:
 
 ```sh
+# On Unraid, use a folder under /mnt/user/appdata instead: the home folder there is emptied at each restart.
 secrets="$HOME/.config/glancelot-docker"
 mkdir -p "$secrets"
 chmod 700 "$secrets"
