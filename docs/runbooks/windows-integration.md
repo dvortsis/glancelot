@@ -1,0 +1,139 @@
+# Explorer, clipboard and Recycle Bin
+
+**You need:** any Windows PC. **Time:** 20 minutes; the first four checks take 10.
+
+**What this checks:** deleting, dropping and copying with the real Windows. The automated tests use a stand-in for the Recycle Bin.
+
+**Nothing here has been tried on real hardware yet.** First do "Prepare once" in the [README](README.md).
+
+## Set up
+
+1. In Explorer, open `C:\GlancelotTest`.
+2. Make a new folder there and name it `explorer-test`.
+3. Copy `photo-01.jpg` to `photo-06.jpg` from `photos` into `explorer-test`.
+4. Copy both files from `set` into `explorer-test`.
+5. Make a new folder inside `explorer-test` and name it `pasted`.
+
+Work only in `explorer-test`.
+
+## 1. Delete and restore
+
+1. Drag `photo-01.jpg` from `explorer-test` onto the Glancelot window.
+2. Click the picture once.
+3. Press **G** to show the folder grid.
+4. If the folder panel isn't visible, press **Ctrl+B**. The path field at its top shows the open folder.
+5. Click `photo-02.jpg` once.
+6. Check that `photo-02.jpg` is selected, that no other file is, and that the path in the folder panel ends in `explorer-test`. If not, stop here and note a fail.
+7. Press **Delete** to delete `photo-02.jpg`.
+8. Check that the question names `photo-02.jpg` and nothing else. If not, press **Escape**, stop and note a fail.
+9. Select **Cancel**.
+
+**You should see:** the question "Move this file to the Recycle Bin?" and, after Cancel, the file still in Explorer.
+
+10. Click `photo-02.jpg` once and check again that only this file is selected. If not, stop.
+11. Press **Delete** to delete `photo-02.jpg`.
+12. Check that the question names `photo-02.jpg` and nothing else. If not, press **Escape** and stop.
+13. Select **Move to Recycle Bin**.
+14. Open the Recycle Bin on your desktop.
+15. Right-click `photo-02.jpg` there and select **Restore**.
+
+**You should see:** the file leaves the grid and is in the Recycle Bin. After Restore it's back in `explorer-test`, and within a few seconds back in the grid. The other files never change.
+
+**If it goes wrong, note:** whether the file is in the Recycle Bin, in the folder, in both or in neither.
+
+## 2. Delete several files
+
+1. In the grid, click `photo-03.jpg`.
+2. Hold **Ctrl** and click `photo-04.jpg`.
+3. Check that exactly `photo-03.jpg` and `photo-04.jpg` are selected. If not, stop here and note a fail.
+4. Press **Delete** to delete these two files.
+5. Check that the question names `photo-03.jpg` and `photo-04.jpg` and no others. If not, press **Escape** and stop.
+6. Select **Move to Recycle Bin**.
+7. Restore both files from the Recycle Bin.
+
+**You should see:** "Move 2 items to the Recycle Bin?", then both files in the Recycle Bin, and both back after Restore.
+
+## 3. Delete a photo with its companion file
+
+1. In the grid, click `photo-21.jpg`.
+2. Check that `photo-21.jpg` is selected and no other file is. If not, stop here and note a fail.
+3. Press **Delete** to delete `photo-21.jpg`.
+4. Check that the question names `photo-21.jpg`. If not, press **Escape** and stop.
+5. Select **The selected files and the files that belong with them**.
+6. Check that `photo-21.xmp` is now marked **Included**, and that only `photo-21.jpg` and `photo-21.xmp` are named. If not, press **Escape** and stop.
+7. Select **Move to Recycle Bin**.
+8. Restore both files from the Recycle Bin.
+
+**You should see:** both files in the Recycle Bin, and both back after Restore. Before step 5 the choice is **Only the selected files**.
+
+## 4. Drop from Explorer
+
+1. Drag `photo-05.jpg` from Explorer onto the Glancelot window.
+2. Look at `explorer-test` in Explorer.
+3. Drag the folder `pasted` onto the Glancelot window.
+
+**You should see:** a coloured edge while you hold the file over the window, then the picture with the number 5. The file stays where it was. For the folder: "This is a folder, not a photo. Open a photo inside it."
+
+Good to know: if you drop several files, only the first one opens.
+
+## 5. Copy a file to Explorer
+
+On `main` today, **Ctrl+Shift+C** copies the file and **Ctrl+C** copies its path. It is decided that the two will swap. If you test a later build, use the key that **F1** shows for "Copy file" and "Copy file path".
+
+1. Drag `photo-05.jpg` from `explorer-test` onto the Glancelot window.
+2. Click the picture once.
+3. Press **G** and click `photo-05.jpg` once.
+4. Press **Ctrl+Shift+C** (Copy file).
+5. In Explorer, open the folder `pasted`.
+6. Press **Ctrl+V**.
+
+**You should see:** a copy of `photo-05.jpg` in `pasted`. The original is still in `explorer-test`.
+
+## 6. Copy the path and the picture
+
+1. In Glancelot, still in the grid with `photo-05.jpg` selected, press **Ctrl+C** (Copy file path).
+2. Open Notepad and press **Ctrl+V**.
+3. In Glancelot, press **Ctrl+Alt+C** (Copy image).
+4. Open Paint and press **Ctrl+V**.
+5. Close Notepad and Paint without saving.
+
+**You should see:** the full path, ending in `photo-05.jpg`, in Notepad. The picture with the number 5 in Paint.
+
+## 7. Show in Explorer
+
+1. In Glancelot, with `photo-05.jpg` still selected, press **Ctrl+Alt+R**.
+
+**You should see:** an Explorer window with `photo-05.jpg` selected.
+
+## 8. No traffic to the internet
+
+1. Open the Start menu, type `Resource Monitor` and open it.
+2. Select the **Network** tab.
+3. Use Glancelot for two minutes: open the test photos in `C:\GlancelotTest`, open Settings, switch between the test folders.
+4. Look for `glancelot.exe` and `glancelot-decoder.exe` under **Processes with Network Activity**.
+
+**You should see:** neither name in that list. The photos must be on a drive in this PC for this check.
+
+## Not built yet
+
+Don't record these as a fail:
+
+- Dragging a photo out of Glancelot into Explorer.
+- Pasting into Glancelot what you copied in Explorer. Glancelot pastes only what was cut or copied inside Glancelot.
+
+## Clean up
+
+Delete the folder `C:\GlancelotTest\explorer-test` in Explorer. Check the name first, and that it holds only the test files.
+
+## Results
+
+| Check | Date | Build | Result | What you saw | Finding ID |
+| --- | --- | --- | --- | --- | --- |
+| 1. Delete and restore | | | | | |
+| 2. Delete several files | | | | | |
+| 3. Delete a photo with its companion file | | | | | |
+| 4. Drop from Explorer | | | | | |
+| 5. Copy a file to Explorer | | | | | |
+| 6. Copy the path and the picture | | | | | |
+| 7. Show in Explorer | | | | | |
+| 8. No traffic to the internet | | | | | |

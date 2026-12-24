@@ -91,10 +91,9 @@ jobs:
       GATE_SHA: ${{ github.sha }}
       GATE_REF: ${{ github.ref_name }}
       DOCKER_MODE: ${{ inputs.docker || 'auto' }}
-      # Opt-in suites the gate machine can run (docs/CI-GATE-RUNNER.md, audit F-020). The Recycle Bin smoke tests
-      # trash a few GUID-named generated files. The cross-volume move test runs when the repository variable names
-      # a writable folder on a second local volume, and skips otherwise.
-      GLANCELOT_TRASH_SMOKE: '1'
+      # Required opt-in tests (docs/CI-GATE-RUNNER.md). The hosted viewer job in build.yml always runs them. Here the
+      # cross-volume move test runs only if the repository variable names a writable folder on a second local volume; if
+      # it is set and the test still skips, the gate fails. The Recycle Bin tests stay off: the bin is the owner's.
       GLANCELOT_CROSS_VOLUME_DIR: ${{ vars.GLANCELOT_CROSS_VOLUME_DIR }}
     defaults:
       run:
@@ -199,7 +198,6 @@ jobs:
               "- Windows ``scripts/build.ps1 -Test``: $(if ($result.windows) {'PASS'} else {'FAIL'}) ($($result.windowsSeconds)s)")
           if ($env:RUN_DOCKER -eq 'true') { $summary += "- Docker build gate: $(if ($null -eq $result.docker) {'not run'} elseif ($result.docker) {'PASS'} else {'FAIL'}) ($($result.dockerSeconds)s)" }
           else { $summary += '- Docker build gate: not run (see the Docker part above); the head needs a green linux-viewer' }
-          $summary += "- Opt-in suites: Recycle Bin smoke requested; cross-volume $(if ($env:GLANCELOT_CROSS_VOLUME_DIR) {'requested (copy_move-results.txt shows whether it ran or skipped)'} else {'off (no GLANCELOT_CROSS_VOLUME_DIR variable)'})"
           $summary += '', '```'
           $summary += Select-String -Path (Join-Path $logs 'windows-gate.log') -Pattern 'tests passed|tests failed|\*\*\*Failed|\*\*\*Timeout|Test +#\d+: .*(Failed|Timeout)' | ForEach-Object { $_.Line.Trim() }
           $summary += '```', ''
