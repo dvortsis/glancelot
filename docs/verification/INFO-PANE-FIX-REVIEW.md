@@ -14,7 +14,7 @@ Info, the I key and the close button now work on a new profile, and a saved layo
 
 ### The word-wrap test usually passes when the wrap fix is missing
 
-`longValuesWrapBetweenWords`, `tests/info_pane_ui_tests.cpp`, from line 164. I put the base's `ui/MetadataHud.qml` back and ran the author's program:
+`longValuesWrapBetweenWords`, `tests/info_pane_ui_tests.cpp`, from line 167. I put the base's `ui/MetadataHud.qml` back and ran the author's program:
 
 ```text
 base file, author's test, no pictures: Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 2090ms
