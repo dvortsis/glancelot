@@ -1,6 +1,6 @@
 # Rules of December 23 review (PR 89)
 
-**Verdict: CHANGES REQUIRED.** Two rules in `AGENTS.md` need new wording. The `gate_scope.py` change is fine.
+**Verdict: APPROVED** at `0660cc5d8a33075e291beb7e64c4f7662712fa05`, after one fix round (see "Confirmation" at the end). The first round, below, was CHANGES REQUIRED at `4ac84492`: two rules in `AGENTS.md` needed new wording.
 
 - Reviewed: `git diff 03906e63a3ed10be4b44ec7eb5c38afbd370fcf1 4ac84492d1e4ec104f01ca73a6713af790b0579f`, December 23, 2026.
 - Reviewer: a fresh session that wrote none of it.
@@ -39,3 +39,16 @@ The claim is right. The Dockerfile copies `tools` and runs `ctest` in the build 
 | `pr_guard.py` | `code=True, 0 error(s)` |
 
 So the script still errs towards Docker. The image was not built for this review.
+
+## Confirmation of the fix
+
+Read by the same reviewer: `git diff 4ac84492d1e4ec104f01ca73a6713af790b0579f 0660cc5d8a33075e291beb7e64c4f7662712fa05`, one commit that changes only `AGENTS.md` and one line of the decision document. **No blocking findings.** The scripts and their tests are unchanged, so they were not run again.
+
+| Finding | Now |
+| --- | --- |
+| Blocking 1, batch rule | Resolved. Only `linux-viewer` can be excused, and only when the gate runs Docker. That matches `ci-ok` and the known-red rule. "(below)" is gone |
+| Blocking 2, deleting files | Resolved. It covers new tests, scripts and experiments that try out such steps, so the build scripts are outside it. `QTemporaryDir` and `TemporaryDirectory` are the named way, with the files in a subfolder. A test on another volume makes its own folder there |
+| Note 1, Windows paths | Resolved. In quotes or as `C:/folder/file`, and only for typed commands |
+| Note 2, 4 GB | Resolved. Wait or tell the user, and don't stop programs of others |
+| Note 3, build slot | Resolved. A single longer build may finish |
+| Note 4, decision document | Resolved. It names the `tools/platform` files and points to the script for the list |
