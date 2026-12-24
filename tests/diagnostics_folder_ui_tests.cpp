@@ -45,8 +45,7 @@ struct Bench {
         service->setOpener([fake = opener](const QString& path) {
             if (QThread::currentThread() == QCoreApplication::instance()->thread()) fake->onMainThread = true;
             { QMutexLocker locker(&fake->lock); fake->folders << path; }
-            fake->gate.acquire();
-            return fake->works.load();
+            return fake->gate.tryAcquire(1, 20000) && fake->works.load();
         });
         h.window->resize(1180, 780);
     }
@@ -169,13 +168,13 @@ private slots:
         QVERIFY(openFolder(b.h, media)); QVERIFY(activate(b.h));
         b.h.viewer.trigger("open-diagnostics-folder");
         QTRY_VERIFY_WITH_TIMEOUT(b.message().startsWith(nothing), 10000);
-        QVERIFY(flag(b.h, "modalOpen"));
         auto* done = b.h.window->findChild<QQuickItem*>("shortcutSheetDone"); QVERIFY(done);
         QTRY_VERIFY_WITH_TIMEOUT(done->hasActiveFocus(), 10000);
         const QString photo = b.h.viewer.filePath();
         QTest::keyClick(b.h.window, Qt::Key_Right);
         QCOMPARE(b.h.viewer.filePath(), photo);
-        QVERIFY(b.sheet()->property("height").toReal() < 300);
+        QVERIFY(flag(b.h, "modalOpen"));
+        QTRY_VERIFY_WITH_TIMEOUT(b.sheet()->property("height").toReal() < 300, 10000); // a small message, not the full sheet
         QTest::keyClick(b.h.window, Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(!flag(b.h, "modalOpen"), 10000);
         QTRY_VERIFY_WITH_TIMEOUT(b.h.canvas()->hasActiveFocus(), 10000);
