@@ -1148,7 +1148,7 @@ QString detail::reducePaths(const QString& message, bool windowsNames) {
 // The same as isSupportedImage(), which a test checks. Its library would add the 2.5 MB buffer of the performance trace to
 // the decoder, and about 3 ms to every start of it.
 constexpr QStringView kPhotoTypes[] = {
-    u"gif", u"webp", u"apng", u"jpg", u"jpeg", u"png", u"bmp", u"tga", u"tif", u"tiff", u"dng", u"cr2", u"cr3",
+    u"gif", u"webp", u"apng", u"jpg", u"jpeg", u"png", u"bmp", u"tga", u"ico", u"tif", u"tiff", u"dng", u"cr2", u"cr3",
     u"nef", u"nrw", u"arw", u"sr2", u"raf", u"orf", u"rw2", u"pef", u"iiq"};
 
 QString forLog(const QString& path) {

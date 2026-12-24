@@ -6,6 +6,8 @@
 #include <QImageReader>
 #include "glancelot/navigation.hpp"
 #include "glancelot/raw_preview.hpp"
+#include "glancelot/animation_controller.hpp"
+#include "glancelot/metadata_parser.hpp"
 #include "hdr_color_range.hpp"
 #include "image_formats.hpp"
 #include "transfer_segment.hpp"
@@ -152,6 +154,92 @@ QByteArray greyTiff(bool big, bool bigEndian) {
     for (int i = 0; i < 24; ++i) bytes.append(char(i * 10));
     return bytes;
 }
+
+// One picture of an icon file, and what the file's directory says about it.
+struct Icon {
+    QByteArray data;
+    QSize listed;
+    int depth = 32;
+};
+
+// A picture as icon files hold it: the bitmap, its colours, then the mask of the clear pixels.
+QByteArray iconBitmap(const QImage& image, int depth, bool withMask = true) {
+    const int w = image.width(), h = image.height(), row = (w * depth + 31) / 32 * 4, maskRow = (w + 31) / 32 * 4;
+    const int colours = depth <= 8 ? 1 << depth : 0;
+    QByteArray bytes(40 + colours * 4 + row * h + (withMask ? maskRow * h : 0), '\0');
+    put<quint32>(bytes, 0, 40);
+    put<qint32>(bytes, 4, w);
+    put<qint32>(bytes, 8, h * 2);
+    put<quint16>(bytes, 12, 1);
+    put<quint16>(bytes, 14, depth);
+    for (int n = 0; n < colours; ++n) put<quint32>(bytes, 40 + n * 4, image.colorTable().value(n) & 0xFFFFFF);
+    const int pixels = 40 + colours * 4, mask = pixels + row * h;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const QRgb c = image.pixel(x, h - 1 - y);
+            const int at = pixels + y * row;
+            if (depth <= 8) bytes[at + x * depth / 8] = char(uchar(bytes[at + x * depth / 8]) | image.pixelIndex(x, h - 1 - y) << (8 - depth - x * depth % 8));
+            else for (int n = 0; n < depth / 8; ++n) bytes[at + x * depth / 8 + n] = char(c >> 8 * n);
+            if (withMask && qAlpha(c) == 0) bytes[mask + y * maskRow + x / 8] = char(uchar(bytes[mask + y * maskRow + x / 8]) | 0x80 >> x % 8);
+        }
+    return bytes;
+}
+
+QByteArray pngOf(const QImage& image) {
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
+QByteArray iconFile(const QList<Icon>& pictures) {
+    QByteArray bytes(6 + pictures.size() * 16, '\0');
+    bytes[2] = 1;
+    put<quint16>(bytes, 4, pictures.size());
+    for (qsizetype n = 0; n < pictures.size(); ++n) {
+        const qsizetype entry = 6 + n * 16;
+        bytes[entry] = char(pictures[n].listed.width()); // 256 is 0
+        bytes[entry + 1] = char(pictures[n].listed.height());
+        put<quint16>(bytes, entry + 4, 1);
+        put<quint16>(bytes, entry + 6, pictures[n].depth);
+        put<quint32>(bytes, entry + 8, pictures[n].data.size());
+        put<quint32>(bytes, entry + 12, bytes.size());
+        bytes += pictures[n].data;
+    }
+    return bytes;
+}
+
+// A picture that is not the same mirrored or turned, with clear pixels in a corner.
+QImage iconPicture(QSize size, int depth = 32) {
+    if (depth <= 8) {
+        QImage image(size, QImage::Format_Indexed8);
+        QList<QRgb> colours;
+        for (int n = 0; n < 1 << depth; ++n) colours << qRgb(n * 255 / ((1 << depth) - 1), n * 37 & 255, 255 - (n * 91 & 255));
+        image.setColorTable(colours);
+        for (int y = 0; y < size.height(); ++y) for (int x = 0; x < size.width(); ++x) image.setPixel(x, y, (x / 3 + y * 2 + x * y / 7) % (1 << depth));
+        return image;
+    }
+    QImage image(size, QImage::Format_ARGB32);
+    for (int y = 0; y < size.height(); ++y)
+        for (int x = 0; x < size.width(); ++x)
+            image.setPixel(x, y, x + y < 4 ? 0 : qRgba(x * 255 / size.width(), y * 255 / size.height(), (x + y) & 255, 255));
+    return image;
+}
+
+Icon bitmapIcon(QSize size, int depth = 32) { return {iconBitmap(iconPicture(size, depth), depth), size, depth}; }
+Icon pngIcon(QSize size) { return {pngOf(iconPicture(size)), size, 32}; }
+
+QString firstDifference(const QImage& shown, const QImage& expected) { // empty if there is none; a clear pixel has no colour
+    if (shown.size() != expected.size()) return QStringLiteral("%1 by %2 pixels").arg(shown.width()).arg(shown.height());
+    for (int y = 0; y < shown.height(); ++y)
+        for (int x = 0; x < shown.width(); ++x) {
+            const QRgb is = shown.pixel(x, y), wanted = expected.pixel(x, y);
+            if (qAlpha(is) != qAlpha(wanted) || (qAlpha(wanted) && is != wanted))
+                return QStringLiteral("%1 at %2, %3, not %4").arg(is, 8, 16).arg(x).arg(y).arg(wanted, 8, 16);
+        }
+    return {};
+}
 } // namespace
 
 class FormatTests final : public QObject {
@@ -175,6 +263,13 @@ private slots:
     void testTgaRefused();
     void testTgaThumbnailColors_data();
     void testTgaThumbnailColors();
+    void testIconPictures_data();
+    void testIconPictures();
+    void testIconShowsLargestPicture();
+    void testIconLargerThanItsDirectoryCanSay();
+    void testDamagedIcon_data();
+    void testDamagedIcon();
+    void testIconCutAnywhere();
     void testCutShortBitmap_data();
     void testCutShortBitmap();
     void testBitmapOverSizeLimit();
@@ -615,6 +710,174 @@ void FormatTests::testTgaThumbnailColors() {
     QVERIFY2(!image.isNull(), qPrintable(message.value("error").toString()));
     QCOMPARE(image.size(), QSize(64, 32));
     QCOMPARE(image.pixel(30, 15), QRgb(0xFFE7DEB5));
+}
+
+void FormatTests::testIconPictures_data() {
+    QTest::addColumn<QByteArray>("bytes");
+    QTest::addColumn<QImage>("expected");
+    for (const int depth : {1, 4, 8, 24, 32}) {
+        const QSize size(37, 21); // rows that don't end with a whole byte
+        QTest::addRow("%d bits", depth) << iconFile({bitmapIcon(size, depth)}) << iconPicture(size, depth);
+    }
+    const QImage picture = iconPicture({32, 32});
+    QTest::newRow("PNG") << iconFile({pngIcon({32, 32})}) << picture;
+    QTest::newRow("32 bits, no mask") << iconFile({{iconBitmap(picture, 32, false), {32, 32}}}) << picture;
+    QByteArray masked = iconBitmap(picture, 32);
+    for (int n = 0; n < 32 * 32; ++n) masked[40 + n * 4 + 3] = 0;
+    QTest::newRow("32 bits, only the mask says what is clear") << iconFile({{masked, {32, 32}}}) << picture;
+    QTest::newRow("wrong size in the directory") << iconFile({{iconBitmap(picture, 32), {16, 99}}}) << picture;
+    QTest::newRow("PNG, wrong size in the directory") << iconFile({{pngOf(picture), {16, 99}}}) << picture;
+    QByteArray cursor = iconFile({bitmapIcon({32, 32})});
+    cursor[2] = 2; // the kind; then the point it points with
+    cursor[10] = 7;
+    cursor[12] = 9;
+    QTest::newRow("cursor") << cursor << picture;
+    QTest::newRow("PNG file") << pngOf(picture) << picture;
+    // Four colours where 256 have a place.
+    QByteArray few = iconBitmap(iconPicture({32, 32}, 8), 8);
+    QImage four = iconPicture({32, 32}, 8);
+    for (int y = 0; y < 32; ++y) for (int x = 0; x < 32; ++x) four.setPixel(x, y, four.pixelIndex(x, y) & 3);
+    few = iconBitmap(four, 8);
+    few.remove(40 + 16, 252 * 4);
+    put<quint32>(few, 32, 4);
+    QTest::newRow("8 bits, four colours") << iconFile({{few, {32, 32}, 8}}) << four;
+}
+
+// Every pixel is right in the photo, the thumbnail and the viewer's own reader.
+void FormatTests::testIconPictures() {
+    QFETCH(QByteArray, bytes);
+    QFETCH(QImage, expected);
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("picture.ico"));
+    QVERIFY(writeFile(path, bytes));
+    const auto photo = decodePhoto(path);
+    const auto thumbnail = decodeThumbnail(path);
+    QVERIFY2(!photo.second.isNull(), qPrintable(photo.first.value("error").toString()));
+    QVERIFY2(!thumbnail.second.isNull(), qPrintable(thumbnail.first.value("error").toString()));
+    QCOMPARE(firstDifference(photo.second, expected), QString());
+    QCOMPARE(firstDifference(thumbnail.second, expected), QString());
+    QCOMPARE(firstDifference(readInViewer(path), expected), QString());
+}
+
+// In the folder, the viewer, the thumbnail and the information panel, wherever the largest picture stands in the file.
+void FormatTests::testIconShowsLargestPicture() {
+    const QList<Icon> pictures{bitmapIcon({16, 16}), bitmapIcon({48, 48}), pngIcon({256, 256})};
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    for (int first = 0; first < pictures.size(); ++first) {
+        const QString path = QDir(folder.path()).filePath(QStringLiteral("Icon%1.ICO").arg(first));
+        QVERIFY(writeFile(path, iconFile({pictures[first], pictures[(first + 1) % 3], pictures[(first + 2) % 3]})));
+        const auto photo = decodePhoto(path);
+        QCOMPARE(firstDifference(photo.second, iconPicture({256, 256})), QString());
+        const QImage thumbnail = decodeThumbnail(path).second;
+        QCOMPARE(thumbnail.size(), QSize(64, 64));
+        QVERIFY(qAbs(qRed(thumbnail.pixel(60, 30)) - qRed(iconPicture({256, 256}).pixel(242, 122))) < 8); // made from it, not from the 48
+        const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
+        QCOMPARE(QSize(record.displayWidth, record.displayHeight), QSize(256, 256));
+        QCOMPARE(record.fileFormat, QStringLiteral("ICO"));
+        // The other sizes are no pages and no animation.
+        glancelot::AnimationController controller;
+        QSignalSpy loaded(&controller, &glancelot::AnimationController::loaded);
+        controller.load(path, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 1, 10000);
+        QVERIFY(!controller.isActive());
+    }
+    QCOMPARE(glancelot::imageFiles(folder.path().toStdString()).size(), std::size_t(3));
+    // Of two with one size, the one with more colours.
+    const QString path = QDir(folder.path()).filePath(QStringLiteral("depths.ico"));
+    QVERIFY(writeFile(path, iconFile({bitmapIcon({32, 32}, 4), bitmapIcon({32, 32}, 32), bitmapIcon({32, 32}, 8)})));
+    QCOMPARE(firstDifference(decodePhoto(path).second, iconPicture({32, 32})), QString());
+}
+
+void FormatTests::testIconLargerThanItsDirectoryCanSay() {
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("large.ico"));
+    QVERIFY(writeFile(path, iconFile({pngIcon({256, 256}), {pngOf(iconPicture({400, 300})), {256, 256}}})));
+    QCOMPARE(firstDifference(decodePhoto(path).second, iconPicture({400, 300})), QString());
+    const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
+    QCOMPARE(QSize(record.displayWidth, record.displayHeight), QSize(400, 300));
+    // A size over the limit is refused before any pixel is read.
+    QByteArray huge = pngOf(iconPicture({20, 20}));
+    qToBigEndian<quint32>(30000, huge.data() + 16);
+    qToBigEndian<quint32>(30000, huge.data() + 20);
+    QVERIFY(writeFile(path, iconFile({pngIcon({16, 16}), {huge, {256, 256}}})));
+    QVERIFY2(!decodePhoto(path).first.value("error").toString().isEmpty(), "a picture of 900 million pixels opened");
+}
+
+void FormatTests::testDamagedIcon_data() {
+    QTest::addColumn<QByteArray>("bytes");
+    const QByteArray good = iconFile({bitmapIcon({16, 16}), bitmapIcon({48, 48}), pngIcon({256, 256})});
+    const QByteArray bitmaps = iconFile({bitmapIcon({16, 16}), bitmapIcon({48, 48}, 8)});
+    const auto changed = [](QByteArray bytes, qsizetype at, quint32 value, int size) {
+        for (int n = 0; n < size; ++n) bytes[at + n] = char(value >> 8 * n);
+        return bytes;
+    };
+    QTest::newRow("header only") << good.first(6);
+    QTest::newRow("cut in the directory") << good.first(30);
+    QTest::newRow("cut behind the directory") << good.first(54);
+    QTest::newRow("cut in the largest picture") << good.first(good.size() - 100);
+    QTest::newRow("cut in the largest bitmap") << bitmaps.first(bitmaps.size() - 900);
+    QTest::newRow("no pictures") << changed(good, 4, 0, 2);
+    QTest::newRow("more pictures than the file holds") << changed(good, 4, 0xFFFF, 2);
+    QTest::newRow("offset behind the end") << changed(good, 6 + 32 + 12, quint32(good.size()), 4);
+    QTest::newRow("offset of 4 GB") << changed(good, 6 + 32 + 12, 0xFFFFFFFF, 4);
+    QTest::newRow("offset in the directory") << changed(good, 6 + 32 + 12, 0, 4);
+    QTest::newRow("length of 4 GB") << changed(good, 6 + 32 + 8, 0xFFFFFFFF, 4);
+    QTest::newRow("length of nothing") << changed(good, 6 + 32 + 8, 0, 4);
+    const Icon one = bitmapIcon({48, 48}, 8);
+    const auto bitmap = [&](qsizetype at, quint32 value, int size) { return iconFile({{changed(one.data, at, value, size), {48, 48}, 8}}); };
+    QTest::newRow("bitmap: wider than its pixels") << bitmap(4, 200, 4);
+    QTest::newRow("bitmap: width of 2 billion") << bitmap(4, 0x7FFFFFFF, 4);
+    QTest::newRow("bitmap: negative width") << bitmap(4, 0xFFFFFFD0, 4);
+    QTest::newRow("bitmap: height of 2 billion") << bitmap(8, 0x7FFFFFFF, 4);
+    QTest::newRow("bitmap: lowest height") << bitmap(8, 0x80000000, 4);
+    QTest::newRow("bitmap: no height") << bitmap(8, 0, 4);
+    QTest::newRow("bitmap: no depth") << bitmap(14, 0, 2);
+    QTest::newRow("bitmap: deeper than its pixels") << bitmap(14, 32, 2);
+    QTest::newRow("bitmap: compressed") << bitmap(16, 1, 4);
+    QTest::newRow("bitmap: another header") << bitmap(0, 124, 4);
+    QTest::newRow("noise") << iconFile({{QByteArray(4096, '\xAA'), {256, 256}}});
+}
+
+// The photo, the thumbnail and the viewer's own readers all refuse it, and the decoder says so instead of ending early.
+void FormatTests::testDamagedIcon() {
+    QFETCH(QByteArray, bytes);
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("damaged.ico"));
+    QVERIFY(writeFile(path, bytes));
+    const auto photo = decodePhoto(path);
+    const auto thumbnail = decodeThumbnail(path);
+    QVERIFY(photo.second.isNull() && thumbnail.second.isNull());
+    QCOMPARE(photo.first.value("phase").toString(), QStringLiteral("error"));
+    QCOMPARE(thumbnail.first.value("phase").toString(), QStringLiteral("error"));
+    QVERIFY(!photo.first.value("error").toString().isEmpty());
+    QVERIFY(readInViewer(path).isNull());
+    QVERIFY(glancelot::MetadataParser::parse(path).valid); // the name and the file size
+}
+
+// Each length of a small file, and each byte of it changed: a picture or none, always of the size that was announced.
+void FormatTests::testIconCutAnywhere() {
+    const QByteArray good = iconFile({bitmapIcon({5, 3}, 4), pngIcon({9, 7}), bitmapIcon({12, 10}, 1)});
+    const auto check = [](QByteArray bytes) {
+        QBuffer file(&bytes);
+        QImageReader reader;
+        if (!file.open(QIODevice::ReadOnly) || !glancelot::detail::selectFormat(reader, file)) return true;
+        const QSize size = reader.size();
+        const QImage image = glancelot::detail::readImage(reader);
+        return image.isNull() || image.size() == size;
+    };
+    for (qsizetype length = 0; length < good.size(); ++length) {
+        QVERIFY2(check(good.first(length)), qPrintable(QString::number(length)));
+        QByteArray start = good.first(length);
+        QBuffer file(&start);
+        QImageReader reader;
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const bool shown = glancelot::detail::selectFormat(reader, file) && !glancelot::detail::readImage(reader).isNull();
+        QVERIFY2(!shown, qPrintable(QString::number(length))); // the largest picture is the last
+    }
+    for (qsizetype at = 0; at < good.size(); ++at)
+        for (const char value : {'\0', '\x01', '\x7F', '\x80', '\xFF'}) {
+            QByteArray bytes = good;
+            bytes[at] = value;
+            QVERIFY2(check(bytes), qPrintable(QString::number(at)));
+        }
 }
 
 void FormatTests::testCutShortBitmap_data() {

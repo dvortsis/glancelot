@@ -77,6 +77,8 @@
   {"format": "TIFF", "variant": "Orientation", "fixtures": {"tiff-turned.tif": "TIFF II, 80x48, colour, 8 bits, 2 strips, uncompressed, orientation 6"}},
   {"format": "TIFF", "variant": "Several pages", "fixtures": {"tiff-pages.tiff": "TIFF II, 80x48, colour, 8 bits, 2 strips, uncompressed; 80x48, colour, 8 bits, 2 strips, LZW; 48x32, colour, 8 bits, 2 strips, uncompressed"}},
   {"format": "TGA", "variant": "Uncompressed colour: 16, 24 and 32 bits, version 2", "extensions": [".tga"], "tests": ["tests/format_tests.cpp FormatTests::testTgaPictures"]},
+  {"format": "ICO", "variant": "Palette of 1, 4 and 8 bits, colour of 24 and 32 bits, PNG", "extensions": [".ico"], "tests": ["tests/format_tests.cpp FormatTests::testIconPictures"]},
+  {"format": "ICO", "variant": "Several pictures: the largest one", "extensions": [".ico"], "tests": ["tests/format_tests.cpp FormatTests::testIconShowsLargestPicture"]},
   {"format": "RAW", "variant": "Largest embedded JPEG preview", "fixtures": {
     "raw-preview.dng": "RAW II 2a: 64x64 strip (none, 96x64 strip)",
     "raw-preview.cr2": "RAW II 2a CR: 96x64 strip, 64x64 linked, none",

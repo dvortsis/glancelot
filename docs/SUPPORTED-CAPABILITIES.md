@@ -66,6 +66,8 @@ Every row is tested. A file name is a fixture that `scripts/generate-fixture.py 
 | TIFF | `.tif` `.tiff` | Orientation | `tiff-turned.tif` |
 | TIFF | `.tif` `.tiff` | Several pages | `tiff-pages.tiff` |
 | TGA | `.tga` | Uncompressed colour: 16, 24 and 32 bits, version 2 | `FormatTests::testTgaPictures` |
+| ICO | `.ico` | Palette of 1, 4 and 8 bits, colour of 24 and 32 bits, PNG | `FormatTests::testIconPictures` |
+| ICO | `.ico` | Several pictures: the largest one | `FormatTests::testIconShowsLargestPicture` |
 | RAW | `.dng` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.sr2` `.raf` `.orf` `.rw2` `.pef` `.iiq` | Largest embedded JPEG preview | `raw-preview.dng`, `raw-preview.cr2`, `raw-preview.cr3`, `raw-preview.nef`, `raw-preview.nrw`, `raw-preview.arw`, `raw-preview.sr2`, `raw-preview.raf`, `raw-preview.orf`, `raw-preview.rw2`, `raw-preview.pef`, `raw-preview.iiq`, `raw-one-linked-directory.nef`, `raw-odd-position.raf` |
 | RAW | `.dng` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.sr2` `.raf` `.orf` `.rw2` `.pef` `.iiq` | EXIF orientation of the preview | `raw-preview-turned.arw` |
 
@@ -89,7 +91,8 @@ More about these formats:
 - **TIFF:** read by Qt's plugin, built with libtiff 4.7.2 (`cmake/TiffPlugin.cmake`). JPEG-compressed TIFF is not supported. Pages have no invented timing (`AnimationTests::testMultipageTiffNavigation`).
 - **TGA:** the file needs the version 2 footer. RLE, grey, colour-mapped, right-to-left, interleaved and premultiplied files, and files with an image ID, are refused (`FormatTests::testTgaRefused`).
 - **Playback:** speed from 0.1x to 4x, loop and frame stepping (`tests/animation_tests.cpp`).
-- **ICO and WBMP** (`.ico`, `.wbmp`) are not supported: they do not appear in folders, the grid or the filmstrip.
+- **ICO:** the viewer, the thumbnail and the information panel all use the largest picture in the file. If that picture is damaged, the file doesn't open (`FormatTests::testDamagedIcon`). Icons with 16 bits per pixel are refused.
+- **WBMP and CUR** (`.wbmp`, `.cur`) are not supported: they do not appear in folders, the grid or the filmstrip.
 - **HEIC, AVIF, JPEG XL, QOI, EXR, PSD, archives and video** are not implemented (FMT-04, FMT-05 and later rows in REQUIREMENTS.md).
 
 Known format limits, from the UX audit of `6cc87ee` (`docs/verification/AUDIT-UX-6cc87ee.md`):

@@ -29,7 +29,7 @@ QStringList supportedExtensions() { // lower case, without the dot
 // What a sentence has to call each file type. A new type without a name here fails the test.
 QString formatName(const QString& extension) {
     static const QHash<QString, QString> names{{"jpg", "JPEG"}, {"jpeg", "JPEG"}, {"png", "PNG"}, {"apng", "PNG"}, {"gif", "GIF"},
-        {"webp", "WebP"}, {"tif", "TIFF"}, {"tiff", "TIFF"}, {"bmp", "BMP"}, {"tga", "TGA"}};
+        {"webp", "WebP"}, {"tif", "TIFF"}, {"tiff", "TIFF"}, {"bmp", "BMP"}, {"tga", "TGA"}, {"ico", "ICO"}};
     if (glancelot::imageCategory("x." + extension.toStdString()) == glancelot::ImageFormatCategory::Raw) return "camera RAW";
     return names.value(extension, "no name for " + extension);
 }

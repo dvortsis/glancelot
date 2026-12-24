@@ -1,6 +1,7 @@
 #pragma once
 // The image formats Glancelot reads, for the decoder process and the viewer's own readers (metadata, animation frames).
 #include "glancelot/raw_preview.hpp"
+#include "icon_picture.hpp"
 #include <QBuffer>
 #include <QByteArray>
 #include <QImage>
@@ -70,6 +71,18 @@ inline bool selectFormat(QImageReader& reader, QIODevice& source) {
     const auto formats = formatsByFirstBytes(source.peek(32));
     reader.setAutoDetectImageFormat(false);
     for (const QByteArray& format : formats) {
+        if (format == "ico") { // the reader gets the largest picture only
+            if (const auto picture = largestIconPicture(source)) {
+                auto* buffer = new QBuffer(&source); // lives as long as the source
+                buffer->setData(picture->bytes);
+                buffer->open(QIODevice::ReadOnly);
+                reader.setDevice(buffer);
+                reader.setFormat(picture->format);
+                if (reader.canRead()) return true;
+            }
+            source.seek(0);
+            continue;
+        }
         if (format == "tga" && !tgaHasAlpha(source)) continue;
         reader.setDevice(&source); // also forgets the format tried before
         reader.setFormat(format);
