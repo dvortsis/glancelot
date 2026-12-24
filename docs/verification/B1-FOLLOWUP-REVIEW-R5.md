@@ -1,4 +1,22 @@
-# B1-FOLLOWUP review, round 5: CHANGES REQUIRED (tests only)
+# B1-FOLLOWUP review, round 5: APPROVED after the three tests were added
+
+## Confirmation: APPROVED
+
+**Head:** `93d140e644738f51a69af2e64887ad830c54b4e3`. The first verdict, on `f0fa213a2918d0251bfe762aff73603a719d7afc`, was CHANGES REQUIRED for three missing tests. That review follows below, unchanged. Same reviewer; checked by reading, no new build.
+
+| Checked | Result |
+| --- | --- |
+| The three tests, `f68512be..93d140e6` | The 69 added lines are identical to the ones below (compared by `diff`). The rest is the handoff and its evidence; no product code |
+| Each fails without its protection | Part 9 of `fail-before.txt`: the same three edits as mine, and in each run only the matching test fails, at the check I saw fail |
+| The merge of `main`, `f68512be7c6467ab9bfbef9f7b7657dc5cc3806e` | No decision by hand: `git show --cc` and `--remerge-diff` are both empty. Its parents are the reviewed head and `03906e63a3ed10be4b44ec7eb5c38afbd370fcf1`, which is on `main` |
+| Overlap with `main` | Only root `CMakeLists.txt` was changed on both sides, in separate places. `main` brought nothing in `ui/` |
+
+Not verified at this head:
+
+- The hosted CI run was still queued, so the new tests haven't run on Linux yet. Test 1 skips there.
+- `folder_grid` and `input_ui` last ran at `f0fa213`. The full gate runs them.
+
+# First verdict: CHANGES REQUIRED (tests only)
 
 For the lead and the implementer. Fresh reviewer (Claude Opus); implemented none of this and reviewed no earlier round.
 
