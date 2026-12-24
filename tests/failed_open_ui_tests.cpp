@@ -231,8 +231,8 @@ struct Shared {
     void plainView() { // everything about the view, whatever the photo
         h->window->showNormal(); h->window->resize(1180, 780);
         h->viewer.trigger("view-preview"); h->viewer.setTextScale(1); h->viewer.setHighContrast(false); h->viewer.setFilmstripVisible(true); h->theme.setMode(mode);
-        for (const auto* name : {"cursorKey", "failurePath", "failureStatus"}) h->window->setProperty(name, QString());
-        h->window->setProperty("previewFollowsCursor", false); h->window->setProperty("keptZoom", 0.0); h->window->setProperty("wheelRemainder", 0.0); h->window->setProperty("focusedPane", "grid");
+        for (const auto* name : {"failurePath", "failureStatus"}) h->window->setProperty(name, QString());
+        h->window->setProperty("previewSource", "opened"); h->window->setProperty("keptZoom", 0.0); h->window->setProperty("wheelRemainder", 0.0); h->window->setProperty("focusedPane", "grid");
         focusCanvas(*h); QMetaObject::invokeMethod(h->window, "wakeHud");
     }
     bool reset() { // back to the state of a new window
@@ -827,14 +827,15 @@ private slots:
         FIXTURE_WINDOW(h); QVERIFY(start(h, folder)); h.viewer.trigger("view-combined");
         QVERIFY(changeShown(h, folder, worker, R"({"p2.png":{"omitSourceToken":true}})"));
         auto* notice = named(h.window, "changedPhotoNotice"); QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
-        const auto pointAt = [&](const QString& name) { h.fileGrid.select(h.fileGrid.rowOf(folder.path(name))); };
+        const auto pointAt = [&](const QString& name) { // as a key or a click does
+            QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QQuickItem*>("photoGrid"), "select", Q_ARG(QVariant, h.fileGrid.rowOf(folder.path(name))), Q_ARG(QVariant, QVariant()))); };
         const auto state = [&] { return h.window->property("previewState").toString(); };
         QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.rowOf(folder.path("notes.txt")) >= 0 && h.fileGrid.rowOf(folder.path("a-folder")) >= 0, 10000);
         QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("grid"))));
         bool opened = false; const auto watch = connect(&h.viewer, &ViewerController::stateChanged, here.get(), [&] { opened |= h.viewer.loading(); });
         for (const auto& [name, kind] : {std::pair{"a-folder", "folder"}, std::pair{"notes.txt", "unsupported"}}) {
             pointAt(name); QTRY_COMPARE_WITH_TIMEOUT(state(), QString(kind), 10000);
-            QTRY_VERIFY2_WITH_TIMEOUT(h.window->property("cursorKey").toString().endsWith(name), name, 10000); // the window has seen the move
+            QTRY_VERIFY2_WITH_TIMEOUT(h.window->property("previewItem").toString().endsWith(name), name, 10000); // the window has seen the move
             QVERIFY2(!notice->isVisible(), name); QCOMPARE(h.viewer.filePath(), QFileInfo(folder.bad).absoluteFilePath());
             pointAt("p2.png"); QTRY_VERIFY2_WITH_TIMEOUT(notice->isVisible(), name, 10000);
             QTest::qWait(400); // sleep-ok: asserts that coming back does not open the photo again, past the preview's 120 ms delay

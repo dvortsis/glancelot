@@ -737,6 +737,10 @@ void MetadataTests::xmpPrecedence() {
     QCOMPARE(iptcFirst.iptcTitle, QStringLiteral("I title"));
     QCOMPARE(iptcFirst.iptcKeywords, (QStringList{QStringLiteral("i1"), QStringLiteral("i2")}));
     QCOMPARE(rowsOf(iptcFirst), QStringLiteral("Title=I title | Keyword=i1 | Keyword=i2"));
+    // A blank IPTC keyword is no value, so it doesn't hide the XMP keywords.
+    const auto blankFirst = readSegments(iptcSegment({{25, ""}, {25, " "}}) + xmp);
+    QCOMPARE(blankFirst.iptcKeywords, (QStringList{QStringLiteral("x1"), QStringLiteral("x2")}));
+    QVERIFY2(rowsOf(blankFirst).contains("Keywords=x1, x2"), qPrintable(rowsOf(blankFirst)));
 
     // EXIF artist, inline: a main directory with one entry.
     const QByteArray exif = jpegSegment('\xE1', QByteArray("Exif\0\0II\x2A\0\x08\0\0\0\x01\0\x3B\x01\x02\0\x04\0\0\0Eve\0\0\0\0\0", 32));

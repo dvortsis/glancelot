@@ -1538,8 +1538,8 @@ tasks:
     title: The gate does not depend on earlier runs on this PC, and reports what it skipped or retried
     requirements: [SYS-05]
     owner: lead
-    state: "review"
-    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately. The second cause of the runner failures, tests kept on efficiency cores, is fixed by scripts/performance-cores.ps1 (PR 40). Take the four non-blocking notes of docs/verification/INTEGRATE-2-REVIEW.md here. Lead, December 23, amends the acceptance: the required opt-in tests (another volume, the real Recycle Bin) run and are mandatory in the hosted Windows viewer job, on the image's own second drive; on the user's PC they are named as not run here and don't fail the gate. Extra grants: scripts/performance-cores.ps1, scripts/ci/test_ctest_report.py, tests/folder_tree_tests.cpp, the pathbar_ui test. The lead runs the two consecutive gates after the review. Lead, December 23: the cleanup protects against links, mix-ups and parallel runs, not against a program that attacks the PC on purpose."
+    state: "done"
+    state_note: "Ready since PR 31 (EN-01) merged; it edits the same scripts. Lead-owned files, so the lead makes the change. The runner's first run on main (50988508742) failed because Task Scheduler started it at low priority; PR 39 fixes that separately. The second cause of the runner failures, tests kept on efficiency cores, is fixed by scripts/performance-cores.ps1 (PR 40). Take the four non-blocking notes of docs/verification/INTEGRATE-2-REVIEW.md here. Lead, December 23, amends the acceptance: the required opt-in tests (another volume, the real Recycle Bin) run and are mandatory in the hosted Windows viewer job, on the image's own second drive; on the user's PC they are named as not run here and don't fail the gate. Extra grants: scripts/performance-cores.ps1, scripts/ci/test_ctest_report.py, tests/folder_tree_tests.cpp, the pathbar_ui test. The lead runs the two consecutive gates after the review. Lead, December 23: the cleanup protects against links, mix-ups and parallel runs, not against a program that attacks the PC on purpose. Merged December 23, 2026 in PR 83 (f2a0a39) after the full gate on f326ef5: Windows 82 of 82 twice in a row, Docker 81 of 81 (docs/verification/INTEGRATE-9/README.md)."
     depends: [EN-01]
     wave: 0
     outcome: "Audit F-108: scripts/build.ps1 -Test and both gate jobs set TEMP and TMP to a new folder per run, outside the checkout, and delete it afterwards; cmake/TestLabels.cmake gives every test its own GLANCELOT_CONFIG_DIR under the build directory, cleared at configure time. One-off: the user deletes the leaked test folders in the account's temporary folder and local application data. Audit F-110, the three partial fixes of PR 31: a self-test for tests/budget_assert.hpp; the cross-volume and real-trash variables are set where a second volume is configured, and the report lists required opt-in tests that skipped and fails the gate on them; a retried test keeps its first attempt's result file (run once, copy the results, then rerun the failures)."
@@ -1649,12 +1649,14 @@ tasks:
     title: The 1.0 working colour space
     requirements: [COLOR-01, COLOR-02]
     owner: lead
-    state: "ready"
+    state: "review"
+    branch: "lead/docs-1.0-decisions"
+    pr: 90
     depends: []
     wave: 3
     outcome: "Audit F-129: one of (a) 1.0 works in sRGB, D4 wires the existing output LUT to the main canvas, and COLOR-02 'full' moves to 1.x by a recorded amendment; or (b) D1 carries a pixel-format field in probe and decoded, so a wider format can be added without a protocol change. Docs-only."
     acceptance: "A decision file under docs/decisions/. Under (a): docs/SUPPORTED-CAPABILITIES.md says wide-gamut sources are shown within sRGB, and REQUIREMENTS.md COLOR-02 carries the amendment. Under (b): D1A's acceptance gains 'DecodeClient validates bytes == width * height * bytesPerPixel(format)'"
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1.0 works in sRGB, option (a). Left to do: the REQUIREMENTS.md and SUPPORTED-CAPABILITIES.md wording, in a reviewed docs PR."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1.0 works in sRGB, option (a). The REQUIREMENTS.md and SUPPORTED-CAPABILITIES.md wording is in PR 90, with the other decisions of that day."
   - id: D1A
     title: DECODE-TIER part a (tiers, labels, cache key, no stale replacement)
     requirements: [PERF-04, PERF-06, SYS-02]
@@ -1669,6 +1671,27 @@ tasks:
     granted_files: [src/worker/*, src/app/decode_cache.*, src/app/decode_client.hpp, src/app/decode_client.cpp, "src/app/viewer_controller.{cpp,hpp} (decode request and result region)", "include/glancelot/* (the frozen DECODE-TIER diffs only)", cmake/DecodeTierTests.cmake, "CMakeLists.txt (one include line)", tests/*]
     pr: 67
     stacked: "PR 69 on claude/d1a-fit-first; both land together"
+  - id: NO-NEEDLESS-RESTART
+    title: "The folder watcher doesn't restart the decode of an unchanged file"
+    state: "planned"
+    wave: 3
+    owner: "track"
+    depends: ["D1A", "FAILED-OPEN-RACE"]
+    requirements: ["PERF-04"]
+    outcome: "The watcher's first look at a folder leaves a running decode alone when the file is the one that was opened."
+    acceptance: "A test that counts decodes for an unchanged and a changed file, failing on the base. Fresh review and a full gate; docs/handoff/NO-NEEDLESS-RESTART-HANDOFF.md"
+    granted_files: ["agreed with the lead at the start"]
+  - id: KEY-REPEAT-PAN
+    title: "Holding an arrow key keeps moving; sideways swipes pan sideways"
+    state: "planned"
+    wave: 3
+    owner: "track"
+    depends: ["B1-FOLLOWUP", "D1A"]
+    requirements: ["IN-01", "IN-03"]
+    outcome: "Holding Next or Previous keeps moving through photos and stops at once on release, without a queue of steps; each step may show the preview only, and other commands don't repeat. In Pan mode a sideways swipe moves the photo sideways."
+    acceptance: "UI tests for hold, release and a slow decoder, and for the swipe, each failing on the base. Fresh review and a full gate; docs/handoff/KEY-REPEAT-PAN-HANDOFF.md"
+    granted_files: ["ui/Main.qml (key repeat and handleWheel)", "src/app/viewer_controller.* (step handling)", "tests", "cmake (its own file)", "CMakeLists.txt (one include line)"]
+    state_note: "Lead, December 23, from the F5A runbooks."
   - id: OPEN-BEFORE-THUMBNAILS
     title: "The photo the user opens goes before thumbnail work"
     state: "planned"
@@ -1832,7 +1855,7 @@ tasks:
     outcome: "Pick or reject, stars and colour labels with keyboard advance, in the grid and on the canvas; ephemeral marks distinct from saved metadata; culling progress and next-unreviewed; installs the sidecar rating overlay and invalidates rows after a write. If the user keeps the A-02 clauses in 1.0: a session tag command, a filter by tag, pick, reject or rating, and 'act on the filtered set' for delete, copy, move and path copy."
     acceptance: "tests/culling_ui_tests.cpp: a rating key on the canvas writes the sidecar through C1B (a journal record exists) and the grid badge changes without a relisting; with keyboard advance on, the next photo opens; next-unreviewed lands on the first unrated photo and reports when none is left; an ephemeral mark writes no file (source and sidecar hashes unchanged); the registry reports no conflict between the decided default keys and existing bindings in any scope. If the A-02 clauses are in: filter to rejects, delete them through the existing confirmation, and only those files are in the plan. Fresh review and a full gate"
     granted_files: [ui/CullingBar.qml, src/app/culling_controller.*, "ui/Main.qml (one component instance)", "src/app/command_registry.cpp (C2 block)", "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/culling_ui_tests.cpp, cmake/CullingTests.cmake, "CMakeLists.txt (one include line)"]
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1 to 5 stars, 0 clear, P pick, X reject, U unmark, 6 to 9 labels; actual size moves to Ctrl+1. Clauses 1 and 2 are in: a session tag, the filters, and delete, copy, move and copy path on the filtered set. Lead, December 23: 'delete rejected photos' leaves out photos that also have stars unless the user includes them, and never takes a file whose marks conflict. Before release, real sidecars show whether Lightroom and Capture One keep RatingBeforeReject."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1 to 5 stars, 0 clear, P pick, X reject, U unmark, 6 to 9 labels; actual size moves to Ctrl+1. Clauses 1 and 2 are in: a session tag, the filters, and delete, copy, move and copy path on the filtered set. Lead, December 23: 'delete rejected photos' leaves out photos that also have stars unless the user includes them, and never takes a file whose marks conflict. Before release, real sidecars show whether Lightroom and Capture One keep RatingBeforeReject. Update the keys in docs/runbooks in the same PR."
   # ---------------------------------------------------------------- Wave 4: compare and colour
   - id: C3
     title: 2-up and 4-up compare (COMPARE-PANES, F026)
@@ -1922,7 +1945,7 @@ tasks:
     outcome: "December 17 F-024: plural forms and the remaining strings; the 540x360 layout with large targets; fixes found by the screen-reader and text-scale runbooks that F5A writes. From the visual audit (V1-10, reports not yet published): the filmstrip is one Tab stop with Left and Right inside it and keeps the focused tile in view; the Photo, Grid and Both switch is one Tab stop; a focus ring is visible after every Tab press."
     acceptance: "tests/a11y_layout_ui_tests.cpp: at 540x360 and at 200 percent text scale no control in the main window, Settings or the delete dialog is clipped or overlaps another (bounding-box check); a count of 1 and a count of 2 give different, correct strings in the delete dialog; in a 36-photo folder, Tab from the top toolbar reaches the status bar in at most four presses, and after each press one item reports visual focus and its rectangle is inside the window (fails on the base); Right on the focused filmstrip moves to the next tile and keeps it in view; translations/glancelot_en_XA.ts regenerated. The F5A screen-reader and text-scale runbooks have been run by the user on this packet's build, and each failure is fixed or filed. Fresh review and a full gate; docs/handoff/E6-PART2-HANDOFF.md"
     granted_files: ["ui/*.qml (strings and layout constraints)", "ui/Filmstrip.qml (focus policy and keys; after PR 25 merges)", "ui/Main.qml (the view switch's focus policy)", "translations/glancelot_en_XA.ts", "tests/a11y_layout_ui_tests.cpp", "cmake/A11yLayoutTests.cmake", "CMakeLists.txt (one include line)"]
-    state_note: "Also take the non-blocking findings of docs/verification/E6-REVIEW-R2.md."
+    state_note: "Also take the non-blocking findings of docs/verification/E6-REVIEW-R2.md. Text size goes up to 200 percent; it stops at 150 now."
   - id: E5-REQ
     title: IME and keyboard layouts, and the shortcut conflict view (IN-01, IN-06)
     requirements: [IN-01, IN-06]
@@ -1955,13 +1978,13 @@ tasks:
     outcome: "Cut items are visibly marked; a paste of a cut set older than the current folder visit asks first; the model and the OS clipboard do not disagree. The rest follows the user's decision."
     acceptance: "tests/clipboard_ui_tests.cpp (runs under the gate lock, as clipboard tests do): after cut-selection the cut tiles carry a mark with an accessible name; navigate away and back, paste, and a question appears before anything moves; copying in another application clears the cut mark; the default keys are the decided ones and the registry reports no conflict. Fails on main. Fresh review and a full gate"
     granted_files: ["src/app/copy_move_service.cpp (clipboard state; after B2-SLIM-B merges)", ui/TransferFlow.qml, "ui/PhotoGrid.qml (the cut mark on a tile; after RATING-BADGE)", "src/app/command_registry.cpp (CLIPBOARD-FIX block)", tests/clipboard_ui_tests.cpp, cmake/ClipboardUiTests.cmake, "CMakeLists.txt (one include line)"]
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): Ctrl+C copies the file, Ctrl+Shift+C its path; an old cut asks before it moves anything."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): Ctrl+C copies the file, Ctrl+Shift+C its path; an old cut asks before it moves anything. Update the keys in docs/runbooks in the same PR."
   - id: OPEN-FILTER-STRINGS
     title: The Open dialog and five strings name every supported format
     requirements: [FMT-02, FMT-03, FMT-06]
     owner: lead
     state: ready
-    state_note: "Audit F-126 (A-07; D-10 for the --help text). The two ui/PhotoGrid.qml strings wait for PR 7 to merge or go to the A1 session, as B3-FOLLOWUPS does. The worker's own message belongs to D1B."
+    state_note: "Audit F-126 (A-07; D-10 for the --help text). The two ui/PhotoGrid.qml strings wait for PR 7 to merge or go to the A1 session, as B3-FOLLOWUPS does. The worker's own message belongs to D1B. Seen by F5A too: the Open dialog, About and the grid name only JPEG and PNG."
     depends: []
     wave: 4
     outcome: "One list of supported extensions exposed from C++; the Open dialog's filter and the four user-facing sentences are built from it; the 'Early alpha' Settings section and the 'JPEG/PNG alpha' help text are gone."
@@ -2003,7 +2026,7 @@ tasks:
     pr: 74
   - id: READER-LIMITS
     title: "Limits in the image readers"
-    state: "review"
+    state: "done"
     wave: 5
     owner: "track"
     branch: "claude/reader-limits"
@@ -2013,7 +2036,7 @@ tasks:
     outcome: "The RAW preview search is bounded and finds a preview at any position in the file, the largest one first. The canvas of animated images is filled."
     acceptance: "tests/reader_limits_tests.cpp, each test failing before the fix; ordinary files decode to the same pixels in the same time. Fresh review and a full gate; docs/handoff/READER-LIMITS-HANDOFF.md"
     granted_files: ["src/app/raw_preview.cpp", "src/app/image_formats.hpp", "src/app/animation_controller.cpp", "tests/reader_limits_tests.cpp", "cmake/ReaderLimitsTests.cmake", "CMakeLists.txt (one include line)", "docs/SUPPORTED-CAPABILITIES.md, tests/format-fixtures.json and scripts/generate-fixture.py (the rows this changes)"]
-    state_note: "Lands with FMT-FIXTURES, which goes first."
+    state_note: "Lands with FMT-FIXTURES, which goes first. Merged December 23, 2026 in PR 83 (f2a0a39) after the full gate on f326ef5: Windows 82 of 82 twice in a row, Docker 81 of 81 (docs/verification/INTEGRATE-9/README.md)."
   - id: FORMAT-GAPS
     title: "CMYK photos, top-down BMP and PNG rotation"
     state: "implementing"
@@ -2025,7 +2048,8 @@ tasks:
     outcome: "CMYK JPEG and TIFF and top-down BMP files open, and a PNG's EXIF orientation is followed as a JPEG's is."
     acceptance: "Generated samples with expected colours in the format test, failure and cut-off cases, each test failing before the change; ordinary files decode to the same pixels in the same time. Fresh review and a full gate; docs/handoff/FORMAT-GAPS-HANDOFF.md"
     granted_files: ["src/app/image_formats.*", "the reader code it calls", "tests/format-fixtures.json, scripts/generate-fixture.py and the format tests", "docs/SUPPORTED-CAPABILITIES.md", "cmake (its own file)", "CMakeLists.txt (one include line)"]
-    state_note: "Lead, December 23: animated APNG (first picture only) and some small-tile TIFFs on Windows stay known limits in 1.0."
+    state_note: "Lead, December 23: animated APNG (first picture only) and some small-tile TIFFs on Windows stay known limits in 1.0. Lead, December 23: extra grants src/app/animation_controller.cpp (two calls), src/app/metadata_parser.cpp (one call and orientation 7) and src/worker/main.cpp. Lands after D1A. A file that changes while it is opened is reported as changed, not as damaged."
+    pr: 85
   # ---------------------------------------------------------------- Wave 5
   - id: F4
     title: Soak and fuzz (PERF-SOAK)
@@ -2088,12 +2112,14 @@ tasks:
     title: Runbooks for features already built
     requirements: [UX-10, UX-01, UX-11, VIEW-04, IN-03, PERF-05, SYS-05]
     owner: lead
-    state: ready
-    state_note: "Docs-only: no gate, can start now. The user runs the runbooks during Waves 2 and 3, so physical defects surface before the last wave. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): steps for all hardware; what the user doesn't have is recorded as not runnable."
+    state: "review"
+    state_note: "Docs-only: no gate, can start now. The user runs the runbooks during Waves 2 and 3, so physical defects surface before the last wave. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): steps for all hardware; what the user doesn't have is recorded as not runnable. Merged December 23, 2026 in PR 82 (07c5398), reviewed in docs/verification/F5A-REVIEW.md. Open: the user's run of each runbook."
     depends: []
     wave: 5
     outcome: "docs/runbooks/ with one file each for MONITOR-VERIFY-01 (second monitor, mixed DPI and refresh, hotplug), CANVAS-UI (physical 1:1 at 100 to 200 percent OS scale, fractional DPI), DECODE-01, a screen-reader smoke test (NVDA; Orca if a Linux desktop is listed), text scale, trackpad wheel and pan, and storage (hard disk and SMB). Each has steps, expected results, a result table and the build SHA it was run on."
     acceptance: "git ls-files docs/runbooks lists the seven files before Wave 3's exit; a fresh reviewer follows each on a built viewer and reaches every expected result or an explicit 'not runnable without <hardware>' line; after the user's run no result cell is empty, and each failure has a finding ID"
+    branch: "claude/f5a-runbooks"
+    pr: 82
   - id: F5B
     title: Matrix scripts and the runbooks that need D3 and D4
     requirements: [PERF-01, COLOR-01, UX-10, SYS-05]
@@ -2152,24 +2178,41 @@ tasks:
     title: Info and the I key show the metadata inspector on a new profile
     requirements: [UX-03]
     owner: lead
-    state: planned
+    state: review
     state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Extended by the visual addendum, VIS-2: V1-15, V1-22 and the wrap part of V1-23 (reports not yet published). Same slot as FAILED-OPEN-CLEAR. Also: a blank IPTC keyword must not hide the XMP keywords (XMP-NESTED-TEXT-REVIEW.md)."
     depends: [FAILED-OPEN-CLEAR]
     wave: 1
     outcome: "The Info button, the I key and the pane's close button show and hide the inspector on any profile, and the button state always matches what is shown. Info shown as on uses the selected treatment that Folders uses, not the primary button style. A docked inspector does not move when the bars hide or show. A long value wraps at word boundaries."
     acceptance: "tests/info_pane_ui_tests.cpp on a fresh profile, shown to fail on the base: Info opens the inspector and I closes it; the button state always matches; a saved layout is respected after a restart; with the inspector on, the Info button reports the selected state and not the primary variant; the y position of the inspector's header is the same before and after the bars hide; a 60-character value made of short words has no line that ends inside a word. Fresh review and a full gate"
     granted_files: ["ui/Main.qml (metadata pane lines, the Info button and the docked pane's top anchor)", "ui/MetadataHud.qml (the value's wrap mode; after SAFETY-02 merges)", "src/app/viewer_controller.cpp (toggle-metadata)", "tests/info_pane_ui_tests.cpp", "cmake/InfoPaneTests.cmake", "CMakeLists.txt (one include line)"]
+    branch: "claude/info-pane-fix"
+    pr: 79
+  - id: FAILED-OPEN-RACE
+    title: "Very large photos open without a needless error"
+    state: "implementing"
+    wave: 1
+    owner: "track"
+    branch: "claude/failed-open-race"
+    pr: 84
+    depends: ["FAILED-OPEN-CLEAR"]
+    requirements: ["PERF-06", "UX-03"]
+    outcome: "A photo waits, for a limited time, for the memory share of a decoder that is being stopped, instead of showing an error and opening two seconds later."
+    acceptance: "A deterministic test that fails on the base; failed_open_ui's large photos pass on hosted Linux. Fresh review and a full gate; docs/handoff/FAILED-OPEN-RACE-HANDOFF.md"
+    granted_files: ["src/app/viewer_controller.cpp (starting a decode)", "tests/failed_open_ui_tests.cpp"]
+    state_note: "On main since batch 7 (PR 55); hosted Linux showed it in 4 of 9 runs."
   - id: TAB-FILE-NAME
     title: "The current file's name stays visible when two or more tabs are open"
     requirements: ["FS-02", "UX-05"]
     owner: "lead"
-    state: "planned"
-    state_note: "Visual audit V1-36 (VIS-7; reports not yet published), observed on c326602: with two or more tabs the tab strip replaces the title, so in photo view no bar shows the file name, and a frameless or full-screen window shows it nowhere. Same priority as FAILED-OPEN-CLEAR and required before C2, because the user must always see which file Delete, rename or a rating acts on. Waits for SAFETY-02, which edits the same labels."
+    state: "implementing"
+    state_note: "Visual audit V1-36 (VIS-7; reports not yet published), observed on c326602: with two or more tabs the tab strip replaces the title, so in photo view no bar shows the file name, and a frameless or full-screen window shows it nowhere. Same priority as FAILED-OPEN-CLEAR and required before C2, because the user must always see which file Delete, rename or a rating acts on. Waits for SAFETY-02, which edits the same labels. Lead, December 23: the bar names the file that commands would take, in every view; with several ticked it shows their number, and with the keys in the folder tree it names the folder, with a folder icon. Stacked on B1-FOLLOWUP and lands after it."
     depends: ["SAFETY-02"]
     wave: 1
     outcome: "Whenever a photo is open, the bars show its file name, elided in the middle with the extension kept, whatever the number of tabs and whether the window is framed, frameless or full screen."
     acceptance: "tests/tab_file_name_ui_tests.cpp, shown to fail on the base: with three tabs open in photo view, one visible label in the bars has the current file's name as its text, and it changes when the user steps to the next photo; the same with the window frameless and in full screen; with one tab the name appears once. Fresh review and a full gate"
     granted_files: ["ui/Main.qml (the title label and tab strip of the top toolbar)", "tests/tab_file_name_ui_tests.cpp", "cmake/TabFileNameTests.cmake", "CMakeLists.txt (one include line)"]
+    branch: "claude/tab-file-name"
+    pr: 78
   - id: DIALOG-FRAME
     title: "One rule for every dialog (placement, first focus, footer order, Escape)"
     requirements: ["UX-11", "SYS-06"]
@@ -2502,7 +2545,7 @@ tasks:
     granted_files: ["docs/verification/FUZZ-LONG/*"]
   - id: MILESTONE-CHECK-FIX
     title: "Two blind spots of the milestone check, and its self-test in CI"
-    state: "ready"
+    state: "review"
     wave: 5
     owner: "lead"
     depends: []

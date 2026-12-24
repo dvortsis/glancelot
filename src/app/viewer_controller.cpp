@@ -216,7 +216,7 @@ struct ViewerController::Private {
     glancelot::detail::DecodeCache cache;
     bool cacheNotificationPending{},ioNotificationPending{};
     QString storageProfile{"auto"};
-    struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}; };
+    struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}, firstPhoto{}; };
     struct NavigationJob { quint64 token{}, sequence{}; bool scan{}; std::function<NavigationResult()> work; QString emptyMessage; };
     QThreadPool* navigationPool=new QThreadPool;
     // F002 path completion: one bounded folder listing at a time; a newer request cancels the older one.
@@ -278,7 +278,7 @@ struct ViewerController::Private {
     // The tab route: the target's image when it still exists, otherwise its folder (whose result may end unavailable).
     void goToTarget(const TabRecord& target) {
         const AutomaticMove automatic(this);
-        if(!target.image.isEmpty()&&QFileInfo::exists(target.image))q->open(target.image);
+        if(!target.image.isEmpty()&&QFileInfo::exists(target.image)){q->open(target.image);emit q->photoOpened(path,false);}
         else {q->navigateDirectory(target.folder);settleNavigation=navigationGeneration;}
     }
     void retryTarget() { const TabRecord target{pendingFolder,pendingImage};settleOn(target);emit q->tabsChanged();goToTarget(target); }
@@ -1609,7 +1609,7 @@ struct ViewerController::Private {
                 if(clearedImage)emit q->imageChanged();
                 navigationReady=true; emit q->stateChanged(); emit q->currentStorageTypeChanged();
                 if(!loading && imageReady) scheduleLookahead();
-                if(result.destination) { navigationOpen=true; q->open(displayPath(*result.destination)); navigationOpen=false; }
+                if(result.destination) { navigationOpen=true; q->open(displayPath(*result.destination)); navigationOpen=false; emit q->photoOpened(path,result.directoryVisit||result.firstPhoto); }
                 else if(result.sortCompletion) { setSortFeedback(QString("Sorted by %1%2").arg(sortKeyName(nav.sort().key),nav.sort().descending?" (reversed)":"")); emit q->stateChanged(); }
                 else if(scanJob && !result.message.isEmpty()) { status=result.message; emit q->stateChanged(); }
                 else if(!scanJob) { status=!result.message.isEmpty() ? result.message : emptyMessage.isEmpty() ? QString("Folder boundary reached. Change the boundary mode or choose another image.") : emptyMessage; emit q->stateChanged(); }
@@ -1839,7 +1839,7 @@ void ViewerController::restoreWindow(){
             if(!files.empty()) destination=files.front();
             else message="Your last folder for this window has no supported images: "+folderText+". The saved location is kept.";
         }
-        return Private::NavigationResult{Navigator{},destination,message};
+        return Private::NavigationResult{Navigator{},destination,message,false,false,false,destination&&*destination!=image};
     },""});
 }
 QImage ViewerController::image() const{return d->image;}
@@ -2214,7 +2214,9 @@ void ViewerController::open(const QString& value){
     d->path=path;d->loading=true;d->imageReady=false;d->status=QCoreApplication::translate("Status","Opening %1…").arg(QFileInfo(path).fileName());
     d->observe(true);d->pendingObservation.reset();
     d->decodeAwaitingBaseline=true;d->decodeStartedWithoutBaseline=false;d->decodeStart.start();
-    emit stateChanged(); d->scan(path,d->generation);
+    emit stateChanged();
+    if(!fromNavigation&&d->automaticMoves==0)emit photoOpened(path,false); // navigation and the tab code send their own
+    d->scan(path,d->generation);
 }
 void ViewerController::next(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(1,false);}void ViewerController::previous(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(-1,false);}
 void ViewerController::nextFolder(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(1,true);}void ViewerController::previousFolder(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(-1,true);}
@@ -2411,7 +2413,7 @@ void ViewerController::openFolder(const QString& value){
                 return Private::NavigationResult{std::move(copy),std::nullopt,"Folder contents changed or cannot be read. Try opening the folder again."};
             copy.setRoot(preserveRoot ? previousRoot : directory);
         }
-        Private::NavigationResult result{std::move(copy),found.image,{}};
+        Private::NavigationResult result{std::move(copy),found.image,{}}; result.firstPhoto=true;
         if(!found.image) {
             if(!found.accessible) result.message="That folder cannot be read (missing or no access).";
             else if(found.exhausted) result.message="No supported images found in the first 500 folders searched. Open a more specific folder.";

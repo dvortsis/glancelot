@@ -243,6 +243,9 @@ signals:
     void treeShown();
     void viewCommand(const QString& id);
     void tabsChanged();
+    // Someone opened this photo: an open, a tab, a step, a restore, the next one after a delete. Sent once for each, and never when
+    // the open photo is read again or followed to a new name. `automatic`: a folder was opened and its first photo came with it.
+    void photoOpened(const QString& path, bool automatic);
     void pathCompletions(const QString& text, const QStringList& names);
 private:
     struct Private;
