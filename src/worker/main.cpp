@@ -39,6 +39,11 @@ void send(const QJsonObject& value) {
 // A message of the photo protocol: like every one of them, it names the protocol's version.
 void reply(QJsonObject value) { value["protocol"] = glancelot::detail::kDecodeProtocolVersion; send(value); }
 int fail(const QString& message) { reply({{"phase", "error"}, {"error", message}}); return 1; }
+// For what goes wrong once the size is announced: a file that was written meanwhile isn't a damaged one, and the viewer
+// tries it again (workerCanPass). Without a known first revision, the message says what went wrong.
+int failDecode(const QString& path, const fs_watch::Revision& initial, const QString& message) {
+    return fail(initial.known && initial != fs_watch::probe(fs_watch::native(path)) ? "Source revision changed while decoding; retry when the writer finishes." : message);
+}
 bool openShared(QFile& file, const QString& path) {
 #ifdef Q_OS_WIN
     HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ,
@@ -121,9 +126,9 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
     QImage image = glancelot::detail::readImage(reader);
     source.close();
-    if (image.isNull()) { error = "Image decode failed: " + reader.errorString(); return {}; }
     const QFileInfo after(path);
     if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) { error = "File changed while decoding."; return {}; }
+    if (image.isNull()) { error = "Image decode failed: " + reader.errorString(); return {}; }
     if ((std::max)(image.width(), image.height()) > edge)
         image = image.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     if (!image.colorSpace().isValid()) image.setColorSpace(QColorSpace::SRgb);
@@ -265,7 +270,7 @@ int decodePhoto(const PhotoRequest& requested) {
     if (!stored.isValid() || stored.width() > 32768 || stored.height() > 32768)
         return fail(raw ? "Invalid or unsupported RAW preview dimensions." : "Invalid or unsupported image dimensions.");
     const bool scales = reader.format() == "jpeg";
-    const auto transformation = reader.transformation();
+    const auto transformation = glancelot::detail::transformation(reader);
     const bool turned = transformation.testFlag(QImageIOHandler::TransformationRotate90);
     const auto oriented = [turned](const QSize& size) { return turned ? size.transposed() : size; };
     const auto bytesOf = [](const QSize& size) { return qint64(size.width()) * size.height() * 4; };
@@ -309,7 +314,7 @@ int decodePhoto(const PhotoRequest& requested) {
     if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
     QImage image = raw ? reader.read() : glancelot::detail::readImage(reader);
     source.close();
-    if (image.isNull()) return fail((raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
+    if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
     if (!raw) {
         const QFileInfo after(path);
         if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) return fail("File changed while decoding; retry when the writer finishes.");
@@ -318,13 +323,13 @@ int decodePhoto(const PhotoRequest& requested) {
     if (!tagged) image.setColorSpace(QColorSpace::SRgb);
     glancelot::detail::keepHdrColorsInRange(image);
     image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
-    if (image.isNull() || image.format() != QImage::Format_RGBA8888) return fail("Cannot convert source pixels to the SDR working format.");
+    if (image.isNull() || image.format() != QImage::Format_RGBA8888) return failDecode(path, initialRevision, "Cannot convert source pixels to the SDR working format.");
     if (scales && target != stored) {
         const QSizeF excess = scaledExcess(stored, target);
         if (excess != QSizeF(1, 1)) image = withoutExcess(image, excess, transformation);
     }
     const qint64 bytes = qint64(image.width()) * image.height() * 4;
-    if (bytes > transfer.size() || bytes != capacity) return fail("Decoded dimensions exceed the admitted transfer.");
+    if (bytes > transfer.size() || bytes != capacity) return failDecode(path, initialRevision, "Decoded dimensions exceed the admitted transfer.");
     // No lock: the parent maps the buffer but reads it only after the "decoded" message below, so nothing races.
     auto* output = static_cast<unsigned char*>(transfer.data());
     for (int y=0; y<image.height(); ++y) std::memcpy(output+qint64(y)*image.width()*4, image.constScanLine(y), size_t(image.width())*4);
