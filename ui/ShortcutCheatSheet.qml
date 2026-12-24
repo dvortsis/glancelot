@@ -251,7 +251,7 @@ UiDialog {
                         id: catGrid
                         visible: dialog.totalMatchCount() > 0
                         Layout.fillWidth: true
-                        columns: dialog.width >= 620 ? 2 : 1
+                        columns: dialog.width >= 620 * Theme.textScale ? 2 : 1 // large text needs the full width
                         columnSpacing: Theme.gapMd
                         rowSpacing: Theme.gapMd
 
