@@ -171,6 +171,7 @@ private slots:
         for (const int width : {260, 300, 340}) {
             QVERIFY(h.layout.resize("metadata", width)); QTRY_COMPARE_WITH_TIMEOUT(inspector(h)->width(), qreal(width), 10000);
             QQuickItem* value = nullptr; QTRY_VERIFY_WITH_TIMEOUT((value = labelled(inspector(h), kValue)) != nullptr, kWait);
+            QTRY_COMPARE_WITH_TIMEOUT(value->width(), qreal(width - 40), 10000); // it follows the pane later, and a line end belongs to one width
             QTRY_VERIFY_WITH_TIMEOUT(value->property("lineCount").toInt() > 1, 10000);
             // The same layout engine, font, width and mode as the item, because an item does not tell where its lines end.
             QTextLayout text(kValue, value->property("font").value<QFont>());
