@@ -1,7 +1,8 @@
 # Runs a block, and every process it starts, on the performance cores of a hybrid Windows PC. Windows can keep programs
 # without a visible window on the slow efficiency cores; UI tests then take about five times as long, and tests with a
 # time limit fail. Affinity is used because child processes inherit it; they don't inherit the power-throttling (QoS)
-# setting. Where all cores are equal, the block runs unchanged. The affinity is restored afterwards. Usage:
+# setting. Where all cores are equal, the block runs unchanged. The affinity is restored afterwards. Inside the block,
+# this script's own variables ($Run, $self, $before, $mask, $allowed) hide the caller's variables of the same name. Usage:
 #   & <repo>\scripts\performance-cores.ps1 -Run { ctest --test-dir build -R folder_grid --output-on-failure }
 param([Parameter(Mandatory)][scriptblock]$Run)
 $ErrorActionPreference = 'Stop'
@@ -31,7 +32,8 @@ try {
         $before = $self.ProcessorAffinity
         $allowed = $mask -band $before.ToInt64()  # respect a limit the caller already set
         if ($allowed) { $self.ProcessorAffinity = [IntPtr]$allowed }
+        else { Write-Warning 'No performance core is available: the caller already limited this process to efficiency cores, so timing tests may be slow.' }
         Write-Host ('Performance cores: affinity 0x{0:X} of 0x{1:X}.' -f $self.ProcessorAffinity.ToInt64(), $before.ToInt64())
-    } else { Write-Host 'Performance cores: all cores are equal, affinity unchanged.' }
+    } else { Write-Host 'Performance cores: affinity unchanged (equal cores, or a machine this script does not handle).' }
 } catch { Write-Warning "Performance cores not selected, so timing tests may be slow: $_" }
 try { & $Run } finally { if ($null -ne $before) { $self.ProcessorAffinity = $before } }

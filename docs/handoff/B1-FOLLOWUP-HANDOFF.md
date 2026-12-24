@@ -3,10 +3,38 @@
 Written for the lead and the fresh reviewer. Implementer: a local Claude subagent.
 
 - **Branch and PR:** `claude/b1-followup`, [#59](https://github.com/dvortsis/glancelot/pull/59).
-- **Exact base:** `ca629621b4d5cde734a5555188e9851068851627` (batch 4). `main` is merged in twice since: batch 6 (`55f646d`) as `98a1244`, and batch 7 (`32cd4c5`) as `19ad1eb`. Batch 7's conflicts, in `ui/Main.qml`, were resolved by hand and need a reviewer's look.
-- **Code tip:** `7913063`. Later commits are only this handoff and its evidence.
-- **Reviewed:** `057bb96`, `bc387c5`, `2fd7a52` and `e59c4b1` (all CHANGES REQUIRED).
-- **Review now:** `e59c4b1..3a52d0f` (the fix), `19ad1eb` (the merge) and `7913063` (PR 55's test after the merge).
+- **Exact base:** `ca629621b4d5cde734a5555188e9851068851627` (batch 4). `main` is merged in three times since: batch 6 (`55f646d`) as `98a1244`, batch 7 (`32cd4c5`) as `19ad1eb`, and batches 8 and 9 (`03906e6`) as `f68512be`, without a conflict.
+- **Code tip:** `7b2c3f7e`. Later commits are only this handoff and its evidence.
+- **Reviewed:** `057bb96`, `bc387c5`, `2fd7a52`, `e59c4b1` and `f0fa213` (all CHANGES REQUIRED; the last for missing tests only).
+- **Review now:** `f68512be..7b2c3f7e`: three tests, no product code.
+
+## Fifth fix round: three tests
+
+The fifth review found no fault in the product code, but three protections without a test. Its three tests are added to `tests/b1_followup_opened_ui_tests.cpp` word for word. No product code changed.
+
+| Test | Fails without |
+| --- | --- |
+| `aPhotoOpenedInAnotherSpellingIsTaken` (Windows only, skipped elsewhere) | `pathKey()` in `awaitsPhoto()` |
+| `aRightClickOnAnotherTickedFileShowsIt` | The cursor move in `chooseForMenu()` |
+| `theChangedMessageTakesTheKeysFromADetachedGrid` | `changedNotice` in the list that sets `keysHost = ""` |
+
+Each protection was removed on its own, and its test failed: part 9 of [fail-before.txt](../verification/B1-FOLLOWUP/fail-before.txt).
+
+Windows 11, MSVC 2022, Qt 6.8.3, offscreen, performance cores, in a build slot, at `7b2c3f7e`:
+
+```text
+b1_followup_ui ................. Passed   67.69 sec  28 passed
+b1_followup_targets_ui ......... Passed  133.63 sec  38 passed
+b1_followup_opened_ui .......... Passed  130.97 sec  59 passed, 116 skipped (the tables below)
+b1_followup_opened_grid_1_ui ... Passed   66.50 sec  31 passed
+b1_followup_opened_grid_2_ui ... Passed   61.05 sec  31 passed
+b1_followup_opened_preview_1_ui  Passed   55.37 sec  31 passed
+b1_followup_opened_preview_2_ui  Passed   48.71 sec  31 passed
+```
+
+- The review ran `folder_grid` and `input_ui` at `f0fa213`: both passed. They weren't run after this merge.
+- Not run on Linux here. The hosted `linux-viewer` job covers it.
+- The review's points that don't block were left as they are, as the brief asked for these three tests only.
 
 ## Fourth fix round: the file that the preview names, or nothing
 
@@ -43,7 +71,7 @@ Written for the lead and the fresh reviewer. Implementer: a local Claude subagen
 
 ### The merge with batch 7
 
-- `ui/Main.qml`: PR 55's block before `previewSubject` is kept whole. The `focusRegion = "canvas"` line is this PR's with `focusWithin(changedNotice)` added. `changedNotice` is also in the list that sets `keysHost = ""`, which Git didn't ask for and no test covers.
+- `ui/Main.qml`: PR 55's block before `previewSubject` is kept whole. The `focusRegion = "canvas"` line is this PR's with `focusWithin(changedNotice)` added. `changedNotice` is also in the list that sets `keysHost = ""`, which Git didn't ask for. The fifth fix round adds its test.
 - `ui/PhotoGrid.qml` merged without a conflict. PR 71's right-click passes on the file that was pressed, and `chooseForMenu()` then acts on that row. Its double-click check still holds: the click sends `cursorMoved()`, so the grid doesn't move the cursor away between the two clicks.
 - `tests/failed_open_ui_tests.cpp`: `theChangedMessageBelongsToItsPhoto` failed after the merge, because it moved the cursor through the model. It now goes through the grid, as `monitor_customization_ui` does. Two properties that no longer exist (`cursorKey`, writing `previewFollowsCursor`) are replaced. What the test expects is unchanged.
 
@@ -346,7 +374,7 @@ Most of the `copy_move_service.cpp` diff is mechanical. The batch worker used `s
 
 ## Fail-before
 
-[fail-before.txt](../verification/B1-FOLLOWUP/fail-before.txt): 17 UI changes, 6 service changes and 3 Linux-only changes in the first round, each caught, plus the new tests against the base. Part 5 is the fix round: 22 more, each caught. The test that removes the item fails when the fallback to the open photo is put back. Part 6 is the second fix round: the new tests against the UI at `bc387c5` (53 failures), and 20 changes, each caught. Part 7 is the third fix round: the new tests against the UI at `2fd7a52`, where the reviewer's three findings show up, and 29 changes, each caught. Part 8 is the fourth: the new tests against the UI at `e59c4b1`, and 18 changes, each caught.
+[fail-before.txt](../verification/B1-FOLLOWUP/fail-before.txt): 17 UI changes, 6 service changes and 3 Linux-only changes in the first round, each caught, plus the new tests against the base. Part 5 is the fix round: 22 more, each caught. The test that removes the item fails when the fallback to the open photo is put back. Part 6 is the second fix round: the new tests against the UI at `bc387c5` (53 failures), and 20 changes, each caught. Part 7 is the third fix round: the new tests against the UI at `2fd7a52`, where the reviewer's three findings show up, and 29 changes, each caught. Part 8 is the fourth: the new tests against the UI at `e59c4b1`, and 18 changes, each caught. Part 9 is the fifth: 3 changes, each caught.
 
 - `theGridsSelectionIsTheTargetWhileTheGridHasTheKeys` guards behaviour the base already had. The `photo-first` change shows that it can fail.
 - The `other-item-not-checked` change first survived on Linux: the file was moved aside and put back. The test now checks that it is never moved.

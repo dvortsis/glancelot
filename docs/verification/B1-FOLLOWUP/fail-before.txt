@@ -936,3 +936,21 @@ FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) Compared val
 FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) Compared values are not the same
 FAIL!  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) Compared values are not the same
 Totals: 4 passed, 5 failed, 0 skipped, 0 blacklisted, 15999ms
+
+PART 9: the fifth fix round (Windows, December 23, 2026)
+The three tests of the fifth review, each with its protection removed. They pass on the unchanged code.
+=== mutation paths-compared-as-text
+file: ui/PhotoGrid.qml
+edit: host.pathKey(goTo) !== host.pathKey(fileGrid.pathAt(fileGrid.cursorRow))  ->  goTo !== fileGrid.pathAt(fileGrid.cursorRow)
+FAIL!  : B1FollowupOpenedUiTests::aPhotoOpenedInAnotherSpellingIsTaken() Compared lists have different sizes.
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 2278ms
+=== mutation right-click-leaves-the-cursor
+file: ui/PhotoGrid.qml
+edit: if (row !== fileGrid.cursorRow) moveCursorTo(row)         cursorMoved()  ->  cursorMoved()
+FAIL!  : B1FollowupOpenedUiTests::aRightClickOnAnotherTickedFileShowsIt() Compared values are not the same
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 1675ms
+=== mutation message-not-in-keys-host
+file: ui/Main.qml
+edit: metadataPanel, changedNotice].some(focusWithin)  ->  metadataPanel].some(focusWithin)
+FAIL!  : B1FollowupOpenedUiTests::theChangedMessageTakesTheKeysFromADetachedGrid() 'QGuiApplication::focusWindow() == h.window && scroller->hasActiveFocus() && !flag(h, "gridScope")' returned FALSE. ()
+Totals: 2 passed, 1 failed, 0 skipped, 0 blacklisted, 42560ms

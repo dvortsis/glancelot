@@ -693,7 +693,7 @@ void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record, co
                     record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.ObjectName"), QStringLiteral("Title"), val, val, QStringLiteral("IPTC")});
                     break;
                 case 25: // Keywords
-                    if (!work.xmpKeywords) record.iptcKeywords.append(val); // the first source keeps the field
+                    if (!work.xmpKeywords && !val.isEmpty()) record.iptcKeywords.append(val); // the first source with a value keeps the field
                     record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.Keywords"), QStringLiteral("Keyword"), val, val, QStringLiteral("IPTC")});
                     break;
                 case 80: // By-line

@@ -222,6 +222,22 @@ ApplicationWindow {
     onPreviewStateChanged: { previewLoadingShown = false; if (previewState === "loading") previewLoadingDelay.restart(); else previewLoadingDelay.stop() }
     Timer { id: previewLoadingDelay; interval: 200; onTriggered: app.previewLoadingShown = true }
     // ---- end GRID-PREVIEW-01 state
+    // INFO-PANE-FIX: viewer.metadataVisible alone decides whether the docked inspector shows. The layout remembers it: a restart, a
+    // preset or a reset brings its saved value, and a change is saved unless the layout is locked, when it lasts for the session.
+    readonly property bool inspectorSaved: !!paneLayout.panes.metadata && paneLayout.panes.metadata.visible
+    onInspectorSavedChanged: viewer.metadataVisible = inspectorSaved
+    readonly property bool inspectorShown: viewer.metadataVisible || isDetached("metadata") // in its own window it always shows
+    Connections {
+        target: viewer
+        function onMetadataVisibleChanged() {
+            const pane = paneLayout.panes.metadata
+            if (pane && pane.visible !== viewer.metadataVisible && !paneLayout.locked && !pane.frozen) paneLayout.setVisible("metadata", viewer.metadataVisible)
+        }
+    }
+    function closeInspector() { // from the pane's own button, and from the Info command while the pane has its own window
+        if (isDetached("metadata") && !monitor.redockPane("metadata")) return // a locked layout keeps the window
+        viewer.metadataVisible = false; focusContent()
+    }
     readonly property var workspace: {
         const state=JSON.parse(JSON.stringify(paneLayout.panes))
         // F054 right-to-left: the saved "left" and "right" mean the start and end side, so a mirrored window swaps them (display only).
@@ -237,14 +253,14 @@ ApplicationWindow {
         const shown={tree:!focusMode&&(viewer.treeVisible||state.tree.frozen)&&state.tree.visible,
             topbar:!focusMode&&(state.topbar.visible||frameless), statusbar:!focusMode&&state.statusbar.visible,
             filmstrip:!focusMode&&state.filmstrip.visible&&!gridOn&&(viewer.filmstripVisible||state.filmstrip.frozen)&&filmstrip.count>0,
-            metadata:!focusMode&&state.metadata&&state.metadata.visible&&(viewer.metadataVisible||state.metadata.frozen),
+            metadata:!focusMode&&!!state.metadata&&viewer.metadataVisible,
             preview:previewOn,grid:gridOn}
         for (const id of ["tree","grid","preview","metadata"]) if(isDetached(id)) shown[id]=false
         const docked={tree:shown.tree&&(viewer.treePinned||state.tree.frozen),
             topbar:shown.topbar&&(gridOn||state.topbar.frozen),
             statusbar:shown.statusbar&&(gridOn||state.statusbar.frozen),
             filmstrip:shown.filmstrip&&state.filmstrip.frozen,
-            metadata:shown.metadata&&(viewer.metadataVisible||state.metadata.frozen),
+            metadata:shown.metadata,
             preview:shown.preview,grid:shown.grid}
         const active={tree:shown.tree&&(docked.tree||hudVisible||frameless),
             topbar:shown.topbar&&(docked.topbar||hudVisible||frameless),
@@ -303,6 +319,10 @@ ApplicationWindow {
         }
         const live=place(ids),bounds=place(all.filter(id=>docked[id])).bounds
         const result=live.rects
+        // The inspector keeps the height it has between the bars while they hide, so its text stays where it is. metadataBackdrop
+        // fills the rest of its column.
+        result._metadataColumn=Object.assign({},result.metadata||{x:0,y:0,width:0,height:0})
+        if(result.metadata&&!horizontal("metadata")) { const steady=place(shownIds).rects.metadata; result.metadata=Object.assign({},result.metadata,{y:steady.y,height:steady.height}) }
         for(const id of ids.filter(id=>state[id].region==="center"))result[id]=Object.assign({},bounds)
         // Combined view (GRID-PREVIEW-01): split the center using the saved orientation and ratio (the grid's share).
         // Minimum extents win; a center too small for the saved orientation tries the other one, then shows
@@ -877,6 +897,7 @@ ApplicationWindow {
             showSplitMessage(feedback.length && !presetWriteSaving(feedback) ? fillText(qsTr("Layout: %1. %2"), [names[presetCursor], feedback])
                                                                              : qsTr("Layout: %1").arg(names[presetCursor]))
         }
+        else if (id === "toggle-metadata") { if (isDetached("metadata")) closeInspector() } // the controller toggled the docked pane
         else if (id === "focus-mode") { focusMode = !focusMode; wakeHud() }
         // F031
         else if (id === "slideshow") { if (slideshowOn) stopSlideshow(); else startSlideshow() }
@@ -2178,6 +2199,16 @@ ApplicationWindow {
         // Hiding a focused panel must not strand keyboard input on an invisible item.
         onVisibleChanged: if (!visible && !app.modalOpen) app.focusContent()
     }
+    Rectangle {
+        id: metadataBackdrop
+        objectName: "metadataBackdrop"
+        z: -1
+        x: app.workspace._metadataColumn.x; y: app.workspace._metadataColumn.y
+        width: app.workspace._metadataColumn.width; height: app.workspace._metadataColumn.height
+        visible: width > 0 && height > 0
+        color: Theme.surface
+        Rectangle { anchors.left: parent.left; width: Theme.borderWidth; height: parent.height; color: Theme.border } // the pane's own edge, continued
+    }
     MetadataHud {
         id: metadataPanel
         z: -1 // Stable controller layer survives native reparenting.
@@ -2186,7 +2217,7 @@ ApplicationWindow {
         width: app.paneRect("metadata").width; height: app.paneRect("metadata").height
         visible: width > 0 && height > 0
         model: viewer.metadataModel
-        onCloseRequested: { if(app.isDetached("metadata"))app.monitor.redockPane("metadata"); else {viewer.metadataVisible = false; app.focusContent()} }
+        onCloseRequested: app.closeInspector()
     }
     DeleteFlow { // DELETE-01 confirmation, progress, notice and results
         id: deleteFlow
@@ -2360,12 +2391,14 @@ ApplicationWindow {
             UiButton { id: statusRotate; text: qsTr("Rotate"); readonly property bool wanted: !app.gridMode && app.width > 680; visible: barGridstatusbar.keeps(statusRotate); enabled: viewer.imageWidth > 0; onClicked: app.invoke("rotate"); tip: app.withShortcut(qsTr("Rotate the view clockwise"), "rotate") }
             UiButton {
                 id: statusInfo
+                objectName: "infoButton"
                 text: qsTr("Info")
                 readonly property bool wanted: !app.gridMode
                 visible: barGridstatusbar.keeps(statusInfo)
-                variant: viewer.metadataVisible ? "primary" : "standard"
-                tip: qsTr("Toggle metadata inspector")
-                onClicked: app.invoke("toggle-metadata")
+                checkable: true
+                checked: app.inspectorShown
+                tip: app.withShortcut(qsTr("Toggle metadata inspector"), "toggle-metadata")
+                onClicked: { checked = Qt.binding(() => app.inspectorShown); app.invoke("toggle-metadata") }
             }
         }
         }
