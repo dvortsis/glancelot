@@ -728,12 +728,22 @@ FileIdentityMatch compareFileIdentity(const QString& pathA, const QString& pathB
 
 Presence presenceOf(const QString& path) { return presenceIn(path, {}); }
 
-bool renameNoReplace(const QString& from, const QString& to) {
-    if (injectFault(FaultPoint::BeforeRename, to, 0)) return false;
+bool renameNoReplace(const QString& from, const QString& to, int* osError) {
+    int ignored = 0;
+    int& failed = osError ? *osError : ignored;
 #ifdef Q_OS_WIN
+    failed = ERROR_ACCESS_DENIED;
+    if (injectFault(FaultPoint::BeforeRename, to, 0)) return false;
     // No flags: neither replaces an existing name nor copies to another volume.
-    return MoveFileExW(winPath(from).c_str(), winPath(to).c_str(), 0) != 0;
-#elif defined(Q_OS_LINUX) && defined(SYS_renameat2)
+    const std::wstring source = winPath(from), target = winPath(to);
+    if (MoveFileExW(source.c_str(), target.c_str(), 0)) return true;
+    failed = int(GetLastError());
+    return false;
+#else
+    failed = EACCES;
+    if (injectFault(FaultPoint::BeforeRename, to, 0)) return false;
+#endif
+#if defined(Q_OS_LINUX) && defined(SYS_renameat2)
     constexpr unsigned int noReplace = 1; // RENAME_NOREPLACE, which older C libraries don't define
     int failure = EINVAL;
     if (!injectFault(FaultPoint::NoReplaceUnsupported, to, 0)) {
@@ -741,14 +751,17 @@ bool renameNoReplace(const QString& from, const QString& to) {
         if (::syscall(SYS_renameat2, AT_FDCWD, source.constData(), AT_FDCWD, target.constData(), noReplace) == 0) return true;
         failure = errno;
     }
+    failed = failure;
     if (failure != EINVAL && failure != ENOSYS && failure != EOPNOTSUPP) return false;
 #endif
 #ifndef Q_OS_WIN
     // The filesystem has no such rename. A folder can still be renamed safely, links in it included: rename(2) puts it over
     // the empty folder made here, and fails if anything has been put in that folder. For a file, the caller copies instead.
     struct stat info {};
-    if (::lstat(QFile::encodeName(from).constData(), &info) != 0 || !S_ISDIR(info.st_mode) || !createNewFolder(to)) return false;
+    if (::lstat(QFile::encodeName(from).constData(), &info) != 0 || !S_ISDIR(info.st_mode)) return false;
+    if (!createNewFolder(to)) { failed = errno; return false; }
     if (::rename(QFile::encodeName(from).constData(), QFile::encodeName(to).constData()) == 0) return true;
+    failed = errno;
     ::rmdir(QFile::encodeName(to).constData()); // leaves it alone if it isn't empty
     return false;
 #endif
@@ -911,9 +924,9 @@ bool alreadyEntered(const std::vector<copy_safety::FileIdentity>& entered, const
     });
 }
 
-void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCount, std::vector<copy_safety::FileIdentity>& entered) {
+void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCount, std::vector<copy_safety::FileIdentity>& entered, const std::atomic<bool>& cancelled) {
     QFileInfo info(path);
-    if ((!info.exists() && !copy_safety::isShortcut(info)) || entered.size() > std::size_t(kMaxFolderDepth)) return;
+    if (cancelled.load() || (!info.exists() && !copy_safety::isShortcut(info)) || entered.size() > std::size_t(kMaxFolderDepth)) return;
 
     ++itemCount;
     if (move && copy_safety::isFolderLink(info)) return; // moved as a link or left where it is, never entered
@@ -925,7 +938,7 @@ void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCo
     if (alreadyEntered(entered, id)) return;
     entered.push_back(id);
     std::error_code error; // a folder that can't be listed is reported when its turn comes
-    for (const QString& entry : copy_safety::listFolder(path, error).value_or(QStringList())) collectStats(entry, move, itemCount, byteCount, entered);
+    for (const QString& entry : copy_safety::listFolder(path, error).value_or(QStringList())) collectStats(entry, move, itemCount, byteCount, entered, cancelled);
     entered.pop_back();
 }
 } // namespace
@@ -1107,14 +1120,21 @@ struct CopyMoveService::Private {
 
     quint64 nextBatchId{1};
 
+    // The batch's worker uses this object, never the service, which may go first: ~CopyMoveService waits for it, but not forever.
+    // Its reports are posted to `relay`, and `owner` is only read where they arrive, on the service's own thread.
+    QThreadPool* batchPool = new QThreadPool;
+    QObject relay;
+    const QPointer<CopyMoveService> owner;
+
     // Transfer plans. One newest plan: a later request supersedes it, and it can be confirmed once.
     QThreadPool* planPool = new QThreadPool; // heap-allocated so a worker wedged on a dead share can be abandoned at teardown
     std::stop_source planStop;
     quint64 nextPlanId{}, planningId{}, readyId{};
     std::optional<TransferPlan> ready;
 
-    explicit Private(CopyMoveService* parent) : q(parent) { planPool->setMaxThreadCount(1); }
+    explicit Private(CopyMoveService* parent) : q(parent), owner(parent) { planPool->setMaxThreadCount(1); }
     ~Private() {
+        delete batchPool; // idle: see ~CopyMoveService
         planStop.request_stop();
         if (planPool->waitForDone(5000)) delete planPool;
     }
@@ -1139,8 +1159,8 @@ struct CopyMoveService::Private {
             currentItem = item;
             statusMessage = status;
         }
-        QMetaObject::invokeMethod(q, [this]() {
-            emit q->progressChanged();
+        QMetaObject::invokeMethod(&relay, [self = owner]() {
+            if (self) emit self->progressChanged();
         }, Qt::QueuedConnection);
     }
 };
@@ -1149,7 +1169,12 @@ CopyMoveService::CopyMoveService(QObject* parent)
     : QObject(parent), d(std::make_unique<Private>(this)) {}
 
 CopyMoveService::~CopyMoveService() {
+    // The worker sees this at its next chunk, removes the unfinished copy and stops. If it is stuck in a system call, on a dead
+    // share for example, it keeps the state it uses and is left behind, so that closing never waits longer than this.
+    constexpr int kStopWaitMs = 5000;
     cancel();
+    d->planStop.request_stop();
+    if (!d->batchPool->waitForDone(kStopWaitMs)) (void)d.release();
 }
 
 bool CopyMoveService::active() const {
@@ -1346,21 +1371,17 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
     emit q->activeChanged();
     emit q->pausedChanged();
 
-    QPointer<CopyMoveService> self(q);
-
-    QThreadPool::globalInstance()->start([self, batchId, items, destinationDirectory, mode, collision]() {
-        if (!self) return;
-
+    batchPool->start([state = this, self = owner, batchId, items, destinationDirectory, mode, collision]() {
         // 1. Collect statistics (items and total bytes)
         int totalItemsCount = 0;
         qint64 totalBytesCount = 0;
         for (const auto& item : items) {
             std::vector<copy_safety::FileIdentity> entered;
-            collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, entered);
+            collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, entered, state->cancelled);
         }
 
-        self->d->resetProgress(totalItemsCount, totalBytesCount);
-        QMetaObject::invokeMethod(self, [self]() {
+        state->resetProgress(totalItemsCount, totalBytesCount);
+        QMetaObject::invokeMethod(&state->relay, [self]() {
             if (self) emit self->progressChanged();
         }, Qt::QueuedConnection);
 
@@ -1379,12 +1400,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         // Helper: recursive copy/move
         std::function<bool(const QString&, const QString&)> processItem;
         processItem = [&](const QString& src, const QString& dstDir) -> bool {
-            if (!self || self->d->cancelled.load()) return false;
+            if (state->cancelled.load()) return false;
 
-            while (self && self->d->paused.load() && !self->d->cancelled.load()) {
+            while (state->paused.load() && !state->cancelled.load()) {
                 QThread::msleep(50);
             }
-            if (!self || self->d->cancelled.load()) return false;
+            if (state->cancelled.load()) return false;
 
             QFileInfo srcInfo(src);
             // A planned item runs under the name its confirmation showed, or not at all; anything else resolves its name here.
@@ -1393,14 +1414,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             QString destPath = clean(QDir(dstDir).filePath(targetName));
             const auto fail = [&](const QString& message) {
                 ++failedCount;
-                QMetaObject::invokeMethod(self, [self, src, destPath, message]() {
+                QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message]() {
                     if (self) emit self->itemFinished(src, destPath, false, message);
                 }, Qt::QueuedConnection);
                 return false;
             };
             const auto skip = [&] {
-                self->d->completedItems.fetch_add(1);
-                QMetaObject::invokeMethod(self, [self]() { if (self) emit self->progressChanged(); }, Qt::QueuedConnection);
+                state->completedItems.fetch_add(1);
+                QMetaObject::invokeMethod(&state->relay, [self]() { if (self) emit self->progressChanged(); }, Qt::QueuedConnection);
                 return true;
             };
             // A move never takes files out of a linked folder: a link that couldn't be renamed stays where it is. In a folder
@@ -1439,8 +1460,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 destPath = resolved;
             }
 
-            self->d->updateStatus(targetName, QStringLiteral("%1 %2...").arg(mode == TransferMode::Move ? QStringLiteral("Moving") : QStringLiteral("Copying"), targetName));
-            QMetaObject::invokeMethod(self, [self, src, destPath]() {
+            state->updateStatus(targetName, QStringLiteral("%1 %2...").arg(mode == TransferMode::Move ? QStringLiteral("Moving") : QStringLiteral("Copying"), targetName));
+            QMetaObject::invokeMethod(&state->relay, [self, src, destPath]() {
                 if (self) emit self->itemStarted(src, destPath);
             }, Qt::QueuedConnection);
 
@@ -1464,7 +1485,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                             ? QStringLiteral("Source and destination are the same folder.")
                             : QStringLiteral("Could not confirm that source and destination are different folders.");
                         ++failedCount;
-                        QMetaObject::invokeMethod(self, [self, src, destPath, refusal]() {
+                        QMetaObject::invokeMethod(&state->relay, [self, src, destPath, refusal]() {
                             if (self) emit self->itemFinished(src, destPath, false, refusal);
                         }, Qt::QueuedConnection);
                         return false;
@@ -1474,11 +1495,11 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (mode == TransferMode::Move && sameVol && nameIsFree) {
                     // Fast atomic directory rename on same volume
                     if (copy_safety::renameNoReplace(src, destPath)) {
-                        self->d->completedItems.fetch_add(1);
+                        state->completedItems.fetch_add(1);
                         mutatedSources.append(src);
                         mutatedDestinations.append(destPath);
                         ++successfulCount;
-                        QMetaObject::invokeMethod(self, [self, src, destPath]() {
+                        QMetaObject::invokeMethod(&state->relay, [self, src, destPath]() {
                             if (self) emit self->itemFinished(src, destPath, true, QString());
                         }, Qt::QueuedConnection);
                         return true;
@@ -1542,13 +1563,13 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     else if (original != Condition::Gone) warning = QStringLiteral("SourceUnknown: the original folder could not be checked.");
                 }
 
-                self->d->completedItems.fetch_add(1);
+                state->completedItems.fetch_add(1);
                 mutatedSources.append(src);
                 mutatedDestinations.append(destPath);
                 // A child failed, or Cancel stopped the rest: never a clean success, for a copy or a move (N-7).
                 if (!allChildrenOk) return fail(QStringLiteral("Incomplete: not everything in this folder was transferred."));
                 ++successfulCount;
-                QMetaObject::invokeMethod(self, [self, src, destPath, warning]() {
+                QMetaObject::invokeMethod(&state->relay, [self, src, destPath, warning]() {
                     if (self) emit self->itemFinished(src, destPath, true, warning);
                 }, Qt::QueuedConnection);
                 return true;
@@ -1562,7 +1583,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 const QString refusal = overwriteRefusal(srcInfo, destPath);
                 if (!refusal.isEmpty()) {
                     ++failedCount;
-                    QMetaObject::invokeMethod(self, [self, src, destPath, refusal]() {
+                    QMetaObject::invokeMethod(&state->relay, [self, src, destPath, refusal]() {
                         if (self) emit self->itemFinished(src, destPath, false, refusal);
                     }, Qt::QueuedConnection);
                     return false;
@@ -1582,18 +1603,18 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     // rather than write a new file at the target's name.
                     ++failedCount;
                     const QString message = QStringLiteral("Could not replace the destination file (%1).").arg(replaceError);
-                    QMetaObject::invokeMethod(self, [self, src, destPath, message]() {
+                    QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message]() {
                         if (self) emit self->itemFinished(src, destPath, false, message);
                     }, Qt::QueuedConnection);
                     return false;
                 }
                 if (renamed) {
-                    self->d->completedItems.fetch_add(1);
-                    self->d->transferredBytes.fetch_add(copy_safety::sizeOf(srcInfo));
+                    state->completedItems.fetch_add(1);
+                    state->transferredBytes.fetch_add(copy_safety::sizeOf(srcInfo));
                     mutatedSources.append(src);
                     mutatedDestinations.append(destPath);
                     ++successfulCount;
-                    QMetaObject::invokeMethod(self, [self, src, destPath]() {
+                    QMetaObject::invokeMethod(&state->relay, [self, src, destPath]() {
                         if (self) emit self->itemFinished(src, destPath, true, QString());
                     }, Qt::QueuedConnection);
                     return true;
@@ -1650,7 +1671,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             }
             if (!destFile) {
                 ++failedCount;
-                QMetaObject::invokeMethod(self, [self, src, destPath]() {
+                QMetaObject::invokeMethod(&state->relay, [self, src, destPath]() {
                     if (self) emit self->itemFinished(src, destPath, false, kCannotWrite);
                 }, Qt::QueuedConnection);
                 return false;
@@ -1661,11 +1682,11 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             qint64 bytesCopied = 0;
 
             while (!srcFile.atEnd()) {
-                if (!self || self->d->cancelled.load()) {
+                if (state->cancelled.load()) {
                     copyFailed = true;
                     break;
                 }
-                while (self && self->d->paused.load() && !self->d->cancelled.load()) {
+                while (state->paused.load() && !state->cancelled.load()) {
                     QThread::msleep(50);
                 }
 
@@ -1688,8 +1709,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     break;
                 }
                 bytesCopied += bytesWritten;
-                self->d->transferredBytes.fetch_add(bytesWritten);
-                QMetaObject::invokeMethod(self, [self]() {
+                state->transferredBytes.fetch_add(bytesWritten);
+                QMetaObject::invokeMethod(&state->relay, [self]() {
                     if (self) emit self->progressChanged();
                 }, Qt::QueuedConnection);
                 copy_safety::injectFault(copy_safety::FaultPoint::AfterChunk, writePath, bytesCopied);
@@ -1729,7 +1750,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // For a move, checked here too: once the target is replaced, an outdated copy can't be taken back.
                 // A source that is gone or can't be read doesn't stop it: the copy is good, and may be the only one left.
                 const bool changed = mode == TransferMode::Move && copy_safety::conditionOf(src, before) == copy_safety::Condition::Changed;
-                const bool verified = synced && !self->d->cancelled.load() && !changed
+                const bool verified = synced && !state->cancelled.load() && !changed
                     && complete && copy_safety::stateOf(writePath).size == sourceState.size;
                 QString replaceError;
                 bool originalDisplaced = false;
@@ -1748,13 +1769,13 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     const QString message = !keptAs.isEmpty() ? QStringLiteral("Could not replace the destination file, and the source could not be checked. The copy is kept as %1.%2")
                               .arg(QDir::toNativeSeparators(keptAs), originalDisplaced ? QStringLiteral(" (%1)").arg(replaceError) : QString())
                         : !verified
-                        ? (self->d->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source and destination preserved.")
+                        ? (state->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source and destination preserved.")
                            : changed                 ? sourceChanged
                                                      : QStringLiteral("Copy verification failed. Source and destination preserved."))
                         : originalDisplaced
                             ? QStringLiteral("Could not replace the destination file (%1).").arg(replaceError)
                             : QStringLiteral("Could not replace the destination file (%1). Original kept.").arg(replaceError);
-                    QMetaObject::invokeMethod(self, [self, src, destPath, message]() {
+                    QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message]() {
                         if (self) emit self->itemFinished(src, destPath, false, message);
                     }, Qt::QueuedConnection);
                     return false;
@@ -1772,10 +1793,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
 
                 // Verification (META-07)
                 copyState = copy_safety::stateOf(destPath);
-                if (!synced || self->d->cancelled.load() || !complete || copyState.size != sourceState.size) {
+                if (!synced || state->cancelled.load() || !complete || copyState.size != sourceState.size) {
                     if (synced && complete && !copyState.known) return fail(copyUnconfirmed); // unreadable isn't a mismatch
                     // Verification failed or cancelled: clean up the new destination file, keep source untouched
-                    return takeBack(self->d->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source preserved.")
+                    return takeBack(state->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source preserved.")
                                   : flushed && !synced        ? QStringLiteral("Could not save the copy to disk. Source preserved.")
                                                               : QStringLiteral("Copy verification failed. Source preserved."));
                 }
@@ -1792,7 +1813,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
                 if (match == copy_safety::FileIdentityMatch::Same) {
                     ++failedCount;
-                    QMetaObject::invokeMethod(self, [self, src, destPath]() {
+                    QMetaObject::invokeMethod(&state->relay, [self, src, destPath]() {
                         if (self) emit self->itemFinished(src, destPath, false, QStringLiteral("Source and destination are the same file. Source kept."));
                     }, Qt::QueuedConnection);
                     return false;
@@ -1821,11 +1842,11 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
             }
 
-            self->d->completedItems.fetch_add(1);
+            state->completedItems.fetch_add(1);
             mutatedSources.append(src);
             mutatedDestinations.append(destPath);
             ++successfulCount;
-            QMetaObject::invokeMethod(self, [self, src, destPath, warning]() {
+            QMetaObject::invokeMethod(&state->relay, [self, src, destPath, warning]() {
                 if (self) emit self->itemFinished(src, destPath, true, warning);
             }, Qt::QueuedConnection);
             return true;
@@ -1836,12 +1857,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         int skippedAsset = -1; // an asset whose destination changed after the plan: none of it runs
         for (qsizetype index = 0; index < items.size(); ++index) {
             const BatchItem& item = items[index];
-            if (self->d->cancelled.load()) break;
+            if (state->cancelled.load()) break;
             const auto report = [&](const QString& why) {
                 const QString dest = clean(QDir(destinationDirectory).filePath(item.targetName.isEmpty() ? QFileInfo(item.source).fileName() : item.targetName));
                 ++failedCount;
-                self->d->completedItems.fetch_add(1);
-                QMetaObject::invokeMethod(self, [self, source = item.source, dest, why]() {
+                state->completedItems.fetch_add(1);
+                QMetaObject::invokeMethod(&state->relay, [self, source = item.source, dest, why]() {
                     if (self) emit self->itemFinished(source, dest, false, why);
                 }, Qt::QueuedConnection);
             };
@@ -1880,20 +1901,18 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             plannedName.clear();
         }
 
-        if (self) {
-            self->d->active.store(false);
-            self->d->paused.store(false);
-            QMetaObject::invokeMethod(self, [self, batchId, successfulCount, failedCount, mutatedSources, mutatedDestinations, mode]() {
-                if (!self) return;
-                emit self->activeChanged();
-                emit self->pausedChanged();
-                emit self->progressChanged();
-                emit self->batchFinished(batchId, successfulCount, failedCount);
-                if (!mutatedSources.isEmpty()) {
-                    emit self->pathsMutated(mutatedSources, mutatedDestinations, mode == TransferMode::Move);
-                }
-            }, Qt::QueuedConnection);
-        }
+        state->active.store(false);
+        state->paused.store(false);
+        QMetaObject::invokeMethod(&state->relay, [self, batchId, successfulCount, failedCount, mutatedSources, mutatedDestinations, mode]() {
+            if (!self) return;
+            emit self->activeChanged();
+            emit self->pausedChanged();
+            emit self->progressChanged();
+            emit self->batchFinished(batchId, successfulCount, failedCount);
+            if (!mutatedSources.isEmpty()) {
+                emit self->pathsMutated(mutatedSources, mutatedDestinations, mode == TransferMode::Move);
+            }
+        }, Qt::QueuedConnection);
     });
 
     return batchId;

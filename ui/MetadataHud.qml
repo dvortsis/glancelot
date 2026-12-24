@@ -320,7 +320,7 @@ Rectangle {
                             font.family: Theme.monoFamily
                             font.pixelSize: Theme.textSmall
                             color: Theme.text
-                            wrapMode: Text.WrapAnywhere
+                            wrapMode: Text.Wrap // at spaces; a single long word still breaks
                             Layout.fillWidth: true
                         }
                     }
