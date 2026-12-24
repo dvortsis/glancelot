@@ -628,6 +628,75 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(shown(h), QString("notes.txt"), kWait);
         QCOMPARE(taken(h), QStringList{"notes.txt"});
     }
+    // Windows paths ignore case, and the preview keeps the spelling that the photo was opened with.
+    void aPhotoOpenedInAnotherSpellingIsTaken() {
+#ifndef Q_OS_WIN
+        QSKIP("Here another spelling is another file.");
+#endif
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        startBoth(h, files.path("a/p2.png"));
+        if (QTest::currentTestFailed()) return;
+        h.viewer.open(files.path("b/q3.png").toUpper());
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && h.viewer.imageReady() && cursor(h) == "q3.png", kWait);
+        focusPane(h, "grid");
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(shown(h), QString("Q3.PNG"));
+        QCOMPARE(taken(h), QStringList{"q3.png"});
+    }
+    // A right-click on a ticked file that isn't under the cursor: the ticks stay, and the cursor and the preview go to the file pressed.
+    void aRightClickOnAnotherTickedFileShowsIt() {
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        startBoth(h, files.path("a/p2.png"));
+        if (QTest::currentTestFailed()) return;
+        focusPane(h, "grid");
+        click(h, h.fileGrid.rowOf(files.path("a/p1.png")));
+        click(h, h.fileGrid.rowOf(files.path("a/p4.png")), Qt::ControlModifier);
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(settled(h) && shown(h) == "p4.png", kWait);
+        press(h, h.fileGrid.rowOf(files.path("a/p1.png")), Qt::RightButton);
+        closeMenu(h);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(cursor(h), QString("p1.png"));
+        QTRY_COMPARE_WITH_TIMEOUT(shown(h), QString("p1.png"), kWait);
+        QCOMPARE(taken(h), (QStringList{"p1.png", "p4.png"}));
+    }
+    // The grid is detached and has two files ticked. Keys that go to the "changed on disk" message in the main window belong to the photo.
+    void theChangedMessageTakesTheKeysFromADetachedGrid() {
+        TwoFolders files;
+        Harness h;
+        QVERIFY(h.window);
+        h.monitor.setControllerWindow(h.window);
+        startBoth(h, files.path("a/p2.png"));
+        if (QTest::currentTestFailed()) return;
+        { QFile photo(files.path("a/p2.png")); QVERIFY(photo.open(QIODevice::WriteOnly | QIODevice::Truncate)); photo.write("not a photo any more"); }
+        QQuickItem *notice = named(h.window, "changedPhotoNotice"), *scroller = named(h.window, "changedPhotoScroller"), *grid = named(h.window, "photoGrid");
+        QVERIFY(notice && scroller && grid);
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), 20000);
+        QVERIFY(h.monitor.detachPane("grid", h.viewer.displayManager()->displays().first().id));
+        QTRY_VERIFY_WITH_TIMEOUT(grid->window() && grid->window() != h.window, kWait);
+        h.viewer.setTextScale(2);
+        h.window->resize(480, 320); // the text no longer fits, so Tab reaches the message
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible() && notice->property("overflows").toBool(), kWait);
+        const auto tabToTheMessage = [&] { // again if the new window becomes active only now
+            if (QGuiApplication::focusWindow() != h.window) { h.window->requestActivate(); return false; }
+            if (!scroller->hasActiveFocus()) { focusCanvas(h); QTest::keyClick(h.window, Qt::Key_Tab); }
+            return scroller->hasActiveFocus();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(tabToTheMessage(), kWait);
+        grid->window()->requestActivate();
+        QVERIFY(QMetaObject::invokeMethod(grid, "focusGrid"));
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == grid->window() && flag(h, "gridScope"), kWait);
+        QVERIFY(QMetaObject::invokeMethod(grid, "select", Q_ARG(QVariant, h.fileGrid.rowOf(files.path("a/notes.txt"))), Q_ARG(QVariant, int(DirectoryEntryModel::Replace))));
+        QVERIFY(QMetaObject::invokeMethod(grid, "select", Q_ARG(QVariant, h.fileGrid.rowOf(files.path("a/p2.png"))), Q_ARG(QVariant, int(DirectoryEntryModel::Toggle))));
+        QCOMPARE(taken(h), (QStringList{"notes.txt", "p2.png"}));
+        h.window->requestActivate(); // the message still has the focus of the main window
+        QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::focusWindow() == h.window && scroller->hasActiveFocus() && !flag(h, "gridScope"), kWait);
+        QCOMPARE(taken(h), QStringList{"p2.png"});
+    }
     void aCommandOutsideTheTestFolderIsRefused() {
         TwoFolders files;
         QVERIFY(testFolder.holds(files.path("a/p1.png")) && testFolder.holds(files.path("a/not there yet/x.png")));
