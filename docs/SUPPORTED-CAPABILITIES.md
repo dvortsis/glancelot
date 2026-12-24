@@ -2,7 +2,7 @@
 
 What the current alpha on `main` does, per platform, and what is still unverified. It describes delivered behaviour, not the full requirement inventory in [REQUIREMENTS.md](REQUIREMENTS.md). Every row names the code or the verification record it rests on. When this page and the code disagree, the code wins; please report the mismatch.
 
-Last checked in full against `main` at `f325ef6` (October 22, 2026). The test results, the image formats, the "Colour" row, "Also delivered" and "File operations" were checked at `03906e6` (December 23, 2026).
+Last checked in full against `main` at `f325ef6` (October 22, 2026). The test results, the image formats, the "Colour" row, "File operations", and the F053, F054 and F015 rows of "Also delivered" were checked at `03906e6` (December 23, 2026).
 
 ## Platforms at a glance
 
@@ -115,7 +115,7 @@ Known format limits, from the UX audit of `6cc87ee` (`docs/verification/AUDIT-UX
 
 ### Also delivered
 
-These features came with the October 2026 stack. Their corrections are done and reviewed (`docs/verification/STACK-CONFIRM-REVIEW-R5.md`).
+These features came with the October 2026 stack. Their corrections are done and reviewed. The rows for high contrast (F053), localization (F054) and tabs (F015) were checked in the code on December 23, 2026. The other rows rest on that review (`docs/verification/STACK-CONFIRM-REVIEW-R5.md`) and the work queue.
 
 | Feature | What exists | Limits |
 | --- | --- | --- |

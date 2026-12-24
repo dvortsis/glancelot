@@ -50,7 +50,7 @@ No cloud service, telemetry or automatic image updates are involved.
 
 By default the desktop is reachable only from the machine that runs Docker: Compose publishes the browser port on `127.0.0.1`. Raw VNC listens on loopback inside the container and is not published.
 
-Access from a network, a home network included, needs a reverse proxy with its own sign-in. Run the proxy on the same machine, let it forward to `127.0.0.1:6080` with WebSocket support, and serve it over HTTPS. Leave `GLANCELOT_BIND_ADDRESS` unset, so that the proxy is the only way in. A proxy that runs in a container of its own has its own `127.0.0.1`, so it needs host networking for this.
+Access from a network, a home network included, needs a reverse proxy with its own sign-in. Run the proxy on the same machine, let it forward to `127.0.0.1:6080` with WebSocket support, and serve it over HTTPS. Leave `GLANCELOT_BIND_ADDRESS` unset, so that the proxy is the only way in. A proxy that runs in a container of its own has its own `127.0.0.1`, so it needs host networking for this (not tested).
 
 The reason is that the desktop's own password is weak by design:
 
