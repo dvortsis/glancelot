@@ -162,7 +162,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
         QCOMPARE(b.opener->calls().size(), 2);
     }
-    // Keys must not reach the photo behind the message, and Help is itself again afterwards.
+    // The window treats the message as modal, and Help is itself again afterwards.
     void theMessageIsModalAndHelpComesBack() {
         Media media(3); Bench b; QVERIFY(b.ready());
         QVERIFY(openFolder(b.h, media)); QVERIFY(activate(b.h));
@@ -170,9 +170,6 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(b.message().startsWith(nothing), 10000);
         auto* done = b.h.window->findChild<QQuickItem*>("shortcutSheetDone"); QVERIFY(done);
         QTRY_VERIFY_WITH_TIMEOUT(done->hasActiveFocus(), 10000);
-        const QString photo = b.h.viewer.filePath();
-        QTest::keyClick(b.h.window, Qt::Key_Right);
-        QCOMPARE(b.h.viewer.filePath(), photo);
         QVERIFY(flag(b.h, "modalOpen"));
         QTRY_VERIFY_WITH_TIMEOUT(b.sheet()->property("height").toReal() < 300, 10000); // a small message, not the full sheet
         QTest::keyClick(b.h.window, Qt::Key_Escape);

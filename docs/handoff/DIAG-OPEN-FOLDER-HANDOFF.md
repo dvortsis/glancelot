@@ -5,7 +5,7 @@
 | Branch | `claude/diag-open-folder`, not stacked |
 | Base | `98fa2dcccabc80116ae14548e2b4ce872b60bd51` (`main`) |
 | First commit, which the hosted results below ran on | `036e6c63` |
-| Second commit | The test, one moved line in `CMakeLists.txt` and this document. No change to shipped code |
+| Later commits | The test, one moved line in `CMakeLists.txt` and this document. No change to shipped code |
 
 ## What it does
 
@@ -34,11 +34,11 @@ The path comes from the app's running diagnostics session (`glancelot::diagnosti
 
 ## Results
 
-Windows, this PC, offscreen, with the changed test. The build was made before the `CMakeLists.txt` line moved:
+Windows, this PC, offscreen, with the final test:
 
 ```
-1/1 Test #78: diagnostics_folder_ui ............   Passed   79.10 sec
-Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 78844ms
+1/1 Test #72: diagnostics_folder_ui ............   Passed   20.53 sec
+Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 20428ms
 ```
 
 An earlier local run of `036e6c63` failed one check, `height < 300`: the test read the height of the message before its first layout. The test now waits for it.
@@ -48,13 +48,15 @@ Hosted run 51502219511 on `036e6c63`:
 - Windows `viewer`: 83 of 83 passed, among them `diagnostics_folder_ui`, `diagnostics`, `shortcuts_help`, `command_handlers_ui`, `command_routing`, `translation_coverage_ui`, `literal_text_ui` and `build_info`.
 - `linux-viewer`: 81 of 82 passed, `diagnostics_folder_ui` among them. `failed_open_ui` failed twice, in `largePhotosOpenReloadAndFollowEachOther`. The same test case fails on `main` at the base (run 51491616238), and PR 84 is open for that race. This packet doesn't touch that code.
 
+Hosted run 51535725697 on `2911a46a`: `linux-viewer` passed. The push of this document replaced its Windows job.
+
 ## Fail-before evidence
 
 On this PC, one change at a time, restored afterwards:
 
 | Change | Failures |
 | --- | --- |
-| Command, handler and Help entry as on the base | The first 7 cases: files there (3), empty (2), missing, opening fails. The run then ended without a total, probably at its 300 s limit, so the later cases have no result here |
+| Command, handler and Help entry as on the base | All 12 cases that use the command or Help, in two runs because each case waits out its deadline |
 | Empty lock files count as content | `emptyFolderSaysNothingRecorded(only lock files)` |
 | The folder is created | `missingFolderSaysNothingRecordedAndIsNotCreated` |
 | Result of the opener ignored | `aFailureNamesTheFolder` |
@@ -62,15 +64,19 @@ On this PC, one change at a time, restored afterwards:
 | Opening on the window's thread | `aSlowOpenerDoesNotHoldTheWindow` |
 | A second call while one runs isn't ignored | `aSlowOpenerDoesNotHoldTheWindow` |
 | Message kept after closing | `theMessageIsModalAndHelpComesBack` |
+| Focus not on "Done" | `theMessageIsModalAndHelpComesBack` |
+| Message at the full size of the sheet | `theMessageIsModalAndHelpComesBack` |
+| Sheet left out of the window's modal state | `theMessageIsModalAndHelpComesBack` |
+| Only the Help entry missing | `helpListsIt` |
+| Folder taken from the decoder's variable | `theFolderIsTheOneOfTheAppsSession` |
 
-**Not run yet**, because a full gate needed the machine:
+The base has no `folder()`, so `theFolderIsTheOneOfTheAppsSession` is shown to fail with the last row only.
 
-- The base for the cases after the first 7, which include `theCommandListFindsAndRunsIt` and `helpListsIt`.
-- Focus not on "Done"; the message at the full size of the sheet; the sheet left out of the window's modal state; only the Help entry missing; the folder taken from the decoder's variable.
+One check was taken out after this: that an arrow key doesn't change the photo behind the message. It also passed with the sheet outside the modal state, so it could not fail.
 
 ## Decisions taken
 
-- **The message is shown by the Help sheet itself**, which then holds only the message. A dialog of its own would not be part of `modalOpen` in `ui/Main.qml`, which this packet may not edit, and that property is what stops shortcuts and the slideshow behind a dialog. The short notice at the bottom of the window was the other choice, but it disappears after 5 seconds, too soon to copy a path.
+- **The message is shown by the Help sheet itself**, which then holds only the message. A dialog of its own would not be part of `modalOpen` in `ui/Main.qml`, which this packet may not edit, and that property is what stops the slideshow behind a dialog and hides the short notices. The short notice at the bottom of the window was the other choice, but it disappears after 5 seconds, too soon to copy a path.
 - **No default shortcut**, as for other rare commands.
 - **The new texts are translatable**, the rest of the sheet isn't yet.
 - **The include line isn't next to the one for the diagnostics tests**, because `main` has a new line there and the two would conflict.
