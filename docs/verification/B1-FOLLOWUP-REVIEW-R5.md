@@ -1,6 +1,32 @@
 # B1-FOLLOWUP review, round 5: APPROVED after the three tests were added
 
-## Confirmation: APPROVED
+## Second confirmation, the Linux test fix: APPROVED
+
+**Head:** `4c9789139b0781ad8fdf01eb15d3dc48f9f1ca63`. Scope: `git diff 93d140e6 4c978913`, one test and the handoff, no product code. Same reviewer.
+
+The test `theChangedMessageTakesTheKeysFromADetachedGrid` came from this review and assumed a window size at which the message doesn't fit on Windows. On Linux it still fits there. The test now shrinks the window until the message no longer fits.
+
+| Question | Result |
+| --- | --- |
+| Does it pass on Windows? | Yes, 10 of 10 runs, 6 to 7 s each |
+| Does it still prove the rule? | Yes. Without `changedNotice` in the `keysHost` list it failed 2 of 2 runs, at the check that the grid gives up the keys |
+| Can it pass with the message hidden? | No, by reading. The loop ends well only if the message is visible, and a hidden message can't take the keys that the next steps wait for |
+| Can the window get absurdly small? | No. It stops at 480x160, where the message is still 56 pixels high with 38 for the text |
+
+The size at which it stops here, measured with a print added to the test:
+
+```text
+normal, 3 of 3   window 480x320   message 216   text 288 of 198
+started at 160   window 480x160   message  56   text 288 of  38   passes too
+```
+
+So Windows still tests the same size as before. If the text fits at every size, the test fails and prints the sizes.
+
+**Not blocking:** these windows are smaller than the app allows (540x360). That was so before the fix.
+
+**Not verified:** Linux. I read the lead's Docker result (3 of 3, then the whole program) but didn't repeat it, and the hosted CI run on this head was cancelled.
+
+## First confirmation, the three tests: APPROVED
 
 **Head:** `93d140e644738f51a69af2e64887ad830c54b4e3`. The first verdict, on `f0fa213a2918d0251bfe762aff73603a719d7afc`, was CHANGES REQUIRED for three missing tests. That review follows below, unchanged. Same reviewer; checked by reading, no new build.
 
