@@ -1975,7 +1975,7 @@ ApplicationWindow {
                 onBrowsingChanged: Qt.callLater(revealActive)
                 // A bar too narrow for the name and another tab gives the tab with the keys the strip; the status bar names the file meanwhile.
                 readonly property real otherCap: width - namedMinimum - 2 * closeRoom - Theme.gapXxs // for the label of a tab beside the name
-                readonly property bool nameAway: topPanel.nameInTab && focusedTab >= 0 && focusedTab !== viewer.activeTab && otherCap < 2 * Theme.controlHeight
+                readonly property bool nameAway: topPanel.nameInTab && focusedTab >= 0 && focusedTab !== viewer.activeTab && otherCap < 2 * Theme.controlHeight && paneLayout.panes.statusbar.visible
                 onNameAwayChanged: Qt.callLater(revealActive)
                 onMovementStarted: scrolled = true
                 HoverHandler { parent: tabStrip; onHoveredChanged: if (!hovered) tabStrip.scrolled = false }
@@ -2065,7 +2065,7 @@ ApplicationWindow {
                                 Accessible.role: Accessible.PageTab
                                 Accessible.name: modelData.active ? qsTr("%1, selected").arg(modelData.title) : modelData.title
                                 onClicked: viewer.activateTab(index)
-                                onActiveFocusChanged: tabStrip.noteFocus(index, activeFocus, parent)
+                                onVisualFocusChanged: tabStrip.noteFocus(index, visualFocus, parent) // keys only: a strip that moves under a press loses the click
                             }
                             UiButton {
                                 objectName: "tabClose-" + index
@@ -2075,7 +2075,7 @@ ApplicationWindow {
                                 text: qsTr("Close tab %1").arg(modelData.title)
                                 Rectangle { z: -1; anchors.fill: parent; visible: pinned !== 0; color: Theme.surface } // over the tabs behind it
                                 onClicked: viewer.closeTab(index)
-                                onActiveFocusChanged: tabStrip.noteFocus(index, activeFocus, parent)
+                                onVisualFocusChanged: tabStrip.noteFocus(index, visualFocus, parent) // keys only: a strip that moves under a press loses the click
                             }
                         }
                     }

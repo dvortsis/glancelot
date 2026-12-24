@@ -428,6 +428,39 @@ private slots:
             focusCanvas(h); NAMED(h, name, where + ", keys back"); QTRY_VERIFY2_WITH_TIMEOUT(inside(tab), qPrintable(where), 10000);
         }
     }
+    // A press on a tab moves nothing under the pointer, so the click lands; and without a status bar the name stays in its tab.
+    void aClickOnATabLands() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QStringList folders; for (const char* folder : {"Spring in the mountains", "Harbour at night", "Studio portraits"}) { folders << folderWith(root, folder, {"IMG_20260412_153000.png"}); QVERIFY(!folders.last().isEmpty()); }
+        Harness h; QVERIFY(h.window); QVERIFY(sized(h, {700, 600}));
+        QVERIFY(opens(h, folders[0] + "/IMG_20260412_153000.png")); QVERIFY(activate(h));
+        for (int i = 1; i < 3; ++i) { QVERIFY(addTab(h, i + 1)); QVERIFY(opens(h, folders[i] + "/IMG_20260412_153000.png")); }
+        const QString name = h.viewer.fileName();
+        auto* strip = named(h.window, "tabStrip"); QVERIFY(strip);
+        const auto tabRect = [&](int tab) { return inScene(named(h.window, QString("tab-%1").arg(tab))); };
+        const auto settle = [&] { QRectF last; return QTest::qWaitFor([&] { h.window->grabWindow(); QRectF now = tabRect(0); now.setRight(tabRect(2).right()); const bool still = now == last; last = now; return still; }, 10000); };
+        int clicks = 0;
+        for (const int width : {700, 540, -540}) for (const int active : {2, 0, 1}) for (const int turn : {0, 120, -120}) for (int other = 0; other < 3; ++other) {
+            if (other == active) continue;
+            h.window->setProperty("frameless", width < 0); h.viewer.setTextScale(width < 0 ? 2. : 1.); QVERIFY(sized(h, {qAbs(width), 600}));
+            focusCanvas(h); h.viewer.activateTab(active); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == active && h.viewer.imageReady(), kWait);
+            const QString where = QString("%1 px, tab %2 active, wheel %3, click on tab %4").arg(width).arg(active).arg(turn).arg(other);
+            NAMED(h, name, where); QTest::mouseMove(h.window, sceneCenter(strip));
+            for (int i = 0; turn && i < 4; ++i) sendWheel(h, sceneCenter(strip), {}, QPoint(0, turn), Qt::NoModifier);
+            QVERIFY(settle());
+            QRectF free = tabRect(other).intersected(inScene(strip)); // the part of it that shows
+            const QRectF over = inScene(named(h.window, QString("tab-%1").arg(active))->parentItem()); // with its close button
+            if (free.intersects(over)) { if (over.left() > free.left()) free.setRight(over.left()); else free.setLeft(over.right()); }
+            if (free.width() < 12) continue;
+            const QPoint at = free.center().toPoint();
+            QTest::mouseMove(h.window, at); QTest::mousePress(h.window, Qt::LeftButton, {}, at); QVERIFY(settle()); QTest::mouseRelease(h.window, Qt::LeftButton, {}, at);
+            QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.activeTab() == other, qPrintable(where), 10000);
+            ++clicks;
+        }
+        QVERIFY2(clicks >= 27, qPrintable(QString::number(clicks))); // half of them at least; the rest are out of view
+        QVERIFY(h.layout.setVisible("statusbar", false)); focusCanvas(h); h.viewer.activateTab(2); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 2 && h.viewer.imageReady(), kWait);
+        for (int other = 0; other < 2; ++other) { named(h.window, QString("tab-%1").arg(other))->forceActiveFocus(Qt::TabFocusReason); QVERIFY(settle()); NAMED(h, name, QString("no status bar, keys on tab %1").arg(other)); }
+    }
     // With the keys in the folder tree Delete takes the folder: the bar shows that folder, marked as one, and moves nothing for it.
     void theFolderTreeNamesItsFolder() {
         QAccessible::setActive(true);
