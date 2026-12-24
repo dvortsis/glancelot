@@ -231,6 +231,8 @@ class CommandTests(unittest.TestCase):
         msvc = "/O2 /GS /guard:cf"
         for compiler, options, problem in (
                 ("/usr/bin/c++", gcc, None), ("C:\\VC\\cl.exe", msvc, None), ("cl.exe", msvc.replace("/", "-"), None),
+                ('"C:\\Program Files (x86)\\Build Tools 2022\\VC\\bin\\cl.exe" ', msvc, None),
+                ('"C:\\Program Files (x86)\\Build Tools 2022\\VC\\bin\\cl.exe" ', "/O2 /GS", "control-flow-guard"),
                 ("cl.exe", msvc + " /guard:cf-", "control-flow-guard"), ("cl.exe", "/O2 /GS", "control-flow-guard"),
                 ("cl.exe", msvc + " /GS-", "stack-checks"),
                 ("c++", gcc + " -fno-stack-protector", "stack-checks"), ("c++", gcc + " -U_FORTIFY_SOURCE", "checked-library-calls"),

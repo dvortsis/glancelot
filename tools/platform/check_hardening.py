@@ -297,7 +297,7 @@ def scan_folder(folder):
     return own, others
 
 
-def check_commands(path, targets, compiler=None):
+def check_commands(path, targets):
     """Problems in the options that the sources of these targets were compiled with."""
     with open(path, "rb") as source:
         content = source.read(MAX_COMMANDS + 1)
@@ -316,17 +316,20 @@ def check_commands(path, targets, compiler=None):
         if not match or match[1] not in counts or not source.lower().endswith((".c", ".cc", ".cpp", ".cxx")):
             continue
         counts[match[1]] += 1
-        for missing in missing_options(command.split()):
+        for missing in missing_options(command):
             problems.append(f"{match[1]}: {Path(source).name} is compiled without {missing}")
     problems += [f"{target}: no compile command is listed" for target, count in counts.items() if not count]
     return problems, counts
 
 
-def missing_options(words):
+def missing_options(command):
+    words = command.split()
+
     def last(*prefixes):
         return next((word for word in reversed(words) if word.startswith(prefixes)), "")
 
-    msvc = any(re.search(r"(^|[/\\])(clang-)?cl(\.exe)?\"?$", word, re.I) for word in words[:4])
+    compiler = re.split(r"\s[-/@]", command, maxsplit=1)[0].strip().strip('"')  # its path can have spaces
+    msvc = re.search(r"(^|[/\\\s])(clang-)?cl(\.exe)?$", compiler, re.I)
     if msvc:
         words = ["/" + word[1:] if word.startswith("-") else word for word in words]
         if last("/guard:cf") != "/guard:cf":
