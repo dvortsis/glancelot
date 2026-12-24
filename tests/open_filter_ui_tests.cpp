@@ -48,9 +48,9 @@ QString missingFormats(const QString& sentence) {
     for (const auto& name : formatNames()) if (!sentence.contains(name)) missing << name;
     return missing.isEmpty() ? QString() : missing.join(", ") + " missing in: " + sentence;
 }
-// Empty if a sentence that gives examples gives them right: a photo, no list, and RAW as well as JPEG and PNG.
+// Empty if a sentence that gives examples gives them right: no list, and RAW as well as JPEG and PNG.
 QString exampleProblem(const QString& sentence) {
-    for (const char* wanted : {"a photo", "JPEG", "PNG", "camera RAW"}) if (!sentence.contains(wanted)) return QString("no \"%1\" in: %2").arg(wanted, sentence);
+    for (const char* wanted : {"JPEG", "PNG", "camera RAW"}) if (!sentence.contains(wanted)) return QString("no \"%1\" in: %2").arg(wanted, sentence);
     return {};
 }
 } // namespace
@@ -126,6 +126,21 @@ private slots:
         QVERIFY(!toast->isVisible());
         QVERIFY(shot(h.window, "empty"));
     }
+    // At the smallest window and normal text size, the bars cover none of it.
+    void theEmptyStateFitsTheSmallestWindow() {
+        Harness h; QVERIFY(h.window);
+        h.window->resize(540, 360);
+        auto* state = named(h.window, "emptyState"); auto* hint = named(h.window, "emptyStateHint"); QVERIFY(state && hint);
+        const auto pane = [&](const char* name) { return h.window->property("workspace").toMap().value(name).toMap(); };
+        const auto top = [&] { return state->mapToScene({0, 0}).y(); };
+        const auto bottom = [&] { return hint->mapToScene({0, hint->height()}).y(); };
+        QTRY_COMPARE_WITH_TIMEOUT(pane("statusbar").value("y").toDouble() + pane("statusbar").value("height").toDouble(), 360.0, kWait);
+        const double from = pane("topbar").value("y").toDouble() + pane("topbar").value("height").toDouble(), to = pane("statusbar").value("y").toDouble();
+        QVERIFY(from > 0 && to < 360 && hint->isVisible());
+        QTRY_VERIFY2_WITH_TIMEOUT(top() >= from && bottom() <= to, qPrintable(QString("%1 to %2, between bars at %3 and %4").arg(top()).arg(bottom()).arg(from).arg(to)), kWait);
+        QCOMPARE(hint->property("lineCount").toInt(), 1);
+        QVERIFY(shot(h.window, "smallest"));
+    }
     void anotherFileIsExplained() {
         QTemporaryDir folder; QVERIFY(folder.isValid());
         const QString photo = folder.filePath("photo.png"), path = folder.filePath("100%1 %2.txt"); // looks like a place for a word
@@ -152,6 +167,8 @@ private slots:
         const QString notice = grid->property("noticeText").toString();
         QVERIFY2(notice.contains("100%1 %2.txt"), qPrintable(notice));
         QCOMPARE(missingFormats(notice), QString());
+        auto* timer = grid->findChild<QObject*>("gridNoticeTimer"); QVERIFY(timer);
+        QCOMPARE(timer->property("interval").toInt(), int(60 * notice.size())); // time to read it
         QVERIFY(shot(h.window, "notice"));
         h.viewer.open(path); // as when it is dropped on the window
         QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.status().contains("this type of file"), qPrintable(h.viewer.status()), kWait);

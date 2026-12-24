@@ -3,7 +3,7 @@
 - **Branch:** `claude/open-filter-strings`
 - **PR:** [dvortsis/glancelot#91](https://github.com/dvortsis/glancelot/pull/91)
 - **Exact base:** `03906e63a3ed10be4b44ec7eb5c38afbd370fcf1`, `main`
-- **Code tip:** `a0e7617d`; the commits after it change the queue row and this handoff only
+- **Code tip:** `a0e7617d`; then one commit after the review (see the end)
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## What changed
@@ -11,14 +11,14 @@
 | Place | Before | Now |
 | --- | --- | --- |
 | Open dialog, first filter | Six patterns | Every extension that folders show, in lower and upper case; "All files" is second |
-| Empty state | "or drop a JPEG or PNG here." | "or drop a photo here, such as a JPEG, PNG or camera RAW file." |
+| Empty state | "or drop a JPEG or PNG here." | "or drop a JPEG, PNG or camera RAW file here." |
 | Grid, opening another kind of file | JPEG and PNG only | "“notes.txt” isn't a photo Glancelot can open. It opens JPEG, PNG, GIF, WebP, TIFF, BMP, TGA and camera RAW files." |
 | Grid, spoken description of such a file | JPEG and PNG only | "Glancelot opens JPEG, PNG, GIF, WebP, TIFF, BMP, TGA and camera RAW files." |
 | First status, and the message for an unsupported file | JPEG and PNG | "Open a photo to begin."; "a photo, such as a JPEG, PNG or camera RAW file" |
 | Settings, About | "Early alpha" section | Gone |
 | `--help` | "JPEG/PNG alpha." | "A local-first native photo viewer." |
 
-The table is `kPhotoExtensions` in `src/core/navigation.cpp`. `isSupportedImage()` and `imageCategory()` read it, and `ViewerController::photoFormats` gives QML the patterns and the sentence. A new format is one line there.
+The table is `kPhotoExtensions` in `src/core/navigation.cpp`. `isSupportedImage()` and `imageCategory()` read it, and `ViewerController::photoFormats` gives QML the patterns and the sentence. A new format is one line there, and one in each separate list that `src/core/photo_extensions.hpp` names.
 
 ## Files outside the row's grant
 
@@ -124,3 +124,35 @@ There are no baseline failures among them. `folder_grid` ran under the gate lock
 ## Open questions for the lead
 
 None. PRs 12, 24, 27, 59, 69, 78, 79, 84 and 85 were tried with `git merge-tree`: the only new conflict is the include line in `CMakeLists.txt`, with PR 85.
+
+## After the review
+
+The review (`docs/verification/OPEN-FILTER-STRINGS-REVIEW.md` on `claude/review-open-filter`) approved `4a4f500c`. The lead then asked for these changes, and granted the files:
+
+- **Hint:** the new text takes one line at 540 by 360. That alone didn't make it fully visible: the empty state was 286 pixels high between bars 264 apart, before this packet too. So the mascot is 72 instead of 96 pixels in windows less than 480 high.
+- **Notice in the grid:** it stays for 60 ms a character, and at least four seconds.
+- **Comment** in `src/core/photo_extensions.hpp`, naming the separate lists and the tests that compare them.
+- **`docs/contracts/CAPABILITY.md`:** no longer quotes the text that is gone.
+- **`README.md` is unchanged here.** `main` already names the formats in line 3 since PR 90, and a change to the old line would only conflict.
+
+The new checks against the old text and the old time, then against the new text with the old mascot:
+
+```text
+FAIL!  : theEmptyStateFitsTheSmallestWindow() (38 to 322, between bars at 48 and 312)
+FAIL!  : anotherFileIsExplained()
+   Actual   (timer->property("interval").toInt()): 4000
+   Expected (int(60 * notice.size()))            : 6960
+
+FAIL!  : theEmptyStateFitsTheSmallestWindow() (37 to 323, between bars at 48 and 312)
+```
+
+With the changes (Windows, offscreen; `folder_grid` under the gate lock):
+
+```text
+translation_coverage_ui ... Passed   31.35 sec
+format_fixtures ........... Passed   18.90 sec
+open_filter_ui ............ Passed   16.97 sec
+folder_grid ............... Passed  260.86 sec   74 passed, 0 failed, 4 skipped
+```
+
+At 125% and 150% text, the hint is still partly hidden at 540 by 360, as before this packet.

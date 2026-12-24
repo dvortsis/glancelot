@@ -774,8 +774,8 @@
         <translation>[Ýõûr phõtõgràphs, frõñt àñd çéñtér.]</translation>
     </message>
     <message>
-        <source>or drop a photo here, such as a JPEG, PNG or camera RAW file. Arrow keys browse the folder.</source>
-        <translation>[õr drõp à phõtõ héré, sûçh às à JPÉG, PÑG õr çàmérà RÀW fîlé. Àrrõw kéýs brõwsé thé fõldér.]</translation>
+        <source>or drop a JPEG, PNG or camera RAW file here. Arrow keys browse the folder.</source>
+        <translation>[õr drõp à JPÉG, PÑG õr çàmérà RÀW fîlé héré. Àrrõw kéýs brõwsé thé fõldér.]</translation>
     </message>
     <message>
         <source>Layout locked</source>

@@ -1318,7 +1318,7 @@ ApplicationWindow {
             Image {
                 visible: !emptyState.compactContent && !emptyState.unavailable
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: app.height < 480 ? 96 : 144
+                Layout.preferredWidth: app.height < 480 ? 72 : 144
                 Layout.preferredHeight: Layout.preferredWidth
                 source: "qrc:/brand/mascots/transparent/01_mascot_standing.png"
                 fillMode: Image.PreserveAspectFit
@@ -1370,7 +1370,7 @@ ApplicationWindow {
                 // The last tab left has no other tabs to reassure about.
                 text: emptyState.unavailable ? (viewer.tabs.length > 1 ? qsTr("Reconnect the drive or network share, then retry. Your other tabs keep their places.")
                                                                        : qsTr("Reconnect the drive or network share, then retry."))
-                                             : qsTr("or drop a photo here, such as a JPEG, PNG or camera RAW file. Arrow keys browse the folder.")
+                                             : qsTr("or drop a JPEG, PNG or camera RAW file here. Arrow keys browse the folder.")
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
                 wrapMode: Text.Wrap

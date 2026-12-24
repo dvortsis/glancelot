@@ -448,7 +448,7 @@ Rectangle {
         }
         function onCurrentImageChanged() { if (panel.entering && panel.placeCursor) { panel.revealPath = fileGrid.currentImage; panel.entryCurrentPath = fileGrid.currentImage } }
     }
-    Timer { id: noticeTimer; interval: 4000; onTriggered: panel.noticeText = "" }
+    Timer { id: noticeTimer; objectName: "gridNoticeTimer"; interval: Math.max(4000, 60 * panel.noticeText.length); onTriggered: panel.noticeText = "" }
     Timer { id: searchTimer; interval: 3000; onTriggered: { searchQuery = ""; preSearchPath = "" } }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
 
