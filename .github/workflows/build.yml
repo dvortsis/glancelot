@@ -77,6 +77,9 @@ jobs:
       - run: cmake -S . -B build -DGLANCELOT_BUILD_VIEWER=OFF -DBUILD_TESTING=ON
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
+      # The guard job runs these on Linux. What the runner may delete also has to hold for junctions.
+      - if: runner.os == 'Windows'
+        run: python scripts/ci/test_ctest_report.py
   viewer:
     needs: guard
     if: ${{ !cancelled() && needs.guard.outputs.code == 'true' && github.event_name != 'workflow_dispatch' }}
@@ -100,13 +103,30 @@ jobs:
           key: tiff-sources-${{ hashFiles('cmake/TiffSources.cmake') }}
       - run: cmake -S . -B build -DBUILD_TESTING=ON -DGLANCELOT_SOURCE_CACHE="$HOME/.cache/glancelot/sources"
       - run: cmake --build build --config Release --parallel 4
-      # One run for the whole suite, budget tests included, with one retry for timing noise. Retried passes are
-      # listed by the report step, so a flake stays visible.
+      # The required opt-in tests (docs/CI-GATE-RUNNER.md) always run here, because the gate PC may have no second volume
+      # and its Recycle Bin is the owner's. The folder is on the image's second drive, a throwaway like the
+      # rest of the machine.
+      - name: Set up the required opt-in tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $first = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($env:TEMP))
+          $drive = [IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and $_.DriveType -eq 'Fixed' -and
+              $_.Name -ne $first -and $_.AvailableFreeSpace -gt 100MB } | Select-Object -First 1
+          if (-not $drive) {
+              throw 'This runner image has no second local volume for the cross-volume test: use an image that has one, or add a step here that creates one.'
+          }
+          "Second volume: $($drive.Name)"
+          $folder = (New-Item -ItemType Directory (Join-Path $drive.Name "glancelot-cross-volume-$env:GITHUB_RUN_ID")).FullName
+          "GLANCELOT_CROSS_VOLUME_DIR=$folder" >> $env:GITHUB_ENV
+          'GLANCELOT_TRASH_SMOKE=1' >> $env:GITHUB_ENV
+      # One run for the whole suite, budget tests included, then one retry of what failed, for timing noise. The report
+      # step lists retried passes with the function that failed first, so a flake stays visible.
       # The Qt install action points QT_PLUGIN_PATH at Qt's own plugins. The tests must run on the build's (qt.conf).
       - name: Tests
         env:
           QT_PLUGIN_PATH: ''
-        run: ctest --test-dir build -C Release --output-on-failure --repeat until-pass:2 --output-junit ctest-junit.xml
+        run: python scripts/ci/ctest_report.py run --build-dir build --config Release --retry-failed --opt-in require -- --output-on-failure --output-junit ctest-junit.xml
       - name: Test report
         if: ${{ !cancelled() }}
         run: python scripts/ci/ctest_report.py --build-dir build --title "Windows viewer tests"
@@ -116,9 +136,10 @@ jobs:
         with:
           name: viewer-windows-tests-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            build/ctest-junit.xml
+            build/ctest-junit*.xml
             build/*-results.txt
             build/Testing/Temporary/LastTest.log
+            build/Testing/run/**
           if-no-files-found: ignore
   linux-viewer:
     needs: guard
@@ -140,7 +161,7 @@ jobs:
       - name: Packages, Qt and build
         run: scripts/linux-bootstrap.sh --no-tests --jobs 4
       - name: Tests (offscreen)
-        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure --repeat until-pass:2 --output-junit ctest-junit.xml
+        run: QT_QPA_PLATFORM=offscreen python3 scripts/ci/ctest_report.py run --build-dir build --retry-failed -- --output-on-failure --output-junit ctest-junit.xml
       - name: Test report
         if: ${{ !cancelled() }}
         run: python3 scripts/ci/ctest_report.py --build-dir build --title "Linux viewer tests"
@@ -150,9 +171,10 @@ jobs:
         with:
           name: viewer-linux-tests-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            build/ctest-junit.xml
+            build/ctest-junit*.xml
             build/*-results.txt
             build/Testing/Temporary/LastTest.log
+            build/Testing/run/**
           if-no-files-found: ignore
   fuzz-smoke:
     needs: guard

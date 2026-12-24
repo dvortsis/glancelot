@@ -659,7 +659,7 @@ def tiff_tiles(picture, side):
 
 # ---------------------------------------------------------------- RAW: containers laid out like the cameras' own, with no sensor data
 def raw_files():
-    """Name, bytes, picture, and the one shown now if that is another. Nearly every file holds a small preview of another picture as well."""
+    """Name, bytes and picture. Nearly every file holds a small preview of another picture as well."""
     large_picture, small_picture = scene(96, 64, seed=7), scene(64, 64, seed=2)
     large, small = photo(large_picture), photo(small_picture)
     sensor = bytes(n * 7 % 251 for n in range(600))
@@ -695,9 +695,12 @@ def raw_files():
         'iiq': tiff_file([strip(large), raw], start=b'IIII' + bytes(4)),
     }
     for extension, data in files.items():
-        yield f'raw-preview.{extension}', data, large_picture, None
-    yield 'raw-preview-turned.arw', tiff_file([linked(photo(large_picture, orientation=6)), linked(small)]), quarter_turn(large_picture), None
-    yield 'raw-one-linked-directory.nef', tiff_file([linked(small) | {0x14A: ('directories', [linked(large)])}], '>'), large_picture, small_picture
+        yield f'raw-preview.{extension}', data, large_picture
+    yield 'raw-preview-turned.arw', tiff_file([linked(photo(large_picture, orientation=6)), linked(small)]), quarter_turn(large_picture)
+    yield 'raw-one-linked-directory.nef', tiff_file([linked(small) | {0x14A: ('directories', [linked(large)])}], '>'), large_picture
+    odd = fuji[:148] + small + bytes((148 + len(small)) % 2 + 1)
+    assert len(odd) % 2 == 1
+    yield 'raw-odd-position.raf', odd + large + sensor, large_picture
 
 
 # ---------------------------------------------------------------- the files
@@ -844,8 +847,8 @@ def format_files():
            [colour, other, small], exact)
 
     # RAW
-    for name, data, picture, now in raw_files():
-        yield name, data, [picture], lossy | ({'now': now} if now else {})
+    for name, data, picture in raw_files():
+        yield name, data, [picture], lossy
 
 
 def write_formats(folder):
