@@ -829,7 +829,7 @@ UiDialog {
                                 readonly property bool highlighted: command !== null && dialog.commandHighlight === index
                                 readonly property var settings: dialog // for handlers of nested components, which cannot see this id
                                 property alias runButton: runButton
-                                function follow(item) { if (item.activeFocus && command) dialog.commandHighlight = index }
+                                function follow() { if (command) dialog.commandHighlight = index } // the marked row is the one the keyboard is on
                                 // Up and Down go on working after Tab; Up from the first row returns to the field.
                                 function step(by) {
                                     if (by < 0 && index === 0) { commandSearch.forceActiveFocus(Qt.BacktabFocusReason); return }
@@ -854,7 +854,7 @@ UiDialog {
                                     Accessible.selectable: true
                                     Accessible.selected: selected
                                     Accessible.onPressAction: clicked()
-                                    onActiveFocusChanged: commandRow.follow(this)
+                                    onActiveFocusChanged: if (activeFocus) commandRow.follow()
                                     onClicked: dialog.run(commandRow.commandId)
                                     Keys.onUpPressed: commandRow.step(-1)
                                     Keys.onDownPressed: commandRow.step(1)
@@ -874,7 +874,7 @@ UiDialog {
                                     commandId: commandRow.commandId
                                     commandLabel: commandRow.label
                                     binding: commandRow.command ? commandRow.command.binding : ""
-                                    onActiveFocusChanged: commandRow.follow(this)
+                                    onActiveFocusChanged: if (activeFocus) commandRow.follow()
                                     // Saved after this handler returns, because saving changes the command list this row reads.
                                     onCommitted: sequence => {
                                         const id = commandRow.commandId, label = commandRow.label, owner = commandRow.settings
