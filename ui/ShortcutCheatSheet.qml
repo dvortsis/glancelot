@@ -4,8 +4,8 @@ import QtQuick.Layouts
 import Glancelot
 
 // In-app keyboard shortcut cheat sheet and discovery modal (SHORTCUTS-HELP-01 / F056).
-// Displays categorized cards of core viewer workflows with dynamic keybindings
-// queried directly from viewer.bindingFor(). Includes instant live search and a
+// Displays categorized cards of core viewer workflows. The names and the current keys come from the command registry
+// (viewer.commands), so the sheet, the menus and Settings call a command by one name. Includes instant live search and a
 // one-click bridge to the Settings dialog shortcuts remapper.
 UiDialog {
     id: dialog
@@ -23,78 +23,97 @@ UiDialog {
             name: "Navigation",
             icon: "chevron-right",
             items: [
-                { id: "next", label: "Next image", defaultKeys: "Right" },
-                { id: "previous", label: "Previous image", defaultKeys: "Left" },
-                { id: "next-folder", label: "Next folder", defaultKeys: "PgDown" },
-                { id: "previous-folder", label: "Previous folder", defaultKeys: "PgUp" },
-                { id: "navigate-back", label: "Back in folder history", defaultKeys: "Alt+Left" },
-                { id: "navigate-forward", label: "Forward in folder history", defaultKeys: "Alt+Right" },
-                { id: "open", label: "Open image file", defaultKeys: "Ctrl+O" }
+                { id: "next", defaultKeys: "Right" },
+                { id: "previous", defaultKeys: "Left" },
+                { id: "next-folder", defaultKeys: "PgDown" },
+                { id: "previous-folder", defaultKeys: "PgUp" },
+                { id: "navigate-back", defaultKeys: "Alt+Left" },
+                { id: "navigate-forward", defaultKeys: "Alt+Right" },
+                { id: "open", defaultKeys: "Ctrl+O" }
             ]
         },
         {
             name: "Canvas & Viewing",
             icon: "eye",
             items: [
-                { id: "fit", label: "Fit image (shrink only)", defaultKeys: "F" },
-                { id: "actual", label: "Actual size (1:1)", defaultKeys: "1" },
-                { id: "zoom-in", label: "Zoom in", defaultKeys: "+" },
-                { id: "zoom-out", label: "Zoom out", defaultKeys: "-" },
-                { id: "rotate", label: "Rotate clockwise", defaultKeys: "R" },
-                { id: "background", label: "Cycle background tone", defaultKeys: "B" },
-                { id: "fullscreen", label: "Toggle fullscreen", defaultKeys: "F11" },
-                { id: "frameless", label: "Toggle window frame", defaultKeys: "Ctrl+F11" }
+                { id: "fit", defaultKeys: "F" },
+                { id: "actual", defaultKeys: "1" },
+                { id: "zoom-in", defaultKeys: "+" },
+                { id: "zoom-out", defaultKeys: "-" },
+                { id: "rotate", defaultKeys: "R" },
+                { id: "background", defaultKeys: "B" },
+                { id: "fullscreen", defaultKeys: "F11" },
+                { id: "frameless", defaultKeys: "Ctrl+F11" }
             ]
         },
         {
             name: "Panes & Workspaces",
             icon: "split",
             items: [
-                { id: "grid", label: "Toggle folder grid", defaultKeys: "G" },
-                { id: "filmstrip", label: "Toggle filmstrip", defaultKeys: "T" },
-                { id: "tree", label: "Toggle folder tree", defaultKeys: "Ctrl+B" },
-                { id: "view-combined", label: "Combined grid and preview", defaultKeys: "Ctrl+Shift+G" },
-                { id: "sort", label: "Cycle sort order", defaultKeys: "S" },
-                { id: "sort-reverse", label: "Reverse sort order", defaultKeys: "Shift+S" },
-                { id: "palette", label: "Command palette", defaultKeys: "Ctrl+Shift+P" },
-                { id: "settings", label: "Settings dialog", defaultKeys: "Ctrl+," }
+                { id: "grid", defaultKeys: "G" },
+                { id: "filmstrip", defaultKeys: "T" },
+                { id: "tree", defaultKeys: "Ctrl+B" },
+                { id: "view-combined", defaultKeys: "Ctrl+Shift+G" },
+                { id: "sort", defaultKeys: "S" },
+                { id: "sort-reverse", defaultKeys: "Shift+S" },
+                { id: "palette", defaultKeys: "Ctrl+Shift+P" },
+                { id: "settings", defaultKeys: "Ctrl+," }
             ]
         },
         {
             name: "Selection & Files",
             icon: "folder",
             items: [
-                { id: "filter", label: "Filter folder files", defaultKeys: "Ctrl+F" },
-                { id: "select-all", label: "Select all in grid", defaultKeys: "Ctrl+A" },
-                { id: "clear-selection", label: "Clear selection", defaultKeys: "Ctrl+D" },
-                { id: "invert-selection", label: "Invert selection", defaultKeys: "Ctrl+I" },
-                { id: "grid-zoom-in", label: "Zoom in grid thumbnails", defaultKeys: "Ctrl+=" },
-                { id: "grid-zoom-out", label: "Zoom out grid thumbnails", defaultKeys: "Ctrl+-" },
-                { id: "delete-selection", label: "Delete selection", defaultKeys: "Delete" },
-                { id: "delete-current-file", label: "Delete current photo", defaultKeys: "Ctrl+Delete" },
-                { id: "delete-current-folder", label: "Delete current folder", defaultKeys: "Ctrl+Shift+Delete" },
-                { id: "copy-path", label: "Copy file path", defaultKeys: "Ctrl+C" },
-                { id: "copy-file", label: "Copy file URL", defaultKeys: "Ctrl+Shift+C" },
-                { id: "copy-image", label: "Copy image bitmap", defaultKeys: "Ctrl+Alt+C" },
-                { id: "reveal-in-file-manager", label: "Reveal in File Manager", defaultKeys: "Ctrl+Alt+R" },
-                { id: "open-terminal", label: "Open Terminal", defaultKeys: "Ctrl+Alt+T" }
+                { id: "filter", defaultKeys: "Ctrl+F" },
+                { id: "select-all", defaultKeys: "Ctrl+A" },
+                { id: "clear-selection", defaultKeys: "Ctrl+D" },
+                { id: "invert-selection", defaultKeys: "Ctrl+I" },
+                { id: "grid-zoom-in", defaultKeys: "Ctrl+=" },
+                { id: "grid-zoom-out", defaultKeys: "Ctrl+-" },
+                { id: "delete-selection", defaultKeys: "Delete" },
+                { id: "delete-current-file", defaultKeys: "Ctrl+Delete" },
+                { id: "delete-current-folder", defaultKeys: "Ctrl+Shift+Delete" },
+                { id: "copy-path", defaultKeys: "Ctrl+C" },
+                { id: "copy-file", defaultKeys: "Ctrl+Shift+C" },
+                { id: "copy-image", defaultKeys: "Ctrl+Alt+C" },
+                { id: "reveal-in-file-manager", defaultKeys: "Ctrl+Alt+R" },
+                { id: "open-terminal", defaultKeys: "Ctrl+Alt+T" }
             ]
         }
     ]
 
-    function activeBinding(cmdId, defaultKey) {
-        if (typeof viewer !== "undefined" && viewer && viewer.bindingFor) {
-            const b = viewer.bindingFor(cmdId)
-            if (b && b.length > 0) return b
-        }
-        return defaultKey || ""
+    readonly property var registry: {
+        const table = ({})
+        for (const command of viewer.commands) table[command.id] = command
+        return table
+    }
+    function commandLabel(cmdId) { return registry[cmdId] ? registry[cmdId].label : cmdId }
+    // The key presses of a command, one text per press: a chord such as "Ctrl+K, Ctrl+C" has two.
+    function keySteps(cmdId, defaultKey) {
+        const command = registry[cmdId]
+        if (command && command.steps.length > 0) return command.steps
+        return defaultKey ? [defaultKey] : []
+    }
+    // The keys of one press. A "+" separates keys only when a key follows it; at the end it is the plus key itself.
+    function keysOf(step) { return step.split(/\+(?!$)/) }
+    // Everything drawn for a shortcut, in order: key caps, and the marks between them.
+    function keyParts(cmdId, defaultKey) {
+        const parts = []
+        keySteps(cmdId, defaultKey).forEach((step, press) => {
+            if (press > 0) parts.push({ text: ",", cap: false })
+            keysOf(step).forEach((key, at) => {
+                if (at > 0) parts.push({ text: "+", cap: false })
+                parts.push({ text: key, cap: true })
+            })
+        })
+        return parts.length ? parts : [{ text: "unbound", cap: true, unbound: true }]
     }
 
     function itemMatches(item) {
         if (!dialog.filterText) return true
-        const labelMatch = item.label.toLowerCase().indexOf(dialog.filterText) >= 0
+        const labelMatch = commandLabel(item.id).toLowerCase().indexOf(dialog.filterText) >= 0
         const idMatch = item.id.toLowerCase().indexOf(dialog.filterText) >= 0
-        const key = activeBinding(item.id, item.defaultKeys).toLowerCase()
+        const key = keySteps(item.id, item.defaultKeys).join(", ").toLowerCase()
         const keyMatch = key.indexOf(dialog.filterText) >= 0
         return labelMatch || idMatch || keyMatch
     }
@@ -304,65 +323,53 @@ UiDialog {
                                         model: modelData.items
 
                                         delegate: RowLayout {
+                                            id: shortcutRow
                                             required property var modelData
+                                            objectName: "shortcutRow-" + modelData.id
                                             visible: dialog.itemMatches(modelData)
                                             Layout.fillWidth: true
+                                            Layout.minimumHeight: Theme.rowHeight
                                             spacing: Theme.gapSm
-                                            implicitHeight: Theme.rowHeight
 
-                                            Label {
+                                            Label { // wraps: the end of a name can be what matters, as in "to the Recycle Bin"
+                                                objectName: "shortcutLabel"
                                                 textFormat: Text.PlainText
-                                                text: modelData.label
+                                                text: dialog.commandLabel(shortcutRow.modelData.id)
                                                 color: Theme.text
                                                 font.pixelSize: Theme.textBody
-                                                elide: Text.ElideRight
+                                                wrapMode: Text.Wrap
                                                 Layout.fillWidth: true
                                                 Layout.alignment: Qt.AlignVCenter
                                             }
 
-                                            // Key badge sequence
+                                            // Key caps
                                             RowLayout {
-                                                id: keyBadges
-                                                spacing: 4
+                                                spacing: Theme.gapXs
                                                 Layout.alignment: Qt.AlignVCenter
 
-                                                readonly property string binding: dialog.activeBinding(modelData.id, modelData.defaultKeys)
-                                                readonly property var keys: binding.length > 0 ? binding.split("+") : ["unbound"]
-
                                                 Repeater {
-                                                    model: keyBadges.keys
+                                                    model: dialog.keyParts(shortcutRow.modelData.id, shortcutRow.modelData.defaultKeys)
 
-                                                    delegate: RowLayout {
+                                                    delegate: Rectangle {
                                                         required property var modelData
-                                                        required property int index
-                                                        spacing: 4
-
-                                                        Rectangle {
-                                                            implicitHeight: 22
-                                                            implicitWidth: keyLabel.implicitWidth + 12
-                                                            radius: Theme.radiusSmall
-                                                            color: Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05)
-                                                            border.width: Theme.borderWidth
-                                                            border.color: Theme.border
-
-                                                            Label {
-                                                                textFormat: Text.PlainText
-                                                                id: keyLabel
-                                                                anchors.centerIn: parent
-                                                                text: modelData
-                                                                color: modelData === "unbound" ? Theme.muted : Theme.text
-                                                                font.family: Theme.monoFamily
-                                                                font.pixelSize: Theme.textCaption
-                                                                font.weight: Font.Medium
-                                                            }
-                                                        }
+                                                        objectName: modelData.cap ? "keyCap" : "keySeparator"
+                                                        implicitHeight: Math.max(22, keyLabel.implicitHeight + Theme.gapXs)
+                                                        implicitWidth: modelData.cap ? Math.max(implicitHeight, keyLabel.implicitWidth + Theme.gapMd) : keyLabel.implicitWidth
+                                                        radius: Theme.radiusSmall
+                                                        color: !modelData.cap ? "transparent" : Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05)
+                                                        border.width: modelData.cap ? Theme.borderWidth : 0
+                                                        border.color: Theme.border
 
                                                         Label {
+                                                            id: keyLabel
+                                                            objectName: "keyText"
                                                             textFormat: Text.PlainText
-                                                            visible: index < keyBadges.keys.length - 1
-                                                            text: "+"
-                                                            color: Theme.muted
+                                                            anchors.centerIn: parent
+                                                            text: parent.modelData.text
+                                                            color: parent.modelData.unbound || !parent.modelData.cap ? Theme.muted : Theme.text
+                                                            font.family: parent.modelData.cap ? Theme.monoFamily : Theme.fontFamily
                                                             font.pixelSize: Theme.textCaption
+                                                            font.weight: parent.modelData.cap ? Font.Medium : Font.Normal
                                                         }
                                                     }
                                                 }
