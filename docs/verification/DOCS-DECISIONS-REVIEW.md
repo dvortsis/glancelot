@@ -1,6 +1,6 @@
 # Review: the 1.0 decisions in the documents (PR 90)
 
-**Verdict: CHANGES REQUIRED**
+**Verdict: APPROVED** at `9724dc92a77ab4534f3528fc2228f1894ec282de` (see [Confirmation](#confirmation)). The first round, below, was CHANGES REQUIRED at `5704deb`.
 
 - **Head:** `5704deb91bfb2f8ccd3cd173e8eeb90a78810f22`
 - **Base:** `origin/main` at `03906e63a3ed10be4b44ec7eb5c38afbd370fcf1`
@@ -56,3 +56,24 @@ ctest -N -LE budget: 74    ctest -N: 82
 ```
 
 Without `--through`, `milestone_check.py` exits 1, as its description says it does until the 1.0 record exists: the M4 and 1.0 records are still missing.
+
+## Confirmation
+
+**APPROVED** at `9724dc92a77ab4534f3528fc2228f1894ec282de`, December 23, 2026. Only `git diff 5704deb 9724dc92` was read: two commits, `docs/DOCKER.md` and `docs/SUPPORTED-CAPABILITIES.md`.
+
+- **B1 is fixed.** The setup example keeps the password file outside the checkout, with a lasting folder named for Unraid, and tells people with an older `.secrets/` folder to move it out. Every changed command uses the same quoted path, and `GLANCELOT_PASSWORD_FILE` is the variable `compose.yaml` reads.
+- **B2 is fixed.** Both documents name Docker Engine 28.0.0 as the oldest version for which the default is reachable from the same machine only.
+- **N1 and N2** have the proposed text. The proxy advice now covers the WebSocket and an address that was set earlier.
+
+The example's commands ran in Git Bash on Windows with a throwaway home folder, except `docker compose up` and the commented `chown` lines. The checkout stayed clean, and `docker compose config` resolved the password file and the default address. No container was started, and nothing ran on Linux or Unraid.
+
+```text
+password file: <home>/.config/glancelot-docker/vnc-password, 8 bytes
+docker compose config: host_ip: 127.0.0.1, published: "6080", file: <home>/.config/glancelot-docker/vnc-password
+$ python scripts/ci/milestone_check.py --through M3
+(nothing, exit 0)
+$ python scripts/ci/check_capabilities.py
+docs/SUPPORTED-CAPABILITIES.md matches tests/format-fixtures.json: 41 variants.
+$ python scripts/ci/pr_guard.py --base origin/main --head-ref lead/docs-1.0-decisions
+pr_guard: code=False, 0 error(s)
+```
