@@ -1,6 +1,6 @@
 # FAILED-OPEN-RACE handoff
 
-- **Branch:** `claude/failed-open-race` from `main` at `ae63f05` (PR 84). Code and tests as of `28e81ca`; what follows it only adds this document.
+- **Branch:** `claude/failed-open-race` from `main` at `ae63f05` (PR 84). `28e81ca` is the first version, `0a04d83` the head that was reviewed. The section "After the review" has what came later.
 - **What the user sees:** a large photo no longer shows "There isn't enough free memory to open this photo" and then opens by itself two seconds later.
 
 ## Cause
@@ -11,15 +11,17 @@ The stopped process keeps its share of the 256 MiB for decodes until it has real
 
 ## Fix
 
-`viewer_controller.cpp` counts the decoders that were stopped and have not ended, prefetching ones included. A photo that is refused by the decode limit while there is one waits, and is decoded as soon as the last of them has ended. Nothing is reported.
+`viewer_controller.cpp` adds up the memory of the decoders that were stopped and have not ended, prefetching ones included. A photo that is refused by the decode limit waits if it has room without those shares. Each time a stopped decoder ends, the viewer looks whether there is room now, and decodes the photo at once if so. Nothing is reported.
 
-- If it is refused again then, something else holds the memory, and that is reported as before (`theLargestPhotoWaitsForAThumbnail`).
-- If the end doesn't come within 5 s, that is reported too, and the tries of PR 55 go on.
+- The decoder that was refused is stopped as well. Its end is the first look, so nothing waits if there is room already.
+- A small decoder that hangs holds nothing up: the photo doesn't wait for it once its own size fits.
+- If it wouldn't have room even then, something else holds the memory, and that is reported at once, as before (`theLargestPhotoWaitsForAThumbnail`).
+- If room doesn't come within 5 s, that is reported too, and the tries of PR 55 go on.
 - Another photo ends the wait.
 
 ## Files
 
-`src/app/viewer_controller.cpp`, `tests/failed_open_ui_tests.cpp` (both granted) and this document.
+`src/app/viewer_controller.cpp`, `tests/failed_open_ui_tests.cpp` (both granted) and this document. **Not in the grant:** one line in `src/app/decode_client.hpp`, `admitted()`, which tells how much a decoder holds. PR 69 has the same line.
 
 ## Tests
 
@@ -38,7 +40,7 @@ FAIL!  : FailedOpenUiTests::aPhotoWaitsForTheDecoderBeforeIt(another photo)  (th
 Totals: 2 passed, 3 failed, 0 skipped, 0 blacklisted, 6536ms
 ```
 
-With the fix:
+With the first version of the fix:
 
 ```
 failed_open_ui_tests  Totals: 91 passed, 0 failed, 0 skipped, 0 blacklisted, 227671ms
@@ -46,6 +48,42 @@ fs_watch_tests        Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 131
 late_baseline_tests   Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 1741ms
 cache_tests           Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 9692ms
 decode_client_tests   Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 1926ms
+```
+
+### After the review
+
+`docs/verification/FAILED-OPEN-RACE-REVIEW.md` asked for changes at `0a04d83`.
+
+| Point | What was done |
+| --- | --- |
+| 1, the wait was for every stopped decoder | It is for the memory now, see "Fix". `aSmallDecoderThatHangsHoldsNothingUp`: with a hanging small decoder the large photo opens when its own first decoder ends, without the 5 s running out; and a refusal because of a thumbnail is told without waiting |
+| 2, a stopped prefetch | `aPhotoWaitsForTheNeighbourThatWasStopped` |
+| 3, the 5 s after the wait has ended well | `aPhotoWaitsForTheDecoderBeforeIt (it ends)` checks that the timer is off |
+| 4, the refused decoder is stopped | The same test checks that its process ends while the photo waits. Without the stop, the test fails because that end is reported as an error |
+| 5, the 5 s after a change of photo | `aPhotoWaitsForTheDecoderBeforeIt (another photo)` checks that the timer is off |
+
+The points that don't block stay as the review describes them.
+
+What was taken out, once each:
+
+```
+taken out                                        failed
+the look at the memory (waits for every one)     aSmallDecoderThatHangsHoldsNothingUp (room when the large one ends)
+the check before waiting                         aSmallDecoderThatHangsHoldsNothingUp (no room, because of a thumbnail)
+counting a stopped prefetch                      aPhotoWaitsForTheNeighbourThatWasStopped
+the timer stops when the wait ends well          aPhotoWaitsForTheDecoderBeforeIt (it ends)
+stopping the refused decoder                     aPhotoWaitsForTheDecoderBeforeIt (it ends; another photo)
+the timer stops with another photo               aPhotoWaitsForTheDecoderBeforeIt (another photo)
+```
+
+Test output (Windows, offscreen, whole programs). The two new tests and their rows were also run five times in a row:
+
+```
+failed_open_ui_tests  Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 258599ms
+fs_watch_tests        Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 111833ms
+late_baseline_tests   Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 3056ms
+cache_tests           Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 11364ms
+decode_client_tests   Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 1931ms
 ```
 
 ## Decisions taken

@@ -195,12 +195,12 @@ struct ViewerController::Private {
     bool rereading{},reloadTold{};
     QString shortOfMemory; // the file whose open failed for lack of memory: it is read again at the same pace, under its error
     int reloadTries{};
-    // A decoder that was stopped keeps its share of the decode memory until its process has ended. A photo that is refused
-    // while one of them ends waits for that, and is tried at once then. It fails only if the end doesn't come.
+    // A decoder that was stopped keeps its share of the decode memory until its process has ended. A photo that is refused,
+    // but has room without those shares, waits and is decoded as soon as there is room. It fails only if that doesn't come.
     static constexpr int kEndingWaitMs=5000;
-    int endingDecoders{};
+    qint64 endingBytes{},probedBytes{}; // the shares of the stopped decoders; what the photo needs
     std::function<void()> afterEnding;
-    QTimer endingWait;
+    QTimer endingWait{q};
     std::optional<fs_watch::Revision> observedFile; // the current file as the watcher last saw it; no value until it reports
     bool observedGone{};
     QTimer decodeStart;
@@ -457,7 +457,7 @@ struct ViewerController::Private {
             decodeAwaitingBaseline=false;decodeStartedWithoutBaseline=true;decode(path,generation);
         });
         reloadSettle.setSingleShot(true);
-        endingWait.setSingleShot(true);endingWait.setInterval(kEndingWaitMs);
+        endingWait.setObjectName("endingWait");endingWait.setSingleShot(true);endingWait.setInterval(kEndingWaitMs);
         QObject::connect(&endingWait,&QTimer::timeout,q,[this]{fail(memoryReason(),false,true,true);});
         QObject::connect(&reloadSettle,&QTimer::timeout,q,[this]{rereadShown();});
         fs_watch::MonitorOptions monitorOptions;
@@ -584,10 +584,10 @@ struct ViewerController::Private {
         // ending, so wait a moment here: a segment nobody removes outlives every process. Windows needs no wait: closing the
         // last handle is enough, and the system does that for both processes.
         const QPointer<QProcess> retiring[]{decodeClient.runningProcess(),fullClient.runningProcess(),prefetchClient.runningProcess(),heldClient.runningProcess()};
-        cancel();heldClient.cancel();
+        cancel();retire(heldClient);
         for(const auto& process:retiring)if(process)process->waitForFinished(1000);
 #else
-        cancel();heldClient.cancel();
+        cancel();retire(heldClient);
 #endif
         // A blocked filesystem call cannot honor cancellation. Jobs own only by-value
         // captures, so a stalled thread can be abandoned rather than freezing window close.
@@ -753,12 +753,22 @@ struct ViewerController::Private {
         });
         *deferred=true;return accepted;
     }
+    // Whether the photo that was refused has room, once `returning` more bytes are given back.
+    bool roomForProbed(qint64 returning=0) const {
+        const auto& scheduler=IoScheduler::instance();
+        const qint64 held=scheduler.admittedBytes()-returning,limit=scheduler.memoryLimit();
+        return limit<=0||held<=0||held+probedBytes<=limit;
+    }
+    // The decode that waits is over: its photo was left, or is being decoded again.
+    void stopWaiting() { endingWait.stop();afterEnding={}; }
+    // Stops a decoder. Every stop goes through here, so that the shares that come back are known.
     void retire(glancelot::detail::DecodeClient& client,std::function<void()> released={}) {
-        if(client.active())++endingDecoders;
-        client.cancel([this,released=std::move(released)]{
-            --endingDecoders;notifyIoStatsChanged();
+        const qint64 share=client.active()?client.admitted():0;
+        endingBytes+=share;
+        client.cancel([this,share,released=std::move(released)]{
+            endingBytes-=share;notifyIoStatsChanged();
             if(released)released();
-            if(endingDecoders==0&&afterEnding){endingWait.stop();std::exchange(afterEnding,{})();}
+            if(afterEnding&&roomForProbed()){endingWait.stop();std::exchange(afterEnding,{})();}
         });
     }
     void cancelLookahead() {
@@ -774,7 +784,7 @@ struct ViewerController::Private {
         cancelLookahead();
         finishDecodeTrace(std::uint8_t(traceFlags | (perfGeneration != generation ? glancelot::perf::Stale : 0)));
         decodeStart.stop();
-        endingWait.stop();afterEnding={};
+        stopWaiting();
         quietDecode=rereading=false;refinementPending=false;detailRefused=detailRetrying=false;detailRetry.stop();
         if(copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::Dropped; // moved on: the next status says so
         earlyFull.reset();earlyStep.reset();earlyWanted.reset();
@@ -791,7 +801,7 @@ struct ViewerController::Private {
     }
 
     void startPrefetch(const QString& file, quint64 token) {
-        if (loading || refinementPending || decodeClient.active() || fullClient.active() || heldClient.active() || prefetchClient.active()) return;
+        if (loading || refinementPending || afterEnding || decodeClient.active() || fullClient.active() || heldClient.active() || prefetchClient.active()) return;
         if (!IoScheduler::instance().isPrefetchPermitted(file)) return;
         const auto key = wholeKey(file);
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Prefetch};
@@ -1127,7 +1137,7 @@ struct ViewerController::Private {
         return quint64(whole.width())*quint64(whole.height())*4*kBuffers+quint64(image.sizeInBytes())<=allowance;
     }
     bool retryDetail() {
-        if(!detailRefused||loading||decodeClient.active())return false;
+        if(!detailRefused||loading||afterEnding||decodeClient.active())return false;
         if(!wholeFits(shownSource,openAllowance()))return false;
         detailRefused=false;detailRetrying=refinementPending=true;detailRetry.stop();
         decode(path,generation,true,Step::Refine);
@@ -1142,7 +1152,7 @@ struct ViewerController::Private {
     static QString contentsOf(const QString& file,const glancelot::detail::DecodeClient::Result& result) {
         return contentsOf(file,result.sourceToken,result.message.value("fileStamp").toString());
     }
-    bool idle() const { return !loading&&!refinementPending&&!decodeClient.active()&&!fullClient.active(); }
+    bool idle() const { return !loading&&!refinementPending&&!afterEnding&&!decodeClient.active()&&!fullClient.active(); }
     // The photos that are held have changed, or their turn may have come.
     void heldChanged() {
         QMetaObject::invokeMethod(q,[this]{
@@ -1157,7 +1167,7 @@ struct ViewerController::Private {
     }
     // Starts the decode of a photo that is held scaled. False if there is none to start.
     bool startHeld(bool onlyWanted=false) {
-        if(heldClient.active())return true;
+        if(heldClient.active()||afterEnding)return true; // a decode that waits goes first
         const auto held=displayManager.scaledHeld();
         bool waiting=false;
         for(const bool wanted:{true,false}) {
@@ -1224,7 +1234,7 @@ struct ViewerController::Private {
         heldClient.start(std::move(request),std::move(handlers));
     }
     void afterHeld() {
-        if(loading||decodeClient.active()||fullClient.active()||heldClient.active())return;
+        if(loading||afterEnding||decodeClient.active()||fullClient.active()||heldClient.active())return;
         if(refinementPending)decode(path,generation,true,Step::Refine); // it may have waited for this memory
         else if(imageReady&&navigationReady)scheduleLookahead();
         else startHeld();
@@ -1382,6 +1392,7 @@ struct ViewerController::Private {
     void decode(QString file,quint64 token,bool fresh=false,Step step=Step::First) {
         if(token!=generation||file!=path)return;
         trace("decode:begin");
+        stopWaiting();
         cancelLookahead();
         if(step!=Step::First) {
             if(takeEarlyFull(file,token,step))return;
@@ -1445,13 +1456,13 @@ struct ViewerController::Private {
             using glancelot::detail::DecodeFailure;
             trace(qPrintable("failure detail: "+QString::number(int(failure))+" "+detail));
             const bool memory=failure==DecodeFailure::Headroom||failure==DecodeFailure::Admission||failure==DecodeFailure::TransferBuffer;
-            if(failure==DecodeFailure::Admission&&endingDecoders>0) {
-                afterEnding=[this,file,token,fresh,step]{if(!decodeClient.active())decode(file,token,fresh,step);};
-                if(!refine)endingWait.start(); // full detail may wait as long as it takes: the first step is shown
+            if(refine&&failure==DecodeFailure::Admission){refineWhenAdmitted();return;} // no limit and no message: a first step is shown
+            if(failure==DecodeFailure::Admission&&endingBytes>0&&roomForProbed(endingBytes)) {
+                afterEnding=[this,file,token,fresh,step]{decode(file,token,fresh,step);};
+                endingWait.start();
                 retire(decodeClient);
                 return;
             }
-            if(refine&&failure==DecodeFailure::Admission){refineWhenAdmitted();return;}
             if(memory&&heldClient.active()) {
                 // A pinned photo has the memory. The photo on screen goes first, but its full detail can wait until that is done.
                 if(refine)retire(decodeClient,[this]{afterHeld();});
@@ -1503,6 +1514,7 @@ struct ViewerController::Private {
         };
         // Include decoder source/converted buffers, shared transfer and parent copy.
         handlers.fits=[this](qint64 bytes,quint64 allowance) {
+            probedBytes=bytes;
             allowance=glancelot::detail::DecodeLadder::instance().allowance(allowance);
             const quint64 needed=quint64(bytes)*kBuffers+quint64(image.sizeInBytes());
             if(heldClient.active()&&needed+quint64(heldClient.admitted())*kBuffers>allowance)return false; // failed() makes room
@@ -1542,6 +1554,7 @@ struct ViewerController::Private {
             request.leadingArguments=testHooks->decoderArguments;
         }
 #endif
+        if(decodeClient.active())retire(decodeClient); // start() would stop it too, but its share wouldn't be counted
         decodeClient.start(std::move(request),std::move(handlers));
         trace("decode:started");
     }

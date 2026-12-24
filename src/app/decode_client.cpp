@@ -116,7 +116,7 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
         deadline.stop(); // nothing is left to time out, whether or not the caller is waiting for this session
         const auto finish=[this,candidate,code,exit] {
             lease.reset();
-            process=nullptr;transfer.reset();candidate->deleteLater();
+            process=nullptr;transfer.reset();admittedBytes=0;candidate->deleteLater();
             const auto keep=handlers;
             if(keep->exited)keep->exited(code,exit);
         };
@@ -247,12 +247,12 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     auto admission=admitIoJob(request.priority,bytes,request.file);
     if(!current(candidate))return false;
     if(!admission){fail(DecodeFailure::Admission);return false;}
-    lease=std::move(admission);
+    lease=std::move(admission);admittedBytes=bytes;
     if(ioChanged)ioChanged();
     if(!owns(candidate))return false;
     transfer=std::make_unique<TransferSegment>(newTransferKey());
     if(!transfer->create(bytes)){fail(DecodeFailure::TransferBuffer,transfer->errorString());return false;}
-    admittedBytes=bytes;admittedTier=tier;admittedEdge=edge;admittedSource=*whole;
+    admittedTier=tier;admittedEdge=edge;admittedSource=*whole;
     admittedSize=raised?*whole:QSize(int(width),int(height));
     QJsonObject reply{{"key",transfer->key()}};
     if(edge!=request.edge)reply["tier"]=QLatin1String(decodeTierName(tier).data());
