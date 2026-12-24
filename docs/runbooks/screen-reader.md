@@ -78,7 +78,7 @@ Repeat checks 1 to 6 with Orca. Use the folder `glancelot-reader-test` in your h
 
 ## Good to know
 
-A file that isn't a photo is announced with "Glancelot opens JPEG and PNG photos only." That sentence is out of date and already on the list (packet OPEN-FILTER-STRINGS).
+A file that isn't a photo is announced with the formats that Glancelot opens: "Glancelot opens JPEG, PNG, GIF, WebP, TIFF, BMP, TGA and camera RAW files."
 
 ## Clean up
 

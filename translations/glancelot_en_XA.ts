@@ -782,8 +782,8 @@
         <translation>[Ýõûr phõtõgràphs, frõñt àñd çéñtér.]</translation>
     </message>
     <message>
-        <source>or drop a JPEG or PNG here. Arrow keys browse the folder.</source>
-        <translation>[õr drõp à JPÉG õr PÑG héré. Àrrõw kéýs brõwsé thé fõldér.]</translation>
+        <source>or drop a JPEG, PNG or camera RAW file here. Arrow keys browse the folder.</source>
+        <translation>[õr drõp à JPÉG, PÑG õr çàmérà RÀW fîlé héré. Àrrõw kéýs brõwsé thé fõldér.]</translation>
     </message>
     <message>
         <source>Layout locked</source>
@@ -1270,8 +1270,8 @@
         <translation>[Référéñçé phõtõ %1]</translation>
     </message>
     <message>
-        <source>Photographs (%1)</source>
-        <translation>[Phõtõgràphs (%1)]</translation>
+        <source>Photos (%1)</source>
+        <translation>[Phõtõs (%1)]</translation>
     </message>
     <message>
         <source>All files (%1)</source>
@@ -1929,6 +1929,14 @@
         <source>Arrow keys move. Shift extends, Ctrl+Space toggles, Ctrl+A selects all. Enter opens a folder or photo. Backspace goes up. Escape clears the selection, then returns to the photo. Ctrl+Shift+F moves to the type filters.</source>
         <translation>[Àrrõw kéýs mõvé. Shîft éxtéñds, Çtrl+Spàçé tõgglés, Çtrl+À séléçts àll. Éñtér õpéñs à fõldér õr phõtõ. Bàçkspàçé gõés ûp. Ésçàpé çléàrs thé séléçtîõñ, théñ rétûrñs tõ thé phõtõ. Çtrl+Shîft+F mõvés tõ thé týpé fîltérs.]</translation>
     </message>
+    <message>
+        <source>“%2” isn&apos;t a photo Glancelot can open. It opens %1 files.</source>
+        <translation>[“%2” îsñ&apos;t à phõtõ Glàñçélõt çàñ õpéñ. Ît õpéñs %1 fîlés.]</translation>
+    </message>
+    <message>
+        <source>Glancelot opens %1 files.</source>
+        <translation>[Glàñçélõt õpéñs %1 fîlés.]</translation>
+    </message>
 </context>
 <context>
     <name>Rename</name>
@@ -2292,14 +2300,6 @@
     <message>
         <source>Reset all settings to defaults...</source>
         <translation>[Rését àll séttîñgs tõ défàûlts...]</translation>
-    </message>
-    <message>
-        <source>Early alpha</source>
-        <translation>[Éàrlý àlphà]</translation>
-    </message>
-    <message>
-        <source>JPEG and PNG, displayed as SDR in sRGB. Monitor profile calibration and native HDR output are not yet qualified.</source>
-        <translation>[JPÉG àñd PÑG, dîsplàýéd às SDR îñ sRGB. Mõñîtõr prõfîlé çàlîbràtîõñ àñd ñàtîvé HDR õûtpût àré ñõt ýét qûàlîfîéd.]</translation>
     </message>
     <message>
         <source>Type</source>
@@ -2728,8 +2728,8 @@
         <translation>[Thîs phõtõ îs tõõ làrgé. Glàñçélõt õpéñs phõtõs õf ûp tõ àbõût 67 mégàpîxéls.]</translation>
     </message>
     <message>
-        <source>Glancelot can&apos;t open this type of file. Choose a photo, such as a JPEG or PNG.</source>
-        <translation>[Glàñçélõt çàñ&apos;t õpéñ thîs týpé õf fîlé. Çhõõsé à phõtõ, sûçh às à JPÉG õr PÑG.]</translation>
+        <source>Glancelot can&apos;t open this type of file. Choose a photo, such as a JPEG, PNG or camera RAW file.</source>
+        <translation>[Glàñçélõt çàñ&apos;t õpéñ thîs týpé õf fîlé. Çhõõsé à phõtõ, sûçh às à JPÉG, PÑG õr çàmérà RÀW fîlé.]</translation>
     </message>
     <message>
         <source>This photo is damaged or incomplete, or it is more than 32,768 pixels on one side. Try another copy of the file.</source>
@@ -2870,6 +2870,14 @@
     <message>
         <source>This tab&apos;s folder is unavailable: %1. Retry when it is back, or open another photo.</source>
         <translation>[Thîs tàb&apos;s fõldér îs ûñàvàîlàblé: %1. Rétrý whéñ ît îs bàçk, õr õpéñ àñõthér phõtõ.]</translation>
+    </message>
+    <message>
+        <source>camera RAW</source>
+        <translation>[çàmérà RÀW]</translation>
+    </message>
+    <message>
+        <source>%1 and %2</source>
+        <translation>[%1 àñd %2]</translation>
     </message>
 </context>
 <context>
