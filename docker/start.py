@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-from browser_origin import parse_origins
+from browser_origin import SETTING, parse_origins
 
 children = []
 stopping = False
@@ -35,7 +35,7 @@ try:
     width, height = map(int, size.split('x'))
     if not (560 <= width <= 3840 and 400 <= height <= 2160):
         raise ValueError('DESKTOP_SIZE must be between 560x400 and 3840x2160')
-    origins = parse_origins(os.environ.get('ALLOWED_ORIGINS', ''))
+    origins = parse_origins(os.environ.get(SETTING, ''))
     secret = pathlib.Path(os.environ['VNC_PASSWORD_FILE']).read_text().rstrip('\r\n')
     # VNC authentication uses exactly the first eight bytes. Reject misleading passwords.
     if len(secret) != 8 or not secret.isascii() or any(c.isspace() for c in secret):

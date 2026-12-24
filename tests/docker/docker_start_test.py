@@ -80,7 +80,7 @@ def run_start(**settings):
 def refusal(origin, host, allowed=""):
     """None when the desktop, started with these allowed addresses, accepts the connection; else the exception.
     origin and host are one header, a list of several, or None for no such header."""
-    launched, errors = run_start(ALLOWED_ORIGINS=allowed)
+    launched, errors = run_start(GLANCELOT_ALLOWED_ORIGINS=allowed)
     commands = [arguments for arguments, _ in launched if arguments[0] == "websockify"]
     assert len(commands) == 1, errors
     options = dict(a.split("=", 1) for a in commands[0] if a.startswith("--"))
@@ -158,10 +158,17 @@ class BrowserConnections(unittest.TestCase):
         self.assertIn("GLANCELOT_ALLOWED_ORIGINS", str(error))
         self.assertNotIn("\n", str(error))
 
+    def test_refusal_of_an_allowed_page_names_the_proxy_host(self):
+        for host in ("glancelot", None, ["127.0.0.1:6080", "glancelot"]):
+            with self.subTest(host=host):
+                message = str(refusal(PROXY, host, PROXY))
+                self.assertIn("the proxy must pass on the Host that the browser sent, or send 127.0.0.1", message)
+                self.assertNotIn("GLANCELOT_ALLOWED_ORIGINS", message)
+
 
 class Start(unittest.TestCase):
     def test_websockify_gets_the_check_and_finds_it(self):
-        launched, errors = run_start(ALLOWED_ORIGINS=f"{PROXY}/")
+        launched, errors = run_start(GLANCELOT_ALLOWED_ORIGINS=f"{PROXY}/")
         self.assertEqual([arguments[0] for arguments, _ in launched],
                          ["Xtigervnc", "openbox", "/opt/glancelot/glancelot", "websockify"], errors)
         arguments, options = launched[-1]
@@ -173,14 +180,21 @@ class Start(unittest.TestCase):
     def test_unusable_setting_stops_the_start_with_a_reason(self):
         for value in ("photos.example.com", "*", "https://*.example.com", "https://photos.example.com/glancelot", "null"):
             with self.subTest(value=value):
-                launched, errors = run_start(ALLOWED_ORIGINS=value)
+                launched, errors = run_start(GLANCELOT_ALLOWED_ORIGINS=value)
                 self.assertEqual(launched, [])
                 self.assertIn("GLANCELOT_ALLOWED_ORIGINS must hold addresses such as", errors)
+
+    def test_unusable_setting_is_not_repeated(self):
+        launched, errors = run_start(GLANCELOT_ALLOWED_ORIGINS=f"{PROXY} https://someone:exam,ple@photos.example.com")
+        self.assertEqual(launched, [])
+        self.assertIn("entry 2 is not one", errors)
+        for typed in ("someone", "exam,", "ple@"):
+            self.assertNotIn(typed, errors)
 
     def test_image_and_compose_carry_the_check(self):
         self.assertRegex((ROOT / "Dockerfile").read_text(encoding="utf-8"),
                          r"(?m)^COPY .*docker/browser_origin\.py .*/opt/glancelot/$")
-        self.assertIn("ALLOWED_ORIGINS: ${GLANCELOT_ALLOWED_ORIGINS:-}\n",
+        self.assertIn("      GLANCELOT_ALLOWED_ORIGINS: ${GLANCELOT_ALLOWED_ORIGINS:-}\n",
                       (ROOT / "compose.yaml").read_text(encoding="utf-8"))
 
 

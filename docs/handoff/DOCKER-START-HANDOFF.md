@@ -3,7 +3,7 @@
 - **Branch:** `claude/docker-start`
 - **PR:** [dvortsis/glancelot#92](https://github.com/dvortsis/glancelot/pull/92), draft
 - **Exact base:** `98fa2dcc` (`main`)
-- **Code tip:** `df783377`. This handoff is the commit after it.
+- **Reviewed head:** `60352f45`, code tip `df783377`. The commit after it applies the reviewer's notes; see "After the review". The sections before that one describe `60352f45`.
 
 ## What changed
 
@@ -77,6 +77,38 @@ null                               127.0.0.1:17080          403
 - `docker compose up` with this `compose.yaml` and the scratch image on port 17082: the check in `docs/DOCKER.md`, run from the host with `bash` and `sh`, printed `101` and `403`. With `GLANCELOT_ALLOWED_ORIGINS` set, the proxy's address connected and another was refused.
 - In a Chromium browser, the page at `http://127.0.0.1:17082` connected and asked for the password. From `http://localhost:17082`, its own address opened and `127.0.0.1` was refused.
 - `docker stop -t 20` ended with exit code 0 in 6 s, and in 7 s with the base's `start.py`. An earlier stop with Docker's default limit of 10 s was cut off (exit code 137); the stand-in ignores the close request, and Compose allows 20 s.
+
+## After the review
+
+The review (`docs/verification/DOCKER-START-REVIEW.md` on `claude/review-docker-start`) approved `60352f45`. One commit applies its notes. The rules in `is_allowed` are unchanged.
+
+1. When the page's address is allowed but `Host` is not, the log says that the proxy must pass on the browser's `Host` or send `127.0.0.1`. `docs/DOCKER.md` says so too.
+2. The setting is `GLANCELOT_ALLOWED_ORIGINS` inside the container as well. It was `ALLOWED_ORIGINS`.
+3. `docs/DOCKER.md` says that whoever opens the desktop by a LAN address or a name must set it, with an Unraid example, and where the reason for a refusal is.
+4. `docs/DOCKER.md` says to run the check once and to wait a little after several runs.
+5. An entry that can't be used is named by its position, not by its text.
+
+Changed: `compose.yaml`, `docker/browser_origin.py`, `docker/start.py`, `docs/DOCKER.md`, `tests/docker/docker_start_test.py` and this file.
+
+**Tests.** Windows CTest: `1/1 Test #78: docker_start ... Passed 0.80 sec`. Ubuntu 24.04: `Ran 10 tests in 1.254s`, `OK`.
+
+**Fail before.** Against `60352f45`: `Ran 10 tests in 0.362s`, `FAILED (failures=16)`, counting subtests, most of them because of the new name. With only one change taken back at a time:
+
+- the entry's text printed again: `test_unusable_setting_is_not_repeated` fails;
+- one advice for every refusal: `test_refusal_of_an_allowed_page_names_the_proxy_host` fails.
+
+**Container,** same kind of image, with `docker run -e GLANCELOT_ALLOWED_ORIGINS=https://photos.example.com`:
+
+```text
+Origin                       Host                 status
+https://photos.example.com   photos.example.com   101, VNC greeting
+https://photos.example.com   glancelot            403
+https://other.example        127.0.0.1:17080      403
+```
+
+- The log for the second one: `Refused a browser connection: page 'https://photos.example.com', server address 'glancelot'. The page is allowed, but not this server address: the proxy must pass on the Host that the browser sent, or send 127.0.0.1 (docs/DOCKER.md).`
+- A value with a user name ended the start with exit code 1 and `GLANCELOT_ALLOWED_ORIGINS must hold addresses such as https://photos.example.com, without a path or a user name; entry 1 is not one`.
+- Through `docker compose up` with this `compose.yaml`, the configured address got 101 and another got 403.
 
 ## Decisions taken
 

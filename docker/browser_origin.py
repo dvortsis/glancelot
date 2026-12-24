@@ -19,10 +19,12 @@ DEFAULT_PORT = {'http': '80', 'https': '443'}
 def parse_origins(text):
     """The allowed addresses, separated by spaces or commas, as a browser writes them in Origin."""
     origins = []
-    for entry in text.replace(',', ' ').split():
+    for number, entry in enumerate(text.replace(',', ' ').split(), 1):
         match = re.fullmatch(rf'(https?)://{AUTHORITY}/?', entry.lower())
         if not match:
-            raise ValueError(f'{SETTING} must hold addresses such as https://photos.example.com, not {entry!r}')
+            # The value stays out of the log: someone may have typed a user name and password into it.
+            raise ValueError(f'{SETTING} must hold addresses such as https://photos.example.com, '
+                             f'without a path or a user name; entry {number} is not one')
         scheme, name, port = match.groups()
         origins.append(f'{scheme}://{name}' + (f':{port}' if port and port != DEFAULT_PORT[scheme] else ''))
     return origins
@@ -49,8 +51,12 @@ class BrowserOrigin:
     def authenticate(self, headers, target_host, target_port):
         origins, hosts = headers.get_all('Origin', []), headers.get_all('Host', [])
         if not is_allowed(origins, hosts, self.allowed):
+            if len(origins) == 1 and origins[0].lower() in self.allowed:
+                advice = ('The page is allowed, but not this server address: the proxy must pass on the Host that the '
+                          'browser sent, or send 127.0.0.1')
+            else:
+                advice = f'If the page is your own address for Glancelot, set {SETTING} to it'
             raise AuthenticationError(
                 response_msg='Address not allowed',
                 log_msg=f'Refused a browser connection: page {", ".join(origins)[:200]!r}, '
-                        f'server address {", ".join(hosts)[:200]!r}. If the page is your own address for Glancelot, '
-                        f'set {SETTING} to it (docs/DOCKER.md).')
+                        f'server address {", ".join(hosts)[:200]!r}. {advice} (docs/DOCKER.md).')

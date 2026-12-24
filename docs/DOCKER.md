@@ -52,9 +52,9 @@ No cloud service, telemetry or automatic image updates are involved.
 
 By default the desktop is reachable only from the machine that runs Docker: Compose publishes the browser port on `127.0.0.1`. This needs Docker Engine 28.0.0 or later: with an older version, other devices on the same local network can reach the port too. Raw VNC listens on loopback inside the container and is not published.
 
-Access from a network, a home network included, needs a reverse proxy with its own sign-in. Run the proxy on the same machine, let it forward to `127.0.0.1:6080` with WebSocket support, and serve it over HTTPS. The sign-in must cover every path, the WebSocket (`/websockify`) included. Leave `GLANCELOT_BIND_ADDRESS` unset (if you set it earlier, unset it and run `docker compose up -d` again), so that the proxy is the only way in. A proxy that runs in a container of its own has its own `127.0.0.1`, so it needs host networking for this (not tested).
+Access from a network, a home network included, needs a reverse proxy with its own sign-in. Run the proxy on the same machine, let it forward to `127.0.0.1:6080` with WebSocket support, and serve it over HTTPS. It must pass on the `Host` that the browser sent, or send `127.0.0.1`; its own name for the server is refused. The sign-in must cover every path, the WebSocket (`/websockify`) included. Leave `GLANCELOT_BIND_ADDRESS` unset (if you set it earlier, unset it and run `docker compose up -d` again), so that the proxy is the only way in. A proxy that runs in a container of its own has its own `127.0.0.1`, so it needs host networking for this (not tested).
 
-The desktop accepts browser connections only from the page it delivers. At `http://127.0.0.1` and `http://localhost` that works with any port; for a proxy, set `GLANCELOT_ALLOWED_ORIGINS` to the address that the browser shows, without a path, such as `https://photos.example.com` (several with spaces between them), and run `docker compose up -d` again. If the page opens but says "Failed to connect to server", `docker compose logs` names the address that was refused.
+The desktop accepts browser connections only from the page it delivers. At `http://127.0.0.1` and `http://localhost` that works with any port; for a proxy, set `GLANCELOT_ALLOWED_ORIGINS` to the address that the browser shows, without a path, such as `https://photos.example.com` (several with spaces between them), and run `docker compose up -d` again. Whoever opens the desktop by a LAN address or a name must set it, for example `http://tower.local:6080` on Unraid; without it, the browser shows only "Failed to connect to server", and the reason is in the container log (`docker compose logs`).
 
 The reason for the sign-in is that the desktop's own password is weak by design:
 
@@ -66,7 +66,7 @@ The reason for the sign-in is that the desktop's own password is weak by design:
 
 `docker build -t glancelot-browser .` builds the app with the pinned Qt toolkit and runs all tests before creating the runtime image. The runtime contains its own Qt libraries/plugins and the decoder beside the viewer. Use `docker compose config` to validate local environment settings before starting. Native Windows builds remain documented in [BUILDING.md](../BUILDING.md).
 
-To check which pages a running desktop accepts:
+To check which pages a running desktop accepts, use this check. Run it once; after several runs in a row, wait a little before you sign in.
 
 ```sh
 port="${GLANCELOT_PORT:-6080}"
