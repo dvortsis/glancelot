@@ -156,12 +156,12 @@ struct ViewerController::Private {
     bool rereading{},reloadTold{};
     QString shortOfMemory; // the file whose open failed for lack of memory: it is read again at the same pace, under its error
     int reloadTries{};
-    // A decoder that was stopped keeps its share of the decode memory until its process has ended. A photo that is refused
-    // while one of them ends waits for that, and is tried at once then. It fails only if the end doesn't come.
+    // A decoder that was stopped keeps its share of the decode memory until its process has ended. A photo that is refused,
+    // but has room without those shares, waits and is decoded as soon as there is room. It fails only if that doesn't come.
     static constexpr int kEndingWaitMs=5000;
-    int endingDecoders{};
+    qint64 endingBytes{},probedBytes{}; // the shares of the stopped decoders; what the photo needs
     std::function<void()> afterEnding;
-    QTimer endingWait;
+    QTimer endingWait{q};
     std::optional<fs_watch::Revision> observedFile; // the current file as the watcher last saw it; no value until it reports
     bool observedGone{};
     QTimer decodeStart;
@@ -414,7 +414,7 @@ struct ViewerController::Private {
             decodeAwaitingBaseline=false;decodeStartedWithoutBaseline=true;decode(path,generation);
         });
         reloadSettle.setSingleShot(true);
-        endingWait.setSingleShot(true);endingWait.setInterval(kEndingWaitMs);
+        endingWait.setObjectName("endingWait");endingWait.setSingleShot(true);endingWait.setInterval(kEndingWaitMs);
         QObject::connect(&endingWait,&QTimer::timeout,q,[this]{fail(memoryReason(),false,true,true);});
         QObject::connect(&reloadSettle,&QTimer::timeout,q,[this]{rereadShown();});
         fs_watch::MonitorOptions monitorOptions;
@@ -677,12 +677,20 @@ struct ViewerController::Private {
         });
         *deferred=true;return accepted;
     }
+    // Whether the photo that was refused has room, once `returning` more bytes are given back.
+    bool roomForProbed(qint64 returning=0) const {
+        const auto& scheduler=IoScheduler::instance();
+        const qint64 held=scheduler.admittedBytes()-returning,limit=scheduler.memoryLimit();
+        return limit<=0||held<=0||held+probedBytes<=limit;
+    }
+    // Stops a decoder. Every stop goes through here, so that the shares that come back are known.
     void retire(glancelot::detail::DecodeClient& client,std::function<void()> released={}) {
-        if(client.active())++endingDecoders;
-        client.cancel([this,released=std::move(released)]{
-            --endingDecoders;notifyIoStatsChanged();
+        const qint64 share=client.active()?client.admitted():0;
+        endingBytes+=share;
+        client.cancel([this,share,released=std::move(released)]{
+            endingBytes-=share;notifyIoStatsChanged();
             if(released)released();
-            if(endingDecoders==0&&afterEnding){endingWait.stop();std::exchange(afterEnding,{})();}
+            if(afterEnding&&roomForProbed()){endingWait.stop();std::exchange(afterEnding,{})();}
         });
     }
     void cancelLookahead() {
@@ -1007,7 +1015,7 @@ struct ViewerController::Private {
         handlers.failed=[this,file,token,fresh](glancelot::detail::DecodeFailure failure,const QString& detail) {
             using glancelot::detail::DecodeFailure;
             trace(qPrintable("failure detail: "+QString::number(int(failure))+" "+detail));
-            if(failure==DecodeFailure::Admission&&endingDecoders>0) {
+            if(failure==DecodeFailure::Admission&&endingBytes>0&&roomForProbed(endingBytes)) {
                 afterEnding=[this,file,token,fresh]{decode(file,token,fresh);};
                 endingWait.start();
                 retire(decodeClient);
@@ -1036,6 +1044,7 @@ struct ViewerController::Private {
         };
         // Include decoder source/converted buffers, shared transfer and parent copy.
         handlers.fits=[this](qint64 bytes,quint64 allowance) {
+            probedBytes=bytes;
             const quint64 needed=quint64(bytes)*glancelot::detail::DecodeClient::kBuffersPerDecode+quint64(image.sizeInBytes());
             if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>allowance) return false; }
             return true;

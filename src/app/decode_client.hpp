@@ -98,6 +98,7 @@ public:
     bool owns(const QProcess* candidate) const { return candidate&&candidate==process; }
     QPointer<QProcess> runningProcess() const { return process; }
     quint64 generation() const { return request.generation; }
+    qint64 admitted() const { return admittedBytes; }
 
     static QString defaultProgram();
     static QStringList workerArguments(const Request& request);
