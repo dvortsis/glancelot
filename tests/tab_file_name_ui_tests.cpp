@@ -108,6 +108,10 @@ bool keysIn(Harness& h, const char* pane) {
     QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString(pane)));
     return QTest::qWaitFor([&] { return flag(h, "gridScope") == !qstrcmp(pane, "grid"); }, kWait);
 }
+// The grid lists `count` items and has put its cursor where it wants it, so a pick isn't undone.
+bool settled(Harness& h, int count) {
+    return QTest::qWaitFor([&] { return h.fileGrid.count() == count && !h.fileGrid.loading() && h.fileGrid.cursorRow() >= 0 && !h.window->findChild<QQuickItem*>("photoGrid")->property("placeCursor").toBool(); }, kWait);
+}
 void pick(Harness& h, const QString& name, DirectoryEntryModel::SelectMode mode) { // as a click or a key does
     const int row = h.fileGrid.rowOf(QDir(h.fileGrid.directory()).filePath(name));
     QVERIFY2(row >= 0, qPrintable(name));
@@ -310,7 +314,7 @@ private slots:
             if (tabs == 2) { h.viewer.trigger("view-preview"); QVERIFY(addTab(h, 2)); QVERIFY(opens(h, folder + "/g2.png")); }
             for (const char* view : {"view-grid", "view-combined"}) {
                 h.viewer.trigger(view); QTRY_COMPARE_WITH_TIMEOUT(h.layout.contentMode(), QString(view).section('-', 1), kWait);
-                QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.count() == 6 && !h.fileGrid.loading() && h.fileGrid.cursorRow() >= 0, kWait);
+                QVERIFY(settled(h, 6));
                 if (!qstrcmp(view, "view-combined")) QVERIFY(keysIn(h, "grid"));
                 const QString where = QString("%1, %2 tabs").arg(view).arg(tabs);
                 for (const char* name : {"g4.png", "notes.txt", "album", "g1.png"}) {
@@ -342,7 +346,7 @@ private slots:
         const auto folder = folderWith(root, "slides", {"s1.png", "s2.png", "s3.png", "s4.png"}); QVERIFY(!folder.isEmpty());
         Harness h; QVERIFY(h.window); QVERIFY(sized(h, {1180, 780})); h.viewer.setBoundaryMode("loop");
         QVERIFY(opens(h, folder + "/s1.png")); QVERIFY(activate(h));
-        h.viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") && h.fileGrid.count() == 4 && !h.fileGrid.loading(), kWait);
+        h.viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode"), kWait); QVERIFY(settled(h, 4));
         QVERIFY(keysIn(h, "grid"));
         for (const bool several : {false, true}) {
             pick(h, "s3.png", DirectoryEntryModel::Replace);
@@ -369,7 +373,7 @@ private slots:
         QStringList failures;
         for (const char* view : {"view-preview", "view-combined", "view-grid"}) {
             h.viewer.trigger(view); QTRY_COMPARE_WITH_TIMEOUT(h.layout.contentMode(), QString(view).section('-', 1), kWait);
-            if (qstrcmp(view, "view-preview")) QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.count() == 2 && h.fileGrid.cursorRow() == 0, kWait);
+            if (qstrcmp(view, "view-preview")) { QVERIFY(settled(h, 2)); pick(h, name, DirectoryEntryModel::Replace); }
             for (const double scale : {1., 1.5, 2.}) for (const int width : {540, 680, 760, 900, 1180}) {
                 h.viewer.setTextScale(scale); QVERIFY(sized(h, {width, 560}));
                 const QString where = QString("%1, %2 px, text %3 %").arg(view).arg(width).arg(scale * 100);
@@ -428,6 +432,7 @@ private slots:
         Harness h; QVERIFY(h.window); QVERIFY(sized(h, {1180, 780}));
         QVERIFY(opens(h, north + "/IMG_20260412_153000.png")); QVERIFY(activate(h));
         h.viewer.setTreeVisible(true); h.viewer.setTreePinned(true);
+        h.folders.browseComputer(); h.folders.sync(h.viewer.snapshot());
         auto *tree = named(h.window, "folderTree"), *list = named(h.window, "folderList"); QVERIFY(tree && list);
         const auto rowOf = [&](const QString& path) { for (int row = 0; row < h.folders.rowCount(); ++row) if (QDir::cleanPath(h.folders.rowInfo(row)["path"].toString()) == QDir::cleanPath(path)) return row; return -1; };
         QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && rowOf(south) > 0, kWait);
