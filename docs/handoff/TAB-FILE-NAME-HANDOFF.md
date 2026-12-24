@@ -1,8 +1,7 @@
 # TAB-FILE-NAME handoff
 
 - **Branch:** `claude/tab-file-name`, PR [#78](https://github.com/dvortsis/glancelot/pull/78). The tip is the head of the PR.
-- **Stacked on:** PR [#59](https://github.com/dvortsis/glancelot/pull/59), head `f0fa213a2918d0251bfe762aff73603a719d7afc`, merged in without a conflict. This PR lands after it.
-- **Base:** `origin/main` `7a75bc0`; `ae63f05` is merged in too.
+- **Base:** `origin/lead/integrate-10` at `0b3bdfe562ddb70904efe2b262b9fa841f5f04c6`, merged in. It holds `main`, PR [#59](https://github.com/dvortsis/glancelot/pull/59), which this change needs, and PR [#79](https://github.com/dvortsis/glancelot/pull/79). The conflicts were the Info button in `ui/Main.qml`, where both changes stay, the include line in `CMakeLists.txt` and this packet's queue row.
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022.
 
 ## What the change does
@@ -16,10 +15,12 @@
   | Several ticked | "3 photos selected", or "3 items selected" when not all are photos |
   | The keys are in the folder tree | that folder, with the folder icon; a screen reader says "Folder" and the name |
   | Delete would take nothing | the photo shown |
-  | A slideshow in the Both view | the photo on the screen |
+  | A slideshow in the Both view | the photo on the screen, because the grid's cursor follows it; with several ticked, their number |
+  | A folder is loading in the Both view | nothing, in the same place, until it has loaded |
 
 - With two or more tabs the name stands to the right of the tabs. Where the bar has no room for both, the active tab shows the name instead of its folder. Its tooltip and its description for a screen reader have the full name.
-- Scrolling the tabs by wheel never moves that tab out of view: it stays at the edge and the others pass behind it. With the keys on another tab, both show. Where even that has no room (540 px with 200 % text), the tab with the keys shows and the status bar has the name until the keys leave.
+- With exactly one file ticked, Rename takes that file, as Delete and Cut do. Before, it took the one under the cursor.
+- Scrolling the tabs by wheel never moves that tab out of view: it stays at the edge and the others pass behind it. With the keys on another tab, both show. Where even that has no room (540 px with 200 % text), the tab with the keys shows and the status bar has the name until the keys leave. If the layout hides the status bar too, the name stays in its tab.
 - Before the name gets shorter than about 96 px (at the normal text size), Sort and "Show frame" go, then the labelled buttons become icons, then the view menu does, and the brand mark, New tab and the active tab's close button go. New tab and Close tab have no default shortcut; command search still runs them.
 - A layout can hide the top bar (the Review preset does). The status bar then shows the name, and makes room for it first. The other parts stay as far as they fit, in this order: Open, Back to photo, Info, Previous and Next, the grid's count, zoom, the photo's count, Fit, Rotate, the grid's summary, the photo's size. A running slideshow and a waiting key chord always show.
 - The name is plain text and starts next to the tabs for right-to-left names too. A cut name shows in full in a tooltip.
@@ -35,8 +36,11 @@ The pictures come from the software renderer that the tests use. It doesn't clip
 - **Icons before a shorter name.** On the base, one tab in a frameless window of 540 px left 34 px, which showed "I…g". With 200 % text nothing was left.
 - **The name's room does not depend on the name**, so no tab moves while stepping through photos.
 - **Sort and "Show frame" go before the second tab does.** The review preferred that, and without it a tab reached by keyboard was covered at 700 px.
-- **"Items" and "photos".** The kinds are checked for up to 500 ticked files. A larger selection is always "items", so that selecting a whole folder stays quick.
+- **"Items" and "photos".** Up to 500 ticked files are listed to see whether all are photos. A larger selection is only counted and always says "items", so that selecting a whole folder stays quick.
 - **A folder has the tree's folder icon in front of its name.** The icon stands inside the label, so nothing else in the bar moves when the keys enter or leave the tree.
+- **The tabs move for the keyboard, not for a press.** A strip that scrolls when a tab gets focus from a mouse press moves the tab under the pointer.
+- **After a drag the tabs stay for three seconds**, unless a tab is chosen. The review asked to end this with the drag. In the test the strip already jumped back as the finger lifted, so the tab that the drag had brought into view could not be tapped.
+- **What stays in a narrow status bar.** A part that doesn't fit is left out, and a smaller, less important one may still take the room that remains. So at 540 px and 200 % text the zoom shows while Previous and Next don't.
 - **After a click in the tree** the bar follows the keys: the folder while the tree has them, the photo once the grid or the photo has them.
 
 ## Fail before
@@ -56,11 +60,19 @@ FAIL!  : TabFileNameUiTests::theFolderTreeNamesItsFolder() 'wrong.isEmpty()' ret
 
 The two `statusPrevious` and `statusNext` lines only say that the old file didn't name those buttons.
 
-`theSlideshowNamesThePhotoOnScreen` passes there, because PR 59 fixes the cause. It fails in this version without PR 59's line that makes an opened photo the preview's source, and without this change's own rule for ticked files:
+`theSlideshowNamesThePhotoOnScreen` passes there, because PR 59 fixes the cause. Without PR 59's line that makes an opened photo the preview's source it fails: `step 0: 0 labels show "s4.png"; the bars show: s3.png | 3 of 4 | ...`
+
+Each of these with one part of the final `ui/Main.qml` taken out:
 
 ```text
-without PR 59's line:  step 0: 0 labels show "s4.png"; the bars show: s3.png | 3 of 4 | ...
-without the own rule:  step 0, two ticked: 0 labels show "s2.png"; the bars show: 2 photos selected | ...
+tree rows not followed      theFolderTreeNamesItsFolder: the bar shows "apple", a folder that is gone; Delete takes nothing
+a huge selection is listed  aHugeSelectionIsOnlyCounted: listed 23 times, expected 22
+Rename as before            theBarsNameWhatDeleteTakes: Rename takes "g1.png", expected "g3.png"
+no place kept while loading theBarKeepsStillWhileAFolderLoads: the bar shows "No photo open", expected ""
+a press moves the tabs      aClickOnATabLands: -540 px, tab 2 active, wheel -120, click on tab 1: the tab moves under the press
+status bar not looked at    aClickOnATabLands: no status bar, keys on tab 0: 0 labels show "IMG_20260412_153000.png"
+drag never ends             aClickOnATabLands: the strip still counts as scrolled after 10 s
+no accessible description   theNameStaysWhileTheTabsScroll: description "", expected "IMG_20260412_153000.png"
 ```
 
 The first six cases, from before the review:
@@ -104,46 +116,41 @@ PASS   : TabFileNameUiTests::tabsKeepTheirPlaceWhileStepping()
 PASS   : TabFileNameUiTests::twoTabsStayInViewBesideTheName()
 PASS   : TabFileNameUiTests::theBarsNameWhatDeleteTakes()
 PASS   : TabFileNameUiTests::theSlideshowNamesThePhotoOnScreen()
+PASS   : TabFileNameUiTests::aHugeSelectionIsOnlyCounted()
+PASS   : TabFileNameUiTests::theBarKeepsStillWhileAFolderLoads()
 PASS   : TabFileNameUiTests::theStatusBarKeepsRoomForTheName()
 PASS   : TabFileNameUiTests::theNameStaysWhileTheTabsScroll()
+PASS   : TabFileNameUiTests::aClickOnATabLands()
 PASS   : TabFileNameUiTests::theFolderTreeNamesItsFolder()
 PASS   : TabFileNameUiTests::cleanupTestCase()
-Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 38970ms
+Totals: 16 passed, 0 failed, 0 skipped, 0 blacklisted, 215617ms
 
 200 %
-Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 35564ms
+Totals: 16 passed, 0 failed, 0 skipped, 0 blacklisted, 63523ms
 ```
 
-Neighbours, once each, with the final `ui/Main.qml`. `grid_ui_tests` and `input_ui_tests` hold timing budgets and use the clipboard, so only their cases about the bars, tabs, the Both view and names ran here. The hosted `viewer` job runs them in full.
+The first run took so long because other sessions were building. The test's limit is 240 s.
+
+Neighbours, once each, with the final `ui/Main.qml` on `c0970c74`:
 
 ```text
-1/6 Test #49: translation_coverage_ui ..........   Passed   34.44 sec
-2/6 Test #50: layout_presets_ui ................   Passed   42.20 sec
-3/6 Test #51: command_routing ..................   Passed   10.45 sec
-4/6 Test #52: command_handlers_ui ..............   Passed   53.96 sec
-5/6 Test #68: high_contrast_ui .................   Passed    5.63 sec
-6/6 Test #77: literal_text_ui ..................   Passed    9.25 sec
-100% tests passed out of 6
-1/2 Test #60: b1_followup_targets_ui ...........   Passed   85.21 sec
-2/2 Test #69: stack_confirm_ui .................   Passed  203.36 sec
-100% tests passed out of 2
-grid_ui_tests, 10 named cases    Totals: 12 passed, 0 failed, 0 skipped, 0 blacklisted, 71624ms
-input_ui_tests, 4 named cases    Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 13291ms
+1/7 Test #49: translation_coverage_ui ..........   Passed   33.65 sec
+2/7 Test #50: layout_presets_ui ................   Passed   56.74 sec
+3/7 Test #51: command_routing ..................   Passed   17.38 sec
+4/7 Test #52: command_handlers_ui ..............   Passed   86.46 sec
+5/7 Test #60: b1_followup_targets_ui ...........   Passed   69.41 sec
+6/7 Test #68: high_contrast_ui .................   Passed    5.76 sec
+7/7 Test #86: info_pane_ui .....................   Passed   20.32 sec
+100% tests passed out of 7
 ```
 
-`recovery_process` did not run here. It failed on hosted Linux at `0f5faff` through a QML warning that is gone since `ed508b6`.
+Before the last round of fixes these passed too: `literal_text_ui`, `stack_confirm_ui`, 10 named cases of `grid_ui_tests` and 4 named cases of `input_ui_tests`. They were not run again, because a full gate held the machine. `b1_followup_opened_ui` and `recovery_process` did not run here at all. The first covers the changed Rename rule. The hosted jobs run all of them.
 
-The hosted jobs ran the full suite on `ff3e7a7`, the version before the last fixes. `theNameStaysWhileTheTabsScroll` and `theFolderTreeNamesItsFolder` failed on both systems, as they did here:
-
-- A tab reached by keyboard was covered by the one with the name at 700 px. Fixed in `ui/Main.qml`.
-- An empty label drew a folder icon. Fixed in `ui/Main.qml`.
-- The tests counted rows of the tree that are scrolled out of sight, and clicked the arrow of a row instead of its name. Fixed in the tests.
-
-On Linux `failed_open_ui` failed too (`largePhotosOpenReloadAndFollowEachOther`). That is on `main` as well, and PR 84 is about it.
+After these runs only `0b3bdfe5` was merged in: one test of PR 59, tooling and documents, no product code.
 
 ## Grant check
 
-Compared with PR 59's head and `main`:
+Compared with `0b3bdfe5`:
 
 ```text
 CMakeLists.txt
@@ -178,5 +185,4 @@ The ui-design-skills for application interfaces, spacing, typography, responsive
 ## Open questions for the lead
 
 1. The window title still names the viewer's photo, which can differ from the bar in the Grid and Both views. I left it, because it is outside the row.
-2. Delete and Rename can differ: with one ticked file that isn't under the grid's cursor, Delete takes the ticked one and Rename the cursor's. The bar follows Delete.
-3. With several files ticked while a slideshow runs in the Both view, the bar names the photo on the screen, as decided, while Delete would take the ticked ones. It asks first and says how many.
+2. "Reveal in file manager" still takes the file under the grid's cursor when one other file is ticked. Rename, Delete and Cut take the ticked one. I left it, because only Rename was asked for.
