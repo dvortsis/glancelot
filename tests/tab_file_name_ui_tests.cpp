@@ -4,6 +4,8 @@
 #include "b1_followup_test_folder.hpp"
 #include <QAccessible>
 #include <QFontMetricsF>
+#include <QPointingDevice>
+#include <QQmlExpression>
 
 namespace {
 constexpr int kWait = 15000;
@@ -326,6 +328,14 @@ private slots:
                 shot(h, QString("selected-%1-%2-tabs").arg(view).arg(tabs));
                 pick(h, "album", DirectoryEntryModel::Toggle);
                 NAMED(h, "4 items selected", where); QCOMPARE(taken(h), (QStringList{"album", "g1.png", "g3.png", "g4.png"}));
+                // One ticked file away from the cursor: Rename takes it too, as Delete does.
+                pick(h, "g1.png", DirectoryEntryModel::Replace); pick(h, "g3.png", DirectoryEntryModel::Toggle); pick(h, "g1.png", DirectoryEntryModel::Toggle);
+                NAMED(h, "g3.png", where + ", one ticked"); QCOMPARE(taken(h), QStringList{"g3.png"});
+                auto* rename = h.object("renameFlow"); h.viewer.trigger("rename"); QTRY_VERIFY_WITH_TIMEOUT(rename->property("modal").toBool(), kWait);
+                QCOMPARE(QFileInfo(rename->property("renameTargetPath").toString()).fileName(), QString("g3.png"));
+                QTRY_VERIFY_WITH_TIMEOUT(h.window->activeFocusItem() && h.window->activeFocusItem()->property("selectedText").isValid(), kWait);
+                QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY_WITH_TIMEOUT(!rename->property("modal").toBool() && !flag(h, "modalOpen"), kWait);
+                pick(h, "g1.png", DirectoryEntryModel::Replace); pick(h, "g4.png", DirectoryEntryModel::Toggle);
                 if (!qstrcmp(view, "view-combined")) { // the ticks stay, but the photo has the keys
                     pick(h, "g3.png", DirectoryEntryModel::Toggle); pick(h, "g3.png", DirectoryEntryModel::Toggle);
                     QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.fileName() == "g3.png", kWait);
@@ -340,7 +350,7 @@ private slots:
             }
         }
     }
-    // Beside the grid a slideshow moves the photo, whatever is under the grid's cursor or ticked there.
+    // Beside the grid a slideshow takes the grid's cursor along, so the bar names the photo on screen; ticked files keep their number.
     void theSlideshowNamesThePhotoOnScreen() {
         QTemporaryDir root; QVERIFY(root.isValid());
         const auto folder = folderWith(root, "slides", {"s1.png", "s2.png", "s3.png", "s4.png"}); QVERIFY(!folder.isEmpty());
@@ -357,11 +367,47 @@ private slots:
                 const auto was = h.viewer.fileName();
                 QVERIFY(QMetaObject::invokeMethod(h.window, "slideshowStep")); // what its timer calls
                 QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.fileName() != was && !h.viewer.navigating(), kWait);
-                NAMED(h, h.viewer.fileName(), QString("step %1%2").arg(step).arg(several ? ", two ticked" : ""));
+                NAMED(h, several ? QString("2 photos selected") : h.viewer.fileName(), QString("step %1%2").arg(step).arg(several ? ", two ticked" : ""));
                 QTRY_COMPARE_WITH_TIMEOUT(h.window->property("previewState").toString(), QString(), 10000);
             }
             QVERIFY(QMetaObject::invokeMethod(h.window, "stopSlideshow"));
+            QCOMPARE(taken(h), several ? QStringList({"s1.png", "s3.png"}) : QStringList{h.viewer.fileName()});
         }
+    }
+    // Hundreds of ticked files are counted, not listed: the selection changes with every step of a held key.
+    void aHugeSelectionIsOnlyCounted() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const auto folder = folderWith(root, "many", {"p.png"}); QVERIFY(!folder.isEmpty());
+        for (int i = 0; i < 520; ++i) { QFile file(QString("%1/n%2.txt").arg(folder).arg(i)); QVERIFY(file.open(QIODevice::WriteOnly) && file.write("n") == 1); }
+        Harness h; QVERIFY(h.window); QVERIFY(sized(h, {1180, 780})); QVERIFY(opens(h, folder + "/p.png")); QVERIFY(activate(h));
+        h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), kWait); QVERIFY(settled(h, 521));
+        auto* title = named(h.window, "topBarTitle"); QVERIFY(title);
+        QQmlExpression reads(qmlContext(title), title, "topPanel.targetReads.count");
+        const auto lists = [&] { return reads.evaluate().toInt(); };
+        const int none = lists(); QVERIFY(!reads.hasError());
+        pick(h, "n1.txt", DirectoryEntryModel::Replace); NAMED(h, "n1.txt", "one"); const int one = lists(); QVERIFY(one > none); // the count works
+        h.fileGrid.selectAll(); NAMED(h, "521 items selected", "all"); QCOMPARE(lists(), one);
+        pick(h, "n2.txt", DirectoryEntryModel::Toggle); NAMED(h, "520 items selected", "all but one"); QCOMPARE(lists(), one);
+    }
+    // While the grid's folder loads, the name goes and comes back in its place, and the bar never says that no photo is open.
+    void theBarKeepsStillWhileAFolderLoads() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const auto north = folderWith(root, "north", {"n1.png"}), south = folderWith(root, "south", {"s1.png"}); QVERIFY(!north.isEmpty() && !south.isEmpty());
+        Harness h; QVERIFY(h.window); QVERIFY(sized(h, {1180, 780})); QVERIFY(opens(h, north + "/n1.png")); QVERIFY(activate(h));
+        h.viewer.trigger("view-combined"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode"), kWait); QVERIFY(settled(h, 1)); QVERIFY(keysIn(h, "grid")); pick(h, "n1.png", DirectoryEntryModel::Replace); NAMED(h, "n1.png", "north");
+        auto* title = named(h.window, "topBarTitle"); QVERIFY(title);
+        const auto state = [&] { return h.window->property("previewState").toString(); };
+        const qreal x = inScene(title).left();
+        h.fileGrid.setDirectory(south); // the listing comes from a worker, so until the event loop runs the folder is loading
+        QCOMPARE(state(), QString("loading-folder")); h.window->grabWindow();
+        QCOMPARE(title->property("text").toString(), QString()); QVERIFY(title->isVisible()); QCOMPARE(inScene(title).left(), x);
+        QTRY_VERIFY_WITH_TIMEOUT(state() != "loading-folder" && !title->property("text").toString().isEmpty(), kWait);
+        QVERIFY(addTab(h, 2)); QVERIFY(opens(h, north + "/n1.png")); QVERIFY(sized(h, {700, 600})); // the active tab has the name here
+        QVERIFY(settled(h, 1)); QVERIFY(keysIn(h, "grid")); pick(h, "n1.png", DirectoryEntryModel::Replace); NAMED(h, "n1.png", "north, two tabs");
+        h.window->grabWindow(); auto* tab = named(h.window, "tab-1"); QVERIFY(tab); const QRectF place = inScene(tab);
+        h.fileGrid.setDirectory(south); QCOMPARE(state(), QString("loading-folder")); h.window->grabWindow();
+        QCOMPARE(inScene(tab), place); QVERIFY(naming(h, "n1.png").isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(state() != "loading-folder", kWait);
     }
     // Without the top bar the status bar names the file, before it shows its other parts.
     void theStatusBarKeepsRoomForTheName() {
@@ -453,11 +499,23 @@ private slots:
             if (free.intersects(over)) { if (over.left() > free.left()) free.setRight(over.left()); else free.setLeft(over.right()); }
             if (free.width() < 12) continue;
             const QPoint at = free.center().toPoint();
-            QTest::mouseMove(h.window, at); QTest::mousePress(h.window, Qt::LeftButton, {}, at); QVERIFY(settle()); QTest::mouseRelease(h.window, Qt::LeftButton, {}, at);
+            QTest::mouseMove(h.window, at); const QRectF before = tabRect(other); QTest::mousePress(h.window, Qt::LeftButton, {}, at); QVERIFY(settle()); QVERIFY2(tabRect(other) == before, qPrintable(where + ": the tab moves under the press")); QTest::mouseRelease(h.window, Qt::LeftButton, {}, at);
             QTRY_VERIFY2_WITH_TIMEOUT(h.viewer.activeTab() == other, qPrintable(where), 10000);
             ++clicks;
         }
-        QVERIFY2(clicks >= 27, qPrintable(QString::number(clicks))); // half of them at least; the rest are out of view
+        QVERIFY2(clicks >= 12, qPrintable(QString::number(clicks))); // the rest are out of view or behind the named tab
+        // A finger drags the tabs along. They stay for a moment after it lifts, then the named tab has its width back.
+        h.window->setProperty("frameless", false); h.viewer.setTextScale(1); QVERIFY(sized(h, {540, 600})); focusCanvas(h); h.viewer.activateTab(0); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 0 && h.viewer.imageReady(), kWait);
+        QTest::mouseMove(h.window, QPoint(270, 400)); QVERIFY(settle()); const qreal wide = tabRect(0).width();
+        std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
+        const QPoint from = sceneCenter(strip) + QPoint(60, 0);
+        QTest::touchEvent(h.window, finger.get()).press(0, from, h.window);
+        for (int step = 10; step <= 120; step += 10) { QTest::touchEvent(h.window, finger.get()).move(0, from - QPoint(step, 0), h.window); QCoreApplication::processEvents(); }
+        QVERIFY(strip->property("scrolled").toBool()); QTRY_VERIFY_WITH_TIMEOUT(tabRect(0).width() < wide, 10000);
+        QTest::touchEvent(h.window, finger.get()).release(0, from - QPoint(120, 0), h.window);
+        QCoreApplication::processEvents(); QVERIFY(strip->property("scrolled").toBool() && strip->property("contentX").toReal() > 0); // the tab it brought can be tapped
+        QTRY_VERIFY_WITH_TIMEOUT(!strip->property("scrolled").toBool() && qAbs(tabRect(0).width() - wide) < 0.5, 10000); NAMED(h, name, "after a drag");
+        h.window->setProperty("frameless", true); h.viewer.setTextScale(2);
         QVERIFY(h.layout.setVisible("statusbar", false)); focusCanvas(h); h.viewer.activateTab(2); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 2 && h.viewer.imageReady(), kWait);
         for (int other = 0; other < 2; ++other) { named(h.window, QString("tab-%1").arg(other))->forceActiveFocus(Qt::TabFocusReason); QVERIFY(settle()); NAMED(h, name, QString("no status bar, keys on tab %1").arg(other)); }
     }
@@ -507,6 +565,26 @@ private slots:
         QVERIFY(sized(h, {1180, 780})); QVERIFY(h.layout.setVisible("topbar", false));
         check("1180 px, no top bar"); if (QTest::currentTestFailed()) return;
         QVERIFY(h.layout.setVisible("topbar", true));
+        // Other rows come under the tree's cursor: another root with as many of them. The bar follows, as Delete does.
+        {
+            Harness t; QVERIFY(t.window); QVERIFY(sized(t, {1180, 780})); QVERIFY(opens(t, north + "/" + photo)); QVERIFY(activate(t));
+            const auto taking = [&] { QVariant value; QMetaObject::invokeMethod(t.window, "actionTarget", Q_RETURN_ARG(QVariant, value)); if (value.canConvert<QJSValue>()) value = value.value<QJSValue>().toVariant(); return QFileInfo(value.toMap()["current"].toString()).fileName(); };
+            QVERIFY(QDir(root.path()).mkpath("first/apple")); QVERIFY(QDir(root.path()).mkpath("second/pear"));
+            const auto rootAt = [&](const char* name) { auto at = t.viewer.snapshot(); at.root = at.directory = root.filePath(name).toStdWString(); at.current.clear(); t.folders.sync(at); };
+            t.viewer.setTreeVisible(true); t.viewer.setTreePinned(true); rootAt("first");
+            auto *pane = named(t.window, "folderTree"), *rows = named(t.window, "folderList"); QVERIFY(pane && rows);
+            QTRY_VERIFY_WITH_TIMEOUT(pane->isVisible() && t.folders.rowCount() == 2, kWait);
+            QVERIFY(QMetaObject::invokeMethod(pane, "focusList")); QTRY_VERIFY_WITH_TIMEOUT(rows->hasActiveFocus(), kWait);
+            rows->setProperty("currentIndex", 1); QTRY_COMPARE_WITH_TIMEOUT(named(t.window, "topBarTitle")->property("text").toString(), QString("apple"), 10000); QCOMPARE(taking(), QString("apple"));
+            const auto shows = [&] { return named(t.window, "topBarTitle")->property("text").toString(); };
+            rootAt("second"); QCOMPARE(shows(), taking().isEmpty() ? photo : taking()); // at once: apple is gone
+            QTRY_VERIFY_WITH_TIMEOUT(t.folders.rowCount() == 2 && t.folders.rowInfo(1)["path"].toString().endsWith("pear"), kWait);
+            QCOMPARE(shows(), taking().isEmpty() ? photo : taking());
+            t.window->grabWindow(); QCoreApplication::processEvents(); // the list takes the new rows
+            const QString now = taking(); QCOMPARE(rows->property("currentIndex").toInt() == 1, now == "pear");
+            QTRY_COMPARE_WITH_TIMEOUT(named(t.window, "topBarTitle")->property("text").toString(), now.isEmpty() ? photo : now, 10000);
+            rows->setProperty("currentIndex", 1); QCOMPARE(taking(), QString("pear")); QTRY_COMPARE_WITH_TIMEOUT(named(t.window, "topBarTitle")->property("text").toString(), QString("pear"), 10000);
+        }
         // A click opens the folder. The bar follows the keys: the folder while the tree has them, the photo once they have moved on.
         const auto spot = [&] { // the end of the row's name, away from the arrow that only expands it
             for (auto* row : namedAll(h.window, "folderRow")) if (QDir::cleanPath(row->property("path").toString()) == QDir::cleanPath(south)) return row->mapToScene(QPointF(row->width() - 24, row->height() / 2)).toPoint();

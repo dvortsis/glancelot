@@ -596,7 +596,7 @@ ApplicationWindow {
         if (gridScope) {
             const picked = paneAvailable("grid") ? photoGrid.deletionTargets() : []
             // Several ticked files and a cursor that isn't on the opened photo: there is no one item.
-            const one = photoGrid.targetPath().length > 0 ? photoGrid.targetPath() : photoGrid.awaitsPhoto() && picked.length > 1 ? "" : picked[0]
+            const one = picked.length === 1 ? picked[0] : photoGrid.targetPath().length > 0 ? photoGrid.targetPath() : photoGrid.awaitsPhoto() && picked.length > 1 ? "" : picked[0]
             return picked.length > 0 ? { origin: "command", folder: fileGrid.directory, current: one, paths: picked } : none
         }
         return paneAvailable("preview") && previewItem.length > 0 ? { origin: "command", folder: viewer.directory, current: previewItem, paths: [previewItem] } : none
@@ -1807,20 +1807,32 @@ ApplicationWindow {
         readonly property real tabRoom: 4 * Theme.controlHeight + Theme.gapXxs // a short tab with its close button
         readonly property real besideRoom: Math.max(nameWidth, 2 * tabRoom - 2 * Theme.controlHeight) + Theme.gapSm + barGridtopbar.columnSpacing // what two tabs and the name need on top of titleMinimum
         readonly property bool nameInTab: tabbed && horizontalBar && (yieldLevel > 0 || afterShowFrame < besideRoom)
-        // What the bars name: what Delete takes, by actionTarget(). When it takes nothing, or while a slideshow runs beside the
-        // grid, that is the photo shown. The model's methods don't notify, so its properties are read here to follow every change.
+        // What the bars name: what Delete takes, by actionTarget(). When it takes nothing, that is the photo shown. The models'
+        // methods don't notify, so their properties and signals are read here to follow every change.
+        property int treeChanges: 0
+        readonly property var targetReads: ({ count: 0 }) // how often the targets were listed for the name; a test reads it
+        Connections {
+            target: folderTree
+            function onModelReset() { ++topPanel.treeChanges }
+            function onRowsInserted() { ++topPanel.treeChanges }
+            function onRowsRemoved() { ++topPanel.treeChanges }
+        }
         readonly property var shownItem: {
-            const changes = [fileGrid.selectedCount, fileGrid.cursorRow, fileGrid.count, fileGrid.epoch, fileGrid.directory]
+            const changes = [fileGrid.selectedCount, fileGrid.cursorRow, fileGrid.count, fileGrid.epoch, fileGrid.directory, treeChanges]
             const shown = { name: app.combinedMode ? app.leafName(app.previewItem) : viewer.fileName, folder: app.combinedMode && app.previewState === "folder" }
-            if (app.combinedMode && app.slideshowOn) return shown
+            const ticked = fileGrid.selectedCount
+            // A huge selection is counted, never listed, so that selecting stays quick.
+            if (ticked > 500 && app.focusRegion !== "tree" && app.gridScope && app.paneAvailable("grid")) return { folder: false, name: qsTr("%Ln items selected", "", ticked) }
+            ++targetReads.count
             const target = app.actionTarget(), paths = target.paths
             if (paths.length === 0) return shown
             if (paths.length === 1) return { name: app.leafName(paths[0]), folder: target.origin === "tree" || (app.gridScope ? fileGrid.kindAt(fileGrid.rowOf(paths[0])) === "folder" : shown.folder) }
-            // Told apart for a selection of ordinary size only; a huge one is "items", so that selecting it stays quick.
-            const photos = paths.length <= 500 && paths.every(path => fileGrid.kindAt(fileGrid.rowOf(path)) === "image")
+            const photos = paths.every(path => fileGrid.kindAt(fileGrid.rowOf(path)) === "image")
             return { folder: false, name: photos ? qsTr("%Ln photos selected", "", paths.length) : qsTr("%Ln items selected", "", paths.length) } // always two or more
         }
         readonly property string shownFile: shownItem.name
+        // While a folder loads in the Both view a command takes nothing: no name, but its place stays, so nothing flashes or moves.
+        readonly property bool nameComing: app.combinedMode && app.previewState === "loading-folder" && shownFile.length === 0
         readonly property bool shownFolder: shownItem.folder
         readonly property bool fitLockLabel: !horizontalBar || yieldLevel === 0 && afterShowFrame - (tabbed && !nameInTab ? besideRoom : 0) >= lockLabelMeasure.implicitWidth - Theme.controlHeight
         UiButton { id: lockLabelMeasure; visible: false; iconName: "lock"; text: qsTr("Layout locked") } // width of the labelled lock
@@ -1990,7 +2002,7 @@ ApplicationWindow {
                 readonly property real tabRoomLeft: topPanel.tabRoom + Theme.gapXxs
                 // That tab stays in view however the strip is scrolled, at the side it would leave by, and is no wider than the name
                 // needs meanwhile, so that the others show beside it.
-                property bool scrolled: false // by the wheel or a drag; until the pointer leaves or the tabs change
+                property bool scrolled: false // by the wheel or a drag; until the pointer leaves, the tabs change or a drag is some seconds past
                 property int focusedTab: -1
                 readonly property bool browsing: topPanel.nameInTab && (scrolled || (focusedTab >= 0 && focusedTab !== viewer.activeTab))
                 onBrowsingChanged: Qt.callLater(revealActive)
@@ -1998,8 +2010,10 @@ ApplicationWindow {
                 readonly property real otherCap: width - namedMinimum - 2 * closeRoom - Theme.gapXxs // for the label of a tab beside the name
                 readonly property bool nameAway: topPanel.nameInTab && focusedTab >= 0 && focusedTab !== viewer.activeTab && otherCap < 2 * Theme.controlHeight && paneLayout.panes.statusbar.visible
                 onNameAwayChanged: Qt.callLater(revealActive)
-                onMovementStarted: scrolled = true
-                HoverHandler { parent: tabStrip; onHoveredChanged: if (!hovered) tabStrip.scrolled = false }
+                onMovementStarted: { scrolled = true; scrolledRest.stop() }
+                onMovementEnded: scrolledRest.restart()
+                HoverHandler { id: stripHover; parent: tabStrip; onHoveredChanged: if (!hovered && !tabStrip.moving && !scrolledRest.running) tabStrip.scrolled = false }
+                Timer { id: scrolledRest; interval: 3000; onTriggered: if (!stripHover.hovered) tabStrip.scrolled = false } // after a drag: time to tap the tab it brought
                 readonly property real namedMinimum: topPanel.nameMinimum + 2 * Theme.gapMd
                 readonly property real tabCap: topPanel.nameInTab ? Math.max(Theme.controlHeight * 1.5, browsing ? Math.min(namedWidth, namedMinimum) : namedWidth - tabRoomLeft >= namedMinimum ? namedWidth - tabRoomLeft : namedWidth) : Math.max(Theme.controlHeight * 1.5, Math.min(Math.max(Theme.controlHeight * 3, Math.min(Theme.controlHeight * 6, Math.floor((width - Theme.gapXxs) / 2) - Theme.controlHeight)), width - Theme.controlHeight))
                 function reveal(item) {
@@ -2059,7 +2073,7 @@ ApplicationWindow {
                             UiButton {
                                 id: tabButton
                                 objectName: "tab-" + index
-                                readonly property bool namesFile: topPanel.nameInTab && !tabStrip.nameAway && modelData.active && topPanel.shownFile.length > 0
+                                readonly property bool namesFile: topPanel.nameInTab && !tabStrip.nameAway && modelData.active && (topPanel.shownFile.length > 0 || topPanel.nameComing)
                                 text: modelData.title
                                 width: namesFile ? tabStrip.tabCap : Math.min(implicitWidth, !topPanel.nameInTab ? tabStrip.tabCap : tabStrip.nameAway ? Math.min(Theme.controlHeight * 3, tabStrip.width - tabStrip.closeRoom) : Math.max(Theme.controlHeight * 2, Math.min(Theme.controlHeight * 3, tabStrip.otherCap)))
                                 // The label elides inside the capped width (a layout would not shrink it); the natural width
@@ -2114,7 +2128,7 @@ ApplicationWindow {
                 id: fileTitle
                 objectName: "topBarTitle"
                 visible: !topPanel.nameInTab
-                text: topPanel.shownFile || qsTr("No photo open")
+                text: topPanel.shownFile || (topPanel.nameComing ? "" : qsTr("No photo open"))
                 folder: topPanel.shownFolder
                 horizontalAlignment: Text.AlignLeft // a right-to-left name stays beside the tabs
                 Layout.fillWidth: true
@@ -2286,7 +2300,7 @@ ApplicationWindow {
             y: Math.max(0,(statusbarScroll.availableHeight-implicitHeight)/2)
             // TAB-FILE-NAME: the bar that has to name the file keeps room for the name first. The other parts follow in the order of
             // this list as far as they fit. A wide bar, and one that doesn't name the file, shows them all.
-            readonly property bool naming: columns !== 1 && statusTitle.text.length > 0
+            readonly property bool naming: columns !== 1 && statusTitle.held
             readonly property var kept: {
                 if (!naming) return null
                 let room = width - topPanel.nameMinimum - Theme.gapSm
@@ -2362,9 +2376,11 @@ ApplicationWindow {
                 objectName: "statusBarTitle"
                 Layout.fillWidth: true
                 Layout.minimumWidth: barGridstatusbar.naming ? topPanel.nameMinimum : 0
-                Layout.preferredHeight: text.length ? implicitHeight : 0
-                Layout.leftMargin: text.length ? Theme.gapSm : 0
-                text: (paneLayout.panes.topbar.visible || app.frameless) && !tabStrip.nameAway ? "" : topPanel.shownFile
+                Layout.preferredHeight: held ? implicitHeight : 0
+                Layout.leftMargin: held ? Theme.gapSm : 0
+                readonly property bool here: !(paneLayout.panes.topbar.visible || app.frameless) || tabStrip.nameAway
+                readonly property bool held: here && (topPanel.shownFile.length > 0 || topPanel.nameComing)
+                text: here ? topPanel.shownFile : ""
                 folder: topPanel.shownFolder
                 horizontalAlignment: Text.AlignLeft
                 verticalAlignment: Text.AlignVCenter
