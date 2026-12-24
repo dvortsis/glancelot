@@ -4,7 +4,7 @@ Glancelot can run on an x86-64 Docker server and be viewed in a browser. This is
 
 ## Start
 
-From a checkout on a Linux Docker host (including an Unraid terminal), set up a password file outside the checkout, so that it can't be committed by accident. If you made one in `.secrets/` inside the checkout earlier, move it out, because Git does not ignore that folder:
+From a checkout on a Linux Docker host (including an Unraid terminal), set up a password file outside the checkout, so that it can't be committed by accident. If you made one in `.secrets/` inside the checkout earlier, move it out.
 
 ```sh
 # On Unraid, use a folder under /mnt/user/appdata instead: the home folder there is emptied at each restart.
@@ -54,7 +54,9 @@ By default the desktop is reachable only from the machine that runs Docker: Comp
 
 Access from a network, a home network included, needs a reverse proxy with its own sign-in. Run the proxy on the same machine, let it forward to `127.0.0.1:6080` with WebSocket support, and serve it over HTTPS. The sign-in must cover every path, the WebSocket (`/websockify`) included. Leave `GLANCELOT_BIND_ADDRESS` unset (if you set it earlier, unset it and run `docker compose up -d` again), so that the proxy is the only way in. A proxy that runs in a container of its own has its own `127.0.0.1`, so it needs host networking for this (not tested).
 
-The reason is that the desktop's own password is weak by design:
+The desktop accepts browser connections only from the page it delivers. At `http://127.0.0.1` and `http://localhost` that works with any port; for a proxy, set `GLANCELOT_ALLOWED_ORIGINS` to the address that the browser shows, without a path, such as `https://photos.example.com` (several with spaces between them), and run `docker compose up -d` again. If the page opens but says "Failed to connect to server", `docker compose logs` names the address that was refused.
+
+The reason for the sign-in is that the desktop's own password is weak by design:
 
 - VNC uses only eight characters of a password.
 - The connection between the browser and the desktop is not encrypted.
@@ -63,3 +65,16 @@ The reason is that the desktop's own password is weak by design:
 ## Build and verification
 
 `docker build -t glancelot-browser .` builds the app with the pinned Qt toolkit and runs all tests before creating the runtime image. The runtime contains its own Qt libraries/plugins and the decoder beside the viewer. Use `docker compose config` to validate local environment settings before starting. Native Windows builds remain documented in [BUILDING.md](../BUILDING.md).
+
+To check which pages a running desktop accepts:
+
+```sh
+port="${GLANCELOT_PORT:-6080}"
+check() {
+  curl -s -o /dev/null --max-time 3 -w '%{http_code}\n' -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+    -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: Z2xhbmNlbG90LWNoZWNrIQ==' \
+    -H "Origin: $1" "http://127.0.0.1:$port/websockify"
+}
+check "http://127.0.0.1:$port"    # the desktop's own page: 101
+check https://other.example       # another page: 403
+```

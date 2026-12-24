@@ -60,7 +60,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-cert
 RUN apt-get update && apt-get install -y --no-install-recommends libopengl0 && rm -rf /var/lib/apt/lists/*
 COPY --from=qt-runtime /opt/Qt/6.8.3/gcc_64 /opt/Qt
 COPY --from=build /build/glancelot /build/glancelot-decoder /opt/glancelot/
-COPY docker/start.py /opt/glancelot/start.py
+COPY docker/start.py docker/browser_origin.py /opt/glancelot/
 COPY LICENSE THIRD_PARTY_NOTICES.md README.md /opt/glancelot/
 COPY assets/fonts/geist/OFL.txt /opt/glancelot/Geist-OFL.txt
 RUN printf '[Paths]\nPrefix=/opt/Qt\n' > /opt/glancelot/qt.conf && cp /usr/share/novnc/vnc.html /usr/share/novnc/index.html
