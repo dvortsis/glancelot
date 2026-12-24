@@ -1,5 +1,9 @@
 param([string]$BuildDir = 'build', [string]$QtRoot = '', [switch]$Test, [switch]$CoreOnly, [switch]$Package,
-      [string[]]$CtestArgs = @())  # extra ctest arguments, e.g. --output-junit for CI evidence
+      [string[]]$CtestArgs = @(),  # extra ctest arguments, e.g. --output-junit for CI evidence
+      # Required opt-in tests (docs/CI-GATE-RUNNER.md) that skip: 'auto' fails the run if their variable is set and names
+      # them otherwise; 'require' always fails it.
+      [ValidateSet('auto', 'require')][string]$OptIn = 'auto',
+      [switch]$RetryFailed)  # run failed tests once more, keeping the first attempt's results; not for the gate
 $ErrorActionPreference = 'Stop'
 # Full test gates are serialized machine-wide (AGENTS.md gate lock); scripts/gate-lock.ps1 is re-entrant.
 if ($Test -and $env:GLANCELOT_GATE_LOCK_HELD -ne "$PID") {
@@ -41,7 +45,11 @@ if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 & cmake --build $BuildDir --parallel 4
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 if ($Test) {
-    & (Join-Path $PSScriptRoot 'performance-cores.ps1') -Run { & ctest --test-dir $BuildDir --output-on-failure @CtestArgs }
+    # Runs ctest with a new TEMP folder, which it deletes afterwards, and reports failures, retries and skips.
+    $runnerArgs = @((Join-Path $PSScriptRoot 'ci\ctest_report.py'), 'run', '--build-dir', $BuildDir, '--opt-in', $OptIn)
+    if ($RetryFailed) { $runnerArgs += '--retry-failed' }
+    $runnerArgs += @('--', '--output-on-failure') + $CtestArgs
+    & (Join-Path $PSScriptRoot 'performance-cores.ps1') -Run { & python @runnerArgs }
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 }
 if ($Package) {

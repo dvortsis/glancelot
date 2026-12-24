@@ -1,0 +1,276 @@
+********* Start testing of PerfEnumUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : PerfEnumUiTests::initTestCase()
+QWARN  : PerfEnumUiTests::untouchedArrivalIsLabelledThenRevealsTheCurrentPhoto() QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+PASS   : PerfEnumUiTests::untouchedArrivalIsLabelledThenRevealsTheCurrentPhoto()
+PASS   : PerfEnumUiTests::photoArrivingEarlyIsPlacedAndKeptInView()
+PASS   : PerfEnumUiTests::definitiveOrderRebindsDelegatesInPlace()
+PASS   : PerfEnumUiTests::clickDuringArrivalSurvivesTheDefinitiveOrder()
+PASS   : PerfEnumUiTests::scrollDuringArrivalKeepsTheVisibleRow()
+PASS   : PerfEnumUiTests::definitiveOrderBeforeAnyFrameKeepsTheVisibleRow(files, a layout change)
+PASS   : PerfEnumUiTests::definitiveOrderBeforeAnyFrameKeepsTheVisibleRow(folders above, a filter's reset)
+PASS   : PerfEnumUiTests::keyboardDuringArrivalIsNotReplaced()
+PASS   : PerfEnumUiTests::selectAllDuringArrivalIsNotReplaced()
+PASS   : PerfEnumUiTests::menuSelectionDuringArrivalIsNotReplaced(select all)
+PASS   : PerfEnumUiTests::menuSelectionDuringArrivalIsNotReplaced(grid menu select all)
+PASS   : PerfEnumUiTests::menuSelectionDuringArrivalIsNotReplaced(invert)
+PASS   : PerfEnumUiTests::menuSelectionDuringArrivalIsNotReplaced(clear)
+PASS   : PerfEnumUiTests::otherCommandsDuringArrivalKeepThePlacement(fit)
+PASS   : PerfEnumUiTests::otherCommandsDuringArrivalKeepThePlacement(toggle-metadata)
+PASS   : PerfEnumUiTests::otherCommandsDuringArrivalKeepThePlacement(grid-zoom-in)
+PASS   : PerfEnumUiTests::otherCommandsDuringArrivalKeepThePlacement(filter)
+QWARN  : PerfEnumUiTests::gridButtonsDuringArrivalAreNotReplaced(clear) No QRhi found for window 0x24f2c25ddc0, QQuickRhiItem will not be functional
+PASS   : PerfEnumUiTests::gridButtonsDuringArrivalAreNotReplaced(clear)
+QWARN  : PerfEnumUiTests::gridButtonsDuringArrivalAreNotReplaced(invert) No QRhi found for window 0x24f2bef9ea0, QQuickRhiItem will not be functional
+QWARN  : PerfEnumUiTests::gridButtonsDuringArrivalAreNotReplaced(invert) No QRhi found for window 0x24f2bef9ea0, QQuickRhiItem will not be functional
+PASS   : PerfEnumUiTests::gridButtonsDuringArrivalAreNotReplaced(invert)
+PASS   : PerfEnumUiTests::accessiblePressDuringArrivalIsNotReplaced()
+PASS   : PerfEnumUiTests::theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(files only)
+PASS   : PerfEnumUiTests::theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(every 10th a folder)
+PASS   : PerfEnumUiTests::theViewIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(every 7th a folder)
+PASS   : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(no filter, a layout change)
+PASS   : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(kind filter, a reset)
+PASS   : PerfEnumUiTests::aFilteredListingIsOnTheAnchorBeforeAnyFrameAfterTheDefinitiveOrder(persistent text filter, a reset)
+QINFO  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(9 folders a tick) DRIFT folders/tick 9 top row, lines: 0.0 0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 worst of the rows shown: 1
+PASS   : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(9 folders a tick)
+QINFO  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(10 folders a tick) DRIFT folders/tick 10 top row, lines: 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 worst of the rows shown: 1
+PASS   : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(10 folders a tick)
+QINFO  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(11 folders a tick) DRIFT folders/tick 11 top row, lines: 0.0 0.0 0.0 0.0 0.0 0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 worst of the rows shown: 1
+PASS   : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(11 folders a tick)
+QWARN  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(12 folders a tick) DelegateModel::cancel: index out range 643 0
+QINFO  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(12 folders a tick) DRIFT folders/tick 12 top row, lines: 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 worst of the rows shown: 0
+PASS   : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(12 folders a tick)
+QINFO  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(13 folders a tick) DRIFT folders/tick 13 top row, lines: 0.0 0.0 0.0 0.0 0.0 0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 worst of the rows shown: 1
+PASS   : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(13 folders a tick)
+QINFO  : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(15 folders a tick) DRIFT folders/tick 15 top row, lines: 0.0 0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 -0.0 worst of the rows shown: 1
+PASS   : PerfEnumUiTests::aScrolledViewKeepsItsRowOverManyTicks(15 folders a tick)
+PASS   : PerfEnumUiTests::scrollingAgainBetweenTicksChoosesTheNewRow()
+PASS   : PerfEnumUiTests::theCursorKeepsItsPlaceWhileFoldersArrive(scrolled)
+QWARN  : PerfEnumUiTests::theCursorKeepsItsPlaceWhileFoldersArrive(at the top) DelegateModel::cancel: index out range 649 0
+PASS   : PerfEnumUiTests::theCursorKeepsItsPlaceWhileFoldersArrive(at the top)
+PASS   : PerfEnumUiTests::aViewAtTheEndStaysInsideTheRows()
+PASS   : PerfEnumUiTests::aNewLayoutBetweenTicksChoosesTheRowAgain()
+PASS   : PerfEnumUiTests::ticksDuringAFlickDoNotStopIt()
+QINFO  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(up) WHEEL px per notch: 52 53 51 56 58 51 ticks in a notch: 6 line: 190.5
+PASS   : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(up)
+QWARN  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(down) DelegateModel::cancel: index out range 452 0
+QINFO  : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(down) WHEEL px per notch: -58 -58 -60 ticks in a notch: 3 line: 190.5
+PASS   : PerfEnumUiTests::ticksDoNotUndoWheelScrolling(down)
+PASS   : PerfEnumUiTests::ticksDoNotUndoPageDown()
+QINFO  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(scroll bar) PRESS row moved, lines: under the press 6 after it -1
+PASS   : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(scroll bar)
+QWARN  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(item) DelegateModel::cancel: index out range 745 0
+QINFO  : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(item) PRESS row moved, lines: under the press 6 after it -1
+PASS   : PerfEnumUiTests::ticksUnderAPressDoNotMoveTheView(item)
+PASS   : PerfEnumUiTests::aThumbDraggedWhileFoldersArriveScrolls()
+PASS   : PerfEnumUiTests::aViewAtTheTopStaysThere(layout change)
+PASS   : PerfEnumUiTests::aViewAtTheTopStaysThere(filter, a reset)
+SKIP   : PerfEnumUiTests::traceArrivalAnchorCost() set GLANCELOT_PERF_ENUM_ANCHOR to measure
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\perf_enum_ui_tests.cpp(925) : failure location
+PASS   : PerfEnumUiTests::escapeFromTypeAheadReturnsToTheSameFile()
+PASS   : PerfEnumUiTests::theFooterSaysSoFarWhileRowsArrive()
+SKIP   : PerfEnumUiTests::traceSelectionChangedCost() set GLANCELOT_PERF_ENUM_SELECTION to measure
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\perf_enum_ui_tests.cpp(996) : failure location
+PASS   : PerfEnumUiTests::aKeyBeforeAnyRowKeepsThePlacement()
+PASS   : PerfEnumUiTests::scrollbarDuringArrivalKeepsTheView()
+PASS   : PerfEnumUiTests::rightClickDuringArrivalIsNotReplaced()
+PASS   : PerfEnumUiTests::foldersInTheLastRowsKeepTheAnchor()
+PASS   : PerfEnumUiTests::tryAgainOnAnArrivingFolderReturnsToTheBrowsedPosition()
+PASS   : PerfEnumUiTests::tryAgainWithTheOrderUnchangedReturnsToTheBrowsedPosition()
+PASS   : PerfEnumUiTests::failingAgainKeepsTheBrowsedPositionForTheNextTry()
+PASS   : PerfEnumUiTests::scrollingDuringTryAgainWinsOverTheBrowsedPosition()
+QWARN  : PerfEnumUiTests::renamedWhileHiddenKeepsTheCursor() No QRhi found for window 0x24f2c1ee260, QQuickRhiItem will not be functional
+QWARN  : PerfEnumUiTests::renamedWhileHiddenKeepsTheCursor() No QRhi found for window 0x24f2c1ee260, QQuickRhiItem will not be functional
+PASS   : PerfEnumUiTests::renamedWhileHiddenKeepsTheCursor()
+QWARN  : PerfEnumUiTests::aClickInTheProbeWindowDecidesThePlacement() No QRhi found for window 0x24f2ca90270, QQuickRhiItem will not be functional
+QWARN  : PerfEnumUiTests::aClickInTheProbeWindowDecidesThePlacement() No QRhi found for window 0x24f2ca90270, QQuickRhiItem will not be functional
+PASS   : PerfEnumUiTests::aClickInTheProbeWindowDecidesThePlacement()
+PASS   : PerfEnumUiTests::reenteringPlacesTheCursorAtTheDefinitiveOrder()
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 1 folders, row 0, click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 3 folders, row 0, click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 6 folders, row 0, click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 10 folders, row 0, click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(definitive order, row 0, filter, click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 1 folders, row 600, click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 3 folders, row 600, click) DelegateModel::cancel: index out range 626 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 3 folders, row 600, click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 6 folders, row 600, click) DelegateModel::cancel: index out range 628 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 6 folders, row 600, click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 10 folders, row 600, click) DelegateModel::cancel: index out range 631 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 10 folders, row 600, click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(definitive order, row 600, click) DelegateModel::cancel: index out range 635 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(definitive order, row 600, click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(definitive order, row 600, filter, click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 1 folders, row 0, double-click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 3 folders, row 0, double-click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 6 folders, row 0, double-click) DelegateModel::cancel: index out range 31 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 6 folders, row 0, double-click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 10 folders, row 0, double-click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(definitive order, row 0, filter, double-click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 1 folders, row 600, double-click) DelegateModel::cancel: index out range 626 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 1 folders, row 600, double-click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 3 folders, row 600, double-click) DelegateModel::cancel: index out range 628 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 3 folders, row 600, double-click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 6 folders, row 600, double-click) DelegateModel::cancel: index out range 631 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 6 folders, row 600, double-click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 10 folders, row 600, double-click) DelegateModel::cancel: index out range 637 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(tick of 10 folders, row 600, double-click)
+QWARN  : PerfEnumUiTests::movingRowsDoNotChangeTheFile(definitive order, row 600, double-click) DelegateModel::cancel: index out range 625 0
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(definitive order, row 600, double-click)
+PASS   : PerfEnumUiTests::movingRowsDoNotChangeTheFile(definitive order, row 600, filter, double-click)
+PASS   : PerfEnumUiTests::aFileThatHasGoneIsNotReplacedByAnother(press and release)
+PASS   : PerfEnumUiTests::aFileThatHasGoneIsNotReplacedByAnother(double-click)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(Page Down)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(pressed between the items)
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(zoomed)
+QWARN  : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(window resized) DelegateModel::cancel: index out range 31 0
+PASS   : PerfEnumUiTests::twoClicksOnTwoFilesOpenNothing(window resized)
+QWARN  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, two clicks) DelegateModel::cancel: index out range 626 0
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, two clicks)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(click, notch, click, still on the file)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, notch, click, still on the file)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(click, notch, click, with another file there)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, notch, click, with another file there)
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, click on the next photo)
+QWARN  : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, a folder arrives, click) DelegateModel::cancel: index out range 627 0
+PASS   : PerfEnumUiTests::aDoubleClickBesideAWheelNotch(notch, click, a folder arrives, click)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, click)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, ctrl)
+QWARN  : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, shift) DelegateModel::cancel: index out range 625 0
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, shift)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, right)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, tap)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, before, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, click)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, ctrl)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, shift)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, right)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, tap)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 0, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, during, single)
+QWARN  : PerfEnumUiTests::aPressDecides(tiles, rows 12, during, double) DelegateModel::cancel: index out range 31 0
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 12, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, during, single)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, rows 24, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, wheel 1, before, all)
+QWARN  : PerfEnumUiTests::aPressDecides(tiles, wheel 1, during, all) qt.quick.touch.target: QQuickPointHandler(0x24f27aebc80) pointId 1 is missing from current event, but was neither canceled nor released. Ignoring: QEvent::Wheel
+QWARN  : PerfEnumUiTests::aPressDecides(tiles, wheel 1, during, all) qt.quick.touch.target: QQuickPointHandler(0x24f27aec460) pointId 1 is missing from current event, but was neither canceled nor released. Ignoring: QEvent::Wheel
+QWARN  : PerfEnumUiTests::aPressDecides(tiles, wheel 1, during, all) DelegateModel::cancel: index out range 631 0
+PASS   : PerfEnumUiTests::aPressDecides(tiles, wheel 1, during, all)
+QWARN  : PerfEnumUiTests::aPressDecides(tiles, wheel 1, between, double) DelegateModel::cancel: index out range 626 0
+PASS   : PerfEnumUiTests::aPressDecides(tiles, wheel 1, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, wheel 1, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, flick 1, before, all)
+QWARN  : PerfEnumUiTests::aPressDecides(tiles, flick 1, during, all) DelegateModel::cancel: index out range 593 0
+PASS   : PerfEnumUiTests::aPressDecides(tiles, flick 1, during, all)
+QWARN  : PerfEnumUiTests::aPressDecides(tiles, flick 1, between, double) DelegateModel::cancel: index out range 626 0
+PASS   : PerfEnumUiTests::aPressDecides(tiles, flick 1, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(tiles, flick 1, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, click)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 0, before, ctrl) DelegateModel::cancel: index out range 2409 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, ctrl)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 0, before, shift) DelegateModel::cancel: index out range 618 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, shift)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 0, before, right) DelegateModel::cancel: index out range 2392 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, right)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 0, before, tap) DelegateModel::cancel: index out range 2409 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, tap)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 0, before, double) DelegateModel::cancel: index out range 618 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, before, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, click)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 0, during, ctrl) DelegateModel::cancel: index out range 25 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, ctrl)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 0, during, shift) DelegateModel::cancel: index out range 2944 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, shift)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 0, during, right) DelegateModel::cancel: index out range 2944 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, right)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, tap)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 0, during, double) DelegateModel::cancel: index out range 25 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 0, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, during, single)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 12, during, double) DelegateModel::cancel: index out range 25 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, during, double)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 12, between, double) DelegateModel::cancel: index out range 30 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 12, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, before, all)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, during, single)
+QWARN  : PerfEnumUiTests::aPressDecides(details, rows 24, during, double) DelegateModel::cancel: index out range 25 0
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, during, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, rows 24, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, wheel 1, before, all)
+QWARN  : PerfEnumUiTests::aPressDecides(details, wheel 1, during, all) qt.quick.touch.target: QQuickPointHandler(0x24f27aebc80) pointId 1 is missing from current event, but was neither canceled nor released. Ignoring: QEvent::Wheel
+QWARN  : PerfEnumUiTests::aPressDecides(details, wheel 1, during, all) qt.quick.touch.target: QQuickPointHandler(0x24f27aec460) pointId 1 is missing from current event, but was neither canceled nor released. Ignoring: QEvent::Wheel
+QWARN  : PerfEnumUiTests::aPressDecides(details, wheel 1, during, all) DelegateModel::cancel: index out range 619 0
+PASS   : PerfEnumUiTests::aPressDecides(details, wheel 1, during, all)
+QWARN  : PerfEnumUiTests::aPressDecides(details, wheel 1, between, double) DelegateModel::cancel: index out range 619 0
+PASS   : PerfEnumUiTests::aPressDecides(details, wheel 1, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, wheel 1, second, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, flick 1, before, all)
+QWARN  : PerfEnumUiTests::aPressDecides(details, flick 1, during, all) DelegateModel::cancel: index out range 619 0
+PASS   : PerfEnumUiTests::aPressDecides(details, flick 1, during, all)
+QWARN  : PerfEnumUiTests::aPressDecides(details, flick 1, between, double) DelegateModel::cancel: index out range 619 0
+PASS   : PerfEnumUiTests::aPressDecides(details, flick 1, between, double)
+PASS   : PerfEnumUiTests::aPressDecides(details, flick 1, second, double)
+QWARN  : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(tap) DelegateModel::cancel: index out range 628 0
+PASS   : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(tap)
+QWARN  : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(drag and back) DelegateModel::cancel: index out range 593 0
+PASS   : PerfEnumUiTests::aTapThatStopsAFlickSelectsNothing(drag and back)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(still, touch cancelled)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(still, dialog)
+QWARN  : PerfEnumUiTests::aCancelledPressSelectsNothing(still, drag) DelegateModel::cancel: index out range 625 0
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(still, drag)
+QWARN  : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, touch cancelled) DelegateModel::cancel: index out range 627 0
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, touch cancelled)
+QWARN  : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, dialog) DelegateModel::cancel: index out range 626 0
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, dialog)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(tick, drag)
+QWARN  : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, touch cancelled) DelegateModel::cancel: index out range 627 0
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, touch cancelled)
+QWARN  : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, dialog) DelegateModel::cancel: index out range 656 0
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, dialog)
+PASS   : PerfEnumUiTests::aCancelledPressSelectsNothing(definitive order, drag)
+PASS   : PerfEnumUiTests::aClickIsForgotten(left and opened again)
+PASS   : PerfEnumUiTests::aClickIsForgotten(another folder)
+PASS   : PerfEnumUiTests::aClickIsForgotten(dialog)
+PASS   : PerfEnumUiTests::aClickIsForgotten(touch cancelled)
+PASS   : PerfEnumUiTests::aDoubleClickWithAModifierOpensNothing()
+PASS   : PerfEnumUiTests::aDragSelectsNothing(mouse)
+QWARN  : PerfEnumUiTests::aDragSelectsNothing(touch) DelegateModel::cancel: index out range 2401 0
+PASS   : PerfEnumUiTests::aDragSelectsNothing(touch)
+PASS   : PerfEnumUiTests::anItemUnderTheClickAreaIsHovered()
+PASS   : PerfEnumUiTests::aReleaseOnAnotherItemSelectsNothing()
+PASS   : PerfEnumUiTests::aPressLetGoAfterAZoomSelectsNothing()
+PASS   : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(definitive order, scrolled)
+QWARN  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(tick, scrolled) DelegateModel::cancel: index out range 625 0
+PASS   : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(tick, scrolled)
+QWARN  : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(the file has gone) DelegateModel::cancel: index out range 626 0
+PASS   : PerfEnumUiTests::aRightClickActsOnTheFileThatWasPressed(the file has gone)
+PASS   : PerfEnumUiTests::aPressBeforeTheNextFrameIsForTheFileOnScreen(left)
+PASS   : PerfEnumUiTests::aPressBeforeTheNextFrameIsForTheFileOnScreen(right)
+PASS   : PerfEnumUiTests::aReleaseOnThePressedFileInItsNewPlaceSelectsIt()
+PASS   : PerfEnumUiTests::aPressElsewhereForgetsTheClick(an entry of the menu that a right-click opened)
+PASS   : PerfEnumUiTests::aPressElsewhereForgetsTheClick(an entry of the menu that the menu key opened)
+PASS   : PerfEnumUiTests::aPressElsewhereForgetsTheClick(beside the menu, which closes it)
+PASS   : PerfEnumUiTests::aPressElsewhereForgetsTheClick(the scroll bar)
+QWARN  : PerfEnumUiTests::keysActFromTheCursorsFile() DelegateModel::cancel: index out range 649 0
+QWARN  : PerfEnumUiTests::keysActFromTheCursorsFile() No QRhi found for window 0x24f2b2c1900, QQuickRhiItem will not be functional
+PASS   : PerfEnumUiTests::keysActFromTheCursorsFile()
+PASS   : PerfEnumUiTests::oneItemSoFarReadsInTheSingular()
+PASS   : PerfEnumUiTests::oneMatchSoFarReadsInTheSingular()
+PASS   : PerfEnumUiTests::cleanupTestCase()
+Totals: 194 passed, 0 failed, 2 skipped, 0 blacklisted, 127166ms
+********* Finished testing of PerfEnumUiTests *********

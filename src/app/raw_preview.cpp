@@ -2,7 +2,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QElapsedTimer>
+#include <QSet>
 #include <algorithm>
+#include <cstring>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace glancelot {
@@ -34,137 +38,210 @@ struct TiffReader {
     }
 };
 
-bool parseJpegDimensions(const uchar* data, qint64 size, int& width, int& height) {
-    if (size < 4 || data[0] != 0xFF || data[1] != 0xD8) return false;
-    qint64 pos = 2;
-    while (pos + 4 < size) {
-        if (data[pos] != 0xFF) {
-            ++pos;
-            continue;
-        }
-        const uchar marker = data[pos + 1];
-        if (marker == 0xD9 || marker == 0xDA) break; // EOI or Start of Scan
-        if (marker == 0xFF || marker == 0x00) {
-            pos += 2;
-            continue;
-        }
+// Far more than ordinary files need: a RAW file has some ten directories, a preview's size stands in its first headers.
+constexpr int kMaxDirectories = 256;
+constexpr int kMaxEntries = 16384;
+constexpr int kMaxDirectoryEntries = 1024;
+// Larger than any camera's preview.
+constexpr qint64 kMaxPreviewBytes = 512 * 1024 * 1024;
+// For all previews of a file together: steps through their headers, and bytes searched in vain for their ends.
+constexpr qint64 kMaxHeaderSteps = 64 * 1024 * 1024;
+constexpr qint64 kMaxMissedBytes = 512 * 1024 * 1024;
 
-        const quint16 length = readU16BE(data + pos + 2);
-        if (length < 2 || pos + 2 + length > size) break;
-
-        // SOF0 (baseline), SOF1 (extended), SOF2 (progressive)
-        if (marker == 0xC0 || marker == 0xC1 || marker == 0xC2) {
-            if (length >= 7) {
-                height = readU16BE(data + pos + 5);
-                width = readU16BE(data + pos + 7);
-                return width > 0 && height > 0;
-            }
-        }
-        pos += 2 + length;
-    }
-    return false;
-}
-
-struct PreviewCandidate {
+struct Preview {
     qint64 offset{0};
     qint64 length{0};
     int width{0};
     int height{0};
 };
 
-void checkCandidate(const uchar* data, qint64 size, qint64 offset, qint64 length, std::vector<PreviewCandidate>& candidates) {
-    if (offset < 0 || length < 1024 || offset + length > size) return;
-    if (data[offset] != 0xFF || data[offset + 1] != 0xD8) return;
+// Looks through a file's embedded previews and keeps the largest: by pixels, then by bytes, then the first.
+class PreviewSearch {
+public:
+    PreviewSearch(const uchar* data, qint64 size) : m_data(data), m_size(size) {}
 
-    int w = 0, h = 0;
-    parseJpegDimensions(data + offset, length, w, h);
-    candidates.push_back({offset, length, w, h});
-}
-
-void parseIfdPreviews(const TiffReader& tiff, qint64 ifdOffset, std::vector<PreviewCandidate>& candidates, int depth = 0) {
-    if (depth > 10 || ifdOffset <= 0 || !tiff.canRead(ifdOffset, 2)) return;
-
-    const quint16 numEntries = tiff.u16(ifdOffset);
-    qint64 entryOffset = ifdOffset + 2;
-
-    qint64 jpegOffset = 0;
-    qint64 jpegLen = 0;
-    std::vector<qint64> subIfds;
-
-    for (int i = 0; i < numEntries; ++i) {
-        if (!tiff.canRead(entryOffset, 12)) break;
-        const quint16 tag = tiff.u16(entryOffset);
-        const quint16 type = tiff.u16(entryOffset + 2);
-        const quint32 count = tiff.u32(entryOffset + 4);
-
-        qint64 valOffset = entryOffset + 8;
-        if (count > 1 || type == 3 || type == 4) {
-            valOffset = tiff.isLittleEndian ? readU32LE(tiff.data + entryOffset + 8) : readU32BE(tiff.data + entryOffset + 8);
+    // The TIFF directories, each read once. What isn't one doesn't count towards the limits.
+    void readDirectories(const TiffReader& tiff, qint64 first) {
+        QSet<qint64> visited;
+        std::vector<qint64> pending{first}; // the next one last
+        int directories = 0;
+        int entries = 0;
+        while (!pending.empty() && directories < kMaxDirectories) {
+            const qint64 directory = pending.back();
+            pending.pop_back();
+            if (directory <= 0 || !tiff.canRead(directory, 2) || visited.contains(directory)) continue;
+            visited.insert(directory);
+            if (!isDirectory(tiff, directory)) continue;
+            ++directories;
+            readDirectory(tiff, directory, entries, pending);
         }
+    }
 
-        if (tag == 0x0201) { // JPEGInterchangeFormat
-            jpegOffset = valOffset;
-        } else if (tag == 0x0202) { // JPEGInterchangeFormatLength
-            jpegLen = valOffset;
-        } else if (tag == 0x0111) { // StripOffsets
-            if (jpegOffset == 0) jpegOffset = valOffset;
-        } else if (tag == 0x0117) { // StripByteCounts
-            if (jpegLen == 0) jpegLen = valOffset;
-        } else if (tag == 0x014A) { // SubIFDs
-            if (count > 0 && count < 20) {
-                for (quint32 s = 0; s < count; ++s) {
-                    if (tiff.canRead(valOffset + s * 4, 4)) {
-                        subIfds.push_back(tiff.u32(valOffset + s * 4));
+    // Every JPEG picture of at least 64 by 64 pixels, at any position. Sensor data can hold the first bytes of one by
+    // chance, but then its headers don't follow each other. So pictures with gaps between them are the second choice.
+    void scan() {
+        scan(true);
+        if (!m_best && m_startsWithoutSize) scan(false);
+    }
+
+    const std::optional<Preview>& best() const { return m_best; }
+
+private:
+    void scan(bool unbroken) {
+        const uchar* const data = m_data;
+        const qint64 last = m_size - 1024; // no picture starts here or later
+        qint64 pos = 0;
+        while (pos < last && m_missedBytes < kMaxMissedBytes) {
+            // A picture starts with FF D8 FF.
+            if (data[pos] != 0xFF) {
+                const void* next = std::memchr(data + pos, 0xFF, size_t(last - pos));
+                if (!next) return;
+                pos = static_cast<const uchar*>(next) - data;
+            }
+            if (data[pos + 1] == 0xFF) { // a run of them, as in overexposed areas: no memchr for each byte
+                pos += readU32LE(data + pos) == 0xFFFFFFFF && readU32LE(data + pos + 4) == 0xFFFFFFFF ? 7 : 1;
+                continue;
+            }
+            if (data[pos + 1] == 0xD8 && data[pos + 2] == 0xFF) {
+                const qint64 limit = std::min(m_size, pos + 32 * 1024 * 1024); // at most 32 MB per preview
+                Preview preview{pos};
+                const qint64 header = readSize(pos, limit - pos, preview, unbroken);
+                if (header == 0) m_startsWithoutSize = true;
+                if (header > 0 && preview.width >= 64 && preview.height >= 64) {
+                    // The first end marker after the header
+                    const qint64 from = pos + std::max<qint64>(1024, header - 2);
+                    qint64 end = from;
+                    while (end + 1 < limit && !(m_data[end] == 0xFF && m_data[end + 1] == 0xD9)) ++end;
+                    if (end + 1 < limit) {
+                        preview.length = end + 2 - pos;
+                        keep(preview);
+                        pos = end + 2;
+                        continue;
                     }
+                    m_missedBytes += std::max<qint64>(0, end - from);
                 }
+            }
+            pos += 2;
+        }
+    }
+
+    // Reads the picture's size from its headers. Returns the length of what it read, or 0 if it found no size.
+    // Unbroken: each header must follow right after the one before.
+    qint64 readSize(qint64 offset, qint64 length, Preview& preview, bool unbroken = false) {
+        const uchar* data = m_data + offset;
+        if (length < 4 || data[0] != 0xFF || data[1] != 0xD8) return 0;
+        qint64 pos = 2;
+        while (pos + 4 < length && m_headerSteps < kMaxHeaderSteps) {
+            ++m_headerSteps;
+            if (data[pos] != 0xFF) {
+                if (unbroken) break;
+                ++pos;
+                continue;
+            }
+            const uchar marker = data[pos + 1];
+            if (marker == 0xD9 || marker == 0xDA) break; // EOI or Start of Scan
+            if (marker == 0xFF || marker == 0x00) {
+                if (unbroken && marker == 0x00) break;
+                pos += unbroken ? 1 : 2; // any number of FF may stand before a marker
+                continue;
+            }
+
+            const quint16 segment = readU16BE(data + pos + 2);
+            if (segment < 2 || pos + 2 + segment > length) break;
+
+            // SOF0 (baseline), SOF1 (extended), SOF2 (progressive)
+            if ((marker == 0xC0 || marker == 0xC1 || marker == 0xC2) && segment >= 7) {
+                preview.height = readU16BE(data + pos + 5);
+                preview.width = readU16BE(data + pos + 7);
+                return preview.width > 0 && preview.height > 0 ? pos + 2 + segment : 0;
+            }
+            pos += 2 + segment;
+        }
+        return 0;
+    }
+
+    void keep(const Preview& preview) {
+        if (preview.width <= 0 || preview.height <= 0) return; // sensor data can be stored as a kind of JPEG too, which has no size here
+        const auto rank = [](const Preview& p) { return std::pair(qint64(p.width) * p.height, p.length); };
+        if (!m_best || rank(*m_best) < rank(preview)) m_best = preview;
+    }
+
+    void checkPreview(qint64 offset, qint64 length) {
+        if (offset < 0 || length < 1024 || length > kMaxPreviewBytes || length > m_size - offset) return;
+        if (m_data[offset] != 0xFF || m_data[offset + 1] != 0xD8) return;
+        Preview preview{offset, length};
+        readSize(offset, length, preview);
+        keep(preview);
+    }
+
+    // The values of an entry, at most `most`; empty if they aren't 16-bit or 32-bit numbers. Up to four bytes of values
+    // stand in the entry itself, more of them elsewhere.
+    static std::vector<qint64> values(const TiffReader& tiff, qint64 entry, quint32 most) {
+        const quint16 type = tiff.u16(entry + 2);
+        const quint32 count = tiff.u32(entry + 4);
+        const int bytes = type == 3 ? 2 : type == 4 || type == 13 ? 4 : 0; // SHORT, LONG, IFD
+        std::vector<qint64> found;
+        if (bytes == 0) return found;
+        const qint64 at = qint64(count) * bytes <= 4 ? entry + 8 : qint64(tiff.u32(entry + 8));
+        for (quint32 n = 0; n < std::min(count, most) && tiff.canRead(at + n * bytes, bytes); ++n)
+            found.push_back(bytes == 2 ? tiff.u16(at + n * bytes) : tiff.u32(at + n * bytes));
+        return found;
+    }
+
+    // Other data than a directory nearly always has a length that doesn't fit, or types that don't exist.
+    static bool isDirectory(const TiffReader& tiff, qint64 directory) {
+        const int entries = tiff.u16(directory), looked = std::min(entries, 8);
+        if (!tiff.canRead(directory, 2 + qint64(entries) * 12)) return false;
+        int known = 0;
+        for (int n = 0; n < looked; ++n) {
+            const quint16 type = tiff.u16(directory + 2 + n * 12 + 2);
+            known += type >= 1 && type <= 13;
+        }
+        return known * 2 >= looked;
+    }
+
+    void readDirectory(const TiffReader& tiff, qint64 directory, int& entries, std::vector<qint64>& pending) {
+        const int numEntries = tiff.u16(directory);
+        qint64 jpegOffset = 0;
+        qint64 jpegLen = 0;
+        std::vector<qint64> linked;
+
+        for (int i = 0; i < std::min(numEntries, kMaxDirectoryEntries) && entries < kMaxEntries; ++i, ++entries) {
+            const qint64 entry = directory + 2 + i * 12;
+            const auto value = [&] { // a picture in several strips isn't a preview
+                const auto found = values(tiff, entry, 2);
+                return found.size() == 1 ? found.front() : 0;
+            };
+            const quint16 tag = tiff.u16(entry);
+            if (tag == 0x0201) { // JPEGInterchangeFormat
+                jpegOffset = value();
+            } else if (tag == 0x0202) { // JPEGInterchangeFormatLength
+                jpegLen = value();
+            } else if (tag == 0x0111) { // StripOffsets
+                if (jpegOffset == 0) jpegOffset = value();
+            } else if (tag == 0x0117) { // StripByteCounts
+                if (jpegLen == 0) jpegLen = value();
+            } else if (tag == 0x014A && tiff.u32(entry + 4) < 20) { // SubIFDs
+                const auto found = values(tiff, entry, 19);
+                linked.insert(linked.end(), found.begin(), found.end());
             }
         }
 
-        entryOffset += 12;
+        if (jpegOffset > 0 && jpegLen > 0) checkPreview(jpegOffset, jpegLen);
+
+        // The linked directories in their order, then the one after this.
+        const qint64 next = directory + 2 + qint64(numEntries) * 12;
+        if (tiff.canRead(next, 4)) pending.push_back(tiff.u32(next));
+        pending.insert(pending.end(), linked.rbegin(), linked.rend());
     }
 
-    if (jpegOffset > 0 && jpegLen > 0) {
-        checkCandidate(tiff.data, tiff.size, jpegOffset, jpegLen, candidates);
-    }
-
-    // Traverse subIFDs
-    for (qint64 sub : subIfds) {
-        parseIfdPreviews(tiff, sub, candidates, depth + 1);
-    }
-
-    // Check next IFD
-    if (tiff.canRead(entryOffset, 4)) {
-        const quint32 nextIfd = tiff.u32(entryOffset);
-        if (nextIfd > 0 && nextIfd < static_cast<quint32>(tiff.size)) {
-            parseIfdPreviews(tiff, nextIfd, candidates, depth + 1);
-        }
-    }
-}
-
-void scanForJpegs(const uchar* data, qint64 size, std::vector<PreviewCandidate>& candidates) {
-    // Scan for JPEG SOI \xFF\xD8\xFF
-    qint64 pos = 0;
-    while (pos + 1024 < size) {
-        if (data[pos] == 0xFF && data[pos + 1] == 0xD8 && data[pos + 2] == 0xFF) {
-            // Find EOI \xFF\xD9
-            qint64 eoi = pos + 1024;
-            const qint64 maxScan = std::min(size, pos + 32 * 1024 * 1024); // max 32MB per preview
-            while (eoi + 1 < maxScan) {
-                if (data[eoi] == 0xFF && data[eoi + 1] == 0xD9) {
-                    const qint64 len = (eoi + 2) - pos;
-                    int w = 0, h = 0;
-                    if (parseJpegDimensions(data + pos, len, w, h) && w >= 64 && h >= 64) {
-                        candidates.push_back({pos, len, w, h});
-                        pos = eoi + 2;
-                        break;
-                    }
-                }
-                ++eoi;
-            }
-        }
-        pos += 2;
-    }
-}
+    const uchar* m_data;
+    qint64 m_size;
+    qint64 m_headerSteps{0};
+    qint64 m_missedBytes{0};
+    bool m_startsWithoutSize{false};
+    std::optional<Preview> m_best;
+};
 
 } // namespace
 
@@ -233,7 +310,7 @@ RawPreviewResult RawPreviewExtractor::extractPreviewFromData(const uchar* data, 
         return result;
     }
 
-    std::vector<PreviewCandidate> candidates;
+    PreviewSearch search(data, size);
 
     // 1. TIFF IFD parsing
     bool isTiff = false;
@@ -255,36 +332,26 @@ RawPreviewResult RawPreviewExtractor::extractPreviewFromData(const uchar* data, 
         tiff.isLittleEndian = isLE;
 
         const quint32 firstIfd = tiff.u32(4);
-        if (firstIfd > 0 && firstIfd < static_cast<quint32>(size)) {
-            parseIfdPreviews(tiff, firstIfd, candidates);
-        }
+        search.readDirectories(tiff, firstIfd);
     }
 
-    // 2. If no candidate found via IFD (or for non-TIFF RAWs like CR3 / RAF), scan for embedded JPEGs
-    if (candidates.empty()) {
-        scanForJpegs(data, size, candidates);
+    // 2. If the directories give no preview (or for non-TIFF RAWs like CR3 / RAF), scan for embedded JPEGs
+    if (!search.best()) {
+        search.scan();
     }
 
-    if (candidates.empty()) {
+    if (!search.best()) {
         result.error = QStringLiteral("No embedded preview found in RAW file.");
         return result;
     }
 
-    // 3. Select the best preview: largest pixel area (width * height), or largest byte size
-    const auto bestIt = std::max_element(candidates.begin(), candidates.end(), [](const PreviewCandidate& a, const PreviewCandidate& b) {
-        const qint64 areaA = static_cast<qint64>(a.width) * a.height;
-        const qint64 areaB = static_cast<qint64>(b.width) * b.height;
-        if (areaA != areaB) return areaA < areaB;
-        return a.length < b.length;
-    });
-
-    const PreviewCandidate& best = *bestIt;
-    if (best.offset + best.length > size || best.length <= 0) {
+    const Preview& best = *search.best();
+    if (best.length <= 0 || best.length > kMaxPreviewBytes || best.length > size - best.offset) {
         result.error = QStringLiteral("Invalid embedded preview offset or bounds.");
         return result;
     }
 
-    result.jpegData = QByteArray(reinterpret_cast<const char*>(data + best.offset), static_cast<int>(best.length));
+    result.jpegData = QByteArray(reinterpret_cast<const char*>(data + best.offset), static_cast<qsizetype>(best.length));
     result.width = best.width;
     result.height = best.height;
     result.success = !result.jpegData.isEmpty();
