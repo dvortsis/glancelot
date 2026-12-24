@@ -1986,7 +1986,7 @@ ApplicationWindow {
                 Layout.maximumWidth: topPanel.nameInTab ? Number.POSITIVE_INFINITY : viewer.tabs.length * (Theme.controlHeight * 7 + Theme.gapXxs) // the widest its tabs get; the name takes the rest
                 clip: true
                 contentWidth: tabRow.childrenRect.width
-                rightMargin: interactive ? tabCap + Theme.controlHeight : 0 // room to end on a tab boundary
+                rightMargin: interactive && !topPanel.nameInTab ? tabCap + Theme.controlHeight : 0 // room to end on a tab boundary; beside a named tab the last one ends at the strip's edge
                 interactive: contentWidth > width
                 boundsBehavior: Flickable.StopAtBounds
                 flickableDirection: Flickable.HorizontalFlick
@@ -2053,8 +2053,7 @@ ApplicationWindow {
                     enabled: tabStrip.interactive
                     onWheel: event => {
                         tabStrip.scrolled = true
-                        const room = topPanel.nameInTab ? 0 : tabStrip.rightMargin // beside a named tab the last one ends at the strip's edge
-                        tabStrip.contentX = Math.max(0, Math.min(tabStrip.contentWidth + room - tabStrip.width, tabStrip.contentX - (event.angleDelta.x || event.angleDelta.y)))
+                        tabStrip.contentX = Math.max(0, Math.min(tabStrip.contentWidth + tabStrip.rightMargin - tabStrip.width, tabStrip.contentX - (event.angleDelta.x || event.angleDelta.y)))
                     }
                 }
                 Row {
@@ -2063,6 +2062,8 @@ ApplicationWindow {
                     Repeater {
                         id: tabRepeater
                         model: viewer.tabs
+                        // Every photo step builds the tabs anew, and a tab that goes doesn't report that it lost the keys.
+                        onItemRemoved: index => { if (index === tabStrip.focusedTab) tabStrip.focusedTab = -1 }
                         delegate: Row {
                             required property var modelData
                             required property int index

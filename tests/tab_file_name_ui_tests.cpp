@@ -106,6 +106,8 @@ QStringList taken(Harness& h) {
     names.sort();
     return names;
 }
+// The tree has a folder's name as the disk writes it; the path here may differ in case.
+bool sameFolder(const QString& one, const QString& other) { return !QDir::cleanPath(one).compare(QDir::cleanPath(other), Qt::CaseInsensitive); }
 bool keysIn(Harness& h, const char* pane) {
     QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString(pane)));
     return QTest::qWaitFor([&] { return flag(h, "gridScope") == !qstrcmp(pane, "grid"); }, kWait);
@@ -474,6 +476,36 @@ private slots:
             focusCanvas(h); NAMED(h, name, where + ", keys back"); QTRY_VERIFY2_WITH_TIMEOUT(inside(tab), qPrintable(where), 10000);
         }
     }
+    // A step to another photo builds the tabs anew. The keys that were on one of them are forgotten, or the name would keep its short
+    // place, or have none in a bar at rest. Nothing here wakes the bars.
+    void theNameHasItsPlaceBackAfterTheKeysWereOnATab() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QStringList folders; for (const char* folder : {"Spring in the mountains", "Harbour at night", "Studio portraits"}) { folders << folderWith(root, folder, {"IMG_20260412_153000.png", "IMG_20260412_153001.png"}); QVERIFY(!folders.last().isEmpty()); }
+        Harness h; QVERIFY(h.window); QVERIFY(sized(h, {700, 600})); h.viewer.setBoundaryMode("loop");
+        QVERIFY(opens(h, folders[0] + "/IMG_20260412_153000.png")); QVERIFY(activate(h));
+        for (int i = 1; i < 3; ++i) { QVERIFY(addTab(h, i + 1)); QVERIFY(opens(h, folders[i] + "/IMG_20260412_153000.png")); }
+        const auto now = [&] { // the active tab, and what names the photo
+            h.window->grabWindow(); QStringList names;
+            for (auto* label : naming(h, h.viewer.fileName())) names << (label->objectName().isEmpty() ? "tab" : label->objectName());
+            return QString("%1 px, named by: %2").arg(inScene(named(h.window, QString("tab-%1").arg(h.viewer.activeTab()))).width()).arg(names.join(", "));
+        };
+        QStringList failures;
+        for (const int width : {700, -540}) for (const char* way : {"right", "slideshow", "enter"}) { // below 0: frameless with the largest text
+            h.window->setProperty("frameless", width < 0); h.viewer.setTextScale(width < 0 ? 2. : 1.); QVERIFY(sized(h, {qAbs(width), 600}));
+            focusCanvas(h); h.viewer.activateTab(2); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 2 && h.viewer.imageReady(), kWait);
+            const QString where = QString("%1 px, %2").arg(width).arg(way); NAMED(h, h.viewer.fileName(), where);
+            const QString before = now(); QVERIFY2(before.endsWith("by: tab"), qPrintable(where + ": " + before));
+            named(h.window, "tab-0")->forceActiveFocus(Qt::TabFocusReason); QTRY_VERIFY2_WITH_TIMEOUT(now() != before, qPrintable(where), 10000);
+            const QString was = h.viewer.filePath();
+            if (!qstrcmp(way, "right")) QTest::keyClick(h.window, Qt::Key_Right);
+            else if (!qstrcmp(way, "enter")) { QTest::keyClick(h.window, Qt::Key_Return); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 0 && h.viewer.imageReady(), kWait); h.viewer.trigger("tab-next"); }
+            else { QVERIFY(QMetaObject::invokeMethod(h.window, "startSlideshow")); QVERIFY(QMetaObject::invokeMethod(h.window, "slideshowStep")); QVERIFY(QMetaObject::invokeMethod(h.window, "stopSlideshow")); }
+            QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.filePath() != was, kWait);
+            focusCanvas(h);
+            if (!QTest::qWaitFor([&] { return now() == before; }, 10000)) failures << where + ": " + now() + "; before: " + before;
+        }
+        QVERIFY2(failures.isEmpty(), qPrintable("\n" + failures.join("\n")));
+    }
     // A press on a tab moves nothing under the pointer, so the click lands; and without a status bar the name stays in its tab.
     void aClickOnATabLands() {
         QTemporaryDir root; QVERIFY(root.isValid());
@@ -509,12 +541,19 @@ private slots:
         QTest::mouseMove(h.window, QPoint(270, 400)); QVERIFY(settle()); const qreal wide = tabRect(0).width();
         std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
         const QPoint from = sceneCenter(strip) + QPoint(60, 0);
-        QTest::touchEvent(h.window, finger.get()).press(0, from, h.window);
-        for (int step = 10; step <= 120; step += 10) { QTest::touchEvent(h.window, finger.get()).move(0, from - QPoint(step, 0), h.window); QCoreApplication::processEvents(); }
-        QVERIFY(strip->property("scrolled").toBool()); QTRY_VERIFY_WITH_TIMEOUT(tabRect(0).width() < wide, 10000);
-        QTest::touchEvent(h.window, finger.get()).release(0, from - QPoint(120, 0), h.window);
-        QCoreApplication::processEvents(); QVERIFY(strip->property("scrolled").toBool() && strip->property("contentX").toReal() > 0); // the tab it brought can be tapped
+        const auto flick = [&] {
+            QTest::touchEvent(h.window, finger.get()).press(0, from, h.window);
+            for (int step = 10; step <= 120; step += 10) { QTest::touchEvent(h.window, finger.get()).move(0, from - QPoint(step, 0), h.window); QCoreApplication::processEvents(); }
+            QVERIFY(strip->property("scrolled").toBool()); QTRY_VERIFY_WITH_TIMEOUT(tabRect(0).width() < wide, 10000);
+            QTest::touchEvent(h.window, finger.get()).release(0, from - QPoint(120, 0), h.window);
+            QTRY_VERIFY_WITH_TIMEOUT(!strip->property("moving").toBool(), 10000); QVERIFY(strip->property("scrolled").toBool());
+        };
+        flick(); if (QTest::currentTestFailed()) return;
         QTRY_VERIFY_WITH_TIMEOUT(!strip->property("scrolled").toBool() && qAbs(tabRect(0).width() - wide) < 0.5, 10000); NAMED(h, name, "after a drag");
+        flick(); if (QTest::currentTestFailed()) return; // however hard, it ends with the last tab in view, and a tap opens that
+        const QPoint last = sceneCenter(named(h.window, "tab-2")); QVERIFY2(inScene(strip).contains(tabRect(2)) && !tabRect(2).intersects(inScene(named(h.window, "tab-0")->parentItem())), qPrintable(QString("tab 2 at %1, tab 0 to %2, strip to %3").arg(tabRect(2).left()).arg(tabRect(0).right()).arg(inScene(strip).right())));
+        QTest::touchEvent(h.window, finger.get()).press(0, last, h.window); QTest::touchEvent(h.window, finger.get()).release(0, last, h.window);
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 2 && h.viewer.imageReady(), 10000);
         h.window->setProperty("frameless", true); h.viewer.setTextScale(2);
         QVERIFY(h.layout.setVisible("statusbar", false)); focusCanvas(h); h.viewer.activateTab(2); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 2 && h.viewer.imageReady(), kWait);
         for (int other = 0; other < 2; ++other) { named(h.window, QString("tab-%1").arg(other))->forceActiveFocus(Qt::TabFocusReason); QVERIFY(settle()); NAMED(h, name, QString("no status bar, keys on tab %1").arg(other)); }
@@ -529,7 +568,7 @@ private slots:
         h.viewer.setTreeVisible(true); h.viewer.setTreePinned(true);
         h.folders.browseComputer(); h.folders.sync(h.viewer.snapshot());
         auto *tree = named(h.window, "folderTree"), *list = named(h.window, "folderList"); QVERIFY(tree && list);
-        const auto rowOf = [&](const QString& path) { for (int row = 0; row < h.folders.rowCount(); ++row) if (QDir::cleanPath(h.folders.rowInfo(row)["path"].toString()) == QDir::cleanPath(path)) return row; return -1; };
+        const auto rowOf = [&](const QString& path) { for (int row = 0; row < h.folders.rowCount(); ++row) if (sameFolder(h.folders.rowInfo(row)["path"].toString(), path)) return row; return -1; };
         QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && rowOf(south) > 0, kWait);
         const auto icons = [&] { int count = 0; for (auto* icon : namedAll(h.window, "nameFolderIcon")) count += icon->isVisible(); return count; };
         const auto places = [&] {
@@ -587,7 +626,7 @@ private slots:
         }
         // A click opens the folder. The bar follows the keys: the folder while the tree has them, the photo once they have moved on.
         const auto spot = [&] { // the end of the row's name, away from the arrow that only expands it
-            for (auto* row : namedAll(h.window, "folderRow")) if (QDir::cleanPath(row->property("path").toString()) == QDir::cleanPath(south)) return row->mapToScene(QPointF(row->width() - 24, row->height() / 2)).toPoint();
+            for (auto* row : namedAll(h.window, "folderRow")) if (sameFolder(row->property("path").toString(), south)) return row->mapToScene(QPointF(row->width() - 24, row->height() / 2)).toPoint();
             return QPoint(-1, -1);
         };
         QPoint last;
