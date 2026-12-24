@@ -84,6 +84,16 @@ Window {
         QStringList texts; for (const auto& cap : found) texts << cap.second;
         return texts;
     }
+    QStringList texts(const QString& id) const { // everything the row says
+        QStringList found; QList<QQuickItem*> pending;
+        if (auto* item = row(id)) pending << item;
+        while (!pending.isEmpty()) {
+            QQuickItem* item = pending.takeFirst();
+            pending << item->childItems();
+            if (item->isVisible() && item->property("text").isValid()) found << item->property("text").toString();
+        }
+        return found;
+    }
     void shot(const QString& name) const {
         const QString folder = qEnvironmentVariable("GLANCELOT_CHEATSHEET_EVIDENCE");
         if (folder.isEmpty()) return;
@@ -235,6 +245,22 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(sheet.caps("zoom-in"), (QStringList{"Ctrl", "+"}), 10000);
         QVERIFY(sheet.viewer.setBinding("rotate", "Ctrl+K, Ctrl++"));
         QTRY_COMPARE_WITH_TIMEOUT(sheet.caps("rotate"), (QStringList{"Ctrl", "K", "Ctrl", "+"}), 10000);
+        QVERIFY(sheet.viewer.setBinding("rotate", "Alt+,, Alt+K")); // a comma key before the comma that separates presses
+        QTRY_COMPARE_WITH_TIMEOUT(sheet.caps("rotate"), (QStringList{"Alt", ",", "Alt", "K"}), 10000);
+    }
+
+    // A cleared shortcut showed its default key, which does nothing any more.
+    void aClearedShortcutShowsAsUnassigned() {
+        QTemporaryDir tempDir; QVERIFY(tempDir.isValid());
+        qputenv("GLANCELOT_CONFIG_DIR", tempDir.path().toUtf8());
+        Sheet sheet; QVERIFY(sheet.open());
+        QCOMPARE(sheet.caps("rotate"), QStringList{"R"});
+        QVERIFY(sheet.viewer.setBinding("rotate", ""));
+        QTRY_COMPARE_WITH_TIMEOUT(sheet.caps("rotate"), QStringList{}, 10000);
+        QVERIFY2(sheet.texts("rotate").contains("Unassigned"), qPrintable(sheet.texts("rotate").join(", ")));
+        QCOMPARE(sheet.caps("select-all"), (QStringList{"Ctrl", "A"})); // the grid's own key, which can't be cleared
+        sheet.viewer.resetBindings();
+        QTRY_COMPARE_WITH_TIMEOUT(sheet.caps("rotate"), QStringList{"R"}, 10000);
     }
 
     // One name per command, everywhere. The sheet had its own list, which called moving to the Recycle Bin "Delete".
@@ -264,20 +290,30 @@ private slots:
         qputenv("GLANCELOT_CONFIG_DIR", tempDir.path().toUtf8());
         Sheet sheet; QVERIFY(sheet.open());
         QStringList problems;
-        for (const int width : {1180, 540}) for (const qreal scale : {1.0, 2.0}) {
-            sheet.window->resize(width, 1400); sheet.viewer.setTextScale(scale);
-            const QString where = QString("%1 px at %2%").arg(width).arg(int(scale * 100));
+        auto* content = sheet.dialog->property("contentItem").value<QQuickItem*>(); QVERIFY(content);
+        for (const QSize size : {QSize(1180, 780), QSize(540, 360)}) for (const qreal scale : {1.0, 2.0}) {
+            sheet.window->resize(size); sheet.viewer.setTextScale(scale);
+            const QString where = QString("%1x%2 at %3%").arg(size.width()).arg(size.height()).arg(int(scale * 100));
+            const auto right = [](QQuickItem* item) { return item->mapToScene(QPointF(item->width(), 0)).x(); };
             const auto fits = [&] {
+                if (sheet.dialog->property("width").toReal() > size.width() || right(content) > size.width()) return QString("the sheet leaves the window");
+                for (const char* name : {"customizeShortcuts", "doneButton"})
+                    if (auto* button = sheet.dialog->findChild<QQuickItem*>(name)) if (right(button) > right(content) + 0.5) return QString(name) + " leaves the sheet";
                 for (const auto& row : sheet.rows()) {
                     if (row.label->property("truncated").toBool()) return row.id + " is cut off";
                     if (row.label->height() + 0.5 < row.label->implicitHeight()) return row.id + " is taller than its row";
                     if (row.item->mapRectToItem(row.item->parentItem(), QRectF(0, 0, row.item->width(), 1)).right() > row.item->parentItem()->width() + 0.5) return row.id + " leaves its card";
-                    for (auto* child : row.item->childItems()) if (child->x() + child->width() > row.item->width() + 0.5) return row.id + ": the keys leave the row";
+                    for (auto* child : row.item->childItems()) if (right(child) > qMin(right(row.item), right(content)) + 0.5) return row.id + ": the keys are cut off";
                 }
                 return QString();
             };
             if (!QTest::qWaitFor([&] { return fits().isEmpty(); }, 10000)) problems << where + ": " + fits();
-            sheet.shot(QString("sheet-%1-%2").arg(width).arg(int(scale * 100)));
+            sheet.shot(QString("sheet-%1-%2").arg(size.width()).arg(int(scale * 100)));
+            // The longest name of the sheet with the most keys.
+            sheet.dialog->setProperty("filterText", "ctrl+shift+delete");
+            if (!QTest::qWaitFor([&] { return sheet.rows().size() == 1 && fits().isEmpty(); }, 10000)) problems << where + ", filtered: " + fits();
+            sheet.shot(QString("long-%1-%2").arg(size.width()).arg(int(scale * 100)));
+            sheet.dialog->setProperty("filterText", "");
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }

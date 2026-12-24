@@ -23,61 +23,61 @@ UiDialog {
             name: "Navigation",
             icon: "chevron-right",
             items: [
-                { id: "next", defaultKeys: "Right" },
-                { id: "previous", defaultKeys: "Left" },
-                { id: "next-folder", defaultKeys: "PgDown" },
-                { id: "previous-folder", defaultKeys: "PgUp" },
-                { id: "navigate-back", defaultKeys: "Alt+Left" },
-                { id: "navigate-forward", defaultKeys: "Alt+Right" },
-                { id: "open", defaultKeys: "Ctrl+O" }
+                { id: "next" },
+                { id: "previous" },
+                { id: "next-folder" },
+                { id: "previous-folder" },
+                { id: "navigate-back" },
+                { id: "navigate-forward" },
+                { id: "open" }
             ]
         },
         {
             name: "Canvas & Viewing",
             icon: "eye",
             items: [
-                { id: "fit", defaultKeys: "F" },
-                { id: "actual", defaultKeys: "1" },
-                { id: "zoom-in", defaultKeys: "+" },
-                { id: "zoom-out", defaultKeys: "-" },
-                { id: "rotate", defaultKeys: "R" },
-                { id: "background", defaultKeys: "B" },
-                { id: "fullscreen", defaultKeys: "F11" },
-                { id: "frameless", defaultKeys: "Ctrl+F11" }
+                { id: "fit" },
+                { id: "actual" },
+                { id: "zoom-in" },
+                { id: "zoom-out" },
+                { id: "rotate" },
+                { id: "background" },
+                { id: "fullscreen" },
+                { id: "frameless" }
             ]
         },
         {
             name: "Panes & Workspaces",
             icon: "split",
             items: [
-                { id: "grid", defaultKeys: "G" },
-                { id: "filmstrip", defaultKeys: "T" },
-                { id: "tree", defaultKeys: "Ctrl+B" },
-                { id: "view-combined", defaultKeys: "Ctrl+Shift+G" },
-                { id: "sort", defaultKeys: "S" },
-                { id: "sort-reverse", defaultKeys: "Shift+S" },
-                { id: "palette", defaultKeys: "Ctrl+Shift+P" },
-                { id: "settings", defaultKeys: "Ctrl+," }
+                { id: "grid" },
+                { id: "filmstrip" },
+                { id: "tree" },
+                { id: "view-combined" },
+                { id: "sort" },
+                { id: "sort-reverse" },
+                { id: "palette" },
+                { id: "settings" }
             ]
         },
         {
             name: "Selection & Files",
             icon: "folder",
             items: [
-                { id: "filter", defaultKeys: "Ctrl+F" },
-                { id: "select-all", defaultKeys: "Ctrl+A" },
-                { id: "clear-selection", defaultKeys: "Ctrl+D" },
-                { id: "invert-selection", defaultKeys: "Ctrl+I" },
-                { id: "grid-zoom-in", defaultKeys: "Ctrl+=" },
-                { id: "grid-zoom-out", defaultKeys: "Ctrl+-" },
-                { id: "delete-selection", defaultKeys: "Delete" },
-                { id: "delete-current-file", defaultKeys: "Ctrl+Delete" },
-                { id: "delete-current-folder", defaultKeys: "Ctrl+Shift+Delete" },
-                { id: "copy-path", defaultKeys: "Ctrl+C" },
-                { id: "copy-file", defaultKeys: "Ctrl+Shift+C" },
-                { id: "copy-image", defaultKeys: "Ctrl+Alt+C" },
-                { id: "reveal-in-file-manager", defaultKeys: "Ctrl+Alt+R" },
-                { id: "open-terminal", defaultKeys: "Ctrl+Alt+T" }
+                { id: "filter" },
+                { id: "select-all", nativeKeys: "Ctrl+A" },
+                { id: "clear-selection" },
+                { id: "invert-selection" },
+                { id: "grid-zoom-in" },
+                { id: "grid-zoom-out" },
+                { id: "delete-selection" },
+                { id: "delete-current-file" },
+                { id: "delete-current-folder" },
+                { id: "copy-path" },
+                { id: "copy-file" },
+                { id: "copy-image" },
+                { id: "reveal-in-file-manager" },
+                { id: "open-terminal" }
             ]
         }
     ]
@@ -88,32 +88,31 @@ UiDialog {
         return table
     }
     function commandLabel(cmdId) { return registry[cmdId] ? registry[cmdId].label : cmdId }
-    // The key presses of a command, one text per press: a chord such as "Ctrl+K, Ctrl+C" has two.
-    function keySteps(cmdId, defaultKey) {
-        const command = registry[cmdId]
-        if (command && command.steps.length > 0) return command.steps
-        return defaultKey ? [defaultKey] : []
-    }
+    // The keys of a command as the rest of the app writes them; empty when it has none. `nativeKeys` is a key the grid
+    // handles itself, for a command that has no shortcut of its own.
+    function bindingOf(item) { return registry[item.id] && registry[item.id].binding || item.nativeKeys || "" }
     // The keys of one press. A "+" separates keys only when a key follows it; at the end it is the plus key itself.
     function keysOf(step) { return step.split(/\+(?!$)/) }
-    // Everything drawn for a shortcut, in order: key caps, and the marks between them.
-    function keyParts(cmdId, defaultKey) {
-        const parts = []
-        keySteps(cmdId, defaultKey).forEach((step, press) => {
+    // Everything drawn for a shortcut, in order: key caps, and the marks between them. A chord such as "Ctrl+K, Ctrl+C" is
+    // two presses.
+    function keyParts(item) {
+        const binding = bindingOf(item), parts = []
+        if (!binding.length) return [{ text: "Unassigned", cap: false }] // the word Settings uses
+        binding.split(", ").forEach((step, press) => {
             if (press > 0) parts.push({ text: ",", cap: false })
             keysOf(step).forEach((key, at) => {
                 if (at > 0) parts.push({ text: "+", cap: false })
                 parts.push({ text: key, cap: true })
             })
         })
-        return parts.length ? parts : [{ text: "unbound", cap: true, unbound: true }]
+        return parts
     }
 
     function itemMatches(item) {
         if (!dialog.filterText) return true
         const labelMatch = commandLabel(item.id).toLowerCase().indexOf(dialog.filterText) >= 0
         const idMatch = item.id.toLowerCase().indexOf(dialog.filterText) >= 0
-        const key = keySteps(item.id, item.defaultKeys).join(", ").toLowerCase()
+        const key = bindingOf(item).toLowerCase()
         const keyMatch = key.indexOf(dialog.filterText) >= 0
         return labelMatch || idMatch || keyMatch
     }
@@ -348,7 +347,7 @@ UiDialog {
                                                 Layout.alignment: Qt.AlignVCenter
 
                                                 Repeater {
-                                                    model: dialog.keyParts(shortcutRow.modelData.id, shortcutRow.modelData.defaultKeys)
+                                                    model: dialog.keyParts(shortcutRow.modelData)
 
                                                     delegate: Rectangle {
                                                         required property var modelData
@@ -366,7 +365,7 @@ UiDialog {
                                                             textFormat: Text.PlainText
                                                             anchors.centerIn: parent
                                                             text: parent.modelData.text
-                                                            color: parent.modelData.unbound || !parent.modelData.cap ? Theme.muted : Theme.text
+                                                            color: parent.modelData.cap ? Theme.text : Theme.muted
                                                             font.family: parent.modelData.cap ? Theme.monoFamily : Theme.fontFamily
                                                             font.pixelSize: Theme.textCaption
                                                             font.weight: parent.modelData.cap ? Font.Medium : Font.Normal
@@ -384,13 +383,18 @@ UiDialog {
             }
         }
 
-        // Footer Row: Hints & Customization Bridge
+        // Footer Row: Hints & Customization Bridge. A footer wider than the dialog would push the keys out of it, so the hint
+        // goes first and then the button's text gets shorter.
         RowLayout {
+            id: footer
+            readonly property bool showsHint: dialog.availableWidth >= 600 * Theme.textScale
+            readonly property bool showsLongText: dialog.availableWidth >= 340 * Theme.textScale
             Layout.fillWidth: true
             Layout.topMargin: Theme.gapXs
             spacing: Theme.gapMd
 
             UiIcon {
+                visible: footer.showsHint
                 name: "info"
                 size: 14
                 color: Theme.muted
@@ -398,14 +402,16 @@ UiDialog {
 
             Label {
                 textFormat: Text.PlainText
-                text: "Press ? or F1 anytime to open • Esc to close"
+                text: footer.showsHint ? "Press ? or F1 anytime to open • Esc to close" : ""
                 color: Theme.muted
                 font.pixelSize: Theme.textCaption
                 Layout.fillWidth: true
             }
 
             UiButton {
-                text: "Customize shortcuts in Settings…"
+                objectName: "customizeShortcuts"
+                text: footer.showsLongText ? "Customize shortcuts in Settings…" : "Customize…"
+                Accessible.name: "Customize shortcuts in Settings…"
                 iconName: "keyboard"
                 tip: "Open full shortcut customization table in Settings (Ctrl+,)"
                 onClicked: {
@@ -419,6 +425,7 @@ UiDialog {
             }
 
             UiButton {
+                objectName: "doneButton"
                 text: "Done"
                 onClicked: dialog.close()
             }
