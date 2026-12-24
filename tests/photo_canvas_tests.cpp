@@ -294,6 +294,7 @@ private slots:
 
 int main(int argc,char** argv) {
     qputenv("QT_QPA_PLATFORM","offscreen");
+    qputenv("QSG_RHI_DISABLE_DISK_CACHE","1"); // ctest sets it too (GATE-HERMETIC). Without it, a run by hand writes to the account's folders.
     QQuickWindow::setSceneGraphBackend("rhi"); // off screen, Qt would choose its software renderer, which has no canvas
 #ifdef Q_OS_WIN
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);

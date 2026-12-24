@@ -775,6 +775,53 @@ private slots:
         QCOMPARE(bench.applied,QStringList{"full"});QCOMPARE(bench.workers.size(),1);QCOMPARE(bench.viewer->image().size(),QSize(1200,900));
     }
 
+    void aStepWaitsForTheDecoderBeforeIt_data() {
+        QTest::addColumn<int>("width");QTest::addColumn<int>("height");QTest::addColumn<bool>("first");QTest::addColumn<bool>("hangs");
+        QTest::newRow("the first step")<<8192<<8192<<true<<false;
+        QTest::newRow("the first step, and it hangs")<<8192<<8192<<true<<true;
+        QTest::newRow("full detail")<<8000<<6000<<false<<false;
+        QTest::newRow("full detail, and it hangs")<<8000<<6000<<false<<true;
+    }
+    // The user steps away while a.jpg gets its full detail. The process that was stopped seems alive until the test says so, so
+    // its memory isn't back yet. Beside 8192x8192 there is no room for any step of b.jpg, beside 8000x6000 only for the first.
+    void aStepWaitsForTheDecoderBeforeIt() {
+        QFETCH(int,width);QFETCH(int,height);QFETCH(bool,first);QFETCH(bool,hangs);
+        Bench bench;DecodeLadder::instance().memoryLimit=40*quint64(DecodeClient::kMaxPixelBytes);
+        const QJsonObject held{{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",bench.control.filePath("go")}}}}}};
+        QVERIFY(bench.start(Bench::large({{"width",width},{"height",height},{"color","blue"},{"files",QJsonObject{{"a.jpg",held}}}})));
+        QStringList told;
+        connect(bench.viewer.get(),&ViewerController::viewCommand,this,[&](const QString& id){if(id.endsWith("-failed"))told<<id;});
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.workers.size()==2&&bench.viewer->fileCount()==3
+            &&IoScheduler::instance().admittedBytes()>=qint64(width)*height*4,kDeadline);
+        const QPointer<QProcess> before=bench.workers.last();before->blockSignals(true);
+        const auto end=[&]{if(before&&before->signalsBlocked()){before->blockSignals(false);emit before->finished(9,QProcess::CrashExit);}};
+        const auto restore=qScopeGuard(end);
+        QSignalSpy refused(&IoScheduler::instance(),&IoScheduler::admissionThrottled);
+        bench.viewer->next();
+        QTRY_VERIFY_WITH_TIMEOUT(refused.count()>0,kDeadline);
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.decodeRunning(),kDeadline);
+        QVERIFY(before);
+        const auto started=bench.workers.size();
+        QCOMPARE(bench.viewer->fileName(),QString("b.jpg"));QCOMPARE(told,QStringList());
+        QCOMPARE(bench.viewer->imageReady(),!first);QCOMPARE(bench.viewer->loading(),first);
+        const auto status=bench.viewer->status();
+        if(hangs) {
+            if(first)QTRY_COMPARE_WITH_TIMEOUT(told,QStringList{"open-failed"},kDeadline); // told after a while
+            else {
+                QTest::qWait(6000); // sleep-ok: longer than the wait of the first step, and nothing may be said
+                QCOMPARE(told,QStringList());QCOMPARE(bench.viewer->status(),status);
+                QVERIFY(bench.shows("b.jpg")&&!bench.viewer->imageFinal());
+            }
+        }
+        QCOMPARE(bench.workers.size(),started); // no decoder is started in vain while it waits
+        end();
+        // By itself. A photo that failed is only tried again in a window that is shown (failed_open_ui_tests), so not here.
+        if(first&&hangs)bench.viewer->open(bench.path("b.jpg"));
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.done("b.jpg"),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(bench.viewer->photo().pixels.size(),QSize(width,height));
+        QCOMPARE(told.size(),first&&hangs?1:0);
+    }
     void aStepAwayStopsTheTierInHand_data() {
         QTest::addColumn<bool>("duringFull");QTest::newRow("during Fit")<<false;QTest::newRow("during Full")<<true;
     }
