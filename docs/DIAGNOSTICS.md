@@ -14,6 +14,8 @@ In the folder `diagnostics` inside the settings folder:
 
 The folder appears with the first warning or crash. A session without either writes nothing.
 
+The command **Open diagnostics folder** (in Settings, under Controls) opens it, or says that nothing has been recorded. The Docker version has no file manager, so there the command names the folder instead: `/config/diagnostics`, which is in the volume or folder that you mounted at `/config`.
+
 In safe mode the settings folder is a temporary one, so your own folder stays untouched. It is deleted when Glancelot closes normally, with the log in it. After a crash in safe mode it stays: look for `Glancelot-safe-…` in the system's temporary folder.
 
 | File | Limit |
