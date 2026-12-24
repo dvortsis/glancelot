@@ -610,6 +610,45 @@ New tests:
 | `aLateLookEndsTheWait` in `decode_tier_tests` | The watcher's first look comes while a photo waits, and it is read again. The old wait starts no second decoder |
 | `tiersShowTheSamePicture`, PNG with orientation 6 | Size, place and colour of a turned PNG in both steps |
 | `failedDecodeNamesTheNewRevision` in `fs_watch_tests`, "first step" rows | A file that is cut off, changed or not, in the first step too |
+| `aStepWaitsForTheFullBesideIt` in `decode_tier_tests` | A photo waits for the full decode that ran beside the first step of the photo before it |
+
+What was taken out, once each:
+
+```
+taken out                                               failed
+stopWaiting() dropping the photo that waits             aLateLookEndsTheWait
+the wait of the first step                              aStepWaitsForTheDecoderBeforeIt (the first step, 2 rows)
+counting the full decode beside the first step          aStepWaitsForTheFullBesideIt
+full detail waiting without a message                   aStepWaitsForTheDecoderBeforeIt (full detail, and it hangs)
+the orientation of a PNG                                tiersShowTheSamePicture (PNG, orientation 6, Display P3)
+failDecode() for a picture that can't be decoded        failedDecodeNamesTheNewRevision ("changed", 4 rows)
+```
+
+- **The first removal needs `stopWaiting()` itself.** `cancel()` and `decode()` both call it, so taking out one call alone is not expected to fail.
+- **Two gaps showed up on the way.** `aLateLookEndsTheWait` first looked only once whether the watcher had started, and failed there with the first removal, which proved nothing; it waits for that now. The third removal had gone unnoticed, so `aStepWaitsForTheFullBesideIt` was added. Both removals were tried again after that.
+
+Test output (Windows, offscreen, whole programs, performance cores, per-test home). `decode_tier_tests` ran again after the two gaps were closed; the others ran before that, and only that test file changed since:
+
+```
+decode_tier_tests     Totals: 157 passed, 0 failed, 0 skipped, 0 blacklisted, 338328ms
+failed_open_ui_tests  Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 323373ms
+late_baseline_tests   Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 2273ms
+fs_watch_tests        Totals: 90 passed, 0 failed, 0 skipped, 0 blacklisted, 105481ms
+format_tests          Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 11573ms
+format_gaps_tests     Totals: 100 passed, 0 failed, 0 skipped, 0 blacklisted, 1279ms
+format_fixture_tests  Totals: 192 passed, 0 failed, 0 skipped, 0 blacklisted, 16422ms
+metadata_tests        Totals: 78 passed, 0 failed, 0 skipped, 0 blacklisted, 346ms
+animation_tests       Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 851ms
+cache_tests           Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 9036ms
+decode_client_tests   Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 12661ms
+reader_limits_tests   Totals: 72 passed, 0 failed, 0 skipped, 0 blacklisted, 4865ms
+reference_pin_tests   Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 43615ms
+window_slot_tests     Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 36092ms
+photo_canvas_tests    Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 6255ms
+monitor_output_tests  Totals: 72 passed, 0 failed, 2 skipped, 0 blacklisted, 3486ms
+acceptance_tests      Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 15079ms
+diagnostics_tests     Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 49438ms
+```
 
 ### Failure and cancellation cases covered
 
