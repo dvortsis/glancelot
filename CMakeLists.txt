@@ -355,9 +355,11 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ProvenanceTests.cmake) # REL-01
   include(cmake/OwnPluginsTests.cmake) # OWN-PLUGINS-FIRST
   include(cmake/ResourceLedgerTests.cmake) # E1
+  include(cmake/ReaderLimitsTests.cmake) # READER-LIMITS
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   include(cmake/DecodeTierTests.cmake) # D1A
+  include(cmake/BudgetSelfTest.cmake) # GATE-HERMETIC
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
   include(cmake/XmpTests.cmake) # C1A
   include(cmake/DiagnosticsTests.cmake) # DIAG

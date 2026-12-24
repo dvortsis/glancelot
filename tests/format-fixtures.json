@@ -89,7 +89,9 @@
     "raw-preview.orf": "RAW II 4f52: none (none), none; JPEG files 64x64, 96x64",
     "raw-preview.rw2": "RAW II 55: none; JPEG files 96x64",
     "raw-preview.pef": "RAW MM 2a: none, 64x64 linked, 96x64 linked",
-    "raw-preview.iiq": "RAW II 2a IIII: 96x64 strip, none"}},
+    "raw-preview.iiq": "RAW II 2a IIII: 96x64 strip, none",
+    "raw-one-linked-directory.nef": "RAW MM 2a: 64x64 linked (96x64 linked)",
+    "raw-odd-position.raf": "RAW FUJIFILM: JPEG files 64x64, 96x64"}},
   {"format": "RAW", "variant": "EXIF orientation of the preview", "fixtures": {"raw-preview-turned.arw": "RAW II 2a: 96x64 orientation 6 linked, 64x64 linked"}},
   {"format": "JPEG", "variant": "CMYK", "fixtures": {
     "jpeg-cmyk.jpg": "JPEG 80x48, baseline, 4 inks, Adobe 0",
@@ -98,6 +100,5 @@
   {"format": "BMP", "variant": "Top row first", "fixtures": {"bmp-top-down.bmp": "BMP 80x48, colour, 24 bits, top row first"}, "gap": "Does not open"},
   {"format": "APNG", "variant": "Animated", "fixtures": {"apng-animated.apng": "APNG 80x48, colour and alpha, 8 bits, 3 pictures"}, "gap": "Only the first picture is shown"},
   {"format": "TIFF", "variant": "CMYK", "fixtures": {"tiff-cmyk.tif": "TIFF II, 80x48, 4 inks, 8 bits, 2 strips, uncompressed"}, "gap": "Does not open"},
-  {"format": "TIFF", "variant": "Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes", "fixtures": {"tiff-tiles-of-768-bytes.tif": "TIFF II, 80x48, colour, 8 bits, tiles of 16x16, uncompressed"}, "gap": "Does not open on Windows", "system": "windows"},
-  {"format": "RAW", "variant": "Largest preview in the only linked directory (SubIFD)", "fixtures": {"raw-one-linked-directory.nef": "RAW MM 2a: 64x64 linked (96x64 linked)"}, "gap": "A smaller preview is shown"}
+  {"format": "TIFF", "variant": "Uncompressed 8-bit colour tiles whose size is not a multiple of 1,024 bytes", "fixtures": {"tiff-tiles-of-768-bytes.tif": "TIFF II, 80x48, colour, 8 bits, tiles of 16x16, uncompressed"}, "gap": "Does not open on Windows", "system": "windows"}
 ]
