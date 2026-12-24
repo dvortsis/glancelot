@@ -45,7 +45,6 @@ src/core/navigation.cpp
 tests/format-fixtures.json
 tests/format_tests.cpp
 tests/open_filter_ui_tests.cpp
-docs/handoff/FMT-ICO-HANDOFF.md
 ```
 
 ## Fail-before evidence
