@@ -93,9 +93,20 @@ Both must print `ERROR: a required opt-in test did not run` and exit with 1. The
 
 | Check | Run 1 | Run 2 |
 | --- | --- | --- |
-| Commit | | |
-| Tests passed | | |
-| Total test time | | |
-| Leaks | | |
-| Opt-in line | | |
-| Setting of run 1 found | not applicable | |
+| Commit | `f326ef5` | `f326ef5` |
+| Tests passed | 82 of 82 | 82 of 82 |
+| Total test time | 1712 s | 1754 s |
+| Leaks | One folder named, not from this run (below) | None |
+| Opt-in line | 0 ran, 0 skipped, 3 not run here | 0 ran, 0 skipped, 3 not run here |
+| Setting of run 1 found | not applicable | No |
+
+Run on December 23, 2026, on the user's PC, 16:01 to 17:20.
+
+Run 1 named `photo_canvas_tests` under local application data. That is a test program of PR 69, which isn't in this commit. The newest write inside the folder was at 15:46, before the run started. Why the comparison saw a change is not explained.
+
+| Other check | Result |
+| --- | --- |
+| A first failure is named | Passed, 26 tests |
+| Opt-in test skipped, variable not set | `ERROR: a required opt-in test did not run`, exit 1 |
+| Opt-in test skipped, same volume | `ERROR: a required opt-in test did not run`, exit 1 |
+| Hosted viewer job, [run 51449483979](https://github.com/dvortsis/glancelot/actions/runs/51449483979) | required opt-in tests: 3 ran, 0 skipped |
