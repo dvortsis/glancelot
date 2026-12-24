@@ -2,6 +2,7 @@
 #include "glancelot/perf_trace.hpp"
 #include "glancelot/navigation.hpp"
 #include "link_policy.hpp"
+#include "photo_extensions.hpp"
 #include <algorithm>
 #include <fstream>
 #include <string_view>
@@ -162,45 +163,30 @@ bool naturalLess(const fs::path& a, const fs::path& b) {
     if (an != bn) return an < bn;
     return a.native() < b.native();
 }
+namespace {
+using enum ImageFormatCategory;
+constexpr detail::PhotoExtension kPhotoExtensions[] = {
+    // Common pictures (FMT-02) and animated ones (FMT-02, FMT-03)
+    {".jpg", "JPEG", Raster}, {".jpeg", "JPEG", Raster},
+    {".png", "PNG", Raster}, {".apng", "PNG", Animated},
+    {".gif", "GIF", Animated},
+    {".webp", "WebP", Animated},
+    {".tif", "TIFF", Raster}, {".tiff", "TIFF", Raster},
+    {".bmp", "BMP", Raster},
+    {".tga", "TGA", Raster},
+    // Camera RAW files, shown through their embedded preview (FMT-06)
+    {".dng", "", Raw}, {".cr2", "", Raw}, {".cr3", "", Raw}, {".nef", "", Raw}, {".nrw", "", Raw}, {".arw", "", Raw},
+    {".sr2", "", Raw}, {".raf", "", Raw}, {".orf", "", Raw}, {".rw2", "", Raw}, {".pef", "", Raw}, {".iiq", "", Raw},
+};
+}
+std::span<const detail::PhotoExtension> detail::photoExtensions() { return kPhotoExtensions; }
+
 ImageFormatCategory imageCategory(const fs::path& path) {
-    auto extension = path.extension().native();
-    std::transform(extension.begin(), extension.end(), extension.begin(), fold);
-    if (extension.empty()) return ImageFormatCategory::Unsupported;
-
-    // Animated formats (FMT-02, FMT-03)
-    if (extension == fs::path(".gif").native() ||
-        extension == fs::path(".webp").native() ||
-        extension == fs::path(".apng").native()) {
-        return ImageFormatCategory::Animated;
-    }
-
-    // Common still rasters (FMT-02)
-    if (extension == fs::path(".jpg").native() ||
-        extension == fs::path(".jpeg").native() ||
-        extension == fs::path(".png").native() ||
-        extension == fs::path(".bmp").native() ||
-        extension == fs::path(".tga").native() ||
-        extension == fs::path(".tif").native() ||
-        extension == fs::path(".tiff").native()) {
-        return ImageFormatCategory::Raster;
-    }
-
-    // RAW camera files with embedded preview support (FMT-06)
-    if (extension == fs::path(".dng").native() ||
-        extension == fs::path(".cr2").native() ||
-        extension == fs::path(".cr3").native() ||
-        extension == fs::path(".nef").native() ||
-        extension == fs::path(".nrw").native() ||
-        extension == fs::path(".arw").native() ||
-        extension == fs::path(".sr2").native() ||
-        extension == fs::path(".raf").native() ||
-        extension == fs::path(".orf").native() ||
-        extension == fs::path(".rw2").native() ||
-        extension == fs::path(".pef").native() ||
-        extension == fs::path(".iiq").native()) {
-        return ImageFormatCategory::Raw;
-    }
-
+    const auto extension = path.extension();
+    const auto& units = extension.native();
+    for (const auto& known : kPhotoExtensions)
+        if (std::equal(units.begin(), units.end(), known.extension.begin(), known.extension.end(),
+                       [](Unit c, char k) { return fold(c) == Unit(k); })) return known.category;
     return ImageFormatCategory::Unsupported;
 }
 

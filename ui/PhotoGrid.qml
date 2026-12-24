@@ -291,7 +291,8 @@ Rectangle {
         if (kind === "image") { if (!viewer.isCurrentImage(path)) viewer.open(path); itemActivated(path); return }
         // Unsupported files are never decoded, previewed or launched.
         const name = path.slice(path.lastIndexOf("/") + 1)
-        showNotice("“" + name + "” isn't a photo Glancelot can open. Supported formats are JPEG and PNG.")
+        // The name goes in last, because it can hold a "%1" of its own.
+        showNotice(qsTr("“%2” isn't a photo Glancelot can open. It opens %1 files.").arg(viewer.photoFormats.names).arg(name))
     }
     // The menu key opens the menu on the cursor item, or the pane's corner when there is none.
     function contextAtCursor() {
@@ -966,7 +967,7 @@ Rectangle {
                            : kind === "file" ? name + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
                            : name + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
             Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
-                                  : kind === "file" ? "Glancelot opens JPEG and PNG photos only."
+                                  : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
                                   : (previewFailed ? "Preview unavailable. " : "") + "Press Enter or double-click to open."
             Accessible.selected: isSelected
             Accessible.focusable: true
