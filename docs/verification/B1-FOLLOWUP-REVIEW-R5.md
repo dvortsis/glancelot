@@ -13,7 +13,7 @@ For the lead and the implementer. Fresh reviewer (Claude Opus); implemented none
 
 ## Must fix: three protections without a test
 
-Each was removed on its own, and `b1_followup_opened_ui` stayed green (56 passed; the four tables weren't run with it).
+Each was removed on its own, and the stand-alone tests of `b1_followup_opened_ui` stayed green (56 passed each time; the four tables weren't run with it). The other suites in the table ran with several changes at once.
 
 | Protection | Without it | Other suites that stayed green |
 | --- | --- | --- |
@@ -156,7 +156,7 @@ With a photo opened outside the root, the helper stopped before the cut and fail
 
 ## 6. Mutations
 
-Eleven, against the 22 stand-alone tests (56 passed unchanged). The two message rows ran against `failed_open_ui` and `b1_followup_targets_ui` instead, both removed at once.
+Eleven, against the 22 stand-alone tests (56 passed unchanged). The `focusRegion` row ran only against `failed_open_ui` and `b1_followup_targets_ui`, together with the `keysHost` row.
 
 | Change | Result |
 | --- | --- |
