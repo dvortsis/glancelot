@@ -363,6 +363,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/XmpTests.cmake) # C1A
   include(cmake/DiagnosticsTests.cmake) # DIAG
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
+  include(cmake/CommandListTests.cmake) # COMMAND-LIST-ENTER
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
