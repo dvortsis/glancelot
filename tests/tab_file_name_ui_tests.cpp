@@ -22,7 +22,7 @@ QList<QQuickItem*> barLabels(Harness& h) {
     QList<QQuickItem*> found, pending{h.window->contentItem()};
     while (!pending.isEmpty()) {
         auto* item = pending.takeFirst();
-        if (!item->isVisible()) continue;
+        if (!item->isVisible() || item->objectName() == "folderTree") continue; // its list draws rows clipped away behind a bar
         if (isLabel(item) && shown(item) && !item->property("text").toString().isEmpty())
             for (const auto& bar : bars) if (bar.contains(inScene(item).center())) { found << item; break; }
         pending << item->childItems();
@@ -287,7 +287,7 @@ private slots:
         QVERIFY(!first.isEmpty() && !second.isEmpty());
         Harness h; QVERIFY(h.window); QVERIFY(opens(h, first + "/IMG_20260412_153000.png")); QVERIFY(activate(h));
         QVERIFY(addTab(h, 2)); QVERIFY(opens(h, second + "/IMG_20260412_153001.png"));
-        for (const bool frameless : {false, true}) for (const int width : frameless ? QList<int>{1400, 1250} : QList<int>{1180, 1000}) { // wide enough for two of the shortest tabs
+        for (const bool frameless : {false, true}) for (const int width : frameless ? QList<int>{1400, 1250, 1180} : QList<int>{1180, 1000}) { // wide enough for two of the shortest tabs
             h.window->setProperty("frameless", frameless); QVERIFY(sized(h, {width, 700}));
             const QString where = QString("%1 px%2").arg(width).arg(frameless ? ", frameless" : "");
             NAMED(h, h.viewer.fileName(), where);
@@ -385,12 +385,13 @@ private slots:
                 if (!wrong.isEmpty()) failures << where + ": " + wrong;
                 QVERIFY2(failures.size() < 4, qPrintable("\n" + failures.join("\n"))); // each takes its full wait
                 shot(h, QString("status-%1-%2-%3").arg(view).arg(width).arg(scale * 100));
-                if (width == 1180 && scale == 1 && !qstrcmp(view, "view-preview")) QVERIFY(named(h.window, "statusPrevious")->isVisible() && named(h.window, "statusNext")->isVisible());
+                if (width == 1180 && scale == 1 && !qstrcmp(view, "view-preview")) for (const char* button : {"statusPrevious", "statusNext"}) if (auto* item = named(h.window, button); !item || !item->isVisible()) failures << where + ": no " + button;
             }
         }
         QVERIFY2(failures.isEmpty(), qPrintable("\n" + failures.join("\n")));
     }
-    // The active tab names the file here. The wheel and the keyboard bring the other tabs beside it, never in its place.
+    // The active tab names the file here. The wheel and the keyboard bring the other tabs beside it, never in its place. In the
+    // smallest window with the largest text there is no room beside it: the tab with the keys shows, and the status bar has the name until they leave.
     void theNameStaysWhileTheTabsScroll() {
         QAccessible::setActive(true);
         QTemporaryDir root; QVERIFY(root.isValid());
@@ -402,9 +403,9 @@ private slots:
         auto* strip = named(h.window, "tabStrip"); QVERIFY(strip);
         const auto inside = [&](const QString& tab) { auto* item = named(h.window, tab); return item && inScene(strip).adjusted(-0.5, -0.5, 0.5, 0.5).contains(inScene(item)); };
         const auto covered = [&](int tab) { return inScene(named(h.window, QString("tab-%1").arg(tab))).adjusted(1, 1, -1, -1).intersects(inScene(named(h.window, QString("tab-%1").arg(h.viewer.activeTab())))); };
-        for (const int active : {2, 0, 1}) {
-            h.viewer.activateTab(active); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == active && h.viewer.imageReady(), kWait);
-            const QString where = QString("tab %1 active").arg(active), tab = QString("tab-%1").arg(active);
+        for (const int width : {700, 540, -540}) for (const int active : {2, 0, 1}) { // below 0: frameless with the largest text
+            const bool room = width > 0; h.window->setProperty("frameless", !room); h.viewer.setTextScale(room ? 1. : 2.); QVERIFY(sized(h, {qAbs(width), 600})); h.viewer.activateTab(active); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == active && h.viewer.imageReady(), kWait);
+            const QString where = QString("%1 px, tab %2 active").arg(width).arg(active), tab = QString("tab-%1").arg(active);
             NAMED(h, name, where); QTRY_VERIFY2_WITH_TIMEOUT(inside(tab), qPrintable(where), 10000);
             auto* spoken = QAccessible::queryAccessibleInterface(named(h.window, tab)); QVERIFY(spoken); QCOMPARE(spoken->text(QAccessible::Description), name);
             for (const int turn : {120, -120}) for (int i = 0; i < 6; ++i) {
@@ -412,16 +413,19 @@ private slots:
                 const auto wrong = problem(h, name);
                 QVERIFY2(wrong.isEmpty() && inside(tab), qPrintable(QString("%1, turn %2 of %3: %4").arg(where).arg(i).arg(turn).arg(wrong)));
             }
-            shot(h, QString("wheel-%1").arg(active));
-            QTest::mouseMove(h.window, sceneCenter(strip)); QTest::mouseMove(h.window, QPoint(350, 400)); // the pointer leaves
+            shot(h, QString("wheel-%1-%2").arg(width).arg(active));
+            QTest::mouseMove(h.window, sceneCenter(strip)); QTest::mouseMove(h.window, QPoint(270, 400)); // the pointer leaves
             NAMED(h, name, where + ", pointer away");
             for (int other = 0; other < 3; ++other) {
                 if (other == active) continue;
                 named(h.window, QString("tab-%1").arg(other))->forceActiveFocus(Qt::TabFocusReason);
-                QTRY_VERIFY2_WITH_TIMEOUT(inside(QString("tab-%1").arg(other)) && !covered(other), qPrintable(QString("%1, keys on tab %2").arg(where).arg(other)), 10000);
-                NAMED(h, name, where + ", keys on another tab"); QVERIFY(inside(tab));
+                QTRY_VERIFY2_WITH_TIMEOUT(inside(QString("tab-%1").arg(other)) && (!room || !covered(other)), qPrintable(QString("%1, keys on tab %2").arg(where).arg(other)), 10000);
+                NAMED(h, name, where + ", keys on another tab"); QCOMPARE(naming(h, name).first()->objectName() == "statusBarTitle", !room); QVERIFY(!room || inside(tab));
+                h.window->grabWindow(); QCoreApplication::processEvents(); // the layout that follows from it
+                QTRY_VERIFY2_WITH_TIMEOUT(inside(QString("tab-%1").arg(other)), qPrintable(QString("%1, keys stay on tab %2").arg(where).arg(other)), 10000);
+                shot(h, QString("keys-%1-%2-%3").arg(width).arg(active).arg(other));
             }
-            focusCanvas(h);
+            focusCanvas(h); NAMED(h, name, where + ", keys back"); QTRY_VERIFY2_WITH_TIMEOUT(inside(tab), qPrintable(where), 10000);
         }
     }
     // With the keys in the folder tree Delete takes the folder: the bar shows that folder, marked as one, and moves nothing for it.
@@ -436,7 +440,7 @@ private slots:
         auto *tree = named(h.window, "folderTree"), *list = named(h.window, "folderList"); QVERIFY(tree && list);
         const auto rowOf = [&](const QString& path) { for (int row = 0; row < h.folders.rowCount(); ++row) if (QDir::cleanPath(h.folders.rowInfo(row)["path"].toString()) == QDir::cleanPath(path)) return row; return -1; };
         QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && rowOf(south) > 0, kWait);
-        const auto icons = [&] { int count = 0; for (auto* icon : h.window->findChildren<QQuickItem*>("nameFolderIcon")) count += icon->isVisible(); return count; };
+        const auto icons = [&] { int count = 0; for (auto* icon : namedAll(h.window, "nameFolderIcon")) count += icon->isVisible(); return count; };
         const auto places = [&] {
             QStringList all;
             for (const char* name : {"tab-0", "tab-1", "tabClose-1", "tabNew", "topBarTitle", "sortButton", "settingsButton"}) if (auto* item = named(h.window, name); item && item->isVisible()) { const auto at = inScene(item); all << QString("%1 %2..%3").arg(name).arg(at.left()).arg(at.right()); }
@@ -471,13 +475,20 @@ private slots:
         check("1180 px, no top bar"); if (QTest::currentTestFailed()) return;
         QVERIFY(h.layout.setVisible("topbar", true));
         // A click opens the folder. The bar follows the keys: the folder while the tree has them, the photo once they have moved on.
-        QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, rowOf(south)), Q_ARG(int, 0));
-        QQuickItem* row = nullptr;
-        QTRY_VERIFY_WITH_TIMEOUT([&] { for (auto* item : h.window->findChildren<QQuickItem*>("folderRow")) if (item->isVisible() && QDir::cleanPath(item->property("path").toString()) == QDir::cleanPath(south)) row = item; return row != nullptr; }(), kWait);
-        QTest::mouseClick(h.window, Qt::LeftButton, {}, sceneCenter(row));
+        const auto spot = [&] { // the end of the row's name, away from the arrow that only expands it
+            for (auto* row : namedAll(h.window, "folderRow")) if (QDir::cleanPath(row->property("path").toString()) == QDir::cleanPath(south)) return row->mapToScene(QPointF(row->width() - 24, row->height() / 2)).toPoint();
+            return QPoint(-1, -1);
+        };
+        QPoint last;
+        QTRY_VERIFY_WITH_TIMEOUT([&] { // in view, and still
+            QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, rowOf(south)), Q_ARG(int, 1 /* ListView.Center */));
+            const auto now = spot(); const bool still = now == last && inScene(list).contains(now); last = now; return still;
+        }(), kWait);
+        QTest::mouseClick(h.window, Qt::LeftButton, {}, last);
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.fileName() == "IMG_20260412_153001.png", kWait);
         const QString after = h.window->property("focusRegion").toString() == "tree" ? "south" : "IMG_20260412_153001.png";
-        NAMED(h, after, "after a click in the tree"); QCOMPARE(taken(h), QStringList{after});
+        QTRY_COMPARE_WITH_TIMEOUT(named(h.window, "topBarTitle")->property("text").toString(), after, 10000); // a tab has the folder's name too
+        QCOMPARE(icons(), after == "south" ? 1 : 0); QCOMPARE(taken(h), QStringList{after});
         h.viewer.trigger("view-grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode") && h.fileGrid.count() == 1 && h.window->property("focusRegion").toString() == "grid", kWait);
         NAMED(h, "IMG_20260412_153001.png", "keys in the grid"); QCOMPARE(icons(), 0);
         focusCanvas(h);

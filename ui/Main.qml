@@ -959,16 +959,17 @@ ApplicationWindow {
     component NameLabel: Label {
         id: nameLabel
         property bool folder: false
-        readonly property real iconRoom: folder ? Theme.iconSize + Theme.gapXs : 0
+        readonly property bool marked: folder && text.length > 0
+        readonly property real iconRoom: marked ? Theme.iconSize + Theme.gapXs : 0
         readonly property real textLeft: leftPadding + (width - leftPadding - rightPadding - contentWidth) * (effectiveHorizontalAlignment === Text.AlignHCenter ? 0.5 : effectiveHorizontalAlignment === Text.AlignRight ? 1 : 0)
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
         leftPadding: app.rtl ? 0 : iconRoom
         rightPadding: app.rtl ? iconRoom : 0
-        Accessible.name: folder ? qsTr("Folder %1").arg(text) : text
+        Accessible.name: marked ? qsTr("Folder %1").arg(text) : text
         UiIcon {
             objectName: "nameFolderIcon"
-            visible: nameLabel.folder
+            visible: nameLabel.marked
             name: "folder"
             color: nameLabel.color
             x: app.rtl ? nameLabel.textLeft + nameLabel.contentWidth + Theme.gapXs : nameLabel.textLeft - nameLabel.iconRoom
@@ -1754,10 +1755,11 @@ ApplicationWindow {
             if (paneLayout.locked) need += Theme.controlHeight + gap
             return topbarScroll.availableWidth - need
         }
+        readonly property real otherTabRoom: tabbed ? tabRoom + Theme.gapXxs : 0 // Sort and "Show frame" go before the tab beside the one that names the file
         readonly property real fitBudget: modeSpace - (app.modeCompact ? modeMenuButton.implicitWidth : modeSelector.implicitWidth) - barGridtopbar.columnSpacing
-        readonly property bool fitSort: !horizontalBar || yieldLevel === 0 && fitBudget >= sortButton.implicitWidth + barGridtopbar.columnSpacing
+        readonly property bool fitSort: !horizontalBar || yieldLevel === 0 && fitBudget - otherTabRoom >= sortButton.implicitWidth + barGridtopbar.columnSpacing
         readonly property real afterSort: fitBudget - (fitSort ? sortButton.implicitWidth + barGridtopbar.columnSpacing : 0)
-        readonly property bool fitShowFrame: !horizontalBar || yieldLevel === 0 && afterSort >= showFrameButton.implicitWidth + barGridtopbar.columnSpacing
+        readonly property bool fitShowFrame: !horizontalBar || yieldLevel === 0 && afterSort - otherTabRoom >= showFrameButton.implicitWidth + barGridtopbar.columnSpacing
         readonly property real afterShowFrame: afterSort - (app.frameless && fitShowFrame ? showFrameButton.implicitWidth + barGridtopbar.columnSpacing : 0)
         // TAB-FILE-NAME: once Sort and "Show frame" are gone the open file's name still needs its room, down to the smallest window and up
         // to the largest text. 1: the labelled buttons become icons. 2: so does the view menu, and the brand mark, New tab and the active
@@ -1962,7 +1964,8 @@ ApplicationWindow {
                 // its close button is always scrolled into view. The New tab button sits outside the scrolling part.
                 // A tab plus its close button always fits the strip, down to the narrowest window (R3-N1).
                 // The active tab that names the file leaves room for one more tab while the name stays readable.
-                readonly property real namedWidth: width - (topPanel.yieldLevel > 1 ? 0 : Theme.controlHeight)
+                readonly property real closeRoom: topPanel.yieldLevel > 1 ? 0 : Theme.controlHeight
+                readonly property real namedWidth: width - closeRoom
                 readonly property real tabRoomLeft: topPanel.tabRoom + Theme.gapXxs
                 // That tab stays in view however the strip is scrolled, at the side it would leave by, and is no wider than the name
                 // needs meanwhile, so that the others show beside it.
@@ -1970,6 +1973,10 @@ ApplicationWindow {
                 property int focusedTab: -1
                 readonly property bool browsing: topPanel.nameInTab && (scrolled || (focusedTab >= 0 && focusedTab !== viewer.activeTab))
                 onBrowsingChanged: Qt.callLater(revealActive)
+                // A bar too narrow for the name and another tab gives the tab with the keys the strip; the status bar names the file meanwhile.
+                readonly property real otherCap: width - namedMinimum - 2 * closeRoom - Theme.gapXxs // for the label of a tab beside the name
+                readonly property bool nameAway: topPanel.nameInTab && focusedTab >= 0 && focusedTab !== viewer.activeTab && otherCap < 2 * Theme.controlHeight
+                onNameAwayChanged: Qt.callLater(revealActive)
                 onMovementStarted: scrolled = true
                 HoverHandler { parent: tabStrip; onHoveredChanged: if (!hovered) tabStrip.scrolled = false }
                 readonly property real namedMinimum: topPanel.nameMinimum + 2 * Theme.gapMd
@@ -1977,7 +1984,7 @@ ApplicationWindow {
                 function reveal(item) {
                     if (!item || width <= 0) return
                     const left = item.x, right = item.x + item.width
-                    const named = topPanel.nameInTab ? tabRepeater.itemAt(viewer.activeTab) : null
+                    const named = topPanel.nameInTab && !nameAway ? tabRepeater.itemAt(viewer.activeTab) : null
                     if (named && named !== item) { // at the side that the named tab doesn't cover
                         contentX = Math.max(0, left < named.x ? left : right - width)
                         return
@@ -2031,9 +2038,9 @@ ApplicationWindow {
                             UiButton {
                                 id: tabButton
                                 objectName: "tab-" + index
-                                readonly property bool namesFile: topPanel.nameInTab && modelData.active && topPanel.shownFile.length > 0
+                                readonly property bool namesFile: topPanel.nameInTab && !tabStrip.nameAway && modelData.active && topPanel.shownFile.length > 0
                                 text: modelData.title
-                                width: namesFile ? tabStrip.tabCap : Math.min(implicitWidth, topPanel.nameInTab ? Theme.controlHeight * 3 : tabStrip.tabCap)
+                                width: namesFile ? tabStrip.tabCap : Math.min(implicitWidth, !topPanel.nameInTab ? tabStrip.tabCap : tabStrip.nameAway ? Math.min(Theme.controlHeight * 3, tabStrip.width - tabStrip.closeRoom) : Math.max(Theme.controlHeight * 2, Math.min(Theme.controlHeight * 3, tabStrip.otherCap)))
                                 // The label elides inside the capped width (a layout would not shrink it); the natural width
                                 // still comes from the text, so a short name keeps a short tab.
                                 contentItem: Item {
@@ -2052,6 +2059,7 @@ ApplicationWindow {
                                     }
                                 }
                                 selected: modelData.active
+                                Rectangle { z: -1; anchors.fill: parent; visible: pinned !== 0; color: Theme.surface } // over the tabs behind it
                                 tip: namesFile ? topPanel.shownFile + "\n" + modelData.folder : modelData.folder
                                 Accessible.description: !namesFile ? "" : topPanel.shownFolder ? qsTr("Folder %1").arg(topPanel.shownFile) : topPanel.shownFile
                                 Accessible.role: Accessible.PageTab
@@ -2318,14 +2326,14 @@ ApplicationWindow {
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("Waiting for the next key after %1. Escape cancels.").arg(app.chordFirst)
             }
-            NameLabel { // the bar's flexible space; it names the open file when the layout hides the top bar, which does it otherwise
+            NameLabel { // the bar's flexible space; it names the file when the top bar is hidden or has no room for the name
                 id: statusTitle
                 objectName: "statusBarTitle"
                 Layout.fillWidth: true
                 Layout.minimumWidth: barGridstatusbar.naming ? topPanel.nameMinimum : 0
                 Layout.preferredHeight: text.length ? implicitHeight : 0
                 Layout.leftMargin: text.length ? Theme.gapSm : 0
-                text: paneLayout.panes.topbar.visible || app.frameless ? "" : topPanel.shownFile
+                text: (paneLayout.panes.topbar.visible || app.frameless) && !tabStrip.nameAway ? "" : topPanel.shownFile
                 folder: topPanel.shownFolder
                 horizontalAlignment: Text.AlignLeft
                 verticalAlignment: Text.AlignVCenter
