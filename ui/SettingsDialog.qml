@@ -858,14 +858,35 @@ UiDialog {
                                     onClicked: dialog.run(commandRow.commandId)
                                     Keys.onUpPressed: commandRow.step(-1)
                                     Keys.onDownPressed: commandRow.step(1)
-                                }
-                                Label {
-                                    textFormat: Text.PlainText
-                                    visible: commandRow.reason.length > 0
-                                    text: commandRow.reason
-                                    color: Theme.muted
-                                    font.pixelSize: Theme.textSmall
-                                    Accessible.ignored: true // already the button's description
+                                    // The name wraps, and the reason goes under it where both do not fit side by side: a
+                                    // narrow window or large text must not hide which command is marked.
+                                    implicitHeight: Math.max(Theme.controlHeight, implicitContentHeight + 2 * Theme.gapXs)
+                                    contentItem: GridLayout {
+                                        columns: nameLabel.implicitWidth + reasonLabel.implicitWidth + columnSpacing <= runButton.availableWidth ? 2 : 1
+                                        columnSpacing: Theme.gapSm
+                                        rowSpacing: 0
+                                        Label {
+                                            id: nameLabel
+                                            textFormat: Text.PlainText
+                                            text: runButton.text
+                                            font: runButton.font
+                                            color: runButton.foreground
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                            Accessible.ignored: true // the row's own name
+                                        }
+                                        Label {
+                                            id: reasonLabel
+                                            textFormat: Text.PlainText
+                                            visible: text.length > 0
+                                            text: commandRow.reason
+                                            color: Theme.muted
+                                            font.pixelSize: Theme.textSmall
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: parent.columns === 1
+                                            Accessible.ignored: true // already the row's description
+                                        }
+                                    }
                                 }
                                 // F051: press the keys to record; a refused shortcut explains why and nothing is saved.
                                 ShortcutRecorder {

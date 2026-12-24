@@ -91,7 +91,7 @@ private slots:
         Harness h; QVERIFY(h.window); h.window->resize(1180, 780); QVERIFY(activate(h));
         QVERIFY(openList(h));
         const QString orientation = h.layout.centerSplit().value("orientation").toString();
-        const auto tabs = h.viewer.tabs().size();
+        QCOMPARE(h.viewer.tabs().size(), 0);                                  // no tabs yet: the first new tab makes two
         type(h, "tab");
         QTRY_VERIFY_WITH_TIMEOUT(rows(h).size() > 1 && rows(h).size() < 20, kWait);
         shot(h, "tab-dark");
@@ -103,7 +103,7 @@ private slots:
         QVERIFY(!second->state().selected);
         press(h, Qt::Key_Return);
         QVERIFY(closed(h));
-        QCOMPARE(h.viewer.tabs().size(), tabs + 1);
+        QCOMPARE(h.viewer.tabs().size(), 2);
         QCOMPARE(h.layout.centerSplit().value("orientation").toString(), orientation);
     }
     void downThenEnterRunsTheSecondRow() {
@@ -126,7 +126,6 @@ private slots:
         QVERIFY(openList(h));
         const QStringList registry = ids(h);
         QCOMPARE(registry.size(), h.viewer.commands().size());                // no query: everything, in the registry's order
-        QCOMPARE(marked(h), QStringList{registry.first()});
         struct Case { const char* query; QStringList first; const char* why; };
         const QList<Case> cases{
             {"copy file", {"copy-file", "copy-path", "copy-selection"}, "exact, prefix, letters in order"},
@@ -144,6 +143,8 @@ private slots:
             if (marked(h) != c.first.mid(0, 1)) problems << QString("\"%1\" marks: %2").arg(c.query, marked(h).join(", "));
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+        setQuery(h, "");
+        QCOMPARE(marked(h), QStringList{registry.first()});
     }
     // Enter belongs to the text as it is now, not to an earlier query or highlight, even with no frame in between.
     void typingMovesTheHighlightBackToTheBestMatch() {
@@ -269,12 +270,11 @@ private slots:
         QVERIFY(row->parent()); QCOMPARE(row->parent()->role(), QAccessible::List);
         // Its default action runs the command, once.
         setQuery(h, "new tab");
-        const auto tabs = h.viewer.tabs().size();
         auto* newTab = QAccessible::queryAccessibleInterface(rows(h).first().button); QVERIFY(newTab && newTab->actionInterface());
         QVERIFY(newTab->actionInterface()->actionNames().contains(QAccessibleActionInterface::pressAction()));
         newTab->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
         QVERIFY(closed(h));
-        QCOMPARE(h.viewer.tabs().size(), tabs + 1);
+        QCOMPARE(h.viewer.tabs().size(), 2);
     }
     // The field stays in sight and the list scrolls with the highlight, in small and large windows and at every text size.
     void theHighlightStaysInView() {
@@ -302,6 +302,41 @@ private slots:
             for (int i = 0; i < 20; ++i) press(h, Qt::Key_Up);                // and at the first
             QCOMPARE(marked(h), ids(h, 1));
             check("first");
+            press(h, Qt::Key_Escape); QVERIFY(closed(h));
+        }
+        h.viewer.setTextScale(1.0);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+    // The marked row can be read to its end: the whole name, and the reason when it cannot run now.
+    void aLongNameAndItsReasonAreNotCutOff() {
+        Harness h; QVERIFY(h.window); QVERIFY(activate(h));
+        h.viewer.trigger("view-grid");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), kWait);
+        QStringList problems;
+        for (const QSize size : {QSize(1180, 780), QSize(540, 360)}) for (const qreal scale : {1.0, 2.0}) {
+            h.window->resize(size); h.viewer.setTextScale(scale);
+            QVERIFY(openList(h));
+            type(h, "pin this");
+            QCOMPARE(ids(h, 1), QStringList{"reference-pin"});
+            const auto problem = [&] {
+                const Row row = rows(h).first();
+                QStringList texts;
+                QList<QQuickItem*> pending{row.item};
+                while (!pending.isEmpty()) {
+                    auto* item = pending.takeFirst();
+                    if (!item->isVisible() || item->objectName().startsWith("shortcutRecorder-")) continue;
+                    pending << item->childItems();
+                    if (!item->property("truncated").isValid() || item->property("text").toString().isEmpty()) continue;
+                    texts << item->property("text").toString();
+                    if (item->property("truncated").toBool() || item->property("contentWidth").toReal() > item->width() + 0.5
+                        || !row.button->contains(item->mapToItem(row.button, QPointF(0, 0))) || !row.button->contains(item->mapToItem(row.button, QPointF(1, item->height()))))
+                        return "cut off: " + texts.last();
+                }
+                return texts == QStringList{"Pin this photo in a reference window", "Not in grid view"} ? QString() : "shows: " + texts.join(" | ");
+            };
+            if (!QTest::qWaitFor([&] { return problem().isEmpty(); }, kWait)) problems << QString("%1 px at %2%: ").arg(size.width()).arg(int(scale * 100)) + problem();
+            if (!QTest::qWaitFor([&] { return markedRowInView(h); }, kWait)) problems << QString("%1 px at %2%: out of view").arg(size.width()).arg(int(scale * 100));
+            shot(h, QString("long-%1-%2").arg(size.width()).arg(int(scale * 100)));
             press(h, Qt::Key_Escape); QVERIFY(closed(h));
         }
         h.viewer.setTextScale(1.0);
