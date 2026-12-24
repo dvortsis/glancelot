@@ -4,6 +4,7 @@
 - **PR:** [dvortsis/glancelot#91](https://github.com/dvortsis/glancelot/pull/91), `claude/open-filter-strings`
 - **Base:** `03906e63a3ed10be4b44ec7eb5c38afbd370fcf1`
 - **Head:** `4a4f500ca510574137d356bd8e5d95bb9a3b1ec0`
+- **Later head:** `3c960d147561e5ce9db128ada0782f121551a535`, also APPROVED: see [Second round](#second-round)
 - **Built and tested at:** `2efe31c34370b16c9cf970fec26d48c02f055a1c`. `git diff --stat 2efe31c3 4a4f500c` lists only `docs/handoff/OPEN-FILTER-STRINGS-HANDOFF.md`, so the results hold for the head
 - **Reviewer:** fresh session, did not work on the packet. December 23, 2026, Windows 11, Qt 6.8.3, MSVC 2022
 
@@ -130,3 +131,23 @@ No hidden conflict in meaning was found. PR 85 opens more variants of formats al
 - A real screen reader.
 - `diagnostics`, `xmp_engine`, `failed_open_ui` and `recovery_startup` were not run in this review. The handoff reports passes for all but `xmp_engine`, which it doesn't mention.
 - The merged trees were not built.
+
+## Second round
+
+**APPROVED** on `3c960d147561e5ce9db128ada0782f121551a535`. The diff `4a4f500c..3c960d14` was read; nothing was built or run, because a full gate was running. The test results named here are the author's, from the handoff.
+
+- **Hint:** the text is the one suggested in note 1, which the first round measured at one line. The catalog entry equals the output of `pseudolocalize.py` for the new sentence, and the old entry is gone.
+- **Mascot, 72 instead of 96 pixels in windows less than 480 high:** the arithmetic holds. The block is centred on y = 180. With one line of hint it was 286 high, from 37 to 323; the first round measured the hint's bottom at 322.4. With 24 less it is 262 high, from 49 to 311, between bars at 48 and 312. One pixel is left on each side. Windows of 480 and more keep 144 pixels.
+- **Notice:** 60 ms a character, at least four seconds. `showNotice()` sets the text before it restarts the timer, so the new time counts. For the test's notice of 116 characters that is 6,960 ms, as the author's output says.
+- **Comment on the separate lists:** the three tests it names exist and compare those lists.
+- **`docs/contracts/CAPABILITY.md`** is right now. `README.md` on `main` already names all the formats, so note 4 is settled.
+- **Tests:** `theEmptyStateFitsTheSmallestWindow` waits with a deadline and has no fixed sleep. The author shows it failing with the old text, and with the new text and the old mascot; the timer check fails with the old time. `exampleProblem()` no longer asks for "a photo", which the new hint doesn't say.
+
+Not blocking, and no worse than on the base:
+
+- At 125% and 150% text the hint is still partly hidden at 540 by 360, as the handoff says.
+- With large targets on, the bars are 60 pixels high and the button 44, so by the same arithmetic the block (274) doesn't fit between them (240).
+
+`git merge-tree` with today's heads: PRs 85 (`4196be2e`) and 69 (`827a882f`) conflict in the include lines of `CMakeLists.txt` only. PR 78 (`791c7420`) and batch 10 (`0b3bdfe5`) merge cleanly.
+
+**Unverified:** this commit was not run by the reviewer. On Linux the one-pixel margin has not been measured; the hosted Linux run of the new test will show it.
