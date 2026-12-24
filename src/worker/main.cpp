@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
     QImageReader::setAllocationLimit(256);
     QImageReader reader;
     reader.setAutoTransform(true);
-    if (!glancelot::detail::selectFormat(reader, source)) return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, and TGA images.");
+    if (!glancelot::detail::selectFormat(reader, source)) return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
     const QSize size = reader.size();
     if (!size.isValid() || size.width() > 32768 || size.height() > 32768) return fail("Invalid or unsupported image dimensions.");
     const qint64 capacity = qint64(size.width()) * size.height() * 4;

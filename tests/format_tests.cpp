@@ -270,6 +270,12 @@ private slots:
     void testDamagedIcon_data();
     void testDamagedIcon();
     void testIconCutAnywhere();
+    void testCutShortIcon_data();
+    void testCutShortIcon();
+    void testIconThatChangesWhileItIsRead();
+    void testIconIsNeverTurned();
+    void testIconLimits();
+    void testIconWithDamagedPixels();
     void testCutShortBitmap_data();
     void testCutShortBitmap();
     void testBitmapOverSizeLimit();
@@ -835,6 +841,9 @@ void FormatTests::testDamagedIcon_data() {
     QTest::newRow("bitmap: deeper than its pixels") << bitmap(14, 32, 2);
     QTest::newRow("bitmap: compressed") << bitmap(16, 1, 4);
     QTest::newRow("bitmap: another header") << bitmap(0, 124, 4);
+    const Icon noise{QByteArray(4096, '\xAA'), {16, 16}};
+    QTest::newRow("a small picture that doesn't say its size") << iconFile({bitmapIcon({48, 48}), noise});
+    QTest::newRow("16 bits beside 8 bits") << iconFile({bitmapIcon({32, 32}, 8), bitmapIcon({32, 32}, 16)});
     QTest::newRow("noise") << iconFile({{QByteArray(4096, '\xAA'), {256, 256}}});
 }
 
@@ -882,6 +891,155 @@ void FormatTests::testIconCutAnywhere() {
             bytes[at] = value;
             QVERIFY2(check(bytes), qPrintable(QString::number(at)));
         }
+}
+
+void FormatTests::testCutShortIcon_data() {
+    QTest::addColumn<QByteArray>("bytes");
+    QTest::addColumn<bool>("decode"); // in the decoder too, which takes a process for each file
+    const Icon whole = bitmapIcon({32, 32});
+    const auto rows = [](const char* name, const Icon& other, const Icon& cut) {
+        const QByteArray bytes = iconFile({other, cut});
+        const qsizetype start = bytes.size() - cut.data.size();
+        for (const bool first : {false, true}) {
+            QByteArray file = bytes; // the cut picture is the last in the file, and the first or last in its directory
+            if (first) file.replace(6, 32, bytes.mid(22, 16) + bytes.mid(6, 16));
+            const char* place = first ? "first" : "last";
+            QTest::addRow("%s, %s, without its end", name, place) << file.chopped(100) << true;
+            QTest::addRow("%s, %s, header only", name, place) << file.first(start + 40) << false;
+            QTest::addRow("%s, %s, part of its header", name, place) << file.first(start + 20) << false;
+        }
+    };
+    // The directory gives them as smaller than the whole picture, or as no larger.
+    rows("8 bits", whole, {iconBitmap(iconPicture({48, 48}, 8), 8), {16, 16}, 8});
+    rows("32 bits", whole, {iconBitmap(iconPicture({48, 48}), 32), {16, 16}});
+    rows("PNG", whole, {pngOf(iconPicture({48, 48})), {16, 16}});
+    rows("PNG of 400 by 300", pngIcon({256, 256}), {pngOf(iconPicture({400, 300})), {256, 256}});
+    rows("same size, more colours", bitmapIcon({32, 32}, 4), whole);
+}
+
+// The largest picture is known by its own header, and no other one takes its place.
+void FormatTests::testCutShortIcon() {
+    QFETCH(QByteArray, bytes);
+    QFETCH(bool, decode);
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("short.ico"));
+    QVERIFY(writeFile(path, bytes));
+    const QImage shown = readInViewer(path);
+    QVERIFY2(shown.isNull(), qPrintable(QStringLiteral("%1 by %2").arg(shown.width()).arg(shown.height())));
+    const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
+    QVERIFY(record.displayWidth <= 0 && record.displayHeight <= 0);
+    if (!decode) return;
+    const auto photo = decodePhoto(path);
+    QVERIFY(photo.second.isNull() && !photo.first.value("error").toString().isEmpty());
+    QVERIFY(decodeThumbnail(path).second.isNull());
+}
+
+namespace {
+// A file that another program makes shorter after some reads.
+class ShrinkingFile final : public QBuffer {
+public:
+    ShrinkingFile(const QByteArray& bytes, int reads, qint64 end) : m_reads(reads), m_end(end) {
+        setData(bytes);
+        open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+    }
+    qint64 size() const override { return m_reads < 0 ? (std::min)(m_end, QBuffer::size()) : QBuffer::size(); }
+
+protected:
+    qint64 readData(char* data, qint64 most) override {
+        --m_reads;
+        return m_reads < 0 && pos() >= m_end ? 0 : QBuffer::readData(data, m_reads < 0 ? (std::min)(most, m_end - pos()) : most);
+    }
+
+private:
+    int m_reads;
+    qint64 m_end;
+};
+} // namespace
+
+// The whole picture or none.
+void FormatTests::testIconThatChangesWhileItIsRead() {
+    for (const Icon& largest : {bitmapIcon({48, 48}, 8), bitmapIcon({48, 48}), pngIcon({48, 48}), pngIcon({300, 200})}) {
+        const QByteArray bytes = iconFile({bitmapIcon({16, 16}), largest});
+        QByteArray copy = bytes;
+        QBuffer whole(&copy);
+        QVERIFY(whole.open(QIODevice::ReadOnly));
+        const auto expected = glancelot::detail::largestIconPicture(whole);
+        QVERIFY(expected);
+        const qint64 start = bytes.size() - largest.data.size();
+        int refused = 0;
+        for (int reads = 0; reads < 10; ++reads)
+            for (const qint64 end : {qint64(0), qint64(5), qint64(30), start, start + 20, start + 40, start + 60, bytes.size() - 1}) {
+                ShrinkingFile file(bytes, reads, end);
+                const auto picture = glancelot::detail::largestIconPicture(file);
+                refused += !picture;
+                QVERIFY2(!picture || (picture->format == expected->format && picture->bytes == expected->bytes),
+                         qPrintable(QStringLiteral("%1 reads, then %2 bytes").arg(reads).arg(end)));
+            }
+        QVERIFY(refused > 0 && refused < 80); // it changed in time, and too late
+    }
+}
+
+// An orientation in the EXIF data of a PNG picture means nothing in an icon, whatever the picture's size.
+void FormatTests::testIconIsNeverTurned() {
+    QByteArray chunk("eXIfMM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0", 30);
+    quint32 sum = 0xFFFFFFFF;
+    for (const char c : std::as_const(chunk)) {
+        sum ^= uchar(c);
+        for (int n = 0; n < 8; ++n) sum = sum & 1 ? sum >> 1 ^ 0xEDB88320 : sum >> 1;
+    }
+    QByteArray length(4, '\0'), check(4, '\0');
+    qToBigEndian<quint32>(chunk.size() - 4, length.data());
+    qToBigEndian<quint32>(~sum, check.data());
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("turned.ico"));
+    for (const QSize size : {QSize(200, 100), QSize(300, 150)}) {
+        const QByteArray plain = pngOf(iconPicture(size)), end = plain.last(12);
+        for (const QByteArray& png : {plain.first(33) + length + chunk + check + plain.sliced(33), plain.chopped(12) + length + chunk + check + end}) {
+            const QByteArray bytes = iconFile({{png, size}});
+            QVERIFY(writeFile(path, bytes));
+            QCOMPARE(firstDifference(decodePhoto(path).second, iconPicture(size)), QString());
+            const QSize thumbnail = decodeThumbnail(path).second.size();
+            QVERIFY(thumbnail.width() == 2 * thumbnail.height());
+            const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
+            QCOMPARE(QSize(record.displayWidth, record.displayHeight), size);
+            QCOMPARE(record.orientationCode, 1);
+            QByteArray copy = bytes;
+            QBuffer file(&copy);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const auto picture = glancelot::detail::largestIconPicture(file);
+            QVERIFY(picture && !picture->bytes.contains("eXIf")); // no reader can turn it
+        }
+    }
+}
+
+void FormatTests::testIconLimits() {
+    const auto opens = [](QByteArray bytes) {
+        QBuffer file(&bytes);
+        return file.open(QIODevice::ReadOnly) && glancelot::detail::largestIconPicture(file).has_value();
+    };
+    const Icon tiny = bitmapIcon({2, 2}, 1);
+    QVERIFY(opens(iconFile(QList<Icon>(1024, tiny))));
+    QVERIFY(!opens(iconFile(QList<Icon>(1025, tiny))));
+    Icon padded = pngIcon({300, 300});
+    padded.data.resize(16 << 20, '\0');
+    QVERIFY(opens(iconFile({padded})));
+    padded.data.append('\0');
+    QVERIFY(!opens(iconFile({tiny, padded})));
+}
+
+// The file is whole, but not the pixels of its largest picture.
+void FormatTests::testIconWithDamagedPixels() {
+    const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("pixels.ico"));
+    for (const QSize size : {QSize(64, 64), QSize(300, 300)}) {
+        Icon damaged = pngIcon(size);
+        const qsizetype middle = damaged.data.indexOf("IDAT") + 44;
+        damaged.data[middle] = char(damaged.data[middle] ^ 0x55);
+        QVERIFY(writeFile(path, iconFile({bitmapIcon({16, 16}), damaged})));
+        const auto photo = decodePhoto(path);
+        QVERIFY2(photo.second.isNull(), qPrintable(QStringLiteral("%1 by %2").arg(photo.second.width()).arg(photo.second.height())));
+        const QString error = photo.first.value("error").toString();
+        QVERIFY2(error.startsWith("Image decode failed"), qPrintable(error)); // "This photo is damaged or incomplete"
+        QVERIFY(decodeThumbnail(path).second.isNull());
+        QVERIFY(readInViewer(path).isNull());
+    }
 }
 
 void FormatTests::testCutShortBitmap_data() {

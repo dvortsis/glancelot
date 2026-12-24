@@ -91,7 +91,7 @@ More about these formats:
 - **TIFF:** read by Qt's plugin, built with libtiff 4.7.2 (`cmake/TiffPlugin.cmake`). JPEG-compressed TIFF is not supported. Pages have no invented timing (`AnimationTests::testMultipageTiffNavigation`).
 - **TGA:** the file needs the version 2 footer. RLE, grey, colour-mapped, right-to-left, interleaved and premultiplied files, and files with an image ID, are refused (`FormatTests::testTgaRefused`).
 - **Playback:** speed from 0.1x to 4x, loop and frame stepping (`tests/animation_tests.cpp`).
-- **ICO:** the viewer, the thumbnail and the information panel all use the largest picture in the file. If that picture is damaged, the file doesn't open (`FormatTests::testDamagedIcon`). Icons with 16 bits per pixel are refused.
+- **ICO:** the viewer, the thumbnail and the information panel all use the largest picture in the file. If that picture is damaged, or one of the pictures doesn't say how large it is, the file doesn't open (`FormatTests::testDamagedIcon`, `FormatTests::testCutShortIcon`). A picture is never turned by EXIF data. Not supported: a largest picture with 16 bits per pixel, more than 1,024 pictures, and a picture that takes more than 16 MB in the file.
 - **WBMP and CUR** (`.wbmp`, `.cur`) are not supported: they do not appear in folders, the grid or the filmstrip.
 - **HEIC, AVIF, JPEG XL, QOI, EXR, PSD, archives and video** are not implemented (FMT-04, FMT-05 and later rows in REQUIREMENTS.md).
 
