@@ -490,7 +490,7 @@ struct ViewerController::Private {
                         const bool background=shown;
                         const auto copying=copyRequest; // the same photo: a copy that waits for it still does
                         const auto refresh=[this,token=generation,background] {
-                            if(token!=generation||decodeClient.active())return;
+                            if(token!=generation||decoding())return;
                             quietDecode=background;decode(path,token);
                         };
                         cacheReuseAllowed=false;
@@ -759,6 +759,8 @@ struct ViewerController::Private {
         const qint64 held=scheduler.admittedBytes()-returning,limit=scheduler.memoryLimit();
         return limit<=0||held<=0||held+probedBytes<=limit;
     }
+    // A decode of the photo on screen runs, or waits for memory. Nothing else may start in its place.
+    bool decoding() const { return decodeClient.active()||afterEnding; }
     // The decode that waits is over: its photo was left, or is being decoded again.
     void stopWaiting() { endingWait.stop();afterEnding={}; }
     // Stops a decoder. Every stop goes through here, so that the shares that come back are known.
@@ -801,7 +803,7 @@ struct ViewerController::Private {
     }
 
     void startPrefetch(const QString& file, quint64 token) {
-        if (loading || refinementPending || afterEnding || decodeClient.active() || fullClient.active() || heldClient.active() || prefetchClient.active()) return;
+        if (loading || refinementPending || decoding() || fullClient.active() || heldClient.active() || prefetchClient.active()) return;
         if (!IoScheduler::instance().isPrefetchPermitted(file)) return;
         const auto key = wholeKey(file);
         glancelot::detail::DecodeClient::Request request{file,token,JobPriority::Prefetch};
@@ -874,7 +876,7 @@ struct ViewerController::Private {
             futureWatcher->deleteLater();
             lookaheadBusy=false;
             notifyLookaheadState();
-            if(!cancelToken.stop_requested()&&token==lookaheadGeneration&&result&&!result->empty()&&!loading&&!decodeClient.active()) {
+            if(!cancelToken.stop_requested()&&token==lookaheadGeneration&&result&&!result->empty()&&!loading&&!decoding()) {
                 const QString targetPath=displayPath(*result);
                 lookaheadCandidate=targetPath;
                 if(!cache.contains(wholeKey(targetPath)))startPrefetch(targetPath,token);
@@ -1137,7 +1139,7 @@ struct ViewerController::Private {
         return quint64(whole.width())*quint64(whole.height())*4*kBuffers+quint64(image.sizeInBytes())<=allowance;
     }
     bool retryDetail() {
-        if(!detailRefused||loading||afterEnding||decodeClient.active())return false;
+        if(!detailRefused||loading||decoding())return false;
         if(!wholeFits(shownSource,openAllowance()))return false;
         detailRefused=false;detailRetrying=refinementPending=true;detailRetry.stop();
         decode(path,generation,true,Step::Refine);
@@ -1152,7 +1154,7 @@ struct ViewerController::Private {
     static QString contentsOf(const QString& file,const glancelot::detail::DecodeClient::Result& result) {
         return contentsOf(file,result.sourceToken,result.message.value("fileStamp").toString());
     }
-    bool idle() const { return !loading&&!refinementPending&&!afterEnding&&!decodeClient.active()&&!fullClient.active(); }
+    bool idle() const { return !loading&&!refinementPending&&!decoding()&&!fullClient.active(); }
     // The photos that are held have changed, or their turn may have come.
     void heldChanged() {
         QMetaObject::invokeMethod(q,[this]{
@@ -1234,7 +1236,7 @@ struct ViewerController::Private {
         heldClient.start(std::move(request),std::move(handlers));
     }
     void afterHeld() {
-        if(loading||afterEnding||decodeClient.active()||fullClient.active()||heldClient.active())return;
+        if(loading||decoding()||fullClient.active()||heldClient.active())return;
         if(refinementPending)decode(path,generation,true,Step::Refine); // it may have waited for this memory
         else if(imageReady&&navigationReady)scheduleLookahead();
         else startHeld();
@@ -1260,12 +1262,12 @@ struct ViewerController::Private {
     // One decode at a time: the whole photo starts when the worker of the step before is gone.
     void continueInFull(Step step) {
         retire(decodeClient,[this,token=generation,step]{
-            if(token==generation&&!decodeClient.active()&&(step!=Step::Refine||refinementPending))decode(path,token,true,step);
+            if(token==generation&&!decoding()&&(step!=Step::Refine||refinementPending))decode(path,token,true,step);
         });
     }
     // Other jobs hold the memory that decodes share. Unlike too little free memory, that passes: go on as soon as one ends.
     void refineWhenAdmitted() {
-        const auto resume=[this,token=generation]{if(token==generation&&refinementPending&&!decodeClient.active())decode(path,token,true,Step::Refine);};
+        const auto resume=[this,token=generation]{if(token==generation&&refinementPending&&!decoding())decode(path,token,true,Step::Refine);};
         retire(decodeClient,[this,resume,token=generation]{ // this session's own lease is back by now, so it can't wake itself
             if(token!=generation)return;
             // Listen first: the last of the other jobs may end on its own thread between the two.
@@ -1400,7 +1402,7 @@ struct ViewerController::Private {
         } else if(shownGeneration!=token||image.isNull())currentSince.start();
         if(step==Step::Refine&&unsettledMs()>0) { // the Fit is on screen; wait to see whether the user stays
             QTimer::singleShot(unsettledMs(),q,[this,file,token]{
-                if(token==generation&&refinementPending&&!decodeClient.active())decode(file,token,true,Step::Refine);
+                if(token==generation&&refinementPending&&!decoding())decode(file,token,true,Step::Refine);
             });
             return;
         }
@@ -1468,7 +1470,7 @@ struct ViewerController::Private {
                 if(refine)retire(decodeClient,[this]{afterHeld();});
                 else {
                     retire(decodeClient);
-                    retire(heldClient,[this,token,file,step]{if(token==generation&&!decodeClient.active())decode(file,token,true,step);});
+                    retire(heldClient,[this,token,file,step]{if(token==generation&&!decoding())decode(file,token,true,step);});
                 }
                 return;
             }
@@ -1542,7 +1544,7 @@ struct ViewerController::Private {
             observe();notifyCacheChanged();emit q->imageChanged();emit q->stateChanged();
             if(token==generation)scheduleLookahead();
             if(token==generation)loadMetadata(path,token);
-            if(token==generation&&refinementPending&&!decodeClient.active())decode(file,token,true,Step::Refine);
+            if(token==generation&&refinementPending&&!decoding())decode(file,token,true,Step::Refine);
             else if(token==generation&&!refinementPending)finishCopy();
         };
         handlers.decoded=[this,token,key,refine,refresh](glancelot::detail::DecodeClient::Result result) {

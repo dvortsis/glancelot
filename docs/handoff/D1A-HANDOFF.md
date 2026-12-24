@@ -516,7 +516,7 @@ decode_tier_tests     Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 158
 
 ### After batch 9
 
-`main` with batch 9 (`f2a0a39`) is merged; the one conflict was two include lines in `CMakeLists.txt`, and both stay. So is **FAILED-OPEN-RACE (PR 84) at `0a04d83`, before its review was finished.** If that review asks for changes, they have to be merged here too.
+`main` with batch 9 (`f2a0a39`) is merged; the one conflict was two include lines in `CMakeLists.txt`, and both stay. So was FAILED-OPEN-RACE (PR 84) at `0a04d83`; its approved version came later, see "After batch 10".
 
 | Point | What was done |
 | --- | --- |
@@ -583,7 +583,33 @@ diagnostics_tests     Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 39
 - **61 MP in the 3840 view gains nothing from a shorter wait,** probably because both decodes together (242 + 39 MB) are over the 256 MiB limit, so they run one after the other. That is calculated, not looked at.
 - **These numbers don't depend on how a stopped decoder is waited for** (PR 84): each run opens one photo in a fresh viewer and never leaves it.
 
-**The tests were not run again after the change to 75 ms yet.** That comes with the merge of PR 84's second version.
+The tests were run again after the change to 75 ms: see "After batch 10".
+
+### After batch 10
+
+Merged, in this order:
+
+| What | Commit | Conflicts |
+| --- | --- | --- |
+| FAILED-OPEN-RACE (PR 84), approved | `6c9791ee451224d496dfea71cc72b4ebcc931349` | see the merge commit `34aaf901` |
+| Integration batch 10 | `0b3bdfe562ddb70904efe2b262b9fa841f5f04c6` | none |
+| FORMAT-GAPS (PR 85), approved | `4196be2e741d406d209cec57bbdaf22705d48918` | `src/worker/main.cpp`: this branch's structure, with PR 85's `failDecode()` and `detail::transformation()`. `docs/SUPPORTED-CAPABILITIES.md`: both sides |
+
+| Point | What was done |
+| --- | --- |
+| Every stop goes through `retire()`, and every decode ends the wait | As in PR 84, for all four clients. `cancel()` and `decode()` both call `stopWaiting()` |
+| A photo that waits counts as busy | `decoding()` says so in one place, and everything that starts a decode asks it |
+| Full detail refused for lack of room | It waits through `refineWhenAdmitted()`, without a limit and without a message |
+| A file that changes after its size is announced | The three failures behind the decode go through `failDecode()`, for images and RAW previews, in both steps |
+| The orientation of a PNG | Read with `detail::transformation()` before the size is announced, so both steps have it |
+
+New tests:
+
+| Test | What it covers |
+| --- | --- |
+| `aLateLookEndsTheWait` in `decode_tier_tests` | The watcher's first look comes while a photo waits, and it is read again. The old wait starts no second decoder |
+| `tiersShowTheSamePicture`, PNG with orientation 6 | Size, place and colour of a turned PNG in both steps |
+| `failedDecodeNamesTheNewRevision` in `fs_watch_tests`, "first step" rows | A file that is cut off, changed or not, in the first step too |
 
 ### Failure and cancellation cases covered
 

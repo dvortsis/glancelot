@@ -128,6 +128,18 @@ bool saveTurned(const QString& path,const QImage& image,QImageIOHandler::Transfo
     stream<<quint16(42)<<quint32(8)<<quint16(1)<<quint16(0x112)<<quint16(3)<<quint32(1)<<exif.value(turn.toInt())<<quint16(0)<<quint32(0);
     return write(path,jpeg.insert(2,app1))&&QImageReader(path).transformation()==turn;
 }
+// A PNG that says in an eXIf chunk that it is shown turned clockwise (orientation 6).
+bool saveTurnedPng(const QString& path,const QImage& image) {
+    QByteArray png;QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);
+    if(!image.save(&buffer,"PNG",70))return false;
+    QByteArray body;QDataStream data(&body,QIODevice::WriteOnly);
+    data.writeRawData("eXIfMM",6);data<<quint16(42)<<quint32(8)<<quint16(1)<<quint16(0x112)<<quint16(3)<<quint32(1)<<quint16(6)<<quint16(0)<<quint32(0);
+    quint32 crc=0xFFFFFFFF;
+    for(const char byte:std::as_const(body)) { crc^=uchar(byte);for(int bit=0;bit<8;++bit)crc=(crc>>1)^((crc&1)?0xEDB88320u:0u); }
+    QByteArray chunk;QDataStream stream(&chunk,QIODevice::WriteOnly);
+    stream<<quint32(body.size()-4);stream.writeRawData(body.constData(),int(body.size()));stream<<~crc;
+    return write(path,png.insert(33,chunk)); // behind the header
+}
 QByteArray rawFileWith(const QImage& preview) {
     QByteArray jpeg;QBuffer buffer(&jpeg);buffer.open(QIODevice::WriteOnly);preview.save(&buffer,"JPEG");buffer.close();
     if(jpeg.size()<1024)jpeg.append(QByteArray(1024-jpeg.size(),'\0'));
@@ -263,13 +275,14 @@ private slots:
         QTest::newRow("JPEG, orientation 6, Display P3")<<QByteArray("jpeg")<<QSize(4000,3000)<<true;
         QTest::newRow("JPEG, size not a multiple of 8")<<QByteArray("jpeg")<<QSize(3997,2999)<<false;
         QTest::newRow("PNG, untagged")<<QByteArray("png")<<QSize(4000,3000)<<false;
+        QTest::newRow("PNG, orientation 6, Display P3")<<QByteArray("png")<<QSize(4000,3000)<<true;
     }
     void tiersShowTheSamePicture() {
         QFETCH(QByteArray,format);QFETCH(QSize,size);QFETCH(bool,turnedAndTagged);
         QTemporaryDir dir;const auto path=dir.filePath("photo."+QString::fromLatin1(format));
         QImage picture=photo(size);
         if(turnedAndTagged)picture.setColorSpace(QColorSpace::DisplayP3);
-        QVERIFY(format=="png"?picture.save(path,"PNG",70):saveTurned(path,picture,turnedAndTagged?QImageIOHandler::TransformationRotate90:QImageIOHandler::TransformationNone));
+        QVERIFY(format=="png"?(turnedAndTagged?saveTurnedPng(path,picture):picture.save(path,"PNG",70)):saveTurned(path,picture,turnedAndTagged?QImageIOHandler::TransformationRotate90:QImageIOHandler::TransformationNone));
 
         const auto full=decodeWith({path}),fit=decodeWith({"--tier","fit","--edge","1024",path});
         QVERIFY2(!full.pixels.isNull(),qPrintable(full.last.value("error").toString()));
@@ -286,6 +299,10 @@ private slots:
         QCOMPARE(fit.pixels.width()<fit.pixels.height(),turnedAndTagged);
         QCOMPARE(fit.last.value("tagged").toBool(),turnedAndTagged);QCOMPARE(fit.last.value("color"),full.last.value("color"));
 
+        for(const auto& pixels:{full.pixels,fit.pixels}) { // the red patch is the first one, and turned clockwise it is on the right
+            const QColor first=pixels.pixelColor(turnedAndTagged?pixels.width()*5/6:pixels.width()/8,turnedAndTagged?pixels.height()/8:pixels.height()/6);
+            QVERIFY2(first.red()>200&&first.green()<60&&first.blue()<60,qPrintable(first.name()));
+        }
         const QImage reference=full.pixels.scaled(fit.pixels.size(),Qt::IgnoreAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_RGBA8888);
         const double difference=meanDifference(fit.pixels,reference);
         QVERIFY2(difference<=2.0,qPrintable(QString::number(difference)));
@@ -821,6 +838,39 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(bench.done("b.jpg"),qPrintable(bench.viewer->status()),kDeadline);
         QCOMPARE(bench.viewer->photo().pixels.size(),QSize(width,height));
         QCOMPARE(told.size(),first&&hangs?1:0);
+    }
+    // The watcher's first look comes while the photo waits, and it is read again, by now a small one that has room. The decoder
+    // it waited for ends after that. The old wait must be over, or it would start a second decoder over the running one.
+    void aLateLookEndsTheWait() {
+        Bench bench;DecodeLadder::instance().memoryLimit=40*quint64(DecodeClient::kMaxPixelBytes);
+        QVERIFY(QDir(bench.media.path()).mkdir("other"));
+        const auto folder=bench.path("other"),photo=folder+"/x.jpg";QVERIFY(write(photo,"generated x"));
+        const auto gate=std::make_shared<Gate>();holdFirstScan(bench.hooks,gate,folder);
+        const auto release=qScopeGuard([&]{gate->release=true;});
+        const QJsonObject held{{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",bench.control.filePath("never")}}}}}};
+        QVERIFY(bench.start(Bench::large({{"width",8000},{"height",6000},{"files",QJsonObject{{"a.jpg",held},{"x.jpg",QJsonObject{{"width",8192},{"height",8192},{"scales",false}}}}}})));
+        QStringList told;
+        connect(bench.viewer.get(),&ViewerController::viewCommand,this,[&](const QString& id){if(id.endsWith("-failed"))told<<id;});
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.viewer->fileCount()==3&&IoScheduler::instance().admittedBytes()>=qint64(8000)*6000*4,kDeadline);
+        const QPointer<QProcess> before=bench.workers.last();before->blockSignals(true);
+        const auto end=[&]{if(before&&before->signalsBlocked()){before->blockSignals(false);emit before->finished(9,QProcess::CrashExit);}};
+        const auto restore=qScopeGuard(end);
+        auto* limit=bench.viewer->findChild<QTimer*>("endingWait");QVERIFY(limit);
+        bench.viewer->open(photo);
+        QTRY_VERIFY_WITH_TIMEOUT(limit->isActive()&&!bench.decodeRunning(),kDeadline);
+        QVERIFY(gate->entered);
+        QVERIFY(bench.script(Bench::large({{"files",QJsonObject{{"x.jpg",QJsonObject{{"width",800},{"height",600},{"holdMarker",bench.control.filePath("go")}}}}}})));
+        const auto started=bench.workers.size();
+        gate->release=true;
+        QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()==started+1&&IoScheduler::instance().admittedBytes()==qint64(8000)*6000*4+800*600*4,kDeadline);
+        QVERIFY(!limit->isActive());QVERIFY(before);
+        end();
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().admittedBytes(),qint64(800)*600*4,kDeadline);
+        QVERIFY(write(bench.control.filePath("go"),"go"));
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.done("x.jpg"),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(bench.workers.size(),started+1);QCOMPARE(told,QStringList());
+        QCOMPARE(bench.viewer->photo().pixels.size(),QSize(800,600));
     }
     void aStepAwayStopsTheTierInHand_data() {
         QTest::addColumn<bool>("duringFull");QTest::newRow("during Fit")<<false;QTest::newRow("during Full")<<true;
