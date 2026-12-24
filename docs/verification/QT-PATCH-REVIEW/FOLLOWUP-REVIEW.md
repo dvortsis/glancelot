@@ -1,6 +1,8 @@
 # Review of the Qt patch review follow-up (PR 99)
 
-**Verdict: CHANGES REQUIRED.** Two statements are wrong as written, and each needs a one-line correction. Neither changes a result: all 16 closed rows hold.
+**Verdict: APPROVED at `96279c14`**, after the corrections in [Round 2](#round-2). Round 1, below, reviewed `630d7622`.
+
+**Round 1 verdict: CHANGES REQUIRED.** Two statements are wrong as written, and each needs a one-line correction. Neither changes a result: all 16 closed rows hold.
 
 - **Date:** December 23, 2026
 - **Reviewed:** `630d762251b460f0ac4196fa17495d3dd4546c3d` against `98fa2dcccabc80116ae14548e2b4ce872b60bd51` (`main`); one file, `docs/verification/QT-PATCH-REVIEW/README.md`
@@ -50,3 +52,19 @@ Both corrections are mechanical, so a look at the fix diff is enough to confirm 
 - The gate of batch 11, which was still open.
 - New rows other than those above, apart from a partial look at the libjpeg-turbo change log, and the severity scores of the older rows.
 - Web pages were read through a tool that summarizes them.
+
+## Round 2
+
+**Verdict: APPROVED.** December 23, 2026. Reviewed `630d762251b460f0ac4196fa17495d3dd4546c3d..96279c14a3b5c3c305926824ca6ec270fb80d988`: the README only, by the same reviewer, because the fix is mechanical. Reading only.
+
+| Change | Result |
+| --- | --- |
+| Finding 1, CVE-2026-124750 | Closed. The cell says 6.8.10, and the row names its source |
+| Finding 2, the 4.7.0 sentence | Closed. It now says that 4.7.0 lacks each of these fixes |
+| #663, `tif_dir.c:740-754` | Correct. 4.7.2 raises the count at line 754, after the allocation succeeded. 4.7.0 raises it at its line 726, before the allocation |
+| #698, `tif_lzw.c:733-736` | Correct. In 4.7.0 the same branch (lines 733-741) doesn't set the mark, and two other branches do (746 and 753) |
+| #755, `tif_dirinfo.c:649-651` | Correct. 4.7.0 returns at its lines 593-597 without resetting the count |
+| R1, second XML reader | Correct, and takes up the note from round 1 |
+| The plugin's source and `cmake/TiffPlugin.cmake` | Correct: that file states what it changes, from batch 11 on |
+
+No new findings. The limits under "Not verified" still apply.
