@@ -291,19 +291,20 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
         QFile source;
         const bool raw = detail::isRawFile(filePath);
         if (!raw) detail::openSharedRead(source, filePath);
+        QBuffer copy; // before the reader that may use it
         QImageReader reader;
         const bool readable = !raw && detail::selectFormat(reader, source);
         const QString fmt = readable ? QString::fromLatin1(reader.format()).toLower() : QString();
         const int count = readable ? reader.imageCount() : 0;
 
-        if (count <= 1) {
+        const auto showNothing = [&] {
             QMetaObject::invokeMethod(self.data(), [self, token]() {
                 if (!self || token != self->d->currentGeneration) return;
                 self->clear();
                 emit self->loaded(token);
             }, Qt::QueuedConnection);
-            return;
-        }
+        };
+        if (count <= 1) return showNothing();
 
         const bool isTiff = (fmt == "tiff" || fmt == "tif");
         const bool animated = !isTiff && (reader.supportsAnimation() || fmt == "gif" || fmt == "webp" || fmt == "png");
@@ -318,7 +319,8 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
             reader.jumpToImage(i);
             int delay = reader.nextImageDelay();
             if (i < predecodeCount) {
-                QImage frame = reader.read();
+                QImage frame = i == 0 ? detail::readFirstPicture(reader, copy) : reader.read();
+                if (!reader.device()) return showNothing(); // the file can't be read any more
                 if (!frame.isNull()) {
                     if (!frame.colorSpace().isValid()) frame.setColorSpace(QColorSpace::SRgb);
                     cache[i] = frame;

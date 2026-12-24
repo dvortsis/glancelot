@@ -1,0 +1,11 @@
+# READER-LIMITS: the bounded search for RAW previews, and the filled canvas of animated images.
+if(BUILD_TESTING)
+  qt_add_executable(reader_limits_tests tests/reader_limits_tests.cpp)
+  target_include_directories(reader_limits_tests PRIVATE include src/app)
+  target_compile_definitions(reader_limits_tests PRIVATE GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>")
+  target_link_libraries(reader_limits_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+  add_dependencies(reader_limits_tests glancelot-decoder)
+  add_test(NAME reader_limits COMMAND reader_limits_tests -o "${CMAKE_CURRENT_BINARY_DIR}/reader_limits-results.txt,txt" -o -,txt)
+  set_tests_properties(reader_limits PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+  glancelot_test_labels(reader_limits LABELS process)
+endif()
