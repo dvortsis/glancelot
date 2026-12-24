@@ -2543,7 +2543,7 @@ tasks:
     granted_files: ["docs/verification/FUZZ-LONG/*"]
   - id: MILESTONE-CHECK-FIX
     title: "Two blind spots of the milestone check, and its self-test in CI"
-    state: "ready"
+    state: "review"
     wave: 5
     owner: "lead"
     depends: []
