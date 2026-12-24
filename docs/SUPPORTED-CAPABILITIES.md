@@ -121,8 +121,8 @@ These features came with the October 2026 stack. Their corrections are done and 
 | --- | --- | --- |
 | Breadcrumbs and path completion (F002) | Path bar breadcrumbs, cancellable completion | — |
 | Zoom presets, zoom lock, navigator (F037) | 50/200/400% presets, keep zoom across photos | — |
-| Slideshow (F031) | Start/stop, faster/slower | — |
-| Reference window (F040) | Pin a photo in a separate window | — |
+| Slideshow (F031) | Start/stop, faster/slower | The timer doesn't wait for an animation to finish (E5) |
+| Reference window (F040) | Pin a photo in a separate window | No check yet for platforms that can't support it |
 | Focus mode and named layout presets (F049) | Hide bars and panels; cycle presets | — |
 | Details view in the grid (F009) | Details or thumbnails toggle | — |
 | Grid badges (F014) | File-type and failed-preview badges | Rating, dimension and quality badges not delivered |
@@ -186,7 +186,7 @@ See [DOCKER.md](DOCKER.md) for setup.
 - **One shared desktop.** All browser clients share one desktop and one viewer session. Browser file upload and drag-in are not implemented.
 - **Fixed desktop size.** The remote desktop has a fixed size (`GLANCELOT_DESKTOP_SIZE`, 560x400 to 3840x2160) and renders with Mesa software OpenGL. Physical-pixel zoom, colour accuracy and refresh rate are not meaningful through this route.
 - **WebP, TIFF and TGA.** The image includes Qt's `qtimageformats` module (EN-02); all three are tested in the Docker build. See [Image formats](#image-formats).
-- **Authentication.** Only classic VNC password authentication is offered. It does not encrypt traffic. The desktop is reachable from the same machine only by default; access from a network needs a reverse proxy with its own sign-in ([why](DOCKER.md#access-from-a-network)).
+- **Authentication.** Only classic VNC password authentication is offered. It does not encrypt traffic. The desktop is reachable from the same machine only by default (Docker Engine 28.0.0 or later); access from a network needs a reverse proxy with its own sign-in ([why](DOCKER.md#access-from-a-network)).
 - **Unverified container behaviour.** Not verified: pixel-level browser clicks, `docker compose` itself, resume after container recreation, Unraid, ARM and GPU acceleration (DOCKER-BROWSER-01 in the work queue; `docs/verification/DOCKER-BROWSER.md`).
 
 ## Unverified on physical hardware
@@ -205,7 +205,7 @@ None of the following has been measured on real hardware. Headless and software-
 | Screen readers (NVDA, Orca), real keyboard layouts and IME, trackpad gestures | Unverified | F052, IN-03; packet E5 (IME and layouts) |
 | Clean-machine Windows install; HDD and SMB share performance | Unverified | PLATFORM-01; packet F6 |
 
-Which planned items are in release 1.0 and which follow in 1.x is set by the [1.0 scope decision](decisions/2026-12-17-v1-scope.md).
+Which planned items are in release 1.0 and which follow in 1.x is set by the [1.0 scope decision](decisions/2026-12-17-v1-scope.md) and the [decisions of December 22, 2026](decisions/2026-12-22-open-1.0-decisions.md).
 
 ## Not part of the viewer
 
