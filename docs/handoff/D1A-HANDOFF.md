@@ -148,7 +148,7 @@ None.
 
 1. The ladder is on. A JPEG with at least twice the pixels that the window needs, and the JPEG inside a RAW file, come in two steps. Everything else is decoded once, as before.
 2. The canvas measures zoom, position and rotation in pixels of the photo, not of the picture it holds. It keeps the first picture as long as that has a pixel for every physical pixel on screen, and takes the full one in the next frame when it does not: zoom, loupe, rotation, a larger window, a denser monitor.
-3. The full decode runs beside the first step, once the photo has been the current one for 150 ms, if there is memory for both and the photo is not on a hard disk. Otherwise it runs after the first step. A step to another photo cancels both.
+3. The full decode runs beside the first step, once the photo has been the current one for 75 ms (150 ms until batch 9), if there is memory for both and the photo is not on a hard disk. Otherwise it runs after the first step. A step to another photo cancels both.
 4. Copying the picture waits for full detail and says so. If the user moves on or full detail fails, nothing is copied and the status says why.
 5. If memory is short, the scaled photo stays, the status says why, and the viewer tries again by itself.
 6. Pixels over 8 MiB are copied out of the decoder's buffer on a thread of their own.
@@ -385,7 +385,7 @@ Recorded, not changed:
 - **4:** a whole photo that waits for its first step is counted by no memory check once its decoder has ended. It is one photo at most, for as long as the first step takes.
 - **5:** a decoder of the early whole photo that has delivered and never ends has no deadline. Until the next step it keeps neighbours and pinned photos from being decoded. One decoder behaved the same way before.
 - **6:** `DisplayManager` compares only the rank of the tier, so by itself it would take a scaled RAW preview after the whole one. The controller stops that earlier.
-- **8, the full detail of a 24 MP JPEG comes later than with one decode:** the design stays (the lead's decision). It is to be measured again on a quiet PC, also with a settling time under 150 ms. **Not done yet.**
+- **8, the full detail of a 24 MP JPEG comes later than with one decode:** the design stays (the lead's decision). It is to be measured again on a quiet PC, also with a settling time under 150 ms. Done, see "After batch 9".
 
 Test output after these changes (Windows, offscreen):
 
@@ -494,7 +494,7 @@ diagnostics_tests           Totals: 125 passed, 0 failed, 0 skipped, 0 blacklist
 
 None of the points that don't block was a matter of a line or two, so they stay as the review describes them. While the output is closed but keeps its pin, the reference can stay soft (note 5).
 
-Sharing when a photo arrives was not taken out yet, and the whole `decode_tier` was not run again: the gate needed the PC.
+Sharing when a photo arrives was taken out later, and the whole `decode_tier` was run again: see "After batch 9".
 
 What was taken out, once each:
 
@@ -514,13 +514,84 @@ photo_canvas_tests    Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 501
 decode_tier_tests     Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 15899ms   (only the new cases and two older ones)
 ```
 
+### After batch 9
+
+`main` with batch 9 (`f2a0a39`) is merged; the one conflict was two include lines in `CMakeLists.txt`, and both stay. So is **FAILED-OPEN-RACE (PR 84) at `0a04d83`, before its review was finished.** If that review asks for changes, they have to be merged here too.
+
+| Point | What was done |
+| --- | --- |
+| A photo refused while a stopped decoder ends | Every decoder the controller stops now goes through PR 84's `retire()`: the first step, full detail, the early full detail, pinned photos and prefetching. The first step and full detail both wait for the last of them and start once, when it has ended |
+| The end doesn't come | The first step gives up after 5 s and says so, as in PR 84. Full detail waits on without a message, because the first step is on screen |
+| Early full detail and pinned photos | Refused, they say nothing, as before. Full detail then follows the first step, and a pinned photo is tried again after a while |
+| `photo_canvas_tests` wrote a pipeline cache to the account's folders | Under `ctest`, the per-test home of GATE-HERMETIC turns that cache off. A run by hand didn't have that, so the program now turns it off itself. After such a run, the old cache file had not been written again |
+
+New test: `aStepWaitsForTheDecoderBeforeIt` in `decode_tier_tests`, for both decodes, when the old decoder ends and when it hangs. The test holds back the end, so nothing depends on speed. The one fixed wait (6 s) checks that nothing is said about full detail. A photo that failed is tried again only in a window that is shown, so that part stays with `failed_open_ui_tests`.
+
+What was taken out, once each:
+
+```
+taken out                                               failed
+the wait of the first step                              aStepWaitsForTheDecoderBeforeIt (the first step, 2 rows)
+full detail waiting without a limit                     aStepWaitsForTheDecoderBeforeIt (full detail, and it hangs)
+counting the decoder of the photo that was left         aStepWaitsForTheDecoderBeforeIt (the first step, 2 rows)
+sharing when a photo arrives (round 4)                  testWholePixelsServeEveryHolder (photo) and random runs, 12 cases
+```
+
+Test output (Windows, offscreen, whole programs):
+
+```
+decode_tier_tests     Totals: 154 passed, 0 failed, 0 skipped, 0 blacklisted, 196401ms
+failed_open_ui_tests  Totals: 91 passed, 0 failed, 0 skipped, 0 blacklisted, 374815ms
+fs_watch_tests        Totals: 82 passed, 0 failed, 0 skipped, 0 blacklisted, 128056ms
+late_baseline_tests   Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 3951ms
+cache_tests           Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 17764ms
+decode_client_tests   Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 17797ms
+format_tests          Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 8530ms
+reader_limits_tests   Totals: 72 passed, 0 failed, 0 skipped, 0 blacklisted, 3396ms
+reference_pin_tests   Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 36654ms
+window_slot_tests     Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 30902ms
+photo_canvas_tests    Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 5596ms
+monitor_output_tests  Totals: 72 passed, 0 failed, 2 skipped, 0 blacklisted, 3260ms
+acceptance_tests      Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 11078ms
+diagnostics_tests     Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 39470ms
+```
+
+**Speed of the merged code** against `main` at `f2a0a39`: from opening a generated JPEG to its pixels in the viewer controller. Gate lock held, performance cores, 6.4 GB free, all ways in alternation, one warm-up round and 10 that count. Medians in ms, lowest and highest in brackets. The photo is in the disk cache.
+
+| Photo, view, settling time | First picture | Full detail |
+| --- | --- | --- |
+| **24 MP, `main`** | 342 (320-493) | 342 (320-493) |
+| 24 MP, 2048, 150 ms | 166 (154-271) | 495 (476-759) |
+| **24 MP, 2048, 75 ms** | 174 (159-242) | 424 (406-612) |
+| 24 MP, 2048, 0 | 174 (163-267) | 404 (367-527) |
+| 24 MP, 3840, 150 ms | 277 (242-366) | 554 (473-663) |
+| **24 MP, 3840, 75 ms** | 260 (222-463) | 435 (386-709) |
+| 24 MP, 3840, 0 | 280 (249-522) | 399 (366-726) |
+| **61 MP, `main`** | 683 (663-1423) | 683 (663-1423) |
+| 61 MP, 2048, 150 ms | 261 (248-683) | 900 (846-1697) |
+| **61 MP, 2048, 75 ms** | 277 (242-490) | 854 (767-1508) |
+| 61 MP, 2048, 0 | 280 (258-472) | 786 (735-1328) |
+| 61 MP, 3840, 150 ms | 369 (345-445) | 1109 (995-1358) |
+| **61 MP, 3840, 75 ms** | 378 (348-430) | 1064 (995-1333) |
+| 61 MP, 3840, 0 | 391 (344-566) | 1180 (995-1441) |
+
+- **Against `main`, at 75 ms:** the first picture comes 24 to 59 % sooner. Full detail comes later: 82 to 93 ms at 24 MP, 171 to 381 ms at 61 MP.
+- **75 ms was taken instead of 150.** Compared round by round, full detail comes 58 to 98 ms sooner (medians) in three of the four cases; at 61 MP in the 3840 view there is no clear difference. The first picture was later in 22 of 40 rounds and its median moved by -17 to +17 ms, so no delay shows, but one of a few ms can't be excluded.
+- **0 was not taken:** the first picture was later in 28 of 40 rounds, by 9 to 24 ms (medians), and every step of a held key would start a full decode.
+- **The price of 75 ms:** a held key still decodes first steps only, but tapping about six times a second now starts a full decode for each photo. The older run above has 7.1 s of processor time for twenty such steps with 0, and 6.0 s with 150 ms. 75 ms was not measured there.
+
+- **61 MP in the 3840 view gains nothing from a shorter wait,** probably because both decodes together (242 + 39 MB) are over the 256 MiB limit, so they run one after the other. That is calculated, not looked at.
+- **These numbers don't depend on how a stopped decoder is waited for** (PR 84): each run opens one photo in a fresh viewer and never leaves it.
+
+**The tests were not run again after the change to 75 ms yet.** That comes with the merge of PR 84's second version.
+
 ### Failure and cancellation cases covered
 
 Those of part 1 with the ladder on, and: thirty quick steps that start no full decode, side by side and one after the other; a step while both decodes run; a full decode that fails beside its first step; no memory for both, or only for the first step, and memory that comes back; a copy that waits while the user moves on, while full detail fails, and while the file is checked again; a result that is still being copied when its photo is gone.
 
 ### Decisions taken
 
-- **150 ms settling time** (agreed with the lead). It covers a held key and quick tapping, and full detail still comes 21 to 28 % sooner than one after the other in the 3840 view, compared across two runs. 250 ms would also cover four steps a second and save about 15 % of the processor time there, but costs 84 to 166 ms on every photo.
+- **75 ms settling time** since batch 9 ("After batch 9" has the numbers), by the lead's rule: a shorter wait is taken if it brings full detail closer without delaying the first picture. What follows was the reason for 150 ms before. It covers a held key and quick tapping, and full detail still comes 21 to 28 % sooner than one after the other in the 3840 view, compared across two runs. 250 ms would also cover four steps a second and save about 15 % of the processor time there, but costs 84 to 166 ms on every photo.
 - **RAW in two steps,** both labelled `preview`. At 45 MP the first step is there 292 ms (3840) and 503 ms (2048) sooner than the whole preview was before.
 - **The full picture is not drawn until it is needed.** Drawing it at once would change the edges a little on every photo at rest, for no more detail.
 - **Quick copies stay where they were.** Up to 8 MiB are copied on the interface thread.
@@ -532,6 +603,6 @@ None.
 ### Known limits and unverified
 
 - **Part 1's decoder still has the shift of up to a pixel,** so the ladder must stay off until this part is merged.
-- **The speed of the merged code is not measured yet**, nor a settling time under 150 ms. Both need a quiet PC.
+- **Quick steps with a settling time of 75 ms were not measured,** neither their processor time nor how soon each first picture comes. The speeds of the merged code are for single photos, 24 and 61 MP, generated.
 - **Only a person can check:** the swap on real monitors with display scaling, and moving the window between two monitors of different density. All pictures here were drawn off screen. Real camera files, a hard disk and a network drive were not tried either.
 - The full suite and the gate were not run here.

@@ -15,7 +15,7 @@ struct DecodeLadder {
     // Decode the whole photo beside its Fit, not after it, when memory allows (numbers: docs/handoff/D1A-HANDOFF.md).
     bool beside{true};
     // The whole photo waits until its photo has been the current one for this long, so quick steps decode Fits only.
-    int settleMs{150};
+    int settleMs{75};
 
     // Tests: the memory a decode may use, in bytes. 0 asks the system.
     quint64 memoryLimit{};
