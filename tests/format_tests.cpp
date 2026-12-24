@@ -794,6 +794,7 @@ void FormatTests::testIconLargerThanItsDirectoryCanSay() {
     QCOMPARE(firstDifference(decodePhoto(path).second, iconPicture({400, 300})), QString());
     const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
     QCOMPARE(QSize(record.displayWidth, record.displayHeight), QSize(400, 300));
+    QCOMPARE(record.fileFormat, QStringLiteral("PNG")); // what is inside: an icon can't hold more than 256
     // A size over the limit is refused before any pixel is read.
     QByteArray huge = pngOf(iconPicture({20, 20}));
     qToBigEndian<quint32>(30000, huge.data() + 16);
@@ -847,9 +848,13 @@ void FormatTests::testDamagedIcon() {
     QVERIFY(photo.second.isNull() && thumbnail.second.isNull());
     QCOMPARE(photo.first.value("phase").toString(), QStringLiteral("error"));
     QCOMPARE(thumbnail.first.value("phase").toString(), QStringLiteral("error"));
-    QVERIFY(!photo.first.value("error").toString().isEmpty());
+    const QString error = photo.first.value("error").toString(); // the viewer turns it into "It may be damaged"
+    QVERIFY2(error.contains("alpha supports"), qPrintable(error));
     QVERIFY(readInViewer(path).isNull());
-    QVERIFY(glancelot::MetadataParser::parse(path).valid); // the name and the file size
+    const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
+    QVERIFY(record.valid); // the name and the file size
+    QCOMPARE(record.fileFormat, QString());
+    QVERIFY(record.displayWidth <= 0 && record.displayHeight <= 0);
 }
 
 // Each length of a small file, and each byte of it changed: a picture or none, always of the size that was announced.
@@ -869,8 +874,7 @@ void FormatTests::testIconCutAnywhere() {
         QBuffer file(&start);
         QImageReader reader;
         QVERIFY(file.open(QIODevice::ReadOnly));
-        const bool shown = glancelot::detail::selectFormat(reader, file) && !glancelot::detail::readImage(reader).isNull();
-        QVERIFY2(!shown, qPrintable(QString::number(length))); // the largest picture is the last
+        QVERIFY2(!glancelot::detail::selectFormat(reader, file), qPrintable(QString::number(length))); // the largest picture is the last
     }
     for (qsizetype at = 0; at < good.size(); ++at)
         for (const char value : {'\0', '\x01', '\x7F', '\x80', '\xFF'}) {
