@@ -8,7 +8,7 @@ Written for: the lead, the tester and reviewers.
 
 **How it is decided:** `python scripts/ci/gate_scope.py --base origin/main --head <sha>` reads the diff. It asks for Docker when the change touches:
 
-- the Dockerfile, `docker/`, `.dockerignore`, `scripts/linux-bootstrap.sh` or `scripts/docker_build_args.py`;
+- the Dockerfile, `docker/`, `.dockerignore`, `scripts/linux-bootstrap.sh` or `scripts/docker_build_args.py`, and the files in `tools/platform` that the image build reads (the script lists them);
 - a file with a Linux name (`linux`, `posix`, `unix`, `xdg`, `x11`, `xcb`, `wayland`, `inotify`);
 - a line of C++ or CMake inside a condition, unless the branch is Windows only or the condition is on the script's short list of neutral ones;
 - a dependency, a linked library, an install rule, a QML import that is new to the app, or a `Qt.platform` check;
