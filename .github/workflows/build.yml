@@ -33,6 +33,7 @@ jobs:
       - run: python3 scripts/ci/test_pr_guard.py
       - run: python3 scripts/ci/test_ctest_report.py
       - run: python3 scripts/ci/test_gate_scope.py
+      - run: python3 scripts/ci/test_milestone_check.py
       - run: python3 scripts/ci/test_check_capabilities.py && python3 scripts/ci/check_capabilities.py
       # fuzz-smoke runs for pull requests that touch the metadata parser, its fuzz target, what builds them or this job.
       - id: fuzz

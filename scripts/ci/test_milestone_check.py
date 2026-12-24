@@ -33,8 +33,31 @@ class Phases(unittest.TestCase):
         }.items():
             self.assertEqual(milestone_check.due_in(phase), due, phase)
 
+    def test_ranges_are_read_in_full(self):
+        for phase, due in {
+            "M2.1-M4": {"M2.1", "M3", "M4"}, "M3 to M5": {"M3", "M4", "1.0"}, "M3 through M4": {"M3", "M4"},
+            "M3 \u2013 M5": {"M3", "M4", "1.0"}, "M3\u2014M5": {"M3", "M4", "1.0"}, "M2-M2.1": {"M2.1", "M3"},
+            "M3-1.0": {"M3", "M4", "1.0"}, "M4 to 1.0": {"M4", "1.0"}, "M0 proof; M2.1-M4 rest": {"M2.1", "M3", "M4"},
+            "E1-E3": set(),
+        }.items():
+            self.assertEqual(milestone_check.due_in(phase), due, phase)
+
+    def test_lists_are_read_in_full(self):
+        for phase in ("M3, M4", "M3/M4", "M3 and M4", "M3 & M4", "M3, and M4"):
+            self.assertEqual(milestone_check.due_in(phase), {"M3", "M4"}, phase)
+
+    def test_a_dash_or_to_that_makes_no_range(self):
+        for phase in ("moved to M4", "M4 keeps the always-on-top part", "M4 subset via FS-01", "M4 - the rest"):
+            self.assertEqual(milestone_check.due_in(phase), {"M4"}, phase)
+
     def test_unreadable_phases(self):
-        for phase in ("", "soon", "M3.7"):
+        for phase in ("", "soon", "M3.7", "M7", "M10", "m4", "M3; M10"):
+            self.assertIsNone(milestone_check.due_in(phase), phase)
+
+    def test_a_range_that_cannot_be_read_in_full_is_an_error(self):
+        for phase in ("M3-M4.1", "M3-M10", "M3-5", "M3 to 5", "M3, 4", "M3+", "M3 or later", "M3 onwards", "up to M4",
+                      "M3 up to M5", "M3 until M5", "M3..M5", "M2-M3-M4", "M5-M3", "M5-M3; 1.x", "M3-E2", "M3 to 1.x",
+                      "M3 basic M4 full"):
             self.assertIsNone(milestone_check.due_in(phase), phase)
 
 
@@ -68,6 +91,19 @@ class Check(unittest.TestCase):
                          ["MILESTONE-M2.1.md: ZZ-09: not in REQUIREMENTS.md"])
         for bad in ("| AA-01 | Core tree | done | `tests/a.cpp` |", "| AA-01 | verified | `tests/a.cpp` |"):
             self.assertEqual(len(self.problems(M21=bad)), 1, bad)
+
+    def test_a_requirement_listed_twice(self):
+        first, later = "| AA-03 | Compare | M4 | x |\n", "| AA-03 | Compare | 1.x | x |\n"
+        twice, missing = "REQUIREMENTS.md: AA-03: listed more than once", "MILESTONE-M4.md: AA-03: no status line"
+        for text in (first + later, later + first):
+            self.assertEqual(milestone_check.check(text, {}, TRACKED, "M4"), [twice, missing], text)
+        line = {"M4": "| AA-03 | All | verified | `tests/a.cpp` |"}
+        self.assertEqual(milestone_check.check(first * 2, line, TRACKED, "M4"), [twice])
+
+    def test_a_half_read_range_is_reported(self):
+        text = "| AA-03 | Compare | M3-5 | x |"
+        self.assertEqual(milestone_check.check(text, {}, TRACKED, "M2.1"),
+                         ["REQUIREMENTS.md: AA-03: the phase cannot be read"])
 
     def test_requirements_that_cannot_be_read(self):
         self.assertEqual(milestone_check.check("", {}, set(), "M3"), ["REQUIREMENTS.md: no requirement rows found"])
