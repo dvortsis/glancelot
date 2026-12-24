@@ -285,7 +285,7 @@ private slots:
             h.window->resize(size); h.viewer.setTextScale(scale);
             QVERIFY(openList(h));
             auto check = [&](const char* step) {
-                if (!QTest::qWaitFor([&] { return markedRowInView(h); }, 2000)) problems << where + ": " + step + ": the marked row is out of view";
+                if (!QTest::qWaitFor([&] { return markedRowInView(h); }, kWait)) problems << where + ": " + step + ": the marked row is out of view";
                 if (!inside(field(h), h.window->contentItem())) problems << where + ": " + step + ": the field is out of view";
             };
             check("opened");
