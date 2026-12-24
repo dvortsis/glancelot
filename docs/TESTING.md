@@ -6,7 +6,7 @@ After that, **Open Last Test Build.cmd** opens the last successful test package 
 
 The console stays open so you can read the result; pressing a key closes the launcher window while the app keeps running. It shows the branch, full commit, whether there were local changes, and the time tests passed. This record is also in `dist/Glancelot/test-build.json`. The fast launcher checks the viewer and decoder hashes so an overwritten package cannot silently impersonate the tested build. These checks identify local builds, not signed releases.
 
-Use Ctrl+O or drop a supported image into the window ([formats per platform](SUPPORTED-CAPABILITIES.md#image-formats)). Ctrl+, opens Settings; Ctrl+Shift+P opens the command palette. Test settings and window resume state are kept separately in `.cache/manual-testing/config` and reused across launches, leaving normal application preferences alone. Photos opened for viewing are not changed; only explicit delete, rename, new-folder or copy/move commands change files (paste runs without confirmation), so test those on disposable copies. The launcher does not reset settings or copy your photo library.
+Use Ctrl+O or drop a supported image into the window ([formats per platform](SUPPORTED-CAPABILITIES.md#image-formats)). Ctrl+, opens Settings; Ctrl+Shift+P opens the command palette. Test settings and window resume state are kept separately in `.cache/manual-testing/config` and reused across launches, leaving normal application preferences alone. Photos opened for viewing are not changed; only explicit delete, rename, new-folder or copy/move commands change files (paste asks only when there is something to decide, such as a name that is already taken), so test those on disposable copies. The launcher does not reset settings or copy your photo library.
 
 PowerShell equivalents (run from the checkout root):
 
@@ -27,7 +27,7 @@ On Linux, the same full suite runs offscreen inside `docker build` (see [DOCKER.
 
 ## Run part of the automated suite
 
-Every CTest test carries one or more labels.
+Every CTest test carries one or more labels. The counts are those of the Windows suite of 82 tests on December 23, 2026; `ctest -N -L <label>` lists the current tests.
 - Tests declare `ui`, `budget`, `native`, `process` and `clipboard` with `glancelot_test_labels()` from `cmake/TestLabels.cmake`.
 - Configure computes `fast` at the end of the root `CMakeLists.txt`, so a test with no declaration is `fast`.
 - Configure fails only if a declaration names a test that is not registered, or uses an unknown label or lock.
@@ -36,18 +36,18 @@ Run these commands from a configured build directory; on Linux, set `QT_QPA_PLAT
 
 | Label | Meaning | Tests |
 | --- | --- | --- |
-| `fast` | The quick loop, computed: every test without `ui`, `budget` or `native` | 28 tests |
-| `ui` | Loads the shipped QML (`ui/Main.qml`) in a `QQuickWindow` | `folder_grid`, `input_ui`, `pathbar_ui`, `fs_watch_ui`, `monitor_customization_ui`, `command_routing` |
-| `budget` | Asserts wall-clock budgets and can fail under machine load | `fs_watch_budget`, `fs_watch`, `folder_grid`, `cache`, `window_slots`, `recovery_controller`, `input_ui` |
-| `native` | Touches the real OS: desktop shell integration, the trash, `subst`, `cmd` `mklink`, or a window on the real platform plugin (not forced offscreen) | `platform_integration`, `file_operation_service`, `recovery_process`, `folder_grid`, `window_slots`, `fs_watch`, `file_operations`, `directory_listing`, `selection_export` |
-| `process` | Starts any child process, directly or through product code: `glancelot-decoder` (through `ViewerController::open` or `ThumbnailService`), a test helper, the app, Python, `cmd` or `subst`. Does not remove a test from `fast` | 25 tests: `command_routing`, `late_baseline`, `selection_export`, `directory_listing`, `file_operations`, `viewer_acceptance`, `thumbnails`, `folder_tree`, `window_slots`, `folder_grid`, `input_ui`, `pathbar_ui`, `file_operation_service`, `platform_integration`, `fs_watch`, `fs_watch_budget`, `filter`, `cache`, `io_scheduler`, `copy_move`, `recovery`, `recovery_startup`, `recovery_controller`, `recovery_process`, `monitor_customization_ui` |
-| `clipboard` | Reaches the system clipboard, directly or through product code | `folder_grid`, `input_ui`, `metadata` |
+| `fast` | The quick loop, computed: every test without `ui`, `budget` or `native` | 49 tests |
+| `ui` | Loads the shipped QML (`ui/Main.qml`) in a `QQuickWindow` | `folder_grid`, `input_ui`, `pathbar_ui`, `fs_watch_ui`, `monitor_customization_ui`, `translation_coverage_ui`, `layout_presets_ui`, `command_routing`, `command_handlers_ui`, `perf_enum_ui`, `reference_pin`, `reference_pin_native`, `asset_group_ui`, `export_ui`, `high_contrast_ui`, `stack_confirm_ui`, `build_info`, `literal_text_ui`, `failed_open_ui` |
+| `budget` | Asserts wall-clock budgets and can fail under machine load | `fs_watch_budget`, `fs_watch`, `folder_grid`, `cache`, `window_slots`, `recovery_controller`, `input_ui`, `perf_enum` |
+| `native` | Touches the real OS: desktop shell integration, the trash, `subst`, `cmd` `mklink`, or a window on the real platform plugin (not forced offscreen) | `platform_integration`, `file_operation_service`, `recovery_process`, `folder_grid`, `window_slots`, `fs_watch`, `file_operations`, `directory_listing`, `selection_export`, `copy_safety`, `operation_journal`, `reference_pin_native` |
+| `process` | Starts any child process, directly or through product code: `glancelot-decoder` (through `ViewerController::open` or `ThumbnailService`), a test helper, the app, Python, `cmd` or `subst`. Does not remove a test from `fast` | 52 tests |
+| `clipboard` | Reaches the system clipboard, directly or through product code | `folder_grid`, `input_ui`, `metadata`, `command_handlers_ui` |
 
 Common commands:
 
 ```sh
-ctest -L fast --output-on-failure        # quick loop while you work (118 s serial measured on the Windows gate PC)
-ctest -LE budget --output-on-failure     # everything except the timing-budget tests (36 tests)
+ctest -L fast --output-on-failure        # quick loop while you work
+ctest -LE budget --output-on-failure     # everything except the timing-budget tests (74 tests)
 ctest -L ui --output-on-failure          # the real-QML tests only
 ctest -N -L budget                       # list the tests a label selects, without running them
 ```

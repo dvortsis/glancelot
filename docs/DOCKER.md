@@ -20,13 +20,11 @@ chmod 600 .secrets/vnc-password
 # Otherwise use sudo chown or grant UID 1000 read access with your host ACL tools.
 export GLANCELOT_PASSWORD_FILE="$PWD/.secrets/vnc-password"
 export GLANCELOT_PHOTOS=/mnt/user/photos
-# Default is localhost only. Use the server's LAN address to allow LAN clients.
-export GLANCELOT_BIND_ADDRESS=192.168.1.10
 export GLANCELOT_PORT=6080
 docker compose up -d --build
 ```
 
-Use your actual photo directory and server address. Open `http://SERVER:6080/`, click Connect, and enter the password. The initial image installs prebuilt Qt 6.8.3, builds Glancelot and runs all CTest targets; allow time and disk space for the build. The supplied image targets Linux amd64; ARM builds are not qualified.
+Use your actual photo directory. In a browser on the same machine, open `http://127.0.0.1:6080/`, click Connect, and enter the password. To use it from another device, see [Access from a network](#access-from-a-network). The initial image installs prebuilt Qt 6.8.3, builds Glancelot and runs all CTest targets; allow time and disk space for the build. The supplied image targets Linux amd64; ARM builds are not qualified.
 
 Photos are mounted at `/photos` **read-only**. Settings and per-window locations live in the named `glancelot-config` volume. The process runs as UID/GID 1000; photo directories must be readable/searchable by that account. The secret must also be readable by it. Do not make the config volume read-only. Add additional read-only bind mounts to Compose if needed. Linux mount points appear in the folder browser. Because `/photos` is read-only, delete, rename and moving files into it should be refused (inferred from the mount, not observed in a container run); copy only into a writable mount you add yourself.
 
@@ -46,7 +44,19 @@ docker compose up -d         # reopen desktop and restore last successful photo
 
 The supervisor closes the Qt window through the window manager before stopping its display, allowing normal preference flush and slot release. Closing Glancelot itself ends the container; the Compose restart policy brings it back. Stopping Compose does not erase the settings volume or alter photos.
 
-Only the browser port is published; raw VNC listens inside the container on loopback. Classic VNC password authentication does not encrypt the browser connection: use a trusted LAN/VPN, or put it behind an authenticated HTTPS reverse proxy with WebSocket support. Do not expose plain HTTP directly to the Internet. No cloud service, telemetry or automatic image updates are involved.
+No cloud service, telemetry or automatic image updates are involved.
+
+## Access from a network
+
+By default the desktop is reachable only from the machine that runs Docker: Compose publishes the browser port on `127.0.0.1`. Raw VNC listens on loopback inside the container and is not published.
+
+Access from a network, a home network included, needs a reverse proxy with its own sign-in. Run the proxy on the same machine, let it forward to `127.0.0.1:6080` with WebSocket support, and serve it over HTTPS. Leave `GLANCELOT_BIND_ADDRESS` unset, so that the proxy is the only way in. A proxy that runs in a container of its own has its own `127.0.0.1`, so it needs host networking for this.
+
+The reason is that the desktop's own password is weak by design:
+
+- VNC uses only eight characters of a password.
+- The connection between the browser and the desktop is not encrypted.
+- Everyone who signs in shares one desktop, with the same access to your photos and settings.
 
 ## Build and verification
 
