@@ -34,16 +34,16 @@ This was a reading exercise. Advisories, upstream source and our own code were r
 
 These tests passed in the full gate of batch 9 on Windows and Linux: [`docs/verification/INTEGRATE-9`](../INTEGRATE-9). Batch 11 has its own gate.
 
-Where libtiff 4.7.2 has each fix, in its `libtiff` folder. The 4.7.0 source in Qt's own archive has none of these lines:
+Where libtiff 4.7.2 has each fix, in its `libtiff` folder. The 4.7.0 source in Qt's own archive lacks each of these fixes. Each place was compared with it:
 
 | Row | File and line | What it does |
 | --- | --- | --- |
 | #753 | `tif_getimage.c:3242` | Refuses a picture smaller than its subsampling block |
 | #79 | `tif_getimage.c:1196,1346` | Halves the largest width allowed for flipped pictures, so that the row skip can't overflow |
-| #663 | `tif_dir.c:738-755` | Counts a custom value only once its memory is there |
+| #663 | `tif_dir.c:740-754` | Raises the count of custom values (line 754) only once the memory is there. 4.7.0 raises it before |
 | #670 | `tif_fax3.c:305,313` | Gives up after a fixed number of bad line lengths or bad code words |
-| #698 | `tif_lzw.c:736` | Remembers that the data ended early, so that the next read stops |
-| #755 | `tif_dirinfo.c:649-654` | Resets the field count when an allocation fails |
+| #698 | `tif_lzw.c:733-736` | Remembers that the data ended early, so that the next read stops. 4.7.0 sets this mark only in other branches |
+| #755 | `tif_dirinfo.c:649-651` | Resets the field count when an allocation fails |
 | #777 | `tif_read.c:1545` | Refuses zero strips per image. The issue's second part concerns writing, which the app doesn't do; it is fixed in 4.7.2 too (ChangeLog) |
 | #789 | `tif_pixarlog.c:183` and the lines like it | Adds the right neighbour for any number of samples |
 | #792 | `tif_getimage.c:1750` | Computes the row skip as the other routines do |
@@ -72,7 +72,7 @@ ICU is only in the Linux image. Its library files are version 73 (`docs/verifica
 
 ## Shared reasons
 
-- **R1, XML limits.** Photo metadata is untrusted. Before Qt's reader sees it, `xmpWithinLimits` (`src/app/metadata_parser.cpp:499`) refuses document type definitions and counts attributes and namespaces against the caps in `src/app/metadata_payload.hpp:19-23`: 1,024 attributes per element and 16,384 in all, 128 namespaces per element and 1,024 in all.
+- **R1, XML limits.** Photo metadata is untrusted. Before Qt's reader sees it, `xmpWithinLimits` (`src/app/metadata_parser.cpp:499`) refuses document type definitions and counts attributes and namespaces against the caps in `src/app/metadata_payload.hpp:19-23`: 1,024 attributes per element and 16,384 in all, 128 namespaces per element and 1,024 in all. `src/app/xmp_engine.cpp` has a second XML reader, which only tests and the fuzz target link today. Read the XML rows again when C1B links it into the app.
 - **R2, plain text.** Text in `ui` is shown as plain text, so markup in a file name or in metadata is never read as rich text or Markdown. `tests/literal_text_ui_tests.cpp` guards this. New text without `Text.PlainText` would reopen these rows.
 - **R3, no network.** The app makes no connections. The QML engine gets a network manager that refuses every request, and remote addresses are blocked: `src/app/offline_engine.hpp:20-48`. No other code in `app`, `src` or `include` uses Qt Network.
 - **R4, fonts.** The app loads only its own Geist fonts, from its resources (`app/main.cpp:214`). It never loads a font from a photo folder. Fonts installed on the system can still be used, and we treat those as trusted.
@@ -146,11 +146,11 @@ Neither the `Dockerfile` nor `BUILDING.md` installs these modules.
 | [CVE-2026-13326](https://www.cve.org/CVERecord?id=CVE-2026-13326) | Qt NFC | 6.9 Medium | 6.8.9 | Not affected | Module not shipped |
 | [CVE-2026-110944](https://www.cve.org/CVERecord?id=CVE-2026-110944) | Qt HTTP Server | 2.7 Low | 6.11.3 | Not affected | Module not shipped |
 | [CVE-2026-118968](https://www.cve.org/CVERecord?id=CVE-2026-118968) | Qt Multimedia | 1.0 Low | 6.12.1 | Not affected | Module not shipped; 6.11.0 and later only |
-| [CVE-2026-124750](https://www.cve.org/CVERecord?id=CVE-2026-124750) | Qt WebEngine | 4.3 Medium | Not stated | Not affected | Module not shipped; of 6.8, only 6.8.8 and 6.8.9 |
+| [CVE-2026-124750](https://www.cve.org/CVERecord?id=CVE-2026-124750) | Qt WebEngine | 4.3 Medium | 6.8.10 | Not affected | Module not shipped; of 6.8, only 6.8.8 and 6.8.9. The fixed version is from Qt's advisory page; the linked CVE record names none |
 
 ### libtiff 4.7.2 (in the qtiff plugin)
 
-The first review read version 4.7.0. We now ship 4.7.2, so every row with 4.7.1 or 4.7.2 under "First fixed" is also fixed by the version, according to its release notes. The older reasons still hold too. Our build compiles the same codecs as Qt's: no JPEG and no OJPEG. Items without an issue number link to the commit, the merge request or the release notes. Leak, build and wrong-output fixes with no memory error are left out, except #798.
+The first review read version 4.7.0. We now ship 4.7.2, so every row with 4.7.1 or 4.7.2 under "First fixed" is also fixed by the version, according to its release notes. The older reasons still hold too. The plugin is Qt's 6.8.3 source with the changes listed in `cmake/TiffPlugin.cmake` (from batch 11 on). Our build compiles the same codecs as Qt's: no JPEG and no OJPEG. Items without an issue number link to the commit, the merge request or the release notes. Leak, build and wrong-output fixes with no memory error are left out, except #798.
 
 | Identifier | Module | Severity | First fixed | Result | Why |
 | --- | --- | --- | --- | --- | --- |
