@@ -679,8 +679,14 @@ private slots:
         QVERIFY(h.monitor.detachPane("grid", h.viewer.displayManager()->displays().first().id));
         QTRY_VERIFY_WITH_TIMEOUT(grid->window() && grid->window() != h.window, kWait);
         h.viewer.setTextScale(2);
-        h.window->resize(480, 320); // the text no longer fits, so Tab reaches the message
-        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible() && notice->property("overflows").toBool(), kWait);
+        int height = 340;
+        const auto tooSmallForTheText = [&] { // so Tab reaches the message; how small that is depends on the font
+            if (notice->property("overflows").toBool()) return notice->isVisible();
+            if (height > 160) h.window->resize(480, height -= 20);
+            return false;
+        };
+        const auto sizes = [&] { return QString("window %1x%2, visible %3, message %4 high, text %5 of %6").arg(h.window->width()).arg(h.window->height()).arg(notice->isVisible()).arg(notice->height()).arg(scroller->property("contentHeight").toReal()).arg(scroller->height()); };
+        QTRY_VERIFY2_WITH_TIMEOUT(tooSmallForTheText(), qPrintable(sizes()), kWait);
         const auto tabToTheMessage = [&] { // again if the new window becomes active only now
             if (QGuiApplication::focusWindow() != h.window) { h.window->requestActivate(); return false; }
             if (!scroller->hasActiveFocus()) { focusCanvas(h); QTest::keyClick(h.window, Qt::Key_Tab); }
