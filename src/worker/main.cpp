@@ -32,6 +32,11 @@ void send(const QJsonObject& value) {
     std::fflush(stdout);
 }
 int fail(const QString& message) { send({{"phase", "error"}, {"error", message}}); return 1; }
+// For what goes wrong once the size is announced: a file that was written meanwhile isn't a damaged one, and the viewer
+// tries it again (workerCanPass). Without a known first revision, the message says what went wrong.
+int failDecode(const QString& path, const fs_watch::Revision& initial, const QString& message) {
+    return fail(initial.known && initial != fs_watch::probe(fs_watch::native(path)) ? "Source revision changed while decoding; retry when the writer finishes." : message);
+}
 bool openShared(QFile& file, const QString& path) {
 #ifdef Q_OS_WIN
     HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ,
@@ -114,9 +119,9 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
     QImage image = glancelot::detail::readImage(reader);
     source.close();
-    if (image.isNull()) { error = "Image decode failed: " + reader.errorString(); return {}; }
     const QFileInfo after(path);
     if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) { error = "File changed while decoding."; return {}; }
+    if (image.isNull()) { error = "Image decode failed: " + reader.errorString(); return {}; }
     if ((std::max)(image.width(), image.height()) > edge)
         image = image.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     if (!image.colorSpace().isValid()) image.setColorSpace(QColorSpace::SRgb);
@@ -206,15 +211,15 @@ int main(int argc, char** argv) {
 
         QImage image = reader.read();
         previewBuf->close();
-        if (image.isNull()) return fail("RAW preview decode failed: " + reader.errorString());
+        if (image.isNull()) return failDecode(path, initialRevision, "RAW preview decode failed: " + reader.errorString());
 
         const bool tagged = image.colorSpace().isValid();
         if (!tagged) image.setColorSpace(QColorSpace::SRgb);
         glancelot::detail::keepHdrColorsInRange(image);
         image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
-        if (image.isNull() || image.format() != QImage::Format_RGBA8888) return fail("Cannot convert source pixels to the SDR working format.");
+        if (image.isNull() || image.format() != QImage::Format_RGBA8888) return failDecode(path, initialRevision, "Cannot convert source pixels to the SDR working format.");
         const qint64 bytes = qint64(image.width()) * image.height() * 4;
-        if (bytes > transfer.size() || bytes != capacity) return fail("Decoded dimensions exceed the admitted transfer.");
+        if (bytes > transfer.size() || bytes != capacity) return failDecode(path, initialRevision, "Decoded dimensions exceed the admitted transfer.");
         auto* output = static_cast<unsigned char*>(transfer.data());
         for (int y=0; y<image.height(); ++y) std::memcpy(output+qint64(y)*image.width()*4, image.constScanLine(y), size_t(image.width())*4);
         const auto finalRevision=fs_watch::probe(fs_watch::native(path));
@@ -251,16 +256,16 @@ int main(int argc, char** argv) {
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
     QImage image = glancelot::detail::readImage(reader);
     source.close();
-    if (image.isNull()) return fail("Image decode failed: " + reader.errorString());
+    if (image.isNull()) return failDecode(path, initialRevision, "Image decode failed: " + reader.errorString());
     const QFileInfo after(path);
     if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) return fail("File changed while decoding; retry when the writer finishes.");
     const bool tagged = image.colorSpace().isValid();
     if (!tagged) image.setColorSpace(QColorSpace::SRgb);
     glancelot::detail::keepHdrColorsInRange(image);
     image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
-    if (image.isNull() || image.format() != QImage::Format_RGBA8888) return fail("Cannot convert source pixels to the SDR working format.");
+    if (image.isNull() || image.format() != QImage::Format_RGBA8888) return failDecode(path, initialRevision, "Cannot convert source pixels to the SDR working format.");
     const qint64 bytes = qint64(image.width()) * image.height() * 4;
-    if (bytes > transfer.size() || bytes != capacity) return fail("Decoded dimensions exceed the admitted transfer.");
+    if (bytes > transfer.size() || bytes != capacity) return failDecode(path, initialRevision, "Decoded dimensions exceed the admitted transfer.");
     // No lock: the parent maps the buffer but reads it only after the "decoded" message below, so nothing races.
     auto* output = static_cast<unsigned char*>(transfer.data());
     for (int y=0; y<image.height(); ++y) std::memcpy(output+qint64(y)*image.width()*4, image.constScanLine(y), size_t(image.width())*4);
