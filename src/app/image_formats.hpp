@@ -227,10 +227,11 @@ inline bool tiffRowsAreWhole(QIODevice& source, int page, bool floating) {
             for (qsizetype at = 0; at + entry < directory.size(); at += entry) {
                 const quint64 tag = number(directory, at, 2);
                 const int bytes = number(directory, at + 2, 2) == 4 ? 4 : 2;
-                if (tag == 262) kind = number(directory, at + 4 + offset, bytes); // 2: red, green and blue, 5: ink
+                if (tag == 262) kind = number(directory, at + 4 + offset, bytes); // 2: red, green and blue, 3: a palette, 5: ink
                 if (tag == 277) samples = number(directory, at + 4 + offset, bytes);
                 if (tag == 284) planes = number(directory, at + 4 + offset, bytes);
             }
+            if (kind == 3 && samples >= 3) kind = 2; // a palette has one: libtiff takes these for red, green and blue
             whole = kind == 2 || kind == 5 ? planes != 2 && samples >= 3 : floating; // of grey, the reader takes the first sample, but not as 16-bit numbers
         }
         place = qint64(number(directory, qint64(entries) * entry, offset));
@@ -239,18 +240,35 @@ inline bool tiffRowsAreWhole(QIODevice& source, int page, bool floating) {
     return whole;
 }
 
-// Whether a JPEG file has the marker of Adobe's programs.
+// Whether a JPEG file has the marker of Adobe's programs. The markers are found as libjpeg finds them: other bytes in
+// front of one are passed over.
 inline bool hasAdobeMarker(QIODevice& source) {
-    qint64 at = 2;
-    for (int segments = 0; segments < 1 << 16; ++segments) {
-        const QByteArray head = bytesAt(source, at, 9);
-        if (head.isEmpty() || head[0] != '\xFF' || head[1] == '\xDA') return false;
-        if (head[1] == '\xFF') { // any number of these may stand between two segments
-            ++at;
-            continue;
+    qint64 at = 2, start = 0;
+    QByteArray block; // from start on
+    const auto next = [&]() -> int {
+        if (at >= start + block.size()) {
+            start = at;
+            block = bytesAt(source, at, (std::min)(source.size() - at, qint64(512)));
         }
-        if (head[1] == '\xEE' && head.endsWith("Adobe")) return true;
-        at += 2 + qFromBigEndian<quint16>(head.constData() + 2);
+        return block.isEmpty() ? -1 : uchar(block[at++ - start]);
+    };
+    int others = 1 << 24; // bytes that belong to no segment
+    for (int segments = 0; segments < 1 << 16; ++segments) {
+        int marker = 0;
+        while (marker == 0) { // FF 00 is no marker
+            while ((marker = next()) != 0xFF)
+                if (marker < 0 || --others < 0) return false;
+            while ((marker = next()) == 0xFF) // any number of these may stand in front of one
+                if (--others < 0) return false;
+        }
+        if (marker < 0 || marker == 0xD8 || marker == 0xD9 || marker == 0xDA) return false;
+        if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) continue; // these have no length
+        const QByteArray head = bytesAt(source, at, 7);
+        if (head.isEmpty()) return false;
+        const int length = qFromBigEndian<quint16>(head.constData());
+        if (marker == 0xEE && length >= 14 && head.endsWith("Adobe")) return true;
+        at += (std::max)(2, length);
+        block.clear();
     }
     return false;
 }
@@ -274,8 +292,7 @@ inline QImage readPage(QImageReader& reader) {
     if (format == "tiff") {
         const QImage::Format pixels = reader.imageFormat();
         const bool direct = pixels == QImage::Format_CMYK8888 || (pixels != QImage::Format_Invalid && QImage::toPixelFormat(pixels).bitsPerPixel() >= 64);
-        if (!direct) return reader.read();
-        if (!tiffRowsAreWhole(*reader.device(), (std::max)(0, reader.currentImageNumber()), QImage::toPixelFormat(pixels).typeInterpretation() == QPixelFormat::FloatingPoint)) return {};
+        if (direct && !tiffRowsAreWhole(*reader.device(), (std::max)(0, reader.currentImageNumber()), QImage::toPixelFormat(pixels).typeInterpretation() == QPixelFormat::FloatingPoint)) return {};
         QImage image = emptyPicture(reader, pixels);
         return reader.read(&image) ? inkToRgb(std::move(image)) : QImage();
     }
@@ -363,7 +380,10 @@ inline QImage readImage(QImageReader& reader) {
         }
         if (dynamic_cast<TopRowFirstBmp*>(&source)) image = transformed(std::move(image), QImageIOHandler::TransformationFlip);
     }
-    return image.isNull() || !scaled.isValid() ? image : image.scaled(scaled, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    if (image.isNull() || !scaled.isValid()) return image;
+    // One with a palette is made one in colour first.
+    if (image.pixelFormat().colorModel() == QPixelFormat::Indexed) image.convertTo(image.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32);
+    return image.scaled(scaled, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
 
 // Camera RAW files are known by name. They are shown through their embedded preview and never opened with QImageReader.

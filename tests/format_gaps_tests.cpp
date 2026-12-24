@@ -121,6 +121,22 @@ QByteArray topRowFirst(QByteArray bmp, int height) {
     return bmp.replace(start, rows.size(), rows).replace(22, 4, number(quint32(-height), 4, false));
 }
 
+// One page, with its data behind the directory: the entries for the place of the data, 273 and 324, name the first byte.
+QByteArray tiff(const QList<Entry>& entries, const QByteArray& data, bool big = false, bool wide = false) {
+    const int size = wide ? 8 : 4;
+    const auto offset = [&](quint32 value) { return big ? QByteArray(size - 4, '\0') + number(value, 4, big) : number(value, 4, big) + QByteArray(size - 4, '\0'); };
+    const quint32 lists = quint32((wide ? 16 + 8 : 8 + 2) + entries.size() * (4 + 2 * size) + size); // of 64 bytes each, for values with a count
+    QByteArray out = (big ? "MM" : "II") + (wide ? number(43, 2, big) + number(8, 2, big) + number(0, 2, big) : number(42, 2, big)) + offset(wide ? 16 : 8), behind;
+    out += wide ? offset(quint32(entries.size())) : number(quint32(entries.size()), 2, big);
+    for (const Entry& entry : entries) {
+        const int bytes = entry.type == 3 ? 2 : 4;
+        const QByteArray value = number(entry.tag == 273 || entry.tag == 324 ? lists + 64 * quint32(entries.size()) + entry.value : entry.value, bytes, big).repeated(entry.count);
+        out += number(entry.tag, 2, big) + number(entry.type, 2, big) + offset(entry.count) + (value.size() <= size ? value.leftJustified(size, '\0') : offset(lists + quint32(behind.size())));
+        behind += value.leftJustified(64, '\0');
+    }
+    return out + offset(0) + behind + data;
+}
+
 // Inks in tiles, and what they look like on white paper.
 QImage inks(QSize size, QImage* shown = nullptr) {
     QImage ink(size, QImage::Format_CMYK8888);
@@ -161,9 +177,19 @@ private slots:
     void inkWithAnotherProfile();
     void inkOnALatePage();
     void tiffRowsHoldEveryColour();
+    void sixteenBitColourIsRead_data();
+    void sixteenBitColourIsRead();
+    void adobeMarkerIsFound_data();
+    void adobeMarkerIsFound();
+    void repeatedEntryGivesOnePicture();
+    void tilesStartEmpty();
+    void greyTilesStartEmpty();
+    void paletteIsScaledInColour();
     void damagedFilesAreAnswered();
 
 private:
+    // The pictures of a file in a row of others.
+    QList<QImage> repeated(const QByteArray& file, int edge = 256);
     // What one decoder process answers, in order: a picture or an error.
     QList<std::pair<QImage, QString>> thumbnails(const QList<QByteArray>& files, int edge);
 
@@ -200,6 +226,19 @@ QList<std::pair<QImage, QString>> FormatGapsTests::thumbnails(const QList<QByteA
                              message.value("error").toString());
     }
     return answers;
+}
+
+QList<QImage> FormatGapsTests::repeated(const QByteArray& file, int edge) {
+    QList<QByteArray> files;
+    for (int n = 0; n < 24; ++n) {
+        QImage other({64, 8 + n * 4}, n % 2 ? QImage::Format_RGB888 : QImage::Format_Grayscale8);
+        other.fill(QColor::fromHsv(n * 15, 200, 100 + n * 6));
+        files << file << saved(other, n % 3 ? "png" : "bmp") << saved(other, "tiff");
+    }
+    const auto answers = thumbnails(files, edge);
+    QList<QImage> images;
+    for (qsizetype n = 0; n < answers.size(); n += 3) images << answers[n].first;
+    return answers.size() == files.size() ? images : QList<QImage>();
 }
 
 void FormatGapsTests::pngIsTurnedAsTheStandardSays_data() {
@@ -442,7 +481,8 @@ void FormatGapsTests::inkWithAnotherProfile() {
 // Only the pages whose rows hold whole pixels are read by the reader as they are.
 void FormatGapsTests::tiffRowsHoldEveryColour() {
     struct Page { quint32 kind, samples, planes; bool whole; bool floating = false; };
-    for (const Page& page : {Page{1, 1, 1, true, true}, Page{1, 3, 2, true, true}, Page{1, 3, 1, false}, Page{2, 3, 1, true}, Page{2, 4, 1, true}, Page{5, 4, 1, true}, Page{2, 3, 2, false}, Page{5, 4, 2, false}, Page{2, 1, 1, false}, Page{2, 3, 2, false, true}})
+    for (const Page& page : {Page{1, 1, 1, true, true}, Page{1, 3, 2, true, true}, Page{1, 3, 1, false}, Page{2, 3, 1, true}, Page{2, 4, 1, true}, Page{5, 4, 1, true}, Page{2, 3, 2, false}, Page{5, 4, 2, false}, Page{2, 1, 1, false}, Page{2, 3, 2, false, true},
+                             Page{3, 3, 1, true}, Page{3, 3, 2, false}, Page{3, 1, 1, false}})
         for (const bool big : {false, true})
             for (const int pages : {1, 3}) {
                 QByteArray tiff = (big ? "MM" : "II") + number(42, 2, big) + number(8, 4, big);
@@ -485,6 +525,121 @@ void FormatGapsTests::inkOnALatePage() {
     QVERIFY(controller.frameImage().format() != QImage::Format_CMYK8888);
     QCOMPARE(controller.frameImage().size(), QSize(16, 16));
     QCOMPARE(controller.frameImage().pixel(8, 8), qRgb(0, 255, 255));
+}
+
+void FormatGapsTests::sixteenBitColourIsRead_data() {
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<bool>("big");
+    QTest::addColumn<bool>("wide");
+    for (const int kind : {2, 3}) // 3 stands for a palette, but there is none
+        for (const bool big : {false, true})
+            for (const bool wide : {false, true}) QTest::addRow("kind %d, %s, %s", kind, big ? "MM" : "II", wide ? "BigTIFF" : "TIFF") << kind << big << wide;
+}
+
+void FormatGapsTests::sixteenBitColourIsRead() {
+    QFETCH(int, kind);
+    QFETCH(bool, big);
+    QFETCH(bool, wide);
+    QByteArray data;
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 12; ++x)
+            for (const int value : {qRed(m_picture.pixel(x, y)), qGreen(m_picture.pixel(x, y)), qBlue(m_picture.pixel(x, y))}) data += number(quint32(value * 257), 2, big);
+    const Read shown = read(tiff({{256, 3, 1, 12}, {257, 3, 1, 8}, {258, 3, 3, 16}, {259, 3, 1, 1}, {262, 3, 1, quint32(kind)}, {273, 4, 1, 0}, {277, 3, 1, 3}, {278, 3, 1, 8}, {279, 4, 1, quint32(data.size())}, {284, 3, 1, 1}}, data, big, wide));
+    QCOMPARE(difference(shown.image, m_picture), QString());
+}
+
+void FormatGapsTests::adobeMarkerIsFound_data() {
+    QTest::addColumn<QByteArray>("before");
+    QTest::newRow("nothing") << QByteArray();
+    QTest::newRow("zero bytes") << QByteArray(3, '\0');
+    QTest::newRow("FF bytes") << QByteArray(5, '\xFF');
+    QTest::newRow("FF 00") << QByteArray("\xFF\0", 2);
+    QTest::newRow("many bytes") << QByteArray(3000, 'x');
+    QTest::newRow("another segment") << QByteArray("\xFF\xFE\0\4xy\0\0", 8);
+    QTest::newRow("a segment without a length") << QByteArray("\xFF\x01", 2);
+}
+
+// With the marker the ink is upside down, without it it isn't. The bytes in front of it are none of a segment's.
+void FormatGapsTests::adobeMarkerIsFound() {
+    QFETCH(QByteArray, before);
+    QImage colours;
+    QByteArray jpeg = saved(inks({80, 48}, &colours), "jpg");
+    const qsizetype marker = jpeg.indexOf(QByteArray("\xFF\xEE\0\x0E""Adobe", 9));
+    QVERIFY(marker > 0);
+    jpeg.insert(marker, before);
+    const QImage shown = read(jpeg).image;
+    for (int y = 8; y < 48; y += 16)
+        for (int x = 8; x < 80; x += 16) QCOMPARE(difference(shown.copy(x, y, 1, 1), colours.copy(x, y, 1, 1), 3), QString());
+    QByteArray plain = jpeg;
+    plain[marker + before.size() + 1] = '\xEC'; // for programs of another maker
+    QVERIFY(!difference(read(plain).image, shown, 60).isEmpty());
+}
+
+void FormatGapsTests::repeatedEntryGivesOnePicture() {
+    const QByteArray data(40 * 30 * 2 * 3, '\x55');
+    const auto images = repeated(tiff({{256, 3, 1, 40}, {257, 3, 1, 30}, {258, 3, 3, 16}, {259, 3, 1, 1}, {262, 3, 1, 2}, {273, 4, 3, 0}, {277, 3, 1, 3}, {278, 3, 1, 30}, {279, 4, 3, 40 * 30 * 2}, {284, 3, 1, 2}, {284, 3, 1, 1}}, data));
+    QVERIFY(!images.isEmpty() && !images[0].isNull());
+    for (const QImage& image : images) QCOMPARE(difference(image, images[0]), QString());
+}
+
+// Every read starts from an empty tile.
+void FormatGapsTests::tilesStartEmpty() {
+    // Black and white, 64 by 64 pixels a tile: a black one and a white one.
+    QString black = "001" "00110101" "0000001111" "0000110111" + QString("11").repeated(63) + "000000000001000000000001", white = QString("1").repeated(8) + "000000000001000000000001";
+    QByteArray data;
+    for (QString bits : {black, white}) {
+        while (bits.size() < 512 * 8) bits += '0';
+        for (int at = 0; at < bits.size(); at += 8) data += char(bits.mid(at, 8).toInt(nullptr, 2));
+    }
+    QList<Entry> entries{{256, 3, 1, 128}, {257, 3, 1, 64}, {258, 3, 1, 1}, {259, 3, 1, 4}, {262, 3, 1, 0}, {277, 3, 1, 1}, {322, 3, 1, 64}, {323, 3, 1, 64}, {324, 4, 2, 0}, {325, 4, 2, 512}};
+    QByteArray file = tiff(entries, data);
+    const quint32 start = quint32(file.size() - data.size());
+    const qsizetype list = file.indexOf(number(start, 4, false) + number(start, 4, false));
+    QVERIFY(list > 0);
+    file.replace(list + 4, 4, number(start + 512, 4, false));
+    QImage expected({128, 64}, QImage::Format_RGB32);
+    expected.fill(Qt::white);
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) expected.setPixel(x, y, qRgb(0, 0, 0));
+    const auto images = repeated(file);
+    QVERIFY(!images.isEmpty());
+    for (const QImage& image : images) QCOMPARE(difference(image, expected), QString());
+}
+
+// Two tiles with the same data.
+void FormatGapsTests::greyTilesStartEmpty() {
+    QByteArray grey;
+    for (int n = 0; n < 64 * 64; ++n) grey += number(n % 100 ? 0 : 1000, 2, false);
+    grey = qCompress(grey).mid(4);
+    const auto images = repeated(tiff({{256, 3, 1, 100}, {257, 3, 1, 64}, {258, 3, 1, 8}, {259, 3, 1, 32909}, {262, 3, 1, 1}, {277, 3, 1, 1}, {322, 3, 1, 64}, {323, 3, 1, 64}, {324, 4, 2, 0}, {325, 4, 2, quint32(grey.size())}}, grey));
+    QVERIFY(!images.isEmpty() && !images[0].isNull());
+    QVERIFY(qGray(images[0].pixel(30, 30)) > 0);
+    for (const QImage& image : images) {
+        QCOMPARE(difference(image, images[0]), QString());
+        for (int x = 0; x < 100; ++x) QCOMPARE(image.pixel(x, 63), qRgb(0, 0, 0));
+    }
+}
+
+// The colours are the same in every size.
+void FormatGapsTests::paletteIsScaledInColour() {
+    QImage picture({64, 32}, QImage::Format_Indexed8);
+    QList<QRgb> colours;
+    for (int n = 0; n < 256; ++n) colours << qRgb(n < 2 ? 200 : n, 100, 255 - n);
+    picture.setColorTable(colours);
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x) picture.scanLine(y)[x] = uchar(x < 32 ? x / 8 % 2 : x * 4 + y);
+    QByteArray bmp = saved(picture, "bmp");
+    bmp.replace(46, 4, number(2, 4, false));
+    bmp.remove(54 + 8, 254 * 4).replace(10, 4, number(54 + 8, 4, false));
+    const QImage whole = read(bmp).image.convertToFormat(QImage::Format_RGB32);
+    QCOMPARE(whole.pixel(4, 4), qRgb(200, 100, 255));
+    QCOMPARE(whole.pixel(12, 4), qRgb(200, 100, 254));
+    QCOMPARE(whole.pixel(60, 20), qRgb(0, 0, 0));
+    for (const QSize size : {QSize(48, 24), QSize(100, 50), QSize(20, 10)})
+        QCOMPARE(difference(read(bmp, size).image, whole.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)), QString());
+    const auto images = repeated(bmp, 48);
+    QVERIFY(!images.isEmpty());
+    for (const QImage& image : images) QCOMPARE(difference(image, whole.scaled(48, 24, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)), QString());
 }
 
 // Files cut off at many places: one process answers for all of them, with a picture of the right size or an error.
