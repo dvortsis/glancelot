@@ -2283,7 +2283,7 @@ tasks:
     title: "The shortcut sheet shows the plus key and uses the commands' own names"
     requirements: ["IN-01"]
     owner: "lead"
-    state: "implementing"
+    state: "review"
     state_note: "Visual audit VIS-13, the 1.0 part: V2-24 (reports not yet published). The sheet draws the '+' key as two empty key caps and labels the three Recycle Bin commands 'Delete'. SAFETY-02 edits the same file; this row merges main after it. The rest of VIS-13 is GLOSSARY-PASS."
     depends: []
     wave: 4
