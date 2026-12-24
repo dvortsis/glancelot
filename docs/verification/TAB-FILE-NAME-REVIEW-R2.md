@@ -101,7 +101,7 @@ Note 1 is worth taking along in the same push.
 **Test runs.**
 
 - `tab_file_name_ui`, my build with other builds running: 15 passed, 1 failed (note 3), 148.7 s of the 240 s limit. Hosted: 42.7 s on Windows, 26.3 s on Linux. No fixed sleeps; one window per table.
-- Hosted run 51501958550 on this head: Windows 91 of 91, including `grid_ui`, `input_ui`, `folder_grid`, `b1_followup_opened_ui` and `info_pane_ui`. Linux 89 of 90: `failed_open_ui` failed in the 48 MP case that PR 84 fixes, not in code of this PR.
+- Hosted run 51501958550 on this head: Windows 91 of 91, including `folder_grid` (which runs `grid_ui_tests`), `input_ui`, `b1_followup_opened_ui` and `info_pane_ui`. Linux 89 of 90: `failed_open_ui` failed in the 48 MP case that PR 84 fixes, not in code of this PR.
 - `guard` is red only for files of batch 10. `pr_guard.py --base 0b3bdfe5` gives 0 errors.
 
 **Merges.**
@@ -113,4 +113,4 @@ Note 1 is worth taking along in the same push.
 
 - A real screen, graphics driver, touch screen, screen reader or fonts for Hebrew, Arabic and Japanese. Touch was simulated.
 - The full Windows run on this PC, which is the tester's.
-- `grid_ui`, `input_ui`, `folder_grid`, `b1_followup_opened_ui` and `info_pane_ui` were not run locally. The hosted results stand for them.
+- `folder_grid`, `input_ui`, `b1_followup_opened_ui` and `info_pane_ui` were not run locally. The hosted results stand for them.
