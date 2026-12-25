@@ -1,6 +1,6 @@
 # B2-SLIM-B1: what the services need from the journal, review
 
-**Latest: round 2, at the end of this document: CHANGES REQUIRED** for `98cb9ed7`.
+**Latest: round 3, at the end of this document: APPROVED** for `f8eb9f72`.
 
 **Verdict of round 1: CHANGES REQUIRED.** Three findings block: two ways in which `discard` drops the only pointer to a hidden original, and a protocol step that loses another program's edit. No header signature has to change.
 
@@ -246,3 +246,89 @@ operation_journal: 158 passed, 0 failed, 1 skipped
 - The full Windows gate.
 
 A re-review covers the fix diff only. If the three fixes stay this small, I can confirm them quickly.
+
+# Round 3
+
+**Verdict: APPROVED** for `f8eb9f72`. The three findings of round 2 are closed, and nothing new blocks.
+
+- Head `f8eb9f7213e6836cc5c81794ec9fcb9d0ef2674a`, code tip `d79ac0cc`. Reviewed: `git diff 98cb9ed7 f8eb9f72`. Same reviewer, who wrote none of it.
+
+## Round 2, checked again
+
+| Finding | Now |
+| --- | --- |
+| R2-1, POSIX comparison in whole seconds | Closed by reading and by the hosted Linux run (see "Linux") |
+| R2-2, `removeBackup` answers Ok when another program's file has the name | Closed: `Conflict`; after pruning the original is still there |
+| R2-3, a record that can never be discarded | Closed: safe answer `Corrupt`, second answer Ok, and the photo folder isn't named as a kept file |
+
+```text
+pShortPath: our files left=0 safe=3 accept=0
+pCleanupAfterFailure: removeBackup=5, after pruning: held=1 kept copies=1
+pRemoveRace: edits saved=300 edits lost=0
+pFuzzDamage: worlds=1378 safe discard with a kept file=0 accepted with a kept file in a folder still named=0 disagree=0 stuck=0
+```
+
+The fuzz run uses the same random seed as in round 2, where 5 of 897 records were stuck. The round 1 probes give the same good answers as in round 2.
+
+One case where the new rule could have hidden something: a user's folder that a case-only rename left under `.tmp_rename_<hex>`, named only by a damaged line. By reading: the safe answer is `Corrupt`, and the second look does count folders, so the second answer is `Conflict`.
+
+## `cancel`, the new parameter of `discard`
+
+I agree with it. The second look can take long on a slow share, and existing calls stay as they are.
+
+I requested the stop at every step at which `discard` calls a test hook, and before it starts, in four situations with both answers: a held file that is there, a damaged record with nothing left, one with a file that no record names, and one where that file belongs to another record. I compared every file of the journal and the photo folder, without the lock files, before and after:
+
+```text
+35 of 37 calls answered Cancelled: 0 files changed, `found` empty, and the same call without a stop then gave the normal answer
+the other 2 were stopped after the last check and finished normally
+400 stops at random moments from another thread: 371 cancelled, 29 finished, 0 half done, 0 changes in the photo folder
+```
+
+Once the removal starts, a stop request has no effect. That is right: half a removal would be worse.
+
+## The comparison of times on Linux
+
+Race-free enough, and named honestly. The checksum is compared first. Then come `fstat` on the open file, `lstat` at the name and `unlink`, with nothing slow between them. A write during the read changes the nanoseconds of the open file; a file put at the name has another inode. What is left is the moment between the last look and `unlink`, which the contract names.
+
+My Linux program (kernel 6.18), with the edit 0, 1, 5 and 15 ms after the file's own last write, missed 0 of 100 edits each time with nanoseconds, and 97 to 100 with whole seconds.
+
+## Linux
+
+The hosted `linux-viewer` job passed on this head (run 51749874503, merged with `a3df49fc`, the base):
+
+```text
+38/92 Test #38: operation_journal .................   Passed    3.98 sec
+100% tests passed, 0 tests failed out of 92
+```
+
+It passed at the first try. The job's list of skipped cases names seven of `operation_journal`, all for things that only Windows has. The row `while it is compared` isn't among them, so it ran: on POSIX it writes in the middle of the comparison and expects `Conflict` with the edit still there.
+
+## Mutations of round 3
+
+Control run: 165 passed, 0 failed, 1 skipped.
+
+| # | Protection removed | Result |
+| --- | --- | --- |
+| P1 | `removeBackup` compares the content at the name | `heldFileStaysUnlessOurContentHasTheName`, both rows |
+| P2 | A damaged line counts only names of ours | Survived |
+| P3 | A damaged line never counts a folder | Survived |
+
+P2 and P3 cover for each other in the tested case, because the shortened path is a folder and also not a name of ours. No file depends on either: with one of them missing, `discard` would refuse too often, not too rarely. The author's R2 removes the whole rule and is reported as caught. I didn't repeat that, nor the author's R3 and R4 (the two checks after a stop request), because a full gate took the machine. My probe covers the behaviour behind R3 and R4.
+
+## Not blocking
+
+- **Coarse times.** On a file system that stores times in steps, such as FAT with 2 seconds, an edit of the same size during the read can go unseen if the file was last changed in the same step. The original's content is still in the kept copy; the other edit would be lost. That needs three writes within about two seconds, so the code is fine, but half a sentence in contract step 7 would complete it.
+- **The header comment of `discard`** doesn't say that a stop request gives `Cancelled` and removes nothing. The contract does.
+- **The handoff's mutation table** has an empty line before row R1, so the rows after it aren't shown as a table.
+
+## Tests
+
+```text
+copy_safety, operation_journal, contract_headers: 100% tests passed out of 3, 107.14 sec (other builds were running)
+operation_journal: 165 passed, 0 failed, 1 skipped
+```
+
+## Unverified
+
+- macOS, real power loss, network shares, file systems with coarse times, and volumes without a file index.
+- The full Windows gate.
