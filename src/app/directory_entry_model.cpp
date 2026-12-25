@@ -313,8 +313,8 @@ struct DirectoryEntryModel::Private {
     void dropMetadata() {
         stopPass();
         metaTimer.stop(); metaWindow.reset(); metaPending.clear(); metaDone.clear(); metaNext = 0;
-        const std::scoped_lock lock(meta->mutex);
-        meta->windowStop.request_stop(); meta->window.reset(); meta->done.clear();
+        { const std::scoped_lock lock(meta->mutex); meta->windowStop.request_stop(); meta->window.reset(); }
+        meta = std::make_shared<MetaWork>(); // a read that hangs in the old folder doesn't keep the next one waiting
     }
     // The rows were replaced by a new listing of the same folder, so the window's rows may be other photos now.
     void renewMetadata() {

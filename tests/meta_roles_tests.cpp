@@ -337,7 +337,7 @@ private slots:
         QElapsedTimer clock; clock.start();
         auto pass = QtConcurrent::run([&] { return folder.sorted(kCaptured); });
         QSignalSpy refused(&IoScheduler::instance(), &IoScheduler::admissionThrottled);
-        QTRY_VERIFY_WITH_TIMEOUT(refused.count() > 0 && clock.elapsed() > 300, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(refused.count() > 0 && clock.elapsed() > 300, kWait); // sleep-ok: past the 150 ms that slow storage gets, to show that this storage has no such limit
         QVERIFY(!pass.isFinished()); QCOMPARE(gate.reads(), 0);
         busy.release();
         QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait); QCOMPARE(pass.result(), kByDate);
@@ -369,6 +369,18 @@ private slots:
         }
         QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait); QCOMPARE(pass.result(), kByDate); QVERIFY(!stuck.isFinished());
         gate.open(); QTRY_VERIFY_WITH_TIMEOUT(stuck.isFinished(), kWait); QCOMPARE(stuck.result(), kByDate);
+    }
+    void aHungReadDoesNotFollowTheGrid() {
+        const Folder hung, folder;
+        ReadGate gate(false, kFolderKeyFiles, kSlowFolderKeyMs, 50);
+        for (const auto& each : {hung.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Ssd);
+        Grid grid(hung.path, "name"); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 5); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        grid.model.setDirectory(folder.path); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 5);
+        for (int i = 0; i < 6; ++i) gate.allow(folder.path);
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait);
+        QCOMPARE(gate.reads(), 7); QCOMPARE(IoScheduler::instance().activeJobCount(), 1); // the first one still hangs
     }
     void aCancelledPassHandsOver() {
         const Folder folder;
@@ -460,7 +472,7 @@ private slots:
         QTimer frame; frame.setInterval(0); connect(&frame, &QTimer::timeout, this, [&] { const auto names = namesOf(grid.model).join(' '); if (!names.isEmpty() && !seen.contains(names)) seen << names; });
         frame.start();
         QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
-        QElapsedTimer held; held.start(); QTRY_VERIFY_WITH_TIMEOUT(held.elapsed() > 100, kWait); // several of the model's ticks
+        QElapsedTimer held; held.start(); QTRY_VERIFY_WITH_TIMEOUT(held.elapsed() > 100, kWait); // sleep-ok: several of the model's ticks, in which nothing may show
         QCOMPARE(grid.model.count(), 0); // the rows are queued, but the patience isn't over
         gate.open(); QVERIFY(grid.settle()); QCoreApplication::processEvents();
         QCOMPARE(seen, QStringList{kByDate.join(' ')});
@@ -559,7 +571,7 @@ private slots:
         grid.model.requestMetadata(0, 2);
         QTRY_VERIFY_WITH_TIMEOUT(detail::windowsWaiting() == 1, kWait);
         // Longer than a turn, so the pass has to ask for another one.
-        QElapsedTimer held; held.start(); QTRY_VERIFY_WITH_TIMEOUT(held.elapsed() > 50, kWait);
+        QElapsedTimer held; held.start(); QTRY_VERIFY_WITH_TIMEOUT(held.elapsed() > 50, kWait); // sleep-ok: a turn is 8 ms of real time
         gate.allow(1);
         QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 2, kWait); QVERIFY2(gate.paths().last().startsWith(other.path), qPrintable(gate.paths().last()));
         gate.open(); QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 3, kWait); QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait);
