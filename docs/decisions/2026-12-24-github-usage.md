@@ -1,0 +1,26 @@
+# Use fewer GitHub machines
+
+Date: December 24, 2026. Asked for by the user, because the account's hosted machines are shared with other projects.
+
+## What was measured
+
+In the 48 hours before the change, this repository used about 10,700 minutes of hosted machines. `viewer` (142 runs, 40 minutes on average) and `linux-viewer` (138 runs, 29 minutes) made up 91 % of it. About 2,000 minutes went into runs that were cancelled, and about 1,200 into testing `main` again after a merge.
+
+## Decision
+
+| Where | Before | Now |
+| --- | --- | --- |
+| Draft pull request | every job on every push | `guard`, `core` and, when needed, `fuzz-smoke` |
+| Ready pull request | every job on every push | the same as before |
+| `main` after a merge | every job | `guard` and `core`; the whole suite every Sunday |
+| `hosted-windows (advisory)` | with every full gate | only on request (`-f hosted=true`) |
+
+A pull request is marked ready once per round, when its code is complete, and goes back to draft before more work is pushed.
+
+## What does not change
+
+Every head that is merged and changes code still needs a green `viewer` and `linux-viewer` (through `ci-ok`), a review and the full gate. `ci-ok` is red on a draft, so a draft can't be merged. A merge needs a head that contains the code of `main`, so `main` holds what was tested.
+
+## Cost
+
+A Linux or Windows fault that the targeted local tests miss shows up when the pull request is marked ready, not after each push.
