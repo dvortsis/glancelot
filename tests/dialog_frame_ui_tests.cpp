@@ -563,7 +563,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(isOpen(dialog), kWait);
         QCOMPARE(frameOf(dialog)->window(), host());
         QVERIFY(h->window->property("modalOpen").toBool());
-        QVERIFY(host()->isActive()); // the main window doesn't come in front of the question
+        for (int i = 0; i < 3; ++i) QCoreApplication::processEvents(); // a window that asks to be in front gets there in a later turn
+        QCOMPARE(QGuiApplication::focusWindow(), host()); // the main window doesn't come in front of the question
         QTRY_VERIFY_WITH_TIMEOUT(qAbs(sceneRect(frameOf(dialog)).center().x() - host()->width() / 2.0) <= 1, kWait);
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);

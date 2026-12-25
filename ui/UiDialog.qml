@@ -101,16 +101,18 @@ Dialog {
             for (let at = focused; at !== column; at = at.parent) { if (!at) return -1; top += at.y }
             return top
         }
+        readonly property real focusHeight: focused ? focused.height : 0
         function revealFocus() {
             if (!focused || focusTop < 0) return
-            const bottom = focusTop + Math.min(focused.height, flick.height) // of a taller one, its beginning
+            const bottom = focusTop + Math.min(focusHeight, flick.height) // of a taller one, its beginning
             if (focusTop < flick.contentY) scrollBy(focusTop - flick.contentY)
             else if (bottom > flick.contentY + flick.height) scrollBy(bottom - flick.contentY - flick.height)
         }
         onFocusedChanged: revealFocus()
         // Settling layout may have scrolled further than it takes: a control that is in sight from the top shows from there.
-        function revealAgain() { if (focused && focusTop >= 0 && focusTop + focused.height <= flick.height) flick.contentY = 0; revealFocus() }
+        function revealAgain() { if (focused && focusTop >= 0 && focusTop + focusHeight <= flick.height) flick.contentY = 0; revealFocus() }
         onFocusTopChanged: revealAgain()
+        onFocusHeightChanged: revealAgain()
         onHeightChanged: revealAgain()
         Connections { target: view.flick; function onContentHeightChanged() { view.revealFocus() } } // there was no room to scroll before
         spacing: Theme.gapMd
