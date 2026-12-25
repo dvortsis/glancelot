@@ -3,7 +3,7 @@
 - **Branch:** `claude/long-paths`
 - **PR:** [dvortsis/glancelot#110](https://github.com/dvortsis/glancelot/pull/110)
 - **Exact base:** `f3cfa41bea83636b264604a1813002d7654c436e` (`lead/integrate-14`)
-- **Code tip:** `d1dfd268ccfa9b39534453547e5e5eb44ba76064`; the commit after it changes this handoff only
+- **Code tip:** `f666d46d736400f3b3401fbc55a541b6b42d5b24`; the commit after it changes this handoff only
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022, long path setting of the system on (read, never changed)
 
 Windows drops a dot or a space at the end of a name in an ordinary path, so "trip." and "trip" can be taken for one folder. This part tells them apart. Very long paths behave as before and follow in part 2, with the same helper.
@@ -22,10 +22,13 @@ Windows drops a dot or a space at the end of a name in an ordinary path, so "tri
 | Export | dialog service (`unsupportedPath`) | the export engine |
 | Journal: every recorded operation, sidecar writes included | `recordIntents` | `replaceFileAtomically` |
 | Journal: put back, save a copy, move a held file to the trash | `moveBack`, `saveCopy`, the shell backend | |
-| Show in Explorer, open a terminal | nothing is opened | |
+| Show in Explorer, open a terminal | nothing is opened, and the status says why | |
+| Copy file to the clipboard | nothing is put there, even if only one of several paths has such a name | |
+| Browse… in the export dialog | the file dialog starts in its own folder, not in the neighbour | |
 
 - **Every delete checks what the shell found** (`platform_trash::isTarget`): the item the shell made from the path must be the same file, by volume and file number, as the one that was checked. Otherwise nothing is deleted. Measured cost: 76 to 79 microseconds per item.
 - **Reading goes to the right file:** listing, navigation, file states, image and metadata reads, RAW previews, thumbnails and full decodes. The decoder uses the app's `openSharedRead` now instead of its own copy of it. `openSharedRead` no longer falls back to `QFile` for such a name.
+- **What leaves the app for another program** was searched for in all of `src` and `ui`. Copy file, Show in Explorer, the terminal and the start folder of the export's file dialog are the places on this base, and all four are covered. Left as they are: Copy path and Copy folder path (plain text that names the right file), Copy image (pixels), and the metadata panel's copy (text). There is no dragging out of the window, "open with", share, print or wallpaper command.
 
 ## Decisions taken
 
@@ -66,6 +69,7 @@ src/app/platform_trash.hpp
 src/app/raw_preview.cpp
 src/app/selection_export_service.cpp
 src/app/shared_file_read.hpp
+src/app/viewer_controller.cpp
 src/core/directory_listing.cpp
 src/core/file_operations.cpp
 src/core/link_policy.hpp
@@ -74,6 +78,7 @@ src/core/selection_export.cpp
 src/core/system_path.hpp
 src/worker/main.cpp
 tests/distinct_names_tests.cpp
+tests/handed_paths_tests.cpp
 tests/system_path_test_support.hpp
 translations/glancelot_en_XA.ts
 ui/DeleteFlow.qml
@@ -81,7 +86,7 @@ ui/ExportDialog.qml
 ui/TransferFlow.qml
 ```
 
-`include/glancelot/file_operations.hpp` and the include line in `CMakeLists.txt` are granted by the lead. `ExportDialog.qml`, `platform_integration.cpp`, `raw_preview.cpp` and `src/worker/main.cpp` weren't named in the grant: each has a line or two that this rule needs.
+`include/glancelot/file_operations.hpp` and the include line in `CMakeLists.txt` are granted by the lead. `ExportDialog.qml`, `platform_integration.cpp`, `raw_preview.cpp` and `src/worker/main.cpp` weren't named in the first grant: each has a line or two that this rule needs, and the lead confirmed them. The lead also granted the places in `viewer_controller.cpp`.
 
 ## Fail-before evidence
 
@@ -96,17 +101,34 @@ On Windows, `distinct_names_tests`, with one part switched off at a time:
 
 The second and third rows ran on the commit before the code tip, which had 50 checks. `reading` with a space also passes without the change: only a dot is dropped there. The row stays as a guard.
 
+For what leaves the app, with one part as it was before:
+
+| As before | Result |
+| --- | --- |
+| Copy file, the two status texts and the start folder | `handed_paths_tests`: 2 passed, 2 failed, both endings, at the first `copyFileUrls`. `distinct_names_tests`: 49 passed, 2 failed, `exportTo` with both endings, at `folderUrl` |
+| Only the status text of Show in Explorer | `handed_paths_tests`: 2 passed, 2 failed, "Could not open file manager." |
+| Only the status text of the terminal | `handed_paths_tests`: 2 passed, 2 failed, "Could not open terminal." |
+
 ## Results
 
 ```
 $ distinct_names_tests
-Totals: 51 passed, 0 failed, 1 skipped, 0 blacklisted, 4627ms
+Totals: 51 passed, 0 failed, 1 skipped, 0 blacklisted, 4473ms
+
+$ handed_paths_tests
+Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 355ms
+
+$ fs_watch_tests
+Totals: 90 passed, 0 failed, 0 skipped, 0 blacklisted, 86612ms
+
+$ ctest -R '^(handed_paths|distinct_names|selection_export|export_ui|platform_integration)$'
+100% tests passed out of 5
 
 $ ctest -R '^(distinct_names|file_operations|file_operation_service|copy_move|copy_safety|mutation|operation_journal|asset_group|metadata|metadata_safety|animation|format|format_fixtures|format_gaps|reader_limits|decode_client|decode_tier|thumbnails|asset_group_ui)$'
 100% tests passed out of 19
 ```
 
-These ran on the code tip. `directory_listing`, `directory_model`, `navigation`, `selection_export`, `platform_integration`, `folder_tree`, `late_baseline`, `contract_headers`, `export_ui` and `translation_coverage_ui` passed just before it; only the way `raw_preview.cpp` opens a file, and one check in `distinct_names_tests`, changed after that. Not run here: the full suite (hosted `viewer` job), and `fs_watch`, `fs_watch_budget` and `folder_grid`, which need the gate lock. `fs_revision.hpp`, which they use, changed.
+The last command, with 19 tests, ran on d1dfd268, the one before it on the code tip. `directory_listing`, `directory_model`, `navigation`, `folder_tree`, `late_baseline`, `contract_headers` and `translation_coverage_ui` passed just before d1dfd268; only the way `raw_preview.cpp` opens a file, and the lines for other programs, changed after that. Not run here: the full suite (hosted `viewer` job), and `fs_watch_budget` and `folder_grid`, which the full gate runs.
 
 ## Failure and cancellation cases covered
 
@@ -124,7 +146,7 @@ Refusal of each command with both endings, on the same volume and through anothe
 
 ## Open questions for the lead
 
-- One point about `viewer_controller.cpp`, which is not granted for it, went to the lead directly.
+None.
 
 ## Follow-ups
 
