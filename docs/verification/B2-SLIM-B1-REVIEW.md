@@ -1,6 +1,8 @@
 # B2-SLIM-B1: what the services need from the journal, review
 
-**Verdict: CHANGES REQUIRED.** Three findings block: two ways in which `discard` drops the only pointer to a hidden original, and a protocol step that loses another program's edit. No header signature has to change.
+**Latest: round 2, at the end of this document: CHANGES REQUIRED** for `98cb9ed7`.
+
+**Verdict of round 1: CHANGES REQUIRED.** Three findings block: two ways in which `discard` drops the only pointer to a hidden original, and a protocol step that loses another program's edit. No header signature has to change.
 
 - Reviewer: a fresh session (Opus) that implemented none of this.
 - Head `cd7b234632cdf8563acd9a52bba03871c873d74b`, code tip `ed79b61c`, base `a3df49fc`, PR 100.
@@ -123,3 +125,124 @@ I did not run `copy_safety` and `contract_headers`.
 - Real power loss, network shares, and volumes without a file index.
 - Several processes at once in my probe: the windows were threads of one process.
 - The full Windows gate, which is the tester's.
+
+# Round 2
+
+**Verdict: CHANGES REQUIRED.** All findings of round 1 are closed. The new code has three gaps, each a few lines in `operation_journal_reconcile.cpp` or `operation_journal.cpp`. The header can stay as it is, so part 2 can go on.
+
+- Head `98cb9ed72b304b0de95945922428929016d6db7a`, code tip `03f933c2`. Reviewed: `git diff cd7b2346 98cb9ed7`. Same reviewer, who wrote none of it.
+- I could judge the new API (`DiscardConsent`, `removeBackup`, `stillHeld`) independently. A second reviewer isn't needed for it.
+
+## Round 1, checked again with the same probes
+
+| Finding | Now |
+| --- | --- |
+| B1, damage before the intent | Closed. In all four cases the file is named and `discard` answers `Conflict`; record and copies stay |
+| B2, record can't be opened | Closed. `Busy`, `record=1 copies=1`, in both sharing modes that failed |
+| B3, another program's edit | Closed on Windows: `removeBackup=5 held='Lightroom's new edit'`. For POSIX see R2-1 |
+| 1, last partial | Closed: `Conflict` |
+| 2, copy that fails its checksum | Closed: "it is damaged: it is not the content that was recorded" |
+| 3, looking can't be cancelled | Closed: 1 look after the stop request, 298 before |
+
+A Failed in-place item without a `backupPath`, a non-blocking point of round 1, can't happen any more: the intent is refused.
+
+## Blocking
+
+### R2-1. On POSIX, `removeIfContent` can delete an edit that was made while it was reading
+
+After hashing, it compares size, `st_mtime` and `st_ctime`. Those are whole seconds. An edit of the same size, which the contract calls ordinary for a rating, made in the same second and behind the point already read, changes none of them. The old checksum matches, and the edit is unlinked. The contract allows only "the moment between" comparison and removal, not the whole read.
+
+A small Linux program that compares the same fields around such a write:
+
+```text
+edits missed by whole seconds: 100 of 100, with nanoseconds: 0 of 100
+```
+
+**Fix:** compare `st_mtim` and `st_ctim` (`st_mtimespec` and `st_ctimespec` on macOS), nanoseconds included. A test can write through a hook in the middle of the read.
+
+### R2-2. `removeBackup` answers Ok when the file at the name isn't ours, and then the last copy can go
+
+It only checks that some file is at the name. If the replace failed half way and another program created the file meanwhile, it removes the original:
+
+```text
+seal, original moved to the held name, replace fails, another program creates the sidecar, service records Failed:
+without removeBackup:   after pruning: held=1 kept copies=1
+with removeBackup=0:    after pruning: held=0 kept copies=0
+```
+
+Nobody was asked, and the content exists nowhere any more. The header says that the call is for a write that replaced a file, so a correct service doesn't do this. But the helper exists so that a service can't get it wrong, its own message says "the new file is not at its name", and the journal knows the checksum of the new content.
+
+**Fix:** also keep the sealed `result`, and answer `Conflict` unless the content at the name matches it. An edit after the replace then leaves the held file in place and reported, which is the safe side. Add a row for it to `anotherProgramsEditSurvivesTheReplace`.
+
+### R2-3. One damaged byte can make a record that can never be discarded
+
+A name taken from a damaged line counts as a kept file as soon as anything exists there. When the damaged byte ends the string early, the path is that of the photo folder:
+
+```text
+one byte of the held name's path replaced by a quote, no file of ours left:
+safe=5 accept=5   the "kept file" is the folder that holds the photos
+```
+
+The user would have to move their photo folder to get rid of the record, and the report would name that folder as a kept photo. In my fuzz run this kind of dead end came up in 5 of 897 damaged records. I confirmed the cause with the case above, not for each of the five.
+
+**Fix:** for a name from a damaged line, count only what can be a held file: a file or link under one of our own names, or with the "(replaced)" form in `replaced`. Everything else is covered by "part of the record can't be read" and the second look.
+
+## Not blocking
+
+- **A folder that can be reached but not listed counts as empty in the second look.** With listing denied, `AcceptUnreadable` returned Ok while `.~gb00c0ffee.tmp` was in that folder. The user did accept unreadable folders, but the contract says that every folder that can be reached is searched. Say so there, or treat it like a folder that is away.
+- **The second look can't be cancelled.** A folder with 20,000 files took 58 ms. On a slow share it takes longer, so `discard` stays off the GUI thread.
+- **The folder from the header's `destination` has no test** (X3 below).
+- Still open from round 1, and fine as decided: copies without a record, and a damaged version digit.
+
+## The new API
+
+- **`discard`, both answers.** 897 records with one to three random damages (single bytes, or runs of zeros before the last byte), each naming up to four kept files in a non-ASCII folder: never Ok while such a file was there, with either answer. Shortened records were not part of this.
+- **`stillHeld` and `discard`** use the same search. In the same run they never disagreed on whether a file is kept.
+- **`removeBackup` on Windows.** An editor thread tried 300 times to save into the held file during the call. All 300 edits were saved and none was lost. Comparison and removal go through one handle that shares neither writing nor deleting.
+- **Hard links.** Only the held name goes; the second name keeps the content.
+- **Cancel.** `stillHeld` returns nothing instead of half an answer, and reconcile stops at the item it was at.
+- **Order of the second look** (by reading). Files are listed before the other records are read, and a window records a name before it creates the file. So another window's file isn't taken for a lost one.
+- **Contract.** It equals the behaviour, except for R2-1, R2-3 (a `Conflict` without a kept file) and the folder that can't be listed.
+
+## Mutations of round 2
+
+Control run: 158 passed, 0 failed, 1 skipped.
+
+| # | Protection removed | Result |
+| --- | --- | --- |
+| N1 | `heldNames` treats a cut record as complete | Survived |
+| N2 | The read-only attribute stays while the file has another name | Survived |
+| N3 | The original is checked again after copying | `changedFileIsNotSealed` |
+| N4 | The kept copy is synced | `everythingIsSyncedBeforeTheCallerGoesOn` |
+| N5 | Pruning releases `journal.lock` before it deletes | Survived |
+| N6 | `remove` reads the record again before pruning | Survived |
+| N7 | An empty record with a copy counts as damaged | `discardRemovesWhatNothingElseCan`, `fullJournalRefusesInsteadOfDeleting` |
+| N8 | No "resolved" when results couldn't be written | Survived |
+| X1 | A worthless partial doesn't stop the second look | `damagedRecordNamesTheHeldFile` |
+| X2 | An unreadable record keeps its last known state in the list | Survived |
+| X3 | The second look includes the header's `destination` | Survived |
+| X4 | Names are collected afresh when the tail turns out damaged | Survived |
+
+By reading, no survivor costs a file:
+
+- **N1:** a cut record still counts as partly lost, so it needs the second answer and the second look.
+- **N2:** another name of the file would lose its read-only attribute, not its content.
+- **N5:** the operation's own lock protects the deletion. This is the known missing test.
+- **N6:** `remove` is the last check after the index. A test for it would be worth having.
+- **N8:** a failed write also marks the pass as incomplete, which prevents the same thing.
+- **X2, X4:** what the list shows for a moment, and duplicate findings.
+
+## Tests
+
+```text
+copy_safety, operation_journal, contract_headers: 100% tests passed out of 3, 61.24 sec
+operation_journal: 158 passed, 0 failed, 1 skipped
+```
+
+## Unverified in round 2
+
+- **POSIX.** The hosted `linux-viewer` job for this head had not finished. Any approval depends on it for the POSIX parts. My Linux program checks only the comparison of times, not the engine.
+- macOS, real power loss, network shares, and volumes without a file index.
+- The full Windows gate.
+
+A re-review covers the fix diff only. If the three fixes stay this small, I can confirm them quickly.
