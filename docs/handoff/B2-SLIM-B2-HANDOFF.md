@@ -10,6 +10,7 @@ Part 2 of 3 of B2-SLIM-B. Trash, copy, move, rename and new folder now follow th
 | Review round 1 | `docs/verification/B2-SLIM-B2-REVIEW.md` on `claude/review-b2-slim-b2` (`67affac7`), of `0b6372b4`. For the fixes: `git diff 0b6372b4 HEAD`, which also shows batch 14 |
 | Code tip | `a27fc4ca`; the commits after it change documents only |
 | Size | 1,351 lines added and 200 removed in code, 1,950 added and 24 removed in tests; documents not counted |
+| After the approval | See "After the approval" below. Only that part: `git diff 163c4ff3 HEAD` |
 | Next | `claude/b2-slim-b3`: the notice, the kept-files view, and `install()` |
 
 ## What changed
@@ -20,7 +21,7 @@ Part 2 of 3 of B2-SLIM-B. Trash, copy, move, rename and new folder now follow th
 | `CopyMoveService` | Copy, Move, CreateFolder | Files are recorded ahead up to the next folder, whose contents follow when its turn comes |
 | `MutationService` | Rename, CreateFolder | A case-only rename records its middle name before the first step. New: `startCreateFolder` and `folderFinished`, because `createFolder` returns at once and so must not record |
 
-- **Copies go through a partial.** A new file never has its own name before it is complete, and it never replaces a file that took the name meanwhile. A move syncs the copy and its name before the original goes. If the original can't be found any more, the complete copy gets a name of its own instead of being cleaned up. If no name works either, the message says where the copy is, and the record stays, so the sweep leaves it alone. Without a record nothing protects it after 24 hours.
+- **Copies go through a partial.** A new file never has its own name before it is complete, and it never replaces a file that took the name meanwhile. A move syncs the copy and its name before the original goes. If the original can't be found any more, the complete copy gets a name of its own instead of being cleaned up. If no name works either, the message says where the copy is, and the copy is made read-only, which every sweep leaves alone. Its record stays too.
 - **The copy gets its name through the handle it was written with** (Windows), so no other program can get in between and keep it from being renamed. A volume that can't rename an open file closes it first. Then another program, such as a virus scanner, may hold it: rename and removal are tried again for up to two seconds, on the worker, and cancelling stops that. After that the message says that another program is using the copy, and names the temporary file if one is left.
 - **A name that is taken at the last moment:** the record with the next name is durable before the old one closes, so for a moment two open records name the same copy. `aCopyThatNeedsAnotherNameSurvivesAnyCrash` ends the program at every step from there on, with the original gone and with it still there.
 - **A read-only photo:** a copy keeps the attribute, a move to another drive too, and the move removes its read-only original after the verified copy. When the original can't be removed, the message says so. `aCopyStaysReadOnlyAndAMoveRemovesTheReadOnlyOriginal` shows all three.
@@ -28,6 +29,16 @@ Part 2 of 3 of B2-SLIM-B. Trash, copy, move, rename and new folder now follow th
 - **A leftover is judged again at the moment it goes,** on the open file: the same file, unchanged, still a day old, not used by a transfer of this process, and not open for writing anywhere. On Linux, where an open file can be deleted, a running copy holds a lock on its temporary for this. Records are asked after the listing, and every window records a name before it creates the file, so a later record can't be about a file that was already a day old (`aLeftoverIsLookedAtAgainBeforeItGoes`, `aRunningCopyOfAnotherWindowIsNoLeftover`). The rule is in the contract and in `docs/decisions/2026-12-21-b2-slim.md`.
 - **Replacing a file** with a backup name the caller chose leaves the old version there, on every system. `mutation_journal::replaceInPlace` does the replace and calls `Operation::removeBackup` only when it succeeded: after a failure, another program's file may have the name and the held file may be all that is left of the original (review of part one, round 2). `aFailedReplaceKeepsTheHeldOriginal` shows it. No service does an in-place write yet; C1B will be the first and must use this function. A new sidecar, which has no old version, never replaces a file that appeared meanwhile (`aNewSidecarNeverReplacesOne`).
 - **Volumes without a file index:** size and modified time decide whether an item is still the confirmed one, but only when neither the plan nor the check has an index. An index that only one of them has counts as changed. Where a volume has one, nothing got weaker.
+
+## After the approval
+
+Review round 2 (`docs/verification/B2-SLIM-B2-REVIEW-R2.md`) approved `f5410dd1`. Since then, `163c4ff3` merges `bc17add8` (`main` with LONG-PATHS part 1, A2 and the GIF fix) without conflicts, and these came on top:
+
+- **A finished copy that couldn't get its name is kept.** When neither its name nor a free one works and the original can't be found, the copy is made read-only, on both systems, and the sweep leaves every read-only temporary alone. It can be opened and renamed like any file (`aKeptCopyIsNoLeftoverForAnyJournal`). Recovery after a crash does the same with an unfinished copy whose original is gone (`partialIsKeptWhenItsSourceIsGone`). An ordinary leftover is never read-only, because a copy takes that over from its original only after it has its name.
+- **Every line that writes, renames or removes** asks about names that end in a dot or a space, or says in `tests/path_writes_tests.cpp` why it needn't. New questions in the code: `giveName`, `placeNewFile`, `makeReadOnly`, `removeStaleTemporaries`, and the backup name in `replaceFileAtomically` (`aNameThatEndsInADotIsLeftAlone`).
+- **Such a name in the path of a copy's original** can be recorded now; in every other path and for every other kind it is still refused (`aCopyMayReadFromAFolderThatEndsInADot`). `CopyMoveService` itself still refuses it; LONG-PATHS part 2 changes that. Its journal lines (`intentFor`, `identityAt`) then need the reader that knows such names.
+- **Tests for the review's notes:** each of a leftover's two times on its own (`aLeftoverIsADayOld`), ten minutes before and after the limit (`almostADay`), and the record of a last copy that gets a free name (in `theLastCopyNeverKeepsATemporaryName`).
+- **In the root of a drive** the message has one separator before the temporary name (`theRootOfADriveHasOneSeparator`).
 
 ## When the journal can't record
 
@@ -80,6 +91,9 @@ Three notes of part one's last review are taken in here: a sentence about coarse
 7. **A read-only file** (lead decision, December 25): a copy keeps the attribute, and a move to another drive removes the read-only original after a complete, verified copy, and says so when that fails.
 8. **The state of a plain copy is read through the handle it was written with,** not by opening the new file again, which can mean waiting for a virus scanner. A move still looks at the new name again before its original goes.
 9. **Plans are handed to the interface as copies.** A receiver that withdraws the plan would otherwise free what the next receiver reads (the crash of the first hosted Linux run).
+10. **A kept copy is marked in the file itself,** by its read-only attribute. A different file name would have been the alternative, but the copy stays where it is because renaming didn't work. A volume that refuses the attribute leaves the protection to the record.
+11. **Recovery marks an unfinished copy too** when its original is gone, replaced or changed. It wasn't asked for; it is the same case after a crash.
+12. **A kept copy stays read-only after the person renamed it.** Nothing in the app names it for them yet; if part 3 or later does, it should clear the attribute unless the original had it.
 
 ## Open questions for the lead
 
@@ -169,6 +183,27 @@ Review round 1. M1, M3 and M6 are the review's own numbers; its tests were missi
 | R8: Closing waits for the sweep without a limit | `aTransferDoesNotWaitForTheSweep` |
 | R9: Closing doesn't wait for the sweep at all | `closingInTheMiddleOfASweep` |
 
+After the approval, on the merged code. Each ran only the tests that are named, or that it was expected to break.
+
+| Protection removed | Tests that failed |
+| --- | --- |
+| S1: A kept copy isn't marked | `aKeptCopyIsNoLeftoverForAnyJournal`, all three rows |
+| S2: The branch that replaces a file doesn't mark it | The row "copy that replaces" of the same test |
+| S3: The sweep ignores the mark | The same test, all three rows. On Windows the file survives even so; the test sees that the sweep tried |
+| S4: A last copy without a name counts as failed | `theLastCopyWithoutANameKeepsItsRecord`. It clears the mark first, so only the record counts |
+| S5: The sweep doesn't ask the records | `aCopyThatNeedsAnotherNameSurvivesAnyCrash`, `theLastCopyWithoutANameKeepsItsRecord`; the mark is cleared there too |
+| S6, S7: Only the creation time, or only the change time, counts | `aLeftoverIsADayOld`, two rows each |
+| S8: One hour is enough | `almostADay`, `aLeftoverIsADayOld` |
+| S9: The last copy gets a free name without a record | `theLastCopyNeverKeepsATemporaryName` |
+| S10: The sweep takes a folder whose name ends in a dot | None. The Windows calls use the exact form of the path, so they reach the right folder anyway. The question is a precaution |
+| S11: A new file takes such a name | `aNameThatEndsInADotIsLeftAlone` |
+| S12: The backup name isn't asked about | None, for the same reason as S10 |
+| T1: Recovery doesn't mark what it leaves | `partialIsKeptWhenItsSourceIsGone` |
+| T2: Every kind may have an original at such a path | `aCopyMayReadFromAFolderThatEndsInADot` |
+| T3: A copy may not either, as before | The same |
+| T4: Recovery looks at the neighbour instead of the original | The same: the unfinished copy would be removed |
+| U1: Always a separator before the temporary name `theRootOfADriveHasOneSeparator` in `asset_group_ui_tests` |
+
 R1, R8 and R9 ran only the named test, because every other test would wait too. R7 and R9 weren't caught at first; the tests were made stricter. Q1 and Q3 to Q12, M1, M3 and M6 ran on `4b8ed045`, before the sweep got its thread; Q2 and all of R ran on the services' code of this handoff, except that the list of swept folders has a mutex since.
 
 P9, P11, P16, P17, P20, P24, P25 and P26 weren't caught at first; tests were added for them. P2, P4, P14 and P24 end in a wait that times out. P16, P26, P31 and P32 ran on the final code of the services (`a9c3e662`). The others ran before two small fixes in `CopyMoveService` (P31, P32), part one's second round and the merge of `main`. While P9 ran, `companionSummaryIsBounded` in `asset_group_tests` failed once. It uses no journal and passes in the unchanged run, so I count it as load on this PC.
@@ -206,6 +241,28 @@ Test #47: contract_headers .................   Passed    0.08 sec
 Test #60: b1_followup_ui ...................   Passed   90.13 sec
 ```
 
+After the approval, on the code of this head (Windows, Release, offscreen):
+
+```
+ 1/11 Test  #5: file_operations ..................   Passed    0.38 sec
+ 2/11 Test #15: file_operation_service ...........   Passed    1.38 sec
+ 3/11 Test #35: mutation .........................   Passed    0.30 sec
+ 4/11 Test #36: copy_move ........................   Passed    2.58 sec
+ 5/11 Test #37: copy_safety ......................   Passed    1.08 sec
+ 6/11 Test #38: operation_journal ................   Passed   39.77 sec
+ 7/11 Test #39: operation_journal_service ........   Passed   62.38 sec
+ 8/11 Test #58: asset_group ......................   Passed   22.73 sec
+ 9/11 Test #77: distinct_names ...................   Passed    5.18 sec
+10/11 Test #79: path_writes ......................   Passed    0.71 sec
+11/11 Test #96: meta_roles .......................   Passed   29.99 sec
+100% tests passed out of 11
+1/2 Test #59: asset_group_ui ...................   Passed  186.36 sec
+2/2 Test #78: handed_paths .....................   Passed    1.68 sec
+100% tests passed out of 2
+1/1 Test #97: meta_roles_ui ....................   Passed   18.22 sec
+100% tests passed out of 1
+```
+
 ## Grant check
 
 The files of this part, against `c24483a6`:
@@ -240,6 +297,8 @@ tests/b1_followup_ui_tests.cpp
 tests/copy_move_tests.cpp
 tests/file_operation_service_tests.cpp
 tests/file_operations_tests.cpp
+tests/operation_journal_tests.cpp
+tests/path_writes_tests.cpp
 tests/operation_journal_service_tests.cpp
 translations/glancelot_en_XA.ts
 ui/TransferFlow.qml
@@ -259,5 +318,7 @@ ui/TransferFlow.qml
 - **Moving a folder on the same drive** counts all files in it for the record's size limit, although it records one rename. So a very large folder can be called too large to record; the user is asked, and can go on without a record.
 - Real network shares, and real volumes without a file index (a test switch stands in).
 - The real Recycle Bin on this PC. The hosted Windows job checks the recorded token on a generated file.
-- Linux, for most of this part. The hosted run of `0b6372b4` passed 96 of 97 there; the crash in `asset_group_ui` is finding 5 and fixed. The code of this round (the lock on a running copy, the removal of leftovers, the tests that end or outlive a sweep) hasn't been compiled or run on Linux yet: the hosted run on this head is the first. The full suite also runs only there; `folder_grid` (`grid_ui_tests`) wasn't run here because it needs the gate lock.
+- **After the approval, Linux:** nothing of "After the approval" was compiled or run there. That includes the sweep's look at the read-only mark, which is what keeps the copy on Linux. The batch's hosted run is the first.
+- **A drive that refuses the read-only attribute,** as some network shares do: there only the record keeps the copy.
+- Linux, before the approval. The hosted run of `f5410dd1` passed there (100 of 100). Earlier, the hosted run of `0b6372b4` passed 96 of 97; the crash in `asset_group_ui` is finding 5 and fixed. The code of this round (the lock on a running copy, the removal of leftovers, the tests that end or outlive a sweep) hasn't been compiled or run on Linux yet: the hosted run on this head is the first. The full suite also runs only there; `folder_grid` (`grid_ui_tests`) wasn't run here because it needs the gate lock.
 
