@@ -329,6 +329,19 @@ private slots:
         QCOMPARE(ready.size(), 1);
         QCOMPARE(rig.trash->calls, 1);
         QCOMPARE(mutation_journal::unrecordedNotice(), kNotice);
+        MutationService renames;
+        QSignalSpy rename(&renames, &MutationService::renamePlanReady);
+        writeBytes(rig.file("b.jpg"), "b");
+        renames.planRename(rig.file("b.jpg"), "new.jpg", "file");
+        QTRY_COMPARE_WITH_TIMEOUT(rename.size(), 1, 20000);
+        const QVariantMap renamePlan = planned(rename);
+        QVERIFY(renamePlan.value("unrecorded").toBool());
+        QCOMPARE(renamePlan.value("unrecordedReason").toString(), QString("folder"));
+        Transfer t(rig);
+        QSignalSpy transfer(&t.service, &CopyMoveService::transferPlanReady);
+        t.service.planTransfer({rig.file("b.jpg")}, t.to, CopyMoveService::TransferMode::Copy, "file");
+        QTRY_COMPARE_WITH_TIMEOUT(transfer.size(), 1, 20000);
+        QVERIFY(planned(transfer).value("unrecorded").toBool());
     }
     void trashKilledPartway() {
         Rig rig;
@@ -649,6 +662,54 @@ private slots:
             for (const auto& item : r.items) recorded << QFileInfo(item.intent.target).fileName() + " " + QString::number(int(item.outcome->outcome));
         recorded.sort();
         QCOMPARE(recorded, (QStringList{QString("p000 (2).jpg %1").arg(int(Outcome::Done)), QString("p000.jpg %1").arg(int(Outcome::Collision))}));
+        // The name is taken from the start, so nothing was recorded ahead.
+        done.clear();
+        t.service.enqueueTransfer(files, t.to, CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+        QCOMPARE(bytesOf(t.to + "/p000 (3).jpg"), bytesOf(files.at(0)));
+        const auto all = read(*rig.journal);
+        QCOMPARE(all.at(0).items.size(), 1u);
+        QCOMPARE(all.at(0).items.at(0).intent.target, t.to + "/p000 (3).jpg");
+        QCOMPARE(all.at(0).items.at(0).outcome->outcome, Outcome::Done);
+    }
+    // After a crash the disk can't show a failure: what somebody else put at the name could pass for our copy.
+    void aFailureIsRecordedBeforeTheNextItem() {
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        std::optional<Outcome> first;
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::Place && path.endsWith("/p000.jpg")) writeBytes(path, "somebody else's");
+            if (point == FaultPoint::Place && path.endsWith("/p001.jpg")) {
+                const auto all = read(*rig.journal);
+                if (const auto& outcome = all.at(0).items.at(0).outcome) first = outcome->outcome;
+            }
+            return false;
+        });
+        QVERIFY(t.run(rig.photos(2), CopyMoveService::TransferMode::Copy));
+        QCOMPARE(t.failed, 1);
+        QVERIFY(first.has_value());
+        QCOMPARE(*first, Outcome::Collision);
+    }
+    // Something newer was asked for while the first request found out that it can't be recorded: it ends, and isn't offered again.
+    void aNewerRequestIsNotReplaced() {
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QStringList files = rig.photos(2);
+        QSignalSpy ready(&t.service, &CopyMoveService::transferPlanReady), done(&t.service, &CopyMoveService::batchFinished);
+        const quint64 first = t.service.planTransfer({files.at(0)}, t.to, CopyMoveService::TransferMode::Move, "file");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 20000);
+        ready.clear();
+        journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
+        QVERIFY(t.service.confirmTransfer(first, CopyMoveService::CollisionPolicy::RenameBoth, false));
+        const quint64 second = t.service.planTransfer({files.at(1)}, t.to, CopyMoveService::TransferMode::Move, "file");
+        QTRY_VERIFY_WITH_TIMEOUT(done.size() == 1 && ready.size() == 1, 20000);
+        QCOMPARE(ready.at(0).at(0).toULongLong(), second);
+        QVERIFY(!planned(ready).contains("replaces"));
+        QCOMPARE(done.at(0).at(2).toInt(), 1);
+        QVERIFY(QFile::exists(files.at(0)));
+        QVERIFY(entriesIn(t.to).isEmpty());
     }
     void aMoveWithFailures() {
         Rig rig;
@@ -778,6 +839,11 @@ private slots:
         QVERIFY(t.run(tree("Two"), CopyMoveService::TransferMode::Move));
         QCOMPARE(kinds(), (QStringList{QString("%1 Two %2").arg(move).arg(ok)}));
         QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->undo, std::uint32_t(UndoCapability::ReverseMove));
+        // What comes after a folder is recorded after the folder's contents.
+        writeBytes(rig.file("z.jpg"), "z");
+        QVERIFY(t.run(tree("Five") << rig.file("z.jpg"), CopyMoveService::TransferMode::Copy));
+        QCOMPARE(kinds().size(), 5);
+        QCOMPARE(kinds().last(), QString("%1 z.jpg %2").arg(copy).arg(ok));
         // To another drive: file by file.
         copy_safety::setFaultHookForTesting([](FaultPoint point, const QString&, qint64) { return point == FaultPoint::BeforeRename; });
         QVERIFY(t.run(tree("Three"), CopyMoveService::TransferMode::Move));
@@ -920,7 +986,14 @@ private slots:
         QCOMPARE(bytesOf(t.to + "/p001.jpg"), QByteArray("somebody else's"));
 #endif
     }
+    void theLastCopyNeverKeepsATemporaryName_data() {
+        QTest::addColumn<bool>("taken");
+        QTest::newRow("the name is taken") << true;
+        QTest::newRow("the rename fails") << false;
+    }
     void theLastCopyNeverKeepsATemporaryName() {
+        QFETCH(bool, taken);
+        bool failed = false;
         Rig rig;
         rig.install();
         Transfer t(rig);
@@ -930,11 +1003,18 @@ private slots:
             if (point == FaultPoint::BeforeRename) return true;
             if (point == FaultPoint::Place && path.endsWith("/p000.jpg")) {
                 QFile::remove(files.at(0));          // the original goes, and somebody takes the name
+                if (!taken) return !std::exchange(failed, true);
                 writeBytes(path, "somebody else's");
             }
             return false;
         });
         QVERIFY(t.run(files, CopyMoveService::TransferMode::Move));
+        if (!taken) {
+            QVERIFY(t.errors.value("p000.jpg").startsWith("CopyUnconfirmed"));
+            QCOMPARE(entriesIn(t.to), QStringList{"p000.jpg"});
+            QCOMPARE(bytesOf(t.to + "/p000.jpg"), bytes);
+            return;
+        }
         QVERIFY(t.errors.value("p000 (2).jpg").startsWith("CopyUnconfirmed"));
         QCOMPARE(entriesIn(t.to), (QStringList{"p000 (2).jpg", "p000.jpg"}));
         QCOMPARE(bytesOf(t.to + "/p000 (2).jpg"), bytes);
