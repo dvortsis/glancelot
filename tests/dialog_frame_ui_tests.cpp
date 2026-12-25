@@ -12,6 +12,7 @@
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <qpa/qwindowsysteminterface.h>
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -203,7 +204,7 @@ class DialogFrameUiTests : public QObject {
             QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now + 40, at, global, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease);
         }
     }
-    const Row& named(const char* name) const { for (const auto& row : rows) if (!qstrcmp(row.name, name)) return row; qFatal("no such row"); }
+    const Row& named(const char* name) const { return *std::find_if(rows.begin(), rows.end(), [&](const Row& row) { return !qstrcmp(row.name, name); }); }
     // The buttons in the footer, in their order.
     static QList<QQuickItem*> footerButtons(QObject* dialog) {
         QList<QQuickItem*> all;
@@ -760,7 +761,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(button(frameOf(dialogOf(row)), row.safe)->hasActiveFocus(), kWait);
             press(button(frameOf(dialogOf(row)), confirm ? row.action : row.safe));
             QTRY_VERIFY_WITH_TIMEOUT(!h->window->property("modalOpen").toBool(), kWait);
-            if (confirm) QTRY_VERIFY_WITH_TIMEOUT(size() != 333, kWait); else QCOMPARE(size(), 333);
+            QTRY_VERIFY_WITH_TIMEOUT((size() != 333) == confirm, kWait);
         }
     }
 

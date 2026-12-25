@@ -173,10 +173,12 @@ Dialog {
         visible: dialog.hasActions
         implicitHeight: actionRow.implicitHeight + dialog.padding
         Keys.onPressed: event => dialog.scrollWithKey(event)
-        Component.onCompleted: for (const button of actionRow.buttons) {
-            button.ignoreKeyRepeat = true
-            button.Layout.alignment = Qt.AlignRight | Qt.AlignVCenter
-            button.visibleChanged.connect(dialog.noteNewButtons)
+        Component.onCompleted: {
+            for (const button of actionRow.buttons) {
+                button.ignoreKeyRepeat = true
+                button.Layout.alignment = Qt.AlignRight | Qt.AlignVCenter
+                button.visibleChanged.connect(dialog.noteNewButtons)
+            }
         }
         GridLayout { // one row, or one button below the other where the row doesn't fit
             id: actionRow
