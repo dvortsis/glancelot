@@ -1,10 +1,10 @@
 # LONG-PATHS handoff, part 2: very long paths, and reading and copying out of folders that end in a dot or a space
 
 - **Branch:** `claude/long-paths-2`
-- **PR:** [dvortsis/glancelot#114](https://github.com/dvortsis/glancelot/pull/114), stacked on [#110](https://github.com/dvortsis/glancelot/pull/110)
-- **Exact base:** `4b0cb2a5da302056197a6cacf1bfd6e58ad26141` (the tip of #110), with `main` at `c24483a630931fa382208c3512e7c1d1549b88a4` merged in
-- **Code tip:** `ea2c8038c50b9665e165aac7331df4b62c2736d9`, where the last tests ran; only this handoff changed after it
-- **Review:** the first round reviewed `53324f9c` and asked for changes ([review](https://github.com/dvortsis/glancelot/blob/claude/review-long-paths-2/docs/verification/LONG-PATHS-2-REVIEW.md)); `git diff 53324f9c..HEAD` is the answer to it
+- **PR:** [dvortsis/glancelot#114](https://github.com/dvortsis/glancelot/pull/114)
+- **Exact base:** `main` at `e252d4f1f785ff877b306c9a6a729c793e884b06`, which holds part 1 (#110) and is merged in
+- **Code tip:** `42855b72b06e6f460d988674555111cf7264d772`, where the last tests ran; only this handoff changed after it
+- **Review:** the first round reviewed `53324f9c` and asked for changes ([review](https://github.com/dvortsis/glancelot/blob/claude/review-long-paths-2/docs/verification/LONG-PATHS-2-REVIEW.md)); `git diff 53324f9c af0f7e7f` is the answer to it, without the merge of `main` that follows
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022, long path setting of the system on (read, never changed)
 
 ## What changed
@@ -31,8 +31,9 @@ Trial merges of `69b9836c` with `claude/a2-background`, `claude/b2-slim-b2` and 
 
 - **Refused at 260, not at the length where each call stops.** One limit can be explained and checked in one place.
 - **Copy out only when confirmed as a plan, as a file, and not over an existing one.** Paste in the app always makes such a plan, so it works. Folders, links, files without a file number, and a copy started without a plan stay refused in dot and space folders.
-- **Each chosen folder has its own count of up to 100,000 entries,** and only the count stops there. The look for long paths goes on to the end. It keeps one open listing per level, so its memory doesn't grow with the folder, and it can be cancelled at every entry. The alternative, refusing at the limit, would refuse large ordinary folders.
+- **Each chosen folder has its own count of up to 100,000 entries,** and only the count stops there. The look for long paths goes on to the end. It keeps one open listing per level, so its memory doesn't grow with the folder, and it checks for a cancel at every entry (read, not tested: only a cancel before the look and between items has a test). The alternative, refusing at the limit, would refuse large ordinary folders.
 - **No change to the contract for "can't be checked completely".** The reason stays `UnsupportedPath`; the message tells the cases apart. Only comments in `include/glancelot/file_operations.hpp` changed.
+- **Only what leads elsewhere, such as a symbolic link or a junction, is left out of the look.** Other folders with a reparse mark, such as a cloud service can set, are looked into, chosen or inside. If they can't be listed, the item is refused.
 - **If the real name of a folder can't be found out** and its path has a `~`, it is refused. Without a `~` there is no short name in it, and the path is used as given.
 - **On Linux** an unreadable subfolder still only makes the count incomplete, because no path is too long for the Trash there.
 - **No fallback** when the identity can't be proven: refused, nothing written.
@@ -42,7 +43,7 @@ Trial merges of `69b9836c` with `claude/a2-background`, `claude/b2-slim-b2` and 
 ## Files changed (grant check)
 
 ```
-$ git diff --name-only 4b0cb2a5..HEAD    (without what came with main)
+$ git diff --name-only e252d4f1..HEAD
 cmake/LongPathsTests.cmake
 docs/handoff/LONG-PATHS-2-HANDOFF.md
 include/glancelot/file_operations.hpp
@@ -104,6 +105,7 @@ After the review, again one part at a time. The first rows are `long_paths_tests
 | Refusing what can't be read | `folderThatCantBeRead` |
 | The second look before the delete | `folderThatCantBeRead`, `longPathMadeAfterTheConfirmation`, `shortNameOfALongFolder` |
 | The real name instead of the short one | `shortNameOfALongFolder` |
+| Looking into marked folders that aren't links: inside; chosen | `markedFolder(other mark)`, each time |
 | Rename: the old path; the new path | `refused` (3); `renamingToALongPath` |
 | Copy out: volume and file number | `copyingOutAChangedFile(another file of the same size and time, before it is opened)` |
 | Copy out: the state read at the start | `copyingOutAChangedFile(after the first look, with the same size and time)` |
@@ -129,24 +131,25 @@ In `path_writes_tests`, without either of the two new rules for indented functio
 
 ## Results
 
-At the code tip:
+At the code tip, which holds `main` with batch 15:
 
 ```
 $ long_paths_tests
-Totals: 64 passed, 0 failed, 0 skipped, 0 blacklisted
+Totals: 66 passed, 0 failed, 0 skipped, 0 blacklisted
 
-$ ctest -R '^(file_operations|file_operation_service|mutation|copy_move|selection_export|asset_group|folder_tree|navigation|path_writes|long_paths_ui|command_handlers_ui)$'
+$ ctest -R '^(file_operations|file_operation_service|mutation|copy_move|copy_safety|selection_export|operation_journal|handed_paths|distinct_names|path_writes)$'
+100% tests passed out of 10
+
+$ ctest -R '^(asset_group|folder_tree|navigation|directory_listing|directory_model|metadata|meta_roles|animation|gif_clear_pixels|decode_client|thumbnails)$'
 100% tests passed out of 11
+
+$ ctest -R '^(long_paths_ui|command_handlers_ui|translation_coverage_ui|failed_open_ui|contract_headers)$'
+100% tests passed out of 5
 ```
 
-One commit earlier, with the same code outside the tests:
+The runs with a part switched off were made before that merge.
 
-```
-$ ctest -R '^(file_operations|file_operation_service|mutation|copy_move|copy_safety|selection_export|path_writes|handed_paths|distinct_names|asset_group|folder_tree|operation_journal|translation_coverage_ui)$'
-100% tests passed out of 13
-```
-
-Before the review, at `7883fc13`, and not repeated since: `directory_listing`, `directory_model`, `metadata`, `animation`, `decode_client`, `thumbnails`, `decode_tier`, `late_baseline`, `fs_watch`, `recovery`, `tabs_recovery`, `format`, `reader_limits`, `contract_headers`, `literal_text_ui`, `tab_file_name_ui` and `failed_open_ui` passed. The review ran `asset_group_ui` (70 passed) at `53324f9c`.
+Before the review, at `7883fc13`, and not repeated since: `decode_tier`, `late_baseline`, `fs_watch`, `recovery`, `tabs_recovery`, `format`, `reader_limits`, `literal_text_ui` and `tab_file_name_ui` passed. The review ran `asset_group_ui` (70 passed) at `53324f9c`.
 
 ## Failure and cancellation cases covered
 
@@ -156,7 +159,8 @@ A file changed between the confirmation and the copy, before and while it is ope
 
 - Linux and the hosted Windows job: every commit has `[skip ci]`. The full suite, `folder_grid` and `fs_watch_budget` didn't run.
 - A share on another machine. The test uses the administrative share of the same PC and is skipped where that can't be reached.
-- Copying a symbolic link out of a dot or space folder: this account may not make one, so that row of `copyingOutWhatIsRefused` had nothing to try. A file without a file number can't be made in a test either.
+- Copying a symbolic link out of a dot or space folder: this account may not make one, so that row of `copyingOutWhatIsRefused` had nothing to try. A file without a file number has no test yet; PR 106 brings a switch for one.
+- Real folders of a cloud service. The test sets a mark that no driver on the PC knows.
 - A PC whose long path setting is off.
 
 ## Limits
@@ -164,6 +168,7 @@ A file changed between the confirmation and the copy, before and while it is ope
 - Open in terminal, the export destination, paste and new folder at very long paths behave as before.
 - Renaming a folder can make the path of something inside it 260 characters or more. That isn't checked, because the rename runs on the interface's own thread, where a folder must not be searched.
 - A photo at 257 characters whose sidecar is at 261 is moved or deleted without the sidecar. The dialog reports the sidecar as refused.
+- Sorting by the date taken or by dimensions, new on `main` with batch 15, doesn't get its values in very long folders or in those with a dot or space at the end. `unchanged()` and `remoteNow()` in `metadata_keys.cpp` ask Windows by the plain path. Read from the code, not run. The fix is `systemPath()` in three calls and a test; the file belongs to another track, so it isn't done here.
 - Something made in a folder during the short time between the second look and the delete isn't seen.
 - A copy out of a dot or space folder isn't in the operation journal yet. See the next section.
 
@@ -173,5 +178,9 @@ None.
 
 ## For the next merges
 
-- **PR 106:** whichever of it and this one lands second lets the journal record a source in a dot or space folder for a copy only, with a test for a crash at each step. The list in `path_writes_tests.cpp` then also needs its lines. The journal uses the narrow `snapshotTarget`, so it would record files at 260 characters or more without an identity; that belongs to the same change.
+- **PR 106** (read at `2c5ed7cc`). Its journal already takes a source in a dot or space folder for a copy. To do when this one lands second:
+  - `intentFor` and `identityAt` in `copy_move_service.cpp`: `detail::readTarget` for `snapshotTarget`, or files at 260 characters or more are recorded without an identity.
+  - `executeDeletion` in `src/core/file_operations.cpp` conflicts: take its `stillTheSame` branch, and keep the second look as the branch after it.
+  - The list in `path_writes_tests.cpp`: check its lines for `copy_move_service.cpp` against the merged source.
+  - Tests: a copy out of such a folder is recorded and survives a crash at each step, beside a neighbour too, and recovery leaves the source alone; a very long source has its identity in the record; with its switch for missing file numbers, such a source is refused.
 - **`claude/dialog-frame`** conflicts in `ui/DeleteFlow.qml`: keep the second argument of `rejectionText()` and the line `notChecked`.
