@@ -6,6 +6,8 @@ Status: **frozen** by PHASE2-CONTRACTS. Code references are at `b1d57cd`. D1 sta
 
 Let the viewer show a fast, honestly labelled lower-fidelity image first, then refine it to full detail. Orientation, colour and geometry stay identical across tiers, and a late lower tier can never replace a higher one.
 
+**Amended December 22, 2026 (D1A, approved by the lead):** the amendments are listed in [Amendment 1](#amendment-1-december-22-2026-d1a). They add to the wire protocol and change none of the rules above it.
+
 ## Consumers
 
 | Consumer | Uses |
@@ -133,7 +135,7 @@ Tile                               (region of the Full raster; separate channel,
 ## Ownership, threading and bounds
 
 - **GUI thread:** `ViewerController` owns the ladder, `DecodeCache` and the shown tier. Decoding happens only in the worker process. No tier is decoded or scaled on the GUI or render thread. Scaling for Fit happens in the worker.
-- **Sequential ladder:** at most **one** in-flight decode per selection generation. Full starts after Fit is applied or fails, never concurrently (PERFORMANCE-STRATEGY section 7: no doubled memory). Full admission keeps counting the shown Fit image (`image.sizeInBytes()` is already in the allowance, `viewer_controller.cpp:1020`) until E1 replaces it.
+- **Sequential ladder** (replaced by "Full beside its Fit" in Amendment 2)**:** at most **one** in-flight decode per selection generation. Full starts after Fit is applied or fails, never concurrently (PERFORMANCE-STRATEGY section 7: no doubled memory). Full admission keeps counting the shown Fit image (`image.sizeInBytes()` is already in the allowance, `viewer_controller.cpp:1020`) until E1 replaces it.
 - **Apply rule (the core fence):** the controller applies decode result R only when `R.generation == generation` and one of these holds:
   - nothing is shown for this generation;
   - `tierRank(R.tier) > tierRank(shownTier)`. The decodes of one generation run one at a time, so a result is never older than what's shown, and a different token here simply means a fresher revision (Fit under T1, then Full under T2, applies and ends with `imageFinal` true). An empty token, meaning the revision probe was not `known` on a weak or network filesystem, may still refine the display; it is only not cached;
@@ -226,7 +228,47 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
   - higher insert evicts lower, and a Fit insert evicts other Fit buckets of that source;
   - token mismatch misses every tier;
   - capacity accounting covers all tiers.
-- **Sequential memory:** a hook asserts that no two decode processes for one generation overlap.
+- **Sequential memory** (one Fit and one Full at most since Amendment 2)**:** a hook asserts that no two decode processes for one generation overlap.
+
+## Amendment 1 (December 22, 2026, D1A)
+
+- **Protocol version.** Every message of the photo protocol carries `"protocol"`, the number `kDecodeProtocolVersion` in `src/worker/decode_protocol.hpp`. The viewer checks it before anything else, and a missing or different number fails the request with a text of its own that names the cause. Any change of the messages or arguments raises the number.
+- **Raising a Fit in the reply.** The viewer's reply to `probe` may add `"tier": "full"`, so that a photo for which the ladder does not pay is decoded once, by the process that is already there. The rules:
+  - only upwards: it is accepted for a Fit request only, and any other value or any other request is refused with an error;
+  - the viewer makes the memory check, the lease and the transfer buffer for the full size before it replies;
+  - `decoded` echoes the tier that was admitted, and any other echo is an invalid decoder response.
+- **`scales`.** `probe` says whether the codec scales while it decodes. The ladder needs that as well as the 2x rule: the other codecs decode the whole photo before they scale it, so the ladder would do that work twice.
+- **`tagged`.** `decoded` says whether the photo carried a colour profile. `imageColour.tagged` comes from it and not from the status text.
+- **RAW previews** report 0 by 0 as the size of the source, because the viewer cannot know the size of the sensor image from the preview.
+- **Cache.** `reuse` also returns the facts that belong to the pixels (source size and `imageColour`), and `hit` names the whole key, bucket included, because a refresh of a reused Fit starts at its bucket.
+- **Priority.** This replaces the sentence of "Ownership, threading and bounds" that runs refinement at `Visible`. Every tier of the photo on screen runs at `Foreground`, because `IoScheduler` has no `Visible` priority, and refuses every priority below `Foreground` while two background jobs run (one on a hard disk). The photo would stay scaled. The conditions:
+  - the Fit of a newly opened photo goes before any Full;
+  - a step cancels the Full it leaves behind before the new photo asks for admission;
+  - at most one Full decode runs per visible canvas;
+  - prefetched neighbours keep their present priority.
+- **Admission of a refinement.** A Full that the shared decode memory refuses only because other jobs hold it waits for one of them to end. It ends the ladder only when memory is short whatever the other jobs do.
+
+## Amendment 2 (December 22, 2026, D1A)
+
+- **The ladder is on.** `DecodeLadder::enabled` is true. A JPEG whose pixels are at least twice those of the Fit is shown at the size of the window first; everything else is decoded once.
+- **Size of a Fit.** Its longest side is exactly the bucket, whatever the codec could do more cheaply, so a Fit has every pixel that a view of that size shows.
+- **RAW previews come in two steps too.** `--tier preview --edge N` is the embedded preview scaled, and `final` is false for it; the whole preview follows. Both are `preview`, and neither is ever called `fit` or `full`. The viewer may raise the scaled one in place with `"tier": "preview"`. The size of the source is now that of the preview: it is the largest picture the viewer can show of the file, and the canvas needs one size for both steps. This replaces the bullet on RAW previews in Amendment 1. In the cache, a scaled preview has its bucket in the key, and the whole preview takes its place. The apply rule counts the whole preview as higher than a scaled one.
+- **Protocol 2**, for the scaled preview and the source size of RAW files.
+- **One value for a canvas.** `PhotoImage` (`include/glancelot/photo_image.hpp`) carries the pixels, the size of the source, the selection, the revision and the tier. `ViewerController::photo` replaces the property `image`, so no canvas can see new pixels with an old size. `IPresentationWindow` gets `setPrimaryPhoto` and `setSecondaryPhoto`; an implementation that has neither shows the pixels alone, as before. COMPARE-PANES builds on these calls and is not changed by them.
+- **What the canvas does with a better tier.** Zoom, position, rotation and loupe are in pixels of the source and stay. The canvas keeps drawing the texture it has for as long as that has at least as many pixels as the picture takes on the screen, in physical pixels, at the current zoom. It is checked for every frame, so enlarging the window, moving it to a denser monitor, zooming, turning or the loupe brings in the full pixels in the next frame.
+- **Copying waits.** An action that hands out pixels never hands out a scaled photo. It waits for the last tier; if that does not come, or the user moves on, nothing is handed out and the status says so.
+- **Full detail refused for memory.** The Fit stays and the status says why. Zooming past the Fit shows the usual message about memory. The viewer looks again after 2 seconds and then less and less often, up to once a minute, and whenever someone zooms past the Fit; it starts a decode only if the memory is there.
+- **Full beside its Fit.** This replaces "at most one in-flight decode per selection generation". Once the Fit has its memory and its answer, the whole photo starts beside it, if the decode memory has room for both and the photo is not on a hard disk; otherwise it starts after the Fit, as before. At most these two run for one photo. The result of the Full waits until the Fit has been applied or has failed, so the order of the tiers on screen does not change. If this Full fails, the ladder tries it once more in its normal place, and only that attempt can end the refinement. A step cancels both before the new photo asks for admission. Zooming never starts it again.
+- **Settling.** No Full starts, beside its Fit or after it, before its photo has been the current one for `DecodeLadder::settleMs`, 150 ms. Whoever steps faster than that decodes Fits only.
+- **Memory for a small photo.** A photo for which the ladder does not pay is still shown scaled if there is memory for that and none for the whole.
+- **Pixels leave the transfer buffer on a thread of their own** when they are more than 8 MiB, so the interface does not stop for them. The worker's exit is handled after its picture.
+- **A photo that is held after its selection** (December 23, 2026, agreed with the lead). The reference, the pin of the output, a held output and what it is compared with refine to full detail also when the user has gone on to another photo. `DisplayManager::scaledHeld` names those that are still scaled and says whether the image budget has room for all of their pixels; `refineHeld` gives them the pixels and changes nothing else, so zoom, position and rotation stay. `PhotoImage::sourceToken` names the file and its contents: the proven revision or, where the system can't prove one, the size and time of change that `decoded` reports as `fileStamp`. Pixels with another name never take the place of what was pinned. The rules:
+  - the photo on screen goes first, the held photo next, prefetched neighbours last;
+  - a step stops the decode of a held photo. One that was stopped twice, or whose photo the user has zoomed past its pixels, runs on beside the steps. If the photo on screen can't get its memory because of it, the first tier takes the memory back, and full detail waits;
+  - a photo that was zoomed starts at the next pause, before the full detail of the photo on screen has come;
+  - when the photo is released, its decode stops;
+  - without memory or budget it stays scaled, zooming says so with the usual message, and it is tried again as in "Full detail refused for memory".
+- **Persistent worker: not taken up.** A worker never sees two files. A worker that is started ahead of time and serves one photo was measured, and brings the first step 33 to 90 ms sooner; it comes as a packet of its own, DECODER-AHEAD, with a security review.
 
 ## Not covered
 

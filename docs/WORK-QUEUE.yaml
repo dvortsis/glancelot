@@ -15,7 +15,7 @@ operating_model: "AGENTS.md (October 22, 2026): lead plus track and fresh-contex
 phase0_memory_action: act_mvk70jg4_e555f0e2e57c
 current_cycle: "docs/audit/2026-12-21/REMEDIATION_ROADMAP.md"
 slot_holds:
-  B3-FOLLOWUPS: "File conflict with running slices: its Export item for the context menu needs ui/PhotoGrid.qml, which B1-FOLLOWUP (PR 59) is changing. Starts when it has merged."
+  B3-FOLLOWUPS: "File conflict with running slices: its Export item for the context menu needs ui/PhotoGrid.qml, which A2 (PRs 101, 104, 105) is changing. Starts when they have merged."
 slice_cap: "User decisions (2026-11-12, 2026-12-17): start with four to six slots and scale with gate throughput, never above twelve. Unchanged: at most three local builds, none while a full gate holds the gate lock, and one gate at a time. Decisions: docs/decisions/2026-11-12-slice-cap.md, docs/decisions/2026-12-17-resume-rules.md."
 resumed: "User decision (2026-12-17): resume after the November 12 pause and the loss of the local checkout, under the rules in docs/decisions/2026-12-17-resume-rules.md (push after every commit, review tiers, batched gates, enforced merge checks)."
 release_1_0: "User decision (2026-12-17): 1.0 is the viewer and culler, M0-M4 plus delivered M5, qualified. 1.x rows in docs/REQUIREMENTS.md and the F-only packets wait. Decision: docs/decisions/2026-12-17-v1-scope.md. Plan: docs/audit/2026-12-17/REMEDIATION_ROADMAP.md."
@@ -1275,13 +1275,43 @@ tasks:
   - id: A2
     title: META-ROLES core (F042 core)
     owner: lead
-    state: "ready"
+    state: "implementing"
     depends: ["A1", "PHASE2-CONTRACTS"]
     brief_notes: "See R3-N9 in docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md."
     requirements: ["NAV-06"]
     outcome: "docs/contracts/META-ROLES.md: lazy metadata fill for the visible window; captured and dimensions sorts shared by next and previous, filmstrip and grid; no per-delegate reads."
     acceptance: "The contract's 'Acceptance tests A2 must pass' in tests/meta_roles_tests.cpp and tests/meta_roles_ui_tests.cpp, and R3-N9; fresh review and a full gate"
-    state_note: "A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file."
+    state_note: "A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file. Decisions of December 24 and 25: docs/decisions/2026-12-25-lead-build-decisions.md."
+    branch: "claude/a2"
+    pr: 105
+    stacked: "PRs 101 (claude/a2), 104 (claude/a2-ui) and 105 (claude/a2-background) land together"
+  - id: STEP-WITHOUT-LISTING
+    title: "A step to the next photo does not list the folder again"
+    state: "planned"
+    wave: 3
+    owner: "track"
+    depends: ["A2"]
+    requirements: ["PERF-04", "NAV-07"]
+    outcome: "Next and Previous reuse the known order and check only the neighbour; the folder watcher keeps the order fresh. Today each step lists the whole folder."
+    acceptance: "A test that counts listings during steps, failing on the base; the time per step at 10,000 and 100,000 files before and after. Fresh review and a full gate."
+  - id: RAW-DATES
+    title: "Date taken for CR3, RAF, ORF and RW2"
+    state: "planned"
+    wave: 3
+    owner: "track"
+    depends: ["A2"]
+    requirements: ["NAV-06", "META-01"]
+    outcome: "Sorting by date taken knows the date of these RAW formats; they sort last as unknown today. The same bounded reader."
+    acceptance: "Generated headers for each format, damaged and cut-off ones included, plus the user's samples when they exist. Fresh review and a full gate."
+  - id: CLOUD-FILES
+    title: "Photos in synchronised folders such as OneDrive"
+    state: "planned"
+    wave: 3
+    owner: "track"
+    depends: ["A2"]
+    requirements: ["NAV-08"]
+    outcome: "Files that a sync program manages are listed like others; only real links are treated as links. Thumbnails and look-ahead don't download files that exist only online; opening one does."
+    acceptance: "Tests with generated reparse points where the system allows them; a runbook for a real OneDrive folder. Fresh review and a full gate."
   - id: B3
     title: Export dialog over selection_export (F070)
     owner: lead
@@ -1552,7 +1582,7 @@ tasks:
     requirements: [SYS-05]
     owner: lead
     state: planned
-    state_note: "The local tester's gate on PR 34 decides that merge. It does not stand in for check 1, so Wave 0 stays open until the self-hosted runner has one green run. Check 1 needs the runner started in the user's interactive session (docs/CI-GATE-RUNNER.md)."
+    state_note: "The local tester's gate on PR 34 decides that merge. It does not stand in for check 1, so Wave 0 stays open until the self-hosted runner has one green run. Check 1 needs the runner started in the user's interactive session (docs/CI-GATE-RUNNER.md). Since PR 107 a draft pull request is always red, so check 2 uses a pull request marked ready with a broken folder_grid assertion and names the failed test. Check 3 needs the user's repository setting."
     depends: [EN-01, FOLDER-TREE-LOCAL, GATE-HERMETIC, LEAD-TOOLING]
     wave: 0
     outcome: "Audit F-106, F-109, F-110, F-122 and December 17 F-001, F-002, F-015: the roadmap's Wave 0 exit, recorded as checks with evidence in docs/verification/WAVE0-EXIT.md."
@@ -1601,8 +1631,8 @@ tasks:
     title: Act on the photo the user is looking at; guard closing during a transfer; safe rename
     requirements: [UX-15, FS-02, META-07, SYS-06]
     owner: lead
-    state: "implementing"
-    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines. From the visual audit (VIS-5, reports not yet published): V1-08, and the observation that a right-click on empty grid space offers the destructive row for the current selection. The rest of VIS-5 is MENU-COMPONENT. Leaving linked folders alone in a move went into B1 round 4 (lead, December 22). Started December 22 on batch 4. The grid menu's cases moved to MENU-TARGET. Lead, December 23, after round 3: the viewer says that a photo was opened and the grid says that the user moved the cursor; nothing deduces it. Opening a photo decides what the preview shows; a reload or a rename doesn't. Lead, December 23, after round 4: in the Both view a command given in the grid takes the file the preview names, or nothing and says so; ticked files count as ticked."
+    state: "done"
+    state_note: "Waits for B1 (PR 16). Rider, proposed and not yet decided by the lead (audit F-128): the rename dialog guessing file or folder from a dot, if it stays a few lines. From the visual audit (VIS-5, reports not yet published): V1-08, and the observation that a right-click on empty grid space offers the destructive row for the current selection. The rest of VIS-5 is MENU-COMPONENT. Leaving linked folders alone in a move went into B1 round 4 (lead, December 22). Started December 22 on batch 4. The grid menu's cases moved to MENU-TARGET. Lead, December 23, after round 3: the viewer says that a photo was opened and the grid says that the user moved the cursor; nothing deduces it. Opening a photo decides what the preview shows; a reload or a rename doesn't. Lead, December 23, after round 4: in the Both view a command given in the grid takes the file the preview names, or nothing and says so; ticked files count as ticked. Merged December 23, 2026 in batch 10 (6bdc980) (docs/verification/INTEGRATE-10/README.md)."
     depends: [B1]
     wave: 2
     outcome: "Audit F-113: one shared action-target rule for delete, rename, cut and copy, so that in the combined view with the preview focused the target is the opened photo. A context menu follows the same rule: it acts on the item under the pointer, and a right-click on empty grid space offers no row that acts on the selection. Every destructive menu row shows its verb and destination in full at the menu's width, eliding only the name, and follows a separator, in the canvas, grid and folder-row menus. F-114: closing the window during a copy, move or Recycle Bin batch asks first, and the service waits for its worker. F-116: rename uses the no-replace primitive B1 adds, reports the real error, and says where the file is if a case-only rename cannot be finished or rolled back."
@@ -1621,7 +1651,7 @@ tasks:
     outcome: "In a multi-selection, one-file commands act on the file under the pointer and the others on the whole selection, with a count. Empty grid space offers no row that acts on the selection. The menu gains Rename, Show in folder and Copy path. A command whose file has gone says so."
     acceptance: "tests/menu_target_ui_tests.cpp, shown to fail on the base. Fresh review and a full gate; docs/handoff/MENU-TARGET-HANDOFF.md"
     granted_files: ["ui/PhotoGrid.qml", "ui/Main.qml (the grid menu)", "tests/menu_target_ui_tests.cpp", "cmake/MenuTargetTests.cmake", "CMakeLists.txt (one include line)", "translations/*"]
-    state_note: "Found in A1-REVIEW-R6.md; older than PR 7. Paused until PR 7 and B1-FOLLOWUP merge. Also Copy path, Copy file, Show in folder and Export, by key and by command: they act on what the focused pane shows, with B1-FOLLOWUP's helper. From A1-FOLLOWUP-REVIEW.md: when the photo leaves the folder while its menu is open, Move to the Recycle Bin must not ask about the previewed photo (ui/DeleteFlow.qml, granted); a double-click works while another finger or the right button is down."
+    state_note: "Found in A1-REVIEW-R6.md; older than PR 7. Paused until PR 7 and B1-FOLLOWUP merge. Also Copy path, Copy file, Show in folder and Export, by key and by command: they act on what the focused pane shows, with B1-FOLLOWUP's helper. From A1-FOLLOWUP-REVIEW.md: when the photo leaves the folder while its menu is open, Move to the Recycle Bin must not ask about the previewed photo (ui/DeleteFlow.qml, granted); a double-click works while another finger or the right button is down. Waits for A2 and DIALOG-FRAME, which edit the grid and the dialogs. If the photo leaves the folder while its menu is open, the menu must not act on another photo."
   - id: FILE-SAFETY-02
     title: Links and shortcuts in transfers, long and odd Windows paths, delete planning, settings import
     requirements: [FS-01, META-07, NAV-08, SYS-03, SYS-06]
@@ -1649,19 +1679,19 @@ tasks:
     title: The 1.0 working colour space
     requirements: [COLOR-01, COLOR-02]
     owner: lead
-    state: "review"
+    state: "done"
     branch: "lead/docs-1.0-decisions"
     pr: 90
     depends: []
     wave: 3
     outcome: "Audit F-129: one of (a) 1.0 works in sRGB, D4 wires the existing output LUT to the main canvas, and COLOR-02 'full' moves to 1.x by a recorded amendment; or (b) D1 carries a pixel-format field in probe and decoded, so a wider format can be added without a protocol change. Docs-only."
     acceptance: "A decision file under docs/decisions/. Under (a): docs/SUPPORTED-CAPABILITIES.md says wide-gamut sources are shown within sRGB, and REQUIREMENTS.md COLOR-02 carries the amendment. Under (b): D1A's acceptance gains 'DecodeClient validates bytes == width * height * bytesPerPixel(format)'"
-    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1.0 works in sRGB, option (a). The REQUIREMENTS.md and SUPPORTED-CAPABILITIES.md wording is in PR 90, with the other decisions of that day."
+    state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): 1.0 works in sRGB, option (a). The REQUIREMENTS.md and SUPPORTED-CAPABILITIES.md wording is in PR 90, with the other decisions of that day. PR 90 merged December 23, 2026 (98fa2dc)."
   - id: D1A
     title: DECODE-TIER part a (tiers, labels, cache key, no stale replacement)
     requirements: [PERF-04, PERF-06, SYS-02]
     owner: lead
-    state: "implementing"
+    state: "integration"
     state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format. Lead, December 23: the photo on screen decodes in full beside the first step, 150 ms after it is shown; copying the image waits for full detail; RAW previews are included, PNG is not; a pinned photo is refined before any prefetch. image_canvas.cpp order: D1A, VIEW-05-07, D3, D4, C3. Lead, December 23: PR 67 and PR 69 land together. The first step stays although full detail of a 24 MP JPEG arrives a little later than with one decode, because the photo is seen sooner; measured again on a quiet PC. Lead, December 23: a pinned photo whose full detail doesn't fit in the image budget keeps its first step and gets sharp when there is room. PR 69 contains PR 67 and goes into the batch in its place."
     depends: [EN-05, PHASE2-CONTRACTS, EN-12, COLOUR-SPACE-DECISION]
     wave: 3
@@ -1669,8 +1699,8 @@ tasks:
     outcome: "docs/contracts/DECODE-TIER.md, first of two stacked PRs: fit-sized tier then full detail with identical orientation and colour; tier labels; tier in the decode-cache key; no stale or lower-tier replacement; measured launch, probe, decode and copy; the persistent-worker experiment behind a switch. From audit F-130: the first commit makes DecodeClient::start safe when a session is live; probe carries a protocol version; the brief cites symbols, not the contract's line numbers at b1d57cd."
     acceptance: "The contract's 'Acceptance tests D1 must pass' groups Identity across tiers, Fencing, Refresh (EN-11), Colour, Phase 1 state, Cancellation, Cache and Sequential memory, and the Failure cases for a wrong echoed tier, an oversized Fit result and source dimensions that differ, in tests/decode_tier_tests.cpp and tests/cache_tests.cpp; a test that starts a decode from inside the decoded handler and leaves no worker process after 100 rounds; a viewer paired with a worker of another protocol version reports that, not 'Expected one image path.' Fresh review and a full gate; docs/handoff/D1A-HANDOFF.md"
     granted_files: [src/worker/*, src/app/decode_cache.*, src/app/decode_client.hpp, src/app/decode_client.cpp, "src/app/viewer_controller.{cpp,hpp} (decode request and result region)", "include/glancelot/* (the frozen DECODE-TIER diffs only)", cmake/DecodeTierTests.cmake, "CMakeLists.txt (one include line)", tests/*]
-    pr: 67
-    stacked: "PR 69 on claude/d1a-fit-first; both land together"
+    pr: 69
+    stacked: "PR 67 (claude/d1a-decode-tier) is contained in PR 69 and lands with it"
   - id: NO-NEEDLESS-RESTART
     title: "The folder watcher doesn't restart the decode of an unchanged file"
     state: "planned"
@@ -1797,13 +1827,15 @@ tasks:
     title: Journal adopted by the mutation services, and the restart report
     requirements: [META-07, SYS-06]
     owner: lead
-    state: planned
+    state: implementing
     depends: [B2-SLIM-A, B1, B1-FOLLOWUP]
     wave: 4
     outcome: "The lines of the B2-slim decision marked B: the protocol in FileOperationService, CopyMoveService and MutationService; ordinary copies written to a partial and renamed into place; the sweep change; the trash token and recorded capabilities; the notice when the journal cannot record; one restart report with Show in folder, Put back and Move to Trash. No undo, retry, Overwrite, asset-scope rename or history list."
     acceptance: "Tests 14 to 28 of the B2-slim decision in tests/operation_journal_service_tests.cpp and tests/operation_journal_ui_tests.cpp, including the error 1177 check (test 17) recorded in the handoff, the exact notice sentence and its once-per-session rule (test 23), and a string search that finds no promise of undo or history in the UI. Fresh review and a full gate; docs/handoff/B2-SLIM-B-HANDOFF.md"
     granted_files: ["include/glancelot/file_operations.hpp (the frozen diff)", "src/app/copy_safety.hpp (the frozen diff for the backup name)", "src/app/copy_move_service.cpp (after B1-FOLLOWUP merges)", src/app/mutation_service.cpp, src/app/file_operation_service.cpp, ui/RestartReport.qml, src/app/restart_report.*, "ui/Main.qml (one Loader)", "src/app/viewer_controller.{cpp,hpp} (one member and one construction line)", tests/operation_journal_service_tests.cpp, tests/operation_journal_ui_tests.cpp, "cmake/ViewerSources.cmake (B2-SLIM block)"]
     state_note: "From the reviews of December 22: prune reconciled operations that hold no file and have nothing unknown; report an item on a drive that never returns once per operation; find the leftover backup beside a finished operation; list() must not drop old Corrupt operations; a read-only source moved across drives. User, December 22: Overwrite and pair rename are 1.1 (docs/decisions/2026-12-22-overwrite-and-pair-rename-1.1.md). Lead, December 22: the report offers Save a copy for a held original whose result is unknown, and Discard behind a confirmation; after a crash between seal and partial, an unchanged file index reads as Unknown; an unreachable drive is reported once, and again only when its state changes. To settle before a service uses the journal (B2-SLIM-A-REVIEW-R3.md): Discard needs an engine and header change, because six kinds of kept records can't be pruned or dismissed and a full journal refuses sidecar writes for good; record OriginalDisplaced before removing the partial; measuring blocks list() and other windows; the contract and the report cover cut records; an Unknown failed replace followed by another program's file at the name must not let pruning remove the last copy; a test for a held original that was edited before it is put back."
+    branch: "claude/b2-slim-b1 (then claude/b2-slim-b2 and claude/b2-slim-b3, stacked)"
+    pr: 100
   - id: B2-UNDO
     title: Undo, operation center, Overwrite and asset-scope rename (F017, F062; the rest of OPERATION-JOURNAL)
     requirements: []  # F017 and F062 are feature proposals with no requirement row; 1.1 by the scope decision
@@ -1946,6 +1978,15 @@ tasks:
     acceptance: "tests/a11y_layout_ui_tests.cpp: at 540x360 and at 200 percent text scale no control in the main window, Settings or the delete dialog is clipped or overlaps another (bounding-box check); a count of 1 and a count of 2 give different, correct strings in the delete dialog; in a 36-photo folder, Tab from the top toolbar reaches the status bar in at most four presses, and after each press one item reports visual focus and its rectangle is inside the window (fails on the base); Right on the focused filmstrip moves to the next tile and keeps it in view; translations/glancelot_en_XA.ts regenerated. The F5A screen-reader and text-scale runbooks have been run by the user on this packet's build, and each failure is fixed or filed. Fresh review and a full gate; docs/handoff/E6-PART2-HANDOFF.md"
     granted_files: ["ui/*.qml (strings and layout constraints)", "ui/Filmstrip.qml (focus policy and keys; after PR 25 merges)", "ui/Main.qml (the view switch's focus policy)", "translations/glancelot_en_XA.ts", "tests/a11y_layout_ui_tests.cpp", "cmake/A11yLayoutTests.cmake", "CMakeLists.txt (one include line)"]
     state_note: "Also take the non-blocking findings of docs/verification/E6-REVIEW-R2.md. Text size goes up to 200 percent; it stops at 150 now."
+  - id: INPUT-UI-200
+    title: "Everyday controls at 200 percent text"
+    state: "planned"
+    wave: 5
+    owner: "track"
+    depends: ["E6-PART2"]
+    requirements: ["UX-11"]
+    outcome: "The five functions of input_ui_tests named in docs/handoff/TAB-FILE-NAME-HANDOFF.md pass with 200 percent text in every window."
+    acceptance: "input_ui_tests runs with 200 percent text too. Fresh review and a full gate."
   - id: E5-REQ
     title: IME and keyboard layouts, and the shortcut conflict view (IN-01, IN-06)
     requirements: [IN-01, IN-06]
@@ -1983,10 +2024,10 @@ tasks:
     title: The Open dialog and five strings name every supported format
     requirements: [FMT-02, FMT-03, FMT-06]
     owner: lead
-    state: implementing
+    state: "done"
     branch: "claude/open-filter-strings"
     pr: 91
-    state_note: "Audit F-126 (A-07; D-10 for the --help text). The two ui/PhotoGrid.qml strings wait for PR 7 to merge or go to the A1 session, as B3-FOLLOWUPS does. The worker's own message belongs to D1B. Seen by F5A too: the Open dialog, About and the grid name only JPEG and PNG."
+    state_note: "Audit F-126 (A-07; D-10 for the --help text). The two ui/PhotoGrid.qml strings wait for PR 7 to merge or go to the A1 session, as B3-FOLLOWUPS does. The worker's own message belongs to D1B. Seen by F5A too: the Open dialog, About and the grid name only JPEG and PNG. Merged December 24, 2026 in batch 11 (b336cac) (docs/verification/INTEGRATE-11/README.md)."
     depends: []
     wave: 4
     outcome: "One list of supported extensions exposed from C++; the Open dialog's filter and the four user-facing sentences are built from it; the 'Early alpha' Settings section and the 'JPEG/PNG alpha' help text are gone."
@@ -2007,7 +2048,7 @@ tasks:
     title: ICO on the navigation allowlist (FMT-11, ICO only)
     requirements: [FMT-11]
     owner: lead
-    state: implementing
+    state: "done"
     branch: "claude/fmt-ico"
     pr: 93
     depends: []
@@ -2015,6 +2056,7 @@ tasks:
     outcome: "The .ico line in the navigation allowlist and the capability page row; the displayed size is the largest embedded image."
     acceptance: "tests/format_tests.cpp: a generated .ico with 16, 48 and 256 pixel images appears in the folder listing, opens, and shows 256 by 256; a truncated .ico reports an error and does not crash the worker; docs/SUPPORTED-CAPABILITIES.md lists ICO as supported on Windows and Docker. Fails on main. Fresh review and a full gate"
     granted_files: ["src/core/navigation.cpp (one allowlist line)", tests/format_tests.cpp, docs/SUPPORTED-CAPABILITIES.md]
+    state_note: "Merged December 25, 2026 in batch 13 (0b60bfa) (docs/verification/INTEGRATE-13/README.md)."
   - id: FMT-FIXTURES
     title: A fixture test for every advertised format (December 17 F-030)
     requirements: [FMT-01, FMT-02, FMT-03, FMT-06, ADV-06]
@@ -2043,7 +2085,7 @@ tasks:
     state_note: "Lands with FMT-FIXTURES, which goes first. Merged December 23, 2026 in PR 83 (f2a0a39) after the full gate on f326ef5: Windows 82 of 82 twice in a row, Docker 81 of 81 (docs/verification/INTEGRATE-9/README.md)."
   - id: FORMAT-GAPS
     title: "CMYK photos, top-down BMP and PNG rotation"
-    state: "implementing"
+    state: "done"
     wave: 5
     owner: "track"
     branch: "claude/format-gaps"
@@ -2052,9 +2094,29 @@ tasks:
     outcome: "CMYK JPEG and TIFF and top-down BMP files open, and a PNG's EXIF orientation is followed as a JPEG's is."
     acceptance: "Generated samples with expected colours in the format test, failure and cut-off cases, each test failing before the change; ordinary files decode to the same pixels in the same time. Fresh review and a full gate; docs/handoff/FORMAT-GAPS-HANDOFF.md"
     granted_files: ["src/app/image_formats.*", "the reader code it calls", "tests/format-fixtures.json, scripts/generate-fixture.py and the format tests", "docs/SUPPORTED-CAPABILITIES.md", "cmake (its own file)", "CMakeLists.txt (one include line)"]
-    state_note: "Lead, December 23: animated APNG (first picture only) and some small-tile TIFFs on Windows stay known limits in 1.0. Lead, December 23: extra grants src/app/animation_controller.cpp (two calls), src/app/metadata_parser.cpp (one call and orientation 7) and src/worker/main.cpp. Lands after D1A. A file that changes while it is opened is reported as changed, not as damaged."
+    state_note: "Lead, December 23: animated APNG (first picture only) and some small-tile TIFFs on Windows stay known limits in 1.0. Lead, December 23: extra grants src/app/animation_controller.cpp (two calls), src/app/metadata_parser.cpp (one call and orientation 7) and src/worker/main.cpp. Lands after D1A. A file that changes while it is opened is reported as changed, not as damaged. Merged December 24, 2026 in batch 11 (b336cac) (docs/verification/INTEGRATE-11/README.md)."
     pr: 85
+  - id: GIF-CLEAR-PIXELS
+    title: "Uncovered areas of a GIF have one defined colour"
+    state: "implementing"
+    wave: 3
+    owner: "track"
+    branch: "claude/gif-clear-pixels"
+    depends: ["FORMAT-GAPS"]
+    requirements: ["FMT-02"]
+    outcome: "The area that a small first frame leaves free has one defined value in still pictures, thumbnails and animations."
+    acceptance: "Generated GIF files with and without transparency, failing on the base; cost per frame measured. Fresh review and a full gate."
   # ---------------------------------------------------------------- Wave 5
+  - id: COPY-DURABLE
+    title: "A copy is reported once it is safely on the drive"
+    state: "planned"
+    state_note: "Starts when PR 106 has merged; it edits the same files."
+    wave: 4
+    owner: "track"
+    depends: ["B2-SLIM-A"]
+    requirements: ["SYS-06", "META-07"]
+    outcome: "Copies are flushed in groups before they are reported as done; lands before the restart report is switched on."
+    acceptance: "A test that the flush precedes the report, and measured times for many small and few large files. Fresh review and a full gate."
   - id: F4
     title: Soak and fuzz (PERF-SOAK)
     requirements: [SYS-02, SYS-05]
@@ -2092,7 +2154,7 @@ tasks:
     pr: 58
   - id: DIAG-OPEN-FOLDER
     title: "Open diagnostics folder"
-    state: "ready"
+    state: "done"
     wave: 5
     owner: "track"
     depends: ["DIAG"]
@@ -2100,7 +2162,9 @@ tasks:
     outcome: "A command opens the folder with the local log and crash files, and says so when there is none."
     acceptance: "A UI test for both cases. Fresh review and a full gate; docs/handoff/DIAG-OPEN-FOLDER-HANDOFF.md"
     granted_files: ["src/app/command_registry.cpp (its own block)", "the component that owns Help", "one test file"]
-    state_note: "DIAG is on main."
+    state_note: "DIAG is on main. Merged December 25, 2026 in batch 13 (0b60bfa) (docs/verification/INTEGRATE-13/README.md)."
+    pr: 96
+    branch: "claude/diag-open-folder"
   - id: LOCALE
     title: Dates and sizes follow the system locale (December 17 F-029)
     requirements: []  # F-029 has no requirement row; UX-11 is the nearest
@@ -2182,8 +2246,8 @@ tasks:
     title: Info and the I key show the metadata inspector on a new profile
     requirements: [UX-03]
     owner: lead
-    state: review
-    state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Extended by the visual addendum, VIS-2: V1-15, V1-22 and the wrap part of V1-23 (reports not yet published). Same slot as FAILED-OPEN-CLEAR. Also: a blank IPTC keyword must not hide the XMP keywords (XMP-NESTED-TEXT-REVIEW.md)."
+    state: "done"
+    state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Extended by the visual addendum, VIS-2: V1-15, V1-22 and the wrap part of V1-23 (reports not yet published). Same slot as FAILED-OPEN-CLEAR. Also: a blank IPTC keyword must not hide the XMP keywords (XMP-NESTED-TEXT-REVIEW.md). Merged December 23, 2026 in batch 10 (6bdc980) (docs/verification/INTEGRATE-10/README.md)."
     depends: [FAILED-OPEN-CLEAR]
     wave: 1
     outcome: "The Info button, the I key and the pane's close button show and hide the inspector on any profile, and the button state always matches what is shown. Info shown as on uses the selected treatment that Folders uses, not the primary button style. A docked inspector does not move when the bars hide or show. A long value wraps at word boundaries."
@@ -2193,7 +2257,7 @@ tasks:
     pr: 79
   - id: FAILED-OPEN-RACE
     title: "Very large photos open without a needless error"
-    state: "implementing"
+    state: "done"
     wave: 1
     owner: "track"
     branch: "claude/failed-open-race"
@@ -2203,12 +2267,23 @@ tasks:
     outcome: "A photo waits, for a limited time, for the memory share of a decoder that is being stopped, instead of showing an error and opening two seconds later."
     acceptance: "A deterministic test that fails on the base; failed_open_ui's large photos pass on hosted Linux. Fresh review and a full gate; docs/handoff/FAILED-OPEN-RACE-HANDOFF.md"
     granted_files: ["src/app/viewer_controller.cpp (starting a decode)", "tests/failed_open_ui_tests.cpp"]
-    state_note: "On main since batch 7 (PR 55); hosted Linux showed it in 4 of 9 runs."
+    state_note: "On main since batch 7 (PR 55); hosted Linux showed it in 4 of 9 runs. Merged December 24, 2026 in batch 11 (b336cac) (docs/verification/INTEGRATE-11/README.md)."
+  - id: LONG-PATHS
+    title: "Folders with long or unusual names"
+    state: "implementing"
+    wave: 2
+    owner: "track"
+    branch: "claude/long-paths"
+    pr: 110
+    depends: ["FMT-ICO"]
+    requirements: ["NAV-08", "SYS-06"]
+    outcome: "Part 1: files in folders whose names end in a dot or a space are told apart everywhere, and commands that change files refuse such names with a clear message. Part 2: photos at very long paths open and can be copied out."
+    acceptance: "tests/distinct_names_tests.cpp, tests/handed_paths_tests.cpp and tests/path_writes_tests.cpp for part 1; a photo at a path over 300 characters opens, shows a thumbnail and can be copied out for part 2. Fresh review and a full gate."
   - id: TAB-FILE-NAME
     title: "The current file's name stays visible when two or more tabs are open"
     requirements: ["FS-02", "UX-05"]
     owner: "lead"
-    state: "implementing"
+    state: review
     state_note: "Visual audit V1-36 (VIS-7; reports not yet published), observed on c326602: with two or more tabs the tab strip replaces the title, so in photo view no bar shows the file name, and a frameless or full-screen window shows it nowhere. Same priority as FAILED-OPEN-CLEAR and required before C2, because the user must always see which file Delete, rename or a rating acts on. Waits for SAFETY-02, which edits the same labels. Lead, December 23: the bar names the file that commands would take, in every view; with several ticked it shows their number, and with the keys in the folder tree it names the folder, with a folder icon. Stacked on B1-FOLLOWUP and lands after it."
     depends: ["SAFETY-02"]
     wave: 1
@@ -2217,18 +2292,28 @@ tasks:
     granted_files: ["ui/Main.qml (the title label and tab strip of the top toolbar)", "tests/tab_file_name_ui_tests.cpp", "cmake/TabFileNameTests.cmake", "CMakeLists.txt (one include line)"]
     branch: "claude/tab-file-name"
     pr: 78
+  - id: TAB-STRIP-REST
+    title: "Folder tabs stay put under the pointer in a wide window"
+    state: "planned"
+    wave: 5
+    owner: "track"
+    depends: ["TAB-FILE-NAME"]
+    requirements: ["UX-18"]
+    outcome: "A change of state while a tab is dragged or scrolled doesn't bring the strip back; the strip returns once the pointer has left."
+    acceptance: "UI tests that fail on the base. Fresh review and a full gate."
   - id: DIALOG-FRAME
     title: "One rule for every dialog (placement, first focus, footer order, Escape)"
     requirements: ["UX-11", "SYS-06"]
     owner: "lead"
     state: "implementing"
-    branch: claude/dialog-frame
-    state_note: "Visual audit VIS-8: V2-04, V2-07, V2-15, V2-16, V2-22 (the extension-only name), V2-23, V2-25 (reports not yet published). V2-06 is in CONTRAST-AFTER-E6. Lands before C2, E4 and B8A, which add dialogs. Waits for SAFETY-02 and for B1 (PR 16), which rewrites the delete, rename and transfer dialogs. PR 25 also edits ui/UiDialog.qml; whichever lands second merges main. V2-15 and V2-25 were seen with posted input and need one check with a real keyboard. The five one-click resets ask first here; an Undo after a reset is E5-REQ's clause, which is with the user."
+    state_note: "Visual audit VIS-8: V2-04, V2-07, V2-15, V2-16, V2-22 (the extension-only name), V2-23, V2-25 (reports not yet published). V2-06 is in CONTRAST-AFTER-E6. Lands before C2, E4 and B8A, which add dialogs. Waits for SAFETY-02 and for B1 (PR 16), which rewrites the delete, rename and transfer dialogs. PR 25 also edits ui/UiDialog.qml; whichever lands second merges main. V2-15 and V2-25 were seen with posted input and need one check with a real keyboard. The five one-click resets ask first here; an Undo after a reset is E5-REQ's clause, which is with the user. Decisions of December 25: docs/decisions/2026-12-25-lead-build-decisions.md."
     depends: ["SAFETY-02", "B1"]
     wave: 2
     outcome: "Each dialog follows one rule, held in ui/UiDialog.qml where it can be: centred on the window; first focus on the safe action, with its ring drawn every time the dialog opens; footer order Cancel then the action, a destructive action styled as danger and never first in tab order; Escape cancels from any focused control, the header's Close button included. Applied to the delete confirmation, rename and new folder, export and its Replace question, the reset-all and monitor-reset confirmations and the favourite alias dialog. The five page resets in Settings ask before they act. Rename refuses a name that is only an extension."
     acceptance: "tests/dialog_frame_ui_tests.cpp, one data row per dialog, each shown to fail on the base where the finding names it: the dialog's centre is within 1 px of the window's at 1280x800 and at 540x360; on the first and on the second opening the safe action has focus and reports visual focus; the destructive action has the danger variant and comes after the safe one in tab order; Escape closes the dialog from every focusable control and no action runs (fake services record zero calls; the export target's bytes are unchanged). Each of the five page resets opens a confirmation, and Cancel leaves the settings file unchanged. With only '.jpg' left in the rename field, Rename is disabled and a reason is shown. After 'Set alias', typed characters appear in the alias field. Fresh review and a full gate"
     granted_files: ["ui/UiDialog.qml", "ui/SettingsDialog.qml (the reset-all confirmation and the five reset buttons)", "ui/MonitorSettings.qml (the reset confirmation)", "ui/ExportDialog.qml (Escape handling and the Replace question's footer)", "ui/RenameFlow.qml (validation and footer; after B1-FOLLOWUP merges)", "ui/DeleteFlow.qml (first focus on reopening; after B1-FOLLOWUP merges)", "ui/FolderTree.qml (the alias dialog)", "tests/dialog_frame_ui_tests.cpp", "cmake/DialogFrameTests.cmake", "CMakeLists.txt (one include line)"]
+    branch: "claude/dialog-frame"
+    pr: 103
   - id: GRID-HEADER-STATES
     title: "Grid header that tells the truth and holds still (no-match state, fixed control positions, fit in the Both view)"
     requirements: ["UX-16", "UX-02"]
@@ -2244,13 +2329,15 @@ tasks:
     title: "The command list shows which command Enter runs"
     requirements: ["IN-04"]
     owner: "lead"
-    state: "review"
-    state_note: "Visual audit VIS-4: V1-04 (reports not yet published). Enter runs the first loose match in registry order with no row marked, so typing 'tab' and Enter switches the split orientation. Small. Its layout notes (V1-30) are in SETTINGS-PAGES-POLISH. SAFETY-02 edits the same files; this row merges main after it."
+    state: "done"
+    state_note: "Visual audit VIS-4: V1-04 (reports not yet published). Enter runs the first loose match in registry order with no row marked, so typing 'tab' and Enter switches the split orientation. Small. Its layout notes (V1-30) are in SETTINGS-PAGES-POLISH. SAFETY-02 edits the same files; this row merges main after it. Merged December 25, 2026 in batch 13 (0b60bfa) (docs/verification/INTEGRATE-13/README.md)."
     depends: []
     wave: 4
     outcome: "Exact and prefix matches rank above substring matches, and those above letter-subsequence matches; the first row is highlighted; Up and Down move the highlight from the field; Enter runs the highlighted row."
     acceptance: "tests/command_list_ui_tests.cpp, shown to fail on the base: type 'tab' and the first row is 'New tab' and reports the selected state; Enter adds a tab and leaves the split orientation unchanged; Down then Enter runs the second row; for a query with an exact, a prefix and a subsequence match, the rows come in that order. Fresh review and a full gate"
     granted_files: ["ui/SettingsDialog.qml (the command list: ranking, highlight and Enter)", "ui/Main.qml (the match helper)", "tests/command_list_ui_tests.cpp", "cmake/CommandListTests.cmake", "CMakeLists.txt (one include line)"]
+    pr: 94
+    branch: "claude/command-list-enter"
   - id: FOLDER-PANEL-OVERLAY
     title: "An unpinned folder panel does not cover the grid"
     requirements: ["UX-03", "UX-14"]
@@ -2288,13 +2375,24 @@ tasks:
     title: "The shortcut sheet shows the plus key and uses the commands' own names"
     requirements: ["IN-01"]
     owner: "lead"
-    state: "review"
-    state_note: "Visual audit VIS-13, the 1.0 part: V2-24 (reports not yet published). The sheet draws the '+' key as two empty key caps and labels the three Recycle Bin commands 'Delete'. SAFETY-02 edits the same file; this row merges main after it. The rest of VIS-13 is GLOSSARY-PASS."
+    state: "done"
+    state_note: "Visual audit VIS-13, the 1.0 part: V2-24 (reports not yet published). The sheet draws the '+' key as two empty key caps and labels the three Recycle Bin commands 'Delete'. SAFETY-02 edits the same file; this row merges main after it. The rest of VIS-13 is GLOSSARY-PASS. Merged December 25, 2026 in batch 13 (0b60bfa) (docs/verification/INTEGRATE-13/README.md)."
     depends: []
     wave: 4
     outcome: "A binding is split into keys only where '+' separates keys, so the plus key is one cap. The sheet takes each label from the command registry, so a command that moves an item to the Recycle Bin says so."
     acceptance: "tests/shortcuts_help_tests.cpp, shown to fail on the base: the Zoom in row has exactly one key cap, whose text is '+'; every label in the sheet equals the registry label of its command; no label of a command whose registry label names the Recycle Bin contains 'Delete'. Fresh review and a full gate"
     granted_files: ["ui/ShortcutCheatSheet.qml", "tests/shortcuts_help_tests.cpp"]
+    pr: 95
+    branch: "claude/cheatsheet-labels"
+  - id: CLEARED-GRID-KEYS
+    title: "A cleared grid shortcut no longer acts"
+    state: "planned"
+    wave: 2
+    owner: "track"
+    depends: ["CHEATSHEET-LABELS", "A2"]
+    requirements: ["IN-01"]
+    outcome: "Ctrl+D, Ctrl+I and the thumbnail zoom keys do nothing in the grid once the user has cleared or changed them."
+    acceptance: "One data row per key, failing on the base. Fresh review and a full gate."
   - id: MENU-COMPONENT
     title: "One context-menu component for the five menus"
     requirements: ["UX-11"]
@@ -2474,7 +2572,7 @@ tasks:
     state_note: "Merged December 22, 2026 in PR 62 (76b9467) after the full gate on 8adb18e: Windows 72 of 72, Docker 71 of 71 (docs/verification/INTEGRATE-5/README.md)."
   - id: BUILD-HARDENING
     title: "Compiler and linker protections in release builds"
-    state: "review"
+    state: "done"
     wave: 5
     owner: "track"
     depends: ["TIFF-READER-UPDATE"]
@@ -2484,6 +2582,7 @@ tasks:
     granted_files: ["agreed with the lead at the start"]
     branch: "claude/build-hardening"
     pr: 97
+    state_note: "Merged December 25, 2026 in batch 13 (0b60bfa) (docs/verification/INTEGRATE-13/README.md)."
   - id: OWN-PLUGINS-FIRST
     title: "Use the image plugins that ship with the app"
     state: "done"
@@ -2550,9 +2649,10 @@ tasks:
     outcome: "The smoke job's inputs stay small. Run the fuzzer locally for at least an hour with inputs up to 262144 bytes from the start (-len_control=0), before the first public long run."
     acceptance: "The run's length, count and result are recorded without inputs; a finding is fixed before it is described"
     granted_files: ["docs/verification/FUZZ-LONG/*"]
+    state_note: "Also the project's own TIFF plugin."
   - id: MILESTONE-CHECK-FIX
     title: "Two blind spots of the milestone check, and its self-test in CI"
-    state: "review"
+    state: "done"
     wave: 5
     owner: "lead"
     depends: []
@@ -2560,6 +2660,9 @@ tasks:
     outcome: "docs/verification/MILESTONES-REVIEW.md: a requirement ID listed twice and a phase range such as M2.1-M4 are handled; build.yml runs scripts/ci/test_milestone_check.py. Before the M4 record."
     acceptance: "The self-tests cover both cases and fail on the present script; the guard job runs them"
     granted_files: ["scripts/ci/milestone_check.py", "scripts/ci/test_milestone_check.py", ".github/workflows/build.yml"]
+    state_note: "Merged December 23, 2026 in batch 10 (6bdc980) (docs/verification/INTEGRATE-10/README.md)."
+    pr: 88
+    branch: "lead/milestone-check"
   - id: UNOWNED-CLAUSES
     title: "Requirement clauses for 1.0 that no row covers"
     state: "ready"

@@ -3,10 +3,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QPainter>
 #include <QLibraryInfo>
 #include <QBuffer>
 #include <QElapsedTimer>
+#include "glancelot/contracts.hpp"
 #include "glancelot/raw_preview.hpp" 
+#include <QJsonArray>
 #include "../app/diagnostics.hpp"
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -14,11 +17,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <QDateTime>
 #include "../app/fs_source_token.hpp"
 #include "../app/hdr_color_range.hpp"
 #include "../app/image_formats.hpp"
 #include "../app/transfer_segment.hpp"
+#include "decode_protocol.hpp"
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <fcntl.h>
@@ -31,7 +36,9 @@ void send(const QJsonObject& value) {
     std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stdout);
     std::fflush(stdout);
 }
-int fail(const QString& message) { send({{"phase", "error"}, {"error", message}}); return 1; }
+// A message of the photo protocol: like every one of them, it names the protocol's version.
+void reply(QJsonObject value) { value["protocol"] = glancelot::detail::kDecodeProtocolVersion; send(value); }
+int fail(const QString& message) { reply({{"phase", "error"}, {"error", message}}); return 1; }
 // For what goes wrong once the size is announced: a file that was written meanwhile isn't a damaged one, and the viewer
 // tries it again (workerCanPass). Without a known first revision, the message says what went wrong.
 int failDecode(const QString& path, const fs_watch::Revision& initial, const QString& message) {
@@ -158,112 +165,169 @@ int thumbnailServer() {
     }
     return 0;
 }
+
+// One photo at one tier (docs/contracts/DECODE-TIER.md).
+struct PhotoRequest {
+    glancelot::DecodeTier tier{glancelot::DecodeTier::Full};
+    int edge{}; // Fit, or a scaled Preview: no side of the result is longer. 0: not scaled
+    QString path;
+};
+
+// argv: [path] is Full, [--tier fit --edge N path] is Fit, [--tier preview path] is the whole preview of a RAW file and
+// [--tier preview --edge N path] the same preview scaled. Nothing else is a request.
+std::optional<PhotoRequest> photoRequest(const QStringList& arguments) {
+    using glancelot::DecodeTier;
+    if (arguments.size() == 1 && !arguments[0].startsWith("--")) return PhotoRequest{DecodeTier::Full, 0, arguments[0]};
+    if (arguments.size() == 3 && arguments[0] == "--tier" && arguments[1] == "preview") return PhotoRequest{DecodeTier::Preview, 0, arguments[2]};
+    if (arguments.size() == 5 && arguments[0] == "--tier" && (arguments[1] == "fit" || arguments[1] == "preview") && arguments[2] == "--edge") {
+        bool number = false;
+        const int edge = arguments[3].toInt(&number);
+        if (number && glancelot::detail::isFitBucket(edge)) return PhotoRequest{arguments[1] == "fit" ? DecodeTier::Fit : DecodeTier::Preview, edge, arguments[4]};
+    }
+    return std::nullopt;
 }
 
-int main(int argc, char** argv) {
-    const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
-    QCoreApplication app(argc, argv);
-    QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
-    if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
-    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
-        if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
-        send({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});
-        return 0;
+// The largest source whose pixels a decode may hold. Fit has a limit per kind of format: a codec that scales while it
+// decodes never holds the whole picture, the others do. D1B raises the first; until then no tier opens more than Full does.
+constexpr qint64 kMaxDecodedBytes = 256LL * 1024 * 1024;
+constexpr qint64 kFitMaxSourceBytesScaling = kMaxDecodedBytes, kFitMaxSourceBytesWhole = kMaxDecodedBytes;
+qint64 maxSourceBytes(glancelot::DecodeTier tier, bool scales) {
+    return tier != glancelot::DecodeTier::Fit ? kMaxDecodedBytes : scales ? kFitMaxSourceBytesScaling : kFitMaxSourceBytesWhole;
+}
+
+// The size of a scaled decode in the stored orientation: exactly the edge, so that the result has every pixel that a view of
+// that size shows. The JPEG codec scales to the next larger eighth while it decodes and Qt does the rest, which costs little.
+QSize fitSize(const QSize& stored, int edge) {
+    if ((std::max)(stored.width(), stored.height()) <= edge) return stored;
+    return stored.scaled(edge, edge, Qt::KeepAspectRatio).expandedTo({1, 1});
+}
+
+// How much wider and higher than the photo the pixels of a scaled JPEG are. The codec scales by whole eighths, which Qt chooses
+// as here, and rounds the size up: 3997 pixels at five eighths are 2498.125, for which it gives 2499. Scaled on to its target,
+// such a picture would be up to a pixel out of place at the far side, and the photo would move when its full detail comes.
+// 1 by 1 for every size that divides, as nearly all cameras' sizes do.
+QSizeF scaledExcess(const QSize& stored, const QSize& target) {
+    const double ratio = (std::max)(double(target.width()) / stored.width(), double(target.height()) / stored.height());
+    const int eighths = std::clamp(int(std::ceil(8 * ratio)), 1, 8);
+    const auto excess = [eighths](int length) { return double((length * eighths + 7) / 8) * 8 / (double(length) * eighths); };
+    return {excess(stored.width()), excess(stored.height())};
+}
+
+// Stretches such a picture, already turned upright, so that the photo ends where the picture ends. The side that stays in place
+// is the photo's stored left and top.
+QImage withoutExcess(const QImage& image, QSizeF excess, QImageIOHandler::Transformations turned) {
+    bool right = turned.testFlag(QImageIOHandler::TransformationMirror), bottom = turned.testFlag(QImageIOHandler::TransformationFlip);
+    if (turned.testFlag(QImageIOHandler::TransformationRotate90)) { // clockwise, after the mirroring: left goes up, top goes right
+        const bool left = !right;
+        right = !bottom;
+        bottom = !left;
+        excess.transpose();
     }
-    if (app.arguments().size() != 2) return fail("Expected one image path.");
-    const QString path = app.arguments().at(1);
+    const QSizeF size(image.width() * excess.width(), image.height() * excess.height());
+    QImage result(image.size(), image.format());
+    QPainter painter(&result);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QRectF({right ? image.width() - size.width() : 0, bottom ? image.height() - size.height() : 0}, size), image);
+    painter.end();
+    result.setColorSpace(image.colorSpace());
+    return result;
+}
+
+int decodePhoto(const PhotoRequest& requested) {
+    using glancelot::DecodeTier;
+    const QString& path = requested.path;
     const auto initialRevision=fs_watch::probe(fs_watch::native(path));
     const auto initialToken=fs_watch::sourceToken(initialRevision);
+    const bool raw = glancelot::detail::isRawFile(path);
+    // A RAW file is shown through the JPEG inside it, which is its Preview and never the whole photo.
+    if (requested.tier == DecodeTier::Preview && !raw) return fail("This file has no preview to decode.");
+    if (requested.tier == DecodeTier::Fit && raw) return fail("A RAW file has no scaled decode.");
 
-    if (glancelot::RawPreviewExtractor::isRawExtension(path)) {
-        QElapsedTimer timer;
-        timer.start();
-        const auto rawResult = glancelot::RawPreviewExtractor::extractPreview(path);
-        const qint64 extractUs = timer.nsecsElapsed() / 1000;
-        if (!rawResult.success) {
-            return fail("RAW preview extraction failed: " + rawResult.error);
-        }
-
-        std::unique_ptr<QBuffer> previewBuf = std::make_unique<QBuffer>();
-        previewBuf->setData(rawResult.jpegData);
-        if (!previewBuf->open(QIODevice::ReadOnly)) {
-            return fail("Cannot open preview data buffer.");
-        }
-
-        QImageReader::setAllocationLimit(256);
-        QImageReader reader;
-        reader.setAutoTransform(true);
-        if (!glancelot::detail::selectFormat(reader, *previewBuf)) return fail("Unsupported RAW preview format.");
-        const QSize size = reader.size();
-        if (!size.isValid() || size.width() > 32768 || size.height() > 32768) return fail("Invalid or unsupported RAW preview dimensions.");
-        const qint64 capacity = qint64(size.width()) * size.height() * 4;
-        if (capacity <= 0 || capacity > 256LL*1024*1024) return fail("RAW preview exceeds the 256 MiB decoded-image limit.");
-
-        send({{"phase", "probe"}, {"width", size.width()}, {"height", size.height()}, {"bytes", double(capacity)}, {"extractUs", double(extractUs)}});
-
-        char request[4096]{};
-        if (!std::fgets(request, sizeof(request), stdin)) return fail("Decode was cancelled before memory admission.");
-        QJsonParseError parseError;
-        const auto configuration = QJsonDocument::fromJson(QByteArray(request), &parseError).object();
-        if (parseError.error != QJsonParseError::NoError || configuration.value("key").toString().isEmpty()) return fail("Invalid shared-memory admission request.");
-        glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
-        if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
-
-        QImage image = reader.read();
-        previewBuf->close();
-        if (image.isNull()) return failDecode(path, initialRevision, "RAW preview decode failed: " + reader.errorString());
-
-        const bool tagged = image.colorSpace().isValid();
-        if (!tagged) image.setColorSpace(QColorSpace::SRgb);
-        glancelot::detail::keepHdrColorsInRange(image);
-        image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
-        if (image.isNull() || image.format() != QImage::Format_RGBA8888) return failDecode(path, initialRevision, "Cannot convert source pixels to the SDR working format.");
-        const qint64 bytes = qint64(image.width()) * image.height() * 4;
-        if (bytes > transfer.size() || bytes != capacity) return failDecode(path, initialRevision, "Decoded dimensions exceed the admitted transfer.");
-        auto* output = static_cast<unsigned char*>(transfer.data());
-        for (int y=0; y<image.height(); ++y) std::memcpy(output+qint64(y)*image.width()*4, image.constScanLine(y), size_t(image.width())*4);
-        const auto finalRevision=fs_watch::probe(fs_watch::native(path));
-        if(initialRevision.known&&initialRevision!=finalRevision)
-            return fail("Source revision changed while decoding; retry when the writer finishes.");
-        const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
-        send({{"phase", "decoded"}, {"width", image.width()}, {"height", image.height()}, {"stride", image.width()*4},
-              {"color", tagged ? "Embedded profile converted to sRGB" : "RAW embedded preview sRGB"},
-              {"extractUs", double(extractUs)}, {"sourceToken",verifiedToken}});
-        if (!std::fgets(request, sizeof(request), stdin)) return 1;
-        return 0;
-    }
-
+    QFile file;
+    QBuffer preview;
+    qint64 extractUs = 0;
     const QFileInfo initialInfo(path);
     const qint64 initialSize = initialInfo.size();
     const QDateTime initialModified = initialInfo.lastModified();
-    QFile source;
-    if (!openShared(source, path)) return fail("Cannot read this file. Check that it exists and is accessible.");
+    if (raw) {
+        QElapsedTimer timer;
+        timer.start();
+        const auto extracted = glancelot::RawPreviewExtractor::extractPreview(path);
+        extractUs = timer.nsecsElapsed() / 1000;
+        if (!extracted.success) return fail("RAW preview extraction failed: " + extracted.error);
+        preview.setData(extracted.jpegData);
+        if (!preview.open(QIODevice::ReadOnly)) return fail("Cannot open preview data buffer.");
+    } else if (!openShared(file, path)) return fail("Cannot read this file. Check that it exists and is accessible.");
+    QIODevice& source = raw ? static_cast<QIODevice&>(preview) : file;
+
     QImageReader::setAllocationLimit(256);
     QImageReader reader;
     reader.setAutoTransform(true);
-    if (!glancelot::detail::selectFormat(reader, source)) return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
-    const QSize size = reader.size();
-    if (!size.isValid() || size.width() > 32768 || size.height() > 32768) return fail("Invalid or unsupported image dimensions.");
-    const qint64 capacity = qint64(size.width()) * size.height() * 4;
-    if (capacity <= 0 || capacity > 256LL*1024*1024) return fail("Image exceeds the 256 MiB decoded-image limit.");
-    send({{"phase", "probe"}, {"width", size.width()}, {"height", size.height()}, {"bytes", double(capacity)}});
+    if (!glancelot::detail::selectFormat(reader, source))
+        return fail(raw ? "Unsupported RAW preview format." : "This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
+    const QSize stored = reader.size();
+    if (!stored.isValid() || stored.width() > 32768 || stored.height() > 32768)
+        return fail(raw ? "Invalid or unsupported RAW preview dimensions." : "Invalid or unsupported image dimensions.");
+    const bool scales = reader.format() == "jpeg";
+    const auto transformation = glancelot::detail::transformation(reader);
+    const bool turned = transformation.testFlag(QImageIOHandler::TransformationRotate90);
+    const auto oriented = [turned](const QSize& size) { return turned ? size.transposed() : size; };
+    const auto bytesOf = [](const QSize& size) { return qint64(size.width()) * size.height() * 4; };
+    const qint64 sourceBytes = bytesOf(stored);
+    if (sourceBytes <= 0 || sourceBytes > maxSourceBytes(requested.tier, scales))
+        return fail(raw ? "RAW preview exceeds the 256 MiB decoded-image limit." : "Image exceeds the 256 MiB decoded-image limit.");
+
+    DecodeTier tier = requested.tier;
+    bool scaled = requested.edge > 0;
+    QSize target = scaled ? fitSize(stored, requested.edge) : stored;
+    // Of a RAW file this is the size of the preview, the largest picture the viewer can show of it.
+    const QSize sourceSize = oriented(stored);
+    const auto describe = [&](QJsonObject message, const QSize& size) {
+        message["tier"] = QString::fromLatin1(glancelot::decodeTierName(tier).data());
+        message["width"] = size.width(); message["height"] = size.height();
+        message["sourceWidth"] = sourceSize.width(); message["sourceHeight"] = sourceSize.height();
+        message["final"] = !scaled;
+        if (raw) message["extractUs"] = double(extractUs);
+        return message;
+    };
+    reply(describe({{"phase", "probe"}, {"bytes", double(bytesOf(target))}, {"scales", scales}}, oriented(target)));
+
     char request[4096]{};
     if (!std::fgets(request, sizeof(request), stdin)) return fail("Decode was cancelled before memory admission.");
     QJsonParseError parseError;
     const auto configuration = QJsonDocument::fromJson(QByteArray(request), &parseError).object();
     if (parseError.error != QJsonParseError::NoError || configuration.value("key").toString().isEmpty()) return fail("Invalid shared-memory admission request.");
+    if (configuration.contains("tier")) {
+        // The viewer may raise a scaled request once it knows the size, for which it has admitted the memory: a Fit to
+        // Full, and a scaled preview to the whole preview.
+        const auto whole = raw ? DecodeTier::Preview : DecodeTier::Full;
+        if (!scaled || configuration.value("tier").toString() != glancelot::decodeTierName(whole).data()) return fail("Invalid tier in the admission request.");
+        if (sourceBytes > maxSourceBytes(whole, scales)) return fail("Image exceeds the 256 MiB decoded-image limit.");
+        tier = whole;
+        scaled = false;
+        target = stored;
+    }
+    const qint64 capacity = bytesOf(target);
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
-    QImage image = glancelot::detail::readImage(reader);
+    if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
+    QImage image = raw ? reader.read() : glancelot::detail::readImage(reader);
     source.close();
-    if (image.isNull()) return failDecode(path, initialRevision, "Image decode failed: " + reader.errorString());
-    const QFileInfo after(path);
-    if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) return fail("File changed while decoding; retry when the writer finishes.");
+    if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
+    if (!raw) {
+        const QFileInfo after(path);
+        if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) return fail("File changed while decoding; retry when the writer finishes.");
+    }
     const bool tagged = image.colorSpace().isValid();
     if (!tagged) image.setColorSpace(QColorSpace::SRgb);
     glancelot::detail::keepHdrColorsInRange(image);
     image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
     if (image.isNull() || image.format() != QImage::Format_RGBA8888) return failDecode(path, initialRevision, "Cannot convert source pixels to the SDR working format.");
+    if (scales && target != stored) {
+        const QSizeF excess = scaledExcess(stored, target);
+        if (excess != QSizeF(1, 1)) image = withoutExcess(image, excess, transformation);
+    }
     const qint64 bytes = qint64(image.width()) * image.height() * 4;
     if (bytes > transfer.size() || bytes != capacity) return failDecode(path, initialRevision, "Decoded dimensions exceed the admitted transfer.");
     // No lock: the parent maps the buffer but reads it only after the "decoded" message below, so nothing races.
@@ -273,9 +337,27 @@ int main(int argc, char** argv) {
     if(initialRevision.known&&initialRevision!=finalRevision)
         return fail("Source revision changed while decoding; retry when the writer finishes.");
     const auto verifiedToken=initialRevision==finalRevision?initialToken:QString{};
-    send({{"phase", "decoded"}, {"width", image.width()}, {"height", image.height()}, {"stride", image.width()*4},
-          {"color", tagged ? "Embedded profile converted to sRGB" : "Untagged source assumed sRGB"}, {"sourceToken",verifiedToken}});
+    reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged},
+        {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : "Untagged source assumed sRGB"},
+        {"sourceToken",verifiedToken},
+        {"fileStamp", QStringLiteral("%1:%2").arg(initialSize).arg(initialModified.toMSecsSinceEpoch())}}, image.size()));
     // Parent copies the immutable pixels before acknowledging. No original file handle is held here.
     if (!std::fgets(request, sizeof(request), stdin)) return 1;
     return 0;
+}
+}
+
+int main(int argc, char** argv) {
+    const glancelot::diagnostics::Session diagnostics(glancelot::diagnostics::Process::Decoder);
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
+    if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
+    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
+        if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
+        reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});
+        return 0;
+    }
+    const auto request = photoRequest(app.arguments().mid(1));
+    if (!request) return fail("Expected one image path.");
+    return decodePhoto(*request);
 }

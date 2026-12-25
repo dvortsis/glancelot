@@ -1,10 +1,11 @@
 #pragma once
 // EN-12: one decoder worker session (glancelot-decoder), shared by the viewer's decode and prefetch paths.
 // Internal to src/app; not a shared contract. The wire protocol is the worker's (src/worker/main.cpp):
-// argv [path] or [--source-revision, path], then newline-delimited JSON with phase probe -> {"key"} ->
-// decoded -> "ok", or revision, or error. This class owns the process, the 64 KiB control-message cap,
+// argv [path], [--tier, fit, --edge, N, path], [--tier, preview, path] or [--source-revision, path], then
+// newline-delimited JSON with phase probe -> {"key"} -> decoded -> "ok", or revision, or error. This class owns the process, the 64 KiB control-message cap,
 // the TransferSegment, the I/O admission lease, the hard deadline, crash handling and the generation
 // fence. What a result means (cache, status, display) stays with the caller's handlers.
+#include "glancelot/contracts.hpp"
 #include "glancelot/io_scheduler.hpp"
 #include "io_job_lease.hpp"
 #include "transfer_segment.hpp"
@@ -12,6 +13,8 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QProcess>
+#include <QSize>
+#include <QThreadPool>
 #include <QStringList>
 #include <QTimer>
 #include <functional>
@@ -25,6 +28,7 @@ namespace glancelot::detail {
 enum class DecodeFailure {
     ControlLimit,       // more than kMaxControlBytes of unterminated or buffered control output
     InvalidResponse,    // a line that is not a JSON object
+    ProtocolMismatch,   // the worker is of another version (src/worker/decode_protocol.hpp)
     WorkerError,        // phase "error"; detail is the worker's fixed English message
     InvalidRevision,    // revision mode: not a "revision" reply with a valid token
     InvalidAllocation,  // probe geometry or byte count out of bounds, or a second probe
@@ -32,6 +36,7 @@ enum class DecodeFailure {
     Admission,          // IoScheduler refused the lease
     TransferBuffer,     // the shared transfer segment could not be created; detail is its error
     InvalidSourceToken, // decoded without a valid sourceToken
+    InvalidTier,        // a tier, edge or source size other than what was asked for and admitted
     InvalidGeometry,    // decoded geometry does not match the admitted buffer
     UnknownResponse,    // any other phase
 };
@@ -42,6 +47,7 @@ public:
     static constexpr qint64 kMaxEdge=32768;
     static constexpr qint64 kMaxPixelBytes=256LL*1024*1024;
     static constexpr int kDefaultDeadlineMs=15000;
+    static constexpr qint64 kCopyInPlaceBytes=8LL*1024*1024; // a larger picture is copied on a thread of its own
     // One decode holds the picture up to four times: the decoder's source and converted buffers, the transfer segment and
     // the viewer's copy. The opened photo may also have the picture on screen beside it, so the largest allowed picture can
     // always replace another one of that size.
@@ -49,8 +55,7 @@ public:
     static constexpr quint64 kPrefetchAllowance=kBuffersPerDecode*quint64(kMaxPixelBytes);
     static constexpr quint64 kOpenAllowance=(kBuffersPerDecode+1)*quint64(kMaxPixelBytes);
 
-    // One worker launch. D1 extends this with the tier fields of docs/contracts/DECODE-TIER.md (tier, edge,
-    // refresh); workerArguments() is the one place that maps a request to argv.
+    // One worker launch. workerArguments() is the one place that maps a request to argv.
     struct Request {
         QString file;
         quint64 generation{};                 // fenced against the client's generation source
@@ -59,11 +64,22 @@ public:
         bool admitBeforeStart{};              // reserve a zero-byte lease before launch; refusal fails the request
         QString program;                      // empty: glancelot-decoder next to the application
         QStringList leadingArguments;         // test seams, placed before the worker's own arguments
+        DecodeTier tier{DecodeTier::Full};
+        int edge{};                           // Fit and a scaled Preview: the bucket (isFitBucket). 0: not scaled
+    };
+    // What a probe says about the photo, already checked against the request.
+    struct Probe {
+        QSize size;           // of the tier that was asked for, as displayed
+        QSize sourceSize;     // of the whole photo, as displayed (of the whole preview for a RAW file)
+        bool scales{};        // the codec scales while it decodes, so a smaller tier costs less than the whole photo
     };
     struct Result {
         QImage pixels;        // an owned sRGB copy of the transfer segment; null if that copy failed
         QString sourceToken;  // validated; may be empty (an unproven revision)
         QJsonObject message;  // the worker's decoded message (e.g. "color")
+        DecodeTier tier{DecodeTier::Full}; // the tier that was admitted
+        int edge{};           // its bucket; 0: not scaled, so this is the last tier of the photo
+        QSize sourceSize;     // see Probe
     };
     // Every handler runs only for the current request: same generation, same process. After a handler that
     // can end the session (failed, timedOut, revision, decoded, processError, exited) the client touches
@@ -71,6 +87,9 @@ public:
     struct Handlers {
         std::function<void()> outputReady;                          // every readyRead, before the fence
         std::function<void(QProcess*)> started;
+        // A scaled tier only: true to have the same worker decode the whole photo instead. The memory check, the lease and the
+        // transfer segment that follow are then for the whole photo. No request is ever lowered.
+        std::function<bool(const Probe&)> raiseToFull;
         std::function<bool(qint64 bytes,quint64 allowance)> fits;   // memory headroom for a probe; false fails it
         std::function<void(DecodeFailure,const QString& detail)> failed;
         std::function<void()> timedOut;
@@ -87,6 +106,7 @@ public:
     DecodeClient& operator=(const DecodeClient&)=delete;
 
     void setDeadline(int milliseconds) { deadline.setInterval(milliseconds); }
+    // Safe at any time, also from inside a handler: a session that is still live is retired first, as cancel() does.
     void start(Request request,Handlers handlers);
     // Retires the process (kill; the lease and transfer segment are held until it has stopped, then released
     // runs on the owner's thread) and clears this session's buffers. No-op for the process when none runs.
@@ -115,6 +135,7 @@ private:
     bool current(const QProcess* candidate) const { return owns(candidate)&&request.generation==currentGeneration(); }
     void fail(DecodeFailure failure,const QString& detail={});
     void readOutput(QProcess* candidate);
+    void deliver(Result result);
     bool probe(QProcess* candidate,const QJsonObject& message);
 
     QObject* owner;
@@ -125,8 +146,16 @@ private:
     std::shared_ptr<const Handlers> handlers=std::make_shared<Handlers>();
     QProcess* process{};
     std::shared_ptr<IoJobLease> lease;
-    std::unique_ptr<TransferSegment> transfer;
+    std::shared_ptr<TransferSegment> transfer;
+    quint64 session{};                 // names one start(): a copy that ends after its session is dropped
+    bool copying{};                    // the worker is done and its pixels are on the way out of the transfer segment
+    std::function<void()> ended;       // the worker's exit, held until the copy is delivered
+    QThreadPool copyThread;
     qint64 admittedBytes{};
+    DecodeTier admittedTier{DecodeTier::Full};
+    int admittedEdge{};
+    QSize admittedSource;
+    QSize admittedSize;                // of the picture itself
     QByteArray output;
     QTimer deadline;
 };
