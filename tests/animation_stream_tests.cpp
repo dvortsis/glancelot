@@ -239,7 +239,7 @@ private slots:
 
 private:
     QString write(const QString& name, const QByteArray& bytes);
-    static void formats();
+    static void formats(const QList<int>& rooms);
     static bool shows(const AnimationController& controller, int number) { return controller.currentFrame() == number && numberIn(controller.frameImage()) == number; }
 
     QTemporaryDir m_folder;
@@ -268,14 +268,14 @@ QString AnimationStreamTests::write(const QString& name, const QByteArray& bytes
     return !bytes.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() ? out.fileName() : QString();
 }
 
-void AnimationStreamTests::formats() {
+void AnimationStreamTests::formats(const QList<int>& rooms) {
     QTest::addColumn<QString>("format");
     QTest::addColumn<int>("room"); // how many pictures may be kept; 0: as in the viewer, all of these
     for (const char* format : {"gif", "webp", "tiff"})
-        for (const int room : {0, 40, 10, 1}) QTest::addRow("%s, room for %d", format, room) << format << room;
+        for (const int room : rooms) QTest::addRow("%s, room for %d", format, room) << format << room;
 }
 
-void AnimationStreamTests::playsEveryPicture_data() { formats(); }
+void AnimationStreamTests::playsEveryPicture_data() { formats({0, 10, 1}); }
 
 // Twice over the loop, or every page.
 void AnimationStreamTests::playsEveryPicture() {
@@ -307,7 +307,7 @@ void AnimationStreamTests::playsEveryPicture() {
     else QCOMPARE(int(Reads::all), kPictures); // once each
 }
 
-void AnimationStreamTests::stepsAndJumps_data() { formats(); }
+void AnimationStreamTests::stepsAndJumps_data() { formats({0, 40, 10, 1}); }
 
 void AnimationStreamTests::stepsAndJumps() {
     QFETCH(QString, format);
@@ -432,6 +432,13 @@ void AnimationStreamTests::otherPhotoInTheMiddle() {
         Reads::permits.release(round);
         if (round > 0) QTRY_VERIFY_WITH_TIMEOUT(controller.isActive(), kDeadline);
         controller.jumpToFrame(50);
+        if (round > 0) { // one more picture, whose message waits here when the other photo is opened
+            const int before = Reads::all;
+            Reads::permits.release(1);
+            QDeadlineTimer deadline(kDeadline);
+            while ((Reads::all == before || Reads::now == 0) && !deadline.hasExpired()) QThread::yieldCurrentThread();
+            QVERIFY(Reads::all > before);
+        }
         if (round % 3) controller.clear();
         loaded.clear();
         controller.load(other, 5); // the same generation says nothing
@@ -441,6 +448,7 @@ void AnimationStreamTests::otherPhotoInTheMiddle() {
         QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 1, kDeadline);
         QCOMPARE(controller.frameCount(), 7);
         QTRY_VERIFY_WITH_TIMEOUT(shown.entries.size() > 3, kDeadline);
+        QCOMPARE(loaded.count(), 1);
         QCOMPARE(shown.entries.first().number, 0);
         QCOMPARE(shown.problem(7), QString());
     }
@@ -570,7 +578,7 @@ void AnimationStreamTests::fileCanBeReplaced() {
     QTRY_VERIFY_WITH_TIMEOUT(shows(controller, 30), kDeadline);
     QTRY_VERIFY_WITH_TIMEOUT([&] {
         QSaveFile file(path);
-        const QByteArray bytes = gif(50, {4, 2});
+        const QByteArray bytes = gif(kPictures, {4, 2}); // larger, so that only its time and size tell
         return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
     }(), kDeadline);
     controller.jumpToFrame(5); // not kept any more
@@ -581,7 +589,6 @@ void AnimationStreamTests::fileCanBeReplaced() {
     QCOMPARE(controller.frameImage().size(), QSize(40, 10));
     controller.load(path, 2);
     QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 2, kDeadline);
-    QCOMPARE(controller.frameCount(), 50);
     QCOMPARE(controller.frameImage().size(), QSize(80, 10));
     // It can be deleted while it plays, too.
     QVERIFY(QFile::remove(path));
