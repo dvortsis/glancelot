@@ -79,7 +79,7 @@ bool writeFile(const QString& path, const QByteArray& bytes) {
 // Counts the header reads and, while closed, holds each one.
 class ReadGate {
 public:
-    explicit ReadGate(bool open = true, int folderFiles = glancelot::kFolderKeyFiles, int slowFolderMs = glancelot::kSlowFolderKeyMs, int overdueMs = 600000) {
+    explicit ReadGate(bool open = true, int folderFiles = glancelot::kFolderKeyFiles, int slowFolderMs = glancelot::kSlowFolderKeyMs, int overdueMs = 600000, std::function<QString(const QString&)> drive = {}) {
         state_->open = open;
         glancelot::detail::setMetaReadSeam({[state = state_](const QString& path) {
             std::unique_lock lock(state->mutex);
@@ -89,7 +89,7 @@ public:
             state->changed.wait(lock, [&] { return state->open || state->allowed > 0 || state->allowedIn.value(folder) > 0; });
             if (state->open) return;
             if (state->allowedIn.value(folder) > 0) --state->allowedIn[folder]; else --state->allowed;
-        }, folderFiles, slowFolderMs, overdueMs});
+        }, folderFiles, slowFolderMs, overdueMs, std::move(drive)});
     }
     ~ReadGate() { open(); glancelot::detail::setMetaReadSeam({}); }
     void open() { set([&] { state_->open = true; }); }

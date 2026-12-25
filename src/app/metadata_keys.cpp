@@ -8,6 +8,8 @@
 #include <QHash>
 #include <QMutex>
 #include <QScopeGuard>
+#include <QThreadPool>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -255,27 +257,82 @@ std::shared_ptr<const detail::MetaReadSeam> seam() { const std::scoped_lock lock
 // One header read at a time in the whole process, so on storage with two background slots one stays free for thumbnails. Where
 // there is one slot, a thumbnail that was refused gets the next turn. A turn covers the files read in a few milliseconds:
 // each release wakes everything that waits for a slot, and a release per file would do that thousands of times a second.
-// A read that hangs on a dead network share must not hold up another folder, so a turn that is long overdue doesn't count.
+// A read that hangs on a dead network share must not hold up anything else: a turn that is long overdue is taken away together
+// with its slot, also when nobody here waits for one, because thumbnails do. A drive with two such reads gets no more until one
+// returns, so there are never more than two stuck threads for each.
 constexpr auto kTurn = std::chrono::milliseconds(8);
 constexpr auto kRetry = std::chrono::milliseconds(15);
+constexpr int kHungPerDrive = 2;
 std::atomic_bool thumbnailRefused{};
-struct Gate { std::mutex mutex; std::condition_variable_any changed; std::uint64_t holder{}, last{}; Clock::time_point since; }; // holder 0: free
+struct Gate {
+    std::mutex mutex;
+    std::condition_variable_any changed, checked;
+    std::uint64_t holder{}, last{}; // holder 0: free
+    Clock::time_point since;
+    std::shared_ptr<detail::IoJobLease> lease; // the holder's slot
+    QString drive;                             // and where it reads
+    QHash<std::uint64_t, QString> hung;        // the reads whose turn was taken away, by drive
+    bool watched{};
+};
 Gate& gate() { static auto* only = new Gate; return *only; }
+// The drive or share, from the path alone: asking the system could hang as well. Off Windows, where a disk is usually mounted.
+QString driveOf(const QString& path) {
+    if (const auto test = seam(); test->drive) return test->drive(path);
+#ifdef Q_OS_WIN
+    return path.section('/', 0, path.startsWith("//") ? 3 : 0).toCaseFolded();
+#else
+    return path.section('/', 0, path.startsWith("/run/") ? 5 : path.startsWith("/media/") ? 3 : path.startsWith("/mnt/") ? 2 : 1);
+#endif
+}
+// Under the gate's lock. Whether the turn was overdue and has been taken away; the slot goes back when `slot` does, without the lock.
+bool takeOverdue(Gate& shared, std::shared_ptr<detail::IoJobLease>& slot) {
+    if (!shared.holder || Clock::now() - shared.since <= std::chrono::milliseconds(seam()->overdueMs)) return false;
+    shared.hung.insert(std::exchange(shared.holder, 0), shared.drive);
+    slot = std::move(shared.lease);
+    return true;
+}
+// Sleeps from one turn's limit to the next, on a thread of its own, and ends when nothing is read.
+void watchTurns() {
+    auto& shared = gate();
+    std::unique_lock lock(shared.mutex);
+    while (shared.holder) {
+        shared.checked.wait_until(lock, shared.since + std::chrono::milliseconds(seam()->overdueMs) + std::chrono::milliseconds(1));
+        if (std::shared_ptr<detail::IoJobLease> slot; takeOverdue(shared, slot)) {
+            lock.unlock();
+            slot.reset(); shared.changed.notify_all();
+            lock.lock();
+        }
+    }
+    shared.watched = false;
+}
+QThreadPool& watcher() { static auto* pool = [] { auto* made = new QThreadPool; made->setMaxThreadCount(1); return made; }(); return *pool; }
 class ReadTurn {
 public:
     ~ReadTurn() { end(); }
     // Waits for a turn unless one is running. False if stopped or late.
     bool take(const QString& path, std::stop_token stop, std::optional<Clock::time_point> deadline) {
-        if (lease_ && Clock::now() < until_) return !stop.stop_requested();
+        if (id_ && Clock::now() < until_) return !stop.stop_requested();
         end();
         auto& shared = gate();
+        const QString drive = driveOf(path);
         std::unique_lock lock(shared.mutex);
         bool yield = thumbnailRefused.exchange(false);
         for (;;) {
             if (stop.stop_requested() || (deadline && Clock::now() >= *deadline)) return false;
-            if (!yield && (!shared.holder || Clock::now() - shared.since > std::chrono::milliseconds(seam()->overdueMs))) {
-                lease_ = detail::admitIoJob(JobPriority::Metadata, MetaKeys::kMaxReadBytes, path);
-                if (lease_) { shared.since = Clock::now(); until_ = shared.since + kTurn; shared.holder = id_ = ++shared.last; return true; }
+            if (std::shared_ptr<detail::IoJobLease> slot; takeOverdue(shared, slot)) {
+                lock.unlock();
+                slot.reset(); shared.changed.notify_all();
+                lock.lock();
+                continue;
+            }
+            const bool usable = std::count(shared.hung.cbegin(), shared.hung.cend(), drive) < kHungPerDrive;
+            if (!yield && !shared.holder && usable) {
+                if (auto slot = detail::admitIoJob(JobPriority::Metadata, MetaKeys::kMaxReadBytes, path)) {
+                    shared.lease = std::move(slot); shared.drive = drive;
+                    shared.since = Clock::now(); until_ = shared.since + kTurn; shared.holder = id_ = ++shared.last;
+                    if (!std::exchange(shared.watched, true)) watcher().start(watchTurns);
+                    return true;
+                }
             }
             // A refusal is tried again by time as well as after a turn: admissionAvailable waits for the GUI thread.
             const auto holder = shared.holder;
@@ -284,13 +341,16 @@ public:
         }
     }
     void end() {
-        if (!lease_) return;
-        lease_.reset();
-        { const std::scoped_lock lock(gate().mutex); if (gate().holder == id_) gate().holder = 0; }
-        gate().changed.notify_all();
+        if (!id_) return;
+        auto& shared = gate();
+        std::shared_ptr<detail::IoJobLease> slot;
+        { const std::scoped_lock lock(shared.mutex); if (shared.holder == id_) slot = std::move(shared.lease); }
+        slot.reset(); // before the turn, or the next one is refused
+        { const std::scoped_lock lock(shared.mutex); if (shared.holder == id_) shared.holder = 0; else shared.hung.remove(id_); }
+        id_ = 0;
+        shared.changed.notify_all();
     }
 private:
-    std::shared_ptr<detail::IoJobLease> lease_;
     std::uint64_t id_{};
     Clock::time_point until_;
 };
@@ -482,8 +542,9 @@ void installSortKeyReader() {
 }
 void detail::setMetaReadSeam(MetaReadSeam seam) {
     auto next = std::make_shared<const MetaReadSeam>(std::move(seam));
-    const std::scoped_lock lock(seamHolder().mutex);
-    seamHolder().seam = std::move(next);
+    { const std::scoped_lock lock(seamHolder().mutex); seamHolder().seam = std::move(next); }
+    const std::scoped_lock lock(gate().mutex);
+    gate().checked.notify_all(); // it may sleep by the old limit
 }
 int detail::listingsWaiting() { const std::scoped_lock lock(passes().mutex); return passes().waiting; }
 void detail::forgetSortKeys() { const std::scoped_lock lock(passes().mutex); passes().folders.clear(); }

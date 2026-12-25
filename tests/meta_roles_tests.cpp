@@ -376,6 +376,39 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait); QCOMPARE(pass.result(), kByDate); QVERIFY(!stuck.isFinished());
         gate.open(); QTRY_VERIFY_WITH_TIMEOUT(stuck.isFinished(), kWait); QCOMPARE(stuck.result(), kByDate);
     }
+    void aHungReadGivesItsSlotBack() {
+        const Folder hung, folder;
+        for (const auto& each : {hung.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Network); // one background slot
+        ReadGate gate(false, kFolderKeyFiles, 600000, 200);
+        auto stuck = QtConcurrent::run([&] { return hung.sorted(kCaptured); });
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        const auto thumbnail = [&] { const auto id = allocateIoJobId(); const bool admitted = IoScheduler::instance().tryAdmit(id, JobPriority::Thumbnail, 1, folder.path); if (admitted) IoScheduler::instance().release(id); return admitted; };
+        QTRY_VERIFY_WITH_TIMEOUT(thumbnail(), kWait); // though no other header is wanted
+        QVERIFY(!stuck.isFinished()); QCOMPARE(IoScheduler::instance().activeJobCount(), 0);
+        auto pass = QtConcurrent::run([&] { return folder.sorted(kCaptured); });
+        for (int i = 0; i < 6; ++i) gate.allow(folder.path);
+        QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait); QCOMPARE(pass.result(), kByDate); QVERIFY(!stuck.isFinished());
+        gate.open(); QTRY_VERIFY_WITH_TIMEOUT(stuck.isFinished(), kWait); QCOMPARE(stuck.result(), kByDate);
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
+    }
+    void aDriveHasTwoHungReadsAtMost() {
+        const Folder first, second, third, elsewhere;
+        ReadGate gate(false, kFolderKeyFiles, 600000, 50, [&](const QString& path) { return path.startsWith(elsewhere.path) ? "good" : "bad"; });
+        QList<QFuture<QStringList>> stuck;
+        for (const auto* folder : {&first, &second}) {
+            stuck << QtConcurrent::run([folder] { return folder->sorted(kCaptured); });
+            QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), int(stuck.size()), kWait);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
+        stuck << QtConcurrent::run([&] { return third.sorted(kCaptured); });
+        for (int i = 0; i < 6; ++i) gate.allow(elsewhere.path);
+        auto good = QtConcurrent::run([&] { return elsewhere.sorted(kCaptured); });
+        QTRY_VERIFY_WITH_TIMEOUT(good.isFinished(), kWait); QCOMPARE(good.result(), kByDate);
+        QCOMPARE(gate.reads(), 8); // none for the third folder
+        gate.allow(first.path); // one read returns
+        QTRY_VERIFY_WITH_TIMEOUT(gate.reads() > 8, kWait);
+        gate.open(); for (auto& each : stuck) { QTRY_VERIFY_WITH_TIMEOUT(each.isFinished(), kWait); QCOMPARE(each.result(), kByDate); }
+    }
     void aCancelledPassHandsOver() {
         const Folder folder;
         ReadGate gate(false);
