@@ -1333,7 +1333,7 @@ private slots:
         {   // Fresh start: the empty state carries the "how to begin" hint, so the toast stays hidden.
             Harness h; QVERIFY(h.window);
             auto* toast = h.window->findChild<QQuickItem*>("statusToast"); QVERIFY(toast);
-            QCOMPARE(h.viewer.status(), QString("Open a JPEG or PNG to begin.")); // Main.qml suppresses exactly this text
+            QCOMPARE(h.viewer.status(), QString("Open a photo to begin.")); // Main.qml suppresses exactly this text
             QTest::qWait(50); QVERIFY(!toast->isVisible());
         }
         {   // A settings file from a newer version is reported at start-up, even though the empty state is showing.
@@ -1341,7 +1341,7 @@ private slots:
             QVERIFY(settings.open(QIODevice::WriteOnly)); settings.write("{\"schema\":99}"); settings.close();
             Harness h; QVERIFY(h.window);
             auto* toast = h.window->findChild<QQuickItem*>("statusToast"); QVERIFY(toast);
-            QVERIFY(h.viewer.status() != "Open a JPEG or PNG to begin.");
+            QVERIFY(h.viewer.status() != "Open a photo to begin.");
             QTRY_VERIFY(toast->isVisible());
         }
     }

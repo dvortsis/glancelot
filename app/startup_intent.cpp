@@ -22,7 +22,7 @@ bool path(const QString& text) {return !text.isEmpty()&&!text.startsWith('-')&&!
 }
 void configure(QCommandLineParser& parser) {
     parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);
-    parser.setApplicationDescription("A local-first native photo viewer. JPEG/PNG alpha.");
+    parser.setApplicationDescription("A local-first native photo viewer.");
     parser.addHelpOption();parser.addVersionOption();
     parser.addPositionalArgument("image","Image to open.","[image]");
     parser.addOption({"quit-after","Exit after the given milliseconds (test automation).","milliseconds"});

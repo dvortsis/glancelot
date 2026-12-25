@@ -14,6 +14,7 @@ services:
     environment:
       VNC_PASSWORD_FILE: /run/secrets/vnc_password
       DESKTOP_SIZE: ${GLANCELOT_DESKTOP_SIZE:-1440x900}
+      GLANCELOT_ALLOWED_ORIGINS: ${GLANCELOT_ALLOWED_ORIGINS:-}
     shm_size: 512mb
     security_opt:
       - no-new-privileges:true

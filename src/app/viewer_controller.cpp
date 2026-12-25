@@ -1,5 +1,6 @@
 #include "glancelot/perf_trace.hpp"
 #include "../core/perf_context.hpp"
+#include "../core/photo_extensions.hpp"
 #include "fs_monitor.hpp"
 #include <QPointer>
 #include "fs_source_token.hpp"
@@ -122,7 +123,7 @@ BoundaryMode boundaryValue(const QString& value) {
 struct ViewerController::Private {
     ViewerController* q;
     QImage image;
-    QString path, status{"Open a JPEG or PNG to begin."}, boundary{"continue"}, wheel{"navigate"};
+    QString path, status{"Open a photo to begin."}, boundary{"continue"}, wheel{"navigate"};
     QString directoryError,monitorError;
     bool directoryPending{};
     bool loading{}, imageReady{}, filmstrip{true}, tree{}, treePin{};
@@ -983,7 +984,7 @@ struct ViewerController::Private {
         if(has("256 MiB"))
             return QCoreApplication::translate("Status","This photo is too large. Glancelot opens photos of up to about 67 megapixels.");
         if(!isSupportedImage(nativePath(path)))
-            return QCoreApplication::translate("Status","Glancelot can't open this type of file. Choose a photo, such as a JPEG or PNG.");
+            return QCoreApplication::translate("Status","Glancelot can't open this type of file. Choose a photo, such as a JPEG, PNG or camera RAW file.");
         if(has("or unsupported"))
             return QCoreApplication::translate("Status","This photo is damaged or incomplete, or it is more than 32,768 pixels on one side. Try another copy of the file.");
         if(has("RAW preview"))
@@ -2648,6 +2649,17 @@ qint64 ViewerController::admittedIoBytes() const {
     return IoScheduler::instance().admittedBytes();
 }
 
+QVariantMap ViewerController::photoFormats() const {
+    QStringList patterns, names;
+    for (const auto& known : detail::photoExtensions()) {
+        const QString extension = QString::fromLatin1(known.extension.data(), qsizetype(known.extension.size()));
+        patterns << "*" + extension << "*" + extension.toUpper(); // file dialogs tell the two apart on Linux
+        const QString name = known.name.empty() ? QCoreApplication::translate("Status", "camera RAW") : QString::fromLatin1(known.name.data(), qsizetype(known.name.size()));
+        if (!names.contains(name)) names << name;
+    }
+    const QString last = names.takeLast();
+    return {{"patterns", patterns}, {"names", QCoreApplication::translate("Status", "%1 and %2").arg(names.join(", "), last)}};
+}
 MetadataModel* ViewerController::metadataModel() const {
     return &d->metadataModel;
 }
