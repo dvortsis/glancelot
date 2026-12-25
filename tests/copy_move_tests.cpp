@@ -466,7 +466,7 @@ BatchOutcome runTransfer(CopyMoveService& service, const QString& source, const 
     QSignalSpy itemSpy(&service, &CopyMoveService::itemFinished);
     service.enqueueTransfer({source}, destinationDir, mode, policy);
     BatchOutcome outcome;
-    outcome.finished = batchSpy.wait(15000);
+    outcome.finished = batchSpy.wait(15000) && QTest::qWaitFor([] { return copy_safety::sweepsPendingForTesting == 0; }, 15000);
     if (outcome.finished) {
         outcome.succeeded = batchSpy.at(0).at(1).toInt();
         outcome.failed = batchSpy.at(0).at(2).toInt();

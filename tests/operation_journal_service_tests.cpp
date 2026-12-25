@@ -33,6 +33,7 @@ constexpr int kKilled = 97;
 #endif
     std::abort();
 }
+const QByteArray kSomebodyElses(3000, 's');         // as long as the photo whose name it takes
 QByteArray bytesOf(const QString& path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); }
 const QString kNotice = QStringLiteral("Glancelot can't record this change, so it can't check it after a crash.");
 
@@ -139,7 +140,7 @@ struct Transfer {
         if (!service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth, false)) return false;
         if (!QTest::qWaitFor([&] { return !done.isEmpty(); }, 60000)) return false;
         succeeded = done.at(0).at(1).toInt(); failed = done.at(0).at(2).toInt();
-        return true;
+        return QTest::qWaitFor([] { return copy_safety::sweepsPendingForTesting == 0; }, 20000);
     }
 };
 
@@ -173,15 +174,16 @@ int childMain(const QStringList& args) {
         done.wait(20000);
         return 4;
     }
-    if (what == "renamed-move") {                    // the original goes and its name is taken; killed at the n-th step after that
+    if (what == "renamed-move") {                    // the copy's name is taken, and the original may go; killed at the n-th step after that
+        static const bool goes = args.value(6) == "gone";
         static int steps = -1;
         const int last = args.value(5).toInt();
         const auto step = [last] { if (steps >= 0 && ++steps == last) die(); };
         journal::detail::setHookForTesting([step](Point, const QString&) { step(); return false; });
         copy_safety::setFaultHookForTesting([media, step](FaultPoint point, const QString& path, qint64) {
             if (point == FaultPoint::Place && steps < 0) {
-                QFile::remove(media + "/p000.jpg");
-                writeBytes(path, "somebody else's");
+                if (goes) QFile::remove(media + "/p000.jpg");
+                writeBytes(path, kSomebodyElses);
                 steps = 0;
             } else step();
             return point == FaultPoint::BeforeRename;
@@ -890,12 +892,18 @@ private slots:
         QCOMPARE(entriesIn(album).size(), mode == CopyMoveService::TransferMode::Copy ? 70 : 6);
         for (int i = 64; i < 70; ++i) QVERIFY(QFile::exists(album + QStringLiteral("/p%1.jpg").arg(i, 3, 10, QLatin1Char('0'))));
     }
-    // The copy is complete, its original is gone and another file took the name: wherever that is interrupted, the photo is still there after
-    // the next start, the pruning of old records and the sweep.
-    void theLastCopyAlwaysHasAnOpenRecord() {
+    // The copy is complete and another file took its name, so for a moment two open records name the copy. Wherever that is interrupted,
+    // the photo is still there after the next start, the pruning of old records and the sweep, and no record claims what isn't so. With the
+    // original gone, that copy is all there is.
+    void aCopyThatNeedsAnotherNameSurvivesAnyCrash_data() {
+        QTest::addColumn<QString>("original");
+        for (const char* original : {"gone", "there"}) QTest::newRow(original) << QString(original);
+    }
+    void aCopyThatNeedsAnotherNameSurvivesAnyCrash() {
+        QFETCH(QString, original);
         const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
         const QByteArray bytes = cstest::makeData(3000, 1);
-        int kills = 0;
+        int kills = 0, twoOpen = 0;
         for (;; ++kills) {
             Rig rig;
             const QStringList files = rig.photos(1, 3000);
@@ -903,22 +911,42 @@ private slots:
             const QString to = rig.temp.filePath("to");
             QDir().mkpath(to);
             QVERIFY(kills < 200);
-            if (!rig.killed({"renamed-move", QString::number(kills + 1)})) {
+            if (!rig.killed({"renamed-move", QString::number(kills + 1), original})) {
                 QCOMPARE(bytesOf(to + "/p000 (2).jpg"), bytes);
+                QVERIFY(!QFile::exists(files.at(0)));
                 break;
             }
+            const QByteArray where = "killed at step " + QByteArray::number(kills + 1);
             rig.install();
+            const auto recorded = [&] {
+                std::vector<OperationJournal::ItemRecord> items;
+                for (const Recorded& r : read(*rig.journal)) items.insert(items.end(), r.items.begin(), r.items.end());
+                return items;
+            };
+            const auto isOpen = [](const auto& item) { return !item.outcome; };
+            const auto before = recorded();
+            twoOpen += std::count_if(before.begin(), before.end(), isOpen) == 2;
             rig.journal->reconcile();
+            for (const auto& item : recorded()) {
+                QVERIFY2(item.outcome, where);
+                if (item.outcome->outcome != Outcome::Done) continue;
+                QVERIFY2(bytesOf(item.intent.target) == bytes && !QFile::exists(files.at(0)), where + ": " + item.intent.target.toUtf8());
+            }
             journal::detail::limits().retained = 0;
             copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
-            Transfer later(rig);
-            for (int i = 0; i < 2; ++i) QVERIFY(later.run({rig.file("other.jpg")}, CopyMoveService::TransferMode::Copy));
+            for (int i = 0; i < 2; ++i) {
+                Transfer later(rig); // a folder is swept once per service
+                QVERIFY(later.run({rig.file("other.jpg")}, CopyMoveService::TransferMode::Copy));
+            }
             const QStringList left = entriesIn(to);
-            QVERIFY2(std::any_of(left.begin(), left.end(), [&](const QString& name) { return bytesOf(to + "/" + name) == bytes; }),
-                     qPrintable(QStringLiteral("killed at step %1, left: %2").arg(kills + 1).arg(left.join(", "))));
+            const bool copied = std::any_of(left.begin(), left.end(), [&](const QString& name) { return bytesOf(to + "/" + name) == bytes; });
+            QVERIFY2(copied || bytesOf(files.at(0)) == bytes, where + ", left: " + left.join(", ").toUtf8());
+            QCOMPARE(bytesOf(to + "/p000.jpg"), kSomebodyElses);
+            if (original == "there") QVERIFY2(std::none_of(left.begin(), left.end(), copy_safety::isTemporaryName), where + ", left: " + left.join(", ").toUtf8());
             copy_safety::sweepClockAheadForTesting = 0;
         }
         QVERIFY2(kills > 10, qPrintable(QString::number(kills)));
+        QVERIFY(twoOpen > 0);
     }
     // Neither name works, so the last copy keeps its temporary one. Then its record must stay, or the sweep would take it for a leftover,
     // whatever its folder is called by then.
@@ -955,9 +983,11 @@ private slots:
         journal::detail::limits().retained = 0;
         copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
         const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
-        Transfer later(rig);
-        if (folder != "same") later.to = folder == "renamed" ? rig.temp.filePath("2026") : alias;
-        for (int i = 0; i < 3; ++i) QVERIFY(later.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
+        for (int i = 0; i < 3; ++i) {
+            Transfer later(rig); // a folder is swept once per service
+            if (folder != "same") later.to = folder == "renamed" ? rig.temp.filePath("2026") : alias;
+            QVERIFY(later.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
+        }
         QCOMPARE(bytesOf(kept), bytes);
     }
     // Nobody can keep a copy that is still open from getting its name. On a volume that can't rename an open file it is closed first, and then
@@ -1137,16 +1167,59 @@ private slots:
         Transfer t(rig);
         const QString other = t.to + "/.~gl0123abcd.tmp";
         writeBytes(other, "being written");
-        const QStringList files = rig.photos(3);
+        const QStringList files = rig.photos(4);
         QVERIFY(t.run({files.at(0)}, CopyMoveService::TransferMode::Copy));
         QVERIFY(QFile::exists(other));               // no record names it, but it is younger than 24 hours
         rig.install();
-        QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
-        QVERIFY(QFile::exists(other));
+        {
+            Transfer next(rig);
+            QVERIFY(next.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
+            QVERIFY(QFile::exists(other));
+        }
         copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
         const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
         QVERIFY(t.run({files.at(2)}, CopyMoveService::TransferMode::Copy));
+        QVERIFY(QFile::exists(other));               // this session has looked through the folder already
+        Transfer nextSession(rig);
+        QVERIFY(nextSession.run({files.at(3)}, CopyMoveService::TransferMode::Copy));
         QVERIFY(!QFile::exists(other));              // a leftover that surely nobody needs goes, records or not
+    }
+    // The folder is looked through after the transfer, not while somebody waits for it, and closing doesn't wait for it either.
+    void aTransferDoesNotWaitForTheSweep() {
+        Rig rig;
+        const QStringList files = rig.photos(2);
+        rig.install();
+        struct Slow final : mutation_journal::Journal { // the sweep asks it what may go, and has to wait for the answer
+            std::shared_ptr<mutation_journal::Journal> real = mutation_journal::installed();
+            mutable QSemaphore asked, answer;
+            Status probe() override { return real->probe(); }
+            std::unique_ptr<mutation_journal::Record> begin(const OperationHeader& header, Status* status) override { return real->begin(header, status); }
+            QString reason(const Status& refusal) const override { return real->reason(refusal); }
+            QStringList unnamed(const QStringList& old) const override { asked.release(); answer.tryAcquire(1, 60000); return old; }
+        };
+        const auto slow = std::make_shared<Slow>();
+        mutation_journal::install(slow);
+        const QString to = rig.temp.filePath("to"), leftover = to + "/.~gl0123abcd.tmp";
+        QDir().mkpath(to);
+        writeBytes(leftover, "nobody's");
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        const auto back = qScopeGuard([&] { slow->answer.release(); copy_safety::sweepClockAheadForTesting = 0; });
+        auto service = std::make_unique<CopyMoveService>();
+        QSignalSpy done(service.get(), &CopyMoveService::batchFinished);
+        for (int i = 0; i < 2; ++i) {
+            service->enqueueTransfer({files.at(i)}, to, CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), i + 1, 20000);
+            QCOMPARE(done.at(i).at(1).toInt(), 1);
+        }
+        QVERIFY(slow->asked.tryAcquire(1, 20000));
+        QCOMPARE(copy_safety::sweepsPendingForTesting.load(), 1);
+        QElapsedTimer closing;
+        closing.start();
+        service.reset();
+        QVERIFY2(closing.elapsed() < 5000, qPrintable(QString::number(closing.elapsed())));
+        slow->answer.release();
+        QTRY_COMPARE_WITH_TIMEOUT(copy_safety::sweepsPendingForTesting.load(), 0, 20000);
+        QVERIFY(QFile::exists(leftover)); // nothing is removed any more once the service is gone
     }
     // A journal that can't take another record can still be read, and one of its records may be all that names an old partial.
     void aFullJournalKeepsThePartialsItNames() {
@@ -1183,6 +1256,7 @@ private slots:
         QVERIFY(again.value("unrecorded").toBool());
         QVERIFY(t.service.confirmTransfer(again.value("id").toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth, false));
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(copy_safety::sweepsPendingForTesting.load(), 0, 20000);
         QVERIFY(QFile::exists(t.to + "/p000.jpg"));
         QCOMPARE(both(), std::pair(true, false));
         // A record with an unreadable part might name any of them.

@@ -5,6 +5,7 @@
 #include "mutation_journal.hpp"
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -422,6 +423,8 @@ public:
     void release() { released_ = true; }
     // Gives the finished copy its name, as placeNew does. While it is open, nobody else can keep it from being renamed.
     bool place(const QString& target, bool durable, const std::atomic<bool>* cancelled = nullptr);
+    // What the copy was right after it got its name, if it was still open then.
+    const std::optional<FileState>& placedState() const { return placedState_; }
     // Removes the file now. False when it is still there.
     bool discard() {
         const bool allowed = released_ || !injectFault(FaultPoint::RemovePartial, path_, 0);
@@ -464,6 +467,7 @@ private:
 #endif
     QFile file_;
     QString path_;
+    std::optional<FileState> placedState_;
     bool released_{false};
 };
 
@@ -892,6 +896,7 @@ bool TemporaryCopy::place(const QString& target, bool durable, const std::atomic
                 injectFault(FaultPoint::SyncName, target, 0);
                 FlushFileBuffers(handle());
             }
+            placedState_ = injectFault(FaultPoint::ReadState, target, 0) ? FileState{} : stateOf(handle());
             file_.close();
             return true;
         }
@@ -1157,11 +1162,11 @@ std::optional<qint64> ageInMs(const QString& path) {
 }
 }
 
-int removeStaleTemporaries(const QString& directory, const std::function<QStringList(const QStringList&)>& unnamed) {
+int removeStaleTemporaries(const QString& directory, const std::function<QStringList(const QStringList&)>& unnamed, std::stop_token stop) {
     constexpr qint64 kDayMs = 24LL * 60 * 60 * 1000;
-    const QFileInfoList entries = QDir(directory).entryInfoList(QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
     QStringList stale;
-    for (const QFileInfo& entry : entries) {
+    for (QDirIterator files(directory, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot); files.hasNext() && !stop.stop_requested();) {
+        const QFileInfo entry = files.nextFileInfo();
         if (!isTemporaryName(entry.fileName()) || entry.isSymbolicLink()) continue;
         const QString path = clean(entry.absoluteFilePath());
         {
@@ -1171,9 +1176,9 @@ int removeStaleTemporaries(const QString& directory, const std::function<QString
         if (const auto age = ageInMs(path); !age || *age < kDayMs) continue;
         stale.append(path);
     }
-    if (stale.isEmpty()) return 0;
+    if (stale.isEmpty() || stop.stop_requested()) return 0;
     if (unnamed) stale = unnamed(stale);
-    return int(std::count_if(stale.cbegin(), stale.cend(), [](const QString& path) { return QFile::remove(path); }));
+    return int(std::count_if(stale.cbegin(), stale.cend(), [&stop](const QString& path) { return !stop.stop_requested() && QFile::remove(path); }));
 }
 
 void setFaultHookForTesting(FaultHook hook) {
@@ -1401,11 +1406,35 @@ struct CopyMoveService::Private {
     quint64 nextPlanId{}, planningId{}, readyId{};
     std::optional<TransferPlan> ready;
 
-    explicit Private(CopyMoveService* parent) : q(parent), owner(parent) { planPool->setMaxThreadCount(1); }
+    // Removes what crashed copies left behind, in every folder that a transfer wrote into, once. The viewer has one service, so once
+    // per session. Never in the way of a copy: listing a folder with many files takes longer than copying one photo into it.
+    QThreadPool* sweepPool = new QThreadPool; // abandoned like planPool
+    std::stop_source sweepStop;
+    QSet<QString> sweptFolders; // only the batch's worker uses it
+
+    explicit Private(CopyMoveService* parent) : q(parent), owner(parent) {
+        planPool->setMaxThreadCount(1);
+        sweepPool->setMaxThreadCount(1);
+        sweepPool->setThreadPriority(QThread::LowestPriority);
+    }
     ~Private() {
         delete batchPool; // idle: see ~CopyMoveService
         planStop.request_stop();
+        sweepStop.request_stop();
         if (planPool->waitForDone(5000)) delete planPool;
+        if (sweepPool->waitForDone(1000)) delete sweepPool;
+    }
+
+    void sweepLater(const QSet<QString>& folders) {
+        for (const QString& folder : folders) {
+            if (sweptFolders.contains(folder) || sweepStop.stop_requested()) continue;
+            sweptFolders.insert(folder);
+            ++copy_safety::sweepsPendingForTesting;
+            sweepPool->start([folder, stop = sweepStop.get_token()] { // what a record names stays; reconcile takes care of it
+                copy_safety::removeStaleTemporaries(folder, mutation_journal::unnamed, stop);
+                --copy_safety::sweepsPendingForTesting;
+            });
+        }
     }
 
     // `plan`: the confirmed one, which is offered again when it can't be recorded. Without one, or once its confirmation has said that
@@ -1447,6 +1476,7 @@ CopyMoveService::~CopyMoveService() {
     constexpr int kStopWaitMs = 5000;
     cancel();
     d->planStop.request_stop();
+    d->sweepStop.request_stop();
     if (!d->batchPool->waitForDone(kStopWaitMs)) (void)d.release();
 }
 
@@ -1762,7 +1792,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         int failedCount = 0;
         QStringList mutatedSources;
         QStringList mutatedDestinations;
-        QSet<QString> sweptDirectories; // target folders already cleared of crash leftovers (COPY-SAFETY-01)
+        QSet<QString> targetFolders; // cleared of crash leftovers afterwards (COPY-SAFETY-01)
+        QString recordedFolder; // the source folder looked at last, so that it isn't opened again for every file in it
+        copy_safety::FileState recordedState;
         QString plannedName; // the confirmed name of the top-level item about to start
         const QString insideItself = QStringLiteral("InsideItself: a folder can't be copied or moved into itself.");
         std::vector<copy_safety::FileIdentity> entered; // the source folders on the way to the current item, outermost first
@@ -2040,7 +2072,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             if (!srcInfo.isFile()) return fail(QStringLiteral("Cannot open source file."));
 #endif
             // Before the first read; a move compares it at the end. Without it nothing could be checked, so nothing is made.
-            const copy_safety::Recorded before = copy_safety::record(src, false);
+            const QString sourceFolder = srcInfo.absolutePath();
+            if (!recordedState.known || recordedFolder != sourceFolder) {
+                recordedFolder = sourceFolder;
+                recordedState = copy_safety::stateOf(sourceFolder);
+            }
+            const copy_safety::Recorded before{copy_safety::stateOf(src), recordedState, false};
             const copy_safety::FileState& sourceState = before.item;
             if (!sourceState.known) return fail(unreadable);
             const auto sourceIsThere = [&] {
@@ -2077,10 +2114,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
             }
             const QString targetDir = QFileInfo(destPath).absolutePath();
-            if (!sweptDirectories.contains(targetDir)) { // what a record names stays; reconcile takes care of it
-                sweptDirectories.insert(targetDir);
-                copy_safety::removeStaleTemporaries(targetDir, mutation_journal::unnamed);
-            }
+            targetFolders.insert(targetDir);
             if (!claim(transferKind)) return fail(notRecorded);
             const auto temporary = std::make_unique<copy_safety::TemporaryCopy>(destPath, entry ? entry->partial : QString());
             if (!temporary->isOpen()) return fail(kCannotWrite);
@@ -2253,7 +2287,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
                 temporary->release();
                 if (sourceState.readOnly) copy_safety::makeReadOnly(destPath);
-                copyState = copy_safety::stateOf(destPath);
+                // Read before the copy was closed, if it could be: opening a new file again can mean waiting for a virus scanner. A move
+                // looks at the name again, because the original goes next.
+                if (mode == TransferMode::Copy && temporary->placedState()) copyState = *temporary->placedState();
+                else copyState = copy_safety::stateOf(destPath);
                 if (!copyState.known) return fail(copyUnconfirmed); // unreadable isn't a mismatch
                 if (copyState.size != sourceState.size) return takeBack(mismatch);
             }
@@ -2364,6 +2401,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         }
 
         recording.finish(state->cancelled.load() ? journal::State::Cancelled : journal::State::Completed);
+        state->sweepLater(targetFolders);
         state->active.store(false);
         state->paused.store(false);
         QMetaObject::invokeMethod(&state->relay, [self, batchId, successfulCount, failedCount, mutatedSources, mutatedDestinations, mode]() {

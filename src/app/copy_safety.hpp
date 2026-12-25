@@ -3,6 +3,7 @@
 #include <QtGlobal>
 #include <atomic>
 #include <functional>
+#include <stop_token>
 
 // COPY-SAFETY-01: Overwrite never destroys the existing target.
 // CopyMoveService copies an Overwrite item into a uniquely named temporary file beside the target (same
@@ -77,7 +78,11 @@ bool createNewFolder(const QString& path);
 // be writing a younger one. The age is that of the file itself, by its creation and change times: its modified time is the
 // original's. One whose age can't be told stays. Never touches any other file. Returns how many it removed. `unnamed` is asked
 // only when there is something to remove, and answers which of these files may go: a record of the operation journal may name one.
-int removeStaleTemporaries(const QString& directory, const std::function<QStringList(const QStringList&)>& unnamed = {});
+// `stop` is looked at between two files. CopyMoveService asks for this once per folder and session, after a transfer and on a thread
+// of its own, since a folder with many files takes long to list.
+int removeStaleTemporaries(const QString& directory, const std::function<QStringList(const QStringList&)>& unnamed = {}, std::stop_token stop = {});
+// Test-only: how many of those are still to be done.
+inline std::atomic<int> sweepsPendingForTesting{0};
 // Test-only: how much later than now the sweep believes it is, in milliseconds.
 inline std::atomic<qint64> sweepClockAheadForTesting{0};
 
