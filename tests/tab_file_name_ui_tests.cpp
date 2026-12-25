@@ -541,16 +541,25 @@ private slots:
         QTest::mouseMove(h.window, QPoint(270, 400)); QVERIFY(settle()); const qreal wide = tabRect(0).width();
         std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
         const QPoint from = sceneCenter(strip) + QPoint(60, 0);
-        const auto flick = [&] {
-            QTest::touchEvent(h.window, finger.get()).press(0, from, h.window);
-            for (int step = 10; step <= 120; step += 10) { QTest::touchEvent(h.window, finger.get()).move(0, from - QPoint(step, 0), h.window); QCoreApplication::processEvents(); }
-            QVERIFY(strip->property("scrolled").toBool()); QTRY_VERIFY_WITH_TIMEOUT(tabRect(0).width() < wide, 10000);
-            QTest::touchEvent(h.window, finger.get()).release(0, from - QPoint(120, 0), h.window);
-            QTRY_VERIFY_WITH_TIMEOUT(!strip->property("moving").toBool(), 10000); QVERIFY(strip->property("scrolled").toBool());
+        const auto stateChanges = [&](const char* when) { // a neighbour is decoded, say: the tabs are the same, and they stay where they are
+            const QRectF before = tabRect(2); emit h.viewer.stateChanged(); QVERIFY(settle());
+            QVERIFY2(strip->property("scrolled").toBool() && qAbs(tabRect(2).left() - before.left()) < 0.5, qPrintable(QString("%1: tab 2 goes from %2 to %3").arg(when).arg(before.left()).arg(tabRect(2).left())));
         };
-        flick(); if (QTest::currentTestFailed()) return;
+        const auto flick = [&](bool hard) {
+            int moved = 0; const auto drag = [&](int by) { moved += by; QTest::touchEvent(h.window, finger.get()).move(0, from - QPoint(moved, 0), h.window); QCoreApplication::processEvents(); };
+            QTest::touchEvent(h.window, finger.get()).press(0, from, h.window);
+            // The window joins the moves of one frame into one, and the strip follows from the second on: with slow frames that takes more of them.
+            QVERIFY(QTest::qWaitFor([&] { if (strip->property("scrolled").toBool()) return true; drag(moved < 120 ? 10 : moved == 120 ? 1 : -1); return false; }, 10000));
+            for (int step = 0; step < (hard ? 12 : 6); ++step) drag(10);
+            QTRY_VERIFY_WITH_TIMEOUT(tabRect(0).width() < wide, 10000);
+            if (!hard) { QVERIFY(settle()); stateChanges("under the finger"); if (QTest::currentTestFailed()) return; }
+            QTest::touchEvent(h.window, finger.get()).release(0, from - QPoint(moved, 0), h.window);
+            QTRY_VERIFY_WITH_TIMEOUT(!strip->property("moving").toBool(), 10000); QVERIFY(strip->property("scrolled").toBool());
+            stateChanges("after the drag");
+        };
+        flick(false); if (QTest::currentTestFailed()) return;
         QTRY_VERIFY_WITH_TIMEOUT(!strip->property("scrolled").toBool() && qAbs(tabRect(0).width() - wide) < 0.5, 10000); NAMED(h, name, "after a drag");
-        flick(); if (QTest::currentTestFailed()) return; // however hard, it ends with the last tab in view, and a tap opens that
+        flick(true); if (QTest::currentTestFailed()) return; // however hard, it ends with the last tab in view, and a tap opens that
         const QPoint last = sceneCenter(named(h.window, "tab-2")); QVERIFY2(inScene(strip).contains(tabRect(2)) && !tabRect(2).intersects(inScene(named(h.window, "tab-0")->parentItem())), qPrintable(QString("tab 2 at %1, tab 0 to %2, strip to %3").arg(tabRect(2).left()).arg(tabRect(0).right()).arg(inScene(strip).right())));
         QTest::touchEvent(h.window, finger.get()).press(0, last, h.window); QTest::touchEvent(h.window, finger.get()).release(0, last, h.window);
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 2 && h.viewer.imageReady(), 10000);

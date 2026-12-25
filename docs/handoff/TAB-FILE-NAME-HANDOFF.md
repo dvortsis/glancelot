@@ -46,6 +46,31 @@ The pictures come from the software renderer that the tests use. It doesn't clip
 - **The strip forgets a focused tab when that tab goes** (second review, finding 1). Every photo step rebuilds the tabs, and a tab that goes doesn't report that it lost the keys. One line in the tab repeater, as the reviewer tried it.
 - **Beside the named tab the strip ends at its last tab** (second review, note 1). A hard flick ran on into empty room, with nothing to tap for three seconds. The wheel already left that room out; now the strip's margin does, for both.
 
+- **Only another tab or number of tabs ends the scrolling at once.** `tabsChanged` comes with every change of the viewer's state, so a neighbour that finished decoding threw the tabs back under the finger, or before a tap. Another photo still ends it, except during a drag and the three seconds after it.
+
+## After batch 12's gate
+
+`aClickOnATabLands` failed once in the Docker part: `strip->property("scrolled").toBool()` was false after the 12 moves of a flick. There were two faults.
+
+- **The test, and the likely cause there.** The window joins the finger moves of one frame into one, and the strip follows from the second on. After slow frames 12 moves were not enough. In normal runs it followed at move 3 to 5, under CPU load as late as move 10. The finger now goes on until the strip follows, and only then drags the fixed distance.
+- **The program.** A state change during a drag ended the scrolling, as described above. In about 150 recorded drags none came by itself, so it is not shown to be what the gate met.
+
+```text
+frames at most every 150 ms
+  test as it was   6 of 6 failed: 'strip->property("scrolled").toBool()' returned FALSE
+  test now         12 of 12 passed
+test now, program as it was
+  3 of 3 failed: (under the finger: tab 2 goes from 398 to 563)
+test now, with the strip's old margin
+  3 of 3 failed: (after the drag: tab 2 goes from 325 to 353)
+six at a time, normal frames
+  before 36 of 36 passed, now 36 of 36 passed
+whole program now
+  100 %: 17 passed, 0 failed, 87080ms; 200 %: 17 passed, 0 failed, 71126ms
+```
+
+The gate's failure itself was not reproduced on Linux: no Linux build was possible here without a download.
+
 ## Fail before
 
 After the second review, on `a950730c`, with one part of `ui/Main.qml` undone:

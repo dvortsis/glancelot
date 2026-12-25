@@ -2047,7 +2047,13 @@ ApplicationWindow {
                 }
                 onWidthChanged: Qt.callLater(revealActive)
                 onContentWidthChanged: Qt.callLater(revealActive)
-                Connections { target: viewer; function onTabsChanged() { tabStrip.scrolled = false; Qt.callLater(tabStrip.revealActive) } }
+                // tabsChanged comes with every change of the viewer's state, also in the middle of a drag. Only another tab or number of
+                // tabs ends the scrolling at once; another photo does too, but not under a finger or before its tab could be tapped.
+                readonly property string tabSet: viewer.tabs.length + "/" + viewer.activeTab
+                onTabSetChanged: scrolled = false
+                readonly property string photo: viewer.filePath
+                onPhotoChanged: if (!moving && !scrolledRest.running) scrolled = false
+                Connections { target: viewer; function onTabsChanged() { Qt.callLater(tabStrip.revealActive) } }
                 WheelHandler { // a wheel over the strip scrolls it sideways
                     target: null
                     enabled: tabStrip.interactive
