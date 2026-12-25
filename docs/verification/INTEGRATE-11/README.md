@@ -12,7 +12,7 @@ The QTest files count 3715 test functions passed, 2 failed and 138 skipped. The 
 
 `docker_start` ran on Windows and in the hosted Linux job, but not in the Docker build, whose build stage has no copy of `docker/`. It writes no QTest file, so the batch adds it to the list of such tests in `scripts/ci/ctest_report.py`.
 
-The gate started before the hosted jobs on this head had finished. They were green before the merge.
+The gate started before the hosted jobs on this head had finished. The head before it, `06180fa4`, has the same product code and tests: every test had passed in its [hosted run](https://github.com/dvortsis/glancelot/actions/runs/51502776558), which is red only because `docker_start` was missing from that list. The hosted jobs on this head were green before the merge.
 
 ## Reviews
 
