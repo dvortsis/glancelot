@@ -2009,7 +2009,9 @@ tasks:
     title: ICO on the navigation allowlist (FMT-11, ICO only)
     requirements: [FMT-11]
     owner: lead
-    state: ready
+    state: implementing
+    branch: "claude/fmt-ico"
+    pr: 93
     depends: []
     wave: 4
     outcome: "The .ico line in the navigation allowlist and the capability page row; the displayed size is the largest embedded image."
@@ -2243,7 +2245,7 @@ tasks:
     title: "The command list shows which command Enter runs"
     requirements: ["IN-04"]
     owner: "lead"
-    state: "ready"
+    state: "review"
     state_note: "Visual audit VIS-4: V1-04 (reports not yet published). Enter runs the first loose match in registry order with no row marked, so typing 'tab' and Enter switches the split orientation. Small. Its layout notes (V1-30) are in SETTINGS-PAGES-POLISH. SAFETY-02 edits the same files; this row merges main after it."
     depends: []
     wave: 4
@@ -2287,7 +2289,7 @@ tasks:
     title: "The shortcut sheet shows the plus key and uses the commands' own names"
     requirements: ["IN-01"]
     owner: "lead"
-    state: "ready"
+    state: "review"
     state_note: "Visual audit VIS-13, the 1.0 part: V2-24 (reports not yet published). The sheet draws the '+' key as two empty key caps and labels the three Recycle Bin commands 'Delete'. SAFETY-02 edits the same file; this row merges main after it. The rest of VIS-13 is GLOSSARY-PASS."
     depends: []
     wave: 4
@@ -2473,7 +2475,7 @@ tasks:
     state_note: "Merged December 22, 2026 in PR 62 (76b9467) after the full gate on 8adb18e: Windows 72 of 72, Docker 71 of 71 (docs/verification/INTEGRATE-5/README.md)."
   - id: BUILD-HARDENING
     title: "Compiler and linker protections in release builds"
-    state: "ready"
+    state: "review"
     wave: 5
     owner: "track"
     depends: ["TIFF-READER-UPDATE"]
@@ -2481,6 +2483,8 @@ tasks:
     outcome: "The viewer, the decoder and our TIFF plugin are built with the platform's standard protections on Windows and Linux."
     acceptance: "A script checks the shipped binaries for them; decode and startup times measured against the base. Fresh review and a full gate; docs/handoff/BUILD-HARDENING-HANDOFF.md"
     granted_files: ["agreed with the lead at the start"]
+    branch: "claude/build-hardening"
+    pr: 97
   - id: OWN-PLUGINS-FIRST
     title: "Use the image plugins that ship with the app"
     state: "done"
