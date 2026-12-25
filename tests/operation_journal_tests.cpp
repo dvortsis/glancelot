@@ -360,6 +360,7 @@ private slots:
     void damageNeverHidesAFile();
     void damagedLastLineIsNotTorn_data();
     void damagedLastLineIsNotTorn();
+    void damagedRecordBlocksNothingElse();
     void recordInUseLosesNothing_data();
     void recordInUseLosesNothing();
     void lastPartialIsNotDiscarded();
@@ -435,7 +436,9 @@ void OperationJournalTests::tornLastLineIsCutOffByReconcileOnly() {
     Rig rig;
     QVERIFY(rig.crash("trash", "intent"));
     const QByteArray good = bytesOf(rig.onlyRecord());
-    for (const QByteArray& torn : {QByteArray("{\"type\":\"outco"), QByteArray("{\"type\":\"state\",\"crc\":\"0000000000000000\"}")}) {
+    for (const QByteArray& torn : {QByteArray("{\"type\":\"outco"), QByteArray("{\"type\":\"state\",\"crc\":\"0000000000000000\"}"),
+                                    // After a power cut the file often has its new length, with zeros where the last write should be.
+                                    QByteArray(4096, '\0'), "{\"type\":\"outcome\"" + QByteArray(4096, '\0'), good.sliced(good.indexOf('\n') + 1).first(40) + QByteArray(100000, '\0')}) {
         QVERIFY(writeBytes(rig.onlyRecord(), good + torn));
         const auto journal = rig.open();
         Status status;
@@ -1896,6 +1899,7 @@ void OperationJournalTests::damagedLastLineIsNotTorn_data() {
     QTest::newRow("intent") << 1 << QByteArray("kind");
     QTest::newRow("line end of the header") << 0 << QByteArray();
     QTest::newRow("line end of the intent") << 1 << QByteArray();
+    QTest::newRow("zeros before a real end") << 2 << QByteArray();
 }
 void OperationJournalTests::damagedLastLineIsNotTorn() {
     QFETCH(int, line); QFETCH(QByteArray, at);
@@ -1905,7 +1909,8 @@ void OperationJournalTests::damagedLastLineIsNotTorn() {
     QByteArray record = bytesOf(rig.onlyRecord());
     QCOMPARE(record.count('\n'), 2);
     const qsizetype second = record.indexOf('\n') + 1;
-    record[at.isEmpty() ? (line ? record.size() - 1 : second - 1) : record.indexOf(at, second)] = 'X';
+    if (line == 2) std::fill_n(record.begin() + record.indexOf("kind", second), 10, '\0');
+    else record[at.isEmpty() ? (line ? record.size() - 1 : second - 1) : record.indexOf(at, second)] = 'X';
     const QString path = rig.onlyRecord();
     QVERIFY(writeBytes(path, record));
     const auto journal = rig.open();
@@ -1923,21 +1928,54 @@ void OperationJournalTests::damagedLastLineIsNotTorn() {
     QCOMPARE(bytesOf(path), record);                                              // nothing was cut off
 }
 
+// A damaged record is one line in the report. Everything else goes on being recorded beside it.
+void OperationJournalTests::damagedRecordBlocksNothingElse() {
+    Rig rig;
+    QVERIFY(rig.crash("case", "away"));
+    const QString path = rig.onlyRecord();
+    QByteArray record = bytesOf(path);
+    record[record.indexOf("kind", record.indexOf('\n'))] = 'X';
+    QVERIFY(writeBytes(path, record));
+    const auto journal = rig.open();
+    const OperationId damaged = journal->list().at(0).id;
+    for (int start = 0; start < 2; ++start) {
+        QVERIFY(journal->reconcile().damaged == std::vector{damaged});
+        QCOMPARE(journal->probe().code, Code::Ok);
+        QVERIFY(writeBytes(rig.file("a.jpg"), "another photo") && writeBytes(rig.file("a.xmp"), kOld));
+        for (const char* what : {"sidecar", "copy", "rename", "trash"}) {
+            const quint64 id = serve(*journal, what, rig.media(), {});
+            QVERIFY2(id, what);
+            QCOMPARE(resultIn(*journal, {id}).outcome, Outcome::Done);
+            if (QLatin1String(what) == "rename") QVERIFY(QFile::rename(rig.file("renamed.jpg"), rig.file("a.jpg")));
+        }
+        QCOMPARE(bytesOf(rig.file("a.xmp")), kNew);
+        QVERIFY(QFile::remove(rig.file("copy.jpg")) && QFile::remove(rig.file("bin/a.jpg")));
+    }
+    // Nor does it keep the history from being pruned.
+    detail::limits().retained = 0;
+    QVERIFY(complete(*journal) && complete(*journal));
+    QVERIFY(lists(*journal, damaged.value));
+    QCOMPARE(bytesOf(path), record);
+}
+
 // B2: a virus scanner or a backup program has the record, or a copy, open.
 void OperationJournalTests::recordInUseLosesNothing_data() {
     QTest::addColumn<QString>("what");
-    for (const char* what : {"record", "record, delete shared", "copy"}) QTest::newRow(what) << QString(what);
+    for (const char* what : {"record", "record, delete shared", "record, read shared", "copy"}) QTest::newRow(what) << QString(what);
 }
 void OperationJournalTests::recordInUseLosesNothing() {
     QFETCH(QString, what);
     Rig rig;
     const auto journal = rig.open();
-    const OperationId id{brokenWrite(*journal, rig, what != "copy")};
-    if (what == "copy") QVERIFY(QFile::remove(rig.file("a.xmp")));
+    constexpr auto safe = OperationJournal::DiscardConsent::Safe, accept = OperationJournal::DiscardConsent::AcceptUnreadable;
+    const bool copy = what == "copy", readable = copy || what.endsWith("read shared");
+    const OperationId id{brokenWrite(*journal, rig, !readable)};                  // when it can be read, nothing but the open file stands in the way
+    if (readable) QVERIFY(QFile::remove(rig.file("a.xmp")));
+    const QString second = rig.journalDir() + "/pre-" + detail::hex(id.value) + "-7.bin", path = copy ? second : rig.onlyRecord();
+    if (copy) QVERIFY(writeBytes(second, "another copy"));                        // the first one could go
     const QStringList before = entriesIn(rig.journalDir());
-    const QString path = what == "copy" ? rig.journalDir() + "/pre-" + detail::hex(id.value) + "-0.bin" : rig.onlyRecord();
 #ifdef Q_OS_WIN
-    const HANDLE other = CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), GENERIC_READ, what.endsWith("shared") ? FILE_SHARE_DELETE : 0,
+    const HANDLE other = CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), GENERIC_READ, what.endsWith("read shared") ? FILE_SHARE_READ | FILE_SHARE_WRITE : what.endsWith("shared") ? FILE_SHARE_DELETE : 0,
                                      nullptr, OPEN_EXISTING, 0, nullptr);
     QVERIFY(other != INVALID_HANDLE_VALUE);
     auto release = qScopeGuard([other] { CloseHandle(other); });
@@ -1947,10 +1985,10 @@ void OperationJournalTests::recordInUseLosesNothing() {
     auto release = qScopeGuard([path] { QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner); });
     if (QFile(path).open(QIODevice::ReadOnly)) QSKIP("This user can read everything.");
 #endif
-    for (const auto consent : {OperationJournal::DiscardConsent::Safe, OperationJournal::DiscardConsent::AcceptUnreadable})
-        QCOMPARE(journal->discard(id, consent).code, Code::Busy);
+    QCOMPARE(journal->discard(id).code, copy ? Code::Corrupt : Code::Busy);
+    QCOMPARE(journal->discard(id, accept).code, Code::Busy);
     QCOMPARE(entriesIn(rig.journalDir()), before);
-    if (what != "copy") {
+    if (!readable) {
         const auto fresh = rig.open();
         QVERIFY(fresh->reconcile().damaged.empty());                              // not readable now isn't damaged
         QCOMPARE(fresh->list().size(), 1u);
@@ -1966,7 +2004,7 @@ void OperationJournalTests::recordInUseLosesNothing() {
 #else
     QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner));
 #endif
-    QCOMPARE(journal->discard(id).code, what == "copy" ? Code::Ok : Code::Conflict);
+    QCOMPARE(journal->discard(id, copy ? accept : safe).code, readable ? Code::Ok : Code::Conflict);
 }
 
 // A partial is a kept copy when nothing proves that its source is still there.
