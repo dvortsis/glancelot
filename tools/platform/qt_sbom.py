@@ -1,6 +1,6 @@
 """Copy Qt's SBOM folder for a package and correct the part about the image formats.
 
-Glancelot ships Qt Image Formats 6.8.3 with two differences: the TIFF plugin is rebuilt with a newer libtiff
+Glancelot ships Qt Image Formats 6.8.3 with two differences: the TIFF plugin is rebuilt with a small change and a newer libtiff
 (cmake/TiffPlugin.cmake) and the ICNS plugin is left out. Qt describes that module in three documents. This writes one
 corrected JSON document instead, with its own namespace; the other modules' documents are copied unchanged.
 """
@@ -51,7 +51,8 @@ def correct(document, plugin, sources):
     for key, name in ((PLUGIN, "qtimageformats"), (LIBTIFF, "libtiff")):
         packages[key].update(versionInfo=sources[name]["version"], downloadLocation=sources[name]["url"],
                              supplier="NOASSERTION", checksums=[{"algorithm": "SHA256", "checksumValue": sources[name]["sha256"]}])
-    packages[PLUGIN]["comment"] = "Built by Glancelot from the unmodified source archives at downloadLocation (cmake/TiffPlugin.cmake)."
+    packages[PLUGIN]["comment"] = ("Built by Glancelot from the source archives at downloadLocation, with one small change of "
+                                   "December 23, 2026 to qtiffhandler.cpp: each tile starts empty (cmake/TiffPlugin.cmake).")
     packages[LIBTIFF]["comment"] = "Compiled into the QTiffPlugin file."
     packages[LIBTIFF]["externalRefs"] = [
         {"referenceCategory": "SECURITY", "referenceType": "cpe23Type",

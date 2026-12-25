@@ -7,6 +7,8 @@ import subprocess
 import sys
 import time
 
+from browser_origin import SETTING, parse_origins
+
 children = []
 stopping = False
 
@@ -20,8 +22,8 @@ signal.signal(signal.SIGTERM, stop)
 signal.signal(signal.SIGINT, stop)
 
 
-def launch(arguments):
-    child = subprocess.Popen(arguments)
+def launch(arguments, **options):
+    child = subprocess.Popen(arguments, **options)
     children.append(child)
     return child
 
@@ -33,6 +35,7 @@ try:
     width, height = map(int, size.split('x'))
     if not (560 <= width <= 3840 and 400 <= height <= 2160):
         raise ValueError('DESKTOP_SIZE must be between 560x400 and 3840x2160')
+    origins = parse_origins(os.environ.get(SETTING, ''))
     secret = pathlib.Path(os.environ['VNC_PASSWORD_FILE']).read_text().rstrip('\r\n')
     # VNC authentication uses exactly the first eight bytes. Reject misleading passwords.
     if len(secret) != 8 or not secret.isascii() or any(c.isspace() for c in secret):
@@ -57,7 +60,9 @@ try:
         raise RuntimeError('Display startup timed out')
     launch(['openbox'])
     launch(['/opt/glancelot/glancelot', '--window-size', f'{max(540,width-4)}x{max(360,height-40)}'])
-    launch(['websockify', '--web=/usr/share/novnc', '6080', '127.0.0.1:5900'])
+    launch(['websockify', '--web=/usr/share/novnc', '--auth-plugin=browser_origin.BrowserOrigin',
+            '--auth-source=' + ' '.join(origins), '6080', '127.0.0.1:5900'],
+           env={**os.environ, 'PYTHONPATH': str(pathlib.Path(__file__).resolve().parent)})
     while not stopping and all(child.poll() is None for child in children):
         time.sleep(0.2)
     failed = not stopping
