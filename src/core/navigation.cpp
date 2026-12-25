@@ -180,6 +180,7 @@ constexpr detail::PhotoExtension kPhotoExtensions[] = {
     {".tif", "TIFF", Raster}, {".tiff", "TIFF", Raster},
     {".bmp", "BMP", Raster},
     {".tga", "TGA", Raster},
+    {".ico", "ICO", Raster}, // its largest picture (FMT-11)
     // Camera RAW files, shown through their embedded preview (FMT-06)
     {".dng", "", Raw}, {".cr2", "", Raw}, {".cr3", "", Raw}, {".nef", "", Raw}, {".nrw", "", Raw}, {".arw", "", Raw},
     {".sr2", "", Raw}, {".raf", "", Raw}, {".orf", "", Raw}, {".rw2", "", Raw}, {".pef", "", Raw}, {".iiq", "", Raw},

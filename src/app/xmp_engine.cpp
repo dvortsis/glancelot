@@ -1157,7 +1157,7 @@ bool namesAPhoto(const QString& name) {
     static constexpr QLatin1StringView kExtensions[] = {
         QLatin1StringView("jpg"), QLatin1StringView("jpeg"), QLatin1StringView("heic"), QLatin1StringView("heif"), QLatin1StringView("avif"),
         QLatin1StringView("jxl"), QLatin1StringView("tif"), QLatin1StringView("tiff"), QLatin1StringView("png"), QLatin1StringView("apng"),
-        QLatin1StringView("webp"), QLatin1StringView("gif"), QLatin1StringView("bmp"), QLatin1StringView("tga"), QLatin1StringView("mov"),
+        QLatin1StringView("webp"), QLatin1StringView("gif"), QLatin1StringView("bmp"), QLatin1StringView("tga"), QLatin1StringView("ico"), QLatin1StringView("mov"),
         QLatin1StringView("mp4"), QLatin1StringView("dng"), QLatin1StringView("cr2"), QLatin1StringView("cr3"), QLatin1StringView("nef"),
         QLatin1StringView("nrw"), QLatin1StringView("arw"), QLatin1StringView("sr2"), QLatin1StringView("raf"), QLatin1StringView("orf"),
         QLatin1StringView("rw2"), QLatin1StringView("pef"), QLatin1StringView("iiq")};
