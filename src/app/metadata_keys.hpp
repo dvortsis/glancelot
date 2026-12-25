@@ -67,5 +67,6 @@ struct MetaReadSeam {
 };
 void setMetaReadSeam(MetaReadSeam seam);
 void forgetSortKeys(); // every folder's record
+int listingsWaiting(); // listings that wait for another one's pass
 }
 }

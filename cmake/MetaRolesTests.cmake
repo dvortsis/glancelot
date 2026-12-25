@@ -12,6 +12,7 @@ if(BUILD_TESTING)
   target_include_directories(meta_roles_tests PRIVATE include src/app tests)
   target_compile_definitions(meta_roles_tests PRIVATE GLANCELOT_PERF_ENUM_TESTING)
   target_link_libraries(meta_roles_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+  qt_add_resources(meta_roles_tests meta_roles_catalog PREFIX "/" BASE assets FILES assets/themes/catalog.json) # settings_policy needs it
   add_dependencies(meta_roles_tests glancelot-decoder)
   add_test(NAME meta_roles COMMAND meta_roles_tests -o "${CMAKE_CURRENT_BINARY_DIR}/meta_roles-results.txt,txt" -o -,txt)
   set_tests_properties(meta_roles PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)

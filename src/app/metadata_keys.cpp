@@ -334,6 +334,7 @@ struct Passes {
     std::condition_variable_any changed;
     QHash<QString, std::shared_ptr<FolderPass>> folders;
     std::uint64_t clock{};
+    int waiting{};
 };
 Passes& passes() { static auto* all = new Passes; return *all; }
 // Keeps the records of the folders used last, up to the size of one largest listing in all. The newest always stays.
@@ -448,7 +449,10 @@ bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& met
         auto& entry = all.folders[folder];
         if (!entry) entry = std::make_shared<FolderPass>();
         pass = entry;
-        if (!all.changed.wait(lock, cancel, [&] { return !pass->running; })) return true;
+        ++all.waiting;
+        const bool mine = all.changed.wait(lock, cancel, [&] { return !pass->running; });
+        --all.waiting;
+        if (!mine) return true;
         pass->running = true; pass->used = ++all.clock;
         resumed = std::exchange(pass->resume, false);
     }
@@ -480,5 +484,6 @@ void detail::setMetaReadSeam(MetaReadSeam seam) {
     const std::scoped_lock lock(seamHolder().mutex);
     seamHolder().seam = std::move(next);
 }
+int detail::listingsWaiting() { const std::scoped_lock lock(passes().mutex); return passes().waiting; }
 void detail::forgetSortKeys() { const std::scoped_lock lock(passes().mutex); passes().folders.clear(); }
 }

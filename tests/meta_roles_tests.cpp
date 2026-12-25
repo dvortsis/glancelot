@@ -5,6 +5,7 @@
 #include "glancelot/viewer_controller.hpp"
 #include "meta_roles_test_support.hpp"
 #include "perf_enum_test_support.hpp"
+#include "settings_policy.hpp"
 #include <QBuffer>
 #include <QGuiApplication>
 #include <QImage>
@@ -197,7 +198,7 @@ private slots:
             QVERIFY(before(dimensions, "a", descending ? large : little, "b", descending ? little : large)); // by area
             QVERIFY(before(dimensions, "b", descending ? wide : tall, "a", descending ? tall : wide));     // then by width
             QVERIFY(before(dimensions, "z", little, "a", meta({}))); QVERIFY(before(dimensions, "p2", little, "p10", little));
-            const auto huge = meta({}, 100000, 100000), other = meta({}, 100001, 50000); // 10^10 needs 64 bits
+            const auto huge = meta({}, 70000, 70000), other = meta({}, 60000, 60000); // 4.9 * 10^9 needs more than 32 bits
             QVERIFY(before(dimensions, "a", descending ? huge : other, "b", descending ? other : huge));
         }
     }
@@ -283,6 +284,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
         bool partial = false;
         auto traversal = QtConcurrent::run([&] { return folder.sorted(kCaptured, &partial); });
+        QTRY_COMPARE_WITH_TIMEOUT(detail::listingsWaiting(), 1, kWait);
         gate.open();
         QTRY_VERIFY_WITH_TIMEOUT(traversal.isFinished(), kWait); QVERIFY(grid.settle());
         QCOMPARE(gate.reads(), 3);
@@ -449,10 +451,15 @@ private slots:
         const Folder folder;
         const SeamScope tuning(nullptr);
         directory_scan::testSeam.tuning.minArrivalRows = 100000; directory_scan::testSeam.tuning.patienceMs = 600000; directory_scan::testSeam.tuning.slowFloorMs = 600000;
+        ReadGate gate(false);
         Grid grid(folder.path);
         QStringList seen;
         QTimer frame; frame.setInterval(0); connect(&frame, &QTimer::timeout, this, [&] { const auto names = namesOf(grid.model).join(' '); if (!names.isEmpty() && !seen.contains(names)) seen << names; });
-        frame.start(); QVERIFY(grid.settle()); QCoreApplication::processEvents();
+        frame.start();
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        QElapsedTimer held; held.start(); QTRY_VERIFY_WITH_TIMEOUT(held.elapsed() > 100, kWait); // several of the model's ticks
+        QCOMPARE(grid.model.count(), 0); // the rows are queued, but the patience isn't over
+        gate.open(); QVERIFY(grid.settle()); QCoreApplication::processEvents();
         QCOMPARE(seen, QStringList{kByDate.join(' ')});
     }
 
@@ -470,6 +477,9 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(saved(), key, kWait);
         }
         { ViewerController viewer; QCOMPARE(viewer.sortKey(), key); viewer.setSortKey("made up"); QCOMPARE(viewer.sortKey(), key); }
+        const QJsonObject saved{{"schema", 1}, {"sort", QJsonObject{{"key", key}}}}; // restoring a backup keeps it too
+        const auto merged = recovery::policy::merge({{"schema", 1}}, saved, {});
+        QVERIFY(merged.replacement); QCOMPARE(merged.replacement->value("sort").toObject().value("key").toString(), key);
         QCOMPARE(updateSettings([](QJsonObject& o) { o["sort"] = QJsonObject{{"key", "made up"}}; }).ok(), true);
         ViewerController viewer; QCOMPARE(viewer.sortKey(), QString("name")); // what an older build does with a key it doesn't know
     }
