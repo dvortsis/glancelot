@@ -502,7 +502,7 @@ private slots:
             else { QVERIFY(QMetaObject::invokeMethod(h.window, "startSlideshow")); QVERIFY(QMetaObject::invokeMethod(h.window, "slideshowStep")); QVERIFY(QMetaObject::invokeMethod(h.window, "stopSlideshow")); }
             QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.filePath() != was, kWait);
             focusCanvas(h);
-            if (!QTest::qWaitFor([&] { return now() == before; }, 10000)) failures << where + ": " + now() + "; before: " + before;
+            if (!QTest::qWaitFor([&] { return now() == before; }, 10000)) { failures << where + ": " + now() + "; before: " + before; named(h.window, "tab-0")->forceActiveFocus(Qt::TabFocusReason); focusCanvas(h); } // the next way starts clean
         }
         QVERIFY2(failures.isEmpty(), qPrintable("\n" + failures.join("\n")));
     }

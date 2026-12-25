@@ -1,7 +1,7 @@
 # TAB-FILE-NAME handoff
 
 - **Branch:** `claude/tab-file-name`, PR [#78](https://github.com/dvortsis/glancelot/pull/78). The tip is the head of the PR.
-- **Base:** `origin/lead/integrate-10` at `0b3bdfe562ddb70904efe2b262b9fa841f5f04c6`, merged in. It holds `main`, PR [#59](https://github.com/dvortsis/glancelot/pull/59), which this change needs, and PR [#79](https://github.com/dvortsis/glancelot/pull/79). The conflicts were the Info button in `ui/Main.qml`, where both changes stay, the include line in `CMakeLists.txt` and this packet's queue row.
+- **Base:** `main` at `a3df49fcc2f0e0f3bf4297b88ce005e9200c5e33` (batch 11 and PR 99), merged in without a conflict. `main` holds PR [#59](https://github.com/dvortsis/glancelot/pull/59), which this change needs.
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022.
 
 ## What the change does
@@ -14,7 +14,7 @@
   | Grid view, and the Both view with the keys in the grid | the item under the grid's cursor, or the ticked one |
   | Several ticked | "3 photos selected", or "3 items selected" when not all are photos |
   | The keys are in the folder tree | that folder, with the folder icon; a screen reader says "Folder" and the name |
-  | Delete would take nothing | the photo shown |
+  | Delete would take nothing | the photo shown (confirmed by the lead) |
   | A slideshow in the Both view | the photo on the screen, because the grid's cursor follows it; with several ticked, their number |
   | A folder is loading in the Both view | nothing, in the same place, until it has loaded |
 
@@ -43,7 +43,35 @@ The pictures come from the software renderer that the tests use. It doesn't clip
 - **What stays in a narrow status bar.** A part that doesn't fit is left out, and a smaller, less important one may still take the room that remains. So at 540 px and 200 % text the zoom shows while Previous and Next don't.
 - **After a click in the tree** the bar follows the keys: the folder while the tree has them, the photo once the grid or the photo has them.
 
+- **The strip forgets a focused tab when that tab goes** (second review, finding 1). Every photo step rebuilds the tabs, and a tab that goes doesn't report that it lost the keys. One line in the tab repeater, as the reviewer tried it.
+- **Beside the named tab the strip ends at its last tab** (second review, note 1). A hard flick ran on into empty room, with nothing to tap for three seconds. The wheel already left that room out; now the strip's margin does, for both.
+
 ## Fail before
+
+After the second review, on `a950730c`, with one part of `ui/Main.qml` undone:
+
+```text
+without onItemRemoved
+FAIL!  : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab() 'failures.isEmpty()' returned FALSE. (
+700 px, right: 120 px, named by: tab; before: 247 px, named by: tab
+700 px, slideshow: 120 px, named by: tab; before: 247 px, named by: tab
+700 px, enter: 120 px, named by: tab; before: 247 px, named by: tab
+-540 px, right: 96 px, named by: statusBarTitle; before: 238 px, named by: tab
+-540 px, slideshow: 96 px, named by: statusBarTitle; before: 238 px, named by: tab
+-540 px, enter: 96 px, named by: statusBarTitle; before: 238 px, named by: tab)
+
+with the strip's old margin
+FAIL!  : TabFileNameUiTests::aClickOnATabLands() 'inScene(strip).contains(tabRect(2)) && !tabRect(2).intersects(inScene(named(h.window, "tab-0")->parentItem()))' returned FALSE. (tab 2 at 311, tab 0 to 319, strip to 456)
+```
+
+A width below 0 means a frameless window with 200 % text. There the status bar still holds the name, but it is hidden while the pointer rests.
+
+`theFolderTreeNamesItsFolder` failed in its set-up with the temporary folder inside a worktree. The cause is in the test: it compared paths with case, and the tree has a folder's name as the disk writes it (`Glancelot`, `glancelot`). It now ignores case. With the temporary folder in the worktree the old comparison fails and the new one passes:
+
+```text
+FAIL!  : TabFileNameUiTests::theFolderTreeNamesItsFolder() 'tree->isVisible() && rowOf(south) > 0' returned FALSE. ()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 4309ms
+```
 
 The five cases added after the review, with `ui/Main.qml` as reviewed plus PR 59 (`2a465710`):
 
@@ -120,37 +148,36 @@ PASS   : TabFileNameUiTests::aHugeSelectionIsOnlyCounted()
 PASS   : TabFileNameUiTests::theBarKeepsStillWhileAFolderLoads()
 PASS   : TabFileNameUiTests::theStatusBarKeepsRoomForTheName()
 PASS   : TabFileNameUiTests::theNameStaysWhileTheTabsScroll()
+PASS   : TabFileNameUiTests::theNameHasItsPlaceBackAfterTheKeysWereOnATab()
 PASS   : TabFileNameUiTests::aClickOnATabLands()
 PASS   : TabFileNameUiTests::theFolderTreeNamesItsFolder()
 PASS   : TabFileNameUiTests::cleanupTestCase()
-Totals: 16 passed, 0 failed, 0 skipped, 0 blacklisted, 215617ms
+Totals: 17 passed, 0 failed, 0 skipped, 0 blacklisted, 80989ms
 
 200 %
-Totals: 16 passed, 0 failed, 0 skipped, 0 blacklisted, 63523ms
+Totals: 17 passed, 0 failed, 0 skipped, 0 blacklisted, 78496ms
 ```
 
-The first run took so long because other sessions were building. The test's limit is 240 s.
+Other sessions were building during these runs. On a quieter machine the program took 48 s. The limit is 240 s. The 216 s measured before was under heavy load, so nothing was split.
 
-Neighbours, once each, with the final `ui/Main.qml` on `c0970c74`:
+Neighbours, on the same code:
 
 ```text
-1/7 Test #49: translation_coverage_ui ..........   Passed   33.65 sec
-2/7 Test #50: layout_presets_ui ................   Passed   56.74 sec
-3/7 Test #51: command_routing ..................   Passed   17.38 sec
-4/7 Test #52: command_handlers_ui ..............   Passed   86.46 sec
-5/7 Test #60: b1_followup_targets_ui ...........   Passed   69.41 sec
-6/7 Test #68: high_contrast_ui .................   Passed    5.76 sec
-7/7 Test #86: info_pane_ui .....................   Passed   20.32 sec
-100% tests passed out of 7
+1/5 Test #49: translation_coverage_ui ..........   Passed   35.84 sec
+2/5 Test #52: command_handlers_ui ..............   Passed   68.27 sec
+3/5 Test #78: literal_text_ui ..................   Passed   13.37 sec
+4/5 Test #85: tab_file_name_ui .................   Passed   71.44 sec
+5/5 Test #86: info_pane_ui .....................   Passed   36.76 sec
+100% tests passed out of 5
 ```
 
-Before the last round of fixes these passed too: `literal_text_ui`, `stack_confirm_ui`, 10 named cases of `grid_ui_tests` and 4 named cases of `input_ui_tests`. They were not run again, because a full gate held the machine. `b1_followup_opened_ui` and `recovery_process` did not run here at all. The first covers the changed Rename rule. The hosted jobs run all of them.
+Three named cases of `input_ui_tests` passed too: `tabStripSwitchesLocationsAndHidesAtOneTab`, `rightToLeftMirrorsTheWorkspace` and `everyInteractiveControlIsNamedForAssistiveTechnology`.
 
-After these runs only `0b3bdfe5` was merged in: one test of PR 59, tooling and documents, no product code.
+Before this round `layout_presets_ui`, `command_routing`, `b1_followup_targets_ui`, `high_contrast_ui`, `stack_confirm_ui` and 10 named cases of `grid_ui_tests` passed; they were not run again. `b1_followup_opened_ui` and `recovery_process` did not run here at all. The first covers the changed Rename rule. The hosted jobs run all of them.
 
 ## Grant check
 
-Compared with `0b3bdfe5`:
+Compared with `main` at `a3df49fc`:
 
 ```text
 CMakeLists.txt
