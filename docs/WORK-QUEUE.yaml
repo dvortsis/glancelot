@@ -1691,8 +1691,8 @@ tasks:
     title: DECODE-TIER part a (tiers, labels, cache key, no stale replacement)
     requirements: [PERF-04, PERF-06, SYS-02]
     owner: lead
-    state: "integration"
-    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format. Lead, December 23: the photo on screen decodes in full beside the first step, 150 ms after it is shown; copying the image waits for full detail; RAW previews are included, PNG is not; a pinned photo is refined before any prefetch. image_canvas.cpp order: D1A, VIEW-05-07, D3, D4, C3. Lead, December 23: PR 67 and PR 69 land together. The first step stays although full detail of a 24 MP JPEG arrives a little later than with one decode, because the photo is seen sooner; measured again on a quiet PC. Lead, December 23: a pinned photo whose full detail doesn't fit in the image budget keeps its first step and gets sharp when there is room. PR 69 contains PR 67 and goes into the batch in its place."
+    state: "done"
+    state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format. Lead, December 23: the photo on screen decodes in full beside the first step, 150 ms after it is shown; copying the image waits for full detail; RAW previews are included, PNG is not; a pinned photo is refined before any prefetch. image_canvas.cpp order: D1A, VIEW-05-07, D3, D4, C3. Lead, December 23: PR 67 and PR 69 land together. The first step stays although full detail of a 24 MP JPEG arrives a little later than with one decode, because the photo is seen sooner; measured again on a quiet PC. Lead, December 23: a pinned photo whose full detail doesn't fit in the image budget keeps its first step and gets sharp when there is room. PR 69 contains PR 67 and goes into the batch in its place. Merged December 25, 2026 in batch 14 (c24483a)."
     depends: [EN-05, PHASE2-CONTRACTS, EN-12, COLOUR-SPACE-DECISION]
     wave: 3
     branch: "claude/d1a-decode-tier"
@@ -2106,6 +2106,7 @@ tasks:
     requirements: ["FMT-02"]
     outcome: "The area that a small first frame leaves free has one defined value in still pictures, thumbnails and animations."
     acceptance: "Generated GIF files with and without transparency, failing on the base; cost per frame measured. Fresh review and a full gate."
+    pr: 113
   # ---------------------------------------------------------------- Wave 5
   - id: COPY-DURABLE
     title: "A copy is reported once it is safely on the drive"
@@ -2279,12 +2280,13 @@ tasks:
     requirements: ["NAV-08", "SYS-06"]
     outcome: "Part 1: files in folders whose names end in a dot or a space are told apart everywhere, and commands that change files refuse such names with a clear message. Part 2: photos at very long paths open and can be copied out."
     acceptance: "tests/distinct_names_tests.cpp, tests/handed_paths_tests.cpp and tests/path_writes_tests.cpp for part 1; a photo at a path over 300 characters opens, shows a thumbnail and can be copied out for part 2. Fresh review and a full gate."
+    state_note: "Part 1 is PR 110; part 2 (very long paths) is PR 114, claude/long-paths-2."
   - id: TAB-FILE-NAME
     title: "The current file's name stays visible when two or more tabs are open"
     requirements: ["FS-02", "UX-05"]
     owner: "lead"
-    state: review
-    state_note: "Visual audit V1-36 (VIS-7; reports not yet published), observed on c326602: with two or more tabs the tab strip replaces the title, so in photo view no bar shows the file name, and a frameless or full-screen window shows it nowhere. Same priority as FAILED-OPEN-CLEAR and required before C2, because the user must always see which file Delete, rename or a rating acts on. Waits for SAFETY-02, which edits the same labels. Lead, December 23: the bar names the file that commands would take, in every view; with several ticked it shows their number, and with the keys in the folder tree it names the folder, with a folder icon. Stacked on B1-FOLLOWUP and lands after it."
+    state: "done"
+    state_note: "Visual audit V1-36 (VIS-7; reports not yet published), observed on c326602: with two or more tabs the tab strip replaces the title, so in photo view no bar shows the file name, and a frameless or full-screen window shows it nowhere. Same priority as FAILED-OPEN-CLEAR and required before C2, because the user must always see which file Delete, rename or a rating acts on. Waits for SAFETY-02, which edits the same labels. Lead, December 23: the bar names the file that commands would take, in every view; with several ticked it shows their number, and with the keys in the folder tree it names the folder, with a folder icon. Stacked on B1-FOLLOWUP and lands after it. Merged December 25, 2026 in batch 14 (c24483a)."
     depends: ["SAFETY-02"]
     wave: 1
     outcome: "Whenever a photo is open, the bars show its file name, elided in the middle with the extension kept, whatever the number of tabs and whether the window is framed, frameless or full screen."
