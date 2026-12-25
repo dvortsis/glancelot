@@ -973,9 +973,9 @@ void OperationJournalTests::partialIsKeptWhenItsSourceIsGone() {
     QVERIFY(QFile::exists(rig.file(".~gl0000000a.tmp")));
     QVERIFY(resultOf(*journal).message.contains(".~gl0000000a.tmp"));
     // Nor does a sweep take it that asks no journal, or another one.
-    copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
-    const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
-    QCOMPARE(copy_safety::removeStaleTemporaries(rig.media()), 0);
+    glancelot::copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+    const auto back = qScopeGuard([] { glancelot::copy_safety::sweepClockAheadForTesting = 0; });
+    QCOMPARE(glancelot::copy_safety::removeStaleTemporaries(rig.media()), 0);
     QVERIFY(QFile::exists(rig.file(".~gl0000000a.tmp")));
 }
 #ifdef Q_OS_WIN
@@ -2203,6 +2203,7 @@ void OperationJournalTests::lastPartialIsNotDiscarded() {
         QCOMPARE(found[0].backupPath, rig.file(".~gl0000000a.tmp"));
     }
     QVERIFY(lists(*journal, id.value));
+    QVERIFY(QFile::setPermissions(rig.file(".~gl0000000a.tmp"), QFile::ReadOwner | QFile::WriteOwner)); // it is marked as kept
     QVERIFY(QFile::remove(rig.file(".~gl0000000a.tmp")));
     QCOMPARE(journal->discard(id).code, Code::Ok);
 }

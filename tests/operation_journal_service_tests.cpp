@@ -1118,14 +1118,20 @@ private slots:
         const QString path = to + "/" + kept.at(0), leftover = to + "/.~gl0123abcd.tmp";
         QVERIFY(isMarked(path));
         writeBytes(leftover, "nobody's");
-        // Another journal: another account, another computer, or a copy of the app with its own settings.
-        const auto other = OperationJournal::open(rig.temp.filePath("other/journal"), nullptr);
+        const std::shared_ptr<OperationJournal> other = OperationJournal::open(rig.temp.filePath("other/journal"), nullptr);
         mutation_journal::install(mutation_journal::adapt(other, rig.temp.filePath("other/journal")));
         copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
         const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        const auto taken = std::make_shared<QStringList>(); // written by the sweep's thread, read when that is done
+        copy_safety::setFaultHookForTesting([taken](FaultPoint point, const QString& at, qint64) {
+            if (point == FaultPoint::RemoveLeftover) taken->append(QFileInfo(at).fileName());
+            return false;
+        });
         Transfer later(rig);
         QVERIFY(later.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
-        QVERIFY(!QFile::exists(leftover)); // it did look
+        copy_safety::setFaultHookForTesting({});
+        QCOMPARE(*taken, QStringList{QFileInfo(leftover).fileName()}); // it did look, and didn't even try the kept one
+        QVERIFY(!QFile::exists(leftover));
         QCOMPARE(bytesOf(path), bytes);
         // The person renames it, and may do with it what they like.
         QVERIFY(copy_safety::renameNoReplace(path, to + "/found.jpg"));
