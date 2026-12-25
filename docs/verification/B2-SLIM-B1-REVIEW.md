@@ -93,7 +93,20 @@ One protection removed at a time, rebuilt, source restored. The control run has 
 | J4 (author): a cancelled start counts as reported | `heldFileOnAnAbsentDriveIsReportedOnce` |
 | M11 (author): an original put back in this pass counts as proof | `originalEditedWhileHeldKeepsItsPreimage`, `restoredFileThatCannotBeReadIsNotDoneLater` |
 
-All six agree with the handoff. Its M11 row names one test, because it ran on the base's engine. The protections of my own choice are waiting for a full gate on this machine and will be added here. They can't change the verdict.
+All six agree with the handoff. Its M11 row names one test, because it ran on the base's engine.
+
+**To be run in round 2,** on the fixed version, because it replaces part of this code. None of these has been run yet:
+
+| # | Protection to remove |
+| --- | --- |
+| N1 | `heldNames` looks at every item of a damaged or cut record, not only at the undecided ones |
+| N2 | The read-only attribute stays while the file has another name |
+| N3 | `sealPreimage` checks after copying that the original didn't change |
+| N4 | The kept copy is synced before its record |
+| N5 | Pruning releases `journal.lock` before it deletes |
+| N6 | `remove` reads the record again before it prunes, instead of trusting the index |
+| N7 | An empty record that still has a copy counts as damaged |
+| N8 | Reconcile doesn't mark an operation as resolved when its results couldn't be written |
 
 ## Tests
 
