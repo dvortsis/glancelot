@@ -897,6 +897,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(dialog->property("opened").toBool(), 10000);
         auto box = [](QQuickItem* i) { return i->mapRectToScene(QRectF(0, 0, i->width(), i->height())); };
         const auto check = [&] {
+            (void)d.h.window->grabWindow(); // lays the buttons out, as the first frame does
             const QRectF frame(dialog->property("x").toReal(), dialog->property("y").toReal(), dialog->property("width").toReal(), dialog->property("height").toReal());
             QVERIFY2(frame.left() >= 0 && frame.right() <= width, qPrintable(QString("dialog %1..%2 of %3").arg(frame.left()).arg(frame.right()).arg(width)));
             QVERIFY2(frame.top() >= 0 && frame.bottom() <= height, qPrintable(QString("dialog %1..%2 of %3").arg(frame.top()).arg(frame.bottom()).arg(height)));

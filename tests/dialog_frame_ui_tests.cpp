@@ -112,7 +112,13 @@ class DialogFrameUiTests : public QObject {
         QTRY_VERIFY2_WITH_TIMEOUT(find() && find()->isEnabled(), qPrintable(text), kWait);
         press(find());
     }
+    void showTree() {
+        h->viewer.setTreePinned(true);
+        h->viewer.setTreeVisible(true);
+        QTRY_VERIFY_WITH_TIMEOUT(h->window->activeFocusItem() && h->window->activeFocusItem()->objectName() == "folderRow", kWait); // which it takes when it appears
+    }
     void openAlias(QQuickWindow* window) {
+        if (!h->viewer.treeVisible()) showTree(); // a reset hides it
         auto* favorites = window->findChild<QQuickItem*>("favoritesList");
         if (!favorites) favorites = h->window->findChild<QQuickItem*>("favoritesList");
         QTRY_VERIFY_WITH_TIMEOUT(favorites && favorites->isVisible(), kWait);
@@ -223,9 +229,7 @@ private slots:
         QVERIFY(activate(*h));
         h->favorites.addFavorite(files.path());
         QCOMPARE(h->favorites.rowCount(), 1);
-        h->viewer.setTreePinned(true);
-        h->viewer.setTreeVisible(true);
-        QTRY_VERIFY_WITH_TIMEOUT(h->window->activeFocusItem() && h->window->activeFocusItem()->objectName() == "folderRow", kWait); // which it takes when it appears
+        showTree();
 
         const auto reset = [this](const char* section, const char* text) { return [=, this] { pressReset(section, text); }; };
         rows = {
@@ -531,7 +535,7 @@ private slots:
     // the events carry their own times here, as they do from a real mouse, touch screen or keyboard.
     void whatStartedTheExportNeverReplaces_data() {
         QTest::addColumn<QString>("with");
-        for (const char* with : {"double-click", "triple click", "touch double tap", "held Enter on Export", "held Enter in the field"}) QTest::newRow(with) << with;
+        for (const char* with : {"double-click", "triple click", "touch double tap", "held Enter on Export", "held Enter in the field", "Enter twice on Export", "Enter twice in the field"}) QTest::newRow(with) << with;
     }
     void whatStartedTheExportNeverReplaces() {
         QFETCH(QString, with);
@@ -559,7 +563,7 @@ private slots:
         QQuickItem* frame = frameOf(exportFlow()->findChild<QObject*>("exportDialog"));
         (void)h->window->grabWindow();
         const QPoint where = sceneCenter(button(frame, "Export"));
-        const bool keys = with.startsWith("held");
+        const bool keys = with.contains("Enter"), twice = with.contains("twice");
         if (!keys) tap(where);
         else {
             (with.endsWith("field") ? ofClass(frame, "QQuickTextField") : button(frame, "Export"))->forceActiveFocus(Qt::TabFocusReason);
@@ -568,6 +572,12 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(phase(), QString("replace"), kWait);
         (void)h->window->grabWindow();
         QVERIFY(sceneRect(button(frame, "Replace")).contains(where)); // or the taps below show nothing
+        if (twice) { // a press of its own is an answer, and the button that has the focus is the safe one
+            sendKey(h->window, Qt::Key_Return, false);
+            QTRY_COMPARE_WITH_TIMEOUT(phase(), QString("ready"), kWait);
+            QCOMPARE(bytesOf(exported), QByteArray("an earlier list"));
+            return;
+        }
         if (keys) for (int i = 0; i < 10; ++i) sendKey(h->window, Qt::Key_Return, true);
         else {
             now += 150; tap(where); // begun after the question was shown, and still the second half of a double-click
