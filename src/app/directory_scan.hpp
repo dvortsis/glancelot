@@ -77,6 +77,7 @@ struct Row {
     glancelot::EntryKind kind{glancelot::EntryKind::File};
     bool link{}, hidden{};
     qint64 size{-1}, modified{-1};
+    qint64 stamp{}; // the modified time as listed, in file clock ticks: with the size, the revision that META-ROLES reads by
     bool operator==(const Row&) const = default;
 };
 inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) {
@@ -86,7 +87,7 @@ inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) 
     row.key = keyFor(row.path);
     row.kind = entry.kind; row.link = entry.link; row.hidden = entry.hidden;
     if (entry.meta.known && entry.kind != glancelot::EntryKind::Folder) row.size = qint64(entry.meta.size);
-    row.modified = modifiedMs(entry.meta);
+    row.modified = modifiedMs(entry.meta); row.stamp = entry.meta.modified;
     return row;
 }
 

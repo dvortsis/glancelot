@@ -23,6 +23,7 @@ struct MetaKeys {
     // else embedded EXIF 0x4746.
     std::optional<std::int8_t> rating;
     MetaState state{MetaState::Unrequested};
+    std::uint32_t overlay{};                            // the rating overlay that has been asked; 0 for none
     bool operator==(const MetaKeys&) const = default;
 };
 
@@ -46,6 +47,22 @@ private:
 // Reads one file's header on a worker thread. Admission and the cache are the caller's.
 MetaKeys readMetaKeys(const QString& path, std::stop_token cancel);
 
+// Sidecar rating (C1). Installed once at startup, called on the reading worker only when ratings are wanted (the display path
+// and requestAllMetadata, not a captured or dimensions sort), because it does sidecar I/O outside the per-file bound. nullopt
+// keeps the embedded value. After a sidecar changed, invalidate the photo in the cache and request its row again.
+using RatingOverlay = std::function<std::optional<std::int8_t>(const QString& imagePath)>;
+void setRatingOverlay(RatingOverlay overlay);
+
+// The display path and the key pass. `key` is the path key; the other two are the listed revision.
+struct MetaFile { QString path, key; std::uintmax_t size{}; std::int64_t modified{}; };
+// What is known without I/O: capture date and size, and the rating too if hasRating() says so. Any thread.
+std::optional<MetaKeys> knownMetaKeys(const QString& key, std::uintmax_t size, std::int64_t modified);
+bool hasRating(const MetaKeys& keys); // false: an installed overlay has not been asked for this file yet
+enum class MetaPass { Window, Folder }; // the rows on screen, ahead of everything else, or a whole folder within its budget
+// Worker thread. Makes each file known in turn and calls `done` with its key, also for a file that has changed meanwhile and so
+// stays unknown. False if the folder budget ended first.
+bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_token cancel, const std::function<void(const QString& key)>& done);
+
 // The order path. The files of one folder, for the grid's listing worker and the navigation worker alike: the first to ask
 // reads the folder within its budget, the other waits and gets the same answer, also when that is partial.
 // Only the lead may change the two budgets.
@@ -67,6 +84,7 @@ struct MetaReadSeam {
 };
 void setMetaReadSeam(MetaReadSeam seam);
 void forgetSortKeys(); // every folder's record
+int windowsWaiting();  // windows that wait for their turn to read
 int listingsWaiting(); // listings that wait for another one's pass
 }
 }

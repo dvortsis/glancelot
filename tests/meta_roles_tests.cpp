@@ -3,6 +3,7 @@
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/settings_file.hpp"
 #include "glancelot/viewer_controller.hpp"
+#include "budget_assert.hpp"
 #include "meta_roles_test_support.hpp"
 #include "perf_enum_test_support.hpp"
 #include "settings_policy.hpp"
@@ -39,6 +40,8 @@ struct Folder {
     }
     QStringList sorted(const SortSpec& sort, bool* partial = nullptr) const { return namesOf(sortedImageFiles(native(path), sort, {}, nullptr, partial)); }
 };
+QString state(const DirectoryEntryModel& model, int row) { return model.data(model.index(row), DirectoryEntryModel::MetaStateRole).toString(); }
+QStringList states(const DirectoryEntryModel& model) { QStringList all; for (int i = 0; i < model.count(); ++i) all << state(model, i); return all; }
 const SortSpec kCaptured{SortKey::Captured}, kDimensions{SortKey::Dimensions};
 const QStringList kByDate{"p6.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg"}, kByName{"p1.jpg", "p2.jpg", "p3.jpg", "p4.jpg", "p5.jpg", "p6.jpg"};
 struct Grid {
@@ -63,7 +66,7 @@ class MetaRolesTests : public QObject {
 private slots:
     void init() {
         IoScheduler::instance().reset();
-        installSortKeyReader(); MetadataKeyCache::instance().clear(); detail::forgetSortKeys(); detail::setMetaReadSeam({});
+        installSortKeyReader(); MetadataKeyCache::instance().clear(); detail::forgetSortKeys(); detail::setMetaReadSeam({}); setRatingOverlay({});
     }
 
     // ---- The reader
@@ -461,6 +464,206 @@ private slots:
         QCOMPARE(grid.model.count(), 0); // the rows are queued, but the patience isn't over
         gate.open(); QVERIFY(grid.settle()); QCoreApplication::processEvents();
         QCOMPARE(seen, QStringList{kByDate.join(' ')});
+    }
+
+    // ---- The roles
+    void theRolesSayWhatIsKnown() {
+        Folder folder(0);
+        Exif exif; exif.date = "2026:03:29 12:30:05"; exif.subsecond = "25"; exif.rating = -1; exif.orientation = 6;
+        QVERIFY(writeFile(folder.dir.filePath("a.jpg"), jpeg(QSize(400, 300), exifSegment(exif))));
+        QVERIFY(writeFile(folder.dir.filePath("b.jpg"), jpeg(QSize(400, 300)))); QVERIFY(writeFile(folder.dir.filePath("c.jpg"), "no picture"));
+        QVERIFY(writeFile(folder.dir.filePath("d.jpg"), "\xFF\xD8")); QVERIFY(writeFile(folder.dir.filePath("e.txt"), "x")); QVERIFY(QDir(folder.path).mkdir("folder"));
+        ReadGate gate;
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        const auto value = [&](int row, int role) { return grid.model.data(grid.model.index(row), role); };
+        for (int row = 1; row <= 4; ++row) { QCOMPARE(state(grid.model, row), QString("unrequested")); QVERIFY(!value(row, DirectoryEntryModel::PixelWidthRole).isValid()); }
+        QCOMPARE(gate.reads(), 0);
+        grid.model.requestMetadata(0, 5);
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model), (QStringList{"unavailable", "ready", "ready", "unavailable", "failed", "unavailable"}), kWait);
+        QCOMPARE(gate.reads(), 4); // not the folder, and not the text file
+        QCOMPARE(value(1, DirectoryEntryModel::CaptureTimeRole).toDateTime(), QDateTime(QDate(2026, 3, 29), QTime(12, 30, 5, 250)));
+        QCOMPARE(value(1, DirectoryEntryModel::PixelWidthRole), QVariant(300)); QCOMPARE(value(1, DirectoryEntryModel::PixelHeightRole), QVariant(400));
+        QCOMPARE(value(1, DirectoryEntryModel::RatingRole), QVariant(-1));
+        QVERIFY(!value(2, DirectoryEntryModel::CaptureTimeRole).isValid() && !value(2, DirectoryEntryModel::RatingRole).isValid());
+        const auto names = grid.model.roleNames();
+        for (const char* name : {"captureTime", "pixelWidth", "pixelHeight", "rating", "metaState"}) QVERIFY(names.values().contains(name));
+    }
+    void theWindowIsBoundedAndCentred() {
+        const Folder folder(0);
+        for (int i = 0; i < 600; ++i) QVERIFY(writeFile(folder.dir.filePath(QString("p%1.jpg").arg(i, 3, 10, QChar('0'))), jpeg(QSize(9, 9))));
+        ReadGate gate(false);
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        QSignalSpy changes(&grid.model, &QAbstractItemModel::dataChanged);
+        grid.model.requestMetadata(-10, 5000); // around 2495: nothing of this folder
+        QCOMPARE(states(grid.model).count("pending"), 0);
+        grid.model.requestMetadata(0, 599);
+        QCOMPARE(states(grid.model).count("pending"), DirectoryEntryModel::kMaxMetadataWindow);
+        QCOMPARE(state(grid.model, 43), QString("unrequested")); QCOMPARE(state(grid.model, 44), QString("pending")); QCOMPARE(state(grid.model, 555), QString("pending")); QCOMPARE(state(grid.model, 556), QString("unrequested"));
+        // A storm: only the newest window is wanted.
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        for (int i = 0; i < 50; ++i) grid.model.requestMetadata(i * 10, i * 10 + 39);
+        QCOMPARE(states(grid.model).count("pending"), 40);
+        gate.open();
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).mid(490, 40).count("ready"), 40, kWait);
+        QCOMPARE(gate.reads(), 41); QCOMPARE(states(grid.model).count("pending"), 0); // the one that was being read, and the last window
+        for (const auto& change : changes) QVERIFY(change[1].toModelIndex().row() - change[0].toModelIndex().row() < 64);
+    }
+    void aRowThatMovesKeepsItsOwn() {
+        const Folder folder;
+        ReadGate gate(false);
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        grid.model.requestMetadata(2, 2); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        folder.add("p0.jpg", day(9), QSize(77, 7)); grid.model.refresh(); QTRY_COMPARE_WITH_TIMEOUT(grid.model.count(), 7, kWait); QVERIFY(grid.settle());
+        gate.open();
+        QTRY_COMPARE_WITH_TIMEOUT(state(grid.model, 3), QString("ready"), kWait); // p3, which was row 2
+        QCOMPARE(grid.model.data(grid.model.index(3), DirectoryEntryModel::PixelWidthRole).toInt(), 300);
+        QTRY_COMPARE_WITH_TIMEOUT(state(grid.model, 2), QString("ready"), kWait); // the window is still row 2, which is p2 now
+        QCOMPARE(grid.model.data(grid.model.index(2), DirectoryEntryModel::PixelWidthRole).toInt(), 200);
+        // A photo that changes has nothing until it is read again, which its place in the window sees to.
+        folder.add("p2.jpg", day(1), QSize(4321, 5)); grid.model.refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(grid.model.data(grid.model.index(2), DirectoryEntryModel::PixelWidthRole).toInt(), 4321, kWait);
+    }
+    void leavingTheFolderDropsTheWindow_data() { QTest::addColumn<bool>("hide"); QTest::newRow("another folder") << false; QTest::newRow("a hidden grid") << true; }
+    void leavingTheFolderDropsTheWindow() {
+        QFETCH(bool, hide);
+        const Folder folder, other;
+        ReadGate gate(false);
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 5); grid.model.requestAllMetadata(); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait); QVERIFY(grid.model.metadataPending());
+        if (hide) grid.model.setActive(false); else grid.model.setDirectory(other.path);
+        QVERIFY(!grid.model.metadataPending());
+        if (hide) { grid.model.requestMetadata(0, 5); grid.model.requestAllMetadata(); QVERIFY(!grid.model.metadataPending()); } else QVERIFY(grid.settle());
+        QSignalSpy changes(&grid.model, &QAbstractItemModel::dataChanged);
+        gate.open(); QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait); QCoreApplication::processEvents();
+        QCOMPARE(gate.reads(), 1); QCOMPARE(changes.count(), 0);
+        if (!hide) QCOMPARE(states(grid.model).count("unrequested"), 6);
+    }
+    void aRefusedReadStaysPending() {
+        const Folder folder;
+        ReadGate gate;
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        BusySlots busy(folder.path); QVERIFY(!busy.ids.isEmpty());
+        QSignalSpy refused(&IoScheduler::instance(), &IoScheduler::admissionThrottled);
+        grid.model.requestMetadata(0, 5);
+        QTRY_VERIFY_WITH_TIMEOUT(refused.count() > 2, kWait);
+        QCOMPARE(states(grid.model).count("pending"), 6); QCOMPARE(gate.reads(), 0);
+        busy.release();
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait);
+    }
+    void theWindowGoesBeforeAPassOverTheFolder() {
+        const Folder folder(40), other(3);
+        ReadGate gate(false);
+        auto pass = QtConcurrent::run([&] { return folder.sorted(kCaptured); });
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        Grid grid(other.path, "name"); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(detail::windowsWaiting() == 1, kWait);
+        // Longer than a turn, so the pass has to ask for another one.
+        QElapsedTimer held; held.start(); QTRY_VERIFY_WITH_TIMEOUT(held.elapsed() > 50, kWait);
+        gate.allow(1);
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 2, kWait); QVERIFY2(gate.paths().last().startsWith(other.path), qPrintable(gate.paths().last()));
+        gate.open(); QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 3, kWait); QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait);
+    }
+    void aSortedFolderIsKnownWithoutAWindow() {
+        const Folder folder;
+        ReadGate gate;
+        Grid grid(folder.path); QVERIFY(grid.settle());
+        QCOMPARE(states(grid.model).count("ready"), 6); QCOMPARE(gate.reads(), 6);
+        grid.model.requestMetadata(0, 5); grid.model.requestAllMetadata(); QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait);
+        QCOMPARE(gate.reads(), 6);
+    }
+
+    // ---- The key pass
+    void theKeyPassFillsTheFolderAndKeepsTheOrder_data() { QTest::addColumn<QString>("key"); for (const char* key : {"name", "modified", "size", "shuffle", "captured", "dimensions"}) QTest::newRow(key) << key; }
+    void theKeyPassFillsTheFolderAndKeepsTheOrder() {
+        QFETCH(QString, key);
+        const Folder folder;
+        ReadGate gate;
+        Grid grid(folder.path, key); QVERIFY(grid.settle());
+        const auto before = namesOf(grid.model);
+        QSignalSpy moves(&grid.model, &QAbstractItemModel::layoutChanged), resets(&grid.model, &QAbstractItemModel::modelReset), changes(&grid.model, &DirectoryEntryModel::sortStateChanged);
+        grid.model.requestAllMetadata(); QVERIFY(grid.model.metadataPending()); QCOMPARE(changes.count(), 1);
+        for (int i = 0; i < 6; ++i) grid.model.requestMetadata(i, i); // scrolling discards nothing
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait);
+        QCOMPARE(states(grid.model).count("ready"), 6); QVERIFY(!grid.model.metadataPartial());
+        QCOMPARE(namesOf(grid.model), before); QCOMPARE(moves.count() + resets.count(), 0); QCOMPARE(gate.reads(), 6);
+        MetadataKeyCache::instance().clear();
+        grid.model.requestAllMetadata(); // the second one in a listing
+        QVERIFY(!grid.model.metadataPending()); QCOMPARE(gate.reads(), 6);
+    }
+    void aKeyPassHasABudgetAndTheNextListingGoesOn() {
+        const Folder folder;
+        ReadGate gate(true, 4);
+        Grid grid(folder.path, "name");
+        grid.model.requestAllMetadata(); QVERIFY(grid.model.metadataPending()); // before the rows are there
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait);
+        QVERIFY(grid.model.metadataPartial()); QCOMPARE(gate.reads(), 4);
+        QCOMPARE(states(grid.model).count("ready"), 4); QCOMPARE(states(grid.model).count("unrequested"), 2);
+        QVERIFY(grid.settle()); grid.model.refresh(); QVERIFY(grid.settle()); QVERIFY(!grid.model.metadataPartial());
+        grid.model.requestAllMetadata(); QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait);
+        QVERIFY(!grid.model.metadataPartial()); QCOMPARE(states(grid.model).count("ready"), 6); QCOMPARE(gate.reads(), 6);
+    }
+    void aKeyPassIncludesFilteredRows() {
+        const Folder folder;
+        ReadGate gate;
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        grid.model.setFilter("p1"); QCOMPARE(grid.model.count(), 1);
+        grid.model.requestAllMetadata(); QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait);
+        grid.model.clearFilter(); QCOMPARE(states(grid.model).count("ready"), 6);
+    }
+
+    void theGuiThreadKeepsItsBudget() {
+        // 10,000 rows and no files: their keys are known already, so results come as fast as they can be shown.
+        const QTemporaryDir dir;
+        FakeFolder fake; fake.total = 10000;
+        const SeamScope source(&fake, 2048);
+        MetaKeys keys; keys.state = MetaState::Ready; keys.pixelWidth = keys.pixelHeight = 9;
+        for (int i = 0; i < fake.total; ++i) MetadataKeyCache::instance().store(directory_scan::keyFor(dir.filePath(fake.name(i))), std::uintmax_t(i), i, keys);
+        QList<double> worst;
+        for (int round = 0; round < 3; ++round) { // the best of three: something else may hold up one
+            Grid grid(dir.path(), "name"); QVERIFY(grid.settle()); QCOMPARE(grid.model.count(), fake.total);
+            QSignalSpy changes(&grid.model, &QAbstractItemModel::dataChanged);
+            double longest = 0; int window = 0;
+            const auto measure = [&](const auto& work) { QElapsedTimer clock; clock.start(); work(); longest = std::max(longest, double(clock.nsecsElapsed()) / 1e6); };
+            measure([&] { grid.model.requestAllMetadata(); });
+            QElapsedTimer waited; waited.start(); // its own loop, so that every tick is measured
+            while (grid.model.metadataPending() && waited.elapsed() < kWait) {
+                measure([&] { grid.model.requestMetadata(window, window + 511); });
+                window = (window + 512) % 9000;
+                measure([] { QCoreApplication::processEvents(); });
+            }
+            QVERIFY(!grid.model.metadataPending());
+            QVERIFY(changes.count() >= fake.total / 64); QCOMPARE(states(grid.model).count("ready"), fake.total);
+            worst << longest;
+        }
+        const double best = *std::min_element(worst.begin(), worst.end());
+        qInfo("10,000 rows: the longest GUI work was %.2f ms, best of three (%.2f, %.2f, %.2f)", best, worst[0], worst[1], worst[2]);
+        GLANCELOT_BUDGET_VERIFY2(best < 8, qPrintable(QString("%1 ms").arg(best)));
+    }
+
+    // ---- The sidecar's rating
+    void theOverlayDecidesTheRating() {
+        Folder folder(0);
+        Exif exif; exif.rating = 2; exif.date = day(1);
+        for (const char* name : {"a.jpg", "b.jpg"}) QVERIFY(writeFile(folder.dir.filePath(name), jpeg(QSize(9, 9), exifSegment(exif))));
+        std::atomic_int asked{}, sidecar{5};
+        setRatingOverlay([&](const QString& path) -> std::optional<std::int8_t> { ++asked; return path.endsWith("a.jpg") && sidecar >= 0 ? std::optional(std::int8_t(sidecar)) : std::nullopt; });
+        const auto remove = qScopeGuard([] { setRatingOverlay({}); });
+        const auto rating = [](const Grid& grid, int row) { return grid.model.data(grid.model.index(row), DirectoryEntryModel::RatingRole); };
+        ReadGate gate;
+        Grid grid(folder.path); QVERIFY(grid.settle());
+        QCOMPARE(asked.load(), 0); QVERIFY(!rating(grid, 0).isValid()); // the sort doesn't ask, and the embedded rating is not shown as final
+        QVERIFY(grid.model.data(grid.model.index(0), DirectoryEntryModel::CaptureTimeRole).isValid());
+        grid.model.requestMetadata(0, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 0), QVariant(5), kWait); QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 1), QVariant(2), kWait);
+        QCOMPARE(gate.reads(), 2); QCOMPARE(asked.load(), 2);
+        for (const int value : {1, -1}) { // a changed sidecar, and then none
+            sidecar = value; MetadataKeyCache::instance().invalidate(directory_scan::keyFor(folder.dir.filePath("a.jpg"))); grid.model.requestMetadata(0, 1);
+            QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 0), QVariant(value < 0 ? 2 : value), kWait);
+        }
+        setRatingOverlay([](const QString&) { return std::optional(std::int8_t(4)); });
+        QVERIFY(!rating(grid, 1).isValid());
+        grid.model.requestAllMetadata(); QTRY_COMPARE_WITH_TIMEOUT(rating(grid, 1), QVariant(4), kWait);
     }
 
     // ---- Settings

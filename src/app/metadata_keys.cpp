@@ -258,10 +258,12 @@ std::shared_ptr<const detail::MetaReadSeam> seam() { const std::scoped_lock lock
 constexpr auto kTurn = std::chrono::milliseconds(8);
 constexpr auto kRetry = std::chrono::milliseconds(15);
 std::atomic_bool thumbnailRefused{};
-struct Gate { std::mutex mutex; std::condition_variable_any changed; std::uint64_t holder{}, last{}; Clock::time_point since; }; // holder 0: free
+struct Gate { std::mutex mutex; std::condition_variable_any changed; std::uint64_t holder{}, last{}; Clock::time_point since; int windows{}; }; // holder 0: free
 Gate& gate() { static auto* only = new Gate; return *only; }
 class ReadTurn {
 public:
+    // `window`: for the rows on screen, which go before a pass over a folder.
+    explicit ReadTurn(bool window = false) : window_(window) {}
     ~ReadTurn() { end(); }
     // Waits for a turn unless one is running. False if stopped or late.
     bool take(const QString& path, std::stop_token stop, std::optional<Clock::time_point> deadline) {
@@ -270,9 +272,11 @@ public:
         auto& shared = gate();
         std::unique_lock lock(shared.mutex);
         bool yield = thumbnailRefused.exchange(false);
+        if (window_) ++shared.windows;
+        const auto leave = qScopeGuard([&] { if (window_) --shared.windows; }); // still under the lock
         for (;;) {
             if (stop.stop_requested() || (deadline && Clock::now() >= *deadline)) return false;
-            if (!yield && (!shared.holder || Clock::now() - shared.since > std::chrono::milliseconds(seam()->overdueMs))) {
+            if (!yield && (window_ || !shared.windows) && (!shared.holder || Clock::now() - shared.since > std::chrono::milliseconds(seam()->overdueMs))) {
                 lease_ = detail::admitIoJob(JobPriority::Metadata, MetaKeys::kMaxReadBytes, path);
                 if (lease_) { shared.since = Clock::now(); until_ = shared.since + kTurn; shared.holder = id_ = ++shared.last; return true; }
             }
@@ -291,6 +295,7 @@ public:
 private:
     std::shared_ptr<detail::IoJobLease> lease_;
     std::uint64_t id_{};
+    bool window_{};
     Clock::time_point until_;
 };
 
@@ -425,6 +430,67 @@ void MetadataKeyCache::invalidate(const QString& pathKey) { const QMutexLocker l
 void MetadataKeyCache::clear() { const QMutexLocker lock(&d->mutex); d->entries.clear(); }
 std::size_t MetadataKeyCache::size() const { const QMutexLocker lock(&d->mutex); return std::size_t(d->entries.size()); }
 
+namespace {
+struct OverlayHolder { std::mutex mutex; std::shared_ptr<const RatingOverlay> overlay; std::atomic_uint32_t generation{}; };
+OverlayHolder& overlayHolder() { static auto* holder = new OverlayHolder; return *holder; }
+}
+void setRatingOverlay(RatingOverlay overlay) {
+    static std::uint32_t last = 0;
+    auto next = overlay ? std::make_shared<const RatingOverlay>(std::move(overlay)) : nullptr;
+    auto& holder = overlayHolder();
+    const std::scoped_lock lock(holder.mutex);
+    holder.overlay = std::move(next);
+    holder.generation = holder.overlay ? ++last : 0;
+}
+bool hasRating(const MetaKeys& keys) { return keys.overlay == overlayHolder().generation; }
+std::optional<MetaKeys> knownMetaKeys(const QString& key, std::uintmax_t size, std::int64_t modified) { return MetadataKeyCache::instance().find(key, size, modified); }
+bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_token cancel, const std::function<void(const QString& key)>& done) {
+    if (files.empty()) return true;
+    const auto limits = seam();
+    std::shared_ptr<const RatingOverlay> overlay;
+    std::uint32_t generation = 0;
+    { const std::scoped_lock lock(overlayHolder().mutex); overlay = overlayHolder().overlay; generation = overlayHolder().generation; }
+    std::optional<Clock::time_point> deadline;
+    const auto started = Clock::now();
+    ReadTurn turn(pass == MetaPass::Window);
+    auto& cache = MetadataKeyCache::instance();
+    int reads = 0;
+    bool complete = true;
+    for (const auto& file : files) {
+        if (cancel.stop_requested()) return true;
+        auto keys = cache.find(file.key, file.size, file.modified);
+        if (keys && keys->overlay == generation) { done(file.key); continue; }
+        if (keys && keys->overlay) keys.reset(); // another overlay's rating replaced the embedded one
+        if (pass == MetaPass::Folder) {
+            if (!deadline && reads == 0 && IoScheduler::instance().effectiveStorageType(file.path.section('/', 0, -2)) != StorageDeviceType::Ssd)
+                deadline = started + std::chrono::milliseconds(limits->slowFolderMs);
+            if (reads >= limits->folderFiles || (deadline && Clock::now() >= *deadline)) { complete = false; continue; }
+        }
+        if (!turn.take(file.path, cancel, deadline)) {
+            if (cancel.stop_requested()) return true;
+            complete = false; continue;
+        }
+        ++reads;
+        if (!keys) {
+            // Another pass may have read it during the wait.
+            keys = cache.find(file.key, file.size, file.modified);
+            if (keys && keys->overlay && keys->overlay != generation) keys.reset();
+            if (!keys) {
+                keys = readMetaKeys(file.path, cancel);
+                if (keys->state == MetaState::Unrequested) return true; // stopped
+                const auto path = fs_watch::native(file.path);
+                if (!unchanged(path, {file.modified, file.size, true})) { done(file.key); continue; }
+            }
+        }
+        if (overlay && keys->overlay != generation) {
+            if (const auto rating = (*overlay)(file.path)) { keys->rating = rating; keys->state = MetaState::Ready; }
+            keys->overlay = generation;
+        }
+        cache.store(file.key, file.size, file.modified, *keys);
+        done(file.key);
+    }
+    return complete;
+}
 MetaKeys readMetaKeys(const QString& path, std::stop_token cancel) {
     MetaKeys failed;
     failed.state = MetaState::Failed;
@@ -485,5 +551,6 @@ void detail::setMetaReadSeam(MetaReadSeam seam) {
     seamHolder().seam = std::move(next);
 }
 int detail::listingsWaiting() { const std::scoped_lock lock(passes().mutex); return passes().waiting; }
+int detail::windowsWaiting() { const std::scoped_lock lock(gate().mutex); return gate().windows; }
 void detail::forgetSortKeys() { const std::scoped_lock lock(passes().mutex); passes().folders.clear(); }
 }

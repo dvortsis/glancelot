@@ -886,6 +886,14 @@
         <translation>[Shûfflé]</translation>
     </message>
     <message>
+        <source>Date taken</source>
+        <translation>[Dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>[Dîméñsîõñs]</translation>
+    </message>
+    <message>
         <source>No photo open</source>
         <translation>[Ñõ phõtõ õpéñ]</translation>
     </message>
@@ -1140,6 +1148,14 @@
     <message>
         <source>shuffle</source>
         <translation>[shûfflé]</translation>
+    </message>
+    <message>
+        <source>date taken</source>
+        <translation>[dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>dimensions</source>
+        <translation>[dîméñsîõñs]</translation>
     </message>
     <message>
         <source>File order: %1, descending</source>
@@ -2502,12 +2518,20 @@
         <translation>[Ñàmé]</translation>
     </message>
     <message>
+        <source>Date taken</source>
+        <translation>[Dàté tàkéñ]</translation>
+    </message>
+    <message>
         <source>Date modified</source>
         <translation>[Dàté mõdîfîéd]</translation>
     </message>
     <message>
         <source>Size</source>
         <translation>[Sîzé]</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>[Dîméñsîõñs]</translation>
     </message>
     <message>
         <source>Shuffle</source>

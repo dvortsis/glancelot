@@ -770,6 +770,27 @@ Rectangle {
             Accessible.role: Accessible.AlertMessage
         }
     }
+    // META-ROLES: the photos on screen get their date, size and rating read in the background. At most ten requests a second
+    // while the view moves, and the last one is for where it stopped. No delegate asks.
+    Timer {
+        id: metadataRequest
+        interval: 100
+        onTriggered: {
+            if (!panel.visible || !grid.count || grid.cellHeight <= 0) return
+            const top = Math.max(0, grid.contentY - grid.originY)
+            fileGrid.requestMetadata(Math.floor(top / grid.cellHeight) * panel.columns,
+                                     Math.ceil((top + grid.height) / grid.cellHeight) * panel.columns - 1)
+        }
+    }
+    Connections {
+        target: grid
+        function onContentYChanged() { panel.wantMetadata() }
+        function onCountChanged() { panel.wantMetadata() }
+        function onHeightChanged() { panel.wantMetadata() }
+        function onCellHeightChanged() { panel.wantMetadata() }
+    }
+    function wantMetadata() { if (!metadataRequest.running) metadataRequest.start() }
+    onColumnsChanged: wantMetadata()
     GridView {
         id: grid
         objectName: "photoGridView"

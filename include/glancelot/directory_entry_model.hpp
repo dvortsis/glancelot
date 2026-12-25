@@ -23,6 +23,8 @@ class DirectoryEntryModel : public QAbstractListModel {
     Q_PROPERTY(bool arriving READ arriving NOTIFY arrivingChanged)
     Q_PROPERTY(bool sortPending READ sortPending NOTIFY sortStateChanged)   // keys still being read; old order shown
     Q_PROPERTY(bool sortPartial READ sortPartial NOTIFY sortStateChanged)   // budget ended; unread files are last
+    Q_PROPERTY(bool metadataPending READ metadataPending NOTIFY sortStateChanged)
+    Q_PROPERTY(bool metadataPartial READ metadataPartial NOTIFY sortStateChanged)  // budget ended; unread rows stay unknown
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
     Q_PROPERTY(qint64 selectedBytes READ selectedBytes NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedBytesFormatted READ selectedBytesFormatted NOTIFY selectionChanged)
@@ -37,7 +39,9 @@ class DirectoryEntryModel : public QAbstractListModel {
     Q_PROPERTY(QString kindFilter READ kindFilter WRITE setKindFilter NOTIFY filterChanged)
 public:
     enum Role { NameRole = Qt::UserRole + 1, PathRole, KindRole, LinkRole, HiddenRole, SizeRole, ModifiedRole,
-                SelectedRole, CursorRole, CurrentRole };
+                SelectedRole, CursorRole, CurrentRole,
+                // META-ROLES (appended; existing values unchanged). Undefined QVariant while unknown.
+                CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole };
     enum SelectMode { Replace, Toggle, Range, ExtendRange };
     Q_ENUM(SelectMode)
     explicit DirectoryEntryModel(QObject* parent = nullptr);
@@ -56,7 +60,16 @@ public:
     // controller's shuffle seed (ViewerController::sortSeed) so the grid's shuffle matches traversal.
     Q_INVOKABLE void setSort(const QString& key, bool descending, quint64 seed = 1);
     Q_INVOKABLE void setIncludeHidden(bool include);
-    bool sortPending() const; bool sortPartial() const;
+    // Display path: fill metadata roles for rows [firstRow, lastRow] of the current listing. The range is clamped
+    // to the listing and to kMaxMetadataWindow rows (centred on the middle of the request). Each call replaces the
+    // previous window: queued rows outside it are cancelled. Only image rows are read; others report metaState
+    // "unavailable" without I/O.
+    static constexpr int kMaxMetadataWindow = 512;
+    Q_INVOKABLE void requestMetadata(int firstRow, int lastRow);
+    // Whole-folder key pass with no reorder: the order path's worker, budget, cancellation and fencing. Rows become ready through
+    // the same dataChanged batching. Idempotent per listing generation; cleared by setDirectory, setActive(false) and a new listing.
+    Q_INVOKABLE void requestAllMetadata();
+    bool sortPending() const; bool sortPartial() const; bool metadataPending() const; bool metadataPartial() const;
 
     // Selection by row (rows are only addresses for the current listing).
     Q_INVOKABLE void select(int row, SelectMode mode = Replace);
