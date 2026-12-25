@@ -70,13 +70,11 @@ struct Neighbours {
     }
 };
 const char* const kEndings[] = {".", " "};
-#endif
 void endings() {
     QTest::addColumn<QString>("ending");
-#ifdef Q_OS_WIN
     for (const char* ending : kEndings) QTest::addRow("'%s'", ending) << QString(ending);
-#endif
 }
+#endif
 }
 
 class DistinctNamesTests final : public QObject {

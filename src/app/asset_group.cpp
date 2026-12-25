@@ -1,4 +1,5 @@
 #include "asset_group_internal.hpp"
+#include "../core/system_path.hpp"
 #include "copy_safety.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "glancelot/raw_preview.hpp"
