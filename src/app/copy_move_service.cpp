@@ -1,5 +1,7 @@
 #include "glancelot/copy_move_service.hpp"
+#include "../core/read_target.hpp"
 #include "name_guard.hpp"
+#include "shared_file_read.hpp"
 #include "asset_group_internal.hpp"
 #include "numbered_name.hpp"
 #include "copy_safety.hpp"
@@ -921,6 +923,18 @@ void setFaultHookForTesting(FaultHook hook) {
 } // namespace copy_safety
 
 namespace {
+#ifdef Q_OS_WIN
+// Opens the planned file at `path`, in a folder whose name ends in a dot or a space, for a copy. False unless what was opened is the
+// very file the confirmation showed, unchanged, and is still the one `recorded` describes, so it can't be the neighbour's.
+bool openPlanned(QFile& file, const QString& path, const MutationTarget& target, const copy_safety::FileState& recorded) {
+    if (target.identity.file == 0 || !detail::openSharedRead(file, path)) return false;
+    const copy_safety::FileState opened = copy_safety::stateOf(reinterpret_cast<HANDLE>(_get_osfhandle(file.handle())));
+    return opened.known && opened == recorded && opened.volume == target.identity.volume && opened.file == target.identity.file
+        && opened.size == qint64(target.bytes) && opened.modified == qint64(target.modified);
+}
+#else
+bool openPlanned(QFile&, const QString&, const MutationTarget&, const copy_safety::FileState&) { return false; }
+#endif
 // Whether `id` is one of the folders already entered on the way here. A junction can lead back to a folder around it, and
 // following it would go through the same files again and again.
 bool alreadyEntered(const std::vector<copy_safety::FileIdentity>& entered, const copy_safety::FileIdentity& id) {
@@ -1023,18 +1037,22 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     for (std::size_t i = 0; i < expansion.included.size(); ++i) {
         if (stopped()) return plan;
         const assets::Planned& planned = expansion.included[i];
-        if (name_guard::ambiguous({displayPath(planned.member.path), destinationDir})) { rejected.append(rejection(planned.member.path, QStringLiteral("unsupportedPath"))); continue; }
+        const bool move = mode == CopyMoveService::TransferMode::Move, oddSource = name_guard::ambiguous({displayPath(planned.member.path)});
+        if (name_guard::ambiguous({destinationDir, displayPath(planned.member.path.filename())}) || (move && oddSource)) { rejected.append(rejection(planned.member.path, QStringLiteral("unsupportedPath"))); continue; }
+        if (move && glancelot::detail::tooLongForCommands(planned.member.path)) { rejected.append(rejection(planned.member.path, QStringLiteral("pathTooLong"))); continue; }
         std::error_code error;
-        const auto snapshot = snapshotTarget(planned.member.path, error);
+        const auto snapshot = glancelot::detail::readTarget(planned.member.path, error);
         if (error) { rejected.append(rejection(planned.member.path, QStringLiteral("inaccessible"))); continue; }
         if (!snapshot) {
             const bool gone = copy_safety::presenceOf(displayPath(planned.member.path)) == copy_safety::Presence::Gone;
             rejected.append(rejection(planned.member.path, gone ? QStringLiteral("missing") : QStringLiteral("inaccessible")));
             continue;
         }
+        // Out of such a folder only files are copied, each proven by its identity (openPlanned).
+        if (oddSource && (snapshot->kind == TargetKind::Folder || snapshot->link || snapshot->identity.file == 0)) { rejected.append(rejection(planned.member.path, QStringLiteral("unsupportedPath"))); continue; }
         const QString name = displayPath(planned.member.path.filename());
         const bool sameFolder = transferKey(displayPath(planned.member.path.parent_path())) == destinationKey;
-        if (mode == CopyMoveService::TransferMode::Move && sameFolder) {
+        if (move && sameFolder) {
             rejected.append(rejection(planned.member.path, QStringLiteral("sameFolder")));
             continue;
         }
@@ -1382,6 +1400,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         int totalItemsCount = 0;
         qint64 totalBytesCount = 0;
         for (const auto& item : items) {
+            if (item.snapshot && name_guard::ambiguous({item.source})) { ++totalItemsCount; totalBytesCount += qint64(item.snapshot->bytes); continue; }
             std::vector<copy_safety::FileIdentity> entered;
             collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, entered, state->cancelled);
         }
@@ -1397,6 +1416,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         QStringList mutatedDestinations;
         QSet<QString> sweptDirectories; // target folders already cleared of crash leftovers (COPY-SAFETY-01)
         QString plannedName; // the confirmed name of the top-level item about to start
+        std::optional<MutationTarget> plannedFile; // and what it was
         const QString insideItself = QStringLiteral("InsideItself: a folder can't be copied or moved into itself.");
         std::vector<copy_safety::FileIdentity> entered; // the source folders on the way to the current item, outermost first
         std::optional<copy_safety::FileIdentity> createdRoot; // the folder the current top-level folder is copied into
@@ -1417,6 +1437,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             // A planned item runs under the name its confirmation showed, or not at all; anything else resolves its name here.
             const bool planned = !plannedName.isEmpty();
             const QString targetName = planned ? std::exchange(plannedName, QString()) : srcInfo.fileName();
+            const auto confirmed = std::exchange(plannedFile, std::nullopt);
             QString destPath = clean(QDir(dstDir).filePath(targetName));
             const auto fail = [&](const QString& message) {
                 ++failedCount;
@@ -1425,7 +1446,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }, Qt::QueuedConnection);
                 return false;
             };
-            if (name_guard::ambiguous({src, destPath})) return fail(QStringLiteral("UnsupportedPath: ") + name_guard::text());
+            // A confirmed copy out of a folder whose name ends in a dot or a space. Qt would describe the neighbour's file, so
+            // `srcInfo` isn't asked about it: openPlanned proves the file instead.
+            const bool proven = mode == TransferMode::Copy && collision != CollisionPolicy::Overwrite && confirmed && name_guard::ambiguous({src}) && !name_guard::ambiguous({destPath});
+            if (!proven && name_guard::ambiguous({src, destPath})) return fail(QStringLiteral("UnsupportedPath: ") + name_guard::text());
             const auto skip = [&] {
                 state->completedItems.fetch_add(1);
                 QMetaObject::invokeMethod(&state->relay, [self]() { if (self) emit self->progressChanged(); }, Qt::QueuedConnection);
@@ -1444,7 +1468,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 const QString pointsTo = srcInfo.isJunction() ? srcInfo.junctionTarget() : srcInfo.symLinkTarget();
                 return !pointsTo.isEmpty() && copy_safety::presenceOf(pointsTo) == copy_safety::Presence::Gone;
             };
-            if (!srcInfo.exists() && !copy_safety::isShortcut(srcInfo)) {
+            if (!proven && !srcInfo.exists() && !copy_safety::isShortcut(srcInfo)) {
                 if (srcInfo.isSymLink() || srcInfo.isJunction()) return fail(linkIsBroken() ? brokenLink : unreadable);
                 return fail(copy_safety::presenceOf(src) == copy_safety::Presence::Gone ? QStringLiteral("Missing: it no longer exists.") : unreadable);
             }
@@ -1473,7 +1497,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             }, Qt::QueuedConnection);
 
             // 1. Directory processing
-            if (copy_safety::entersFolder(srcInfo)) {
+            if (!proven && copy_safety::entersFolder(srcInfo)) {
                 // The check before the item started refuses this. If an alias it can't see got past it, never go into the
                 // folder being made, or the copy would copy itself without end.
                 const auto sourceId = copy_safety::identify(src);
@@ -1644,7 +1668,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
             };
             QFile srcFile(src);
-            if (!srcFile.open(QIODevice::ReadOnly)) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
+            if (proven && !openPlanned(srcFile, src, *confirmed, sourceState)) return fail(QStringLiteral("Changed: it isn't the file you confirmed."));
+            if (!proven && !srcFile.open(QIODevice::ReadOnly)) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
 
             const QDateTime modified = srcFile.fileTime(QFileDevice::FileModificationTime);
 
@@ -1904,6 +1929,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (enclosing->contains(item.source)) { report(insideItself); continue; }
             }
             plannedName = item.targetName;
+            plannedFile = item.snapshot;
             processItem(item.source, destinationDirectory);
             plannedName.clear();
         }

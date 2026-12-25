@@ -92,7 +92,12 @@ private slots:
         row("space", "C:/trip /a.png", "\\\\?\\C:\\trip \\a.png");
         row("three dots", "C:\\...\\a.png", "\\\\?\\C:\\...\\a.png");
         row("the item itself", "C:\\trip\\a.png.", "\\\\?\\C:\\trip\\a.png.");
-        row("long", "C:\\" + deep, "C:\\" + deep);
+        const QString upTo = QString(236, 'n'); // 239 characters with the drive
+        row("just short enough", "C:\\" + upTo, "C:\\" + upTo);
+        row("long", "C:\\" + upTo + "n", "\\\\?\\C:\\" + upTo + "n");
+        row("very long", "C:/x/../" + deep, "\\\\?\\C:\\" + deep);
+        row("long on a share", "\\\\nas\\photos\\" + deep, "\\\\?\\UNC\\nas\\photos\\" + deep);
+        row("long and relative", deep, deep);
         row("resolved", "C:/x/./y/..//trip./", "\\\\?\\C:\\x\\trip.\\");
         row("never above the drive", "C:\\..\\..\\trip.", "\\\\?\\C:\\trip.");
         row("back to the drive", "C:\\trip.\\..", "\\\\?\\C:\\");
@@ -155,6 +160,11 @@ private slots:
         const quint64 id = service.planTransfer({from + "/a.png"}, to, mode, "file");
         QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
         const QVariantMap plan = ready[0][1].toMap();
+        if (!move && !into) { // a confirmed copy out of it: long_paths_tests has the rest
+            QCOMPARE(plan["targets"].toList().size(), 1);
+            QVERIFY(n.untouched());
+            return;
+        }
         QCOMPARE(plan["rejected"].toList().value(0).toMap()["reason"].toString(), QString("unsupportedPath"));
         QVERIFY(!service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth));
         QVERIFY(n.untouched());
