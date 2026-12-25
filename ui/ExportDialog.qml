@@ -207,7 +207,7 @@ Item {
         closable: flow.phase !== "running" // a running export is cancelled, never dismissed
         initialFocus: destinationField
         body: details
-        onOpened: flow.focusDestination()
+        onInitialFocusGiven: flow.focusDestination()
         onClosed: {
             if (flow.phase === "checking") service.cancel()
             flow.jobId = 0

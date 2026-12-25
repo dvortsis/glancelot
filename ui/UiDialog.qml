@@ -45,7 +45,11 @@ Dialog {
     // A press outside doesn't answer a question, and doesn't throw away what was typed.
     closePolicy: escapeAction ? Popup.NoAutoClose : hasActions ? Popup.CloseOnEscape : Popup.CloseOnEscape | Popup.CloseOnPressOutside
     Overlay.modal: Rectangle { color: Theme.scrim }
-    onOpened: focusWithRing(initialFocus)
+    onOpened: { giveFocus(); Qt.callLater(keepFocus) }
+    signal initialFocusGiven() // the place to select the text of a field
+    function giveFocus() { focusWithRing(initialFocus); initialFocusGiven() }
+    // The window behind may still have a focus change of its own to do, such as the one after another dialog closed.
+    function keepFocus() { if (opened && !activeFocus) giveFocus() }
 
     readonly property Shortcut escapeShortcut: Shortcut {
         sequence: "Escape"
@@ -69,7 +73,7 @@ Dialog {
         function revealFocus() {
             const item = Window.activeFocusItem
             for (let at = item; at !== column; at = at.parent) if (!at) return
-            const top = item.mapToItem(column, 0, 0).y, bottom = top + item.height
+            const top = item.mapToItem(column, 0, 0).y, bottom = top + Math.min(item.height, flick.height) // of a taller one, its beginning
             if (top < flick.contentY) scrollBy(top - flick.contentY)
             else if (bottom > flick.contentY + flick.height) scrollBy(bottom - flick.contentY - flick.height)
         }

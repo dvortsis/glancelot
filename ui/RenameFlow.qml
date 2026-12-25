@@ -167,7 +167,7 @@ Item {
         title: root.renameIsFolder ? qsTr("Rename Folder") : qsTr("Rename File")
         message: root.renameIsFolder ? qsTr("Enter a new name for this folder:") : qsTr("Enter a new name for this file:")
         initialFocus: renameField
-        onOpened: root.selectBaseName()
+        onInitialFocusGiven: root.selectBaseName()
 
         onClosed: {
             previewDelay.stop()
@@ -281,7 +281,7 @@ Item {
         title: qsTr("Create New Folder")
         message: qsTr("Enter a name for the new folder:")
         initialFocus: newFolderField
-        onOpened: newFolderField.selectAll()
+        onInitialFocusGiven: newFolderField.selectAll()
 
         onClosed: {
             root.newFolderParentDir = ""

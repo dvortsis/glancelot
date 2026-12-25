@@ -992,7 +992,8 @@ Rectangle {
             if (typeof favoritesModel !== "undefined") favoritesModel.setAlias(targetPath, aliasField.text.trim())
             close()
         }
-        onOpened: { panel.focusedControls += 1; aliasField.selectAll() }
+        onOpened: panel.focusedControls += 1
+        onInitialFocusGiven: aliasField.selectAll()
         onClosed: {
             panel.focusedControls -= 1
             if (panel.visible && favoritesList.visible) favoritesList.forceActiveFocus(Qt.PopupFocusReason)

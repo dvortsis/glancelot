@@ -165,7 +165,6 @@ class DialogFrameUiTests : public QObject {
             for (const auto& dialog : open) if (dialog) QMetaObject::invokeMethod(dialog, "close");
         }
         QTRY_VERIFY_WITH_TIMEOUT(nothingOpen(), kWait);
-        QCoreApplication::processEvents(); // the window takes the focus back in the next turn, as it does before a user can do anything
     }
     void resize(QSize size) {
         h->window->resize(size);
@@ -358,6 +357,13 @@ private slots:
             QTRY_VERIFY2_WITH_TIMEOUT(sceneRect(frame).contains(sceneRect(control)), qPrintable(name + " " + text(sceneRect(control)) + " in " + text(sceneRect(frame))), kWait);
             for (auto* label : within(control)) if (label->inherits("QQuickText")) QVERIFY2(!label->property("truncated").toBool(), qPrintable(name));
         }
+        // The field that has the focus is in sight, with its whole ring.
+        if (row.field && qstrcmp(row.field, "action")) {
+            QQuickItem *field = firstOf(row, frame), *view = field;
+            while (view && !view->inherits("QQuickFlickable")) view = view->parentItem();
+            QVERIFY(view);
+            QTRY_VERIFY2_WITH_TIMEOUT(sceneRect(field).top() >= sceneRect(view).top() && sceneRect(field).bottom() <= sceneRect(view).bottom() + 0.5, qPrintable(text(sceneRect(field)) + " in " + text(sceneRect(view))), kWait);
+        }
         // No text ends below the point to which the content scrolls, and none lies under the buttons.
         QQuickItem* safe = button(frame, row.safe);
         for (auto* item : within(dialogOf(row)->property("contentItem").value<QQuickItem*>())) {
@@ -407,7 +413,7 @@ private slots:
             ++inBody;
             control->forceActiveFocus(Qt::TabFocusReason);
             const QRectF seen = sceneRect(flick), rect = sceneRect(control);
-            QVERIFY2((rect.top() >= seen.top() - 1 && rect.bottom() <= seen.bottom() + 1) || rect.height() > seen.height(), qPrintable(QString("%1 %2..%3 in %4..%5").arg(control->objectName()).arg(rect.top()).arg(rect.bottom()).arg(seen.top()).arg(seen.bottom())));
+            QVERIFY2(rect.top() >= seen.top() - 1 && rect.top() + qMin(rect.height(), seen.height()) <= seen.bottom() + 1, qPrintable(QString("%1 %2..%3 in %4..%5").arg(control->objectName()).arg(rect.top()).arg(rect.bottom()).arg(seen.top()).arg(seen.bottom())));
         }
         QVERIFY(inBody >= 4);
     }
@@ -486,6 +492,8 @@ private slots:
         auto* confirm = h->window->findChild<QQuickItem*>("renameConfirm");
         QQuickItem* field = ofClass(confirm->window()->contentItem(), "QQuickTextField");
         for (auto* dialog : h->window->findChildren<QObject*>()) if (dialog->inherits("QQuickDialog") && isOpen(dialog)) field = ofClass(frameOf(dialog), "QQuickTextField");
+        QTRY_VERIFY_WITH_TIMEOUT(field->hasActiveFocus(), kWait);
+        QCoreApplication::processEvents(); // the case before closed a dialog in this very turn; no key of a user comes that fast
         QTRY_VERIFY_WITH_TIMEOUT(field->hasActiveFocus(), kWait);
         QMetaObject::invokeMethod(field, "selectAll");
         for (const QChar c : typed) QTest::keyClick(h->window, c.toLatin1());
