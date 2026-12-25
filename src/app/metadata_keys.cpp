@@ -46,7 +46,7 @@ struct Found {
     std::uint32_t exifWidth{}, exifHeight{}; // what the camera wrote, for a JPEG whose own size is past the read limit
     int orientation{1};
     std::optional<std::int8_t> exifRating, xmpRating;
-    bool recognised{}, damaged{};
+    bool recognised{}, damaged{}, stopped{};
 };
 
 // `count` digits at `at`, or -1.
@@ -134,7 +134,8 @@ void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
         if (inExif && directory == main) { found.damaged = true; break; }
         if (!tiff.has(directory, 2)) { outOfReach(); break; }
         for (int i = 0, count = std::min<int>(tiff.u16(directory), kMaxEntries); i < count; ++i) {
-            if (found.stop.stop_requested()) return;
+            // Not for an ordinary header: that is done at once, and what has been read is kept.
+            if (i % 256 == 255 && found.stop.stop_requested()) { found.stopped = true; return; }
             const qint64 entry = directory + 2 + qint64(i) * 12;
             if (!tiff.has(entry, 12)) { outOfReach(); break; }
             const auto tag = tiff.u16(entry);
@@ -240,7 +241,7 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::s
     } else found.recognised = false;
 
     MetaKeys keys;
-    if (cancel.stop_requested()) return keys;
+    if (found.stopped) return keys;
     if (found.damaged) { keys.state = MetaState::Failed; return keys; }
     keys = found.keys;
     // Larger values are no picture's size, and the roles are ints.
