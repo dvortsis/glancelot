@@ -232,6 +232,16 @@ The operation center lists each non-restored finding with **Show in folder**, **
 
 **Backups the journal can't know.** A `.~gb` file from before B2 ships, or from an Overwrite run while the journal was unavailable, has no record. Reconcile does not scan disks for them: that would wake sleeping drives and stall on network shares, and the random name does not say which file it belonged to. They stay safe where they are, because nothing sweeps them, and an unrecoverable 1177 already named the file in its message. A7's hidden-files toggle makes them visible.
 
+### What the start-up check shows
+
+`RestartReport` (`src/app/restart_report.hpp`) owns the journal of the app and calls `reconcile` for it.
+
+- **Recording starts first, the check comes later.** `install()` reads and writes nothing, so it runs before any file service does. `check()` reconciles on a worker after the first picture. In safe mode it runs only when the user asks; operations are recorded there as usual, and the list of kept files can be looked at without a check.
+- **What the check settled is announced once:** an interrupted operation whose items all have a result now, and a file that was put back.
+- **What stays open is announced at every start until the user has had it in front of them** (`announcementShown`): a file that is still held, a damaged record, a result that stayed unclear. Then it isn't announced again, but it stays in the list. What is out of reach is announced when that changes, and again when it is back.
+- **Unclear results without a file** are listed on their own. Their record can go only one by one and when the user says so: a file it names may just have moved with its folder, and then the record holds the only name to look for.
+- **Closing the app** waits at most a second for a check that hangs on a drive. The worker is left behind with all it uses, and the next start checks again.
+
 ## Failure and cancellation
 
 | Case | Result |

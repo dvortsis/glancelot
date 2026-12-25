@@ -200,7 +200,9 @@ private slots:
             QCOMPARE(r.announced.size(), start < 2 ? 1 : 0);
             QCOMPARE(r.service.unclear().size(), 1);
             if (start >= 2) continue;
-            const QVariantMap one = r.announced.at(0).at(0).toMap()["operations"].toList().at(0).toMap();
+            const QVariantList operations = r.announced.at(0).at(0).toMap()["operations"].toList();
+            QCOMPARE(operations.size(), 1);
+            const QVariantMap one = operations.at(0).toMap();
             QCOMPARE(one["kind"].toString(), "move");
             QCOMPARE(one["unknown"].toInt(), 1);
             QCOMPARE(one["unknownPaths"].toStringList(), QStringList{QDir::toNativeSeparators(rig.file("a.jpg"))});
@@ -229,15 +231,27 @@ private slots:
         QCOMPARE(r.announced.size(), 1);
         QCOMPARE(r.announced.at(0).at(0).toMap()["kept"].toInt(), 2);
     }
+    void aFileThatWasPutBackIsNamed_data() {
+        QTest::addColumn<bool>("finished");
+        QTest::newRow("its program was gone") << false;
+        QTest::newRow("the rename had failed, and so had moving it back") << true;
+    }
     void aFileThatWasPutBackIsNamed() {
+        QFETCH(bool, finished);
         Rig rig;
         writeBytes(rig.file("a.jpg"), "the photo");
         ItemIntent i = rig.intent(Kind::Rename, "a.jpg", "A.jpg");
         i.backupPath = rig.file(".tmp_rename_0a");
-        rig.interrupt(i, [&](Operation&, const ItemIntent& intent) { QVERIFY(QFile::rename(rig.file("a.jpg"), intent.backupPath)); });
+        rig.interrupt(i, [&](Operation& operation, const ItemIntent& intent) {
+            QVERIFY(QFile::rename(rig.file("a.jpg"), intent.backupPath));
+            if (!finished) return;
+            QCOMPARE(operation.recordOutcomes({ItemOutcome{0, Outcome::Failed}}).code, Code::Ok);
+            QCOMPARE(operation.setState(State::Failed).code, Code::Ok);
+        });
         Report r(rig);
         QVERIFY(r.check());
         QCOMPARE(r.announced.size(), 1);
+        QCOMPARE(r.announced.at(0).at(0).toMap()["operations"].toList().size(), finished ? 0 : 1);
         const QVariantList restored = r.announced.at(0).at(0).toMap()["restored"].toList();
         QCOMPARE(restored.size(), 1);
         QCOMPARE(restored.at(0).toMap()["path"].toString(), QDir::toNativeSeparators(rig.file("a.jpg")));
