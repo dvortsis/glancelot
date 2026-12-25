@@ -3,8 +3,12 @@
 #include "glancelot/navigation.hpp"
 #include "link_policy.hpp"
 #include "photo_extensions.hpp"
+#include "sort_keys.hpp"
 #include <algorithm>
 #include <fstream>
+#include <memory>
+#include <mutex>
+#include <numeric>
 #include <string_view>
 #include <unordered_map>
 #ifdef _WIN32
@@ -65,10 +69,11 @@ bool inside(const fs::path& root, const fs::path& path) {
 }
 fs::path absolutePath(const fs::path& p, std::error_code& ec) {
     if (p.empty()) { ec = std::make_error_code(std::errc::invalid_argument); return {}; }
+    if (p.is_absolute()) { ec.clear(); return p.lexically_normal(); } // Windows would drop a dot or a space at the end
     return fs::absolute(p, ec).lexically_normal();
 }
 // Junctions and other reparse points are also excluded, including volume mounts (src/core/link_policy.hpp).
-bool link(const fs::path& p) { return detail::isLink(p); }
+bool link(const fs::path& p, bool* remote = nullptr) { return detail::isLink(p, remote); }
 using detail::safePath;
 struct ScanCancelled {};
 using MetaMap = std::unordered_map<fs::path::string_type, FileMeta>;
@@ -78,10 +83,11 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
     std::vector<fs::path> result;
     if (cancel.stop_requested() || !safePath(directory, cancel)) { enumeration->setFlags(cancel.stop_requested() ? perf::Cancelled : perf::Failed); return result; }
     std::error_code ec;
-    fs::directory_iterator it(directory, fs::directory_options::skip_permission_denied, ec), end;
+    const bool otherForm = detail::ambiguousName(directory);
+    fs::directory_iterator it(detail::systemPath(directory), fs::directory_options::skip_permission_denied, ec), end;
     while (!ec && it != end) {
         if (cancel.stop_requested()) { enumeration->setFlags(perf::Cancelled); return {}; }
-        const auto path = it->path();
+        const auto path = otherForm ? directory / it->path().filename() : it->path(); // never the form the system was given
         const auto status = it->symlink_status(ec);
         bool sameVolume = true;
 #ifndef _WIN32
@@ -91,7 +97,8 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
                 && ::stat(path.c_str(), &childDevice) == 0 && parentDevice.st_dev == childDevice.st_dev;
         }
 #endif
-        if (!ec && sameVolume && !link(path) && (directories ? fs::is_directory(status) :
+        bool remote = false;
+        if (!ec && sameVolume && !link(path, &remote) && (directories ? fs::is_directory(status) :
             (fs::is_regular_file(status) && isSupportedImage(path)))) {
             if (result.size() >= limit) { if (truncated) *truncated = true; break; }
             result.push_back(path);
@@ -100,8 +107,9 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
                 std::error_code sizeError, timeError;
                 const auto size = it->file_size(sizeError);
                 const auto time = it->last_write_time(timeError);
-                (*meta)[path.native()] = FileMeta{sizeError || timeError ? 0 : std::int64_t(time.time_since_epoch().count()),
-                                                  sizeError ? 0 : size, !sizeError && !timeError};
+                auto& listed = (*meta)[path.native()] = FileMeta{sizeError || timeError ? 0 : std::int64_t(time.time_since_epoch().count()),
+                                                                 sizeError ? 0 : size, !sizeError && !timeError};
+                listed.remote = remote;
             }
         }
         ec.clear();
@@ -207,8 +215,10 @@ std::uint64_t shuffleHash(const fs::path& path, std::uint64_t seed) {
 }
 bool sortBefore(const SortSpec& sort, const fs::path& a, const FileMeta& ma, const fs::path& b, const FileMeta& mb) {
     if (sort.key == SortKey::Name) return sort.descending ? naturalLess(b, a) : naturalLess(a, b);
-    // META-ROLES: until packet A2 supplies keys every value is missing, so ties break by natural name in both directions.
-    if (sort.key == SortKey::Captured || sort.key == SortKey::Dimensions) return naturalLess(a, b);
+    if (detail::needsSortKeys(sort.key)) {
+        const auto before = detail::sortKeyBefore(sort, ma, mb);
+        return before ? *before : naturalLess(a, b);
+    }
     int order = 0;
     if (sort.key == SortKey::Shuffle) {
         const auto ha = shuffleHash(a, sort.seed), hb = shuffleHash(b, sort.seed);
@@ -225,14 +235,52 @@ bool sortBefore(const SortSpec& sort, const fs::path& a, const FileMeta& ma, con
 }
 }
 bool fileSortBefore(const SortSpec& sort, const fs::path& a, const FileMeta& ma, const fs::path& b, const FileMeta& mb) { return sortBefore(sort, a, ma, b, mb); }
-std::vector<fs::path> sortedImageFiles(const fs::path& directory, const SortSpec& sort, std::stop_token cancel, std::vector<FileMeta>* meta) {
+namespace {
+struct InstalledReader { std::mutex mutex; std::shared_ptr<const SortKeyReader> reader; };
+InstalledReader& installedReader() {
+    static auto* installed = new InstalledReader; // never destroyed: a worker stuck in the system can outlive static objects
+    return *installed;
+}
+}
+void setDefaultSortKeyReader(SortKeyReader reader) {
+    auto next = reader ? std::make_shared<const SortKeyReader>(std::move(reader)) : nullptr;
+    const std::scoped_lock lock(installedReader().mutex);
+    installedReader().reader = std::move(next);
+}
+bool detail::readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& meta, std::stop_token cancel) {
+    std::shared_ptr<const SortKeyReader> reader;
+    { const std::scoped_lock lock(installedReader().mutex); reader = installedReader().reader; }
+    return !reader || files.empty() || (*reader)(files, meta, cancel);
+}
+std::vector<fs::path> sortedImageFiles(const fs::path& directory, const SortSpec& sort, std::stop_token cancel, std::vector<FileMeta>* meta, bool* partial) {
+    if (partial) *partial = false;
     MetaMap map;
-    const bool needMeta = sort.key == SortKey::Modified || sort.key == SortKey::Size;
+    const bool readKeys = detail::needsSortKeys(sort.key);
+    const bool needMeta = sort.key == SortKey::Modified || sort.key == SortKey::Size || readKeys;
     auto files = entries(directory, false, cancel, static_cast<std::size_t>(-1), nullptr, needMeta ? &map : nullptr);
     if (cancel.stop_requested()) return {};
+    const auto lookup = [&](const fs::path& path) { const auto found = map.find(path.native()); return found == map.end() ? FileMeta{} : found->second; };
+    std::vector<FileMeta> keys; // parallel to files, for the keys a reader supplies
+    if (readKeys) {
+        keys.reserve(files.size());
+        for (const auto& file : files) keys.push_back(lookup(file));
+        const bool complete = detail::readSortKeys(files, keys, cancel);
+        if (cancel.stop_requested()) return {};
+        if (partial) *partial = !complete;
+    }
     perf::ScopedSpan timing(perf::Stage::Sort);
     timing.setBytes(files.size());
-    const auto lookup = [&](const fs::path& path) { const auto found = map.find(path.native()); return found == map.end() ? FileMeta{} : found->second; };
+    if (readKeys) {
+        // entries() returned natural order, so a stable sort by the key alone breaks every tie by natural name.
+        std::vector<std::uint32_t> order(files.size());
+        std::iota(order.begin(), order.end(), 0U);
+        std::stable_sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) { return detail::sortKeyBefore(sort, keys[a], keys[b]).value_or(false); });
+        std::vector<fs::path> sorted;
+        sorted.reserve(files.size());
+        if (meta) { meta->clear(); meta->reserve(files.size()); }
+        for (const auto at : order) { sorted.push_back(std::move(files[at])); if (meta) meta->push_back(keys[at]); }
+        return sorted;
+    }
     if (sort.key == SortKey::Name) {
         // entries() already returns natural order, a strict total order, so descending is exactly its reverse.
         if (sort.descending) std::reverse(files.begin(), files.end());
@@ -254,7 +302,7 @@ FolderListing childFolders(const fs::path& directory, std::stop_token cancel, st
     std::error_code ec;
     // A separate probe without skip_permission_denied distinguishes "cannot list" from "no subfolders".
     if (!safePath(directory, cancel)) { listing.cancelled = cancel.stop_requested(); listing.accessible = false; return listing; }
-    { fs::directory_iterator probe(directory, ec); if (ec) { listing.accessible = false; return listing; } }
+    { fs::directory_iterator probe(detail::systemPath(directory), ec); if (ec) { listing.accessible = false; return listing; } }
     listing.folders = entries(directory, true, cancel, limit, &listing.truncated, nullptr, includeMountedFolders);
     if (cancel.stop_requested()) { listing.folders.clear(); listing.cancelled = true; listing.truncated = false; }
     return listing;
@@ -264,7 +312,7 @@ SubtreeImage firstImageInSubtree(const fs::path& directory, std::stop_token canc
     if (cancel.stop_requested()) return result;
     std::error_code ec;
     if (!safePath(directory, cancel)) { if (!cancel.stop_requested()) result.accessible = false; return result; }
-    { fs::directory_iterator probe(directory, ec); if (ec) { result.accessible = false; return result; } }
+    { fs::directory_iterator probe(detail::systemPath(directory), ec); if (ec) { result.accessible = false; return result; } }
     std::vector<fs::path> pending{directory};
     std::size_t visited = 0;
     bool budgetPruned=false;
@@ -300,7 +348,7 @@ std::optional<fs::path> adjacentFolderImage(const fs::path& rootPath, const fs::
     const auto initial = absolutePath(directory, ec);
     if (ec || !inside(root, initial) || !safePath(root, cancel)) return std::nullopt;
     // A deleted current directory is a valid ordering anchor, but a live link is not.
-    if (fs::exists(initial, ec) && !safePath(initial, cancel)) return std::nullopt;
+    if (fs::exists(detail::systemPath(initial), ec) && !safePath(initial, cancel)) return std::nullopt;
     auto next = adjacentDirectory(root, initial, direction, cancel);
     while (next) {
         if (cancel.stop_requested()) return std::nullopt;
@@ -326,13 +374,13 @@ bool Navigator::open(const fs::path& file, std::error_code& error) {
     if (!safePath(path, cancel_)) {
         if (cancelled()) return false;
         error = std::make_error_code(std::errc::no_such_file_or_directory); return false; }
-    const bool regular = fs::is_regular_file(path, error);
+    const bool regular = fs::is_regular_file(detail::systemPath(path), error);
     if (cancelled()) return false;
     if (!regular) {
         if (!error) error = std::make_error_code(std::errc::invalid_argument);
         return false;
     }
-    std::ifstream readable(path, std::ios::binary);
+    std::ifstream readable(detail::systemPath(path), std::ios::binary);
     if (cancelled()) return false;
     if (!readable) { error = std::make_error_code(std::errc::permission_denied); return false; }
     std::vector<fs::path> files; std::vector<FileMeta> meta;
@@ -368,7 +416,7 @@ bool Navigator::openDirectory(const fs::path& directory, std::error_code& error)
         return false;
     }
     // Do not use skip_permission_denied: an inaccessible folder must not look empty.
-    fs::directory_iterator readable(path,error);
+    fs::directory_iterator readable(detail::systemPath(path),error);
     if(error||cancelled())return false;
     std::vector<fs::path> files; std::vector<FileMeta> meta;
     list(path,files,meta);
@@ -384,7 +432,7 @@ bool Navigator::setRoot(const fs::path& root) {
     if (state_.directory.empty() || cancel_.stop_requested()) return false;
     std::error_code ec;
     const auto path = absolutePath(root, ec);
-    if (ec || !inside(path, state_.root) || !safePath(path, cancel_) || !fs::is_directory(path, ec) || ec || cancel_.stop_requested()) return false;
+    if (ec || !inside(path, state_.root) || !safePath(path, cancel_) || !fs::is_directory(detail::systemPath(path), ec) || ec || cancel_.stop_requested()) return false;
     state_.root = path;
     ++state_.generation;
     return true;
@@ -455,7 +503,9 @@ void Navigator::refresh() {
     ++state_.generation;
 }
 void Navigator::list(const fs::path& directory, std::vector<fs::path>& files, std::vector<FileMeta>& meta) {
-    files = sortedImageFiles(directory, sort_, cancel_, &meta);
+    bool partial = false;
+    files = sortedImageFiles(directory, sort_, cancel_, &meta, &partial);
+    if (!cancel_.stop_requested()) sortPartial_ = partial;
 }
 void Navigator::setSort(const SortSpec& sort) {
     if (sort == sort_) return;

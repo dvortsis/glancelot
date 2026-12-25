@@ -1,4 +1,5 @@
 #include "glancelot/copy_move_service.hpp"
+#include "name_guard.hpp"
 #include "asset_group_internal.hpp"
 #include "numbered_name.hpp"
 #include "copy_safety.hpp"
@@ -932,6 +933,8 @@ bool renameNoReplace(const QString& from, const QString& to, int* osError) {
     int ignored = 0;
     int& failed = osError ? *osError : ignored;
 #ifdef Q_OS_WIN
+    failed = ERROR_INVALID_NAME;
+    if (name_guard::ambiguous({from, to})) return false;
     failed = ERROR_ACCESS_DENIED;
     if (injectFault(FaultPoint::BeforeRename, to, 0)) return false;
     // No flags: neither replaces an existing name nor copies to another volume.
@@ -968,6 +971,7 @@ bool renameNoReplace(const QString& from, const QString& to, int* osError) {
 }
 
 bool createNewFolder(const QString& path) {
+    if (name_guard::ambiguous({path})) return false;
     injectFault(FaultPoint::BeforeCreateFolder, path, 0);
 #ifdef Q_OS_WIN
     return CreateDirectoryW(winPath(path).c_str(), nullptr) != 0;
@@ -1006,6 +1010,7 @@ HoldResult holdAndReplace(const QString& replacement, const QString& target, con
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error,
                            bool* originalDisplaced, const QString& chosenBackup) {
     if (originalDisplaced) *originalDisplaced = false;
+    if (const QString why = name_guard::refusal({replacementPath, targetPath}); !why.isEmpty()) { if (error) *error = why; return false; }
     if (injectFault(FaultPoint::Replace, targetPath, 0)) {
         if (error) *error = QStringLiteral("injected replace failure");
         return false;
@@ -1360,6 +1365,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
     for (std::size_t i = 0; i < expansion.included.size(); ++i) {
         if (stopped()) return plan;
         const assets::Planned& planned = expansion.included[i];
+        if (name_guard::ambiguous({displayPath(planned.member.path), destinationDir})) { rejected.append(rejection(planned.member.path, QStringLiteral("unsupportedPath"))); continue; }
         std::error_code error;
         const auto snapshot = snapshotTarget(planned.member.path, error);
         if (error) { rejected.append(rejection(planned.member.path, QStringLiteral("inaccessible"))); continue; }
@@ -1923,6 +1929,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }, Qt::QueuedConnection);
                 return false;
             };
+            if (name_guard::ambiguous({src, destPath})) return fail(QStringLiteral("UnsupportedPath: ") + name_guard::text());
             const auto skip = [&] {
                 settle(journal::Outcome::Skipped);
                 state->completedItems.fetch_add(1);

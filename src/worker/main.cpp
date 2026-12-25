@@ -20,8 +20,10 @@
 #include <optional>
 #include <QDateTime>
 #include "../app/fs_source_token.hpp"
+#include "../app/gif_clear_pixels.hpp"
 #include "../app/hdr_color_range.hpp"
 #include "../app/image_formats.hpp"
+#include "../app/shared_file_read.hpp"
 #include "../app/transfer_segment.hpp"
 #include "decode_protocol.hpp"
 #ifdef Q_OS_WIN
@@ -44,20 +46,7 @@ int fail(const QString& message) { reply({{"phase", "error"}, {"error", message}
 int failDecode(const QString& path, const fs_watch::Revision& initial, const QString& message) {
     return fail(initial.known && initial != fs_watch::probe(fs_watch::native(path)) ? "Source revision changed while decoding; retry when the writer finishes." : message);
 }
-bool openShared(QFile& file, const QString& path) {
-#ifdef Q_OS_WIN
-    HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) return false;
-    const int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY);
-    if (descriptor == -1) { CloseHandle(handle); return false; }
-    if (!file.open(descriptor, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) { _close(descriptor); return false; }
-    return true;
-#else
-    file.setFileName(path);
-    return file.open(QIODevice::ReadOnly);
-#endif
-}
+using glancelot::detail::openSharedRead;
 
 // Thumbnail server protocol. Requests: one JSON line {"id":N,"path":"...","edge":E} on stdin.
 // Replies on stdout: {"id":N,"phase":"error","error":"..."} or {"id":N,"phase":"thumb","width":W,"height":H,"bytes":B}
@@ -113,7 +102,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     const qint64 initialSize = initialInfo.size();
     const QDateTime initialModified = initialInfo.lastModified();
     QFile source;
-    if (!openShared(source, path)) { error = "Cannot read this file."; return {}; }
+    if (!openSharedRead(source, path)) { error = "Cannot read this file."; return {}; }
     QImageReader reader;
     reader.setAutoTransform(true);
     if (!glancelot::detail::selectFormat(reader, source)) { error = "Unsupported format for thumbnails."; return {}; }
@@ -124,7 +113,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
     if (factor < 1.0)
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
-    QImage image = glancelot::detail::readImage(reader);
+    QImage image = glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader));
     source.close();
     const QFileInfo after(path);
     if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) { error = "File changed while decoding."; return {}; }
@@ -258,7 +247,7 @@ int decodePhoto(const PhotoRequest& requested) {
         if (!extracted.success) return fail("RAW preview extraction failed: " + extracted.error);
         preview.setData(extracted.jpegData);
         if (!preview.open(QIODevice::ReadOnly)) return fail("Cannot open preview data buffer.");
-    } else if (!openShared(file, path)) return fail("Cannot read this file. Check that it exists and is accessible.");
+    } else if (!openSharedRead(file, path)) return fail("Cannot read this file. Check that it exists and is accessible.");
     QIODevice& source = raw ? static_cast<QIODevice&>(preview) : file;
 
     QImageReader::setAllocationLimit(256);
@@ -312,7 +301,7 @@ int decodePhoto(const PhotoRequest& requested) {
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
     if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
-    QImage image = raw ? reader.read() : glancelot::detail::readImage(reader);
+    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader));
     source.close();
     if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
     if (!raw) {

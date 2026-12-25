@@ -1,5 +1,6 @@
 #include "operation_journal_internal.hpp"
 #include "copy_safety.hpp"
+#include "name_guard.hpp"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -97,6 +98,7 @@ int renameNoReplace(const QString& from, const QString& to) {
 #endif
 // Never replaces what stands at `to`, whenever it appeared, and never copies.
 Moved moveBack(const QString& from, const QString& to, bool folder, QString* error) {
+    if (name_guard::ambiguous({from, to})) { *error = name_guard::text(); return Moved::Failed; }
     if (hook(Point::MoveBack, from)) { *error = QStringLiteral("access denied"); return Moved::Failed; }
 #ifdef Q_OS_WIN
     (void)folder;
@@ -889,6 +891,7 @@ Status OperationJournal::restoreBackup(OperationId operation, quint32 index) {
 Status OperationJournal::saveCopy(OperationId operation, quint32 index, const QString& path) const {
     const Core& core = *d->core;
     const auto fail = [](Code code, const QString& why) { return Status{code, why}; };
+    if (const QString why = name_guard::refusal({path}); !why.isEmpty()) return fail(Code::Conflict, why);
     if (!QDir::isAbsolutePath(path) || folderOf(path).compare(core.dir, Qt::CaseInsensitive) == 0) return fail(Code::Conflict, QStringLiteral("choose another folder"));
     QFile from(core.preimagePath(operation.value, index)), to(copy_safety::temporaryPathFor(path));
     if (!from.open(QIODevice::ReadOnly)) return fail(from.exists() ? Code::Unwritable : Code::Conflict, QStringLiteral("the kept copy can't be read"));

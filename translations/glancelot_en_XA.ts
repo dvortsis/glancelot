@@ -185,6 +185,10 @@
         <translation>[thé shéll fîlé õpéràtîõñ îs ûñàvàîlàblé õñ thîs thréàd]</translation>
     </message>
     <message>
+        <source>Windows found a different item under this name</source>
+        <translation>[Wîñdõws fõûñd à dîfféréñt îtém ûñdér thîs ñàmé]</translation>
+    </message>
+    <message>
         <source>the Recycle Bin cannot take this item (no Recycle Bin on this drive, or the item is too large)</source>
         <translation>[thé Réçýçlé Bîñ çàññõt tàké thîs îtém (ñõ Réçýçlé Bîñ õñ thîs drîvé, õr thé îtém îs tõõ làrgé)]</translation>
     </message>
@@ -364,6 +368,10 @@
     <message>
         <source>That folder doesn&apos;t exist. Choose another location.</source>
         <translation>[Thàt fõldér dõésñ&apos;t éxîst. Çhõõsé àñõthér lõçàtîõñ.]</translation>
+    </message>
+    <message>
+        <source>A name in that path ends in a dot or a space. Choose another location or name.</source>
+        <translation>[À ñàmé îñ thàt pàth éñds îñ à dõt õr à spàçé. Çhõõsé àñõthér lõçàtîõñ õr ñàmé.]</translation>
     </message>
     <message>
         <source>“%1” already exists and isn&apos;t a .csv or .txt file, so it can&apos;t be replaced. Choose another name.</source>
@@ -588,6 +596,13 @@
     <message>
         <source>Nothing could be exported, so “%1” was not created.</source>
         <translation>[Ñõthîñg çõûld bé éxpõrtéd, sõ “%1” wàs ñõt çréàtéd.]</translation>
+    </message>
+</context>
+<context>
+    <name>Files</name>
+    <message>
+        <source>A name in this path ends in a dot or a space, and Windows can mix it up with another one. Rename it with the app or system that made it, then try again.</source>
+        <translation>[À ñàmé îñ thîs pàth éñds îñ à dõt õr à spàçé, àñd Wîñdõws çàñ mîx ît ûp wîth àñõthér õñé. Réñàmé ît wîth thé àpp õr sýstém thàt màdé ît, théñ trý àgàîñ.]</translation>
     </message>
 </context>
 <context>
@@ -885,6 +900,10 @@
         <translation>[Ñàmé]</translation>
     </message>
     <message>
+        <source>Date modified</source>
+        <translation>[Dàté mõdîfîéd]</translation>
+    </message>
+    <message>
         <source>Date</source>
         <translation>[Dàté]</translation>
     </message>
@@ -895,6 +914,14 @@
     <message>
         <source>Shuffle</source>
         <translation>[Shûfflé]</translation>
+    </message>
+    <message>
+        <source>Date taken</source>
+        <translation>[Dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>[Dîméñsîõñs]</translation>
     </message>
     <message>
         <source>Folder %1</source>
@@ -1169,6 +1196,14 @@
     <message>
         <source>shuffle</source>
         <translation>[shûfflé]</translation>
+    </message>
+    <message>
+        <source>date taken</source>
+        <translation>[dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>dimensions</source>
+        <translation>[dîméñsîõñs]</translation>
     </message>
     <message>
         <source>File order: %1, descending</source>
@@ -1966,6 +2001,14 @@
         <source>Glancelot opens %1 files.</source>
         <translation>[Glàñçélõt õpéñs %1 fîlés.]</translation>
     </message>
+    <message>
+        <source>Sorting by dimensions…</source>
+        <translation>[Sõrtîñg bý dîméñsîõñs…]</translation>
+    </message>
+    <message>
+        <source>Sorting by date taken…</source>
+        <translation>[Sõrtîñg bý dàté tàkéñ…]</translation>
+    </message>
 </context>
 <context>
     <name>Rename</name>
@@ -2531,12 +2574,20 @@
         <translation>[Ñàmé]</translation>
     </message>
     <message>
+        <source>Date taken</source>
+        <translation>[Dàté tàkéñ]</translation>
+    </message>
+    <message>
         <source>Date modified</source>
         <translation>[Dàté mõdîfîéd]</translation>
     </message>
     <message>
         <source>Size</source>
         <translation>[Sîzé]</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>[Dîméñsîõñs]</translation>
     </message>
     <message>
         <source>Shuffle</source>
@@ -2971,6 +3022,18 @@
         <source>%1 and %2</source>
         <translation>[%1 àñd %2]</translation>
     </message>
+    <message>
+        <source>date taken</source>
+        <translation>[dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>dimensions</source>
+        <translation>[dîméñsîõñs]</translation>
+    </message>
+    <message>
+        <source>date modified</source>
+        <translation>[dàté mõdîfîéd]</translation>
+    </message>
 </context>
 <context>
     <name>Theme</name>
@@ -3259,6 +3322,10 @@
     <message>
         <source>A folder can&apos;t be copied or moved into itself.</source>
         <translation>[À fõldér çàñ&apos;t bé çõpîéd õr mõvéd îñtõ îtsélf.]</translation>
+    </message>
+    <message>
+        <source>A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again.</source>
+        <translation>[À ñàmé îñ îts pàth õr thé déstîñàtîõñ éñds îñ à dõt õr à spàçé. Réñàmé ît wîth thé àpp õr sýstém thàt màdé ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It&apos;s a link to something that no longer exists, so it was skipped.</source>
