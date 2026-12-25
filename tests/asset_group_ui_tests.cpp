@@ -551,16 +551,16 @@ private slots:
     // The review of round 5, B-2, from the service to the dialog.
     void anOriginalThatIsGoneIsNotSaidToBeWhereItWas() {
         Scene scene;
-        const QString source = scene.touch("a.jpg", QByteArray(100000, 'x')), copy = scene.target.filePath("a.jpg");
+        const QString source = scene.touch("a.jpg", QByteArray(100000, 'x'));
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
         std::atomic<bool> failed{false};
-        copy_safety::setFaultHookForTesting([&failed, source, copy](copy_safety::FaultPoint point, const QString& path, qint64 bytes) {
+        copy_safety::setFaultHookForTesting([&failed, source](copy_safety::FaultPoint point, const QString& path, qint64 bytes) {
             using copy_safety::FaultPoint;
             if (point == FaultPoint::Read && bytes > 0) { failed = true; return true; }
             if (failed && point == FaultPoint::ReadState && path == source) QFile::remove(source);
-            return point == FaultPoint::BeforeRename || (failed && point == FaultPoint::ReadState && path == copy);
+            return point == FaultPoint::BeforeRename || point == FaultPoint::RemovePartial;
         });
         startPaste(h, {source}, scene.target.path(), "markCut");
         waitForResults(h);
@@ -569,7 +569,9 @@ private slots:
         QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.path()))), qPrintable(shown));
         QVERIFY2(!shown.contains("still where they were"), qPrintable(shown));
         QVERIFY(shown.contains("1 item wasn't moved"));
-        QVERIFY(!QFile::exists(source) && QFile::exists(copy));
+        // What is left has a temporary name, never the photo's.
+        QVERIFY(!QFile::exists(source) && !QFile::exists(scene.target.filePath("a.jpg")));
+        QCOMPARE(QDir(scene.target.path()).entryList({".~gl*.tmp"}, QDir::Files | QDir::Hidden | QDir::System).size(), 1);
     }
     // SAFETY-02: a name with tags in it shows as it is, everywhere these dialogs show one.
     void namesWithTagsShowAsTyped() {
