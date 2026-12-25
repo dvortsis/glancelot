@@ -27,25 +27,38 @@ namespace glancelot::detail {
 
 // For tests. Change them only while no animation is open.
 struct AnimationTestHooks {
-    static inline std::atomic<qint64> memoryLimit{0};      // in place of animationMemoryLimit, if not 0
+    static inline std::atomic<qint64> memoryLimit{0};      // in place of the PC's own figures, if not 0
+    static inline std::atomic<qint64> wholeLimit{0};       // with memoryLimit, for an animation that fits as a whole
     static inline std::atomic<qint64> mostBytes{0};        // the most that any animation has kept
     static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting
 };
 
-// What the pictures of one animation may take: 256 MB, which is 32 of 1920 x 1080 pixels; less on a PC with less than
-// 8 GB of memory or with little of it free, but at least 64 MB.
-inline qint64 animationMemoryLimit() {
-    if (const qint64 limit = AnimationTestHooks::memoryLimit) return limit;
-    constexpr qint64 least = qint64(64) << 20, most = qint64(256) << 20;
-    qint64 room = most;
+// What the pictures of one animation may take, in bytes.
+struct AnimationMemory {
+    qint64 window; // for those around the shown one: 256 MB, which is 32 of 1920 x 1080 pixels
+    qint64 whole;  // for an animation that fits in it as a whole, so that it is read only once
+};
+
+// Less on a PC with less than 8 GB of memory or with little of it free, but at least 64 MB. A whole animation gets 512 MB
+// on a PC with 16 GB, of which the system reports a little less. Available is 0 if it isn't known.
+inline AnimationMemory animationMemory(quint64 physical, quint64 available) {
+    constexpr quint64 MB = quint64(1) << 20;
+    const quint64 room = (std::min)(physical / 32, available ? available / 4 : physical);
+    const qint64 window = qint64(std::clamp(room, 64 * MB, 256 * MB));
+    const bool large = physical >= 15 * 1024 * MB && (!available || available / 4 >= 512 * MB);
+    return {window, large ? qint64(512 * MB) : window};
+}
+
+inline AnimationMemory animationMemory() {
+    if (const qint64 limit = AnimationTestHooks::memoryLimit) return {limit, (std::max)(limit, qint64(AnimationTestHooks::wholeLimit))};
 #ifdef Q_OS_WIN
     MEMORYSTATUSEX status{};
     status.dwLength = sizeof(status);
-    if (GlobalMemoryStatusEx(&status)) room = qint64((std::min)(status.ullTotalPhys / 32, status.ullAvailPhys / 4));
+    if (GlobalMemoryStatusEx(&status)) return animationMemory(status.ullTotalPhys, status.ullAvailPhys);
 #else
-    if (const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE); pages > 0 && size > 0) room = qint64(pages) * size / 32;
+    if (const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE); pages > 0 && size > 0) return animationMemory(quint64(pages) * quint64(size), 0);
 #endif
-    return std::clamp(room, least, most);
+    return animationMemory(0, 0);
 }
 
 // The file for the reader. Every read fails once the animation is closed, which ends a long one early. Between reads the
@@ -182,6 +195,8 @@ public:
     AnimationStream(QThreadPool& pool, QString path, bool loop, std::function<void()> notify)
         : m_pool(pool), m_path(std::move(path)), m_notify(std::move(notify)), m_loop(loop) {}
 
+    ~AnimationStream() { giveBack(); }
+
     void start() {
         QMutexLocker lock(&m_mutex);
         wake();
@@ -192,8 +207,10 @@ public:
         m_pool.start([self = shared_from_this()] {
             self->m_reading.reset();
             QMutexLocker lock(&self->m_mutex);
-            const auto gone = std::exchange(self->m_pictures, {});
+            auto gone = std::exchange(self->m_pictures, {});
             lock.unlock();
+            gone.clear();
+            self->giveBack();
         });
     }
     State state() {
@@ -246,13 +263,25 @@ private:
         return wraps() && qAbs(distance) < m_count ? int((number + m_count) % m_count) : -1;
     }
     // How many pictures may be kept: at least the one shown and, in an animation, the next two.
-    qint64 room() const { return (std::max)(qint64(m_animated ? 3 : 1), m_limit / (std::max)(qint64(1), m_largest)); }
+    qint64 room() const { return (std::max)(qint64(m_animated ? 3 : 1), m_memory.window / (std::max)(qint64(1), m_largest)); }
+    // More than the window, for an animation that then never has to be read again. While the number of pictures isn't
+    // known, those read so far count. Only one animation at a time gets it, so that several windows don't add up.
+    void chooseWhole() {
+        const qint64 needed = m_largest * (m_counted ? m_count : qint64(m_pictures.size()) + 1);
+        const void* nobody = nullptr;
+        m_whole = m_animated && needed > m_memory.window && needed <= m_memory.whole && (s_whole == this || s_whole.compare_exchange_strong(nobody, this));
+        if (!m_whole) giveBack();
+    }
+    void giveBack() {
+        const void* self = this;
+        s_whole.compare_exchange_strong(self, nullptr);
+    }
     bool allFit() const { return m_counted && room() >= m_count; }
     int around() const { return int((std::min)(room() - 1, qint64(1) << 20)); }
     int behind() const { return (std::max)(around() > 2 ? 1 : 0, around() * (m_back ? 3 : 1) / 4); }
     int ahead() const { return allFit() ? m_count - 1 : around() - behind(); }
     bool kept(int number) const {
-        if (allFit()) return true;
+        if (m_whole || allFit()) return true;
         const qint64 distance = qint64(number) - m_focus;
         if (distance >= -behind() && distance <= ahead()) return true;
         if (!wraps()) return false;
@@ -357,7 +386,7 @@ private:
                 counted = true;
             }
         }
-        const qint64 limit = animationMemoryLimit();
+        const AnimationMemory memory = animationMemory();
         QMutexLocker lock(&m_mutex);
         m_opened = true;
         m_still = !several;
@@ -365,7 +394,7 @@ private:
         m_animated = !pages;
         m_counted = counted;
         m_count = count;
-        m_limit = limit;
+        m_memory = memory;
     }
     void count() {
         if ((!m_reading || m_reading->file.failed()) && !open()) return stopReading();
@@ -415,6 +444,7 @@ private:
             m_largest = (std::max)(m_largest, qint64(picture.image.sizeInBytes()));
             m_pictures.insert_or_assign(number, std::move(picture));
         }
+        chooseWhole();
         qint64 bytes = 0;
         for (auto at = m_pictures.begin(); at != m_pictures.end();) {
             if (kept(at->first)) {
@@ -444,6 +474,8 @@ private:
         tell(lock);
     }
 
+    static inline std::atomic<const void*> s_whole{nullptr}; // the animation that has more than its window
+
     QThreadPool& m_pool;
     const QString m_path;
     const std::function<void()> m_notify;
@@ -458,8 +490,9 @@ private:
     std::map<int, AnimationPicture> m_pictures;
     QSet<int> m_unreadable;
     int m_focus = 0, m_count = 0;
-    qint64 m_limit = 0, m_largest = 0;
-    bool m_loop, m_back = false, m_pages = false, m_animated = false, m_counted = false;
+    AnimationMemory m_memory{};
+    qint64 m_largest = 0;
+    bool m_whole = false, m_loop, m_back = false, m_pages = false, m_animated = false, m_counted = false;
     bool m_running = false, m_filling = true, m_opened = false, m_begun = false, m_still = false, m_broken = false, m_settled = false, m_notified = false, m_countNext = false;
 };
 
