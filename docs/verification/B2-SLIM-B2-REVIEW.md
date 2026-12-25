@@ -1,6 +1,6 @@
 # B2-SLIM-B2 review: the services follow the operation journal (PR 106)
 
-**Verdict: CHANGES REQUIRED.** The review isn't finished: error injection, timings and the Linux crash (finding 6) are still open.
+**Verdict: CHANGES REQUIRED.** The review isn't finished: error injection at every step, timings and five mutations are still open.
 
 - Head: `0b6372b485614eb86bf6dc35440592da2deae177` (`claude/b2-slim-b2`)
 - Base: tree `0d3dc94016dfc5fa95f33120bf7ccff5b6c3f1a6`, from `git merge-tree --write-tree f8eb9f72 0b60bfa4`. Part 1 (`f8eb9f72`) is approved separately.
@@ -66,9 +66,22 @@ replaceInPlace=1 | a.xmp='rating=4'   (the other program's content is gone)
 
 Fix (lead decision): never overwrite a file that appeared meanwhile.
 
-### 6. Hosted Linux: `asset_group_ui` crashed twice
+### 6. The plan signals hand out a reference to state that a receiver can free (use after free)
 
-`linux-viewer` on this head: 96 of 97 passed. `asset_group_ui` ended with "Subprocess aborted", and with a segmentation fault on the retry. The cause is being looked for.
+`CopyMoveService::planTransfer` ends with `emit transferPlanReady(id, d->ready->summary)`. Main passed a local copy. A receiver may answer by withdrawing or confirming the plan, which destroys `d->ready`; the next receiver then reads freed memory.
+
+Hosted Linux on this head: 96 of 97 passed. `asset_group_ui` crashed twice, both times in `movingWithinOneFolderIsANoticeNotADialog` ("malloc_consolidate(): unaligned fastbin chunk detected", then a segmentation fault). In that test `TransferFlow.qml` answers the signal with `discardPlan()`, and the test's `QSignalSpy` is the next receiver. Seven earlier Linux jobs passed the test, one of them on part 1's head.
+
+Reproduction (tried, Windows, MSVC address sanitizer): connect one receiver to `transferPlanReady` that calls `planTransfer` with an empty list, and a `QSignalSpy` after it. The same works for `renamePlanReady` and `planRename`.
+
+```
+transfer: heap-use-after-free, freed by planTransfer, called from the emit at copy_move_service.cpp:1498
+rename:   heap-use-after-free, freed by planRename, called from the emit at mutation_service.cpp:313
+```
+
+The app has one receiver per signal, the QML flow, so users probably don't meet it today.
+
+Fix: emit a local copy in all five places: `copy_move_service.cpp` 1498 and 1542, `mutation_service.cpp` 313 and 344, `file_operation_service.cpp` 434 (1542, 344 and 434 are from reading). Add a test in which the first receiver withdraws the plan and a second one reads the argument.
 
 ## Decided
 
