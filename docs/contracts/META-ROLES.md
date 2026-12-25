@@ -150,11 +150,11 @@ MetaKeys readMetaKeys(const QString& path, std::stop_token cancel);
 
 ## Threading, fencing and bounds
 
-- **GUI thread:** `DirectoryEntryModel` and its role storage. `data()` never reads a file. It returns what is stored for the row, or undefined plus `metaState`.
+- **GUI thread:** `DirectoryEntryModel`. `data()` never reads a file. It returns what the cache has for the row, or undefined plus `metaState`.
 - **Workers:** the display path uses a second `QThreadPool` in the model, separate from the listing pool (`kMaxConcurrentListings`, `directory_entry_model.cpp:27`), with at most `IoScheduler::maxConcurrentBackgroundWorkers(directory)` threads and never more than 2. The order path's readers have a pool of their own. A choice of a new order waits for them away from the navigation worker. Each file read is admitted through `glancelot::detail::admitIoJob(JobPriority::Metadata, kMaxReadBytes, path)` (`src/app/io_job_lease.hpp`). `tryAdmit` refuses non-foreground work while the background slots are busy, so a worker pass waits for admission with cancellation, and that wait counts against the folder budget. One header is read at a time in the whole process, so on storage with two background slots one stays free for thumbnails.
 - **Fencing:**
   - each `requestMetadata` call increments `metaGeneration`;
-  - `setDirectory`, `setActive(false)`, `setSort`, `setIncludeHidden` and a listing apply all increment it and request a stop;
+  - `setDirectory`, `setActive(false)` and a listing apply all increment it and request a stop;
   - a display-path result is applied only when its `metaGeneration` and listing `generation` both match (a key-pass result needs only the listing `generation`, so scrolling can't discard the pass), and only to the row found by **path key** at apply time, never by the row index captured at request time;
   - a result whose (size, modified) differs from the row's is discarded, and the row returns to `unrequested`.
 - **Bounds:**
@@ -251,7 +251,9 @@ Decided by the lead after a measurement: on an SSD, files that were never opened
    - Once its content is here, the next listing has it read. What was read before the content went away stays valid, also after F5.
    - `remote` isn't part of a file's revision or of the cache key. A file that changes only this hasn't changed.
    - Elsewhere than on Windows `remote` is always false: there is no common mark for such files, so they are read like any other.
-8. **A hung read** gives its scheduler slot back after 2 s. A drive with two such reads gets no more until one returns; other drives go on.
+8. **Role values live only in `MetadataKeyCache`**, not in the model as well. So a row can return to `unrequested` without a signal, when the cache is cleared or its bound pushes the row out. Whoever clears the cache refreshes the grid, and a feature that needs every row calls `requestAllMetadata` again after a new listing.
+9. `setSort` and `setIncludeHidden` don't stop the window's reads. Results are found by path and revision, so an old one can't land on a wrong row. Leaving the folder, hiding the grid and a newer window do stop them.
+10. **A hung read** gives its scheduler slot back after 2 s. A drive with two such reads gets no more until one returns; other drives go on.
 
 ## Not covered
 

@@ -430,6 +430,7 @@ private slots:
             QVERIFY(!readSortKeys(files, meta, {}));
         }
         QVERIFY(sortKeysShown(folder.path));
+        QVERIFY(!sortKeysShown(elsewhere.path + "/0")); QVERIFY(sortKeysShown(elsewhere.path + "/2")); // the records nobody uses are bounded
         QCOMPARE(folder.sorted(kCaptured), namesOf(grid.model)); QCOMPARE(gate.reads(), 3); // no new pass
     }
     void aRefreshReadsTheFolderAgain() {
