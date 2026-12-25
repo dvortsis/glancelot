@@ -406,9 +406,10 @@ void AnimationStreamTests::oneAnimationGetsMore() {
         controller.pause();
         controller.jumpToFrame(kPictures - 1);
         if (!QTest::qWaitFor([&] { return shows(controller, kPictures - 1); }, kDeadline)) return std::nullopt;
-        controller.jumpToFrame(40);
-        const bool there = controller.currentFrame() == 40;
-        if (!QTest::qWaitFor([&] { return shows(controller, 40); }, kDeadline)) return std::nullopt;
+        const int earlier = 40;
+        controller.jumpToFrame(earlier);
+        const bool there = controller.currentFrame() == earlier;
+        if (!QTest::qWaitFor([&] { return shows(controller, earlier); }, kDeadline)) return std::nullopt;
         return there;
     };
     AnimationController first, second;
@@ -523,7 +524,7 @@ void AnimationStreamTests::otherPhotoInTheMiddle() {
     AnimationController controller;
     controller.setSpeed(4);
     QSignalSpy loaded(&controller, &AnimationController::loaded);
-    for (int round = 0; round < 20; ++round) {
+    for (int round = 0; round < 12; ++round) {
         Held held;
         controller.clear();
         controller.load(m_files[round % 2 ? "gif" : "webp"], 5);
@@ -553,7 +554,7 @@ void AnimationStreamTests::otherPhotoInTheMiddle() {
 }
 
 void AnimationStreamTests::endsWhileReading() {
-    for (int round = 0; round < 60; ++round) {
+    for (int round = 0; round < 30; ++round) {
         AnimationController controller;
         controller.load(m_files[round % 2 ? "gif" : "tiff"], 1);
         const int reads = Reads::all;

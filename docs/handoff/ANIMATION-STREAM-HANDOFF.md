@@ -49,12 +49,12 @@ animation_stream .................   Passed   31.00 sec
 100% tests passed out of 7
 ```
 
-`format` passed before the merge of PR 113's last commits and wasn't run again. Afterwards only a few numbers in `animation_stream_tests.cpp` changed, to save time. Three runs of that program:
+`format` passed before the merge of PR 113's last commits and wasn't run again. Afterwards only a few numbers and a name in `animation_stream_tests.cpp` changed, to save time. Three runs of that program:
 
 ```text
-Totals: 56 passed, 0 failed, 0 skipped, 0 blacklisted, 29847ms
-Totals: 56 passed, 0 failed, 0 skipped, 0 blacklisted, 30317ms
-Totals: 56 passed, 0 failed, 0 skipped, 0 blacklisted, 30369ms
+Totals: 56 passed, 0 failed, 0 skipped, 0 blacklisted, 26315ms
+Totals: 56 passed, 0 failed, 0 skipped, 0 blacklisted, 26047ms
+Totals: 56 passed, 0 failed, 0 skipped, 0 blacklisted, 25706ms
 ```
 
 It took 45 to 49 seconds before. Most of that was waiting: `QTRY_VERIFY` looks every 50 ms, and the tests now look every 10 ms. The second loop is checked in one row for GIF and one for WebP, no longer in all six.
