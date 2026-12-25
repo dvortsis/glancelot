@@ -659,7 +659,8 @@ private slots:
         gate.onRead([&](const QString& path) { if (path.endsWith("p3.jpg") && gate.pathsUnlocked() <= 6) folder.add("p3.jpg", day(28), QSize(4321, 5)); });
         Grid grid(folder.path, "name"); QVERIFY(grid.settle());
         grid.model.requestMetadata(0, 5);
-        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 5, kWait); QCOMPARE(gate.reads(), 6);
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 5, kWait);
+        QCOMPARE(gate.reads(), 6);
         QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait); QCoreApplication::processEvents();
         QVERIFY(state(grid.model, 2) != "ready"); QVERIFY(!grid.model.data(grid.model.index(2), DirectoryEntryModel::PixelWidthRole).isValid());
         gate.onRead({});
