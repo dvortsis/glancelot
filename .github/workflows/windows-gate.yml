@@ -21,6 +21,10 @@ on:
         description: Run the Docker part on the Linux gate runner (docs/CI-GATE-LINUX-VM.md)
         type: boolean
         default: false
+      windows_vm:
+        description: Run the Windows part on the virtual machine's runner (label glancelot-gate-vm)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -94,7 +98,8 @@ jobs:
 
   gate:
     name: lead-windows-gate (authoritative)
-    runs-on: [self-hosted, windows, glancelot-gate]
+    # The virtual machine's runner has a label of its own, so no gate reaches it before it is switched on.
+    runs-on: [self-hosted, windows, "${{ (vars.GLANCELOT_WINDOWS_VM_GATE == 'true' || inputs.windows_vm == true) && 'glancelot-gate-vm' || 'glancelot-gate' }}"]
     timeout-minutes: 240
     env:
       GATE_SHA: ${{ github.sha }}
