@@ -370,6 +370,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
   include(cmake/DockerStartTests.cmake) # DOCKER-START
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
+  include(cmake/MetaRolesTests.cmake) # A2; also adds src/app/metadata_keys.cpp to glancelot_platform
   include(cmake/FormatGapsTests.cmake) # FORMAT-GAPS
   include(cmake/OpenFilterTests.cmake) # OPEN-FILTER-STRINGS
   include(cmake/CommandListTests.cmake) # COMMAND-LIST-ENTER

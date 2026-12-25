@@ -1,5 +1,6 @@
 #include "glancelot/directory_listing.hpp"
 #include "link_policy.hpp"
+#include "sort_keys.hpp"
 #include "glancelot/perf_trace.hpp"
 #include <optional>
 #include <algorithm>
@@ -77,6 +78,7 @@ DirectoryListing listDirectory(const fs::path& directory, const SortSpec& sort, 
         // FILETIME ticks are file_clock ticks on MSVC, so ordering matches Navigator's metadata exactly.
         entry.meta = FileMeta{std::int64_t((std::uint64_t(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime),
                               std::uintmax_t((std::uint64_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow), true};
+        entry.meta.remote = detail::contentIsRemote(attributes);
         if (!admit(std::move(entry))) break;
     } while (FindNextFileW(find, &data));
     const DWORD enumerationError = GetLastError();
@@ -119,6 +121,22 @@ DirectoryListing listDirectory(const fs::path& directory, const SortSpec& sort, 
     }
 #endif
     timing->setBytes(entries.size()); timing.reset();
+    if (detail::needsSortKeys(sort.key)) {
+        std::vector<fs::path> images; std::vector<FileMeta> meta; std::vector<std::size_t> at;
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            if (entries[i].kind == EntryKind::Image) at.push_back(i);
+        // In natural name order, as traversal passes them: when the reading ends early, it decides which photos have a place.
+        try {
+            std::sort(at.begin(), at.end(), [&](std::size_t a, std::size_t b) {
+                if (cancel.stop_requested()) throw Cancelled{};
+                return naturalLess(entries[a].path, entries[b].path);
+            });
+        } catch (const Cancelled&) { return cancelled(); }
+        images.reserve(at.size()); meta.reserve(at.size());
+        for (const auto i : at) { images.push_back(entries[i].path); meta.push_back(entries[i].meta); }
+        result.sortPartial = !detail::readSortKeys(images, meta, cancel);
+        for (std::size_t i = 0; i < at.size(); ++i) entries[at[i]].meta = meta[i];
+    }
     if (!finish(entries, sort, cancel)) return cancelled();
     return result;
 }
