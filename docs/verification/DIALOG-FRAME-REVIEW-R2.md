@@ -1,11 +1,58 @@
 # DIALOG-FRAME review, round 2: PR 103
 
-**Verdict: CHANGES REQUIRED.** Two new blocking findings, both shown by the hosted Linux job: the "Reset workspace layout" command does nothing until Settings has been open once, and a row of the new test fails there. All findings of round 1 are closed.
+**Verdict at `ddb44194`: nothing blocking is left.** Approval waits only for the hosted jobs `viewer` and `linux-viewer` on that commit. See [Confirmation of the fixes](#confirmation-of-the-fixes-ddb44194).
+
+**Verdict at `c9e26812`: CHANGES REQUIRED.** Two new blocking findings, both shown by the hosted Linux job: the "Reset workspace layout" command does nothing until Settings has been open once, and a row of the new test fails there. All findings of round 1 are closed.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this packet and did not review round 1.
 - **Reviewed:** the fixes on `claude/dialog-frame` from `047466b1` to `c9e26812`, without what the merges of `main` brought (`git diff $(git merge-tree --write-tree 047466b1 c24483a6 | head -1) c9e26812`), and the two merges.
 - **Environment:** own worktree and build, Windows 11, MSVC 2022, Qt 6.8.3, Release, off screen, software renderer, in a build slot on the performance cores.
 - **UI skills used:** design-review and component-geometry.
+
+## Confirmation of the fixes (`ddb44194`)
+
+**Reviewed:** `git diff c9e26812 ddb44194`: three QML files, two test files and the handoff. Same build setup as above, rebuilt from this commit.
+
+| Finding | State |
+| --- | --- |
+| B-2, the layout command does nothing until Settings was open | **Closed.** Both questions declared inside a dialog (`resetConfirmation`, `monitorResetConfirmation`) now take that dialog's own window, which exists from the start |
+| B-3, a row that depends on where the buttons lie | **Closed.** Without an overlap, the row presses at the place of the dangerous button |
+| Note 2, an ignored press restarts the wait | **Changed by lead decision.** The time counts from the last press before the question opened |
+| Notes 1, 3 and 4 | Open, as before |
+
+**A fresh session** (first test in its own process, shortcut pressed before Settings was ever open):
+
+- The question opens in the main window, centred, with the focus and its ring on Cancel. Escape closes it and the focus returns to the image.
+- Opening Settings after that Escape shows neither of the two questions by itself.
+- With Settings open, the command puts the question in front of it. Escape closes only the question, and the focus returns to the same button in Settings. After Settings is closed, the command works again.
+- With the grid in its own window, the question opens in the main window, which becomes active.
+
+**The waiting time.** I pressed at the dangerous button of "Reset everything" and "Move to Recycle Bin", with mouse and touch, at double-click times of 200, 500 and 900 ms (96 sequences, counted from the press before the question):
+
+- Every press before the interval was over was ignored, up to 1 ms before its end. That includes double and triple clicks and touch double taps. Every press from the interval on answered. B-1 stays closed.
+- The price is the one that the handoff names: in a slow triple click whose third press comes after the interval (for example 300 + 300 ms at 500 ms), the third press answers. Two presses of a double-click can't do this.
+- A press without a time stamp still answers, as before, and so does an accessible press. Held Enter and Space don't depend on this rule; their rows pass.
+
+**Tests I ran:** `dialog_frame_ui` 168 passed, 0 failed, 30.9 s. `monitor_customization_ui`, the function that this fix changed: passed.
+
+**Mutations of the fix** (the new and the guard tests only):
+
+| Mutation | Result |
+| --- | --- |
+| Settings question without its `parent` line | Caught by both new tests |
+| Monitor question without its `parent` line | Caught by `everyDialogHasAWindowFromTheStart` |
+| `askReset` also opens Settings | Caught by `theLayoutCommandAsksFirst` |
+| Half the interval | Caught, 8 rows |
+| The wait counts from the first dialog of the session only | Caught, 18 rows |
+| An ignored press starts the wait again (the old rule) | Caught by `steadyClickingGetsThrough` |
+| `since >= 0` instead of `since > 0` | Survives. It differs only for two presses with the same stamp, or none, and is the more careful side there |
+| The wait counts from one change of the buttons earlier | Survives. Each button that appears reports a change, so with two buttons nothing differs |
+
+**Mechanical or not.** The two `parent` lines and the test changes are mechanical. The waiting time is a small change of behaviour: one line removed, decided by the lead, and measured above. I see no need for another fresh reviewer.
+
+**Hosted run 51839840195** at `ddb44194`: `guard` and `fuzz-smoke` passed. `viewer` and `linux-viewer` were still running when I wrote this, and they are the only thing missing for an approval. The run at `c9e26812` has since ended: `viewer` failed there in `folder_grid` alone, twice, so B-2 was a fault on Windows too.
+
+**Unverified:** a real mouse, touch screen, keyboard and screen reader; Linux beyond the hosted job; the full suite and `grid_ui` by me.
 
 ## Findings of round 1
 
