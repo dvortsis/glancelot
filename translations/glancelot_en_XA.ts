@@ -878,6 +878,10 @@
         <translation>[Dàté mõdîfîéd]</translation>
     </message>
     <message>
+        <source>Date</source>
+        <translation>[Dàté]</translation>
+    </message>
+    <message>
         <source>Size</source>
         <translation>[Sîzé]</translation>
     </message>
@@ -892,6 +896,24 @@
     <message>
         <source>Dimensions</source>
         <translation>[Dîméñsîõñs]</translation>
+    </message>
+    <message>
+        <source>Folder %1</source>
+        <translation>[Fõldér %1]</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photos selected</source>
+        <translation>
+            <numerusform>[%Ln phõtõs séléçtéd]</numerusform>
+            <numerusform>[%Ln phõtõs séléçtéd]</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln items selected</source>
+        <translation>
+            <numerusform>[%Ln îtéms séléçtéd]</numerusform>
+            <numerusform>[%Ln îtéms séléçtéd]</numerusform>
+        </translation>
     </message>
     <message>
         <source>No photo open</source>
@@ -2697,8 +2719,8 @@
         <translation>[Ñõthîñg hàs bééñ réçõrdéd. Glàñçélõt wrîtés à lõg õñlý àftér à wàrñîñg õr à çràsh.]</translation>
     </message>
     <message>
-        <source>Glancelot couldn't open the folder with the log and crash files. You can open it yourself:</source>
-        <translation>[Glàñçélõt çõûldñ't õpéñ thé fõldér wîth thé lõg àñd çràsh fîlés. Ýõû çàñ õpéñ ît ýõûrsélf:]</translation>
+        <source>Glancelot couldn&apos;t open the folder with the log and crash files. You can open it yourself:</source>
+        <translation>[Glàñçélõt çõûldñ&apos;t õpéñ thé fõldér wîth thé lõg àñd çràsh fîlés. Ýõû çàñ õpéñ ît ýõûrsélf:]</translation>
     </message>
     <message>
         <source>Diagnostics folder</source>
@@ -2925,6 +2947,42 @@
     <message>
         <source>Wheel behavior changed for this session; settings could not be saved.</source>
         <translation>[Whéél béhàvîõr çhàñgéd fõr thîs séssîõñ; séttîñgs çõûld ñõt bé sàvéd.]</translation>
+    </message>
+    <message>
+        <source>The part of Glancelot that reads photos is from another version. Install Glancelot again.</source>
+        <translation>[Thé pàrt õf Glàñçélõt thàt réàds phõtõs îs frõm àñõthér vérsîõñ. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>the photo could not be read in full detail.</source>
+        <translation>[thé phõtõ çõûld ñõt bé réàd îñ fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>there isn&apos;t enough free memory for full detail.</source>
+        <translation>[théré îsñ&apos;t éñõûgh fréé mémõrý fõr fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>There isn&apos;t enough free memory for full detail. Close other programs, and it will appear by itself.</source>
+        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý fõr fûll détàîl. Çlõsé õthér prõgràms, àñd ît wîll àppéàr bý îtsélf.]</translation>
+    </message>
+    <message>
+        <source>The reference shows a smaller version of this photo. There isn&apos;t enough image memory for full detail.</source>
+        <translation>[Thé référéñçé shõws à smàllér vérsîõñ õf thîs phõtõ. Théré îsñ&apos;t éñõûgh îmàgé mémõrý fõr fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>Scaled preview: %1</source>
+        <translation>[Sçàléd prévîéw: %1]</translation>
+    </message>
+    <message>
+        <source>Copying as soon as the photo is in full detail…</source>
+        <translation>[Çõpýîñg às sõõñ às thé phõtõ îs îñ fûll détàîl…]</translation>
+    </message>
+    <message>
+        <source>Nothing was copied: %1</source>
+        <translation>[Ñõthîñg wàs çõpîéd: %1]</translation>
+    </message>
+    <message>
+        <source>Nothing was copied: you moved to another photo first.</source>
+        <translation>[Ñõthîñg wàs çõpîéd: ýõû mõvéd tõ àñõthér phõtõ fîrst.]</translation>
     </message>
     <message>
         <source>This tab&apos;s folder is unavailable: %1. Retry when it is back, or open another photo.</source>

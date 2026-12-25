@@ -46,6 +46,8 @@ Item {
         "info":"M8 2 A6 6 0 1 0 8 14 A6 6 0 1 0 8 2 Z M8 7.5 V11 M8 5 L8.01 5",
         // The brand delete glyph (assets/brand/icons/ui/currentColor/delete.svg) redrawn on the 16-unit grid.
         "trash": "M2.75 4.75 H13.25 M6 4.75 V2.75 H10 V4.75 M12 4.75 L11.35 13.25 H4.65 L4 4.75 M6.75 7.25 V11 M9.25 7.25 V11",
+        // The brand settings glyph (assets/brand/icons/ui/currentColor/settings.svg) on the 16-unit grid.
+        "settings": "M6.8 1.7 L9.2 1.7 L9.56 3.14 L10.76 3.62 L12.02 2.96 L13.7 4.64 L13.04 5.9 L13.52 7.1 L14.6 7.1 L14.6 8.3 L13.16 8.66 L12.68 9.86 L13.34 11.12 L11.66 12.8 L10.4 12.14 L9.2 12.62 L9.2 14.3 L6.8 14.3 L6.44 12.86 L5.24 12.38 L3.98 13.04 L2.3 11.36 L2.96 10.1 L2.48 8.9 L1.4 8.3 L1.4 7.1 L2.84 6.74 L3.32 5.54 L2.66 4.28 L4.34 2.6 L5.6 3.26 L6.8 2.78 Z M8 6.1 A1.9 1.9 0 1 0 8 9.9 A1.9 1.9 0 1 0 8 6.1 Z",
         "alert": "M8 2.25 L14.25 13.25 H1.75 Z M8 6.5 V9.25 M8 11.25 L8.01 11.25",
         "spinner": "M8 2 A6 6 0 1 1 2 8",
         "star": "M8 1.5 L9.9 5.8 L14.5 6.3 L11.1 9.4 L12 14 L8 11.7 L4 14 L4.9 9.4 L1.5 6.3 L6.1 5.8 Z",

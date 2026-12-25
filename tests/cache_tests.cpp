@@ -1,4 +1,5 @@
 #include "glancelot/viewer_controller.hpp"
+#include "decode_cache.hpp"
 #include "fs_monitor.hpp"
 #include <QScopeGuard>
 #include <QDir>
@@ -29,6 +30,11 @@ private slots:
     void crossFolderLookaheadPrefetch();
     void lookaheadCancellationOnReversal();
     void lookaheadCancellationOnFilterChange();
+    void aFullKeyIsTheSource();
+    void aHigherTierMeetsALowerRequest();
+    void insertNeverGoesDown();
+    void anotherTokenMissesAndIsReplaced();
+    void theCapacityCoversEveryTier();
 };
 
 void CacheTests::cacheDefaults() {
@@ -278,6 +284,77 @@ void CacheTests::lookaheadCancellationOnFilterChange() {
     QCOMPARE(controller.filterPattern(), QString("nonexistent"));
     controller.clearFilter();
     QCOMPARE(controller.filterPattern(), QString());
+}
+
+// DECODE-TIER: the tier is part of the key.
+using glancelot::DecodeTier;
+using glancelot::detail::DecodeCache;
+using glancelot::detail::DecodeCacheKey;
+namespace {
+const QString kOne = "r1:" + QString(64, 'a'), kTwo = "r1:" + QString(64, 'b');
+QImage pixels(int edge) { QImage image(edge, edge, QImage::Format_RGBA8888); image.fill(Qt::red); return image; }
+}
+
+void CacheTests::aFullKeyIsTheSource() {
+    QCOMPARE((DecodeCacheKey{"c:/photo.jpg"}.encoded()), QString("c:/photo.jpg"));
+    QCOMPARE((DecodeCacheKey{"c:/photo.jpg", DecodeTier::Fit, 2048}.encoded()), QString("c:/photo.jpg") + QChar(0x1f) + "fit:2048");
+}
+
+void CacheTests::aHigherTierMeetsALowerRequest() {
+    DecodeCache cache;
+    DecodeCacheKey hit;
+    glancelot::detail::DecodeFacts facts;
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 2048}, pixels(20), kOne, {QSize(80, 60), {{"tagged", true}}}));
+    QCOMPARE(cache.reuse({"p", DecodeTier::Fit, 1024}, kOne, &hit, &facts).width(), 20);
+    QCOMPARE(hit.tier, DecodeTier::Fit); QCOMPARE(hit.sizeBucket, 2048);
+    QCOMPARE(facts.sourceSize, QSize(80, 60)); QCOMPARE(facts.colour.value("tagged").toBool(), true);
+    QVERIFY(cache.contains({"p", DecodeTier::Preview}));
+    // Not good enough: a larger window, or the whole photo.
+    QVERIFY(!cache.contains({"p", DecodeTier::Fit, 4096})); QVERIFY(cache.reuse({"p", DecodeTier::Fit, 4096}, kOne).isNull());
+    QVERIFY(!cache.contains({"p"})); QVERIFY(cache.reuse({"p"}, kOne).isNull());
+    QVERIFY(cache.insert({"p"}, pixels(80), kOne));
+    QCOMPARE(cache.reuse({"p", DecodeTier::Fit, 1024}, kOne, &hit).width(), 80);
+    QCOMPARE(hit.tier, DecodeTier::Full);
+}
+
+void CacheTests::insertNeverGoesDown() {
+    DecodeCache cache;
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 1024}, pixels(10), kOne));
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 2048}, pixels(20), kOne));
+    QCOMPARE(cache.count(), 1);                                     // one bucket at a time
+    QVERIFY(cache.insert({"p"}, pixels(80), kOne));
+    QCOMPARE(cache.count(), 1);                                     // the full tier takes the place of the Fit
+    QVERIFY(!cache.insert({"p", DecodeTier::Fit, 2048}, pixels(20), kOne));
+    QCOMPARE(cache.reuse({"p"}, kOne).width(), 80);
+    QVERIFY(cache.insert({"other"}, pixels(8), kOne));
+    QCOMPARE(cache.removeSource("p"), 1); QCOMPARE(cache.count(), 1);
+}
+
+void CacheTests::anotherTokenMissesAndIsReplaced() {
+    DecodeCache cache;
+    QVERIFY(cache.insert({"p"}, pixels(80), kOne));
+    QVERIFY(cache.reuse({"p"}, kTwo).isNull()); QVERIFY(cache.reuse({"p", DecodeTier::Fit, 512}, kTwo).isNull());
+    QVERIFY(cache.reuse({"p"}, QString()).isNull());
+    QVERIFY(!cache.insert({"p"}, pixels(8), QString()));
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 512}, pixels(5), kTwo)); // a newer revision, though a lower tier
+    QCOMPARE(cache.count(), 1); QVERIFY(cache.reuse({"p"}, kOne).isNull());
+}
+
+void CacheTests::theCapacityCoversEveryTier() {
+    DecodeCache cache;
+    const qint64 capacity = qint64(DecodeCache::capacityKiB) * 1024;
+    for (int i = 0; i < 6; ++i) {
+        const auto name = QString::number(i);
+        QVERIFY(cache.insert(i % 2 ? DecodeCacheKey{name} : DecodeCacheKey{name, DecodeTier::Fit, 4096}, pixels(3200), kOne)); // 39 MiB
+        QVERIFY(cache.bytes() <= capacity);
+    }
+    QCOMPARE(cache.count(), 3);
+    // A full tier over the capacity is refused, and the Fit of the same revision stays; of an older revision it goes.
+    QVERIFY(cache.insert({"p", DecodeTier::Fit, 512}, pixels(5), kOne));
+    QVERIFY(!cache.insert({"p"}, pixels(6000), kOne));
+    QVERIFY(cache.contains({"p", DecodeTier::Fit, 512}));
+    QVERIFY(!cache.insert({"p"}, pixels(6000), kTwo));
+    QVERIFY(!cache.contains({"p", DecodeTier::Fit, 512}));
 }
 
 int main(int argc, char** argv) {

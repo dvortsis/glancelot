@@ -65,11 +65,17 @@ inline QString keyFor(const QString& path) {
 inline qint64 modifiedMs(const glancelot::FileMeta& meta) {
     if (!meta.known) return -1;
     using namespace std::chrono;
-    const auto stamp = fs::file_time_type(fs::file_time_type::duration(meta.modified));
-    // Portable conversion (no clock_cast/to_sys, which older standard libraries lack): offset by "now" on both
-    // clocks. Display-only, so the microsecond skew between the two now() calls is irrelevant.
-    const auto system = system_clock::now() + duration_cast<system_clock::duration>(stamp - fs::file_time_type::clock::now());
-    return duration_cast<milliseconds>(system.time_since_epoch()).count();
+    // Portable conversion (no clock_cast/to_sys, which older standard libraries lack). The two clocks' epochs lie whole
+    // seconds apart, so rounding their distance once gives one file time the same value every time.
+    static const auto epochs = [] {
+        for (;;) {
+            const auto before = system_clock::now();
+            const auto file = fs::file_time_type::clock::now().time_since_epoch();
+            if (system_clock::now() - before < milliseconds(100)) // else this thread was held up in between
+                return round<seconds>(duration<double>(before.time_since_epoch()) - duration<double>(file));
+        }
+    }();
+    return (floor<milliseconds>(fs::file_time_type::duration(meta.modified)) + epochs).count();
 }
 
 struct Row {
@@ -80,9 +86,10 @@ struct Row {
     qint64 stamp{}; // the modified time as listed, in file clock ticks: with the size, the revision that META-ROLES reads by
     bool remote{};  // FileMeta::remote
     // Where the content is doesn't make it another file, so `remote` alone is no change.
+    // `modified` is `stamp` for people, so `stamp` decides.
     bool operator==(const Row& other) const {
         return path == other.path && name == other.name && key == other.key && kind == other.kind && link == other.link && hidden == other.hidden
-            && size == other.size && modified == other.modified && stamp == other.stamp;
+            && size == other.size && stamp == other.stamp;
     }
 };
 inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) {
@@ -424,7 +431,12 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
         std::vector<fs::path> images; std::vector<glancelot::FileMeta> meta; std::vector<std::size_t> at;
         // By the spelling that was asked for, as traversal has it: the resolved folder would be another one to the reader.
         for (std::size_t i = 0; i < entries.size(); ++i)
-            if (entries[i].kind == glancelot::EntryKind::Image) { images.push_back(nativePath(rows[i].path)); meta.push_back(entries[i].meta); at.push_back(i); }
+            if (entries[i].kind == glancelot::EntryKind::Image) at.push_back(i);
+        // In natural name order, as traversal passes them: when the reading ends early, it decides which photos have a place.
+        try { std::sort(at.begin(), at.end(), [&](std::size_t a, std::size_t b) { return order.folderBefore(std::uint32_t(a), std::uint32_t(b)); }); }
+        catch (const Cancelled&) { return cancelledResult(); }
+        images.reserve(at.size()); meta.reserve(at.size());
+        for (const auto i : at) { images.push_back(nativePath(rows[i].path)); meta.push_back(entries[i].meta); }
         if (!stopped) result.sortPartial = !glancelot::detail::readSortKeys(images, meta, cancel);
         for (std::size_t i = 0; i < at.size(); ++i) entries[at[i]].meta = meta[i];
     }

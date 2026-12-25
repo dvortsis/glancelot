@@ -443,20 +443,36 @@ SortRecord remoteRecord(const FileMeta& listed) {
 }
 }
 struct FolderPass {
-    std::mutex mutex; // of everything but `key`, `folder` and `used`
-    std::condition_variable_any changed;
-    QString key, folder;
+    // Held while a whole folder is gone through, which takes a tenth of a second and more for 100,000 photos. So the GUI thread
+    // never takes it: it uses what doesn't need it, below.
+    std::mutex mutex;
+    QString key, folder;          // never change
     std::unordered_map<fs::path::string_type, SortEntry> files; // by name
     std::deque<fs::path::string_type> queue;
-    std::size_t queued{}, read{}; // entries in these states; a file being read is still queued
-    bool shows{};                 // the first order is out
     bool reading{};               // the reader runs
-    bool again{};                 // everything is to be read again, from the next listing on
-    int waiting{}, landing{}, leases{}, reads{};
+    int reads{};
     std::optional<Clock::time_point> started, deadline; // of the first order
     std::uint64_t orders{};       // how often everything that was read showed
+    // Changed under the lock, and read anywhere:
+    std::atomic_size_t queued{}, read{}; // entries in these states; a file being read is still queued
+    std::atomic_bool shows{};     // the first order is out
+    std::atomic_int waiting{}, landing{};
+    // From the GUI thread, without the lock:
+    std::atomic_int leases{};
+    std::atomic_bool left{};      // the last lease ended before everything showed; catchUp() does the rest
+    std::atomic_bool again{};     // everything is to be read again, from the next listing on
+    std::atomic_bool hurry{};     // a landing's wait is to end
     std::uint64_t used{};         // guarded by Passes
 
+    // Whoever waits notes rings() before looking at the state, and then can't miss a change. This lock is never held for long.
+    std::uint64_t rings() { const std::scoped_lock lock(bell); return rung; }
+    void ring() { { const std::scoped_lock lock(bell); ++rung; } changed.notify_all(); }
+    void waitForRing(std::uint64_t seen, Clock::time_point until, std::stop_token cancel) {
+        std::unique_lock lock(bell);
+        changed.wait_until(lock, cancel, until, [&] { return rung != seen; });
+    }
+    // Everything below is under the lock.
+    void catchUp() { if (left.exchange(false) && shows && (queued || read)) hide(); }
     void show(SortEntry& entry) {
         if (entry.state == SortEntry::Read) { entry.shown = entry.next; entry.state = SortEntry::Settled; --read; }
         else if (entry.state == SortEntry::Queued && !(entry.shows && entry.shown.of(entry.wanted))) {
@@ -469,7 +485,7 @@ struct FolderPass {
     void showAll() {
         for (auto& [name, entry] : files) show(entry);
         shows = true; started.reset(); deadline.reset(); ++orders;
-        changed.notify_all();
+        ring();
     }
     // Nobody shows the folder any more. The next one to do so gets a first order again, made of all that is known by then.
     void hide() {
@@ -480,7 +496,6 @@ struct FolderPass {
         shows = false;
     }
     void readAgain() {
-        again = false;
         if (shows && !leases) hide(); // nothing would bring a new order in
         for (auto& [name, entry] : files) {
             if (entry.state == SortEntry::Queued) continue;
@@ -489,12 +504,30 @@ struct FolderPass {
             // An order that shows stays, and is replaced when all are in. Else the listing starts anew.
             if (shows && entry.shows && !entry.shown.remote) { entry.state = SortEntry::Queued; ++queued; queue.push_back(name); }
         }
-        ++orders; changed.notify_all(); // whoever waits looks at its files once more
+        ++orders; ring(); // whoever waits looks at its files once more
     }
+    // What is to be read, in the order of `names`: `first`, then the others, then what only another listing has seen.
+    void sortQueue(const std::vector<fs::path::string_type>& first, const std::vector<fs::path::string_type>& names) {
+        if (queue.empty()) return;
+        std::deque<fs::path::string_type> sorted;
+        std::unordered_set<const SortEntry*> placed;
+        const auto place = [&](const fs::path::string_type& name) {
+            const auto found = files.find(name);
+            if (found != files.end() && found->second.state == SortEntry::Queued && placed.insert(&found->second).second) sorted.push_back(name);
+        };
+        for (const auto& name : first) place(name);
+        for (const auto& name : names) place(name);
+        for (const auto& name : queue) place(name);
+        queue = std::move(sorted);
+    }
+private:
+    std::mutex bell;
+    std::condition_variable_any changed;
+    std::uint64_t rung{};
 };
 namespace {
 struct Passes {
-    std::mutex mutex; // taken before a pass's own
+    std::mutex mutex; // never held for long, and never together with a pass's own
     QHash<QString, std::shared_ptr<FolderPass>> folders;
     std::uint64_t clock{};
 };
@@ -504,7 +537,9 @@ std::atomic_bool closing{};
 // Never destroyed: a reader stuck in the system can outlive static objects.
 QThreadPool& readers() { static auto* pool = [] { auto* made = new QThreadPool; made->setMaxThreadCount(8); return made; }(); return *pool; }
 // Keeps the records of the folders used last, up to the size of one largest listing in all. One in use always stays.
-void trimPasses(Passes& all) {
+// Returns what goes, for discard().
+std::vector<std::shared_ptr<FolderPass>> trimPasses(Passes& all) {
+    std::vector<std::shared_ptr<FolderPass>> dropped;
     for (;;) {
         std::size_t total = 0;
         auto oldest = all.folders.end();
@@ -513,17 +548,26 @@ void trimPasses(Passes& all) {
             total += it.value()->files.size() + 64; // an empty folder costs something too
             if (oldest == all.folders.end() || it.value()->used < oldest.value()->used) oldest = it;
         }
-        if (total <= MetadataKeyCache::kMaxEntries || oldest == all.folders.end() || oldest.value()->used == all.clock) return;
+        if (total <= MetadataKeyCache::kMaxEntries || oldest == all.folders.end() || oldest.value()->used == all.clock) return dropped;
+        dropped.push_back(std::move(oldest.value()));
         all.folders.erase(oldest);
     }
 }
+// Frees a large record on a worker: that takes longer than a frame.
+template <class Record> void discard(Record record) { readers().start([record = std::move(record)]() mutable { record = {}; }); }
 std::shared_ptr<FolderPass> passOf(const QString& folder, const QString& key) {
     auto& all = passes();
-    const std::scoped_lock lock(all.mutex);
-    trimPasses(all);
-    auto& pass = all.folders[key];
-    if (!pass) { pass = std::make_shared<FolderPass>(); pass->folder = folder; pass->key = key; }
-    pass->used = ++all.clock;
+    std::vector<std::shared_ptr<FolderPass>> dropped;
+    std::shared_ptr<FolderPass> pass;
+    {
+        const std::scoped_lock lock(all.mutex);
+        dropped = trimPasses(all);
+        auto& kept = all.folders[key];
+        if (!kept) { kept = std::make_shared<FolderPass>(); kept->folder = folder; kept->key = key; }
+        kept->used = ++all.clock;
+        pass = kept;
+    }
+    if (!dropped.empty()) discard(std::move(dropped));
     return pass;
 }
 }
@@ -537,6 +581,7 @@ struct SortKeyLeases { // GUI thread
 namespace {
 // The background part is through, and everything it read shows at once. Under the pass's lock.
 void finishOrder(FolderPass& pass) {
+    pass.catchUp();
     if (!pass.shows || !pass.leases || pass.waiting || pass.queued || !pass.read) return;
     pass.showAll();
     QMetaObject::invokeMethod(&IoScheduler::instance(), [key = pass.key] { SortKeyLeases::complete(key); }, Qt::QueuedConnection);
@@ -548,7 +593,7 @@ void readFolder(const std::shared_ptr<FolderPass>& pass) {
     // Whether somebody waits for more, and whether the rest may go on behind everything else.
     const auto waited = [&] { return !closing && pass->waiting > 0 && (pass->shows || pass->reads < seam()->folderFiles); };
     const auto background = [&] { return !closing && pass->waiting == 0 && pass->leases > 0 && pass->shows; };
-    while (!pass->queue.empty() && (waited() || background())) {
+    for (pass->catchUp(); !pass->queue.empty() && (waited() || background()); pass->catchUp()) {
         const auto name = std::move(pass->queue.front());
         pass->queue.pop_front();
         auto found = pass->files.find(name);
@@ -582,7 +627,7 @@ void readFolder(const std::shared_ptr<FolderPass>& pass) {
             if (taken && sameFile(entry.wanted, wanted)) { entry.next = remote ? remoteRecord(wanted) : recordOf(wanted, *keys); entry.state = SortEntry::Read; --pass->queued; ++pass->read; }
             else pass->queue.push_front(name); // for later, or changed once more
         }
-        pass->changed.notify_all();
+        pass->ring();
         if (pass->queue.empty() || !(waited() || background())) { lock.unlock(); turn.end(); lock.lock(); } // publishing takes a while
     }
     finishOrder(*pass);
@@ -598,12 +643,12 @@ struct Caller { bool navigation{}; QString stepIn; };
 thread_local Caller caller;
 // The order that shows, without waiting or reading, for a step inside the folder. A file that has just come has no place yet
 // unless its keys are known; the refresh that follows every change gives it one.
-bool fillFromShown(const FolderPass& pass, const std::vector<fs::path>& files, std::vector<FileMeta>& meta) {
+bool fillFromShown(const FolderPass& pass, const std::vector<fs::path>& files, const std::vector<fs::path::string_type>& names, std::vector<FileMeta>& meta) {
     bool complete = true;
     for (std::size_t i = 0; i < files.size(); ++i) {
         auto& listed = meta[i];
         if (!listed.known) continue;
-        const auto found = pass.files.find(files[i].filename().native());
+        const auto found = pass.files.find(names[i]);
         SortRecord record;
         if (found != pass.files.end() && found->second.shows) record = found->second.shown;
         else if (const auto keys = MetadataKeyCache::instance().find(fs_watch::key(fs_watch::display(files[i])), listed.size, listed.modified)) record = recordOf(listed, *keys);
@@ -629,29 +674,33 @@ struct MetadataKeyCache::Private {
     mutable QMutex mutex;
     std::uint64_t clock{};
     QHash<QString, std::uint64_t> forgotten; // folders, and up to when
-    mutable QCache<QString, Entry> entries{qsizetype(kMaxEntries)};
+    using Entries = QCache<QString, Entry>;
+    std::shared_ptr<Entries> entries = std::make_shared<Entries>(qsizetype(kMaxEntries));
 };
 MetadataKeyCache::MetadataKeyCache() : d(new Private) {}
 MetadataKeyCache& MetadataKeyCache::instance() { static MetadataKeyCache cache; return cache; }
 std::optional<MetaKeys> MetadataKeyCache::find(const QString& pathKey, std::uintmax_t size, std::int64_t modified, bool remote) const {
     const QMutexLocker lock(&d->mutex);
-    const auto* entry = d->entries.object(pathKey);
+    const auto* entry = d->entries->object(pathKey);
     if (!entry || entry->size != size || entry->modified != modified) return std::nullopt;
     if (!remote && !d->forgotten.isEmpty() && entry->stored <= d->forgotten.value(pathKey.left(pathKey.lastIndexOf('/')))) return std::nullopt;
     return entry->keys;
 }
 void MetadataKeyCache::store(const QString& pathKey, std::uintmax_t size, std::int64_t modified, const MetaKeys& keys) {
     const QMutexLocker lock(&d->mutex);
-    d->entries.insert(pathKey, new Private::Entry{size, modified, keys, ++d->clock});
+    d->entries->insert(pathKey, new Private::Entry{size, modified, keys, ++d->clock});
 }
 void MetadataKeyCache::forgetFolder(const QString& folderKey) {
     const QMutexLocker lock(&d->mutex);
-    if (d->forgotten.size() >= 64) { d->entries.clear(); d->forgotten.clear(); } // rare, and only costs reading again
+    if (d->forgotten.size() >= 64) { // rare, and only costs reading again
+        discard(std::exchange(d->entries, std::make_shared<Private::Entries>(qsizetype(kMaxEntries))));
+        d->forgotten.clear();
+    }
     d->forgotten.insert(folderKey.endsWith('/') ? folderKey.chopped(1) : folderKey, d->clock);
 }
-void MetadataKeyCache::invalidate(const QString& pathKey) { const QMutexLocker lock(&d->mutex); d->entries.remove(pathKey); }
-void MetadataKeyCache::clear() { const QMutexLocker lock(&d->mutex); d->entries.clear(); d->forgotten.clear(); }
-std::size_t MetadataKeyCache::size() const { const QMutexLocker lock(&d->mutex); return std::size_t(d->entries.size()); }
+void MetadataKeyCache::invalidate(const QString& pathKey) { const QMutexLocker lock(&d->mutex); d->entries->remove(pathKey); }
+void MetadataKeyCache::clear() { const QMutexLocker lock(&d->mutex); d->entries->clear(); d->forgotten.clear(); }
+std::size_t MetadataKeyCache::size() const { const QMutexLocker lock(&d->mutex); return std::size_t(d->entries->size()); }
 
 namespace {
 struct OverlayHolder { std::mutex mutex; std::shared_ptr<const RatingOverlay> overlay; std::atomic_uint32_t generation{}; };
@@ -725,10 +774,29 @@ bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& met
     if (files.empty() || meta.size() != files.size()) return true;
     const QString folder = fs_watch::display(files.front().parent_path()), folderKey = fs_watch::key(folder);
     const auto pass = passOf(folder, folderKey);
+    std::vector<fs::path::string_type> names(files.size());
+    for (std::size_t i = 0; i < files.size(); ++i) if (meta[i].known) names[i] = files[i].filename().native();
     std::unique_lock lock(pass->mutex);
-    if (pass->shows && caller.navigation && caller.stepIn == folderKey) return fillFromShown(*pass, files, meta);
+    pass->catchUp();
+    if (pass->shows && caller.navigation && caller.stepIn == folderKey) return fillFromShown(*pass, files, names, meta);
 
-    if (pass->again) pass->readAgain();
+    // However this ends, the rest is read if somebody holds a lease, and an order that is whole by now is published.
+    const auto goOn = qScopeGuard([&] { startReader(pass); finishOrder(*pass); });
+    bool again = pass->again.exchange(false);
+    if (again) pass->readAgain();
+    const auto lookUp = [&](std::size_t i) { return MetadataKeyCache::instance().find(fs_watch::key(fs_watch::display(files[i])), meta[i].size, meta[i].modified, meta[i].remote); };
+    // What is known of the photos that don't show yet is looked up without the lock, because the path keys take time.
+    std::vector<std::size_t> unseen;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (!meta[i].known) continue;
+        const auto found = pass->files.find(names[i]);
+        if (found == pass->files.end() || !found->second.shows || !found->second.shown.of(meta[i])) unseen.push_back(i);
+    }
+    std::vector<std::optional<std::optional<MetaKeys>>> looked(files.size());
+    lock.unlock();
+    for (const auto i : unseen) { if (cancel.stop_requested()) break; looked[i] = lookUp(i); }
+    lock.lock();
+    pass->catchUp();
     const auto patience = Clock::now() + std::chrono::milliseconds(kNewFileKeyMs);
     const auto limits = seam();
     std::vector<SortEntry*> entries(files.size()); // erased only while nobody waits
@@ -742,7 +810,7 @@ bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& met
             if (!meta[i].known) continue;
             FileMeta listed{meta[i].modified, meta[i].size, true};
             listed.remote = meta[i].remote;
-            const auto name = files[i].filename().native();
+            const auto& name = names[i];
             auto& entry = pass->files[name];
             entries[i] = &entry;
             if (listed.remote) entry.shown.late = entry.next.late = false;
@@ -750,7 +818,7 @@ bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& met
             if (!sameFile(entry.wanted, listed) || entry.state == SortEntry::Settled || (entry.state == SortEntry::Read && !entry.next.of(listed))) {
                 entry.wanted = listed;
                 if (entry.state == SortEntry::Read) { entry.state = SortEntry::Settled; --pass->read; }
-                if (const auto keys = MetadataKeyCache::instance().find(fs_watch::key(fs_watch::display(files[i])), listed.size, listed.modified, listed.remote)) {
+                if (const auto keys = looked[i] ? *looked[i] : lookUp(i)) {
                     if (entry.state == SortEntry::Queued) --pass->queued;
                     entry.next = recordOf(listed, *keys); entry.state = SortEntry::Read; ++pass->read;
                 } else if (listed.remote) {
@@ -762,24 +830,34 @@ bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& met
         }
         // What joins a folder that shows goes before the rest of the folder.
         pass->queue.insert(first ? pass->queue.end() : pass->queue.begin(), added.begin(), added.end());
+        // The photos that a first order gets to know are the first by name, whatever has queued them.
+        if (first ? !pass->deadline : again) pass->sortQueue(first ? std::vector<fs::path::string_type>{} : added, names);
+        again = false; looked.assign(files.size(), std::nullopt); // both are true once
         const auto open = [&] { return first ? pass->queued > 0 : std::any_of(mine.begin(), mine.end(), [](const SortEntry* entry) { return entry->state == SortEntry::Queued; }); };
         if (open()) {
-            if (first && !pass->deadline) { pass->started = Clock::now(); pass->deadline = *pass->started + std::chrono::milliseconds(limits->folderMs); pass->reads = 0; }
-            const auto end = [&] { return first ? pass->deadline.value_or(Clock::now()) : patience; };
+            if (first && !pass->deadline) { pass->started = Clock::now(); pass->deadline = *pass->started + std::chrono::milliseconds(limits->folderMs); pass->reads = 0; pass->hurry = false; }
+            const auto end = [&] {
+                if (!first || !pass->deadline) return first ? Clock::now() : patience;
+                // A folder that is read in a moment is not cut short by a held key.
+                return pass->hurry ? std::min(*pass->deadline, *pass->started + std::chrono::milliseconds(limits->graceMs)) : *pass->deadline;
+            };
             const auto orders = pass->orders;
             ++pass->waiting;
             if (caller.navigation) { ++pass->landing; ++landings; }
             startReader(pass);
             const auto over = [&] { return pass->orders != orders || !open() || Clock::now() >= end() || (first && pass->reads >= limits->folderFiles); };
-            while (!over() && !cancel.stop_requested()) {
+            for (;;) {
+                const auto rings = pass->rings();
+                if (over() || cancel.stop_requested()) break;
                 const auto until = end();
-                pass->changed.wait_until(lock, cancel, until, [&] { return over() || end() != until; }); // endSortKeyWait() brings it forward
+                lock.unlock();
+                pass->waitForRing(rings, until, cancel);
+                lock.lock();
             }
             --pass->waiting;
             if (caller.navigation) { --pass->landing; --landings; }
             if (cancel.stop_requested()) {
                 if (!pass->waiting && !pass->shows) { pass->started.reset(); pass->deadline.reset(); }
-                startReader(pass); finishOrder(*pass); // the background part may have been waiting for this
                 return true;
             }
             if (pass->orders != orders) continue; // another listing's wait ended first
@@ -805,21 +883,17 @@ bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& met
             return true;
         });
     }
-    startReader(pass); // the rest, if a lease is held; without one the reader ends at once
-    finishOrder(*pass);
     return complete;
 }
 SortKeyLease::SortKeyLease(const QString& folder, std::function<void()> complete)
     : folder_(fs_watch::key(folder)), complete_(std::move(complete)), pass_(passOf(fs_watch::display(fs_watch::native(folder)), folder_)) {
     SortKeyLeases::all().push_back(this);
-    const std::scoped_lock lock(pass_->mutex);
     ++pass_->leases;
-    startReader(pass_);
+    if (pass_->queued) readers().start([pass = pass_] { const std::scoped_lock lock(pass->mutex); pass->catchUp(); startReader(pass); });
 }
 SortKeyLease::~SortKeyLease() {
     std::erase(SortKeyLeases::all(), this);
-    const std::scoped_lock lock(pass_->mutex);
-    if (--pass_->leases == 0 && pass_->shows && (pass_->queued || pass_->read)) pass_->hide();
+    if (--pass_->leases == 0 && pass_->shows && (pass_->queued || pass_->read)) pass_->left = true;
 }
 SortKeyScope::SortKeyScope(const QString& stepIn) { caller = {true, stepIn.isEmpty() ? QString() : fs_watch::key(stepIn)}; }
 SortKeyScope::~SortKeyScope() { caller = {}; }
@@ -827,30 +901,30 @@ void refreshSortKeys(const QString& folder) {
     const auto key = fs_watch::key(folder);
     MetadataKeyCache::instance().forgetFolder(key);
     auto& all = passes();
-    const std::scoped_lock lock(all.mutex);
-    const auto found = all.folders.find(key);
-    if (found == all.folders.end()) return;
-    if (found.value().use_count() == 1) { all.folders.erase(found); return; }
-    const std::scoped_lock own(found.value()->mutex);
-    found.value()->again = true;
+    std::shared_ptr<FolderPass> dropped;
+    {
+        const std::scoped_lock lock(all.mutex);
+        const auto found = all.folders.find(key);
+        if (found == all.folders.end()) return;
+        if (found.value().use_count() > 1) { found.value()->again = true; return; }
+        dropped = std::move(found.value());
+        all.folders.erase(found);
+    }
+    discard(std::move(dropped));
 }
 void endSortKeyWait() {
     if (landings == 0) return;
     const std::scoped_lock all(passes().mutex);
     for (const auto& pass : passes().folders) {
-        const std::scoped_lock lock(pass->mutex);
-        if (!pass->landing || !pass->deadline) continue;
-        // A folder that is read in a moment is not cut short by a held key.
-        pass->deadline = std::min(*pass->deadline, std::max(Clock::now(), *pass->started + std::chrono::milliseconds(150)));
-        pass->changed.notify_all();
+        if (!pass->landing) continue;
+        pass->hurry = true;
+        pass->ring();
     }
 }
 bool sortKeysShown(const QString& folder) {
     std::shared_ptr<FolderPass> pass;
     { const std::scoped_lock lock(passes().mutex); pass = passes().folders.value(fs_watch::key(folder)); }
-    if (!pass) return false;
-    const std::scoped_lock lock(pass->mutex);
-    return pass->shows;
+    return pass && pass->shows && !(pass->left && (pass->queued || pass->read));
 }
 void installSortKeyReader() {
     static const auto connected = QObject::connect(&IoScheduler::instance(), &IoScheduler::admissionThrottled, [](quint64, JobPriority priority) {
@@ -875,7 +949,7 @@ void detail::setMetaReadSeam(MetaReadSeam seam) {
 int detail::listingsWaiting() {
     const std::scoped_lock all(passes().mutex);
     int waiting = 0;
-    for (const auto& pass : passes().folders) { const std::scoped_lock lock(pass->mutex); waiting += pass->waiting; }
+    for (const auto& pass : passes().folders) waiting += pass->waiting;
     return waiting;
 }
 int detail::windowsWaiting() { const std::scoped_lock lock(gate().mutex); return gate().waiting[std::size_t(Rank::Window)]; }

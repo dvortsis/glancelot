@@ -74,6 +74,48 @@ private slots:
             QCOMPARE(h.viewer.sortKey(), key); QVERIFY(!button->property("text").toString().isEmpty());
         }
     }
+    void noStatusMovesAHeaderButton() {
+        QTemporaryDir dir;
+        for (int i = 0; i < 40; ++i) QVERIFY(writeFile(photo(dir, i), jpeg(QSize(40, 30))));
+        ReadGate gate;
+        Harness h; QVERIFY(h.window);
+        h.window->resize(1200, 800); h.window->show();
+        h.viewer.navigateDirectory(dir.path()); h.viewer.trigger("grid");
+        QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.count(), 40, 15000); QTRY_VERIFY_WITH_TIMEOUT(!h.fileGrid.loading() && !h.viewer.navigating(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.cursorRow() >= 0, 15000); // the grid has placed its cursor, which ends a selection
+        h.fileGrid.selectAll(); QCOMPARE(h.fileGrid.selectedCount(), 40);
+        auto* notice = named(h.window, "gridSorting"); auto* name = named(h.window, "gridFolderName"); QVERIFY(notice && name);
+        // Where each button is, in every size, and that it is inside the window.
+        const auto places = [&](bool said) {
+            QStringList all;
+            for (const qreal scale : {1.0, 2.0}) for (const int width : {540, 660, 760, 1200}) {
+                h.viewer.setTextScale(scale); h.window->resize(width, 800);
+                const QString at = QString("%1 px, %2 %").arg(width).arg(scale * 100);
+                if (!QTest::qWaitFor([&] { return h.window->width() == width && qFuzzyCompare(h.viewer.textScale(), scale); }, 15000)) return QStringList{at + ": no such size"};
+                QCoreApplication::processEvents(); h.window->grabWindow(); // the layout is done
+                if (notice->isVisible() != said) return QStringList{at + ": the line's visibility"};
+                if (said && notice->width() < 1) return QStringList{at + ": no room for the line"};
+                if (name->width() < 1) return QStringList{at + ": no room for the folder's name"};
+                for (const QString& id : QStringList{"gridParent", "gridKind-folder", "gridKind-image", "gridKind-file", "gridOpenFilterButton", "gridInvertSelection", "gridClearSelection", "gridMoveToTrash"}) {
+                    auto* button = named(h.window, id);
+                    if (!button) return QStringList{at + ": no " + id};
+                    if (!button->isVisible() && !id.startsWith("gridKind")) return QStringList{at + ": hidden " + id};
+                    if (!button->isVisible()) { all << QString("%1, %2: hidden").arg(at, id); continue; }
+                    const auto box = button->mapRectToScene(QRectF(0, 0, button->width(), button->height()));
+                    if (box.left() < 0 || box.right() > width) return QStringList{QString("%1: %2 is at %3 to %4").arg(at, id).arg(box.left()).arg(box.right())};
+                    all << QString("%1, %2: %3 to %4").arg(at, id).arg(box.left()).arg(box.right());
+                }
+            }
+            return all;
+        };
+        const auto before = places(false); QVERIFY2(before.size() == 64, qPrintable(before.join("; ")));
+        glancelot::MetadataKeyCache::instance().clear(); glancelot::detail::forgetSortKeys(); gate.close();
+        h.viewer.setSortKey("captured");
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), 15000);
+        const auto during = places(true); QVERIFY2(during.size() == 64, qPrintable(during.join("; ")));
+        for (int i = 0; i < before.size(); ++i) QCOMPARE(during[i], before[i]);
+        gate.open();
+    }
     void aLongSortSaysSoAndKeepsThePlace() {
         QTemporaryDir dir;
         for (int i = 0; i < kPhotos; ++i) {

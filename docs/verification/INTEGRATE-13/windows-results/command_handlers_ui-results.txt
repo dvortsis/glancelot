@@ -1,0 +1,81 @@
+********* Start testing of CommandHandlersUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : CommandHandlersUiTests::initTestCase()
+QWARN  : CommandHandlersUiTests::gridViewCommandsStepOnce() QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : CommandHandlersUiTests::gridViewCommandsStepOnce() No QRhi found for window 0x26ce86737a0, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::gridViewCommandsStepOnce()
+QWARN  : CommandHandlersUiTests::gridSelectionCommandsApplyOnce() No QRhi found for window 0x26ce9068d80, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::gridSelectionCommandsApplyOnce()
+QWARN  : CommandHandlersUiTests::gridCommandsKeepTheirPaneGuard() No QRhi found for window 0x26ce9067480, QQuickRhiItem will not be functional
+QWARN  : CommandHandlersUiTests::gridCommandsKeepTheirPaneGuard() No QRhi found for window 0x26ce9067480, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::gridCommandsKeepTheirPaneGuard()
+QWARN  : CommandHandlersUiTests::gridOpenAndUpNavigate() No QRhi found for window 0x26ce9068480, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::gridOpenAndUpNavigate()
+QWARN  : CommandHandlersUiTests::copyPathAndFileUseTheGridSelection() No QRhi found for window 0x26ce9068780, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::copyPathAndFileUseTheGridSelection()
+QWARN  : CommandHandlersUiTests::copyPathFallsBackToTheOpenPhoto() No QRhi found for window 0x26ce9067480, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::copyPathFallsBackToTheOpenPhoto()
+PASS   : CommandHandlersUiTests::revealAndTerminalReachTheController()
+QWARN  : CommandHandlersUiTests::treeOpenFolderOpensTheCursorRow() No QRhi found for window 0x26ce9067c80, QQuickRhiItem will not be functional
+QWARN  : CommandHandlersUiTests::treeOpenFolderOpensTheCursorRow() No QRhi found for window 0x26ce9067c80, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::treeOpenFolderOpensTheCursorRow()
+QWARN  : CommandHandlersUiTests::focusPathShowsTheTreeAndFocusesTheAddress() No QRhi found for window 0x26ce9068c80, QQuickRhiItem will not be functional
+QWARN  : CommandHandlersUiTests::focusPathShowsTheTreeAndFocusesTheAddress() No QRhi found for window 0x26ce9068c80, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::focusPathShowsTheTreeAndFocusesTheAddress()
+QWARN  : CommandHandlersUiTests::copyFolderPathCopiesTheDirectory() No QRhi found for window 0x26ce9069980, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::copyFolderPathCopiesTheDirectory()
+QWARN  : CommandHandlersUiTests::pastePathNavigatesToTheClipboardFolder() No QRhi found for window 0x26ce9068b80, QQuickRhiItem will not be functional
+QWARN  : CommandHandlersUiTests::pastePathNavigatesToTheClipboardFolder() No QRhi found for window 0x26ce9068b80, QQuickRhiItem will not be functional
+QWARN  : CommandHandlersUiTests::pastePathNavigatesToTheClipboardFolder() No QRhi found for window 0x26ce9068b80, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::pastePathNavigatesToTheClipboardFolder()
+PASS   : CommandHandlersUiTests::deleteCommandsExplainWhenNothingIsOpen()
+QWARN  : CommandHandlersUiTests::deleteCommandsRequestConfirmation() No QRhi found for window 0x26ce9069d80, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::deleteCommandsRequestConfirmation()
+QWARN  : CommandHandlersUiTests::deleteSelectionUsesTheGridSelection() No QRhi found for window 0x26cebc8ea50, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::deleteSelectionUsesTheGridSelection()
+QWARN  : CommandHandlersUiTests::deleteSelectionUsesTheFocusedTreeFolder() No QRhi found for window 0x26cebc8c450, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::deleteSelectionUsesTheFocusedTreeFolder()
+QWARN  : CommandHandlersUiTests::deleteSelectionShowsTheBlockedReason() No QRhi found for window 0x26cebc8c150, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::deleteSelectionShowsTheBlockedReason()
+QWARN  : CommandHandlersUiTests::renameTargetsTheOpenPhoto() No QRhi found for window 0x26ce9067980, QQuickRhiItem will not be functional
+QWARN  : CommandHandlersUiTests::renameTargetsTheOpenPhoto() No QRhi found for window 0x26ce9067980, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::renameTargetsTheOpenPhoto()
+QWARN  : CommandHandlersUiTests::renameTargetsTheGridCursor() No QRhi found for window 0x26cebc8f150, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::renameTargetsTheGridCursor()
+QWARN  : CommandHandlersUiTests::renameTargetsTheFocusedTreeFolder() No QRhi found for window 0x26cebc8ef50, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::renameTargetsTheFocusedTreeFolder()
+QWARN  : CommandHandlersUiTests::newFolderTargetsTheCurrentDirectory() No QRhi found for window 0x26cebc8e650, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::newFolderTargetsTheCurrentDirectory()
+QWARN  : CommandHandlersUiTests::newFolderTargetsTheFocusedTreeFolder() No QRhi found for window 0x26cebc8c950, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::newFolderTargetsTheFocusedTreeFolder()
+QWARN  : CommandHandlersUiTests::cutAndCopyMarkTheSelection() No QRhi found for window 0x26cebc8c550, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::cutAndCopyMarkTheSelection()
+QWARN  : CommandHandlersUiTests::pasteWithACollisionAsksFirst() No QRhi found for window 0x26ce9069b80, QQuickRhiItem will not be functional
+QWARN  : CommandHandlersUiTests::pasteWithACollisionAsksFirst() No QRhi found for window 0x26ce9069b80, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::pasteWithACollisionAsksFirst()
+QWARN  : CommandHandlersUiTests::copyMarksTheOpenPhotoWithoutASelection() No QRhi found for window 0x26cebc8ec50, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::copyMarksTheOpenPhotoWithoutASelection()
+QWARN  : CommandHandlersUiTests::pasteCopiesIntoTheCurrentFolder() No QRhi found for window 0x26ce9067980, QQuickRhiItem will not be functional
+QWARN  : CommandHandlersUiTests::pasteCopiesIntoTheCurrentFolder() No QRhi found for window 0x26ce9067980, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::pasteCopiesIntoTheCurrentFolder()
+QWARN  : CommandHandlersUiTests::pasteCopiesIntoTheFocusedTreeFolder() No QRhi found for window 0x26ce9067f80, QQuickRhiItem will not be functional
+QWARN  : CommandHandlersUiTests::pasteCopiesIntoTheFocusedTreeFolder() No QRhi found for window 0x26ce9067f80, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::pasteCopiesIntoTheFocusedTreeFolder()
+QWARN  : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(PhotoGrid) No QRhi found for window 0x26ce9068f80, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(PhotoGrid)
+QWARN  : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(FolderTree) No QRhi found for window 0x26ce9067780, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(FolderTree)
+QWARN  : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(TransferFlow) No QRhi found for window 0x26ce9066b80, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(TransferFlow)
+QWARN  : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(DeleteFlow) No QRhi found for window 0x26ce9069780, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(DeleteFlow)
+QWARN  : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(RenameFlow) No QRhi found for window 0x26cebc8ba50, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(RenameFlow)
+QWARN  : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(exportFlow) No QRhi found for window 0x26cebc8c750, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::loupeEndsBeforeAMovedHandlerActs(exportFlow)
+QWARN  : CommandHandlersUiTests::aMovedCommandStillEndsTheLoupe() No QRhi found for window 0x26cebc8ea50, QQuickRhiItem will not be functional
+PASS   : CommandHandlersUiTests::aMovedCommandStillEndsTheLoupe()
+PASS   : CommandHandlersUiTests::cleanupTestCase()
+Totals: 35 passed, 0 failed, 0 skipped, 0 blacklisted, 48712ms
+********* Finished testing of CommandHandlersUiTests *********

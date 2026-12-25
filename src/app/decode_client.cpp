@@ -1,8 +1,11 @@
 #include "decode_client.hpp"
+#include "decode_ladder.hpp"
 #include "fs_source_token.hpp"
+#include "../worker/decode_protocol.hpp"
 #include <QColorSpace>
 #include <QCoreApplication>
 #include <QJsonDocument>
+#include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <utility>
 #ifdef Q_OS_WIN
@@ -13,9 +16,21 @@
 #endif
 
 namespace glancelot::detail {
+namespace {
+bool echoes(const QJsonObject& message,DecodeTier tier) {
+    return message.value("tier").toString()==QLatin1String(decodeTierName(tier).data());
+}
+// The whole photo's size, or nothing if it is out of bounds.
+std::optional<QSize> sourceSize(const QJsonObject& message) {
+    const qint64 width=message.value("sourceWidth").toInteger(-1),height=message.value("sourceHeight").toInteger(-1);
+    if(width<=0||height<=0||width>DecodeClient::kMaxEdge||height>DecodeClient::kMaxEdge)return std::nullopt;
+    return QSize(int(width),int(height));
+}
+}
 
 DecodeClient::DecodeClient(QObject* owner,std::function<quint64()> generation,std::function<void()> ioChanged)
     : owner(owner),currentGeneration(std::move(generation)),ioChanged(std::move(ioChanged)) {
+    copyThread.setMaxThreadCount(1);
     deadline.setSingleShot(true);deadline.setInterval(kDefaultDeadlineMs);
     QObject::connect(&deadline,&QTimer::timeout,owner,[this]{
         const auto keep=handlers;
@@ -32,7 +47,10 @@ QString DecodeClient::defaultProgram() {
 }
 
 QStringList DecodeClient::workerArguments(const Request& request) {
-    return request.leadingArguments+(request.revisionOnly?QStringList{"--source-revision",request.file}:QStringList{request.file});
+    if(request.revisionOnly)return request.leadingArguments+QStringList{"--source-revision",request.file};
+    if(request.edge>0)return request.leadingArguments+QStringList{"--tier",QLatin1String(decodeTierName(request.tier).data()),"--edge",QString::number(request.edge),request.file};
+    if(request.tier==DecodeTier::Preview)return request.leadingArguments+QStringList{"--tier","preview",request.file};
+    return request.leadingArguments+QStringList{request.file};
 }
 
 quint64 DecodeClient::memoryAllowance(JobPriority priority,const std::optional<MemoryFigures>& memory) {
@@ -67,6 +85,8 @@ std::optional<QString> DecodeClient::responseSourceToken(const QJsonObject& mess
 }
 
 void DecodeClient::start(Request next,Handlers nextHandlers) {
+    // Retires what is still running, with its lease and buffers, and forgets output left over from a session that ended.
+    cancel(process?ioChanged:std::function<void()>{});
     request=std::move(next);
     handlers=std::make_shared<const Handlers>(std::move(nextHandlers));
     process=new QProcess(owner);
@@ -78,6 +98,7 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
         if(!admission){fail(DecodeFailure::Admission);return;}
         lease=std::move(admission);
         if(ioChanged)ioChanged();
+        if(!owns(candidate))return;
     }
     QObject::connect(candidate,&QProcess::started,owner,[this,candidate]{
         if(!current(candidate))return;
@@ -92,10 +113,15 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
     });
     QObject::connect(candidate,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),owner,[this,candidate](int code,QProcess::ExitStatus exit){
         if(!current(candidate))return;
-        lease.reset();
-        process=nullptr;transfer.reset();candidate->deleteLater();
-        const auto keep=handlers;
-        if(keep->exited)keep->exited(code,exit);
+        deadline.stop(); // nothing is left to time out, whether or not the caller is waiting for this session
+        const auto finish=[this,candidate,code,exit] {
+            lease.reset();
+            process=nullptr;transfer.reset();admittedBytes=0;candidate->deleteLater();
+            const auto keep=handlers;
+            if(keep->exited)keep->exited(code,exit);
+        };
+        if(copying)ended=finish; // it had already finished its picture, which comes first
+        else finish();
     });
     deadline.start();
     candidate->start(request.program.isEmpty()?defaultProgram():request.program,workerArguments(request));
@@ -103,16 +129,17 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
 
 void DecodeClient::cancel(std::function<void()> released) {
     deadline.stop();
+    ++session;copying=false;ended={};
     if(process) {
         retireIoProcess(std::exchange(process,nullptr),std::move(lease),owner,std::move(released),
-            std::shared_ptr<TransferSegment>(std::move(transfer)));
+            std::move(transfer));
     }
     else lease.reset();
     transfer.reset();admittedBytes=0;output.clear();
 }
 
 void DecodeClient::acknowledge() {
-    if(process)process->write("ok\n");
+    if(process&&process->state()==QProcess::Running)process->write("ok\n");
 }
 
 void DecodeClient::fail(DecodeFailure failure,const QString& detail) {
@@ -130,8 +157,11 @@ void DecodeClient::readOutput(QProcess* candidate) {
         const auto newline=output.indexOf('\n');
         const auto line=output.left(newline);output.remove(0,newline+1);
         QJsonParseError parse;
-        const auto message=QJsonDocument::fromJson(line,&parse).object();
-        if(parse.error!=QJsonParseError::NoError){fail(DecodeFailure::InvalidResponse);return;}
+        const auto document=QJsonDocument::fromJson(line,&parse);
+        const auto message=document.object();
+        if(parse.error!=QJsonParseError::NoError||!document.isObject()){fail(DecodeFailure::InvalidResponse);return;}
+        // Before anything else, an error included: a worker of another version refuses arguments it doesn't know.
+        if(message.value("protocol").toInt()!=kDecodeProtocolVersion){fail(DecodeFailure::ProtocolMismatch);return;}
         const auto phase=message.value("phase").toString();
         if(phase=="error"){fail(DecodeFailure::WorkerError,message.value("error").toString());return;}
         if(request.revisionOnly) {
@@ -140,43 +170,93 @@ void DecodeClient::readOutput(QProcess* candidate) {
             keep->revision(*source);
             return;
         }
+        if(copying){fail(DecodeFailure::UnknownResponse);return;} // it has nothing more to say
         if(phase=="probe") {
             if(!probe(candidate,message))return;
         } else if(phase=="decoded") {
             const auto source=responseSourceToken(message);
             if(!source){fail(DecodeFailure::InvalidSourceToken);return;}
             const int width=message.value("width").toInt(),height=message.value("height").toInt(),stride=message.value("stride").toInt();
+            const auto whole=sourceSize(message);
+            if(transfer&&(!echoes(message,admittedTier)||!whole||*whole!=admittedSource||message.value("final").toBool(admittedEdge>0)!=(admittedEdge==0)||
+               (admittedEdge>0&&std::max(width,height)>admittedEdge))) {
+                fail(DecodeFailure::InvalidTier);return;
+            }
             if(!transfer||width<=0||height<=0||width>kMaxEdge||height>kMaxEdge||stride!=width*4||
-               qint64(stride)*height!=admittedBytes||admittedBytes>transfer->size()) {
+               qint64(stride)*height!=admittedBytes||admittedBytes>transfer->size()||
+               QSize(width,height)!=admittedSize) {
                 fail(DecodeFailure::InvalidGeometry);return;
             }
             // The worker finished writing before it sent this message, so there is nothing to lock (see transfer_segment.hpp).
-            const QImage view(static_cast<const uchar*>(transfer->constData()),width,height,stride,QImage::Format_RGBA8888);
-            QImage owned=view.copy();
-            if(!owned.isNull())owned.setColorSpace(QColorSpace::SRgb);
-            keep->decoded(Result{std::move(owned),*source,message});
+            Result result{{},*source,message,admittedTier,admittedEdge,admittedSource};
+            const auto copy=[segment=transfer,width,height,stride] {
+                return QImage(static_cast<const uchar*>(segment->constData()),width,height,stride,QImage::Format_RGBA8888).copy();
+            };
+            if(admittedBytes<=kCopyInPlaceBytes) {
+                result.pixels=copy();
+                deliver(std::move(result));
+                return;
+            }
+            copying=true;
+            QtConcurrent::run(&copyThread,copy).then(owner,[this,candidate,mine=session,segment=transfer,result=std::move(result)](QImage pixels) mutable {
+                if(mine!=session)return;
+                copying=false;
+                if(!current(candidate))return;
+                result.pixels=std::move(pixels);
+                deliver(std::move(result));
+                if(mine==session&&ended)std::exchange(ended,{})();
+            });
             return;
         } else {fail(DecodeFailure::UnknownResponse);return;}
     }
 }
 
+void DecodeClient::deliver(Result result) {
+    if(!result.pixels.isNull())result.pixels.setColorSpace(QColorSpace::SRgb);
+    const auto keep=handlers;
+    keep->decoded(std::move(result));
+}
+
 bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     const qint64 width=message.value("width").toInteger(),height=message.value("height").toInteger();
-    const qint64 bytes=message.value("bytes").toInteger();
+    qint64 bytes=message.value("bytes").toInteger();
     if(transfer||width<=0||height<=0||width>kMaxEdge||height>kMaxEdge||bytes!=width*height*4||bytes>kMaxPixelBytes) {
         fail(DecodeFailure::InvalidAllocation);return false;
     }
+    const auto whole=sourceSize(message);
+    if(!echoes(message,request.tier)||!whole||(request.edge>0&&std::max(width,height)>request.edge)) {
+        fail(DecodeFailure::InvalidTier);return false;
+    }
     const auto keep=handlers;
-    if(keep->fits&&!keep->fits(bytes,memoryAllowance(request.priority))){fail(DecodeFailure::Headroom);return false;}
+    auto tier=request.tier;int edge=request.edge;
+    bool raised=false;
+    if(edge>0&&keep->raiseToFull) {
+        const bool raise=keep->raiseToFull(Probe{QSize(int(width),int(height)),*whole,message.value("scales").toBool()});
+        if(!owns(candidate))return false; // the handler ended this session
+        raised=raise;
+    }
+    if(raised) {
+        bytes=qint64(whole->width())*whole->height()*4;
+        if(bytes>kMaxPixelBytes){fail(DecodeFailure::InvalidAllocation);return false;}
+        if(tier==DecodeTier::Fit)tier=DecodeTier::Full;
+        edge=0;
+    }
+    const bool fits=!keep->fits||keep->fits(bytes,memoryAllowance(request.priority));
+    if(!owns(candidate))return false; // so is a refusal: it belongs to the session that asked
+    if(!fits){fail(DecodeFailure::Headroom);return false;}
     auto admission=admitIoJob(request.priority,bytes,request.file);
     if(!current(candidate))return false;
     if(!admission){fail(DecodeFailure::Admission);return false;}
-    lease=std::move(admission);
+    lease=std::move(admission);admittedBytes=bytes;
     if(ioChanged)ioChanged();
+    if(!owns(candidate))return false;
     transfer=std::make_unique<TransferSegment>(newTransferKey());
     if(!transfer->create(bytes)){fail(DecodeFailure::TransferBuffer,transfer->errorString());return false;}
-    admittedBytes=bytes;
-    candidate->write(QJsonDocument(QJsonObject{{"key",transfer->key()}}).toJson(QJsonDocument::Compact)+'\n');
+    admittedTier=tier;admittedEdge=edge;admittedSource=*whole;
+    admittedSize=raised?*whole:QSize(int(width),int(height));
+    QJsonObject reply{{"key",transfer->key()}};
+    if(edge!=request.edge)reply["tier"]=QLatin1String(decodeTierName(tier).data());
+    candidate->write(QJsonDocument(reply).toJson(QJsonDocument::Compact)+'\n');
     return true;
 }
 

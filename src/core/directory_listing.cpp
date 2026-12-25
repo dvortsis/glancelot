@@ -124,7 +124,16 @@ DirectoryListing listDirectory(const fs::path& directory, const SortSpec& sort, 
     if (detail::needsSortKeys(sort.key)) {
         std::vector<fs::path> images; std::vector<FileMeta> meta; std::vector<std::size_t> at;
         for (std::size_t i = 0; i < entries.size(); ++i)
-            if (entries[i].kind == EntryKind::Image) { images.push_back(entries[i].path); meta.push_back(entries[i].meta); at.push_back(i); }
+            if (entries[i].kind == EntryKind::Image) at.push_back(i);
+        // In natural name order, as traversal passes them: when the reading ends early, it decides which photos have a place.
+        try {
+            std::sort(at.begin(), at.end(), [&](std::size_t a, std::size_t b) {
+                if (cancel.stop_requested()) throw Cancelled{};
+                return naturalLess(entries[a].path, entries[b].path);
+            });
+        } catch (const Cancelled&) { return cancelled(); }
+        images.reserve(at.size()); meta.reserve(at.size());
+        for (const auto i : at) { images.push_back(entries[i].path); meta.push_back(entries[i].meta); }
         result.sortPartial = !detail::readSortKeys(images, meta, cancel);
         for (std::size_t i = 0; i < at.size(); ++i) entries[at[i]].meta = meta[i];
     }

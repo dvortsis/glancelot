@@ -16,7 +16,8 @@ namespace glancelot { class WindowClaim; }
 
 class ViewerController : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QImage image READ image NOTIFY imageChanged)
+    // The photo on screen, for a canvas: pixels, source size, identity and tier always change together.
+    Q_PROPERTY(glancelot::PhotoImage photo READ photo NOTIFY imageChanged)
     Q_PROPERTY(QString filePath READ filePath NOTIFY stateChanged)
     Q_PROPERTY(QString fileName READ fileName NOTIFY stateChanged)
     Q_PROPERTY(QString directory READ directory NOTIFY stateChanged)
@@ -33,6 +34,13 @@ class ViewerController : public QObject {
     Q_PROPERTY(int fileCount READ fileCount NOTIFY stateChanged)
     Q_PROPERTY(int imageWidth READ imageWidth NOTIFY imageChanged)
     Q_PROPERTY(int imageHeight READ imageHeight NOTIFY imageChanged)
+    // DECODE-TIER: "preview" | "fit" | "full"; "" when no image. imageWidth/imageHeight keep meaning source size (equal to the
+    // buffer for Full, so unchanged today); when the source size is unknown (sourceWidth == 0, e.g. a RAW Preview)
+    // they and all viewport geometry fall back to the buffer size. imageFinal is false while a refinement is pending.
+    Q_PROPERTY(QString imageTier READ imageTier NOTIFY imageChanged)
+    Q_PROPERTY(bool imageFinal READ imageFinal NOTIFY imageChanged)
+    // {"tagged":bool, "description":string} for the applied image; empty when none. Set with imageTier under the apply rule.
+    Q_PROPERTY(QVariantMap imageColour READ imageColour NOTIFY imageChanged)
     Q_PROPERTY(QVariantList commands READ commands NOTIFY bindingsChanged)
     Q_PROPERTY(QString boundaryMode READ boundaryMode WRITE setBoundaryMode NOTIFY stateChanged)
     Q_PROPERTY(QString wheelMode READ wheelMode WRITE setWheelMode NOTIFY stateChanged)
@@ -79,9 +87,9 @@ public:
     // F040 reference window: the current photo pinned in its own window, which stays put while the main window browses on.
     // It shares the decoded frame (no second decode) and is held in the display manager's retained-image budget, which
     // may refuse it or release it for a newer frame. Empty until pinned.
-    Q_PROPERTY(QImage referenceImage READ referenceImage NOTIFY referenceChanged)
+    Q_PROPERTY(glancelot::PhotoImage referenceImage READ referencePhoto NOTIFY referenceChanged)
     Q_PROPERTY(QString referenceName READ referenceName NOTIFY referenceChanged)
-    QImage referenceImage() const; QString referenceName() const;
+    QImage referenceImage() const; glancelot::PhotoImage referencePhoto() const; QString referenceName() const;
     Q_INVOKABLE bool pinReference();   // false when no photo has decoded or the image budget refuses it
     Q_INVOKABLE void clearReference();
     QString filePath() const; QString fileName() const; QString directory() const; QString status() const;
@@ -91,6 +99,8 @@ public:
     Q_INVOKABLE bool isCurrentImage(const QString& path) const;
     bool loading() const; int currentIndex() const; int fileCount() const;
     int imageWidth() const; int imageHeight() const;
+    glancelot::PhotoImage photo() const;
+    QString imageTier() const; bool imageFinal() const; QVariantMap imageColour() const;
     QVariantList commands() const;
     QString boundaryMode() const; QString wheelMode() const;
     Q_INVOKABLE void open(const QString& file);
