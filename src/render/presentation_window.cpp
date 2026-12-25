@@ -37,7 +37,7 @@ public:
     void setRequestedVisible(bool value){requested=value;scaleTexture();}
     void paint(QPainter* painter) override {
         painter->fillRect(boundingRect(),QColor(0,0,0,190));painter->setPen(Qt::white);
-        const auto image=canvas->image();painter->drawText(boundingRect().adjusted(8,4,-8,-4),Qt::AlignVCenter,
+        const auto image=canvas->photo().size();painter->drawText(boundingRect().adjusted(8,4,-8,-4),Qt::AlignVCenter,
             QString("%1 × %2  ·  %3%  ·  %4°").arg(image.width()).arg(image.height()).arg(canvas->zoom()*100,0,'f',0).arg(canvas->rotation()));
     }
 };
@@ -140,12 +140,13 @@ void PresentationWindow::setComparisonMode(bool comparison) {
     updateLayout();
 }
 
-void PresentationWindow::setPrimaryImage(const QImage& image) {
+void PresentationWindow::setPrimaryPhoto(const PhotoImage& image) {
     if (m_canvasA) {
+        if (image.samePhoto(m_canvasA->photo())) { m_canvasA->setPhoto(image); return; } // a better tier: the view stays
         const auto previous=m_canvasA->image();
         const auto state=previous.isNull()?m_pendingPrimary:m_canvasA->viewState();
         if (!previous.isNull()) m_pendingPrimary=state;
-        m_canvasA->setImage(image);
+        m_canvasA->setPhoto(image);
         if (!image.isNull()) {
             if(!state.isEmpty()) m_canvasA->setViewState(state);
             else if(m_fitMode=="actual") m_canvasA->actualSize(); else m_canvasA->fit(m_fitMode);
@@ -153,12 +154,13 @@ void PresentationWindow::setPrimaryImage(const QImage& image) {
     }
 }
 
-void PresentationWindow::setSecondaryImage(const QImage& image) {
+void PresentationWindow::setSecondaryPhoto(const PhotoImage& image) {
     if (m_canvasB) {
+        if (image.samePhoto(m_canvasB->photo())) { m_canvasB->setPhoto(image); return; }
         const auto previous=m_canvasB->image();
         const auto state=previous.isNull()?m_pendingSecondary:m_canvasB->viewState();
         if (!previous.isNull()) m_pendingSecondary=state;
-        m_canvasB->setImage(image);
+        m_canvasB->setPhoto(image);
         if (!image.isNull()) {
             if (!state.isEmpty()) m_canvasB->setViewState(state);
             else if(m_fitMode=="actual") m_canvasB->actualSize(); else m_canvasB->fit(m_fitMode);
@@ -391,6 +393,8 @@ public:
     void setComparisonMode(bool comparison) override { if (m_window) m_window->setComparisonMode(comparison); }
     void setPrimaryImage(const QImage& image) override { if (m_window) m_window->setPrimaryImage(image); }
     void setSecondaryImage(const QImage& image) override { if (m_window) m_window->setSecondaryImage(image); }
+    void setPrimaryPhoto(const PhotoImage& photo) override { if (m_window) m_window->setPrimaryPhoto(photo); }
+    void setSecondaryPhoto(const PhotoImage& photo) override { if (m_window) m_window->setSecondaryPhoto(photo); }
     void setFitMode(const QString& mode) override { if (m_window) m_window->setFitMode(mode); }
     QVariantMap viewportState() const override { return m_window ? m_window->viewportState() : QVariantMap{}; }
     void restoreViewport(const QVariantMap& state) override { if (m_window) m_window->restoreViewport(state); }

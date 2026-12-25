@@ -777,7 +777,7 @@ private slots:
         QTRY_VERIFY(cx(open) < cx(settings));
         QTRY_VERIFY(cx(tree) < h.window->width() / 2);
     }
-    // F015: the tab strip replaces the title once there are two tabs, switches location on click and shrinks back when closed.
+    // F015: the tab strip joins the title once there are two tabs, switches location on click and shrinks back when closed.
     void tabStripSwitchesLocationsAndHidesAtOneTab() {
         QTemporaryDir other; QVERIFY(other.isValid());
         QImage image(64, 48, QImage::Format_RGB32); image.fill(Qt::blue); QVERIFY(image.save(other.filePath("o1.png")));
@@ -786,7 +786,7 @@ private slots:
         auto* strip = named(h.window, "tabStrip"); auto* title = named(h.window, "topBarTitle"); QVERIFY(strip && title);
         QVERIFY(!strip->isVisible()); QVERIFY(title->isVisible());
         h.viewer.trigger("tab-new");
-        QTRY_VERIFY(strip->isVisible()); QVERIFY(!title->isVisible());
+        QTRY_VERIFY(strip->isVisible()); QVERIFY(title->isVisible()); QCOMPARE(title->property("text").toString(), h.viewer.fileName());
         QTRY_VERIFY(named(h.window, "tab-0") && named(h.window, "tab-1"));
         h.viewer.open(other.filePath("o1.png")); QTRY_VERIFY(h.viewer.imageReady());
         auto* first = named(h.window, "tab-0"); QVERIFY(first);
