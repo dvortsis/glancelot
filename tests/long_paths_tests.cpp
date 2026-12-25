@@ -615,6 +615,31 @@ private slots:
         QVERIFY(!trash.confirm(id));
         QCOMPARE(calls, 0);
     }
+    // A link's target stays where it is, so nobody looks into it. A folder with another mark, as a cloud service sets, is looked into.
+    void markedFolder_data() {
+        QTest::addColumn<uint>("tag");
+        QTest::addColumn<bool>("link");
+        QTest::newRow("link") << 0x20000123u << true;
+        QTest::newRow("other mark") << 0x00000123u << false;
+    }
+    void markedFolder() {
+        QFETCH(uint, tag); QFETCH(bool, link);
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString album = root.path("album"), marked = album + "/marked";
+        QVERIFY(pathtest::makeFolder(album) && pathtest::makeFolder(marked));
+        const DeletionPlan before = planDeletion({native(album)});
+        const pathtest::Tagged mark(marked, tag);
+        if (!mark.valid()) QSKIP("This drive takes no marks.");
+        for (const QString& chosen : {album, marked}) {
+            const DeletionPlan plan = planDeletion({native(chosen)});
+            QCOMPARE(plan.targets.size(), std::size_t(link ? 1 : 0));
+            if (!link) QCOMPARE(QString::fromStdString(plan.rejected.at(0).message), QString(detail::kNotChecked));
+        }
+        int calls = 0;
+        CountingTrash backend(&calls);
+        QCOMPARE(int(executeDeletion(before, backend).at(0).outcome), int(link ? DeleteOutcome::Trashed : DeleteOutcome::Failed));
+        QCOMPARE(calls, link ? 1 : 0);
+    }
     void longPathMadeAfterTheConfirmation() {
         pathtest::Folder root; QVERIFY(root.valid());
         const QString album = root.path("album"), other = root.path("other");

@@ -185,6 +185,18 @@ fs::path realName(const fs::path& path) {
     // Every folder above has to be listed for the answer, which not everyone may do. Without a "~" there is nothing to replace.
     return path.native().find(L'~') == std::wstring::npos ? path : fs::path();
 }
+// Whether an entry leads somewhere else, as a symbolic link or a junction does. Other marked folders, such as those a cloud service
+// keeps, hold their contents themselves, so these count.
+bool leadsElsewhere(const WIN32_FIND_DATAW& entry) {
+    return (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(entry.dwReserved0);
+}
+bool leadsElsewhere(const fs::path& path) {
+    WIN32_FIND_DATAW data{};
+    const HANDLE find = FindFirstFileExW(detail::systemPath(path).c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
+    if (find == INVALID_HANDLE_VALUE) return false; // then the look into it says what is wrong
+    FindClose(find);
+    return leadsElsewhere(data);
+}
 // No-follow look at everything under a folder: counts up to `limit` entries, and looks at the length of all of them. Links count as
 // one file and are never entered. What can't be read is no reason to go on. It keeps one open listing per level, and a path that is
 // too long ends it, so its memory stays small however much the folder holds.
@@ -219,7 +231,7 @@ Look lookInside(MutationTarget& target, const fs::path& real, std::uint64_t limi
         if (name == L"." || name == L"..") continue;
         fs::path item = levels.back().directory / data.cFileName;
         if (detail::tooLongForCommands(item)) { tooLong = std::move(item); return Look::TooLongInside; }
-        const bool folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+        const bool folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !leadsElsewhere(data);
         if (target.contentFiles + target.contentFolders >= limit) target.contentCountComplete = false;
         else ++(folder ? target.contentFolders : target.contentFiles);
         if (folder && !enter(std::move(item))) return Look::NotChecked;
@@ -228,7 +240,7 @@ Look lookInside(MutationTarget& target, const fs::path& real, std::uint64_t limi
 }
 // Runs when the user asks and again right before the item goes. Only a file with a "~" in its path is asked for its real name.
 Look lookAt(MutationTarget& target, std::uint64_t limit, std::stop_token cancel, fs::path& tooLong) {
-    const bool folder = target.kind == TargetKind::Folder && !target.link;
+    const bool folder = target.kind == TargetKind::Folder && !(target.link && leadsElsewhere(target.path));
     const fs::path real = folder || target.path.native().find(L'~') != std::wstring::npos ? realName(target.path) : target.path;
     if (real.empty()) return Look::NotChecked;
     if (detail::tooLongForCommands(real)) return Look::TooLong;

@@ -11,6 +11,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <winioctl.h>
 
 namespace pathtest {
 inline std::wstring raw(const QString& path) { return (QStringLiteral("\\\\?\\") + QDir::toNativeSeparators(path)).toStdWString(); }
@@ -84,6 +85,28 @@ public:
     }
 private:
     std::wstring path_;
+    bool valid_{};
+};
+// Marks an empty folder with a tag that no driver here knows, until this is gone. Nobody can list it meanwhile.
+class Tagged {
+public:
+    Tagged(const QString& folder, DWORD tag) : path_(raw(folder)) { valid_ = send(FSCTL_SET_REPARSE_POINT, tag); tag_ = tag; }
+    ~Tagged() { if (valid_) send(FSCTL_DELETE_REPARSE_POINT, tag_); }
+    Tagged(const Tagged&) = delete;
+    Tagged& operator=(const Tagged&) = delete;
+    bool valid() const { return valid_; }
+private:
+    bool send(DWORD code, DWORD tag) const {
+        const HANDLE folder = CreateFileW(path_.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (folder == INVALID_HANDLE_VALUE) return false;
+        struct { DWORD tag; WORD size, reserved; GUID owner; } mark{tag, 0, 0, {0x6f1d2a34, 0x51c7, 0x4e0b, {0x9a, 0x12, 0x3c, 0x4d, 0x5e, 0x6f, 0x70, 0x81}}};
+        DWORD done = 0;
+        const bool ok = DeviceIoControl(folder, code, &mark, sizeof(mark), nullptr, 0, &done, nullptr);
+        CloseHandle(folder);
+        return ok;
+    }
+    std::wstring path_;
+    DWORD tag_{};
     bool valid_{};
 };
 // The time a file was last changed; `set` gives it back after a change.
