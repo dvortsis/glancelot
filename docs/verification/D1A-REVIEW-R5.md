@@ -39,7 +39,7 @@ With the real decoder, 61 MP, 150 ms and no forced order (`r5HowOftenTheOldTimer
 ```
 as it is   40 steps waited, in 30 of them the full decode started before its first step was admitted, 4 errors over a good photo
 as it is, all cores busy   40 steps waited, in 0 of them ..., 0 errors
-with the fix   40 steps waited, in 0 of them ..., 0 errors over a good photo
+with the fix (all cores idle)   40 steps waited, in 0 of them ..., 0 errors over a good photo
 ```
 
 - **How often in use:** rarely on this PC. In 180 ordinary steps through photos of 61 and 66 MP, no photo had to wait at all (`r5StepsOfRealLargePhotos`), because the stopped decoder ended in time. Once a photo does wait, one in ten failed here. PR 84 exists because of this kind of error on slower machines.
@@ -72,7 +72,7 @@ Suggestion: `decode()` forgets `earlyWanted` for a first step too, before it sta
 
 A PNG, and anything else that isn't a JPEG, is decoded once in full, unless there is memory only for the smaller one.
 
-**Pixel tools.** Copying waits for full detail or says that nothing was copied. Export copies the files. The app has no histogram. Zooming past a scaled photo says so only when memory is short, as designed.
+**Pixel tools.** Copying waits for full detail or says that nothing was copied. Export writes a list of the selected files and reads no pixels. The app has no histogram or colour picker. Zooming past a scaled photo says so only when memory is short, as designed.
 
 **Changes of my own,** one at a time, against all 157 cases of `decode_tier`:
 
@@ -89,6 +89,8 @@ A PNG, and anything else that isn't a JPEG, is decoded once in full, unless ther
 
 The code is right in all of them. `failed_open_ui_tests` was not run with these changes.
 
+**Not looked at again in this round:** the comparison window, the filmstrip, animation and the slideshow's timer. No conflict resolution touches them, and `decode_tier` passes with its cases for the slideshow step, the reference and the pinned output. The reference was covered by round 4's probes too.
+
 ## The settling time
 
 **75 ms is rightly excluded.** At 61 MP in the 2048 view the last photo came later in 7 of 7 rounds, and at 24 MP fewer photos appeared in time (25 of 77 against 37).
@@ -101,7 +103,7 @@ The code is right in all of them. `failed_open_ui_tests` was not run with these 
 
 ## Not blocking
 
-1. The five protections above have no test. The most useful one to add: a photo that waits, with a pinned photo that still needs its full detail.
+1. The five protections above have no test in `decode_tier`. The most useful one to add: a photo that waits, with a pinned photo that still needs its full detail.
 2. The reference stays soft while the output is closed with its pin (`r4RoomComesBack`, "close the output"). That is note 5 of round 4, unchanged.
 3. `aStepWaitsForTheDecoderBeforeIt` waits a fixed 6 s to see that nothing is said. The rules allow that (`sleep-ok`). Checking that the `endingWait` timer isn't running would be faster and stricter.
 4. No row of `tiersShowTheSamePicture` covers CMYK or grey. My probe can fill that gap.
@@ -114,6 +116,13 @@ The unmodified head:
 
 ```
 decode_tier_tests     Totals: 157 passed, 0 failed, 0 skipped, 0 blacklisted, 149990ms
+```
+
+Two programs built before my patch:
+
+```
+photo_canvas_tests    Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 23669ms
+decode_client_tests   Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 19208ms
 ```
 
 With my patch and nothing switched on:
@@ -130,12 +139,12 @@ With the suggested fix:
 ```
 decode_tier_tests          Totals: 157 passed, 0 failed, 0 skipped, 0 blacklisted, 186213ms
 r5OldTimerAfterTheWait     Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 7725ms
-r5HowOftenTheOldTimerWins  quiet: 0 errors in 40; with all cores busy it ran into QTest's limit of 5 minutes, so no result
+r5HowOftenTheOldTimerWins  quiet: 0 errors in 40; with all cores busy it ran into QTest's limit of 5 minutes, so no result, and I did not look into why it took so long
 ```
 
 ## Unverified
 
-- `photo_canvas_tests`, `decode_client_tests` and the other programs of the handoff were not run here.
-- When this was written, the hosted `viewer` and `linux-viewer` jobs were still running on this head. The handoff leaves `format_fixture_tests`, `metadata_tests`, `animation_tests` and the tests of batch 11 to them.
+- The other programs of the handoff were not run here.
+- When this was written, the hosted `viewer` and `linux-viewer` jobs were still running on this head; `guard`, `fuzz-smoke` and both `core` jobs had passed. The handoff leaves `format_fixture_tests`, `metadata_tests`, `animation_tests` and the tests of batch 11 to them.
 - The variant of point 1 with a pinned photo, by reading only.
 - Real monitors, a hard disk, network drives, real camera files, and a real shortage of memory. The full suite, Linux on this PC and the gate were not run.
