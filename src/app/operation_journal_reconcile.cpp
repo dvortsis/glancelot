@@ -572,7 +572,7 @@ QString key(const QString& path) {
 }
 // A name that only Glancelot gives a file it holds or hasn't finished.
 bool ownName(const QString& name) {
-    static const QRegularExpression ours(QStringLiteral("^(\\.~g[lb][0-9a-f]{8}\\.tmp|\\.tmp_rename_[0-9a-f]+)$"));
+    static const QRegularExpression& ours = *new QRegularExpression(QStringLiteral("^(\\.~g[lb][0-9a-f]{8}\\.tmp|\\.tmp_rename_[0-9a-f]+)$")); // never destroyed: the check can outlive the window
     return ours.match(name).hasMatch();
 }
 }
