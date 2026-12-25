@@ -1983,6 +1983,14 @@
         <translation>[Àrrõw kéýs mõvé. Shîft éxtéñds, Çtrl+Spàçé tõgglés, Çtrl+À séléçts àll. Éñtér õpéñs à fõldér õr phõtõ. Bàçkspàçé gõés ûp. Ésçàpé çléàrs thé séléçtîõñ, théñ rétûrñs tõ thé phõtõ. Çtrl+Shîft+F mõvés tõ thé týpé fîltérs.]</translation>
     </message>
     <message>
+        <source>Rejected</source>
+        <translation>[Réjéçtéd]</translation>
+    </message>
+    <message>
+        <source>Rated %1 of 5</source>
+        <translation>[Ràtéd %1 õf 5]</translation>
+    </message>
+    <message>
         <source>“%2” isn&apos;t a photo Glancelot can open. It opens %1 files.</source>
         <translation>[“%2” îsñ&apos;t à phõtõ Glàñçélõt çàñ õpéñ. Ît õpéñs %1 fîlés.]</translation>
     </message>

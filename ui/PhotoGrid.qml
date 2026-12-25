@@ -1051,10 +1051,12 @@ Rectangle {
             required property var size
             required property var modified
             required property bool isCurrent
+            required property var rating // -1 to 5; undefined until it is known, and for a photo without one
             readonly property bool selected: isSelected
             readonly property bool image: kind === "image"
             property bool previewFailed: false // set by the tile's image (it lives in the tile component, absent in details mode)
             readonly property string extension: panel.fileExtension(name)
+            readonly property string ratingText: !image || !rating ? "" : rating < 0 ? qsTr("Rejected") : qsTr("Rated %1 of 5").arg(rating)
             objectName: "photoGridCell"
             Component.onCompleted: ++panel.liveDelegateCount
             Component.onDestruction: --panel.liveDelegateCount
@@ -1065,7 +1067,7 @@ Rectangle {
             Accessible.role: Accessible.ListItem
             Accessible.name: kind === "folder" ? name + ", folder" + (isLink ? ", link" : "")
                            : kind === "file" ? name + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
-                           : name + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
+                           : name + (ratingText.length ? ", " + ratingText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
             Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
                                   : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
                                   : (previewFailed ? "Preview unavailable. " : "") + "Press Enter or double-click to open."
@@ -1147,6 +1149,7 @@ Rectangle {
                     // F014 badges from data the grid already has: the photo type, and a failed preview. Words, not colour
                     // alone; they sit on the left edge so the link badge (right) and the "Viewing" tag (bottom) stay clear.
                     Rectangle {
+                        id: typeBadge
                         objectName: "gridTypeBadge"
                         visible: cell.image && cell.extension.length > 0 && preview.width >= 96
                         anchors { left: parent.left; top: parent.top; margins: Theme.gapXs }
@@ -1178,6 +1181,7 @@ Rectangle {
                         }
                     }
                     Rectangle { // link badge
+                        id: linkBadge
                         objectName: "gridLinkBadge"
                         visible: cell.isLink
                         anchors { right: parent.right; top: parent.top; margins: Theme.gapXs }
@@ -1193,6 +1197,24 @@ Rectangle {
                             spacing: Theme.gapXxs
                             UiIcon { name: "link"; size: 12; lineWidth: 2; color: Theme.text }
                             Label { textFormat: Text.PlainText; text: qsTr("Link"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
+                        }
+                    }
+                    // F014 rating, top right: beside the link badge, or under it where the row is too narrow for all three.
+                    // Unrated photos, most of them, get no badge at all.
+                    Loader {
+                        active: cell.ratingText.length > 0
+                        sourceComponent: Item {
+                            width: preview.width; height: preview.height
+                            readonly property real beside: cell.isLink ? linkBadge.width + Theme.gapXs : 0
+                            readonly property real room: width - 2 * Theme.gapXs - beside - (typeBadge.visible ? typeBadge.width + Theme.gapXs : 0)
+                            RatingBadge {
+                                readonly property bool lower: width > parent.room
+                                anchors { right: parent.right; top: parent.top; margins: Theme.gapXs }
+                                anchors.rightMargin: Theme.gapXs + (lower ? 0 : parent.beside)
+                                anchors.topMargin: Theme.gapXs + (lower ? typeBadge.height + Theme.gapXs : 0)
+                                rating: cell.rating || 0
+                                description: cell.ratingText
+                            }
                         }
                     }
                     Label { // tag
