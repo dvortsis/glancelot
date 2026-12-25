@@ -653,6 +653,9 @@ QStringList unnamedFiles(const QString& journalDirectory, const QStringList& fil
     Core core;
     core.dir = QDir::cleanPath(QDir::fromNativeSeparators(journalDirectory));
     if (!QDir(core.dir).isReadable()) return {};
+    // By file name, which is random: the folder may have been renamed since, or be reached through a junction or another drive letter.
+    // Two files with one such name are both kept.
+    const auto nameOf = [](const QString& path) { return QFileInfo(path).fileName().toCaseFolded(); };
     QSet<QString> named;
     const Core::Preimages kept = core.preimages();
     for (const quint64 id : core.ids()) {
@@ -660,13 +663,13 @@ QStringList unnamedFiles(const QString& journalDirectory, const QStringList& fil
         const Scan scan = scanFile(record);
         if (scan.health == Health::Missing) continue;       // pruned since the listing
         if ((scan.health != Health::Good && scan.health != Health::Empty) || Core::cutShort(scan, kept.value(id))) return {};
-        const Rest rest = readPastDamage(record, 0, [&named](const ItemIntent& intent, quint64, bool) {
-            for (const QString& path : {intent.partialPath, intent.backupPath, intent.replacedPath}) if (!path.isEmpty()) named.insert(key(path));
+        const Rest rest = readPastDamage(record, 0, [&named, &nameOf](const ItemIntent& intent, quint64, bool) {
+            for (const QString& path : {intent.partialPath, intent.backupPath, intent.replacedPath}) if (!path.isEmpty()) named.insert(nameOf(path));
         });
         if (rest != Rest::Whole) return {};
     }
     QStringList unnamed = files;
-    unnamed.removeIf([&named](const QString& file) { return named.contains(key(file)); });
+    unnamed.removeIf([&named, &nameOf](const QString& file) { return named.contains(nameOf(file)); });
     return unnamed;
 }
 

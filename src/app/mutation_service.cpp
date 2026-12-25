@@ -310,7 +310,8 @@ quint64 MutationService::planRename(const QString& sourcePath, const QString& ne
         plan.summary.insert(QStringLiteral("id"), id);
         d->ready = std::move(plan);
         d->readyId = id;
-        emit renamePlanReady(id, d->ready->summary);
+        const QVariantMap summary = d->ready->summary; // a receiver may withdraw the plan while the next one still reads this
+        emit renamePlanReady(id, summary);
     });
     watcher->setFuture(QtConcurrent::run(d->pool, [sourcePath, newName, scope = assets::detail::scopeFromName(scope), cancel = d->planStop.get_token()] {
         RenamePlan plan = buildRenamePlan(sourcePath, newName, scope, cancel);
@@ -341,7 +342,8 @@ bool MutationService::confirmRename(quint64 id) {
             d->ready->summary.insert(QStringLiteral("id"), d->readyId);
             d->ready->summary.insert(QStringLiteral("replaces"), id);
             mutation_journal::markUnrecorded(d->ready->summary, result.value(QStringLiteral("unrecordedReason")).toString());
-            emit renamePlanReady(d->readyId, d->ready->summary);
+            const QVariantMap summary = d->ready->summary; // as above
+            emit renamePlanReady(d->readyId, summary);
             return;
         }
         const bool success = result.value(QStringLiteral("success")).toBool();

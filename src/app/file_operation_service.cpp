@@ -431,7 +431,8 @@ bool FileOperationService::confirm(quint64 id) {
             d->readySummary.insert(QStringLiteral("id"), d->readyId);
             d->readySummary.insert(QStringLiteral("replaces"), id);
             mutation_journal::markUnrecorded(d->readySummary, notRecorded);
-            emit planReady(d->readyId, d->readySummary);
+            const QVariantMap again = d->readySummary; // a receiver may discard the plan while the next one still reads this
+            emit planReady(d->readyId, again);
             return;
         }
         QVariantList list; QStringList removed;

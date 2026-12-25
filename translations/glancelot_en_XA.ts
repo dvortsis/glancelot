@@ -2676,8 +2676,8 @@
         <translation>[Ñõthîñg hàs bééñ réçõrdéd. Glàñçélõt wrîtés à lõg õñlý àftér à wàrñîñg õr à çràsh.]</translation>
     </message>
     <message>
-        <source>Glancelot couldn't open the folder with the log and crash files. You can open it yourself:</source>
-        <translation>[Glàñçélõt çõûldñ't õpéñ thé fõldér wîth thé lõg àñd çràsh fîlés. Ýõû çàñ õpéñ ît ýõûrsélf:]</translation>
+        <source>Glancelot couldn&apos;t open the folder with the log and crash files. You can open it yourself:</source>
+        <translation>[Glàñçélõt çõûldñ&apos;t õpéñ thé fõldér wîth thé lõg àñd çràsh fîlés. Ýõû çàñ õpéñ ît ýõûrsélf:]</translation>
     </message>
     <message>
         <source>Diagnostics folder</source>
@@ -3269,6 +3269,18 @@
     <message>
         <source>The copy in “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
         <translation>[Thé çõpý îñ “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>The original wasn&apos;t found or couldn&apos;t be checked, and the copy couldn&apos;t get its own name. It&apos;s “%1”. Rename it to keep it.</source>
+        <translation>[Thé õrîgîñàl wàsñ&apos;t fõûñd õr çõûldñ&apos;t bé çhéçkéd, àñd thé çõpý çõûldñ&apos;t gét îts õwñ ñàmé. Ît&apos;s “%1”. Réñàmé ît tõ kéép ît.]</translation>
+    </message>
+    <message>
+        <source>Another program is using the new copy, so it couldn&apos;t be finished. It&apos;s “%1”. The original is unchanged. Delete the copy when the other program is done.</source>
+        <translation>[Àñõthér prõgràm îs ûsîñg thé ñéw çõpý, sõ ît çõûldñ&apos;t bé fîñîshéd. Ît&apos;s “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Délété thé çõpý whéñ thé õthér prõgràm îs dõñé.]</translation>
+    </message>
+    <message>
+        <source>Another program was using the new copy, so it was removed. The original is unchanged. Try again.</source>
+        <translation>[Àñõthér prõgràm wàs ûsîñg thé ñéw çõpý, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd. Trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>

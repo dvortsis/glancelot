@@ -63,6 +63,13 @@ QString backupPathFor(const QString& targetPath);
 // `osError`, when given, takes the system's error code (GetLastError or errno) if it failed.
 bool renameNoReplace(const QString& from, const QString& to, int* osError = nullptr);
 
+// Gives the finished file `partial` the name `target`, durably, and never replaces what has that name: false then, and `partial` stays.
+bool placeNewFile(const QString& partial, const QString& target, QString* error = nullptr);
+
+// How long a finished copy waits for a program, such as a virus scanner, that has it open and doesn't let it be renamed or removed.
+// Worker threads only. Tests shorten it.
+inline std::atomic<int> patienceMs{2000};
+
 // Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
 bool createNewFolder(const QString& path);
 
@@ -87,6 +94,9 @@ enum class FaultPoint {
     BeforeOpen,  // before a new (non-Overwrite) copy is started; returning true is ignored (use it to take the name)
     Place,       // before a finished copy takes its (non-Overwrite) name; true makes that fail (use it to take the name)
     RemovePartial, // before an unfinished copy is removed; true makes that fail (path = the partial's own name)
+    RenameOpen,  // Windows, inside that: true makes the volume unable to rename a file that is still open, so it is closed first
+    RenameClosed, // Windows: right after that close, when other programs can open the copy (path = the partial's own name); returning true is ignored
+    SyncName,    // Windows: the flush of a copy's new name, before a move removes its source; returning true is ignored
     BeforeRename, // inside renameNoReplace, right before the system call; true makes the rename fail (use it to take the name,
                   // or to send a same-volume move through the file-by-file copy that another volume needs)
     NoReplaceUnsupported, // Linux only, inside renameNoReplace: true makes the filesystem have no no-replace rename

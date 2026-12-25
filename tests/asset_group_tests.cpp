@@ -204,6 +204,22 @@ QString partialIn(const QTemporaryDir& folder) {
     const QStringList names = QDir(folder.path()).entryList({QStringLiteral(".~gl*.tmp")}, QDir::Files | QDir::Hidden | QDir::System);
     return names.size() == 1 ? folder.filePath(names[0]) : QString();
 }
+// As a program that lets others delete the file it writes; one that doesn't can't open an unfinished copy on Windows.
+bool fillUp(const QString& path, qint64 size) {
+#ifdef Q_OS_WIN
+    const HANDLE file = CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER end{};
+    end.QuadPart = size;
+    const bool filled = SetFilePointerEx(file, end, nullptr, FILE_BEGIN) && SetEndOfFile(file);
+    CloseHandle(file);
+    return filled;
+#else
+    return QFile::resize(path, size);
+#endif
+}
+// How a message names it.
+QString whereIs(const QString& partial) { return " It is " + QDir::toNativeSeparators(partial) + "."; }
 Ran runWith(const QStringList& sources, const QString& destination, CopyMoveService::TransferMode mode, copy_safety::FaultHook hook,
             CopyMoveService::CollisionPolicy policy = CopyMoveService::CollisionPolicy::RenameBoth) {
     FaultHookScope scope([hook = std::move(hook)](copy_safety::FaultPoint point, const QString& path, qint64 bytes) {
@@ -1794,6 +1810,7 @@ private slots:
         FaultHookScope hook([&](FaultPoint point, const QString& path, qint64) {
             const QString leaf = QFileInfo(path).absoluteFilePath() == QFileInfo(target.path()).absoluteFilePath() ? "target" : QFileInfo(path).fileName();
             if (point == FaultPoint::Sync) steps << "sync " + leaf;
+            if (point == FaultPoint::SyncName) steps << "name " + leaf; // Windows, where a folder can't be synced
             if (point == FaultPoint::SyncFolder) steps << "folder " + leaf;
             if (point == FaultPoint::RemoveSource) steps << "remove " + leaf;
             return point == FaultPoint::BeforeRename; // as on a filesystem with no no-replace rename, or another volume
@@ -1803,7 +1820,11 @@ private slots:
         service.enqueueTransfer({source.filePath("Album")}, target.path(), move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy,
                                 CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
-        QCOMPARE(steps, move ? (QStringList{"folder target", "sync a.txt", "folder Album", "remove a.txt"}) : QStringList{}); // a copy isn't slowed
+        QStringList expected{"folder target", "sync a.txt", "folder Album", "remove a.txt"};
+#ifdef Q_OS_WIN
+        expected.insert(2, "name a.txt");
+#endif
+        QCOMPARE(steps, move ? expected : QStringList{}); // a copy isn't slowed
         QCOMPARE(contents(target.filePath("Album/a.txt")), QByteArray("ours"));
         QCOMPARE(QFileInfo::exists(source.filePath("Album")), !move);
     }
@@ -1829,7 +1850,7 @@ private slots:
         FaultHookScope hook([&](copy_safety::FaultPoint point, const QString&, qint64 bytes) {
             if (point == copy_safety::FaultPoint::AfterChunk && bytes == 64 * 1024) {
                 QFile::resize(a, bytes);
-                filled = QFile::resize(partialIn(target), 128 * 1024);
+                filled = fillUp(partialIn(target), 128 * 1024);
             }
             return point == copy_safety::FaultPoint::BeforeRename;
         });
@@ -2271,8 +2292,8 @@ private slots:
                 if (gone) QFile::remove(a);
                 return !gone;
             });
-            QCOMPARE(ran.failures, QStringList{gone ? "a.jpg: PartialLeftSourceGone: an unfinished copy could not be removed, and the source was not found."
-                                                    : "a.jpg: PartialLeft: an unfinished copy could not be removed, and the source could not be checked."});
+            QCOMPARE(ran.failures, QStringList{QString(gone ? "a.jpg: PartialLeftSourceGone: an unfinished copy could not be removed, and the source was not found."
+                                                            : "a.jpg: PartialLeft: an unfinished copy could not be removed, and the source could not be checked.") + whereIs(partialIn(target))});
             QVERIFY(!QFile::exists(copy)); // never under the photo's name
             QCOMPARE(contents(partialIn(target)).size(), 65536);
             QCOMPARE(QFile::exists(a), !gone);
@@ -2296,7 +2317,7 @@ private slots:
         QTest::newRow("unfinished, unreadable") << false << false;
 #ifdef Q_OS_WIN
         QTest::newRow("outdated, open in another program") << true << true;
-        QTest::newRow("unfinished, open in another program") << false << true;
+        QTest::newRow("unfinished, nobody can hold it") << false << true;
 #endif
     }
     void aCopyThatStaysBehindIsSaid() {
@@ -2325,10 +2346,12 @@ private slots:
             return armed && !heldOpen && point == FaultPoint::ReadState && path == copy && ++reads > 1; // after the check before the delete
         });
         QVERIFY(armed);
-        QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : QString("a.xmp: CopyLeft: an unfinished copy could not be removed. Source not removed.")});
+        QCOMPARE(ran.failures, QStringList{changed ? kChangedCopyLeft : heldOpen ? QString("a.xmp: Could not save the copy to disk. Source preserved.")
+                                                    : "a.xmp: CopyLeft: an unfinished copy could not be removed. Source not removed." + whereIs(partialIn(target))});
         QCOMPARE(contents(a), changed ? QByteArray("rating=5") : QByteArray("rating=1"));
         QCOMPARE(QFile::exists(copy), changed); // an unfinished one never has the final name
-        QCOMPARE(contents(changed ? copy : partialIn(target)), QByteArray("rating=1"));
+        if (heldOpen && !changed) QVERIFY(partialIn(target).isEmpty());
+        else QCOMPARE(contents(changed ? copy : partialIn(target)), QByteArray("rating=1"));
     }
     void anOverwriteWithAnUnknownSourceKeepsTheNewCopy_data() {
         QTest::addColumn<bool>("replaceFails");

@@ -173,6 +173,24 @@ int childMain(const QStringList& args) {
         done.wait(20000);
         return 4;
     }
+    if (what == "renamed-move") {                    // the original goes and its name is taken; killed at the n-th step after that
+        static int steps = -1;
+        const int last = args.value(5).toInt();
+        const auto step = [last] { if (steps >= 0 && ++steps == last) die(); };
+        journal::detail::setHookForTesting([step](Point, const QString&) { step(); return false; });
+        copy_safety::setFaultHookForTesting([media, step](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::Place && steps < 0) {
+                QFile::remove(media + "/p000.jpg");
+                writeBytes(path, "somebody else's");
+                steps = 0;
+            } else step();
+            return point == FaultPoint::BeforeRename;
+        });
+        CopyMoveService service;
+        QSignalSpy done(&service, &CopyMoveService::batchFinished);
+        service.enqueueTransfer({media + "/p000.jpg"}, media + "/../to", CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::RenameBoth);
+        return done.wait(20000) && done.at(0).at(1).toInt() == 1 ? 5 : 4;
+    }
     if (what == "sidecar-replace") {                 // an in-place write as C1B will do it, killed with the original at its backup name
         const auto journal = OperationJournal::open(args.value(2), nullptr);
         const QString sidecar = media + "/a.xmp";
@@ -691,6 +709,70 @@ private slots:
         QVERIFY(first.has_value());
         QCOMPARE(*first, Outcome::Collision);
     }
+    // While the unfinished copy is there, it shows that the item didn't finish. So the failure is written before that goes.
+    void aFailureIsRecordedBeforeItsCopyGoes() {
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        std::optional<Outcome> then;
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::RemovePartial && !then)
+                if (const auto outcome = read(*rig.journal).at(0).items.at(0).outcome) then = outcome->outcome;
+            return point == FaultPoint::Write;
+        });
+        QVERIFY(t.run(rig.photos(1), CopyMoveService::TransferMode::Copy));
+        QCOMPARE(t.failed, 1);
+        QVERIFY(then.has_value());
+        QCOMPARE(*then, Outcome::Failed);
+        QVERIFY(entriesIn(t.to).isEmpty());
+    }
+    // Two listeners: the first withdraws the plan it is told about, and the second must still get what was sent (hosted Linux run, December 25).
+    void aWithdrawnPlanCanStillBeRead_data() {
+        QTest::addColumn<QString>("service");
+        QTest::addColumn<bool>("again");
+        for (const char* service : {"transfer", "rename", "trash"}) for (const bool again : {false, true})
+            QTest::addRow("%s, %s", service, again ? "offered again" : "first time") << QString(service) << again;
+    }
+    void aWithdrawnPlanCanStillBeRead() {
+        QFETCH(QString, service);
+        QFETCH(bool, again);
+        Rig rig;
+        rig.install();
+        const QStringList files = rig.photos(3);
+        const auto deleter = rig.deleter();
+        CopyMoveService transfers;
+        MutationService names;
+        int seen = 0;
+        QVariantMap wanted, got;
+        std::vector<QVariantMap> reuse;              // takes the memory of the withdrawn plan, if it was given back
+        const auto listen = [&](auto* sender, auto signal, auto withdraw) {
+            connect(sender, signal, sender, [&, withdraw](quint64 id, const QVariantMap& plan) {
+                if (++seen != (again ? 2 : 1)) return;
+                for (auto it = plan.begin(); it != plan.end(); ++it) wanted.insert(it.key(), it.value());
+                wanted.detach();
+                withdraw(id);
+                for (int i = 0; i < 2000; ++i) { reuse.push_back({}); for (const QString& key : wanted.keys()) reuse.back().insert(key, i); }
+            });
+            connect(sender, signal, sender, [&](quint64, const QVariantMap& plan) { if (seen == (again ? 2 : 1)) got = plan; });
+        };
+        listen(&transfers, &CopyMoveService::transferPlanReady, [&](quint64) { transfers.planTransfer({}, {}, CopyMoveService::TransferMode::Copy, "file"); });
+        listen(&names, &MutationService::renamePlanReady, [&](quint64) { names.planRename({}, {}, "file"); });
+        listen(deleter.get(), &FileOperationService::planReady, [&](quint64 id) { deleter->cancel(id); });
+        QSignalSpy first(&transfers, &CopyMoveService::transferPlanReady), second(&names, &MutationService::renamePlanReady), third(deleter.get(), &FileOperationService::planReady);
+        const QString to = rig.temp.filePath("to");
+        QDir().mkpath(to);
+        const quint64 id = service == "transfer" ? transfers.planTransfer(files, to, CopyMoveService::TransferMode::Copy, "file")
+                         : service == "rename" ? names.planRename(files.at(0), "new.jpg", "file") : deleter->plan(files, "grid");
+        QTRY_COMPARE_WITH_TIMEOUT(seen, 1, 20000);
+        if (again) {                                 // the journal stops between the plan and its confirmation
+            journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
+            QVERIFY(service == "transfer" ? transfers.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth, false) : service == "rename" ? names.confirmRename(id) : deleter->confirm(id));
+            QTRY_COMPARE_WITH_TIMEOUT(seen, 2, 20000);
+        }
+        QVERIFY(!wanted.isEmpty());
+        QCOMPARE(got, wanted);
+        QCOMPARE(first.size() + second.size() + third.size(), again ? 2 : 1);
+    }
     // Something newer was asked for while the first request found out that it can't be recorded: it ends, and isn't offered again.
     void aNewerRequestIsNotReplaced() {
         Rig rig;
@@ -766,6 +848,24 @@ private slots:
         QCOMPARE(t.succeeded, 64);
         QCOMPARE(t.failed, 6);
     }
+    // Writing the outcomes of the first 64 fails, once. The journal would take the next intents, but it is no longer to be trusted.
+    void nothingRunsAfterOutcomesWereLost() {
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QStringList files = rig.photos(70);
+        std::atomic_bool armed{false};
+        journal::detail::setHookForTesting([&](Point p, const QString&) { return p == Point::Append && armed.exchange(false); });
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::BeforeRename && path.endsWith("p063.jpg")) armed = true;
+            return false;
+        });
+        QVERIFY(t.run(files, CopyMoveService::TransferMode::Move));
+        QVERIFY(!armed);
+        QCOMPARE(t.succeeded, 64);
+        QCOMPARE(t.failed, 6);
+        for (int i = 64; i < 70; ++i) QVERIFY(QFile::exists(files.at(i)));
+    }
     void aFolderSaysWhyItStopped_data() {
         QTest::addColumn<CopyMoveService::TransferMode>("mode");
         QTest::newRow("copy") << CopyMoveService::TransferMode::Copy;
@@ -790,8 +890,44 @@ private slots:
         QCOMPARE(entriesIn(album).size(), mode == CopyMoveService::TransferMode::Copy ? 70 : 6);
         for (int i = 64; i < 70; ++i) QVERIFY(QFile::exists(album + QStringLiteral("/p%1.jpg").arg(i, 3, 10, QLatin1Char('0'))));
     }
-    // Neither name works, so the last copy keeps its temporary one. Then its record must stay, or the sweep would take it for a leftover.
+    // The copy is complete, its original is gone and another file took the name: wherever that is interrupted, the photo is still there after
+    // the next start, the pruning of old records and the sweep.
+    void theLastCopyAlwaysHasAnOpenRecord() {
+        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        const QByteArray bytes = cstest::makeData(3000, 1);
+        int kills = 0;
+        for (;; ++kills) {
+            Rig rig;
+            const QStringList files = rig.photos(1, 3000);
+            writeBytes(rig.file("other.jpg"), "another photo");
+            const QString to = rig.temp.filePath("to");
+            QDir().mkpath(to);
+            QVERIFY(kills < 200);
+            if (!rig.killed({"renamed-move", QString::number(kills + 1)})) {
+                QCOMPARE(bytesOf(to + "/p000 (2).jpg"), bytes);
+                break;
+            }
+            rig.install();
+            rig.journal->reconcile();
+            journal::detail::limits().retained = 0;
+            copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+            Transfer later(rig);
+            for (int i = 0; i < 2; ++i) QVERIFY(later.run({rig.file("other.jpg")}, CopyMoveService::TransferMode::Copy));
+            const QStringList left = entriesIn(to);
+            QVERIFY2(std::any_of(left.begin(), left.end(), [&](const QString& name) { return bytesOf(to + "/" + name) == bytes; }),
+                     qPrintable(QStringLiteral("killed at step %1, left: %2").arg(kills + 1).arg(left.join(", "))));
+            copy_safety::sweepClockAheadForTesting = 0;
+        }
+        QVERIFY2(kills > 10, qPrintable(QString::number(kills)));
+    }
+    // Neither name works, so the last copy keeps its temporary one. Then its record must stay, or the sweep would take it for a leftover,
+    // whatever its folder is called by then.
+    void theLastCopyWithoutANameKeepsItsRecord_data() {
+        QTest::addColumn<QString>("folder");
+        for (const char* folder : {"same", "renamed", "another path"}) QTest::newRow(folder) << QString(folder);
+    }
     void theLastCopyWithoutANameKeepsItsRecord() {
+        QFETCH(QString, folder);
         Rig rig;
         rig.install();
         const QStringList files = rig.photos(2);
@@ -806,18 +942,86 @@ private slots:
             QCOMPARE(t.failed, 1);
             copy_safety::setFaultHookForTesting({});
         }
-        const QString to = rig.temp.filePath("to");
+        QString to = rig.temp.filePath("to");
         QCOMPARE(entriesIn(to).size(), 1);
-        const QString kept = to + "/" + entriesIn(to).at(0);
-        QVERIFY(copy_safety::isTemporaryName(QFileInfo(kept).fileName()));
+        const QString name = entriesIn(to).at(0), kept = (folder == "renamed" ? rig.temp.filePath("2026") : to) + "/" + name;
+        QVERIFY(copy_safety::isTemporaryName(name));
         rig.install();
         rig.journal->reconcile();
+        if (folder == "renamed") QVERIFY(QDir().rename(to, rig.temp.filePath("2026")));
+        const QString alias = rig.temp.filePath("alias");
+        if (folder == "another path") QVERIFY(cstest::makeFolderAlias(to, alias));
+        const auto unlink = qScopeGuard([&] { if (folder == "another path") cstest::removeFolderAlias(alias); });
         journal::detail::limits().retained = 0;
         copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
         const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
         Transfer later(rig);
+        if (folder != "same") later.to = folder == "renamed" ? rig.temp.filePath("2026") : alias;
         for (int i = 0; i < 3; ++i) QVERIFY(later.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
         QCOMPARE(bytesOf(kept), bytes);
+    }
+    // Nobody can keep a copy that is still open from getting its name. On a volume that can't rename an open file it is closed first, and then
+    // another program, such as a virus scanner, may have it open and not let it be renamed or removed.
+    void aProgramThatHasTheCopyOpen_data() {
+        QTest::addColumn<CopyMoveService::TransferMode>("mode");
+        QTest::addColumn<QString>("until");
+        for (const auto mode : {CopyMoveService::TransferMode::Copy, CopyMoveService::TransferMode::Move})
+            for (const char* until : {"never", "soon", "after we gave up", "the end"})
+                QTest::addRow("%s, %s", mode == CopyMoveService::TransferMode::Copy ? "copy" : "move", until) << mode << QString(until);
+    }
+    void aProgramThatHasTheCopyOpen() {
+#ifndef Q_OS_WIN
+        QSKIP("an open file can be renamed and removed here");
+#else
+        QFETCH(CopyMoveService::TransferMode, mode);
+        QFETCH(QString, until);
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QStringList files = rig.photos(1);
+        const QByteArray bytes = bytesOf(files.at(0));
+        const auto patience = qScopeGuard([before = copy_safety::patienceMs.load()] { copy_safety::patienceMs = before; });
+        copy_safety::patienceMs = until == "soon" ? 20000 : 50;
+        HANDLE open = INVALID_HANDLE_VALUE;
+        std::mutex mutex;
+        const auto close = [&] { const std::lock_guard lock(mutex); if (open != INVALID_HANDLE_VALUE) CloseHandle(std::exchange(open, INVALID_HANDLE_VALUE)); };
+        const auto closed = qScopeGuard(close);
+        QString partial;
+        bool opened = false;
+        QObject here;
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+            if (point == (until == "never" ? FaultPoint::AfterChunk : FaultPoint::RenameClosed)) {
+                partial = t.to + "/" + entriesIn(t.to).value(0);
+                const std::lock_guard lock(mutex);
+                open = CreateFileW(reinterpret_cast<const wchar_t*>(partial.utf16()), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+                opened = open != INVALID_HANDLE_VALUE;
+                if (until == "soon") QMetaObject::invokeMethod(&here, [&] { QTimer::singleShot(150, &here, close); }, Qt::QueuedConnection);
+            }
+            if (point == FaultPoint::RemovePartial && until == "after we gave up") close();
+            return point == FaultPoint::BeforeRename || (point == FaultPoint::RenameOpen && until != "never");
+        });
+        QVERIFY(t.run(files, mode));
+        QCOMPARE(opened, until != "never");
+        QVERIFY(copy_safety::isTemporaryName(QFileInfo(partial).fileName()));
+        if (until == "soon" || until == "never") {
+            QCOMPARE(t.failed, 0);
+            QCOMPARE(entriesIn(t.to), QStringList{"p000.jpg"});
+            QCOMPARE(bytesOf(t.to + "/p000.jpg"), bytes);
+            QCOMPARE(QFile::exists(files.at(0)), mode == CopyMoveService::TransferMode::Copy);
+            return;
+        }
+        QCOMPARE(t.failed, 1);
+        QCOMPARE(bytesOf(files.at(0)), bytes);
+        QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::InUse);
+        const QString message = t.errors.value("p000.jpg");
+        if (until == "after we gave up") {
+            QVERIFY2(message.startsWith("InUse: "), qPrintable(message));
+            QVERIFY(entriesIn(t.to).isEmpty());
+        } else {                                     // it can't be removed either, so the message names it
+            QVERIFY2(message.startsWith("CopyInUse: ") && message.contains(QFileInfo(partial).fileName()), qPrintable(message));
+            QCOMPARE(entriesIn(t.to), QStringList{QFileInfo(partial).fileName()});
+        }
+#endif
     }
     // Only writing the outcomes fails, and the journal works again right after. The record must not say that it is finished.
     void aRecordThatLostAnOutcomeIsNotFinished() {
@@ -1031,19 +1235,24 @@ private slots:
         QStringList steps;
         copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
             if (point == FaultPoint::Sync) steps << "sync";
+            if (point == FaultPoint::SyncName && QFile::exists(t.to + "/p001.jpg")) steps << "sync the name";
             if (point == FaultPoint::RemoveSource) steps << (bytesOf(t.to + "/p001.jpg") == bytes ? "remove, copy complete" : "remove");
             return point == FaultPoint::BeforeRename;
         });
         QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Move));
-        QCOMPARE(steps, (QStringList{"sync", "remove, copy complete"}));
+        QStringList expected{"sync", "remove, copy complete"};
+#ifdef Q_OS_WIN
+        expected.insert(1, "sync the name");         // elsewhere its folder is synced (aMoveIsOnTheDiskBeforeItsSourceGoes)
+#endif
+        QCOMPARE(steps, expected);
         QVERIFY(!QFile::exists(files.at(1)));
         QCOMPARE(bytesOf(t.to + "/p001.jpg"), bytes);
     }
-    void aReadOnlyFileGoesToAnotherDrive() {
+    void aCopyStaysReadOnlyAndAMoveRemovesTheReadOnlyOriginal() {
         Rig rig;
         rig.install();
         Transfer t(rig);
-        const QStringList files = rig.photos(2);
+        const QStringList files = rig.photos(3);
         for (const QString& f : files) QVERIFY(QFile::setPermissions(f, QFile::ReadOwner | QFile::ReadUser));
         copy_safety::setFaultHookForTesting([](FaultPoint point, const QString&, qint64) { return point == FaultPoint::BeforeRename; });
         QVERIFY(t.run({files.at(0)}, CopyMoveService::TransferMode::Move));
@@ -1053,7 +1262,12 @@ private slots:
         QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
         QVERIFY(QFile::exists(files.at(1)));
         QVERIFY(!QFileInfo(t.to + "/p001.jpg").permission(QFile::WriteOwner));
-        for (const QString& f : {files.at(1), t.to + "/p000.jpg", t.to + "/p001.jpg"}) QFile::setPermissions(f, QFile::ReadOwner | QFile::WriteOwner);
+        // An original that can't be removed stays, and that is said.
+        copy_safety::setFaultHookForTesting([](FaultPoint point, const QString&, qint64) { return point == FaultPoint::BeforeRename || point == FaultPoint::RemoveSource; });
+        QVERIFY(t.run({files.at(2)}, CopyMoveService::TransferMode::Move));
+        QVERIFY(t.warnings.value("p002.jpg").startsWith("SourceKept: copied successfully, but could not delete"));
+        QVERIFY(QFile::exists(files.at(2)) && QFile::exists(t.to + "/p002.jpg"));
+        for (const QString& f : {files.at(1), files.at(2), t.to + "/p000.jpg", t.to + "/p001.jpg", t.to + "/p002.jpg"}) QFile::setPermissions(f, QFile::ReadOwner | QFile::WriteOwner);
     }
     void aFilesystemWithoutANoReplaceRename() {
 #ifndef Q_OS_LINUX
@@ -1201,6 +1415,40 @@ private slots:
             QCOMPARE(bytesOf(intent.backupPath), QByteArray("rating=5"));
             QCOMPARE(report.backups[0].backupPath, intent.backupPath);
         }
+    }
+
+    // A sidecar that didn't exist when it was planned. One that appeared meanwhile isn't replaced.
+    void aNewSidecarNeverReplacesOne_data() {
+        QTest::addColumn<bool>("appears");
+        QTest::newRow("still free") << false;
+        QTest::newRow("another program made one") << true;
+    }
+    void aNewSidecarNeverReplacesOne() {
+        QFETCH(bool, appears);
+        Rig rig;
+        rig.install();
+        const QString sidecar = rig.file("a.xmp");
+        OperationHeader header;
+        header.kind = Kind::SidecarWrite; header.itemCount = 1; header.totalPathBytes = 2000;
+        auto operation = rig.journal->begin(header, nullptr);
+        QVERIFY(operation);
+        ItemIntent intent;
+        intent.kind = Kind::SidecarWrite;
+        intent.source.path = intent.target = sidecar;
+        intent.partialPath = copy_safety::temporaryPathFor(sidecar);
+        QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+        QVERIFY(writeBytes(intent.partialPath, "rating=4"));
+        QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::Replace && appears) writeBytes(sidecar, "rating=5");
+            return false;
+        });
+        const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        QString error;
+        QCOMPARE(mutation_journal::replaceInPlace(*operation, intent, &error), !appears);
+        QCOMPARE(error.isEmpty(), !appears);
+        QCOMPARE(bytesOf(sidecar), appears ? QByteArray("rating=5") : QByteArray("rating=4"));
+        QCOMPARE(QFile::exists(intent.partialPath), appears);
     }
 
     // The replace fails with the original set aside, and another program saves a file under its name at once. The held original
