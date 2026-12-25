@@ -143,6 +143,15 @@ theGuiThreadKeepsItsBudget:       1.19 ms at 10,000 rows, 4.07 ms at 100,000 row
 meta_roles_ui_tests with a probe: Totals: 5 passed, 0 failed, 0 skipped, 39975ms
 ```
 
+After the twelve changes the source was restored, and the unmodified head was built and run again:
+
+```
+meta_roles_tests:                 Totals: 118 passed, 0 failed, 0 skipped, 20810ms  (1.35 and 4.47 ms of GUI work)
+meta_roles_ui_tests:              Totals: 4 passed, 0 failed, 0 skipped, 10535ms
+```
+
+**The tests themselves:** there is no `qWait`. Two waits for elapsed time (100 and 50 ms) are marked `sleep-ok` with a reason. `aRefusedThumbnailGoesNext` depends on timing, because three of its five tries must succeed; it didn't fail here.
+
 Previews beside the background pass, 119 of them, three runs each:
 
 | Setting | Alone | Beside the pass |
@@ -167,7 +176,17 @@ Computed with `git merge-tree`, not built.
 
 ## Interface
 
-application-interface-design was read, in its installed web-oriented version. The words "Date taken" and "Date modified" are clear and the same everywhere. The order is chosen in the existing drop-down list in Settings, which works with the keyboard. The `sort` command still goes through the four old orders only, as the contract says.
+application-interface-design and responsive-layout were read. Finding 4 breaks a rule of the second: essential actions stay reachable at every supported size. The header was measured but not looked at.
+
+The words "Date taken" and "Date modified" are clear. From reading, the order is chosen in the existing drop-down list in Settings, which can be reached with the keyboard; that was not tried. The `sort` command still goes through the four old orders only, as the contract says.
+
+## Tabs, slideshow and filter, from reading only
+
+- **Two tabs with the same folder:** the order belongs to the window, not to the tab. A tab switch opens the stored photo through the same path as any other, and the lease stays because the folder is the same.
+- **Slideshow:** a tick that falls into the background's last listing is skipped, so that photo stays one interval longer. The next step goes on from the current photo's new place, so a photo can come twice or not at all after the order changes. That follows from the agreed design.
+- **Filter in the grid:** both listings go through the same filter, so the whole order replaces the partial one in place, and selection and scroll position follow the photo.
+
+No fault was found there.
 
 ## Not verified
 
@@ -176,4 +195,4 @@ application-interface-design was read, in its installed web-oriented version. Th
 - 100,000 real files: the figures above use made-up listings
 - Real network drives, hard disks, cards and sync programs
 - A screen reader
-- Tabs that show the same folder, a slideshow during the background part, and search: by reading only
+- Tabs, slideshow and filter beyond the reading above; the command palette's search was not examined
