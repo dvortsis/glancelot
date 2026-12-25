@@ -564,6 +564,11 @@ QString key(const QString& path) {
     return QDir::cleanPath(path);
 #endif
 }
+// A name that only Glancelot gives a file it holds or hasn't finished.
+bool ownName(const QString& name) {
+    static const QRegularExpression ours(QStringLiteral("^(\\.~g[lb][0-9a-f]{8}\\.tmp|\\.tmp_rename_[0-9a-f]+)$"));
+    return ours.match(name).hasMatch();
+}
 }
 
 HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel) {
@@ -575,11 +580,16 @@ HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_to
         const TargetSnapshot& original = intent.overwritten ? *intent.overwritten : intent.source;
         for (const QString& path : {intent.backupPath, intent.replacedPath}) {
             if (path.isEmpty()) continue;
-            const Seen seen = look(path, original.identity.volume).seen;
+            // A damaged line can name anything, such as the folder that a cut path ends at. Only a file under a name of ours counts;
+            // the rest is part of what can't be read, and the second look finds a file whose name was damaged.
+            if (!sure && !ownName(QFileInfo(path).fileName()) && !(path == intent.replacedPath && path.contains(QLatin1String("(replaced")))) continue;
+            const Look at = look(path, original.identity.volume);
+            const Seen seen = at.seen;
+            if (!sure && seen == Seen::Present && at.now.kind != TargetKind::File && !at.now.link) continue;
             if (seen == Seen::Present) names.found.push_back({intent.index, original.path, path, false});
             else if (seen == Seen::Unreachable && !names.away) names.away = HeldName{intent.index, original.path, path, false};
         }
-        if (intent.partialPath.isEmpty()) return;
+        if (intent.partialPath.isEmpty() || (!sure && !copy_safety::isTemporaryName(QFileInfo(intent.partialPath).fileName()))) return;
         const Look partial = lookIn(intent.partialPath, folder);
         const HeldName name{intent.index, intent.source.path, intent.partialPath, true};
         if (partial.seen == Seen::Unreachable && !names.away) names.away = name;
@@ -609,7 +619,7 @@ HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_to
     names.unreadable |= rest == Rest::Unreadable;
     return names;
 }
-std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max) {
+std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::stop_token cancel) {
     QSet<QString> folders, claimed;
     const auto add = [&folders](const QString& path) { if (!path.isEmpty()) folders.insert(folderOf(path)); };
     if (QDir::isAbsolutePath(scan.header.destination)) folders.insert(QDir::cleanPath(scan.header.destination));
@@ -617,22 +627,21 @@ std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& s
         for (const QString& path : {i.source.path, i.target, i.partialPath, i.backupPath, i.replacedPath}) add(path);
         if (i.overwritten) add(i.overwritten->path);
     });
-    static const QRegularExpression ours(QStringLiteral("^(\\.~g[lb][0-9a-f]{8}\\.tmp|\\.tmp_rename_[0-9a-f]+)$"));
     std::vector<HeldName> found;
     for (const QString& folder : std::as_const(folders)) {
         quint64 volume{};
         if (hook(Point::Look, folder) || folderVolume(folder, &volume) != Seen::Present) continue;
         QDirIterator it(folder, {QStringLiteral(".~g*.tmp"), QStringLiteral(".tmp_rename_*")}, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-        while (it.hasNext()) {
+        while (!cancel.stop_requested() && it.hasNext()) {
             const QString path = it.next(), name = it.fileName();
-            if (ours.match(name).hasMatch()) found.push_back({0, {}, path, copy_safety::isTemporaryName(name)});
+            if (ownName(name)) found.push_back({0, {}, path, copy_safety::isTemporaryName(name)});
         }
     }
     if (found.empty()) return found;
     // After the listing: other windows record a name before they create the file.
     for (const QString& path : harmless) claimed.insert(key(path));
     for (const quint64 other : core.ids())
-        if (other != id) readPastDamage(core.operationPath(other), 0, [&](const ItemIntent& i, quint64, bool) {
+        if (other != id && !cancel.stop_requested()) readPastDamage(core.operationPath(other), 0, [&](const ItemIntent& i, quint64, bool) {
             for (const QString& path : {i.partialPath, i.backupPath, i.replacedPath}) if (!path.isEmpty()) claimed.insert(key(path));
         });
     std::erase_if(found, [&](const HeldName& f) { return claimed.contains(key(f.path)); });
@@ -656,6 +665,7 @@ Status removeIfContent(const QString& path, const QByteArray& sha256) {
         if (!ReadFile(handle, chunk.data(), DWORD(chunk.size()), &read, nullptr)) return {Code::Busy, systemError(GetLastError())};
         if (read == 0) break;
         hash.addData(QByteArrayView(chunk.constData(), qsizetype(read)));
+        hook(Point::Compare, path);
     }
     if (hash.result().toHex() != sha256) return {Code::Conflict, QStringLiteral("another program changed the file")};
     FILE_DISPOSITION_INFO gone{TRUE};
@@ -682,11 +692,21 @@ Status removeIfContent(const QString& path, const QByteArray& sha256) {
         if (read < 0) return {Code::Busy, systemError(errno)};
         if (read == 0) break;
         hash.addData(QByteArrayView(chunk.constData(), qsizetype(read)));
+        hook(Point::Compare, path);
     }
-    // Nothing here can keep another program from writing, so what is left is the moment between this and the unlink.
-    const bool same = ::fstat(fd, &after) == 0 && ::lstat(nativePath(path).constData(), &named) == 0 && named.st_dev == before.st_dev && named.st_ino == before.st_ino
-        && after.st_size == before.st_size && after.st_mtime == before.st_mtime && after.st_ctime == before.st_ctime;
-    if (!same || hash.result().toHex() != sha256) return {Code::Conflict, QStringLiteral("another program changed the file")};
+    if (hash.result().toHex() != sha256) return {Code::Conflict, QStringLiteral("another program changed the file")};
+    // An edit of the same size in the same second shows only in the nanoseconds.
+    const auto unchanged = [&before](const struct stat& now) {
+        const auto same = [](const timespec& a, const timespec& b) { return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec; };
+#ifdef Q_OS_DARWIN
+        const bool times = same(now.st_mtimespec, before.st_mtimespec) && same(now.st_ctimespec, before.st_ctimespec);
+#else
+        const bool times = same(now.st_mtim, before.st_mtim) && same(now.st_ctim, before.st_ctim);
+#endif
+        return times && now.st_size == before.st_size && now.st_dev == before.st_dev && now.st_ino == before.st_ino;
+    };
+    // Nothing here can keep another program from writing, so what is left is the moment between this look and the unlink.
+    if (::fstat(fd, &after) != 0 || !unchanged(after) || ::lstat(nativePath(path).constData(), &named) != 0 || !unchanged(named)) return {Code::Conflict, QStringLiteral("another program changed the file")};
     return ::unlink(nativePath(path).constData()) == 0 ? Status{Code::Ok, {}} : Status{Code::Busy, systemError(errno)};
 }
 Deletable::Deletable(const QString&) {}
