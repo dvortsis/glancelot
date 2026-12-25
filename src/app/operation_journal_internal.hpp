@@ -29,12 +29,15 @@ enum class Point {
     OutcomeDurable,  // reconcile has recorded outcomes and has not removed the preimages it no longer needs
     MakeRoom,        // the whole journal is about to be measured
     Scan,            // a record is about to be read from start to end
+    Compare,         // part of a held file was read, to compare it before it is removed
 };
 using Hook = std::function<bool(Point point, const QString& path)>;
 void setHookForTesting(Hook hook);
 bool hook(Point point, const QString& path);
 struct Limits { qint64 operationBytes{kMaxOperationFileBytes}, journalBytes{kMaxJournalBytes}; int retained{kMaxRetainedOperations}; };
 Limits& limits();   // tests lower these before opening a journal
+
+inline constexpr qint64 kMaxLineBytes = 4 << 20;   // eight 32767-character paths, escaped
 
 // ---- records ---------------------------------------------------------------------------------------------------------
 QByteArray sealLine(const QJsonObject& record);                     // compact JSON, crc and '\n'
@@ -43,12 +46,14 @@ QByteArray headerLine(quint64 id, const OperationHeader& header, qint64 now);
 // `folderVolume` is the volume of the folder the item changes, 0 when unknown. It is extra to the contract's fields: a target that
 // doesn't exist yet has no identity to recognise its volume by, and another card may be at the same path later.
 QByteArray intentLine(const ItemIntent& intent, quint64 folderVolume = 0);
-QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes);
+// `result` is the checksum of the new content. `sha256` is empty for a new sidecar, which has no earlier content.
+QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes, const QByteArray& result);
 // `held` is the BackupState of an original still at backupPath or replacedPath. It is extra to the contract's fields, so that
 // list() and pruning know about held files without touching the user's drives.
 // `final` marks an Unknown that no later start may judge again: what is on the disk by then proves nothing about the original.
 QByteArray outcomeLine(const ItemOutcome& outcome, std::optional<BackupState> held, qint64 now, bool final = false);
-QByteArray stateLine(std::optional<State> state, bool reconciled, qint64 now);
+// `waiting` stands for the items that couldn't be read at the last start, so that they are reported once; empty when there are none.
+QByteArray stateLine(std::optional<State> state, bool reconciled, qint64 now, const std::optional<QString>& waiting = {});
 QByteArray reserveLine(qint64 bytes, qint64 now);   // what a running operation may use for preimages; others count it as used
 QJsonObject headerJson(const OperationHeader& header);
 bool readHeader(const QJsonObject& record, OperationHeader* header);
@@ -69,6 +74,7 @@ enum class Health {
     Empty,      // no complete header: begin() never returned, so nothing was changed under this record
     Corrupt,    // a bad record before the last line; never acted on
     Future,     // a newer version wrote it; read-only
+    Unreadable, // it is there, but can't be opened or read now. That says nothing about the record
     Missing
 };
 struct Scan {
@@ -79,11 +85,13 @@ struct Scan {
     qint64 createdMs{}, updatedMs{}, goodBytes{}, fileBytes{};
     quint64 revision{};             // the number of good records
     qint64 reserve{};
+    QString waiting;
     std::vector<ItemState> items;   // by index
     quint32 unresolved() const;     // items with an intent and no known result
 };
 bool terminal(State state);
-Scan scanFile(const QString& path);
+// `known` is an earlier scan of the same record: records only grow, so only what was added since is read.
+Scan scanFile(const QString& path, const Scan* known = nullptr);
 bool readRecordAt(QFile& file, qint64 offset, QJsonObject* record);
 
 // ---- files -----------------------------------------------------------------------------------------------------------
@@ -95,7 +103,7 @@ class Log {
 public:
     bool create(const QString& path);
     bool open(const QString& path, qint64 goodBytes);   // cuts off a torn last line
-    Status append(const QByteArray& lines);             // written and synced
+    Status append(const QByteArray& lines, bool sync = true);   // written and synced; without `sync`, the next one that syncs covers it
     qint64 size() const { return size_; }
 private:
     QFile file_;
@@ -114,32 +122,37 @@ public:
     QString lockPath(quint64 id) const;
     QString preimagePath(quint64 id, quint32 index) const;
     std::vector<quint64> ids() const;
-    // Every operation lock is taken while journal.lock is held, so a free lock always means "no owner".
+    // Every operation lock is taken while journal.lock is held, so a free lock always means "no owner". journal.lock is held only for
+    // a listing and small writes: other windows and list() wait for it. Records are read, and files deleted, without it.
     bool lockJournal(FileLock& lock, int timeoutMs, Status* status) const;
     bool ownerGone(quint64 id) const;                   // needs journal.lock
-    // The items that have a preimage on the disk; -1 for a name that can't be read.
-    std::vector<qint64> preimagesOf(quint64 id) const;
-    bool cutShort(quint64 id, const Scan& scan) const;  // a preimage no intent names: the end of the record is lost. Needs a free operation lock
-    struct Entry { OperationSummary summary; Health health{Health::Good}; quint32 unresolved{}; qint64 fileBytes{}, stamp{}, reserve{}; };
+    std::unique_ptr<FileLock> own(quint64 id, Status* status) const;     // the operation's lock, when no window runs it
+    struct Preimage { qint64 index{}, bytes{}; };       // index -1 for a name that can't be read
+    using Preimages = QHash<quint64, std::vector<Preimage>>;
+    Preimages preimages(std::optional<quint64> only = {}) const;        // on the disk, by operation
+    // A preimage no intent names: the end of the record is lost. Needs a free operation lock.
+    static bool cutShort(const Scan& scan, const std::vector<Preimage>& kept);
+    struct Entry { OperationSummary summary; Health health{Health::Good}; quint32 unresolved{}; qint64 fileBytes{}, stamp{}, reserve{};
+                   std::shared_ptr<const Scan> scan; };     // only while it needs attention or runs
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
-    // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit. False when they don't fit
-    // without deleting something that is still needed. `spare` is what is free beyond `need`. Needs journal.lock.
-    bool makeRoom(qint64 need, qint64* spare = nullptr);
-    // The only place that deletes a record. It decides from the operation file itself. Needs journal.lock and a free operation lock.
-    enum class Why { Prune, Dismiss };
-    bool remove(quint64 id, Why why);
+    // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit, then calls `commit` under
+    // journal.lock with what is free beyond `need`. LimitExceeded when they don't fit without deleting something still needed.
+    Status withRoom(qint64 need, int timeoutMs, const std::function<Status(qint64 spare)>& commit);
+    // The only place that deletes a record. It decides from the operation file itself. `owner` is the operation's lock.
+    enum class Why { Prune, Dismiss, Discard };
+    bool remove(quint64 id, std::unique_ptr<FileLock> owner, Why why);
     bool mayRemove(quint64 id, const Scan& scan, Why why) const;
-    void saveIndex();
+    void saveIndex();                                   // needs journal.lock
     static qint64 estimate(const OperationHeader& header);
     static OperationSummary summarize(quint64 id, const Scan& scan);
 
-    std::mutex mutex;                                   // guards what follows
+    std::mutex mutex;                                   // guards what follows; never held while a file is read
     QHash<quint64, Entry> index;
     bool indexLoaded{};
     int indexStale{};
-    struct { quint64 id{}; qint64 stamp{-1}; Scan scan; } lastScan;   // so that paging doesn't read the file for every page
+    struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; } lastScan;   // so that paging doesn't read the file for every page
 private:
-    void loadIndex();
+    void loadIndex();                                   // needs the mutex
 };
 // Exclusive use of one operation whose owner is gone. Its torn last line is cut off.
 struct Claim {
@@ -150,6 +163,35 @@ struct Claim {
     explicit operator bool() const { return status.code == Code::Ok; }
 };
 std::unique_ptr<Claim> claim(const Core& core, quint64 id);
+// Files that only this record points to, of the items it can't show to be finished: at a held name, or a partial copy whose source
+// isn't proven untouched. Reads on past damage. Looks at the user's drives.
+struct HeldName { quint32 index{}; QString original, path; bool partial{}; };
+struct HeldNames {
+    std::vector<HeldName> found;
+    std::optional<HeldName> away;       // the first one whose folder can't be read now
+    QStringList harmless;               // partials that are there and hold nothing of value
+    bool lost{};                        // part of the record can't be read, so it may have named more
+    bool unreadable{};                  // the record can't be opened or read now, so nothing above means anything
+};
+HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {});
+BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away);
+// Files under a name that only Glancelot gives, in the folders the record can still name, that no other record mentions.
+std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::stop_token cancel = {});
+// Removes `path` when its content has this checksum, and nothing else: Conflict for other content, Busy when it can't be told.
+Status removeIfContent(const QString& path, const QByteArray& sha256);
+// While it lives, the file at `path` can be deleted and no other program can open it in a way that prevents that. Windows only:
+// elsewhere an open file can always be unlinked.
+class Deletable {
+public:
+    explicit Deletable(const QString& path);
+    ~Deletable();
+    Deletable(const Deletable&) = delete;
+    Deletable& operator=(const Deletable&) = delete;
+    explicit operator bool() const { return ok_; }
+private:
+    [[maybe_unused]] void* handle_{};
+    bool ok_{true};
+};
 QString hex(quint64 value);
 // SHA-256 of a whole file, read in chunks. Empty when it can't be read or `cancel` is requested.
 std::optional<QByteArray> hashFile(const QString& path, std::stop_token cancel);

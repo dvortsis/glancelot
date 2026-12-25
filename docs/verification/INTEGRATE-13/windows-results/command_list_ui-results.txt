@@ -1,0 +1,37 @@
+********* Start testing of CommandListUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : CommandListUiTests::initTestCase()
+QWARN  : CommandListUiTests::tabAndEnterOpensATab() QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : CommandListUiTests::tabAndEnterOpensATab() No QRhi found for window 0x22bf9cc11e0, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::tabAndEnterOpensATab()
+QWARN  : CommandListUiTests::downThenEnterRunsTheSecondRow() No QRhi found for window 0x22bfdbb4c10, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::downThenEnterRunsTheSecondRow()
+QWARN  : CommandListUiTests::betterMatchesComeFirst() No QRhi found for window 0x22bfdbb3a10, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::betterMatchesComeFirst()
+QWARN  : CommandListUiTests::typingMovesTheHighlightBackToTheBestMatch() No QRhi found for window 0x22bfdbb4610, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::typingMovesTheHighlightBackToTheBestMatch()
+QWARN  : CommandListUiTests::aCommandThatCannotRunNowKeepsItsPlaceAndSaysWhy() No QRhi found for window 0x22bfdbb5610, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::aCommandThatCannotRunNowKeepsItsPlaceAndSaysWhy()
+QWARN  : CommandListUiTests::nothingMatches() No QRhi found for window 0x22bfdbb4d10, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::nothingMatches()
+QWARN  : CommandListUiTests::theMouseDoesNotMoveTheHighlight() No QRhi found for window 0x22bfdbb2410, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::theMouseDoesNotMoveTheHighlight()
+QWARN  : CommandListUiTests::tabContinuesFromTheHighlight() No QRhi found for window 0x22bfdbb4a10, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::tabContinuesFromTheHighlight()
+QWARN  : CommandListUiTests::aHeldEnterRunsNothing() No QRhi found for window 0x22bfdbb6210, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::aHeldEnterRunsNothing()
+QWARN  : CommandListUiTests::aNewShortcutKeepsTheListAndTheHighlight() No QRhi found for window 0x22bfdbb4010, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::aNewShortcutKeepsTheListAndTheHighlight()
+QWARN  : CommandListUiTests::theScreenReaderHearsTheRowAndTheCount() No QRhi found for window 0x22bfdbb5d10, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::theScreenReaderHearsTheRowAndTheCount()
+QWARN  : CommandListUiTests::theHighlightStaysInView() No QRhi found for window 0x22bfdbb5a10, QQuickRhiItem will not be functional
+QWARN  : CommandListUiTests::theHighlightStaysInView() No QRhi found for window 0x22bfdbb5a10, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::theHighlightStaysInView()
+QWARN  : CommandListUiTests::aLongNameAndItsReasonAreNotCutOff() No QRhi found for window 0x22bfee7b990, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::aLongNameAndItsReasonAreNotCutOff()
+QWARN  : CommandListUiTests::theMarkIsVisibleInEveryContrast() No QRhi found for window 0x22bfee7aa90, QQuickRhiItem will not be functional
+PASS   : CommandListUiTests::theMarkIsVisibleInEveryContrast()
+PASS   : CommandListUiTests::cleanupTestCase()
+Totals: 16 passed, 0 failed, 0 skipped, 0 blacklisted, 39301ms
+********* Finished testing of CommandListUiTests *********
