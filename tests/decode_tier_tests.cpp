@@ -140,6 +140,25 @@ bool saveTurnedPng(const QString& path,const QImage& image) {
     stream<<quint32(body.size()-4);stream.writeRawData(body.constData(),int(body.size()));stream<<~crc;
     return write(path,png.insert(33,chunk)); // behind the header
 }
+// An icon (kind 1) or a cursor (2) with a small grey picture in front of this one and another behind it.
+bool saveIcon(const QString& path,const QImage& image,int kind) {
+    QImage grey(48,48,QImage::Format_ARGB32);grey.fill(Qt::gray);
+    QList<QByteArray> pictures;
+    for(const auto& one:{grey,image,grey}) {
+        QByteArray png;QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);
+        if(!one.save(&buffer,"PNG",70))return false;
+        pictures<<png;
+    }
+    QByteArray file;QDataStream stream(&file,QIODevice::WriteOnly);stream.setByteOrder(QDataStream::LittleEndian);
+    stream<<quint16(0)<<quint16(kind)<<quint16(pictures.size());
+    quint32 at=6+16*quint32(pictures.size());
+    for(int i=0;i<pictures.size();++i) {
+        const quint8 side=i==1?0:48; // 0 is 256, the most that fits here
+        stream<<side<<side<<quint8(0)<<quint8(0)<<quint16(kind==1?1:7)<<quint16(kind==1?32:9)<<quint32(pictures[i].size())<<at;
+        at+=quint32(pictures[i].size());
+    }
+    return write(path,file+pictures.join());
+}
 QByteArray rawFileWith(const QImage& preview) {
     QByteArray jpeg;QBuffer buffer(&jpeg);buffer.open(QIODevice::WriteOnly);preview.save(&buffer,"JPEG");buffer.close();
     if(jpeg.size()<1024)jpeg.append(QByteArray(1024-jpeg.size(),'\0'));
@@ -279,6 +298,8 @@ private slots:
         QTest::newRow("CMYK JPEG")<<QByteArray("cmyk")<<QSize(4000,3000)<<false;
         QTest::newRow("CMYK JPEG without Adobe's marker")<<QByteArray("cmyk, no marker")<<QSize(3997,2999)<<false;
         QTest::newRow("grey JPEG")<<QByteArray("grey")<<QSize(3997,2999)<<false;
+        QTest::newRow("icon with three pictures")<<QByteArray("ico")<<QSize(4000,3000)<<false;
+        QTest::newRow("cursor with three pictures")<<QByteArray("cur")<<QSize(4000,3000)<<false;
     }
     void tiersShowTheSamePicture() {
         QFETCH(QByteArray,format);QFETCH(QSize,size);QFETCH(bool,turnedAndTagged);
@@ -287,7 +308,9 @@ private slots:
         if(turnedAndTagged)picture.setColorSpace(QColorSpace::DisplayP3);
         if(format.startsWith("cmyk"))picture=picture.convertToFormat(QImage::Format_CMYK8888);
         if(format=="grey")picture=picture.convertToFormat(QImage::Format_Grayscale8);
-        QVERIFY(format=="png"?(turnedAndTagged?saveTurnedPng(path,picture):picture.save(path,"PNG",70)):saveTurned(path,picture,turnedAndTagged?QImageIOHandler::TransformationRotate90:QImageIOHandler::TransformationNone));
+        const bool icon=format=="ico"||format=="cur";
+        if(icon)QVERIFY(saveIcon(path,picture,format=="ico"?1:2));
+        else QVERIFY(format=="png"?(turnedAndTagged?saveTurnedPng(path,picture):picture.save(path,"PNG",70)):saveTurned(path,picture,turnedAndTagged?QImageIOHandler::TransformationRotate90:QImageIOHandler::TransformationNone));
 
         if(format=="cmyk, no marker") {
             QFile file(path);QVERIFY(file.open(QIODevice::ReadOnly));auto bytes=file.readAll();file.close();
@@ -305,7 +328,7 @@ private slots:
         for(const auto& message:{full.probe,full.last,fit.probe,fit.last})
             QCOMPARE(QSize(message["sourceWidth"].toInt(),message["sourceHeight"].toInt()),shown);
         QCOMPARE(QSize(fit.probe["width"].toInt(),fit.probe["height"].toInt()),fit.pixels.size());
-        QCOMPARE(fit.probe.value("scales").toBool(),format!="png");
+        QCOMPARE(fit.probe.value("scales").toBool(),format!="png"&&!icon);
         QCOMPARE(std::max(fit.pixels.width(),fit.pixels.height()),1024); // every pixel that a view of this size shows
         QCOMPARE(fit.pixels.width()<fit.pixels.height(),turnedAndTagged);
         QCOMPARE(fit.last.value("tagged").toBool(),turnedAndTagged);QCOMPARE(fit.last.value("color"),full.last.value("color"));
@@ -324,6 +347,18 @@ private slots:
             const int off=std::max({std::abs(a.red()-b.red()),std::abs(a.green()-b.green()),std::abs(a.blue()-b.blue())});
             QVERIFY2(off<=4,qPrintable(QString("patch %1,%2 is off by %3").arg(row).arg(column).arg(off)));
         }
+    }
+
+    // An icon of the usual size is smaller than any view, so both steps give the same pixels, and those of the largest picture.
+    void aSmallIconIsTheSameInBothSteps_data() { QTest::addColumn<int>("kind");QTest::newRow("icon")<<1;QTest::newRow("cursor")<<2; }
+    void aSmallIconIsTheSameInBothSteps() {
+        QFETCH(int,kind);QTemporaryDir dir;const auto path=dir.filePath(kind==1?"photo.ico":"photo.cur");
+        const QImage largest=photo(QSize(256,192));QVERIFY(saveIcon(path,largest,kind));
+        const auto full=decodeWith({path}),fit=decodeWith({"--tier","fit","--edge","1024",path});
+        QVERIFY2(!full.pixels.isNull(),qPrintable(full.last.value("error").toString()));
+        QVERIFY2(!fit.pixels.isNull(),qPrintable(fit.last.value("error").toString()));
+        QCOMPARE(full.pixels,largest.convertToFormat(QImage::Format_RGBA8888));QCOMPARE(fit.pixels,full.pixels);
+        QCOMPARE(QSize(fit.probe["sourceWidth"].toInt(),fit.probe["sourceHeight"].toInt()),largest.size());
     }
 
     void aPhotoOverTheLimitGetsNoTier() {
