@@ -2258,8 +2258,8 @@
         <translation>[Fîñd à çõmmàñd]</translation>
     </message>
     <message>
-        <source>Enter runs the first match. Down moves to the list.</source>
-        <translation>[Éñtér rûñs thé fîrst màtçh. Dõwñ mõvés tõ thé lîst.]</translation>
+        <source>Up and Down choose a command. Enter runs it. Tab moves to it.</source>
+        <translation>[Ûp àñd Dõwñ çhõõsé à çõmmàñd. Éñtér rûñs ît. Tàb mõvés tõ ît.]</translation>
     </message>
     <message>
         <source>Select a command to run it. To change a shortcut, activate its box and press the new keys (two presses make a chord such as Ctrl+K, Ctrl+C). Escape cancels; Backspace clears it.</source>
@@ -2538,6 +2538,10 @@
         <translation>[Brõwsîñg séttîñgs rését tõ défàûlts.]</translation>
     </message>
     <message>
+        <source>Commands</source>
+        <translation>[Çõmmàñds]</translation>
+    </message>
+    <message>
         <source>Run %1</source>
         <translation>[Rûñ %1]</translation>
     </message>
@@ -2552,6 +2556,10 @@
     <message>
         <source>No command matches “%1”.</source>
         <translation>[Ñõ çõmmàñd màtçhés “%1”.]</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>[%1 õf %2]</translation>
     </message>
     <message>
         <source>Default shortcuts restored.</source>

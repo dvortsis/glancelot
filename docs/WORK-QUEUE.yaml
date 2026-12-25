@@ -2243,7 +2243,7 @@ tasks:
     title: "The command list shows which command Enter runs"
     requirements: ["IN-04"]
     owner: "lead"
-    state: "ready"
+    state: "review"
     state_note: "Visual audit VIS-4: V1-04 (reports not yet published). Enter runs the first loose match in registry order with no row marked, so typing 'tab' and Enter switches the split orientation. Small. Its layout notes (V1-30) are in SETTINGS-PAGES-POLISH. SAFETY-02 edits the same files; this row merges main after it."
     depends: []
     wave: 4
