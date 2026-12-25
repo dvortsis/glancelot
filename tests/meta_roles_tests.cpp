@@ -640,6 +640,19 @@ private slots:
         folder.add("p2.jpg", day(1), QSize(4321, 5)); grid.model.refresh();
         QTRY_COMPARE_WITH_TIMEOUT(grid.model.data(grid.model.index(2), DirectoryEntryModel::PixelWidthRole).toInt(), 4321, kWait);
     }
+    void aFileThatChangesWhileTheWindowReadsItIsNotUsed() {
+        const Folder folder;
+        ReadGate gate;
+        gate.onRead([&](const QString& path) { if (path.endsWith("p3.jpg") && gate.pathsUnlocked() <= 6) folder.add("p3.jpg", day(28), QSize(4321, 5)); });
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 5);
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 5, kWait); QCOMPARE(gate.reads(), 6);
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait); QCoreApplication::processEvents();
+        QVERIFY(state(grid.model, 2) != "ready"); QVERIFY(!grid.model.data(grid.model.index(2), DirectoryEntryModel::PixelWidthRole).isValid());
+        gate.onRead({});
+        grid.model.refresh(); // the listing that sees the change has it read again
+        QTRY_COMPARE_WITH_TIMEOUT(grid.model.data(grid.model.index(2), DirectoryEntryModel::PixelWidthRole).toInt(), 4321, kWait);
+    }
     void leavingTheFolderDropsTheWindow_data() { QTest::addColumn<bool>("hide"); QTest::newRow("another folder") << false; QTest::newRow("a hidden grid") << true; }
     void leavingTheFolderDropsTheWindow() {
         QFETCH(bool, hide);
