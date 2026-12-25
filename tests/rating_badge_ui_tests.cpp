@@ -191,6 +191,7 @@ private slots:
     void aTileShowsOnlyItsOwnPhotosRating() {
         QTemporaryDir dir; Shelf shelf; shelf.photos = 2000;
         shelf.rating = [](int i) { return i % 7 == 6 ? -1 : i % 7; }; // also photos without one
+        shelf.link = [](int i) { return i % 5 == 3; };
         shelf.install(dir);
         Harness h; QVERIFY(showGrid(h, dir.path(), shelf.photos));
         const auto wrong = [&] {
@@ -206,7 +207,9 @@ private slots:
         // Qt's software renderer, which draws here, would paint the marks of the row below the view over the bar there.
         const auto stray = [&] {
             int outside = 0; const QRectF seen = place(grid);
-            for (auto* cell : tiles(h)) if (auto* mark = badge(cell)) { const auto box = place(mark); const bool drawn = within(mark, "gridRatingMark")->isVisible(); outside += !seen.intersects(box); if (seen.contains(box) ? !drawn : !seen.intersects(box) && drawn) return -1; }
+            for (auto* cell : tiles(h)) for (auto* mark : {badge(cell), within(cell, "gridLinkBadge")}) if (mark && mark->isVisible()) {
+                const auto box = place(mark); auto* ink = mark == badge(cell) ? within(mark, "gridRatingMark") : mark->childItems().first()->childItems().first(); const bool drawn = ink->isVisible();
+                outside += !seen.intersects(box); if (seen.contains(box) ? !drawn : !seen.intersects(box) && drawn) return -1; }
             return outside;
         };
         QVERIFY(stray() > 0);

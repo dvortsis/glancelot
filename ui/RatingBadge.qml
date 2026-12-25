@@ -34,22 +34,14 @@ Rectangle {
             anchors.centerIn: parent
             scale: badge.glyph / 16
             preferredRendererType: Shape.GeometryRenderer // the curve renderer ignores the view's clip (Qt 6.8.3)
-            ShapePath {
-                strokeWidth: 1.2
-                strokeColor: badge.rejected ? Theme.danger : Theme.text
-                fillColor: strokeColor
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
+            ShapePath { // filled without a stroke, which would be more to make for each tile
+                strokeWidth: -1
+                fillColor: badge.rejected ? Theme.danger : Theme.text
+                fillRule: ShapePath.OddEvenFill // the cross is a hole in the flag
                 PathSvg {
-                    path: badge.rejected ? "M3 14.5 V1.5 H14.5 V10.5 H3"
-                                         : "M8 1.5 L9.9 5.8 L14.5 6.3 L11.1 9.4 L12 14 L8 11.7 L4 14 L4.9 9.4 L1.5 6.3 L6.1 5.8 Z"
+                    path: badge.rejected ? "M2.4 0.9 H15.1 V11.1 H4 V15.1 H2.4 Z M5.5 3.9 L7.2 2.2 L9.3 4.3 L11.4 2.2 L13.1 3.9 L11 6 L13.1 8.1 L11.4 9.8 L9.3 7.7 L7.2 9.8 L5.5 8.1 L7.6 6 Z"
+                                         : "M8 0.7 L10.1 5.5 L15.3 6.1 L11.5 9.5 L12.5 14.7 L8 12.1 L3.5 14.7 L4.5 9.5 L0.7 6.1 L5.9 5.5 Z"
                 }
-            }
-            ShapePath { // the cross, cut out of the flag
-                strokeWidth: badge.rejected ? 2.2 : -1
-                strokeColor: Theme.surface
-                fillColor: "transparent"
-                PathSvg { path: badge.rejected ? "M6.3 3.5 L11.3 8.5 M11.3 3.5 L6.3 8.5" : "" }
             }
         }
     }

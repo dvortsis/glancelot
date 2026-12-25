@@ -83,7 +83,7 @@ Rectangle {
     readonly property int targetWidth: compact ? Math.max(96, Math.floor(currentBucketSize * 0.85)) : (currentBucketSize + 16)
     readonly property int columns: detailsLayout ? 1 : Math.max(1, Math.min(24, Math.floor(grid.width / targetWidth)))
     readonly property int count: grid.count
-    // Qt's software renderer paints a Shape that lies wholly outside a clip, so the ratings there have to be hidden. No other
+    // Qt's software renderer paints a Shape that lies wholly outside a clip, so ratings and link icons there are hidden. No other
     // renderer needs that, and then nothing here follows the scrolling.
     readonly property bool softwareDrawn: GraphicsInfo.api === GraphicsInfo.Software
     function inView(top, height) { return top + height - Theme.gapXs > grid.contentY && top + Theme.gapXs < grid.contentY + grid.height }
@@ -1199,7 +1199,7 @@ Rectangle {
                             id: linkRow
                             anchors.centerIn: parent
                             spacing: Theme.gapXxs
-                            UiIcon { name: "link"; size: 12; lineWidth: 2; color: Theme.text }
+                            UiIcon { name: "link"; size: 12; lineWidth: 2; color: Theme.text; visible: !panel.softwareDrawn || !cell.isLink || panel.inView(cell.y + cell.padding + linkBadge.y, linkBadge.height) }
                             Label { textFormat: Text.PlainText; text: qsTr("Link"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
                         }
                     }
