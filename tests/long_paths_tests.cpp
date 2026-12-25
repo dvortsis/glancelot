@@ -20,6 +20,9 @@
 #include <QBuffer>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
 
 using namespace glancelot;
 namespace fs = std::filesystem;
@@ -150,6 +153,15 @@ private slots:
         QCOMPARE(viewer.directory(), folder);
         QVERIFY(!viewer.status().contains("\\\\?\\"));
 
+        QProcess thumbnails;
+        thumbnails.start(QStringLiteral(GLANCELOT_DECODER_PATH), {"--thumbnail-server"});
+        QVERIFY(thumbnails.waitForStarted(10000));
+        thumbnails.write(QJsonDocument(QJsonObject{{"id", 1}, {"path", photo}, {"edge", 256}}).toJson(QJsonDocument::Compact) + '\n');
+        thumbnails.closeWriteChannel();
+        QVERIFY(thumbnails.waitForFinished(20000));
+        const QJsonObject reply = QJsonDocument::fromJson(thumbnails.readAllStandardOutput().split('\n').value(0)).object();
+        QVERIFY2(reply["phase"] == "thumb", qPrintable(reply["error"].toString()));
+        QCOMPARE(QSize(reply["width"].toInt(), reply["height"].toInt()), QSize(30, 20));
         QVERIFY(MetadataParser::parse(photo, 1).valid);
         QVERIFY(pathtest::write(folder + "/c.dng", "short"));
         QCOMPARE(RawPreviewExtractor::extractPreview(folder + "/c.dng").error, QString("RAW file is too small or truncated."));
@@ -158,6 +170,15 @@ private slots:
         animation.load(moving);
         QTRY_VERIFY_WITH_TIMEOUT(loaded.count() > 0, 10000);
         QCOMPARE(animation.frameCount(), 2);
+    }
+    // Windows gives a program its arguments in at most 32,767 characters, so here the decoder can't even start.
+    void openingTheLongestPath() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString folder = deepen(root.path(), 32690), photo = folder + "/a.png";
+        QVERIFY(!folder.isEmpty() && pathtest::write(photo, png(30, 20)));
+        ViewerController viewer;
+        viewer.open(photo);
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer.status().startsWith("The path of this photo is too long."), qPrintable(viewer.status().left(200)), 20000);
     }
     // Qt has no way to watch these folders. They are looked at every two seconds, and that isn't reported as a fault.
     void watching_data() {
@@ -214,7 +235,7 @@ private slots:
             QVERIFY2(items.value(0).value(2).toBool(), qPrintable(items.value(0).value(3).toString()));
             QCOMPARE(items[0][0].toString(), photo);
             QCOMPARE(pathtest::read(root.path("target/" + result)), std::optional<QByteArray>("the photo that was chosen"));
-            QCOMPARE(fs_watch::probe(native(root.path("target/" + result))).modified, before.modified);
+            QCOMPARE(fs_watch::probe(native(root.path("target/" + result))).modified / 10000, before.modified / 10000); // to the millisecond, as Qt sets it
         }
         QVERIFY(fs_watch::probe(native(photo)) == before);
         if (neighbour) QCOMPARE(pathtest::read(root.path("trip/a.png")), std::optional<QByteArray>("a photo of the neighbour!"));

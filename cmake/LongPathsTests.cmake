@@ -21,7 +21,8 @@ if(BUILD_TESTING)
   set_tests_properties(handed_paths PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
   glancelot_test_labels(handed_paths LABELS native)
   # Very long paths, and photos in folders whose names end in a dot or a space, through the viewer and its decoder.
-  qt_add_executable(long_paths_tests tests/long_paths_tests.cpp tests/system_path_test_support.hpp ${GLANCELOT_VIEWER_SOURCES})
+  qt_add_executable(long_paths_tests tests/long_paths_tests.cpp tests/system_path_test_support.hpp ${GLANCELOT_VIEWER_SOURCES}
+    src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp)
   target_include_directories(long_paths_tests PRIVATE include src/app tests)
   target_compile_definitions(long_paths_tests PRIVATE GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>")
   target_link_libraries(long_paths_tests PRIVATE glancelot_core glancelot_platform Qt6::Quick Qt6::Test Qt6::Concurrent)
