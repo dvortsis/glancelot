@@ -1,5 +1,6 @@
 #pragma once
 // FS-WATCH-01 private worker-only identity/revision probes. Never call on the GUI thread.
+#include "../core/system_path.hpp"
 #include <QString>
 #include <QDir>
 #include <QHash>
@@ -64,7 +65,7 @@ struct Revision {
 inline Revision probe(const std::filesystem::path& path) {
     Revision result;
 #ifdef Q_OS_WIN
-    const HANDLE handle=CreateFileW(path.c_str(),FILE_READ_ATTRIBUTES,
+    const HANDLE handle=CreateFileW(glancelot::detail::systemPath(path).c_str(),FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if(handle==INVALID_HANDLE_VALUE)return result;
@@ -106,7 +107,7 @@ inline Revision probe(const std::filesystem::path& path) {
 inline Revision directoryProbe(const std::filesystem::path& path,Revision* source=nullptr,
                                std::filesystem::path* resolved=nullptr) {
     const auto entry=probe(path);if(source)*source=entry;
-    std::error_code error;const auto target=std::filesystem::canonical(path,error);
+    std::error_code error;const auto target=std::filesystem::canonical(glancelot::detail::systemPath(path),error);
     if(resolved)*resolved=error?std::filesystem::path{}:target;
     return error?Revision{}:probe(target);
 }
@@ -135,7 +136,7 @@ inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std:
     const auto path=native(directory);Revision sourceRevision;std::filesystem::path resolved;
     result.revision=directoryProbe(path,&sourceRevision,&resolved);result.entryRevision=sourceRevision;
     std::error_code error;
-    std::filesystem::directory_iterator it(resolved.empty()?path:resolved,error),end;
+    std::filesystem::directory_iterator it(glancelot::detail::systemPath(resolved.empty()?path:resolved),error),end;
     if(error) {result.missing=error==std::errc::no_such_file_or_directory;return result;}
     bool readable=result.revision.known&&result.revision.directory&&!result.revision.link;
     std::size_t count=0,bytes=0;

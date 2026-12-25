@@ -1,0 +1,14 @@
+# LONG-PATHS: folders and files whose names end in a dot or a space, and very long paths. Every file is made, and removed
+# again, inside a folder of the test's own.
+if(BUILD_TESTING)
+  qt_add_executable(distinct_names_tests tests/distinct_names_tests.cpp tests/system_path_test_support.hpp
+    ${GLANCELOT_JOURNAL_SOURCES} src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp
+    src/app/selection_export_service.cpp src/app/selection_export_service.hpp)
+  target_include_directories(distinct_names_tests PRIVATE include src/app src/core tests)
+  target_compile_definitions(distinct_names_tests PRIVATE GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>")
+  target_link_libraries(distinct_names_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+  add_dependencies(distinct_names_tests glancelot-decoder)
+  add_test(NAME distinct_names COMMAND distinct_names_tests -o "${CMAKE_CURRENT_BINARY_DIR}/distinct_names-results.txt,txt" -o -,txt)
+  set_tests_properties(distinct_names PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+  glancelot_test_labels(distinct_names LABELS native process)
+endif()

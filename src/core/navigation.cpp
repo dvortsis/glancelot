@@ -65,6 +65,7 @@ bool inside(const fs::path& root, const fs::path& path) {
 }
 fs::path absolutePath(const fs::path& p, std::error_code& ec) {
     if (p.empty()) { ec = std::make_error_code(std::errc::invalid_argument); return {}; }
+    if (p.is_absolute()) { ec.clear(); return p.lexically_normal(); } // Windows would drop a dot or a space at the end
     return fs::absolute(p, ec).lexically_normal();
 }
 // Junctions and other reparse points are also excluded, including volume mounts (src/core/link_policy.hpp).
@@ -78,10 +79,10 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
     std::vector<fs::path> result;
     if (cancel.stop_requested() || !safePath(directory, cancel)) { enumeration->setFlags(cancel.stop_requested() ? perf::Cancelled : perf::Failed); return result; }
     std::error_code ec;
-    fs::directory_iterator it(directory, fs::directory_options::skip_permission_denied, ec), end;
+    fs::directory_iterator it(detail::systemPath(directory), fs::directory_options::skip_permission_denied, ec), end;
     while (!ec && it != end) {
         if (cancel.stop_requested()) { enumeration->setFlags(perf::Cancelled); return {}; }
-        const auto path = it->path();
+        const auto path = directory / it->path().filename(); // never the form the system was given
         const auto status = it->symlink_status(ec);
         bool sameVolume = true;
 #ifndef _WIN32
@@ -254,7 +255,7 @@ FolderListing childFolders(const fs::path& directory, std::stop_token cancel, st
     std::error_code ec;
     // A separate probe without skip_permission_denied distinguishes "cannot list" from "no subfolders".
     if (!safePath(directory, cancel)) { listing.cancelled = cancel.stop_requested(); listing.accessible = false; return listing; }
-    { fs::directory_iterator probe(directory, ec); if (ec) { listing.accessible = false; return listing; } }
+    { fs::directory_iterator probe(detail::systemPath(directory), ec); if (ec) { listing.accessible = false; return listing; } }
     listing.folders = entries(directory, true, cancel, limit, &listing.truncated, nullptr, includeMountedFolders);
     if (cancel.stop_requested()) { listing.folders.clear(); listing.cancelled = true; listing.truncated = false; }
     return listing;
@@ -264,7 +265,7 @@ SubtreeImage firstImageInSubtree(const fs::path& directory, std::stop_token canc
     if (cancel.stop_requested()) return result;
     std::error_code ec;
     if (!safePath(directory, cancel)) { if (!cancel.stop_requested()) result.accessible = false; return result; }
-    { fs::directory_iterator probe(directory, ec); if (ec) { result.accessible = false; return result; } }
+    { fs::directory_iterator probe(detail::systemPath(directory), ec); if (ec) { result.accessible = false; return result; } }
     std::vector<fs::path> pending{directory};
     std::size_t visited = 0;
     bool budgetPruned=false;
@@ -300,7 +301,7 @@ std::optional<fs::path> adjacentFolderImage(const fs::path& rootPath, const fs::
     const auto initial = absolutePath(directory, ec);
     if (ec || !inside(root, initial) || !safePath(root, cancel)) return std::nullopt;
     // A deleted current directory is a valid ordering anchor, but a live link is not.
-    if (fs::exists(initial, ec) && !safePath(initial, cancel)) return std::nullopt;
+    if (fs::exists(detail::systemPath(initial), ec) && !safePath(initial, cancel)) return std::nullopt;
     auto next = adjacentDirectory(root, initial, direction, cancel);
     while (next) {
         if (cancel.stop_requested()) return std::nullopt;
@@ -326,13 +327,13 @@ bool Navigator::open(const fs::path& file, std::error_code& error) {
     if (!safePath(path, cancel_)) {
         if (cancelled()) return false;
         error = std::make_error_code(std::errc::no_such_file_or_directory); return false; }
-    const bool regular = fs::is_regular_file(path, error);
+    const bool regular = fs::is_regular_file(detail::systemPath(path), error);
     if (cancelled()) return false;
     if (!regular) {
         if (!error) error = std::make_error_code(std::errc::invalid_argument);
         return false;
     }
-    std::ifstream readable(path, std::ios::binary);
+    std::ifstream readable(detail::systemPath(path), std::ios::binary);
     if (cancelled()) return false;
     if (!readable) { error = std::make_error_code(std::errc::permission_denied); return false; }
     std::vector<fs::path> files; std::vector<FileMeta> meta;
@@ -368,7 +369,7 @@ bool Navigator::openDirectory(const fs::path& directory, std::error_code& error)
         return false;
     }
     // Do not use skip_permission_denied: an inaccessible folder must not look empty.
-    fs::directory_iterator readable(path,error);
+    fs::directory_iterator readable(detail::systemPath(path),error);
     if(error||cancelled())return false;
     std::vector<fs::path> files; std::vector<FileMeta> meta;
     list(path,files,meta);
@@ -384,7 +385,7 @@ bool Navigator::setRoot(const fs::path& root) {
     if (state_.directory.empty() || cancel_.stop_requested()) return false;
     std::error_code ec;
     const auto path = absolutePath(root, ec);
-    if (ec || !inside(path, state_.root) || !safePath(path, cancel_) || !fs::is_directory(path, ec) || ec || cancel_.stop_requested()) return false;
+    if (ec || !inside(path, state_.root) || !safePath(path, cancel_) || !fs::is_directory(detail::systemPath(path), ec) || ec || cancel_.stop_requested()) return false;
     state_.root = path;
     ++state_.generation;
     return true;

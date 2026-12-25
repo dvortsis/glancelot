@@ -849,7 +849,7 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     // so parsing never blocks deleting or renaming the image away (EN-11).
     // An unreadable file keeps its name and size, as before; format and headers stay empty.
     QFile source;
-    detail::openSharedRead(source, filePath);
+    if (detail::openSharedRead(source, filePath)) record.fileSize = source.size(); // of the file itself, whatever its name ends in
 
     // Query basic metadata with QImageReader without decoding full pixels. A RAW file's come from its header, below.
     const bool raw = detail::isRawFile(filePath);

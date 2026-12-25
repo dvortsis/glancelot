@@ -1,4 +1,5 @@
 #include "glancelot/mutation_service.hpp"
+#include "name_guard.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
 #include <QCoreApplication>
@@ -83,7 +84,8 @@ RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, as
     std::error_code probeError;
     plan.snapshot = snapshotTarget(source, probeError);
     QString error;
-    if (probeError || !plan.snapshot) error = QStringLiteral("Source item does not exist.");
+    if (error = name_guard::refusal({plan.source}); !error.isEmpty()) {}
+    else if (probeError || !plan.snapshot) error = QStringLiteral("Source item does not exist.");
 
     QVariantList renames, collisions;
     const QFileInfo sourceInfo(plan.source);
@@ -220,6 +222,10 @@ QVariantMap validateName(const QString& parentDirectory, const QString& newName,
         return result;
     }
 
+    if (const QString why = name_guard::refusal({parentDirectory, currentPath}); !why.isEmpty()) {
+        result[QStringLiteral("error")] = why;
+        return result;
+    }
     const QString cleanParent = clean(parentDirectory);
     const QString targetPath = clean(QDir(cleanParent).filePath(newName));
 
@@ -388,9 +394,10 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName) {
     result[QStringLiteral("error")] = QString();
 
     const QString cleanSource = clean(sourcePath);
+    const QString unsupported = name_guard::refusal({cleanSource});
     QFileInfo srcInfo(cleanSource);
-    if (!srcInfo.exists()) {
-        result[QStringLiteral("error")] = QStringLiteral("Source item does not exist.");
+    if (!unsupported.isEmpty() || !srcInfo.exists()) {
+        result[QStringLiteral("error")] = !unsupported.isEmpty() ? unsupported : QStringLiteral("Source item does not exist.");
         return result;
     }
 
@@ -452,9 +459,10 @@ QVariantMap MutationService::createFolder(const QString& parentDirectory, const 
     result[QStringLiteral("error")] = QString();
 
     const QString cleanParent = clean(parentDirectory);
+    const QString unsupported = name_guard::refusal({cleanParent});
     QDir parentDir(cleanParent);
-    if (!parentDir.exists()) {
-        result[QStringLiteral("error")] = QStringLiteral("Parent directory does not exist.");
+    if (!unsupported.isEmpty() || !parentDir.exists()) {
+        result[QStringLiteral("error")] = !unsupported.isEmpty() ? unsupported : QStringLiteral("Parent directory does not exist.");
         return result;
     }
 

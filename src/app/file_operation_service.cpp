@@ -1,4 +1,5 @@
 #include "../core/perf_context.hpp"
+#include "name_guard.hpp"
 #include <QCoreApplication>
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/file_operations.hpp"
@@ -126,6 +127,7 @@ class ShellTrash final : public TrashBackend {
 public:
     DeleteResult moveToTrash(const MutationTarget& target) override {
         DeleteResult out{target.path, DeleteOutcome::Failed, {}};
+        if (name_guard::ambiguous({displayPath(target.path)})) { out.message = name_guard::text().toStdString(); return out; }
         // IFileOperation requires a single-threaded apartment; each call owns its own initialization.
         const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         if (init == RPC_E_CHANGED_MODE) { out.message = QCoreApplication::translate("Delete","the shell file operation is unavailable on this thread").toStdString(); return out; }
@@ -141,6 +143,12 @@ public:
         ComRef<IShellItem> item;
         hr = SHCreateItemFromParsingName(target.path.c_str(), nullptr, IID_PPV_ARGS(item.out()));
         if (FAILED(hr)) { out.outcome = outcomeFor(hr); out.message = hresultText(hr); return out; }
+        // The shell reads the path in its own way. What it found must be the very item that was checked.
+        if (!platform_trash::isTarget(item.p, target)) {
+            out.outcome = DeleteOutcome::Changed;
+            out.message = QCoreApplication::translate("Delete","Windows found a different item under this name").toStdString();
+            return out;
+        }
         auto* sink = new RecycleOnlySink;
         struct Release { RecycleOnlySink* s; ~Release() { s->Release(); } } release{sink};
         hr = operation.p->DeleteItem(item.p, sink);
@@ -206,6 +214,7 @@ QString reasonName(PlanRejection reason) {
     case PlanRejection::Duplicate: return "duplicate";
     case PlanRejection::ReadOnlyVolume: return "readOnlyVolume";
     case PlanRejection::Special: return "special";
+    case PlanRejection::UnsupportedPath: return "unsupportedPath";
     default: return "inaccessible";
     }
 }
@@ -232,6 +241,15 @@ std::string trashName() {
 #endif
 }
 #ifdef Q_OS_WIN
+bool isTarget(IShellItem* item, const MutationTarget& target) {
+    PWSTR name{};
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &name))) return false;
+    const fs::path found(name);
+    CoTaskMemFree(name);
+    std::error_code error;
+    const auto now = snapshotTarget(found, error);
+    return now && now->identity == target.identity && now->kind == target.kind && now->link == target.link;
+}
 long preDeleteDecision(unsigned long transferFlags) { return (transferFlags & TSF_DELETE_RECYCLE_IF_POSSIBLE) ? S_OK : E_FAIL; }
 #endif
 }

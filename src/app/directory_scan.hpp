@@ -252,7 +252,7 @@ inline Outcome enumerate(const fs::path& directory, bool includeHidden, std::sto
     };
 #ifdef _WIN32
     WIN32_FIND_DATAW data{};
-    const auto pattern = directory / L"*";
+    const auto pattern = glancelot::detail::systemPath(directory / L"*");
     HANDLE find = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
     if (find == INVALID_HANDLE_VALUE) {
         // A drive root may legitimately contain nothing at all; everything else is "cannot list".

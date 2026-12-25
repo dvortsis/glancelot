@@ -1,4 +1,5 @@
 #include "glancelot/raw_preview.hpp"
+#include "shared_file_read.hpp"
 #include <QFile>
 #include <QFileInfo>
 #include <QElapsedTimer>
@@ -276,8 +277,8 @@ RawPreviewResult RawPreviewExtractor::extractPreview(const QString& filePath) {
         return result;
     }
 
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) {
+    QFile file;
+    if (!detail::openSharedRead(file, filePath)) {
         result.error = QStringLiteral("Cannot open file: %1").arg(filePath);
         return result;
     }

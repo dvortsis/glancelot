@@ -1,5 +1,6 @@
 #include "operation_journal_internal.hpp"
 #include "copy_safety.hpp"
+#include "name_guard.hpp"
 #include "platform_trash.hpp"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -538,6 +539,8 @@ const char* intentProblem(const ItemIntent& intent, const QString& preimagePath)
     const auto absolute = [](const QString& path) { return path.isEmpty() || QDir::isAbsolutePath(path); };
     if (intent.source.path.isEmpty() || !absolute(intent.source.path) || !absolute(intent.target) || !absolute(intent.partialPath)
         || !absolute(intent.backupPath) || !absolute(intent.replacedPath)) return "every path must be absolute";
+    // Even a recorded operation can reach a neighbour through such a path, and so could its undo.
+    if (name_guard::ambiguous({intent.source.path, intent.target, intent.partialPath, intent.backupPath, intent.replacedPath})) return "a name in the path ends in a dot or a space";
     const QString target = intent.target.isEmpty() ? intent.source.path : intent.target;
     if (intent.kind != Kind::Trash && intent.kind != Kind::CreateFolder && intent.target.isEmpty()) return "the target is missing";
     if (!intent.partialPath.isEmpty() && (!copy_safety::isTemporaryName(nameOf(intent.partialPath)) || folderOf(intent.partialPath) != folderOf(target)))

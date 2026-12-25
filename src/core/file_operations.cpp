@@ -1,4 +1,5 @@
 #include "glancelot/file_operations.hpp"
+#include "system_path.hpp"
 #include "link_policy.hpp"
 #include <algorithm>
 #include <cwctype>
@@ -84,7 +85,7 @@ bool missingError(DWORD error) {
 // Reads the item itself (never a reparse target). nullopt + clear error: the path does not exist.
 std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool volumeFacts) {
     error.clear();
-    HANDLE handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    HANDLE handle = CreateFileW(detail::systemPath(path).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                 nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         const DWORD last = GetLastError();
@@ -180,7 +181,7 @@ bool countContents(MutationTarget& target, std::uint64_t& budget, std::stop_toke
         pending.pop_back();
 #ifdef _WIN32
         WIN32_FIND_DATAW data{};
-        HANDLE find = FindFirstFileExW((directory / L"*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+        HANDLE find = FindFirstFileExW(detail::systemPath(directory / L"*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
         if (find == INVALID_HANDLE_VALUE) {
             if (GetLastError() != ERROR_FILE_NOT_FOUND) target.contentCountComplete = false;
             continue;
@@ -239,6 +240,7 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
         if (raw.empty() || !raw.is_absolute()) { reject(raw, PlanRejection::Inaccessible, "not an absolute path"); continue; }
         const fs::path path = normal(raw);
         if (lexicalRoot(path)) { reject(path, PlanRejection::Root, "filesystem roots cannot be moved to the trash"); continue; }
+        if (detail::ambiguousName(path)) { reject(path, PlanRejection::UnsupportedPath, "a name in its path ends in a dot or a space"); continue; }
         // Never through a link: every ancestor must be the real folder it names.
         if (!detail::safePath(path.parent_path(), cancel)) {
             if (cancel.stop_requested()) return cancelled();
@@ -291,7 +293,9 @@ std::vector<DeleteResult> executeDeletion(const DeletionPlan& plan, TrashBackend
         // Revalidate immediately before the mutation: the folder chain, then the item's own identity and metadata.
         std::error_code error;
         std::optional<MutationTarget> now;
-        if (!detail::safePath(planned.path.parent_path())) {
+        if (detail::ambiguousName(planned.path)) {
+            results.push_back(result(planned.path, DeleteOutcome::Failed, "a name in its path ends in a dot or a space"));
+        } else if (!detail::safePath(planned.path.parent_path())) {
             std::error_code parentError;
             if (!fs::exists(fs::symlink_status(planned.path.parent_path(), parentError)))
                 results.push_back(result(planned.path, DeleteOutcome::Missing, "its folder no longer exists"));
