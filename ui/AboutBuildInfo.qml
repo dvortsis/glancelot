@@ -5,8 +5,9 @@ import Glancelot
 
 // REL-01: this build's provenance on the About page, under the name and the version: the BuildInfo singleton
 // (src/app/build_info.*) holds the values `glancelot --version` prints. Values are selectable for bug reports. The short
-// commit and the day of the build are shown; the full SHA and the exact time are in tooltips and accessible descriptions. An executable that does not link build_info
-// has no BuildInfo, and the rows stay hidden. Qt and the system come from AboutLinks (src/app/about_links.*), if it is linked.
+// commit and the day of the build are shown; the full SHA and the exact time are in tooltips and accessible descriptions.
+// An executable that does not link build_info has no BuildInfo, and the rows stay hidden. Qt and the system come from
+// AboutLinks (src/app/about_links.*), if it is linked.
 GridLayout {
     id: about
     objectName: "aboutBuildInfo"
