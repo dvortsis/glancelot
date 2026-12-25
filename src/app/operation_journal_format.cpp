@@ -12,7 +12,6 @@
 
 namespace glancelot::journal::detail {
 namespace {
-constexpr qint64 kMaxLineBytes = 4 << 20;   // eight 32767-character paths, escaped
 constexpr quint32 kNoSlot = 0xffffffffu;
 std::mutex seamMutex;
 Hook& seam() { static Hook value; return value; }
@@ -194,8 +193,9 @@ Scan scanFile(const QString& path, const Scan* known) {
     QFile file(path);
     hook(Point::Scan, path);
     if (!file.exists()) return scan;
-    scan.health = Health::Corrupt;      // until a header says otherwise; also a file that can't be read
+    scan.health = Health::Unreadable;
     if (!file.open(QIODevice::ReadOnly)) return scan;
+    scan.health = Health::Corrupt;      // until a header says otherwise
     scan.fileBytes = file.size();
     if (scan.fileBytes > 2 * limits().operationBytes) return scan;
     std::vector<quint32> slotOf;
@@ -215,7 +215,7 @@ Scan scanFile(const QString& path, const Scan* known) {
         QByteArray line = file.readLine(kMaxLineBytes + 1);
         const bool last = at + line.size() >= scan.fileBytes;
         const bool whole = line.endsWith('\n');
-        if (line.isEmpty()) { scan.health = Health::Corrupt; break; }     // read error
+        if (line.isEmpty()) { scan.health = Health::Unreadable; break; }
         if (whole) line.chop(1);
         QJsonObject record;
         bool good = whole && openLine(line, &record);
