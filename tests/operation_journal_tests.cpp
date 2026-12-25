@@ -358,6 +358,8 @@ private slots:
     void damagedCopySaysSo();
     void damageNeverHidesAFile_data();
     void damageNeverHidesAFile();
+    void damagedLastLineIsNotTorn_data();
+    void damagedLastLineIsNotTorn();
     void recordInUseLosesNothing_data();
     void recordInUseLosesNothing();
     void lastPartialIsNotDiscarded();
@@ -433,7 +435,7 @@ void OperationJournalTests::tornLastLineIsCutOffByReconcileOnly() {
     Rig rig;
     QVERIFY(rig.crash("trash", "intent"));
     const QByteArray good = bytesOf(rig.onlyRecord());
-    for (const QByteArray& torn : {QByteArray("{\"type\":\"outco"), QByteArray("{\"type\":\"state\",\"crc\":\"0000000000000000\"}\n")}) {
+    for (const QByteArray& torn : {QByteArray("{\"type\":\"outco"), QByteArray("{\"type\":\"state\",\"crc\":\"0000000000000000\"}")}) {
         QVERIFY(writeBytes(rig.onlyRecord(), good + torn));
         const auto journal = rig.open();
         Status status;
@@ -1819,6 +1821,7 @@ void OperationJournalTests::damageNeverHidesAFile_data() {
     QTest::newRow("line end of the header") << 0 << QByteArray() << false;
     QTest::newRow("line end of the intent") << 1 << QByteArray() << false;
     QTest::newRow("earlier batch") << 1 << QByteArray("kind") << true;
+    QTest::newRow("intent is gone") << -1 << QByteArray() << false;
 }
 void OperationJournalTests::damageNeverHidesAFile() {
     QFETCH(int, line); QFETCH(QByteArray, at); QFETCH(bool, photo);
@@ -1848,11 +1851,20 @@ void OperationJournalTests::damageNeverHidesAFile() {
     }
     QVERIFY(id);
     QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
-    if (at.isEmpty()) lines[line] += 'X' + lines.takeAt(line + 1);
+    if (line < 0) lines.removeAt(1);                                              // every line that is left is good
+    else if (at.isEmpty()) lines[line] += 'X' + lines.takeAt(line + 1);
     else lines[line][lines[line].indexOf(at)] = 'X';
     const QByteArray record = lines.join('\n');
     QVERIFY(writeBytes(rig.onlyRecord(), record));
     const QStringList kept = entriesIn(rig.journalDir()).filter("pre-");
+    if (line < 0) {                                                               // nothing names the file, and that is what it says
+        const auto report = rig.open()->reconcile();
+        QCOMPARE(report.backups.size(), 1u);
+        QVERIFY(report.backups[0].backupPath.isEmpty());
+        QCOMPARE(rig.open()->discard({id}).code, Code::Corrupt);
+        QVERIFY(lists(*rig.open(), id) && QFile::exists(held));
+        return;
+    }
     for (int start = 0; start < 2; ++start) {
         const auto report = rig.open()->reconcile();
         QVERIFY(report.damaged == std::vector{OperationId{id}});
@@ -1876,6 +1888,39 @@ void OperationJournalTests::damageNeverHidesAFile() {
     QVERIFY(QFile::rename(held, name));                                           // by hand, as the report says
     QCOMPARE(journal->discard({id}).code, Code::Corrupt);
     QCOMPARE(journal->discard({id}, OperationJournal::DiscardConsent::AcceptUnreadable).code, Code::Ok);
+}
+
+// The commonest record is a header and one intent, so the intent is the last line. Only a line without its end was never confirmed.
+void OperationJournalTests::damagedLastLineIsNotTorn_data() {
+    QTest::addColumn<int>("line"); QTest::addColumn<QByteArray>("at");
+    QTest::newRow("intent") << 1 << QByteArray("kind");
+    QTest::newRow("line end of the header") << 0 << QByteArray();
+    QTest::newRow("line end of the intent") << 1 << QByteArray();
+}
+void OperationJournalTests::damagedLastLineIsNotTorn() {
+    QFETCH(int, line); QFETCH(QByteArray, at);
+    Rig rig;
+    QVERIFY(rig.crash("case", "away"));
+    QVERIFY(!QFile::exists(rig.file("a.jpg")));
+    QByteArray record = bytesOf(rig.onlyRecord());
+    QCOMPARE(record.count('\n'), 2);
+    const qsizetype second = record.indexOf('\n') + 1;
+    record[at.isEmpty() ? (line ? record.size() - 1 : second - 1) : record.indexOf(at, second)] = 'X';
+    const QString path = rig.onlyRecord();
+    QVERIFY(writeBytes(path, record));
+    const auto journal = rig.open();
+    for (int start = 0; start < 2; ++start) {
+        const auto report = rig.open()->reconcile();
+        QCOMPARE(report.damaged.size(), 1u);
+        QCOMPARE(report.backups.size(), 2u);
+        QCOMPARE(report.backups[0].backupPath, rig.file(".tmp_rename_0a"));
+    }
+    const auto all = journal->list();
+    QCOMPARE(all.size(), 1u);
+    QVERIFY(all[0].damaged && all[0].needsAttention);
+    QVERIFY(prunedPast(*journal, all[0].id.value));
+    QCOMPARE(journal->discard(all[0].id, OperationJournal::DiscardConsent::AcceptUnreadable).code, Code::Conflict);
+    QCOMPARE(bytesOf(path), record);                                              // nothing was cut off
 }
 
 // B2: a virus scanner or a backup program has the record, or a copy, open.

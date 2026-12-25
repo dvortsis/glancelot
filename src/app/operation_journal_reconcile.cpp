@@ -597,7 +597,7 @@ HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_to
         names = {};
         rest = readPastDamage(record, 0, consider);
     }
-    names.lost = cut || rest == Rest::Lost;
+    names.lost = cut || rest == Rest::Lost || scan.health == Health::Corrupt;     // a whole line can be missing too
     names.unreadable |= rest == Rest::Unreadable;
     return names;
 }
