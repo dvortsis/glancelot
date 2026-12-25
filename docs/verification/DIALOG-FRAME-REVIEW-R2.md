@@ -1,6 +1,6 @@
 # DIALOG-FRAME review, round 2: PR 103
 
-**Verdict at `ddb44194`: nothing blocking is left.** Approval waits only for the hosted jobs `viewer` and `linux-viewer` on that commit. See [Confirmation of the fixes](#confirmation-of-the-fixes-ddb44194).
+**Verdict at `ddb44194`: APPROVED.** Nothing blocking is left, and the hosted run on that commit is green. See [Confirmation of the fixes](#confirmation-of-the-fixes-ddb44194).
 
 **Verdict at `c9e26812`: CHANGES REQUIRED.** Two new blocking findings, both shown by the hosted Linux job: the "Reset workspace layout" command does nothing until Settings has been open once, and a row of the new test fails there. All findings of round 1 are closed.
 
@@ -50,7 +50,7 @@
 
 **Mechanical or not.** The two `parent` lines and the test changes are mechanical. The waiting time is a small change of behaviour: one line removed, decided by the lead, and measured above. I see no need for another fresh reviewer.
 
-**Hosted run 51839840195** at `ddb44194`: `guard` and `fuzz-smoke` passed. `viewer` and `linux-viewer` were still running when I wrote this, and they are the only thing missing for an approval. The run at `c9e26812` has since ended: `viewer` failed there in `folder_grid` alone, twice, so B-2 was a fault on Windows too.
+**Hosted run 51839840195** at `ddb44194`: every job passed on the first attempt. `linux-viewer`: 100 of 100 tests. `viewer`: 101 of 101. Both include `folder_grid`, `dialog_frame_ui` and `monitor_customization_ui`, without a retry. The run at `c9e26812` has since ended: `viewer` failed there in `folder_grid` alone, twice, so B-2 was a fault on Windows too.
 
 **Unverified:** a real mouse, touch screen, keyboard and screen reader; Linux beyond the hosted job; the full suite and `grid_ui` by me.
 
