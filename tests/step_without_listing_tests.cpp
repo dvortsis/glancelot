@@ -548,6 +548,9 @@ private slots:
         first.files.push_back("q.jpg"); // changes only the one that asks
         QCOMPARE(second.files.size(), std::size_t(10000)); QCOMPARE(first.files.size(), std::size_t(10001)); QVERIFY(!second.files.same(first.files));
         first.files[0] = "o.jpg"; QCOMPARE(second.files.front(), many[0]);
+        // When the list does change, the strip keeps its row and says so again, which has the view centre the photo.
+        QSignalSpy centred(&strip, &FilmstripModel::currentRowChanged);
+        strip.sync(first); QCOMPARE(resets.size(), 2); QCOMPARE(strip.count(), 10001); QCOMPARE(strip.currentRow(), 8); QCOMPARE(centred.size(), 1);
         // Read from several threads while others come and go.
         std::atomic_int wrong{}; std::vector<std::thread> readers;
         for (int t = 0; t < 4; ++t) readers.emplace_back([&wrong, files = second.files, &many] {
