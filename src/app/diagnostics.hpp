@@ -33,6 +33,10 @@ public:
     Session& operator=(const Session&) = delete;
 };
 
+// Where this app's session keeps its log and crash files, whether or not the folder exists. Empty in a decoder and without
+// a session.
+QString folder();
+
 // The privacy rule: in doubt, too much is removed. The text ends at the first path, address or file name in it, and nothing
 // is left where it is unclear how that starts. Files built into the program (qrc:/...) stay.
 QString reducePaths(const QString& text);

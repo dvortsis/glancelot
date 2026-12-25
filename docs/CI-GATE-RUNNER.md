@@ -36,7 +36,7 @@ The list is `REQUIRED_OPT_IN` in `scripts/ci/ctest_report.py`. Every run's repor
 
 The workflow refuses any commit that does not contain merge `334065e` (the Windows native fixture hold).
 
-The same push also starts the **hosted-windows (advisory)** job on a GitHub-hosted `windows-2022` VM. That VM is free for public repositories and runs even when this machine is off. The job installs Qt 6.8.3 with the Dockerfile's archives (cached between runs), builds with MSVC and runs the full CTest suite.
+On request, the run also starts the **hosted-windows (advisory)** job on a GitHub-hosted `windows-2022` VM: `gh workflow run windows-gate.yml --ref <branch> -f hosted=true`. It is off by default, because the `viewer` job of a ready pull request covers the same head. The VM is free for public repositories and runs even when this machine is off. The job installs Qt 6.8.3 with the Dockerfile's archives (cached between runs), builds with MSVC and runs the full CTest suite.
 
 The hosted job only catches MSVC compile errors and most test failures early. It never qualifies a packet:
 

@@ -140,6 +140,8 @@ static const std::vector<Command> registry {
     // B3 (F070)
     {"export-selection", "Export selection as CSV or path list", "Ctrl+Shift+E"},
     {"paste-path","Go to the folder path on the clipboard","",false,"global"},
+    // DIAG-OPEN-FOLDER (SYS-05)
+    {"open-diagnostics-folder","Open diagnostics folder","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
 };
     return {registry.data(),registry.size()};

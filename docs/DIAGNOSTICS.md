@@ -14,6 +14,8 @@ In the folder `diagnostics` inside the settings folder:
 
 The folder appears with the first warning or crash. A session without either writes nothing.
 
+The command **Open diagnostics folder** (in Settings, under Controls) opens it, or says that nothing has been recorded. The Docker version has no file manager, so there the command names the folder instead: `/config/diagnostics`, which is in the volume or folder that you mounted at `/config`.
+
 In safe mode the settings folder is a temporary one, so your own folder stays untouched. It is deleted when Glancelot closes normally, with the log in it. After a crash in safe mode it stays: look for `Glancelot-safe-…` in the system's temporary folder.
 
 | File | Limit |
@@ -68,7 +70,7 @@ The operating system may keep its own record of the crash, as it does for any pr
 
 ### When there is none
 
-- Windows ends a program at once for some faults, such as a damaged heap. Only Windows records those.
+- Windows ends a program at once for some faults, such as a damaged heap or, since the release build uses Control Flow Guard, a call through a damaged function pointer. Only Windows records those.
 - On Linux, a stack overflow outside the main thread.
 - Writing it is limited to 5 seconds. A crash inside the system's memory or library functions can block it that long. Then there is no file, and the app ends as it would have.
 - A decoder that is stopped while it writes, because you moved on to another photo, leaves nothing on Windows.
