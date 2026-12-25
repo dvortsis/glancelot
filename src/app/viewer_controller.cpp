@@ -1509,6 +1509,9 @@ struct ViewerController::Private {
             if(refine){if(refinementPending)endRefinement(noFull());return;}
             if(refinementPending)return; // exited() follows and goes on
             if(scaled&&error!=QProcess::FailedToStart){continueInFull(Step::FullInstead);return;}
+            // A second try, after the late first look at the folder, has nothing new to say. But no exited() follows, so end it
+            // here, or its deadline would replace the reason on screen.
+            if(error==QProcess::FailedToStart&&!awaited()&&!quietDecode){retire(decodeClient);return;}
             // Windows takes about 32,000 characters for a program and its arguments.
             if(awaited()&&error==QProcess::FailedToStart&&file.size()>30000) fail(QCoreApplication::translate("Status","The path of this photo is too long. Shorten the name of a folder above it, then open it again."));
             else if(awaited()) fail(error==QProcess::FailedToStart ? QCoreApplication::translate("Status","A part of Glancelot is missing (glancelot-decoder), so photos can't be opened. Install Glancelot again.") : stoppedReason());

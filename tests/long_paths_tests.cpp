@@ -12,8 +12,11 @@
 #include "glancelot/navigation.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/viewer_controller.hpp"
+#include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
+#include "directory_scan.hpp"
 #include "fs_monitor.hpp"
+#include "numbered_name.hpp"
 #include "shared_file_read.hpp"
 #include "../src/core/read_target.hpp"
 #include "system_path_test_support.hpp"
@@ -179,6 +182,69 @@ private slots:
         ViewerController viewer;
         viewer.open(photo);
         QTRY_VERIFY2_WITH_TIMEOUT(viewer.status().startsWith("The path of this photo is too long."), qPrintable(viewer.status().left(200)), 20000);
+        // The reason stays. It gave way to "timed out" when the decoder's deadline of 15 seconds had passed.
+        QVERIFY2(!QTest::qWaitFor([&] { return !viewer.status().startsWith("The path of this photo is too long."); }, 17000), qPrintable(viewer.status().left(200))); // sleep-ok: nothing may change the text
+    }
+    // Beside the folder without the ending: what each reader reports is the chosen folder's own content.
+    void ownContent_data() {
+        QTest::addColumn<QString>("name");
+        QTest::newRow("dot") << QString("trip.");
+        QTest::newRow("space") << QString("trip ");
+        QTest::newRow("only a file in it") << QString("other");
+    }
+    void ownContent() {
+        QFETCH(QString, name);
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString folder = root.path(name), other = root.path("trip"), odd = name.endsWith(' ') ? "a.png " : "a.png.";
+        QVERIFY(pathtest::makeFolder(folder) && pathtest::makeFolder(other));
+        // In the chosen folder a file has a neighbour as well.
+        QVERIFY(pathtest::write(folder + "/a.png", "1") && pathtest::write(folder + "/" + odd, "22") && pathtest::write(folder + "/b.cr3", "3") && pathtest::write(folder + "/b.xmp", "4"));
+        QVERIFY(pathtest::write(other + "/b.cr3", "55555") && pathtest::write(other + "/b.jpg", "6") && pathtest::write(other + "/only.png", "7"));
+        const QStringList own{"a.png", odd, "b.cr3", "b.xmp"};
+
+        QStringList found;
+        const auto scan = directory_scan::enumerate(native(folder), true, {}, 100, [&](DirectoryEntry&& entry) { found << shown(entry.path); return true; });
+        QVERIFY(scan.accessible);
+        found.sort();
+        QStringList expected;
+        for (const QString& file : own) expected << folder + "/" + file;
+        expected.sort();
+        QCOMPARE(found, expected);
+
+        const auto names = assets::detail::NameSet::read(native(folder));
+        QVERIFY(names.listed() && names.contains("b.xmp") && !names.contains("b.jpg"));
+        const auto asset = assets::expand({native(folder + "/b.cr3")}, assets::Scope::Asset, assets::Operation::Copy, nullptr);
+        QStringList members;
+        for (const auto& planned : asset.included) members << shown(planned.member.path);
+        QCOMPARE(members, QStringList({folder + "/b.cr3", folder + "/b.xmp"}));
+
+        const auto snapshot = fs_watch::snapshot(folder);
+        QVERIFY(snapshot.complete);
+        QCOMPARE(snapshot.entries.size(), own.size());
+        QVERIFY(snapshot.revision.object != fs_watch::snapshot(other).revision.object);
+        for (const QString& file : own) {
+            const auto entry = snapshot.entries.value(fs_watch::key(folder + "/" + file));
+            QCOMPARE(entry.path, folder + "/" + file);
+            QCOMPARE(entry.revision.size, std::uint64_t(pathtest::read(folder + "/" + file)->size()));
+        }
+    }
+    // A photo that is gone isn't replaced by a neighbour: QFile, the second way to open one, would do that.
+    void openingAMissingPhoto_data() {
+        QTest::addColumn<QString>("ending");
+        QTest::newRow("dot") << QString(".");
+        QTest::newRow("space") << QString(" ");
+    }
+    void openingAMissingPhoto() {
+        QFETCH(QString, ending);
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString photo = root.path("a.png") + ending;
+        QVERIFY(pathtest::write(root.path("a.png"), "the neighbour"));
+        QFile file;
+        QVERIFY(!detail::openSharedRead(file, photo));
+        QVERIFY(!detail::fileStamp(photo).file);
+        QVERIFY(pathtest::write(photo, "itself"));
+        QVERIFY(detail::openSharedRead(file, photo));
+        QCOMPARE(file.readAll(), QByteArray("itself"));
     }
     // Qt has no way to watch these folders. They are looked at every two seconds, and that isn't reported as a fault.
     void watching_data() {
@@ -224,7 +290,7 @@ private slots:
         const auto before = fs_watch::probe(native(photo));
         CopyMoveService service;
         QSignalSpy finished(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
-        for (const QString& result : {QString("a.png"), QString("a (1).png")}) { // the second time the name is taken
+        for (const QString& result : {QString("a.png"), QString("a (2).png")}) { // the second time the name is taken
             quint64 id = 0;
             const QVariantMap plan = transferPlan(service, {photo}, root.path("target"), CopyMoveService::TransferMode::Copy, &id);
             QCOMPARE(plan["targets"].toList().size(), 1);
