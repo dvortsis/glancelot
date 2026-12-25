@@ -7,6 +7,7 @@
 #include "perf_enum_test_support.hpp"
 #include "settings_policy.hpp"
 #include <QBuffer>
+#include <QDeadlineTimer>
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonObject>
@@ -14,6 +15,7 @@
 #include <QTemporaryDir>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QtTest>
+#include <algorithm>
 #include <chrono>
 
 // A2, docs/contracts/META-ROLES.md: the header reader, its cache, and the two sorts in every place that lists a folder.
@@ -123,6 +125,23 @@ private slots:
         Writer riff; riff.number(quint32(webp.size()), 4);
         row("WebP with an old size in EXIF", "RIFF" + riff.out + webp, ready, at, size);
         row("JPEG with an old size in EXIF, the frame past the limit", jpeg(size, segment(0xE1, QByteArray("Exif\0\0", 6) + old) + segment(0xE2, QByteArray(40 * 1024, 'x')) + segment(0xE2, QByteArray(40 * 1024, 'x'))), ready, at);
+        const QByteArray padded = "WEBP" + part("VP8X", canvas.out) + part("ICCP", "odd") + part("EXIF", old);
+        Writer longer; longer.number(quint32(padded.size()), 4);
+        row("WebP with a chunk of odd length", "RIFF" + longer.out + padded, ready, at, size);
+        // Each block has one XMP packet, and a directory some dozens of entries. Only the first packet and the first 1,024 entries count.
+        const auto directory = [](const QList<QPair<quint16, quint32>>& entries, const QByteArray& packet) {
+            Writer w{true, "II"}; w.number(42, 2); w.number(8, 4); w.number(quint32(entries.size()), 2);
+            const quint32 data = 8 + 2 + quint32(entries.size()) * 12 + 4;
+            for (const auto& [tag, value] : entries) { w.number(tag, 2); w.number(tag == 0x02BC ? 1 : 4, 2); w.number(tag == 0x02BC ? quint32(packet.size()) : 1, 4); w.number(tag == 0x02BC ? data + value : value, 4); }
+            w.number(0, 4);
+            return w.out + packet + QByteArray(64, ' ') + packet;
+        };
+        const QByteArray plain = "<x a=\"1\"  />", rated = "<x xmp:Rating=\"5\"/>";
+        row("two XMP packets, the rating in the first", directory({{0x0100, 400}, {0x0101, 300}, {0x02BC, 0}, {0x02BC, 1}}, rated), ready, -1, size, 5);
+        row("two XMP packets, the rating in the second", directory({{0x0100, 400}, {0x0101, 300}, {0x02BC, 0}, {0x02BC, quint32(plain.size())}}, plain).replace(QByteArray(64, ' ') + plain, rated), ready, -1, size);
+        QList<QPair<quint16, quint32>> many(1022, {0x9999, 0});
+        many << QPair<quint16, quint32>{0x0100, 400} << QPair<quint16, quint32>{0x0101, 300} << QPair<quint16, quint32>{0x0101, 9};
+        row("a directory of 1,025 entries", directory(many, rated), ready, -1, size);
         // Damage: nothing from such a file is trusted.
         const QByteArray good = jpeg(size, exifSegment(dated));
         row("a truncated APP1", good.left(60), MetaState::Failed);
@@ -246,6 +265,22 @@ private slots:
         while (const auto next = navigator.step(1)) stepped << directory_scan::displayPath(next->filename());
         QCOMPARE(stepped, expected);
     }
+    void equalValuesGoByName_data() { QTest::addColumn<bool>("descending"); QTest::newRow("up") << false; QTest::newRow("down") << true; }
+    void equalValuesGoByName() {
+        QFETCH(bool, descending);
+        const Folder folder(0);
+        // More than a sort keeps in order by itself, listed by the system in another order than the natural one.
+        QStringList expected;
+        for (int i = 1; i <= 60; ++i) { expected << QString("p%1.jpg").arg(i); folder.add(expected.last(), i % 3 ? day(5) : QByteArray()); }
+        std::stable_partition(expected.begin(), expected.end(), [](const QString& name) { return QStringView(name).sliced(1).chopped(4).toInt() % 3 != 0; });
+        const SortSpec sort{SortKey::Captured, descending};
+        QCOMPARE(folder.sorted(sort), expected);
+        std::vector<fs::path> listed;
+        for (const auto& entry : listDirectory(native(folder.path), sort).entries) listed.push_back(entry.path);
+        QCOMPARE(namesOf(listed), expected);
+        Grid grid(folder.path, "captured", descending); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), expected);
+    }
     void aStepIntoAnotherFolderKeepsTheOrder() {
         QTemporaryDir root;
         for (const char* name : {"a", "b"}) {
@@ -361,6 +396,25 @@ private slots:
         gate.open();
         QTRY_VERIFY_WITH_TIMEOUT(first.isFinished() && second.isFinished(), kWait);
         QCOMPARE(first.result(), kByDate); QCOMPARE(second.result(), kByDate);
+    }
+    void aRefusedThumbnailGoesNext() {
+        const Folder folder;
+        IoScheduler::instance().setPathOverride(folder.path, StorageDeviceType::Network); // one background slot
+        ReadGate gate(false, kFolderKeyFiles, 600000);
+        auto pass = QtConcurrent::run([&] { return folder.sorted(kCaptured); });
+        int served = 0;
+        for (int read = 1; read <= 5; ++read) {
+            QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), read, kWait);
+            const auto id = allocateIoJobId();
+            QVERIFY(!IoScheduler::instance().tryAdmit(id, JobPriority::Thumbnail, 1, folder.path)); // refused: a header is being read
+            gate.allow(1);
+            bool admitted = false;
+            QDeadlineTimer deadline(kWait);
+            while (!admitted && gate.reads() == read && !deadline.hasExpired()) admitted = IoScheduler::instance().tryAdmit(id, JobPriority::Thumbnail, 1, folder.path);
+            if (admitted) { ++served; IoScheduler::instance().release(id); }
+        }
+        gate.open(); QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait); QCOMPARE(pass.result(), kByDate);
+        QVERIFY2(served >= 3, qPrintable(QString("%1 of 5").arg(served))); // a busy machine may keep this thread from asking in time
     }
     void aHungReadHoldsUpItsOwnFolderOnly() {
         const Folder hung, folder;

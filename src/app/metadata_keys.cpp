@@ -16,6 +16,7 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 
 namespace glancelot {
 namespace {
@@ -39,6 +40,7 @@ struct Bytes {
     quint32 u32(qint64 at) const { return number(at, 4, little); }
 };
 struct Found {
+    std::stop_token stop;
     MetaKeys keys;
     std::uint32_t width{}, height{};         // as stored
     std::uint32_t exifWidth{}, exifHeight{}; // what the camera wrote, for a JPEG whose own size is past the read limit
@@ -119,6 +121,8 @@ void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
     };
     // SHORT or LONG, one value
     const auto number = [&](qint64 entry) { return tiff.u16(entry + 2) == 3 ? tiff.u16(entry + 8) : tiff.u16(entry + 2) == 4 ? tiff.u32(entry + 8) : 0U; };
+    constexpr int kMaxEntries = 1024; // programs write some dozens
+    bool xmpRead = false;             // one packet per block
     const qint64 main = tiff.u32(4);
     qint64 exif = 0;
     std::optional<std::int64_t> captured;
@@ -129,7 +133,8 @@ void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
         if (inExif && directory == 0) break;
         if (inExif && directory == main) { found.damaged = true; break; }
         if (!tiff.has(directory, 2)) { outOfReach(); break; }
-        for (int i = 0, count = tiff.u16(directory); i < count; ++i) {
+        for (int i = 0, count = std::min<int>(tiff.u16(directory), kMaxEntries); i < count; ++i) {
+            if (found.stop.stop_requested()) return;
             const qint64 entry = directory + 2 + qint64(i) * 12;
             if (!tiff.has(entry, 12)) { outOfReach(); break; }
             const auto tag = tiff.u16(entry);
@@ -137,7 +142,7 @@ void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
                 if (picture && tag == 0x0100) found.width = number(entry);
                 else if (picture && tag == 0x0101) found.height = number(entry);
                 else if (tag == 0x0112) found.orientation = int(number(entry));
-                else if (tag == 0x02BC) readXmp(value(entry, 1), found);
+                else if (tag == 0x02BC) { if (!std::exchange(xmpRead, true)) readXmp(value(entry, 1), found); }
                 else if (tag == 0x4746 && tiff.u16(entry + 2) == 3) found.exifRating = ratingFrom(std::int16_t(tiff.u16(entry + 8)));
                 else if (tag == 0x8769) exif = tiff.u32(entry + 8);
             } else {
@@ -212,9 +217,10 @@ void readWebp(const Bytes& file, qint64 fileSize, Found& found) {
         at += length + length % 2;
     }
 }
-MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw) {
+MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw, std::stop_token cancel) {
     const Bytes file{reinterpret_cast<const uchar*>(header.constData()), header.size()};
     Found found;
+    found.stop = cancel;
     found.recognised = true;
     if (file.startsWith("\xFF\xD8", 2)) readJpeg(file, fileSize, found);
     else if (file.startsWith("\x89PNG\r\n\x1A\n", 8)) readPng(file, fileSize, found);
@@ -234,6 +240,7 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw) {
     } else found.recognised = false;
 
     MetaKeys keys;
+    if (cancel.stop_requested()) return keys;
     if (found.damaged) { keys.state = MetaState::Failed; return keys; }
     keys = found.keys;
     // Larger values are no picture's size, and the roles are ints.
@@ -366,7 +373,8 @@ bool unchanged(const fs::path& path, const FileMeta& listed) {
     if (error) return false;
     if (size == listed.size && modified == listed.modified) return true;
 #ifdef Q_OS_WIN
-    // NTFS updates a folder's own copy of these late, for example through another hard link. The listing came from that copy.
+    // A folder's list can have other values than the file itself, for example a rounded or an older time on a network share, and
+    // the listing came from there. Without this such a photo would be read at every listing and never be known.
     WIN32_FIND_DATAW data{};
     const HANDLE find = FindFirstFileExW(path.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
     if (find == INVALID_HANDLE_VALUE) return false;
@@ -498,7 +506,7 @@ MetaKeys readMetaKeys(const QString& path, std::stop_token cancel) {
     const QByteArray header = file.read(MetaKeys::kMaxReadBytes);
     if (header.size() < std::min(size, MetaKeys::kMaxReadBytes)) return failed;
     file.close();
-    return parseHeader(header, size, RawPreviewExtractor::isRawExtension(path));
+    return parseHeader(header, size, RawPreviewExtractor::isRawExtension(path), cancel);
 }
 bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& meta, std::stop_token cancel) {
     if (files.empty() || meta.size() != files.size()) return true;
