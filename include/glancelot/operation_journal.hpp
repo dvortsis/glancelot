@@ -183,7 +183,8 @@ public:
     // it may point to a file all the same. `found`, when given, lists the files that are there, or one that can't be read now. Only these two are what AcceptUnreadable
     // overrides, after a confirmation of its own, and only when no unclaimed file with a name of ours is in a folder it still names.
     enum class DiscardConsent : std::uint8_t { Safe, AcceptUnreadable };
-    Status discard(OperationId operation, DiscardConsent consent = DiscardConsent::Safe, std::vector<BackupFinding>* found = nullptr);
+    Status discard(OperationId operation, DiscardConsent consent = DiscardConsent::Safe, std::vector<BackupFinding>* found = nullptr,
+                   std::stop_token cancel = {});
     Status dismiss(OperationId operation);    // terminal or reconciled only; Conflict while a backup is held or an Unknown item has a preimage; pruning also skips any Unknown item
 private:
     OperationJournal();

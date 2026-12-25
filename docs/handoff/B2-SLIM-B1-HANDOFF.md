@@ -6,8 +6,8 @@ Part 1 of 3 of B2-SLIM-B. It settles everything the queue row lists under "To se
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b1`, PR 100 |
 | Base | `a3df49fc` (`main`) |
-| Code tip | `03f933c2`; the commits after it change documents only. First review: `cd7b2346` |
-| Size | 843 lines added and 236 removed in code, 1,003 added and 18 removed in tests; documents not counted. Since the first review: 892 added, 49 removed |
+| Code tip | `d79ac0cc`; the commits after it change documents only. First review: `cd7b2346`, second: `98cb9ed7` |
+| Size | 874 lines added and 236 removed in code, 1,174 added and 18 removed in tests; documents not counted. Since the first review: 1,094 added, 49 removed. Since the second (`git diff 98cb9ed7 d79ac0cc`): 53 added and 20 removed in code, 174 added and 3 removed in tests |
 | Next | `claude/b2-slim-b2` (the services), `claude/b2-slim-b3` (the notice and the restart report), stacked on this |
 
 ## What changed, point by point
@@ -32,7 +32,7 @@ Part 1 of 3 of B2-SLIM-B. It settles everything the queue row lists under "To se
 | --- | --- | --- |
 | B1: damage before an intent hides a held original | Reading goes on past the damage, and paths are taken from a damaged line too. What can't be made out is reported with a finding that has no path, and `discard` refuses | `damageNeverHidesAFile`, six rows |
 | B2: `discard` skips its check when the record can't be opened | "Can't be read now" is a state of its own: `Busy`, never "damaged". Nothing is deleted before the record and every copy can be | `recordInUseLosesNothing`, four rows |
-| B3: the service removes another program's edit | `Operation::removeBackup` compares and removes through one handle. An in-place write of an existing file must name a `backupPath` | `anotherProgramsEditSurvivesTheReplace`, six rows; `unsafeIntentsAreRefused` |
+| B3: the service removes another program's edit | `Operation::removeBackup` compares and removes through one handle. An in-place write of an existing file must name a `backupPath` | `anotherProgramsEditSurvivesTheReplace`, seven rows; `unsafeIntentsAreRefused` |
 | 1: a partial that is all that is left | It counts as a kept copy: `Conflict` | `lastPartialIsNotDiscarded` |
 | 2: a damaged copy is only "not checked" | A text of its own | `damagedCopySaysSo` |
 | 3: looking can't be cancelled | It takes the stop token | `lookingForHeldFilesCanBeCancelled` |
@@ -41,13 +41,36 @@ Part 1 of 3 of B2-SLIM-B. It settles everything the queue row lists under "To se
 | Asked for: a damaged record blocks nothing else | No change needed | `damagedRecordBlocksNothingElse`: a sidecar write, a copy, a rename and a trash beside a damaged record |
 | Not blocking: `backupsNotListed` counts too low | The search has no limit of its own any more | none |
 
+### Changes after round two of the review
+
+| Finding | Done | Test |
+| --- | --- | --- |
+| R2-1: on POSIX an edit made while the held file is read can be deleted | The times are compared with their nanoseconds, on the open file and once more at the name, right before the unlink. The checksum is compared first, so nothing slow comes after that look | `anotherProgramsEditSurvivesTheReplace`, row `while it is compared` (a new hook writes in the middle; Windows doesn't let it) |
+| R2-2: `removeBackup` answers Ok when another program's file has the name | It keeps the checksum of the new content and answers `Conflict` unless the file at the name has it, `Busy` when that can't be read | `heldFileStaysUnlessOurContentHasTheName`: the half-failed replace with a foreign file, then pruning, and an edit after a replace |
+| R2-3: one damaged byte makes a record that can't be discarded | From a damaged line, only a file or link under one of our own names counts, or one with "(replaced" in the `replaced` field, and never a folder | `damagedNameIsNoKeptFile`: with both answers, with and without the real held file |
+| Not blocking: a folder that can be reached but not listed | It counts like one that is away, and the second answer accepts it. The contract says so now; the behaviour was that already | `folderThatCannotBeListedCountsAsAway`, with a folder whose listing is really denied |
+| Not blocking: the second look can't be cancelled | It takes the stop token | `acceptUnreadableLooksOnceMore` |
+| X3: the folder from the header | Test added | `acceptUnreadableLooksOnceMore` |
+| N6 of the review: `remove` reads the record again | Test added: a forged index says that the record is finished | `pruningNeverTrustsTheIndex` |
+| N5 of the review: deleting without `journal.lock` | Test added | `resolvedOperationsArePruned` |
+
+The other survivors of the review's mutations have no test, and none can cost a file:
+
+- **N1, a cut record treated as complete:** it still counts as partly lost, so it needs the second answer and the second look.
+- **N2, the read-only attribute of a file with another name:** only the attribute would change, not the content.
+- **N8, results that couldn't be written:** the failed write also marks the pass as incomplete, which prevents the same thing.
+- **X2, an unreadable record in the list, and X4, names collected afresh:** what the list shows for a moment, and the same finding twice.
+
+A user's folder that a case-only rename left under `.tmp_rename_<hex>` isn't listed from a damaged line, because folders never count there. The second look still finds it, so `discard` refuses.
+
 **All header changes since the first review** (`include/glancelot/operation_journal.hpp`, granted by the lead):
 
 1. `enum class DiscardConsent { Safe, AcceptUnreadable }`, the second parameter of `discard`, `Safe` by default.
 2. The third, optional parameter of `discard`: `found`, the files that made it refuse.
 3. `Operation::removeBackup(index)`, the shared helper for contract step 7.
 4. `struct StillHeld` and `stillHeld(operation, status, cancel)`, `const` and read-only: what an operation still keeps, asked at any time. Part 3's list of kept files needs it: `reconcile` runs once per start and reports a file on an absent drive only once, and `items` returns nothing past damage.
-5. Comments: `backupPath` is required for an in-place write of an existing file; `RecordDamaged` can have an empty `backupPath`; a saved copy that doesn't match its checksum says so.
+5. **New in round two:** the fourth, optional parameter of `discard`, `cancel`. The second look can't be cancelled without it. Existing calls stay as they are.
+6. Comments: `backupPath` is required for an in-place write of an existing file; `RecordDamaged` can have an empty `backupPath`; a saved copy that doesn't match its checksum says so.
 
 The reasoning for the second answer is in the contract under "Discard". `acceptUnreadableLooksOnceMore` tests what it doesn't override. The second look goes through the folders that the readable part of the record names, not their subfolders, and lists at most `kMaxBackupFindings` files.
 
@@ -170,6 +193,15 @@ One place in the engine changed at a time, rebuilt, `operation_journal_tests` ru
 | N30: `stillHeld` doesn't say that a part is lost | `stillHeldOnlyLooks` |
 | N31: nor that a folder is away | `stillHeldOnlyLooks` |
 
+| R1: the file at the name isn't compared | `heldFileStaysUnlessOurContentHasTheName`, both rows |
+| R2: a damaged line may name anything | `damagedNameIsNoKeptFile`, both rows |
+| R3: `discard` goes on after a stop request in the second look | `acceptUnreadableLooksOnceMore` |
+| R4: the same in the first look | `acceptUnreadableLooksOnceMore` |
+| Review's N5: deletes under `journal.lock` | `resolvedOperationsArePruned` |
+| Review's N6: `remove` trusts the index | `pruningNeverTrustsTheIndex`, `resolvedOperationsArePruned` |
+| Review's X3: the header's folder isn't searched | `acceptUnreadableLooksOnceMore` |
+
+The rows from R1 on ran on this round's code. **R2-1 can't be shown on this PC,** because Windows lets nobody write meanwhile. The reviewer's Linux program shows that whole seconds miss every such edit, and the hosted Linux job runs the new row.
 The N rows ran on this round's code: N1 to N16 without N5 and N6 on `06c82f19` with the tests of `df7e5d1a`, the others on the engine of the code tip. N17 was not caught at first; the row `still open, delete shared` was added for it.
 A4, all B, I and K rows ran on the code tip `ed79b61c`; the others ran on `b9b83bc6`, one small fix earlier. `M11` ran on the base's engine, because the test documents a protection that existed.
 
@@ -177,12 +209,12 @@ A4, all B, I and K rows ran on the code tip `ed79b61c`; the others ran on `b9b83
 
 ```
 $ ctest -R '^(operation_journal|contract_headers|copy_safety)$'     (Windows, Release, offscreen)
-1/3 Test #37: copy_safety ......................   Passed    1.31 sec
-2/3 Test #38: operation_journal ................   Passed   40.93 sec
-3/3 Test #46: contract_headers .................   Passed    0.07 sec
+1/3 Test #37: copy_safety ......................   Passed    1.12 sec
+2/3 Test #38: operation_journal ................   Passed   35.20 sec
+3/3 Test #46: contract_headers .................   Passed    0.05 sec
 100% tests passed out of 3
 
-operation_journal_tests: Totals: 158 passed, 0 failed, 1 skipped, 0 blacklisted, 40888ms
+operation_journal_tests: Totals: 165 passed, 0 failed, 1 skipped, 0 blacklisted, 35128ms
 ```
 
 One skip on Windows: the POSIX hard-link case.
@@ -211,5 +243,4 @@ tests/operation_journal_tests.cpp
 
 - Real power loss. Kills of a child process stand in for it, as in part A.
 - Network shares, and real volumes without a file index (a test seam stands in).
-- macOS. On Linux the engine compiled in a hosted run of part 2 (`231cb50c`), but these tests haven't run there yet: the hosted run on this head is the first.
-- That deleting happens without `journal.lock` has no test of its own; `measuringBlocksNobody` covers reading.
+- macOS. The hosted Linux job passed on the previous head, `98cb9ed7`. This round's POSIX change runs there for the first time with this head.

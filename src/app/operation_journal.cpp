@@ -339,7 +339,8 @@ struct Operation::Private {
     std::vector<Progress> items;
     std::vector<ItemIntent> batch;      // the last recorded one: the only items that may run now
     qint64 reserved{};                  // what the journal's size limit counts for this file
-    QHash<quint32, QByteArray> sealed;  // the checksum of the earlier content, of the items in `batch`
+    struct Sealed { QByteArray original, result; };
+    QHash<quint32, Sealed> sealed;      // the checksums of the earlier and of the new content, of the items in `batch`
     qint64 outstanding{};               // items with an intent and no outcome
     QHash<quint32, ItemIntent> holding; // undecided items that may leave a file at a held name
     qint64 preimages{}, granted{};      // bytes of preimages, and how many the journal's size limit already counts for them
@@ -471,7 +472,7 @@ Status OperationJournal::dismiss(OperationId operation) {
     if (!owner || !core.mayRemove(operation.value, scan, Core::Why::Dismiss)) return conflict("the operation is unfinished, or it still keeps a file or its earlier content");
     return core.remove(operation.value, std::move(owner), Core::Why::Dismiss) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
-Status OperationJournal::discard(OperationId operation, DiscardConsent consent, std::vector<BackupFinding>* found) {
+Status OperationJournal::discard(OperationId operation, DiscardConsent consent, std::vector<BackupFinding>* found, std::stop_token cancel) {
     Core& core = *d->core;
     const quint64 id = operation.value;
     if (found) found->clear();
@@ -487,7 +488,8 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
         return Status{Code::Conflict, QStringLiteral("a file is still kept as ") + QDir::toNativeSeparators(names.front().path)};
     };
     // Whatever stays unclear refuses: once the record is gone, nothing names the file any more.
-    const HeldNames held = heldNames(core, id, scan);
+    const HeldNames held = heldNames(core, id, scan, cancel);
+    if (cancel.stop_requested()) return {Code::Cancelled, {}};
     if (held.unreadable) return {Code::Busy, kNotNow};
     if (!held.found.empty()) return refuse(held.found);
     if (held.away || held.lost) {
@@ -496,7 +498,9 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
             return held.lost ? Status{Code::Corrupt, QStringLiteral("part of the record can't be read, so it may have named a file that is kept under another name")}
                              : Status{Code::Unwritable, QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(held.away->path)};
         }
-        if (const auto others = unclaimedFiles(core, id, scan, held.harmless, std::size_t(kMaxBackupFindings)); !others.empty()) return refuse(others);
+        const auto others = unclaimedFiles(core, id, scan, held.harmless, std::size_t(kMaxBackupFindings), cancel);
+        if (cancel.stop_requested()) return {Code::Cancelled, {}};
+        if (!others.empty()) return refuse(others);
     }
     return core.remove(id, std::move(owner), Core::Why::Discard) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
@@ -651,7 +655,7 @@ Status Operation::sealPreimage(quint32 index) {
     // The record is synced too, before the caller may touch the original (R3-N7): a preimage without it can't be told from half a copy.
     const QByteArray sha256 = hash.result().toHex();
     if (const Status status = d->log.append(preimageLine(index, sha256, copied, *result)); status.code != Code::Ok) return status;
-    d->sealed.insert(index, sha256);
+    d->sealed.insert(index, {sha256, *result});
     hook(Point::PreimageDurable, to.fileName());
     return okStatus();
 }
@@ -665,7 +669,12 @@ Status Operation::removeBackup(quint32 index) {
     if (held.seen == Seen::Absent) return okStatus();
     if (held.seen != Seen::Present || name.seen != Seen::Present || name.now.kind != TargetKind::File || name.now.link)
         return conflict("the new file is not at its name");
-    return removeIfContent(intent->backupPath, d->sealed.value(index));
+    // After a replace that failed half way, another program's file may have the name, and the held file may be all that is left.
+    const Private::Sealed sealed = d->sealed.value(index);
+    const auto content = hashFile(intent->target, {});
+    if (!content) return {Code::Busy, QStringLiteral("the file at the name can't be read now")};
+    if (*content != sealed.result) return conflict("the new file is not at its name");
+    return removeIfContent(intent->backupPath, sealed.original);
 }
 
 // A finished operation is never searched for held files, which would wake every drive it touched at each start. So a file that the
