@@ -62,10 +62,11 @@ struct Revision {
         return QString::number(volume,16)+':'+QString::number(object,16)+':'+QString::number(born,16);
     }
 };
-inline Revision probe(const std::filesystem::path& path) {
+// `path` goes to the system as it is: the caller knows that no name in it needs the other form, or that it has it already.
+inline Revision probeAsGiven(const std::filesystem::path& path) {
     Revision result;
 #ifdef Q_OS_WIN
-    const HANDLE handle=CreateFileW(glancelot::detail::systemPath(path).c_str(),FILE_READ_ATTRIBUTES,
+    const HANDLE handle=CreateFileW(path.c_str(),FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if(handle==INVALID_HANDLE_VALUE)return result;
@@ -101,6 +102,9 @@ inline Revision probe(const std::filesystem::path& path) {
     }
 #endif
     return result;
+}
+inline Revision probe(const std::filesystem::path& path) {
+    return glancelot::detail::ambiguousName(path)?probeAsGiven(glancelot::detail::systemPath(path)):probeAsGiven(path);
 }
 // Scope membership belongs to the resolved directory, while callers retain the
 // requested alias spelling. Ordinary entries still use the no-follow probe.
@@ -146,7 +150,10 @@ inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std:
         if(count++==limit)return result;
         const auto name=QDir(directory).filePath(display(it->path().filename()));const auto cost=entryBytes(name);
         if(cost>byteLimit-bytes)return result;
-        bytes+=cost;const auto revision=probe(it->path());
+        bytes+=cost;
+        // The iterator's paths begin with the folder as it was opened, in the right form already. Only the entry's own name is new.
+        const auto& entryPath=it->path();
+        const auto revision=glancelot::detail::ambiguousEnd(entryPath)?probe(entryPath):probeAsGiven(entryPath);
         readable=readable&&revision.known;
         result.entries.insert(key(name),Entry{name,revision});
     }

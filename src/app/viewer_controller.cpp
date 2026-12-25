@@ -2204,7 +2204,7 @@ void ViewerController::open(const QString& value){
     const bool fromNavigation=std::exchange(d->navigationOpen,false),reload=std::exchange(d->reloadOpen,false);
     if(!fromNavigation){d->explicitPositionIntent=true;d->restorePending=false;d->noteUserMove();}
     d->directoryPending=false;d->directoryError.clear();
-    const QUrl url(value);const QString path=QFileInfo(url.isLocalFile()?url.toLocalFile():value).absoluteFilePath();
+    const QUrl url(value);const QString path=name_guard::absolutePath(url.isLocalFile()?url.toLocalFile():value);
     if(!fromNavigation) {
         d->navigationIntents.clear();
         const QString oldDir = directory();
@@ -2405,7 +2405,7 @@ void ViewerController::openFolder(const QString& value){
     d->explicitPositionIntent=true;d->restorePending=false;
     d->cancelLookahead();
     d->directoryPending=false;d->directoryError.clear();
-    const QUrl url(value);const QString folder=QFileInfo(url.isLocalFile()?url.toLocalFile():value).absoluteFilePath();
+    const QUrl url(value);const QString folder=name_guard::absolutePath(url.isLocalFile()?url.toLocalFile():value);
     if(value.trimmed().isEmpty()||folder.isEmpty())return;
     emit viewCommand(QStringLiteral("explicit-navigation")); // R4-N3, see the slideshow block in Main.qml
     d->navigationIntents.clear();

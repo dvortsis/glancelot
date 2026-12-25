@@ -2,6 +2,7 @@
 #include "settings_raw.hpp"
 #include "settings_package.hpp"
 #include "file_lock.hpp"
+#include "name_guard.hpp"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
@@ -153,6 +154,7 @@ CaptureResult write(const RawSnapshot& snapshot,const QString& destination,Optio
     auto finish=[&](Code code,QString detail={}){result.status=status(code,options,std::move(detail));return result;};
     if(options.cancellation.stop_requested())return finish(Code::Cancelled);
     if(destination.isEmpty()||destination.contains(QChar(0))||!QDir::isAbsolutePath(destination))return finish(Code::Unreadable);
+    if(name_guard::ambiguous({destination}))return finish(Code::Unreadable,name_guard::text());
     if(!validMember(snapshot.primary)||!validMember(snapshot.lastGood))return finish(Code::Corrupt);
     const auto target=native(QDir::cleanPath(destination));std::error_code error;
     if(!fs::create_directory(target,error))return finish(error&&error!=std::errc::file_exists?Code::WriteFailed:Code::Conflict,

@@ -246,6 +246,7 @@ bool isTarget(IShellItem* item, const MutationTarget& target) {
     if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &name))) return false;
     const fs::path found(name);
     CoTaskMemFree(name);
+    if (glancelot::detail::ambiguousName(found)) return false; // the shell uses this name as it is, and could reach another item
     std::error_code error;
     const auto now = snapshotTarget(found, error);
     return now && now->identity == target.identity && now->kind == target.kind && now->link == target.link;

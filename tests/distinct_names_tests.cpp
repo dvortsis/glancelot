@@ -243,6 +243,64 @@ private slots:
         QCOMPARE(int(executeDeletion(plan, backend).size()), 0);
         QCOMPARE(calls, 0);
         QCOMPARE(pathtest::read(deep + "/a.png"), std::optional(n.mine));
+        // The decoder can show a photo at such a length. Deleting it is still refused, above.
+        QVERIFY(pathtest::write(deep + "/a.png", png(30, 20)));
+        QProcess decoder;
+        decoder.start(QStringLiteral(GLANCELOT_DECODER_PATH), {deep + "/a.png"});
+        QVERIFY(decoder.waitForStarted(10000));
+        decoder.closeWriteChannel();
+        QVERIFY(decoder.waitForFinished(20000));
+        const QJsonObject probe = QJsonDocument::fromJson(decoder.readAllStandardOutput().split('\n').value(0)).object();
+        QCOMPARE(probe["phase"].toString(), QString("probe"));
+        QCOMPARE(probe["sourceWidth"].toInt(), 30);
+    }
+    // A short 8.3 name has no such ending itself, but the shell finds the long name behind it.
+    void shortNameOfSuchAFolder() {
+        const Neighbours n(" "); QVERIFY(n.make());
+        const QString odd = n.folder.path("holiday trip "), plain = n.folder.path("holiday trip");
+        QVERIFY(pathtest::makeFolder(odd) && pathtest::makeFolder(plain) && pathtest::write(odd + "/a.png", n.mine) && pathtest::write(plain + "/a.png", n.other));
+        wchar_t name[MAX_PATH]{};
+        QVERIFY(GetShortPathNameW(pathtest::raw(odd).c_str(), name, MAX_PATH));
+        const QString last = QDir::fromNativeSeparators(QString::fromWCharArray(name)).section('/', -1);
+        if (last.contains(' ')) QSKIP("This volume makes no short names.");
+        const QString path = n.folder.path(last) + "/a.png";
+        QVERIFY(!name_guard::ambiguous({path}));
+        std::error_code error;
+        const auto target = snapshotTarget(native(path), error);
+        QVERIFY(target && target->identity == snapshotTarget(native(odd + "/a.png"), error)->identity);
+        QVERIFY(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+        const auto uninitialize = qScopeGuard([] { CoUninitialize(); });
+        IShellItem* item{};
+        QVERIFY(SUCCEEDED(SHCreateItemFromParsingName(native(path).c_str(), nullptr, IID_PPV_ARGS(&item))));
+        const auto release = qScopeGuard([item] { item->Release(); });
+        PWSTR found{};
+        QVERIFY(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &found)));
+        qInfo() << "the shell found" << QString::fromWCharArray(found).section('\\', -2);
+        CoTaskMemFree(found);
+        QVERIFY(!platform_trash::isTarget(item, *target));
+    }
+    // Windows resolves a path and drops the endings in one go, so such a path is resolved by our own rule.
+    void absolutePath_data() {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("expected");
+        const QString here = QDir::currentPath(), drive = here.left(2);
+        const auto row = [](const QString& path, const QString& expected) { QTest::addRow("%s", qPrintable(path)) << path << expected; };
+        row("C:/x/trip./a.png", "C:/x/trip./a.png");
+        row("C:/x/./trip./a.png", "C:/x/trip./a.png");
+        row("C:/x//trip /a.png", "C:/x/trip /a.png");
+        row("C:\\x\\y\\..\\trip.", "C:/x/trip.");
+        row("C:/x/trip./../a.png", "C:/x/a.png");
+        row("//nas/photos/./trip./a.png", "//nas/photos/trip./a.png");
+        row("\\\\?\\C:\\trip.\\a.png", "C:/trip./a.png");
+        row("\\\\?\\UNC\\nas\\photos\\trip.", "//nas/photos/trip.");
+        row("trip./a.png", here + "/trip./a.png");
+        row(drive + "trip./a.png", here + "/trip./a.png");
+        row("/trip./a.png", drive + "/trip./a.png");
+        row("C:/x/./y/../a.png", "C:/x/a.png"); // Qt's own way, as before
+    }
+    void absolutePath() {
+        QFETCH(QString, path); QFETCH(QString, expected);
+        QCOMPARE(name_guard::absolutePath(path), expected);
     }
     // What the shell found is compared with what was checked, right before it is asked to delete.
     void shellItemIsTheTarget() {

@@ -79,10 +79,11 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
     std::vector<fs::path> result;
     if (cancel.stop_requested() || !safePath(directory, cancel)) { enumeration->setFlags(cancel.stop_requested() ? perf::Cancelled : perf::Failed); return result; }
     std::error_code ec;
+    const bool otherForm = detail::ambiguousName(directory);
     fs::directory_iterator it(detail::systemPath(directory), fs::directory_options::skip_permission_denied, ec), end;
     while (!ec && it != end) {
         if (cancel.stop_requested()) { enumeration->setFlags(perf::Cancelled); return {}; }
-        const auto path = directory / it->path().filename(); // never the form the system was given
+        const auto path = otherForm ? directory / it->path().filename() : it->path(); // never the form the system was given
         const auto status = it->symlink_status(ec);
         bool sameVolume = true;
 #ifndef _WIN32
