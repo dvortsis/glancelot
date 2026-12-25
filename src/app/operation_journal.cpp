@@ -24,6 +24,7 @@ constexpr int kLockTimeoutMs = 4000;
 constexpr qint64 kMaxIndexBytes = 16 << 20;
 constexpr qint64 kOutcomeReserve = 1024;        // room kept for the outcome of every item that has an intent
 constexpr qsizetype kMaxMessage = 256, kMaxToken = 32767;
+const QString kNotNow = QStringLiteral("the operation's record can't be read right now");
 qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
 Status okStatus() { return {Code::Ok, {}}; }
 Status conflict(const char* detail) { return {Code::Conflict, QString::fromLatin1(detail)}; }
@@ -93,7 +94,7 @@ bool Core::cutShort(const Scan& scan, const std::vector<Preimage>& kept) {
     return std::any_of(kept.begin(), kept.end(), [&](const Preimage& p) { return !std::binary_search(scan.items.begin(), scan.items.end(), p.index, ByIndex{}); });
 }
 bool Core::mayRemove(quint64 id, const Scan& scan, Why why) const {
-    if (why == Why::Discard) return scan.health != Health::Future && scan.health != Health::Missing;
+    if (why == Why::Discard) return scan.health == Health::Good || scan.health == Health::Empty || scan.health == Health::Corrupt;
     if (scan.health != Health::Good && scan.health != Health::Empty) return false;
     if (scan.health == Health::Good) {
         const OperationSummary s = summarize(id, scan);
@@ -138,15 +139,18 @@ Core::Entry Core::entry(quint64 id) {
     const QFileInfo info(operationPath(id));
     const qint64 size = info.size(), stamp = info.lastModified().toMSecsSinceEpoch();
     std::shared_ptr<const Scan> before;
+    std::optional<Entry> last;
     {
         const std::lock_guard guard(mutex);
         if (!indexLoaded) loadIndex();
         if (const auto known = index.constFind(id); known != index.constEnd()) {
             if (known->fileBytes == size && known->stamp == stamp) return *known;
             before = known->scan;
+            last = *known;
         }
     }
     Scan scan = scanFile(operationPath(id), before.get());
+    if (scan.health == Health::Unreadable && last) return *last;        // what is known of it stands until it can be read again
     // Records only grow, so an unchanged size means an unchanged record. Without this, every measurement reads all interrupted ones.
     const bool keep = scan.fileBytes == size && (scan.health == Health::Good || scan.health == Health::Corrupt || scan.health == Health::Future);
     if (scan.health == Health::Empty && !preimages(id).isEmpty()) scan.health = Health::Corrupt;
@@ -199,8 +203,14 @@ void Core::saveIndex() {
 }
 bool Core::remove(quint64 id, std::unique_ptr<FileLock> owner, Why why) {
     if (!mayRemove(id, scanFile(operationPath(id)), why)) return false;         // never decided from the index
+    const QStringList copies{QStringLiteral("pre-%1-*.bin").arg(hex(id))};
+    // Nothing goes unless everything can: a virus scanner that has the record open mustn't cost the copies it names.
+    const Deletable record(operationPath(id));
+    if (!record) return false;
+    if (why == Why::Discard)
+        for (QDirIterator it(dir, copies, QDir::Files | QDir::Hidden); it.hasNext();) if (!Deletable(it.next())) return false;
     // Preimages first: a crash in between leaves a record without them, never a file that no record names.
-    QDirIterator it(dir, {QStringLiteral("pre-%1-*.bin").arg(hex(id))}, QDir::Files | QDir::Hidden);
+    QDirIterator it(dir, copies, QDir::Files | QDir::Hidden);
     while (it.hasNext()) if (!QFile::remove(it.next())) return false;      // open elsewhere: the record stays, for another try
     if (!QFile::remove(operationPath(id))) return false;
     owner.reset();
@@ -278,6 +288,7 @@ std::unique_ptr<Claim> claim(const Core& core, quint64 id) {
     switch (c->scan.health) {
     case Health::Good: break;
     case Health::Corrupt: return refuse(Code::Corrupt, "the operation's record is damaged");
+    case Health::Unreadable: return refuse(Code::Busy, "the operation's record can't be read right now");
     case Health::Future: return refuse(Code::Conflict, "a newer version wrote this record");
     default: return refuse(Code::Conflict, "no such operation");
     }
@@ -328,6 +339,7 @@ struct Operation::Private {
     std::vector<Progress> items;
     std::vector<ItemIntent> batch;      // the last recorded one: the only items that may run now
     qint64 reserved{};                  // what the journal's size limit counts for this file
+    QHash<quint32, QByteArray> sealed;  // the checksum of the earlier content, of the items in `batch`
     qint64 outstanding{};               // items with an intent and no outcome
     QHash<quint32, ItemIntent> holding; // undecided items that may leave a file at a held name
     qint64 preimages{}, granted{};      // bytes of preimages, and how many the journal's size limit already counts for them
@@ -429,10 +441,11 @@ std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId op
     const Scan& scan = *known;
     std::vector<ItemRecord> page;
     if (scan.health == Health::Missing || scan.health == Health::Empty) { give(status, conflict("no such operation")); return page; }
+    if (scan.health == Health::Unreadable) { give(status, {Code::Busy, kNotNow}); return page; }
     bool damaged = scan.health == Health::Corrupt;
     auto it = std::lower_bound(scan.items.begin(), scan.items.end(), first, [](const ItemState& item, quint32 index) { return item.index < index; });
     const std::size_t count = std::min({max, kMaxIntentBatch, std::size_t(scan.items.end() - it)});
-    if (count > 0 && !file.open(QIODevice::ReadOnly)) { give(status, {Code::Corrupt, QStringLiteral("the operation's record can't be read")}); return page; }
+    if (count > 0 && !file.open(QIODevice::ReadOnly)) { give(status, {Code::Busy, kNotNow}); return page; }
     for (std::size_t i = 0; i < count; ++i, ++it) {
         ItemRecord record;
         QJsonObject o;
@@ -452,22 +465,39 @@ Status OperationJournal::dismiss(OperationId operation) {
     auto owner = core.own(operation.value, &status);
     const Scan scan = scanFile(core.operationPath(operation.value));
     if (scan.health == Health::Corrupt) return {Code::Corrupt, QStringLiteral("the operation's record is damaged")};
+    if (scan.health == Health::Unreadable) return {Code::Busy, kNotNow};
     if (scan.health != Health::Good) return conflict("no such operation, or a newer version wrote it");
     if (!owner && status.code != Code::Busy) return status;
     if (!owner || !core.mayRemove(operation.value, scan, Core::Why::Dismiss)) return conflict("the operation is unfinished, or it still keeps a file or its earlier content");
     return core.remove(operation.value, std::move(owner), Core::Why::Dismiss) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
-Status OperationJournal::discard(OperationId operation) {
+Status OperationJournal::discard(OperationId operation, DiscardConsent consent, std::vector<BackupFinding>* found) {
     Core& core = *d->core;
     const quint64 id = operation.value;
+    if (found) found->clear();
     if (!QFileInfo::exists(core.operationPath(id))) return conflict("no such operation");
     Status status;
     auto owner = core.own(id, &status);
     if (!owner) return status;
     const Scan scan = scanFile(core.operationPath(id));
+    if (scan.health == Health::Unreadable) return {Code::Busy, kNotNow};
     if (!core.mayRemove(id, scan, Core::Why::Discard)) return conflict("a newer version wrote this record");
-    if (const auto held = heldNames(core, id, scan, 1); !held.empty())
-        return {Code::Conflict, QStringLiteral("a file is still kept as ") + QDir::toNativeSeparators(held.front().path)};
+    const auto refuse = [&](const std::vector<HeldName>& names) {
+        if (found) for (const HeldName& name : names) if (found->size() < std::size_t(kMaxBackupFindings)) found->push_back(damagedFinding(id, name, false));
+        return Status{Code::Conflict, QStringLiteral("a file is still kept as ") + QDir::toNativeSeparators(names.front().path)};
+    };
+    // Whatever stays unclear refuses: once the record is gone, nothing names the file any more.
+    const HeldNames held = heldNames(core, id, scan);
+    if (held.unreadable) return {Code::Busy, kNotNow};
+    if (!held.found.empty()) return refuse(held.found);
+    if (held.away || held.lost) {
+        if (consent != DiscardConsent::AcceptUnreadable) {
+            if (found && held.away) found->push_back(damagedFinding(id, *held.away, true));
+            return held.lost ? Status{Code::Corrupt, QStringLiteral("part of the record can't be read, so it may have named a file that is kept under another name")}
+                             : Status{Code::Unwritable, QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(held.away->path)};
+        }
+        if (const auto others = unclaimedFiles(core, id, scan, held.harmless, std::size_t(kMaxBackupFindings)); !others.empty()) return refuse(others);
+    }
     return core.remove(id, std::move(owner), Core::Why::Discard) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
 std::vector<OperationJournal::KeptCopy> OperationJournal::keptCopies(OperationId operation, std::size_t max) const {
@@ -517,6 +547,7 @@ const char* intentProblem(const ItemIntent& intent, const QString& preimagePath)
         const bool exists = intent.source.identity.file != 0 || intent.source.bytes != 0 || intent.source.modified != 0;
         if (exists ? intent.preimagePath != preimagePath : !intent.preimagePath.isEmpty()) return "the preimage path doesn't fit the source";
         if (intent.partialPath.isEmpty()) return "an in-place write needs a temporary copy to check its result against";
+        if (exists && intent.backupPath.isEmpty()) return "an in-place write needs a name to hold what it replaces";
     } else if (!intent.preimagePath.isEmpty()) {
         return "only in-place writes have a preimage";
     }
@@ -553,6 +584,7 @@ Status Operation::recordIntents(const std::vector<ItemIntent>& intents) {
     for (const ItemIntent& intent : intents) if (!intent.backupPath.isEmpty() || !intent.replacedPath.isEmpty()) d->holding.insert(intent.index, intent);
     d->outstanding += qint64(intents.size());
     d->batch = intents;
+    d->sealed.clear();
     hook(Point::IntentsDurable, d->core->operationPath(d->id));
     return okStatus();
 }
@@ -617,9 +649,23 @@ Status Operation::sealPreimage(quint32 index) {
     hook(Point::PreimageCopied, to.fileName());
     d->preimages += copied;
     // The record is synced too, before the caller may touch the original (R3-N7): a preimage without it can't be told from half a copy.
-    if (const Status status = d->log.append(preimageLine(index, hash.result().toHex(), copied, *result)); status.code != Code::Ok) return status;
+    const QByteArray sha256 = hash.result().toHex();
+    if (const Status status = d->log.append(preimageLine(index, sha256, copied, *result)); status.code != Code::Ok) return status;
+    d->sealed.insert(index, sha256);
     hook(Point::PreimageDurable, to.fileName());
     return okStatus();
+}
+
+Status Operation::removeBackup(quint32 index) {
+    const auto intent = std::find_if(d->batch.begin(), d->batch.end(), [index](const ItemIntent& i) { return i.index == index; });
+    if (terminal(d->state) || intent == d->batch.end() || !d->sealed.contains(index) || d->items[index] != Private::Intended)
+        return conflict("the item has no sealed copy to compare with");
+    const quint64 volume = intent->source.identity.volume;
+    const Look held = look(intent->backupPath, volume), name = look(intent->target, volume);
+    if (held.seen == Seen::Absent) return okStatus();
+    if (held.seen != Seen::Present || name.seen != Seen::Present || name.now.kind != TargetKind::File || name.now.link)
+        return conflict("the new file is not at its name");
+    return removeIfContent(intent->backupPath, d->sealed.value(index));
 }
 
 // A finished operation is never searched for held files, which would wake every drive it touched at each start. So a file that the

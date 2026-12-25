@@ -12,7 +12,6 @@
 
 namespace glancelot::journal::detail {
 namespace {
-constexpr qint64 kMaxLineBytes = 4 << 20;   // eight 32767-character paths, escaped
 constexpr quint32 kNoSlot = 0xffffffffu;
 std::mutex seamMutex;
 Hook& seam() { static Hook value; return value; }
@@ -194,8 +193,9 @@ Scan scanFile(const QString& path, const Scan* known) {
     QFile file(path);
     hook(Point::Scan, path);
     if (!file.exists()) return scan;
-    scan.health = Health::Corrupt;      // until a header says otherwise; also a file that can't be read
+    scan.health = Health::Unreadable;
     if (!file.open(QIODevice::ReadOnly)) return scan;
+    scan.health = Health::Corrupt;      // until a header says otherwise
     scan.fileBytes = file.size();
     if (scan.fileBytes > 2 * limits().operationBytes) return scan;
     std::vector<quint32> slotOf;
@@ -215,15 +215,18 @@ Scan scanFile(const QString& path, const Scan* known) {
         QByteArray line = file.readLine(kMaxLineBytes + 1);
         const bool last = at + line.size() >= scan.fileBytes;
         const bool whole = line.endsWith('\n');
-        if (line.isEmpty()) { scan.health = Health::Corrupt; break; }     // read error
+        if (line.isEmpty()) { scan.health = Health::Unreadable; break; }
         if (whole) line.chop(1);
         QJsonObject record;
         bool good = whole && openLine(line, &record);
+        // Torn means that the end is missing, so the write was never confirmed and nothing was changed under it. A last line that is
+        // there to its end and doesn't match its checksum is damage, and may name a file.
+        const bool torn = last && !whole && !openLine(QByteArrayView(line).chopped(1), &record);
         if (first) {
             // The version comes before the checksum: a later version may check its lines differently.
             const qint64 version = (good ? record : QJsonDocument::fromJson(line).object()).value("v").toInteger();
             if (version > kSchemaVersion) scan.health = Health::Future;
-            else if (!good && last) { scan.health = Health::Empty; break; }
+            else if (torn) { scan.health = Health::Empty; break; }
             else if (good && version == kSchemaVersion && text(record, "type") == QLatin1String("header")) scan.health = Health::Good;
             else break;
             good = good && readHeader(record, &scan.header);
@@ -232,7 +235,7 @@ Scan scanFile(const QString& path, const Scan* known) {
             slotOf.assign(scan.header.itemCount, kNoSlot);
             first = false;
         } else if (!good) {
-            if (!last && scan.health == Health::Good) scan.health = Health::Corrupt;
+            if (!torn && scan.health == Health::Good) scan.health = Health::Corrupt;
             break;
         } else if (!apply(scan, slotOf, record, at)) {
             if (scan.health == Health::Good) scan.health = Health::Corrupt;
