@@ -3,12 +3,15 @@
 #include "../core/perf_context.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filter_state.hpp"
+#include "glancelot/io_scheduler.hpp"
 #include "directory_scan.hpp"
+#include "metadata_keys.hpp"
 #include "thumbnail_id.hpp"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QThreadPool>
+#include <QTimeZone>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 #include <optional>
@@ -28,17 +31,29 @@ constexpr int kDrainIntervalMs = 16;
 constexpr qint64 kDrainBudgetMs = 6;
 // While rows are provisional the index stores positions inside the folder or file segment: inserting a folder shifts
 // every file's row, and this keeps that insert from rewriting the index. See Private::rowOfKey.
+constexpr int kMetaTickMs = 16, kMetaTickBudgetMs = 4, kMetaRowsPerSignal = 64;
 constexpr int kFolderSegment = 1 << 30;
 
 glancelot::SortSpec sortSpec(const QString& key, bool descending) {
     glancelot::SortSpec spec;
     spec.key = key == "modified" ? glancelot::SortKey::Modified : key == "size" ? glancelot::SortKey::Size
-             : key == "shuffle" ? glancelot::SortKey::Shuffle : glancelot::SortKey::Name;
+             : key == "shuffle" ? glancelot::SortKey::Shuffle : key == "captured" ? glancelot::SortKey::Captured
+             : key == "dimensions" ? glancelot::SortKey::Dimensions : glancelot::SortKey::Name;
     spec.descending = descending;
     return spec;
 }
 
 }
+
+// What the model shares with its two metadata workers. They outlive it if a read hangs.
+struct MetaWork {
+    std::mutex mutex;
+    std::vector<QString> done;                               // path keys that have been dealt with
+    std::optional<std::vector<glancelot::MetaFile>> window;  // the newest window; one worker takes it when it is free
+    std::stop_source windowStop;
+    bool windowRunning{};
+};
+enum class PassState { None, Waiting, Running, Complete, Partial };
 
 struct DirectoryEntryModel::Private {
     DirectoryEntryModel* q;
@@ -61,6 +76,8 @@ struct DirectoryEntryModel::Private {
     QString anchorKey, cursorKey;
     glancelot::SortSpec sort;
     bool includeHidden{}, active{}, loading{}, accessible{true}, truncated{}, wanted{};
+    bool sortPending{}, sortPartial{};
+    std::unique_ptr<glancelot::SortKeyLease> sortKeys; // while the folder shows in an order that needs them
     quint64 epoch{1}, generation{};
     int inFlight{};
     std::stop_source stop;
@@ -81,12 +98,30 @@ struct DirectoryEntryModel::Private {
     // Heap-allocated so a listing wedged in the OS (dead network share) can be abandoned at teardown.
     QThreadPool* pool = new QThreadPool;
 
+    // META-ROLES. The values stay in MetadataKeyCache, by path key and revision, where data() finds them without I/O: a row
+    // that moves keeps its own, and a row that changed has none. The model knows what is on its way.
+    std::shared_ptr<MetaWork> meta = std::make_shared<MetaWork>();
+    QThreadPool* metaPool = new QThreadPool; // abandoned like the other
+    QTimer metaTimer;
+    QSet<QString> metaPending;               // the window's rows that are not known yet
+    std::vector<QString> metaDone; std::size_t metaNext{};
+    std::optional<std::pair<int, int>> metaWindow;
+    PassState passState{PassState::None};
+    std::stop_source passStop;
+    std::shared_ptr<std::atomic<PassState>> passResult;
+    std::vector<glancelot::MetaFile> passFiles; std::size_t passNext{}; bool passListing{}; // what the pass reads, gathered over several ticks
+
     explicit Private(DirectoryEntryModel* owner) : q(owner) {
         pool->setMaxThreadCount(kMaxConcurrentListings);
+        glancelot::IoScheduler::instance(); // made here, so that it belongs to the GUI thread and not to a listing's
 #ifdef GLANCELOT_PERF_ENUM_TESTING
         tuning = directory_scan::testSeam.tuning; enumerator = directory_scan::testSeam.enumerator; beforeProbes = directory_scan::testSeam.beforeProbes;
         beforeDryCheck = directory_scan::testSeam.beforeDryCheck;
 #endif
+        // The window and the key pass, and room for reads that hang: two at most for each dead drive. Otherwise they run in turn.
+        metaPool->setMaxThreadCount(8);
+        metaTimer.setInterval(kMetaTickMs);
+        QObject::connect(&metaTimer, &QTimer::timeout, q, [this] { publishMetadata(); });
         drainTimer.setInterval(kDrainIntervalMs);
         QObject::connect(&drainTimer, &QTimer::timeout, q, [this] { drain(); });
         // Connected before anything outside the model, so the totals are forgotten before any reader hears of a change.
@@ -142,6 +177,8 @@ struct DirectoryEntryModel::Private {
         stop.request_stop();
         if (pool->waitForDone(1000)) delete pool;
         // else: abandon the pool; its job owns only by-value captures.
+        dropMetadata();
+        if (metaPool->waitForDone(1000)) delete metaPool;
     }
     int rowOfKey(const QString& key) const {
         const int value = key.isEmpty() ? -1 : index.value(key, -1);
@@ -152,6 +189,17 @@ struct DirectoryEntryModel::Private {
         return (!filter.isActive() || filter.matches(row.name)) && (kindWanted < 0 || int(row.kind) == kindWanted);
     }
     void setLoading(bool value) { if (loading != value) { loading = value; emit q->loadingChanged(); } }
+    void holdSortKeys() {
+        const bool wants = active && !directory.isEmpty() && glancelot::detail::needsSortKeys(sort.key);
+        if (wants ? sortKeys && sortKeys->folder() == directoryKey : !sortKeys) return;
+        const auto before = std::move(sortKeys); // until the next one is held
+        if (wants) sortKeys = std::make_unique<glancelot::SortKeyLease>(directory, [this] { refresh(); });
+    }
+    void setSortState(bool pending, bool partial) {
+        if (sortPending == pending && sortPartial == partial) return;
+        sortPending = pending; sortPartial = partial;
+        emit q->sortStateChanged();
+    }
     void setArriving(bool value) { if (arriving != value) { arriving = value; emit q->arrivingChanged(); } }
     // The rows stay provisional, and rowOfKey reads `index` by segment, until the row signals that replace them: a
     // reader woken by an about-to signal (the view saving what it shows) still finds the rows it is about to lose.
@@ -188,6 +236,139 @@ struct DirectoryEntryModel::Private {
         emit q->countChanged();
         emit q->filterChanged();
         emit q->selectionChanged();
+        if (!definitive) requestWindow(); // other photos may be on screen now, though the view hasn't moved
+    }
+    static bool hasMetadata(const Row& row) { return row.kind == glancelot::EntryKind::Image && row.size >= 0; }
+    static std::optional<glancelot::MetaKeys> metadataOf(const Row& row) {
+        return hasMetadata(row) ? glancelot::knownMetaKeys(row.key, std::uintmax_t(row.size), row.stamp, row.remote) : std::nullopt;
+    }
+    QString metaState(const Row& row) const {
+        if (!hasMetadata(row)) return QStringLiteral("unavailable");
+        const auto keys = metadataOf(row);
+        if (!keys && row.remote) return QStringLiteral("unavailable"); // reading it could start a download
+        if (!keys || !glancelot::hasRating(*keys)) return metaPending.contains(row.key) ? QStringLiteral("pending") : QStringLiteral("unrequested");
+        return keys->state == glancelot::MetaState::Ready ? QStringLiteral("ready")
+             : keys->state == glancelot::MetaState::Failed ? QStringLiteral("failed") : QStringLiteral("unavailable");
+    }
+    void metadataChanged(std::vector<int> changed) {
+        std::sort(changed.begin(), changed.end());
+        changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
+        for (std::size_t from = 0; from < changed.size();) {
+            std::size_t to = from + 1;
+            while (to < changed.size() && to - from < std::size_t(kMetaRowsPerSignal) && changed[to] == changed[to - 1] + 1) ++to;
+            emit q->dataChanged(q->index(changed[from]), q->index(changed[to - 1]),
+                {CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole});
+            from = to;
+        }
+    }
+    void requestWindow() {
+        if (!active || !metaWindow) return;
+        auto [first, last] = *metaWindow;
+        first = std::max(first, 0); last = std::min(last, int(rows.size()) - 1); // before the middle is taken, which could overflow
+        if (last - first >= kMaxMetadataWindow) { first += (last - first + 1 - kMaxMetadataWindow) / 2; last = first + kMaxMetadataWindow - 1; }
+        const auto before = std::exchange(metaPending, {});
+        std::vector<glancelot::MetaFile> files;
+        std::vector<int> changed;
+        for (int i = first; i <= last; ++i) {
+            const Row& row = rows[std::size_t(i)];
+            if (!hasMetadata(row)) continue;
+            const auto keys = metadataOf(row);
+            if (keys && glancelot::hasRating(*keys)) { if (before.contains(row.key)) changed.push_back(i); continue; }
+            if (!keys && row.remote) { if (before.contains(row.key)) changed.push_back(i); continue; }
+            files.push_back({row.path, row.key, std::uintmax_t(row.size), row.stamp});
+            metaPending.insert(row.key);
+            if (!before.contains(row.key)) changed.push_back(i);
+        }
+        for (const auto& key : before) if (const int row = metaPending.contains(key) ? -1 : rowOfKey(key); row >= 0) changed.push_back(row);
+        startWindow(std::move(files));
+        metadataChanged(std::move(changed));
+    }
+    void startWindow(std::vector<glancelot::MetaFile> files) {
+        const std::scoped_lock lock(meta->mutex);
+        meta->windowStop.request_stop(); meta->windowStop = {};
+        meta->window.reset();
+        if (files.empty()) return;
+        meta->window = std::move(files);
+        if (!metaTimer.isActive()) metaTimer.start();
+        if (std::exchange(meta->windowRunning, true)) return; // it takes the newest window next
+        metaPool->start([work = meta] {
+            for (;;) {
+                std::vector<glancelot::MetaFile> window; std::stop_token stop;
+                {
+                    const std::scoped_lock lock(work->mutex);
+                    if (!work->window) { work->windowRunning = false; return; }
+                    window = std::move(*work->window); work->window.reset(); stop = work->windowStop.get_token();
+                }
+                glancelot::loadMetaKeys(window, glancelot::MetaPass::Window, stop, [&](const QString& key) { const std::scoped_lock lock(work->mutex); work->done.push_back(key); });
+            }
+        });
+    }
+    void setPassState(PassState state) {
+        const auto pending = [](PassState value) { return value == PassState::Waiting || value == PassState::Running; };
+        const auto before = std::exchange(passState, state);
+        if (pending(before) != pending(state) || (before == PassState::Partial) != (state == PassState::Partial)) emit q->sortStateChanged();
+    }
+    void startPass() {
+        passStop = {}; passResult = std::make_shared<std::atomic<PassState>>(PassState::Running);
+        passFiles.clear(); passNext = 0; passListing = true;
+        if (!metaTimer.isActive()) metaTimer.start();
+        setPassState(PassState::Running);
+    }
+    // Every photo of the folder, also those that a filter hides. A listing that replaces the rows ends the pass first.
+    void listPass(const QElapsedTimer& budget) {
+        const auto& all = rawListing.rows;
+        if (passNext == 0) passFiles.reserve(all.size());
+        while (passNext < all.size()) {
+            if (budget.elapsed() >= kMetaTickBudgetMs) return;
+            for (const auto end = std::min(passNext + 256, all.size()); passNext < end; ++passNext) {
+                const Row& row = all[passNext];
+                if (hasMetadata(row) && (!row.remote || metadataOf(row))) passFiles.push_back({row.path, row.key, std::uintmax_t(row.size), row.stamp});
+            }
+        }
+        passListing = false;
+        metaPool->start([work = meta, files = std::exchange(passFiles, {}), stop = passStop.get_token(), result = passResult] {
+            const bool complete = glancelot::loadMetaKeys(files, glancelot::MetaPass::Folder, stop, [&](const QString& key) { const std::scoped_lock lock(work->mutex); work->done.push_back(key); });
+            *result = complete ? PassState::Complete : PassState::Partial;
+        });
+    }
+    void stopPass() { passStop.request_stop(); passResult.reset(); passListing = false; passFiles = {}; }
+    // The rows are gone: nothing on its way is wanted.
+    void dropMetadata() {
+        stopPass();
+        metaTimer.stop(); metaWindow.reset(); metaPending.clear(); metaDone.clear(); metaNext = 0;
+        { const std::scoped_lock lock(meta->mutex); meta->windowStop.request_stop(); meta->window.reset(); }
+        meta = std::make_shared<MetaWork>(); // a read that hangs in the old folder doesn't keep the next one waiting
+    }
+    // The rows were replaced by a new listing of the same folder, so the window's rows may be other photos now.
+    void renewMetadata() {
+        const bool wantPass = passState == PassState::Waiting;
+        if (!wantPass) { stopPass(); setPassState(PassState::None); }
+        requestWindow();
+        if (wantPass) startPass();
+    }
+    void publishMetadata() {
+        QElapsedTimer budget; budget.start();
+        if (passListing) listPass(budget);
+        const auto result = passResult ? passResult->load() : PassState::None; // before the rows, so that none follow its end
+        bool running = false;
+        if (metaNext == metaDone.size()) {
+            metaDone.clear(); metaNext = 0;
+            const std::scoped_lock lock(meta->mutex);
+            metaDone.swap(meta->done); running = meta->windowRunning;
+        } else running = true;
+        while (metaNext < metaDone.size()) {
+            if (budget.elapsed() >= kMetaTickBudgetMs) return;
+            std::vector<int> changed;
+            for (int i = 0; i < kMetaRowsPerSignal && metaNext < metaDone.size(); ++i, ++metaNext) {
+                metaPending.remove(metaDone[metaNext]);
+                if (const int row = rowOfKey(metaDone[metaNext]); row >= 0) changed.push_back(row);
+            }
+            metadataChanged(std::move(changed));
+        }
+        if (running || result == PassState::Running) return;
+        if (!metaDone.empty()) return; // once more, for what came in meanwhile
+        metaTimer.stop();
+        if (passResult && passState == PassState::Running) setPassState(result);
     }
     // Newest request wins: stale work is cancelled; at most kMaxConcurrentListings run and one request waits.
     void request() {
@@ -204,6 +385,7 @@ struct DirectoryEntryModel::Private {
             setArriving(true);
         }
         setLoading(true);
+        setSortState(glancelot::detail::needsSortKeys(sort.key), sortPartial);
         pump();
     }
     void abandonScan() {
@@ -246,6 +428,7 @@ struct DirectoryEntryModel::Private {
     }
     // One tick's delta: at most one insert for folders and one for files. Returns true when the queue ran dry.
     bool publishBatches() {
+        if (arrivals->held()) return false;
         auto batch = arrivals->take();
         if (!batch) return true;
         QElapsedTimer budget; budget.start();
@@ -311,9 +494,11 @@ struct DirectoryEntryModel::Private {
         drainTimer.stop(); // the queue is finished; the scan's end wakes drain() itself
         const bool wasAccessible = accessible, wasTruncated = truncated;
         accessible = true; truncated = listing.truncated;
+        const bool partial = listing.sortPartial;
         publishRows(std::move(listing));
         if (!cursorKey.isEmpty()) emit q->selectionChanged(); // the cursor's row moved with the order
         setArriving(false);
+        setSortState(false, partial);
         if (wasAccessible != accessible || wasTruncated != truncated) emit q->directoryChanged();
 #ifdef GLANCELOT_FS_WATCH_TESTING
         definitiveStats.ms=publicationClock.elapsed();
@@ -366,6 +551,7 @@ struct DirectoryEntryModel::Private {
                 rawListing = std::move(listing);
                 applyFilter(true);
             }
+            renewMetadata();
         }
 #ifdef GLANCELOT_FS_WATCH_TESTING
         publicationStats.projectionMs=phase.restart();
@@ -377,7 +563,7 @@ struct DirectoryEntryModel::Private {
 #endif
         const bool wasAccessible = accessible, wasTruncated = truncated;
         accessible = listing.accessible; truncated = listing.truncated;
-        const bool rowsWerePublished = listing.rowsPublished;
+        const bool rowsWerePublished = listing.rowsPublished, partial = rowsWerePublished ? sortPartial : listing.sortPartial;
         const QSet<QString> selectedBefore = rowsWerePublished ? selected : QSet<QString>{};
         const QString cursorBefore = cursorKey;
         // Identity matching was bounded and performed on the listing worker. Keep
@@ -422,6 +608,7 @@ struct DirectoryEntryModel::Private {
             changedRows({cursorBefore, cursorKey}, {CursorRole});
         }
         setArriving(false);
+        setSortState(false, partial);
         setLoading(false);
         if (wasAccessible != accessible || wasTruncated != truncated) emit q->directoryChanged();
         emit q->selectionChanged();
@@ -450,6 +637,8 @@ struct DirectoryEntryModel::Private {
         }
         // The definitive order of rows already showing: same rows, so views keep their delegates and position.
         if (arrived && rows.size() == incoming.size()) { reorder(std::move(listing)); return; }
+        // So is the whole order after a partial one, unless files came or went as well.
+        const bool completes = sortPartial && !listing.sortPartial && glancelot::detail::needsSortKeys(sort.key);
         std::vector<int> survivors;
         survivors.reserve(incoming.size());
         for (int i = 0; i < int(rows.size()); ++i) if (listing.index.contains(rows[std::size_t(i)].key)) survivors.push_back(i);
@@ -461,7 +650,9 @@ struct DirectoryEntryModel::Private {
 #ifdef GLANCELOT_FS_WATCH_TESTING
                 publicationStats.mergeScanMs=scanClock.elapsed();
 #endif
-                reset(std::move(listing)); return;
+                if (completes && survivors.size() == rows.size() && rows.size() == incoming.size()) reorder(std::move(listing));
+                else reset(std::move(listing));
+                return;
             }
             last = at;
         }
@@ -505,16 +696,18 @@ struct DirectoryEntryModel::Private {
     void updateMetadata(Listing& listing) {
         const auto& incoming = listing.rows;
         int firstChanged = -1, lastChanged = -1;
+        std::vector<int> moved; // the content came to this computer or went
         for (int i = 0; i < int(rows.size()); ++i) {
             if (!(rows[std::size_t(i)] == incoming[std::size_t(i)])) {
                 rows[std::size_t(i)] = incoming[std::size_t(i)];
                 if (firstChanged < 0) firstChanged = i;
                 lastChanged = i;
-            }
+            } else if (rows[std::size_t(i)].remote != incoming[std::size_t(i)].remote) { rows[std::size_t(i)].remote = !rows[std::size_t(i)].remote; moved.push_back(i); }
         }
         index = std::move(listing.index);
         endProvisional();
         if (firstChanged >= 0) emit q->dataChanged(q->index(firstChanged), q->index(lastChanged));
+        metadataChanged(std::move(moved));
     }
     // Publishes a new order of the same rows. VerticalSortHint makes QML item views rebind in place instead of resetting.
     void reorder(Listing listing) {
@@ -550,12 +743,14 @@ struct DirectoryEntryModel::Private {
         if (rows.empty() && rawListing.rows.empty()) { endProvisional(); return; }
         q->beginResetModel();
         endProvisional();
-        rows.clear();
-        index.clear();
-        rawListing.rows.clear();
-        rawListing.index.clear();
+        // Freeing 100,000 rows takes several frames, so a worker does it.
+        struct Rows { std::vector<Row> rows, raw; QHash<QString, int> index, rawIndex; };
+        auto old = std::make_shared<Rows>();
+        old->rows.swap(rows); old->raw.swap(rawListing.rows);
+        old->index.swap(index); old->rawIndex.swap(rawListing.index);
         q->endResetModel();
         emit q->countChanged();
+        if (old->raw.size() > 1000) QThreadPool::globalInstance()->start([old = std::move(old)]() mutable { old.reset(); });
     }
     void changedRows(const QSet<QString>& keys, const QList<int>& roles) {
         int first = -1, last = -1, n = 0;
@@ -590,13 +785,24 @@ QVariant DirectoryEntryModel::data(const QModelIndex& index, int role) const {
     case SelectedRole: return d->selected.contains(row.key);
     case CursorRole: return row.key == d->cursorKey;
     case CurrentRole: return !d->currentKey.isEmpty() && row.key == d->currentKey;
+    case MetaStateRole: return d->metaState(row);
+    case CaptureTimeRole: case PixelWidthRole: case PixelHeightRole: case RatingRole: {
+        const auto keys = Private::metadataOf(row);
+        if (!keys) return {};
+        if (role == RatingRole) return keys->rating && glancelot::hasRating(*keys) ? QVariant(int(*keys->rating)) : QVariant{};
+        if (role != CaptureTimeRole) { const auto size = role == PixelWidthRole ? keys->pixelWidth : keys->pixelHeight; return size ? QVariant(int(size)) : QVariant{}; }
+        if (!keys->captureTime) return {};
+        const auto wall = QDateTime::fromMSecsSinceEpoch(*keys->captureTime, QTimeZone::UTC); // the camera's own clock fields
+        return QDateTime(wall.date(), wall.time());
+    }
     default: return {};
     }
 }
 QHash<int, QByteArray> DirectoryEntryModel::roleNames() const {
     return {{NameRole, "name"}, {PathRole, "path"}, {KindRole, "kind"}, {LinkRole, "isLink"}, {HiddenRole, "isHidden"},
             {SizeRole, "size"}, {ModifiedRole, "modified"}, {SelectedRole, "isSelected"}, {CursorRole, "isCursor"},
-            {CurrentRole, "isCurrent"}};
+            {CurrentRole, "isCurrent"}, {CaptureTimeRole, "captureTime"}, {PixelWidthRole, "pixelWidth"},
+            {PixelHeightRole, "pixelHeight"}, {RatingRole, "rating"}, {MetaStateRole, "metaState"}};
 }
 QString DirectoryEntryModel::directory() const { return d->directory; }
 int DirectoryEntryModel::count() const { return int(d->rows.size()); }
@@ -604,6 +810,8 @@ bool DirectoryEntryModel::loading() const { return d->loading; }
 bool DirectoryEntryModel::accessible() const { return d->accessible; }
 bool DirectoryEntryModel::truncated() const { return d->truncated; }
 bool DirectoryEntryModel::arriving() const { return d->arriving; }
+bool DirectoryEntryModel::sortPending() const { return d->sortPending; }
+bool DirectoryEntryModel::sortPartial() const { return d->sortPartial; }
 
 void DirectoryEntryModel::setDirectory(const QString& directory) {
     const QString key = keyFor(directory);
@@ -617,7 +825,10 @@ void DirectoryEntryModel::setDirectory(const QString& directory) {
         emit filterChanged();
     }
     d->abandonScan();
+    d->setSortState(false, false);
+    d->dropMetadata(); d->setPassState(PassState::None);
     d->directory = directory; d->directoryKey = key;
+    d->holdSortKeys();
     d->accessible = true; d->truncated = false;
     d->release();
     d->selected.clear(); d->anchorKey.clear(); d->cursorKey.clear();
@@ -633,8 +844,11 @@ void DirectoryEntryModel::refresh() { d->refresh(); }
 void DirectoryEntryModel::setActive(bool active) {
     if (active == d->active) return;
     d->active = active;
+    d->holdSortKeys();
     if (active) { d->request(); return; }
     d->abandonScan();
+    d->setSortState(false, false);
+    d->dropMetadata(); d->setPassState(PassState::None);
     d->setLoading(false);
     d->release(); // keys (selection/cursor) are kept and re-filtered against the next listing
 }
@@ -643,8 +857,21 @@ void DirectoryEntryModel::setSort(const QString& key, bool descending, quint64 s
     next.seed = seed;
     if (next == d->sort) return;
     d->sort = next;
+    d->holdSortKeys();
     d->request();
 }
+void DirectoryEntryModel::requestMetadata(int firstRow, int lastRow) {
+    if (!d->active || lastRow < firstRow) return;
+    d->metaWindow = {firstRow, lastRow};
+    d->requestWindow();
+}
+void DirectoryEntryModel::requestAllMetadata() {
+    if (!d->active || d->directory.isEmpty() || d->passState != PassState::None) return;
+    // A folder that is still arriving gets its pass with the definitive rows.
+    if (d->arriving) d->setPassState(PassState::Waiting); else d->startPass();
+}
+bool DirectoryEntryModel::metadataPending() const { return d->passState == PassState::Waiting || d->passState == PassState::Running; }
+bool DirectoryEntryModel::metadataPartial() const { return d->passState == PassState::Partial; }
 void DirectoryEntryModel::setIncludeHidden(bool include) {
     if (include == d->includeHidden) return;
     d->includeHidden = include;

@@ -889,6 +889,10 @@
         <translation>[Ñàmé]</translation>
     </message>
     <message>
+        <source>Date modified</source>
+        <translation>[Dàté mõdîfîéd]</translation>
+    </message>
+    <message>
         <source>Date</source>
         <translation>[Dàté]</translation>
     </message>
@@ -899,6 +903,14 @@
     <message>
         <source>Shuffle</source>
         <translation>[Shûfflé]</translation>
+    </message>
+    <message>
+        <source>Date taken</source>
+        <translation>[Dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>[Dîméñsîõñs]</translation>
     </message>
     <message>
         <source>Folder %1</source>
@@ -1173,6 +1185,14 @@
     <message>
         <source>shuffle</source>
         <translation>[shûfflé]</translation>
+    </message>
+    <message>
+        <source>date taken</source>
+        <translation>[dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>dimensions</source>
+        <translation>[dîméñsîõñs]</translation>
     </message>
     <message>
         <source>File order: %1, descending</source>
@@ -1970,6 +1990,14 @@
         <source>Glancelot opens %1 files.</source>
         <translation>[Glàñçélõt õpéñs %1 fîlés.]</translation>
     </message>
+    <message>
+        <source>Sorting by dimensions…</source>
+        <translation>[Sõrtîñg bý dîméñsîõñs…]</translation>
+    </message>
+    <message>
+        <source>Sorting by date taken…</source>
+        <translation>[Sõrtîñg bý dàté tàkéñ…]</translation>
+    </message>
 </context>
 <context>
     <name>Rename</name>
@@ -2543,12 +2571,20 @@
         <translation>[Ñàmé]</translation>
     </message>
     <message>
+        <source>Date taken</source>
+        <translation>[Dàté tàkéñ]</translation>
+    </message>
+    <message>
         <source>Date modified</source>
         <translation>[Dàté mõdîfîéd]</translation>
     </message>
     <message>
         <source>Size</source>
         <translation>[Sîzé]</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>[Dîméñsîõñs]</translation>
     </message>
     <message>
         <source>Shuffle</source>
@@ -2986,6 +3022,18 @@
     <message>
         <source>%1 and %2</source>
         <translation>[%1 àñd %2]</translation>
+    </message>
+    <message>
+        <source>date taken</source>
+        <translation>[dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>dimensions</source>
+        <translation>[dîméñsîõñs]</translation>
+    </message>
+    <message>
+        <source>date modified</source>
+        <translation>[dàté mõdîfîéd]</translation>
     </message>
 </context>
 <context>

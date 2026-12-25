@@ -24,6 +24,8 @@
 #include "glancelot/io_scheduler.hpp"
 #include "glancelot/filter_state.hpp"
 #include "glancelot/navigation.hpp"
+#include "../core/sort_keys.hpp"
+#include "metadata_keys.hpp"
 #include "glancelot/settings_file.hpp"
 #include "settings_retry.hpp"
 #include "glancelot/platform_integration.hpp"
@@ -221,8 +223,9 @@ struct ViewerController::Private {
     glancelot::detail::DecodeCache cache;
     bool cacheNotificationPending{},ioNotificationPending{};
     QString storageProfile{"auto"};
-    struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}, firstPhoto{}; };
-    struct NavigationJob { quint64 token{}, sequence{}; bool scan{}; std::function<NavigationResult()> work; QString emptyMessage; };
+    struct NavigationResult { Navigator navigator; std::optional<std::filesystem::path> destination; QString message; bool directoryVisit{}, directoryFailed{}, sortCompletion{}, firstPhoto{}, orderComplete{}; };
+    // `stepIn`: the folder that the job only steps in, so it takes the order that shows there without waiting (SortKeyScope).
+    struct NavigationJob { quint64 token{}, sequence{}; bool scan{}; std::function<NavigationResult()> work; QString emptyMessage; QString stepIn{}; };
     QThreadPool* navigationPool=new QThreadPool;
     // F002 path completion: one bounded folder listing at a time; a newer request cancels the older one.
     std::stop_source completionStop;
@@ -237,6 +240,14 @@ struct ViewerController::Private {
     bool sortSaved{true};
     bool sortSavePending{};
     QString sortFeedbackPrefix, sortFeedback;
+    QString sortingFeedback;                           // said while an order is on its way
+    // META-ROLES. Date taken and dimensions need every photo's header. They are read away from the navigation worker, so that steps
+    // go on in the order that shows, and the folder is sorted when they are in.
+    std::unique_ptr<glancelot::SortKeyLease> sortKeys; // held for the folder that is shown
+    QThreadPool* sortKeyPool=new QThreadPool;          // abandoned like the navigation pool
+    std::stop_source sortKeyStop;
+    QString sortKeyFolder;                             // the folder whose first order is being waited for
+    bool sortKeysComplete{};                           // a whole order replaced a partial one and is to be shown
     QJsonObject pendingSortFields;
     int slot{};
     QString pendingFolder, pendingImage, lastDecodedPath;
@@ -389,6 +400,7 @@ struct ViewerController::Private {
     explicit Private(ViewerController* owner):q(owner) {
         trace("controller:construct");
         navigationPool->setMaxThreadCount(1);
+        sortKeyPool->setMaxThreadCount(2); // one may hang on a dead share
         for (const auto& command: registry) bindings[QString::fromStdString(command.id)] = QString::fromStdString(command.defaultBinding);
         confirmedBindings=bindings;
         load();
@@ -585,7 +597,7 @@ struct ViewerController::Private {
         QObject::connect(q,&ViewerController::stateChanged,q,[this]{ if(tabList.size()>1) emit q->tabsChanged(); });
     }
     ~Private() {
-        monitor.reset();writePosition(true);navigationStop.request_stop();
+        monitor.reset();writePosition(true);navigationStop.request_stop();sortKeyStop.request_stop();
 #ifndef Q_OS_WIN
         // A killed worker's segment is released when it has stopped (retireIoProcess). The event loop that would see that is
         // ending, so wait a moment here: a segment nobody removes outlives every process. Windows needs no wait: closing the
@@ -599,6 +611,7 @@ struct ViewerController::Private {
         // A blocked filesystem call cannot honor cancellation. Jobs own only by-value
         // captures, so a stalled thread can be abandoned rather than freezing window close.
         if(navigationPool->waitForDone(1000))delete navigationPool;
+        if(sortKeyPool->waitForDone(1000))delete sortKeyPool;
     }
     void notePosition(const QString& file) {
         lastDecodedPath=file;
@@ -698,6 +711,8 @@ struct ViewerController::Private {
             else if (key=="modified") sortSpec.key=glancelot::SortKey::Modified;
             else if (key=="size") sortSpec.key=glancelot::SortKey::Size;
             else if (key=="shuffle") sortSpec.key=glancelot::SortKey::Shuffle;
+            else if (key=="captured") sortSpec.key=glancelot::SortKey::Captured;
+            else if (key=="dimensions") sortSpec.key=glancelot::SortKey::Dimensions;
             else sortSpec.key=glancelot::SortKey::Name;
             if (savedSort.value("descending").isBool()) sortSpec.descending=savedSort.value("descending").toBool();
             else sortSpec.descending=false;
@@ -1017,6 +1032,7 @@ struct ViewerController::Private {
         const AutomaticMove automatic(this); // F015: reopening or relisting what is shown never moves a tab
         monitor->acknowledge(value);
         const bool manual=value.forced&&std::exchange(retryRequested,false); // F5
+        if(manual)for(const auto& folder:{value.directory,displayPath(nav.snapshot().directory)})if(!folder.isEmpty())glancelot::refreshSortKeys(folder);
         const auto& current=*value.after;
         // A proven original identity wins even when a new object already reused
         // its former pathname. Matching was performed on the monitor worker.
@@ -1622,10 +1638,16 @@ struct ViewerController::Private {
                     emit q->filterChanged();
                 }
                 if(clearedImage)emit q->imageChanged();
+                holdSortKeys();
                 navigationReady=true; emit q->stateChanged(); emit q->currentStorageTypeChanged();
                 if(!loading && imageReady) scheduleLookahead();
                 if(result.destination) { navigationOpen=true; q->open(displayPath(*result.destination)); navigationOpen=false; emit q->photoOpened(path,result.directoryVisit||result.firstPhoto); }
-                else if(result.sortCompletion) { setSortFeedback(QString("Sorted by %1%2").arg(sortKeyName(nav.sort().key),nav.sort().descending?" (reversed)":"")); emit q->stateChanged(); }
+                else if(result.sortCompletion) {
+                    // A partial order says so until the rest is in; that must not replace what has been said since.
+                    if(nav.sortPartial())sortingFeedback=status=sortingStatus(nav.sort());
+                    else if(!result.orderComplete||status==sortingFeedback)setSortFeedback(QString("Sorted by %1%2").arg(sortLabel(nav.sort().key),nav.sort().descending?" (reversed)":""));
+                    emit q->stateChanged();
+                }
                 else if(scanJob && !result.message.isEmpty()) { status=result.message; emit q->stateChanged(); }
                 else if(!scanJob) { status=!result.message.isEmpty() ? result.message : emptyMessage.isEmpty() ? QString("Folder boundary reached. Change the boundary mode or choose another image.") : emptyMessage; emit q->stateChanged(); }
                 if(switchFailed)showUnavailable();
@@ -1636,10 +1658,11 @@ struct ViewerController::Private {
                 if(switchSuperseded&&tabSettling&&!settleAny&&!navigationBusy&&!pendingNavigation)retryTarget();
             }
             if(!navigationBusy && pendingNavigation) { auto pending=std::move(*pendingNavigation); pendingNavigation.reset(); submitNavigation(std::move(pending)); }
+            if(!navigationBusy)showCompleteOrder();
             if(!navigationBusy)reconcileObservation();
             navigationSettling=false; emit q->stateChanged(); // the step has settled (R3-B1): the UI may now read a boundary from an unchanged filePath
         });
-        future->setFuture(QtConcurrent::run(navigationPool,[work=std::move(job.work),sequence]() mutable { glancelot::perf::detail::GenerationContext context(sequence); return work(); }));
+        future->setFuture(QtConcurrent::run(navigationPool,[work=std::move(job.work),stepIn=job.stepIn,sequence]() mutable { glancelot::perf::detail::GenerationContext context(sequence); const glancelot::SortKeyScope scope(stepIn); return work(); }));
     }
     // Applies a new file order on the navigation worker (never the GUI thread); the current image stays current.
     // The navigator the UI shows can be older than a job that is still in flight, so a re-sort is only ever built
@@ -1650,7 +1673,57 @@ struct ViewerController::Private {
         sortFeedback=prefix+(sortSavePending?" for this session; saving settings is pending.":sortSaved?".":" for this session; settings could not be saved.");
         status=sortFeedback;
     }
-    void startResort() {
+    static QString sortLabel(glancelot::SortKey key) {
+        return key==glancelot::SortKey::Captured?QCoreApplication::translate("Status","date taken"):key==glancelot::SortKey::Modified?QCoreApplication::translate("Status","date modified"):key==glancelot::SortKey::Dimensions?QCoreApplication::translate("Status","dimensions"):sortKeyName(key);
+    }
+    static QString sortingStatus(const glancelot::SortSpec& sort) {
+        return QCoreApplication::translate("Status","Sorting by %1%2…").arg(sortLabel(sort.key),sort.descending?QCoreApplication::translate("Status"," (reversed)"):QString());
+    }
+    static QString folderKey(const std::filesystem::path& folder) { return folder.empty()?QString():fs_watch::key(displayPath(folder)); }
+    // The order for a job that lists `folder`: the one that shows while the keys of a new one are being read there.
+    glancelot::SortSpec orderFor(const std::filesystem::path& folder) const {
+        return !sortKeyFolder.isEmpty()&&sortKeyFolder==folderKey(folder)&&sortKeyFolder==folderKey(nav.snapshot().directory)?nav.sort():sortSpec;
+    }
+    void holdSortKeys() {
+        const auto folder=folderKey(nav.snapshot().directory);
+        if(!sortKeyFolder.isEmpty()&&sortKeyFolder!=folder){sortKeyStop.request_stop();sortKeyFolder.clear();}
+        const bool wanted=!folder.isEmpty()&&glancelot::detail::needsSortKeys(sortSpec.key);
+        if(wanted?sortKeys&&sortKeys->folder()==folder:!sortKeys)return;
+        const auto before=std::move(sortKeys); // until the next one is held
+        sortKeysComplete=false;
+        if(wanted)sortKeys=std::make_unique<glancelot::SortKeyLease>(displayPath(nav.snapshot().directory),[this]{sortKeysComplete=true;showCompleteOrder();});
+    }
+    // Takes the whole order for next/previous and the filmstrip. Only when nothing else runs: a step takes it by itself.
+    void showCompleteOrder() {
+        if(!sortKeysComplete||navigationBusy||pendingNavigation||!navigationReady||!navigationIntents.empty()||!sortKeyFolder.isEmpty())return;
+        sortKeysComplete=false;
+        if(!glancelot::detail::needsSortKeys(nav.sort().key))return;
+        Navigator copy=nav;copy.setCancellation(navigationStop.get_token());
+        submitNavigation({generation,++navigationGeneration,true,[copy]() mutable {
+            copy.refresh();
+            NavigationResult result{std::move(copy),std::nullopt};result.sortCompletion=result.orderComplete=true;return result;
+        },{},displayPath(nav.snapshot().directory)});
+    }
+    // Reads the keys for a new order of the folder that is shown. False if they are there already.
+    bool readSortKeysFirst() {
+        const auto folder=nav.snapshot().directory;const auto key=folderKey(folder);
+        if(!glancelot::detail::needsSortKeys(sortSpec.key)||glancelot::sortKeysShown(displayPath(folder)))return false;
+        if(sortKeyFolder==key)return true;
+        sortKeyStop.request_stop();sortKeyStop=std::stop_source{};
+        sortKeyFolder=key;
+        auto* watcher=new QFutureWatcher<void>(q);
+        const auto stop=sortKeyStop.get_token();
+        QObject::connect(watcher,&QFutureWatcher<void>::finished,q,[this,watcher,stop] {
+            watcher->deleteLater();
+            if(stop.stop_requested())return;
+            sortKeyFolder.clear();
+            if(!navigationBusy&&navigationReady&&!pendingNavigation&&needsResort())resort();
+        });
+        watcher->setFuture(QtConcurrent::run(sortKeyPool,[folder,spec=sortSpec,stop]{glancelot::sortedImageFiles(folder,spec,stop);}));
+        return true;
+    }
+    void startResort() { if(!readSortKeysFirst())resort(); }
+    void resort() {
         navigationReady=false;
         Navigator copy=nav;
         copy.setCancellation(navigationStop.get_token());
@@ -1684,7 +1757,9 @@ struct ViewerController::Private {
             setSortFeedback("File order updated");
             emit q->stateChanged(); return;
         }
-        status=QCoreApplication::translate("Status","Sorting by %1%2…").arg(sortKeyName(next.key),next.descending?QCoreApplication::translate("Status"," (reversed)"):QString());
+        holdSortKeys();
+        if(!glancelot::detail::needsSortKeys(next.key)&&!sortKeyFolder.isEmpty()){sortKeyStop.request_stop();sortKeyFolder.clear();}
+        sortingFeedback=status=sortingStatus(next);
         emit q->stateChanged();
         if (!navigationBusy && navigationReady && !pendingNavigation) startResort();
     }
@@ -1694,7 +1769,7 @@ struct ViewerController::Private {
         navigationStop.request_stop(); navigationStop=std::stop_source{};
         const auto cancellation=navigationStop.get_token();
         Navigator fallback=nav;fallback.setCancellation(cancellation);
-        submitNavigation({token,++navigationGeneration,true,[file,oldRoot,cancellation,spec=sortSpec,fallback=std::move(fallback)]() mutable {
+        submitNavigation({token,++navigationGeneration,true,[file,oldRoot,cancellation,spec=orderFor(nativePath(file).parent_path()),fallback=std::move(fallback)]() mutable {
             Navigator result; std::error_code error;
             result.setCancellation(cancellation);
             result.setSort(spec); // nothing is listed yet, so this is free
@@ -1705,6 +1780,7 @@ struct ViewerController::Private {
     }
     void navigate(int direction,bool folderOnly) {
         if(!navigationReady || navigationBusy) {
+            glancelot::endSortKeyWait(); // the user wants to move on, not to wait for a folder's order
             if(navigationIntents.size()<32) navigationIntents.emplace_back(direction,folderOnly);
             else { status=QCoreApplication::translate("Status","Navigation queue full; release the key or wheel to catch up."); emit q->stateChanged(); }
             return;
@@ -1758,7 +1834,7 @@ struct ViewerController::Private {
                 }
             }
             return NavigationResult{std::move(copy), destination};
-        }});
+        },{},displayPath(nav.snapshot().directory)});
     }
 };
 
@@ -2488,7 +2564,7 @@ void ViewerController::reconcileRemovedPaths(const QStringList& paths) {
             if(target.openDirectory(copy.snapshot().directory,error))
                 return Private::NavigationResult{std::move(target),std::nullopt,"No photos are left in this folder.",true,false};
             return Private::NavigationResult{std::move(copy),std::nullopt,"No photos are left in this folder.",true,true};
-        },"No photos are left in this folder."});
+        },"No photos are left in this folder.",displayPath(d->nav.snapshot().directory)});
         return;
     }
     // The browsing folder (or an ancestor) is gone, or the image's navigation state is not settled: visit the nearest
@@ -2521,6 +2597,8 @@ void ViewerController::setSortKey(const QString& key){
     if(key=="name")next.key=glancelot::SortKey::Name;
     else if(key=="modified")next.key=glancelot::SortKey::Modified;
     else if(key=="size")next.key=glancelot::SortKey::Size;
+    else if(key=="captured")next.key=glancelot::SortKey::Captured;
+    else if(key=="dimensions")next.key=glancelot::SortKey::Dimensions;
     else if(key=="shuffle"){if(next.key==glancelot::SortKey::Shuffle)return;next.key=glancelot::SortKey::Shuffle;next.seed=quint64(QDateTime::currentMSecsSinceEpoch())|1;}
     else return;
     d->changeSort(next);

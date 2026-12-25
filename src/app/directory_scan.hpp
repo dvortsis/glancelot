@@ -8,6 +8,7 @@
 #include "glancelot/directory_listing.hpp"
 #include "glancelot/perf_trace.hpp"
 #include "../core/link_policy.hpp"
+#include "../core/sort_keys.hpp"
 #include "fs_revision.hpp"
 #include <QDir>
 #include <QFile>
@@ -64,11 +65,17 @@ inline QString keyFor(const QString& path) {
 inline qint64 modifiedMs(const glancelot::FileMeta& meta) {
     if (!meta.known) return -1;
     using namespace std::chrono;
-    const auto stamp = fs::file_time_type(fs::file_time_type::duration(meta.modified));
-    // Portable conversion (no clock_cast/to_sys, which older standard libraries lack): offset by "now" on both
-    // clocks. Display-only, so the microsecond skew between the two now() calls is irrelevant.
-    const auto system = system_clock::now() + duration_cast<system_clock::duration>(stamp - fs::file_time_type::clock::now());
-    return duration_cast<milliseconds>(system.time_since_epoch()).count();
+    // Portable conversion (no clock_cast/to_sys, which older standard libraries lack). The two clocks' epochs lie whole
+    // seconds apart, so rounding their distance once gives one file time the same value every time.
+    static const auto epochs = [] {
+        for (;;) {
+            const auto before = system_clock::now();
+            const auto file = fs::file_time_type::clock::now().time_since_epoch();
+            if (system_clock::now() - before < milliseconds(100)) // else this thread was held up in between
+                return round<seconds>(duration<double>(before.time_since_epoch()) - duration<double>(file));
+        }
+    }();
+    return (floor<milliseconds>(fs::file_time_type::duration(meta.modified)) + epochs).count();
 }
 
 struct Row {
@@ -76,7 +83,14 @@ struct Row {
     glancelot::EntryKind kind{glancelot::EntryKind::File};
     bool link{}, hidden{};
     qint64 size{-1}, modified{-1};
-    bool operator==(const Row&) const = default;
+    qint64 stamp{}; // the modified time as listed, in file clock ticks: with the size, the revision that META-ROLES reads by
+    bool remote{};  // FileMeta::remote
+    // Where the content is doesn't make it another file, so `remote` alone is no change.
+    // `modified` is `stamp` for people, so `stamp` decides.
+    bool operator==(const Row& other) const {
+        return path == other.path && name == other.name && key == other.key && kind == other.kind && link == other.link && hidden == other.hidden
+            && size == other.size && stamp == other.stamp;
+    }
 };
 inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) {
     Row row;
@@ -85,7 +99,7 @@ inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) 
     row.key = keyFor(row.path);
     row.kind = entry.kind; row.link = entry.link; row.hidden = entry.hidden;
     if (entry.meta.known && entry.kind != glancelot::EntryKind::Folder) row.size = qint64(entry.meta.size);
-    row.modified = modifiedMs(entry.meta);
+    row.modified = modifiedMs(entry.meta); row.stamp = entry.meta.modified; row.remote = entry.meta.remote;
     return row;
 }
 
@@ -93,7 +107,7 @@ inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) 
 struct Listing {
     std::vector<Row> rows;
     QHash<QString, int> index;
-    bool accessible{true}, cancelled{}, truncated{};
+    bool accessible{true}, cancelled{}, truncated{}, sortPartial{};
     bool rowsPublished{};   // the rows already went out as the definitive batch; this result carries only identities
     qsizetype rowCount{};
     fs_watch::Snapshot identities;
@@ -116,8 +130,16 @@ public:
         std::unique_lock lock(mutex_);
         if (!changed_.wait(lock, stop, [&] { return queue_.empty() || queuedRows_ + rows <= capacity_; })) return false;
         queuedRows_ += rows;
+        hasDefinitive_ = hasDefinitive_ || batch.definitive.has_value();
         queue_.push_back(std::move(batch));
         return true;
+    }
+    // META-ROLES, R3-N9: rows queued before the sort keys are read. The model shows them from `until`, or not at all if the
+    // definitive order is there first, so a small folder doesn't appear in one order and then in another.
+    void holdUntil(std::chrono::steady_clock::time_point until) { std::scoped_lock lock(mutex_); heldUntil_ = until; }
+    bool held() {
+        std::scoped_lock lock(mutex_);
+        return !hasDefinitive_ && heldUntil_ && std::chrono::steady_clock::now() < *heldUntil_;
     }
     std::optional<Batch> take() {
         std::optional<Batch> batch;
@@ -136,6 +158,8 @@ private:
     std::condition_variable_any changed_;
     std::deque<Batch> queue_;
     std::size_t queuedRows_{}, capacity_;
+    std::optional<std::chrono::steady_clock::time_point> heldUntil_;
+    bool hasDefinitive_{};
 };
 
 // A key whose unit-by-unit order equals glancelot::naturalLess on file names, up to its raw-name tie break: ASCII
@@ -200,6 +224,10 @@ public:
                 if (order != 0) return sort_.descending ? order > 0 : order < 0;
             }
             return naturalBefore(a, b);
+        }
+        case SortKey::Captured: case SortKey::Dimensions: {
+            const auto before = glancelot::detail::sortKeyBefore(sort_, ea.meta, eb.meta);
+            return before ? *before : naturalBefore(a, b);
         }
         default: return glancelot::fileSortBefore(sort_, ea.path, ea.meta, eb.path, eb.meta);
         }
@@ -275,6 +303,7 @@ inline Outcome enumerate(const fs::path& directory, bool includeHidden, std::sto
         // FILETIME ticks are file_clock ticks on MSVC, so ordering matches Navigator's metadata exactly.
         entry.meta = FileMeta{std::int64_t((std::uint64_t(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime),
                               std::uintmax_t((std::uint64_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow), true};
+        entry.meta.remote = glancelot::detail::contentIsRemote(attributes);
         if (!admit(std::move(entry))) { stopped = true; break; }
     } while (FindNextFileW(find, &data));
     const DWORD enumerationError = stopped ? ERROR_NO_MORE_FILES : GetLastError();
@@ -396,7 +425,22 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
     result.accessible = outcome.accessible; result.truncated = outcome.truncated;
     if (!outcome.accessible) { result.identities.directory = request.directory; return result; }
     if (open) flush(); // every row is on the queue before the definitive order is computed
-    if (stopped) return cancelledResult();
+    if (glancelot::detail::needsSortKeys(request.sort.key)) {
+        // The keys can take seconds, so a folder that has shown nothing yet shows its rows once the patience is over.
+        if (arrivals && !open) { arrivals->holdUntil(started + std::chrono::milliseconds(request.tuning.patienceMs)); flush(); }
+        std::vector<fs::path> images; std::vector<glancelot::FileMeta> meta; std::vector<std::size_t> at;
+        // By the spelling that was asked for, as traversal has it: the resolved folder would be another one to the reader.
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            if (entries[i].kind == glancelot::EntryKind::Image) at.push_back(i);
+        // In natural name order, as traversal passes them: when the reading ends early, it decides which photos have a place.
+        try { std::sort(at.begin(), at.end(), [&](std::size_t a, std::size_t b) { return order.folderBefore(std::uint32_t(a), std::uint32_t(b)); }); }
+        catch (const Cancelled&) { return cancelledResult(); }
+        images.reserve(at.size()); meta.reserve(at.size());
+        for (const auto i : at) { images.push_back(nativePath(rows[i].path)); meta.push_back(entries[i].meta); }
+        if (!stopped) result.sortPartial = !glancelot::detail::readSortKeys(images, meta, cancel);
+        for (std::size_t i = 0; i < at.size(); ++i) entries[at[i]].meta = meta[i];
+    }
+    if (stopped || cancel.stop_requested()) return cancelledResult();
 
     std::vector<std::uint32_t> sorted(entries.size());
     std::iota(sorted.begin(), sorted.end(), 0U);
@@ -427,7 +471,7 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
     std::vector<Row> probing; // what the probes below still need after the rows have been handed over
     if (arrivals) {
         Listing definitive;
-        definitive.truncated = result.truncated; definitive.rowCount = result.rowCount;
+        definitive.truncated = result.truncated; definitive.rowCount = result.rowCount; definitive.sortPartial = result.sortPartial;
         if (result.identities.complete) probing = result.rows;
         definitive.rows = std::move(result.rows); definitive.index = std::move(result.index);
         result.rows = {}; result.index = {};
