@@ -36,6 +36,8 @@ bool hook(Point point, const QString& path);
 struct Limits { qint64 operationBytes{kMaxOperationFileBytes}, journalBytes{kMaxJournalBytes}; int retained{kMaxRetainedOperations}; };
 Limits& limits();   // tests lower these before opening a journal
 
+inline constexpr qint64 kMaxLineBytes = 4 << 20;   // eight 32767-character paths, escaped
+
 // ---- records ---------------------------------------------------------------------------------------------------------
 QByteArray sealLine(const QJsonObject& record);                     // compact JSON, crc and '\n'
 bool openLine(QByteArrayView line, QJsonObject* record);            // false when the crc or the JSON is wrong
@@ -71,6 +73,7 @@ enum class Health {
     Empty,      // no complete header: begin() never returned, so nothing was changed under this record
     Corrupt,    // a bad record before the last line; never acted on
     Future,     // a newer version wrote it; read-only
+    Unreadable, // it is there, but can't be opened or read now. That says nothing about the record
     Missing
 };
 struct Scan {
@@ -159,9 +162,35 @@ struct Claim {
     explicit operator bool() const { return status.code == Code::Ok; }
 };
 std::unique_ptr<Claim> claim(const Core& core, quint64 id);
-// Files that are at a held name now, of the items a record can't show to be finished with it. Looks at the user's drives.
-struct HeldName { quint32 index{}; QString original, path; };
-std::vector<HeldName> heldNames(const Core& core, quint64 id, const Scan& scan, std::size_t max);
+// Files that only this record points to, of the items it can't show to be finished: at a held name, or a partial copy whose source
+// isn't proven untouched. Reads on past damage. Looks at the user's drives.
+struct HeldName { quint32 index{}; QString original, path; bool partial{}; };
+struct HeldNames {
+    std::vector<HeldName> found;
+    std::optional<HeldName> away;       // the first one whose folder can't be read now
+    QStringList harmless;               // partials that are there and hold nothing of value
+    bool lost{};                        // part of the record can't be read, so it may have named more
+    bool unreadable{};                  // the record can't be opened or read now, so nothing above means anything
+};
+HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {});
+BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away);
+// Files under a name that only Glancelot gives, in the folders the record can still name, that no other record mentions.
+std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max);
+// Removes `path` when its content has this checksum, and nothing else: Conflict for other content, Busy when it can't be told.
+Status removeIfContent(const QString& path, const QByteArray& sha256);
+// While it lives, the file at `path` can be deleted and no other program can open it in a way that prevents that. Windows only:
+// elsewhere an open file can always be unlinked.
+class Deletable {
+public:
+    explicit Deletable(const QString& path);
+    ~Deletable();
+    Deletable(const Deletable&) = delete;
+    Deletable& operator=(const Deletable&) = delete;
+    explicit operator bool() const { return ok_; }
+private:
+    [[maybe_unused]] void* handle_{};
+    bool ok_{true};
+};
 QString hex(quint64 value);
 // SHA-256 of a whole file, read in chunks. Empty when it can't be read or `cancel` is requested.
 std::optional<QByteArray> hashFile(const QString& path, std::stop_token cancel);

@@ -60,7 +60,8 @@ struct ItemIntent {
                                     // Required for SidecarWrite and LosslessTransform: sealPreimage reads the new content there
     // Where the original sits while an item replaces or renames it, durable before the step starts, so reconcile can find it.
     // Overwrite: the existing target is `overwritten` and this is ".~gb<8 hex>.tmp" beside it. Case-only rename: `source` is the
-    // original and this is the intermediate ".tmp_rename_<id>". Empty when the item makes no such file.
+    // original and this is the intermediate ".tmp_rename_<id>". SidecarWrite and LosslessTransform of an existing file: required,
+    // ".~gb<8 hex>.tmp"; see Operation::removeBackup. Empty when the item makes no such file.
     std::optional<TargetSnapshot> overwritten;
     QString backupPath;
     QString replacedPath;           // Overwrite: "<stem> (replaced)<ext>", the name the original takes on its way to the trash
@@ -110,7 +111,9 @@ enum class BackupState : std::uint8_t {
     IdentityMismatch,// the file at backupPath is not the recorded original: never moved automatically
     RestoreFailed,   // the target name is free and the identity matched, but the move back failed; message says why
     TrashFailed,     // an Overwrite's replaced original couldn't reach the trash; it stays where the finding says
-    RecordDamaged    // something is at a held name that a damaged record mentions. Never moved or trashed from here, and never recorded
+    RecordDamaged    // a file that a damaged record mentions, or may have mentioned (backupPath is empty when no name can be made
+                     // out). Never moved or trashed from here, and never recorded. stillHeld also gives it to a partial copy and to
+                     // a file that reconcile hasn't looked at yet
 };
 struct BackupFinding {
     OperationId operation; quint32 index{};
@@ -156,16 +159,31 @@ public:
     // with nothing changed, for a taken name or any other file. Trash goes through TrashBackend.
     Status restoreBackup(OperationId operation, quint32 index);
     Status trashBackup(OperationId operation, quint32 index);
+    // The files that an operation still keeps outside the journal, looked up now: the ones that discard refuses for. Reads only: it moves,
+    // removes and records nothing. A file of a healthy record is TargetOccupied, IdentityMismatch, or RestoreFailed when it can be put
+    // back now. Busy while a window runs the operation or its record can't be opened; Conflict for an unknown id or a newer version's
+    // record; Cancelled with nothing listed.
+    struct StillHeld {
+        std::vector<BackupFinding> files;     // at most kMaxBackupFindings
+        bool more{};                          // there are more than that
+        std::optional<BackupFinding> away;    // the first file whose folder can't be read now; there may be others
+        bool partLost{};                      // part of the record can't be read, so it may have named files that nothing here mentions
+    };
+    StillHeld stillHeld(OperationId operation, Status* status, std::stop_token cancel = {}) const;
     // The copies of earlier content that the journal keeps for an operation. `original` is empty when the record no longer names it.
     struct KeptCopy { quint32 index{}; QString original; qint64 bytes{}; };
     std::vector<KeptCopy> keptCopies(OperationId operation, std::size_t max = kMaxBackupFindings) const;
     // Writes a kept copy to `path`, a new file; Conflict when the name is taken. Works for damaged records too. Ok with a detail when
-    // the copy is saved but could not be checked against its recorded checksum.
+    // the copy is saved but doesn't match its recorded checksum, or could not be checked against it.
     Status saveCopy(OperationId operation, quint32 index, const QString& path) const;
     // After an explicit confirmation: removes a record that nothing else can remove, with the copies it keeps. This is permanent. It
-    // touches nothing outside the journal. Busy while a window runs it; Conflict for a newer version's record, or while a file is
-    // still at a held name, because the record is the only pointer to it.
-    Status discard(OperationId operation);
+    // touches nothing outside the journal, and a refusal changes nothing. Busy while a window runs it, or while the record or a copy
+    // can't be opened; Conflict for a newer version's record, or while a file it names is still there under a held or temporary name,
+    // because the record is the only pointer to it. Corrupt when part of the record can't be read and Unwritable when a folder can't:
+    // it may point to a file all the same. `found`, when given, lists the files that are there, or one that can't be read now. Only these two are what AcceptUnreadable
+    // overrides, after a confirmation of its own, and only when no unclaimed file with a name of ours is in a folder it still names.
+    enum class DiscardConsent : std::uint8_t { Safe, AcceptUnreadable };
+    Status discard(OperationId operation, DiscardConsent consent = DiscardConsent::Safe, std::vector<BackupFinding>* found = nullptr);
     Status dismiss(OperationId operation);    // terminal or reconciled only; Conflict while a backup is held or an Unknown item has a preimage; pruning also skips any Unknown item
 private:
     OperationJournal();
@@ -186,6 +204,10 @@ public:
     // it, and records its checksum and that of the new content. Only content with that checksum is ever taken for this item's result.
     // LimitExceeded when the copy can't fit after pruning; without Ok the item must not run.
     Status sealPreimage(quint32 index);
+    // For an in-place write that replaced a file, before recordOutcomes: removes what the replace left at backupPath, but only when it
+    // has exactly the content that sealPreimage copied. Another program may have saved the file since then, and that version is the
+    // one held now: Conflict, or Busy when it can't be told. The file then stays, and recordOutcomes records it as held.
+    Status removeBackup(quint32 index);
     // Append outcomes; fsync at the end of each batch and on state changes. A failed replace is recorded before its partial is removed.
     // Looks at the item's held names: a file left there is recorded as held, and as OriginalDisplaced when its own name is empty and
     // the item isn't Done.
