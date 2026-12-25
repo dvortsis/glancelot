@@ -29,8 +29,6 @@ With no limit in the way, the same folder is refused as intended.
 - Look again right before the delete.
 - One test for each row, with a counting trash backend.
 
-`preDeleteDecision()` in `file_operation_service.cpp` doesn't replace this check. Neither the SDK headers nor the code say whether it is asked about items inside the chosen folder.
-
 ### 2. Rename isn't refused in the app
 
 `tooLongForCommands()` is checked only in the plan (`src/app/mutation_service.cpp:88`). The dialog renames through `renamePath()` (`ui/RenameFlow.qml:136`), which has no such check:
@@ -75,7 +73,7 @@ One more, the shortcut in `collectStats`, changes nothing a user could see and n
 - **A photo with a companion.** With the photo at 257 characters and its sidecar at 261, delete accepts the photo and refuses the sidecar, and move leaves the sidecar behind. Each refusal is reported. Refusing the whole group would keep it together.
 - **Wrong reason for a locked file.** Copying a file that another program holds open out of such a folder says "Changed: it isn't the file you confirmed." In an ordinary folder it says "Cannot open source file."
 - **Refused move.** For a dot or space folder, the text doesn't mention that copying the file works. The text for a long path does.
-- **Handoff.** "Rename … refuse[s] 260 characters or more" isn't true yet (finding 2). "Paste stays refused in dot and space folders" is true only without a confirmation; paste in the app goes through the confirmed plan and works.
+- **Handoff.** "Rename … refuse[s] 260 characters or more" isn't true yet (finding 2). "Paste stays refused in dot and space folders" is true only without a confirmation. From reading, paste in the app goes through the confirmed plan, which allows it.
 
 ## What was checked and is right
 
