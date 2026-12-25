@@ -704,6 +704,46 @@ diagnostics_tests     Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 33
 
 `format_fixture_tests`, `metadata_tests` and `animation_tests` were not run again after batch 11, nor were the tests that batch 11 and PR 99 bring; the hosted `viewer` job runs them.
 
+### After the fifth review
+
+`docs/verification/D1A-REVIEW-R5.md` on `claude/review-d1a-r5` asked for one change at `852094b4`.
+
+**The point:** a first step that is refused and starts again after a wait could lose the memory to its own full decode, because the timer of the first try was still running. The user then read that there isn't enough memory, over a good photo. `decode()` now stops that timer and forgets the first try before every step (`forgetEarly()`), and so does `cancel()`. The timer is a named one now, so there is never more than one.
+
+New tests in `decode_tier_tests`:
+
+| Test | What it covers |
+| --- | --- |
+| `theFullNeverGoesBeforeItsFirstStep` | The point above, from the reviewer's probe, for a first step refused beside a stopped decoder and beside a pinned photo that is being decoded. The test sets the timer off itself, so nothing depends on speed |
+| `nothingStartsBesideAPhotoThatWaits` | While the photo on screen waits, a pinned photo and other jobs that end start nothing |
+| `aFullInsteadOfAFailedStepWaits` | The first step fails and the whole photo has to wait: afterwards only that is decoded, not the failed step again |
+| `tiersShowTheSamePicture`, 3 new rows | CMYK with and without Adobe's marker, and grey |
+
+What was taken out, once each:
+
+```
+taken out                                           decode_tier_tests                                       failed_open_ui_tests
+forgetting the first try before a first step        theFullNeverGoesBeforeItsFirstStep (2 of 2)             not tried
+decoding() counts a photo that waits                nothingStartsBesideAPhotoThatWaits                      not noticed
+startHeld() yields to a photo that waits            nothingStartsBesideAPhotoThatWaits                      not noticed
+the wait remembers its step                         aFullInsteadOfAFailedStepWaits                          not noticed
+idle() looks at refinementPending                   nothingStartsBesideAPhotoThatWaits                      not noticed
+decode() retires a live decoder itself              no test                                                 no test
+```
+
+- **The last one has no test because nothing gets there.** Every caller of `decode()` has stopped the decoder before, or asks `decoding()` first (by reading). With a program that ends itself at that line if a decoder is alive, `decode_tier_tests` passes whole (164). `failed_open_ui_tests` never ended itself there either, but that run is incomplete: the PC was busy, three tests of large photos ran into time limits, and the run was stopped after 560 s with 44 passed. The line stays as a safeguard.
+- **No adaptive wait here.** It becomes its own task.
+
+Test output:
+
+```
+decode_tier_tests     Totals: 164 passed, 0 failed, 0 skipped, 0 blacklisted, 286194ms   (the program with the extra stop in decode(), which never came)
+new tests and rows    Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 14268ms     (the code as it is; with the older rows of tiersShowTheSamePicture)
+```
+
+- **The other programs were not run again on this PC with the code as it is.** All seven hosted jobs passed on `46439b03`, the last commit with code, `viewer` and `linux-viewer` with the full suite among them. The run itself is listed as cancelled, because it was cancelled when its jobs were done.
+- **Batch 12 is not merged.** It will conflict in `src/worker/main.cpp`: this branch's structure stays, and the message about supported formats gets batch 12's text with ICO.
+
 ### Failure and cancellation cases covered
 
 Those of part 1 with the ladder on, and: thirty quick steps that start no full decode, side by side and one after the other; a step while both decodes run; a full decode that fails beside its first step; no memory for both, or only for the first step, and memory that comes back; a copy that waits while the user moves on, while full detail fails, and while the file is checked again; a result that is still being copied when its photo is gone.
