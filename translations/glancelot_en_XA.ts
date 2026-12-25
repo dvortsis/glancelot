@@ -2895,6 +2895,42 @@
         <translation>[Whéél béhàvîõr çhàñgéd fõr thîs séssîõñ; séttîñgs çõûld ñõt bé sàvéd.]</translation>
     </message>
     <message>
+        <source>The part of Glancelot that reads photos is from another version. Install Glancelot again.</source>
+        <translation>[Thé pàrt õf Glàñçélõt thàt réàds phõtõs îs frõm àñõthér vérsîõñ. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>the photo could not be read in full detail.</source>
+        <translation>[thé phõtõ çõûld ñõt bé réàd îñ fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>there isn&apos;t enough free memory for full detail.</source>
+        <translation>[théré îsñ&apos;t éñõûgh fréé mémõrý fõr fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>There isn&apos;t enough free memory for full detail. Close other programs, and it will appear by itself.</source>
+        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý fõr fûll détàîl. Çlõsé õthér prõgràms, àñd ît wîll àppéàr bý îtsélf.]</translation>
+    </message>
+    <message>
+        <source>The reference shows a smaller version of this photo. There isn&apos;t enough image memory for full detail.</source>
+        <translation>[Thé référéñçé shõws à smàllér vérsîõñ õf thîs phõtõ. Théré îsñ&apos;t éñõûgh îmàgé mémõrý fõr fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>Scaled preview: %1</source>
+        <translation>[Sçàléd prévîéw: %1]</translation>
+    </message>
+    <message>
+        <source>Copying as soon as the photo is in full detail…</source>
+        <translation>[Çõpýîñg às sõõñ às thé phõtõ îs îñ fûll détàîl…]</translation>
+    </message>
+    <message>
+        <source>Nothing was copied: %1</source>
+        <translation>[Ñõthîñg wàs çõpîéd: %1]</translation>
+    </message>
+    <message>
+        <source>Nothing was copied: you moved to another photo first.</source>
+        <translation>[Ñõthîñg wàs çõpîéd: ýõû mõvéd tõ àñõthér phõtõ fîrst.]</translation>
+    </message>
+    <message>
         <source>This tab&apos;s folder is unavailable: %1. Retry when it is back, or open another photo.</source>
         <translation>[Thîs tàb&apos;s fõldér îs ûñàvàîlàblé: %1. Rétrý whéñ ît îs bàçk, õr õpéñ àñõthér phõtõ.]</translation>
     </message>
