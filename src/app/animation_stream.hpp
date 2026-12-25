@@ -1,6 +1,6 @@
 #pragma once
 // ANIMATION-STREAM: reads the pictures of an animation, or the pages of a document, on a worker thread and keeps those
-// around the one that is shown, up to a limit in bytes. Qt's GIF and WebP readers only go forward, so an earlier picture
+// around the one that is shown, up to a limit in bytes and in number. Qt's GIF and WebP readers only go forward, so an earlier picture
 // that isn't kept any more means reading from the start again.
 #include "image_formats.hpp"
 #include "shared_file_read.hpp"
@@ -8,7 +8,6 @@
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QMutexLocker>
-#include <QSet>
 #include <QThreadPool>
 #include <algorithm>
 #include <atomic>
@@ -29,7 +28,10 @@ namespace glancelot::detail {
 struct AnimationTestHooks {
     static inline std::atomic<qint64> memoryLimit{0};      // in place of the PC's own figures, if not 0
     static inline std::atomic<qint64> wholeLimit{0};       // with memoryLimit, for an animation that fits as a whole
-    static inline std::atomic<qint64> mostBytes{0};        // the most that any animation has kept
+    static inline std::atomic<qint64> keptBytes{0};        // by all animations together, also closed ones until they are freed
+    static inline std::atomic<qint64> mostBytes{0};        // the most that keptBytes has been
+    static inline std::atomic<int> patience{1000};         // ms, for a read to end before its thread is left behind
+    static inline std::atomic<qint64> looked{0};           // how often a picture was looked up or dropped
     static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting
 };
 
@@ -40,13 +42,20 @@ struct AnimationMemory {
 };
 
 // Less on a PC with less than 8 GB of memory or with little of it free, but at least 64 MB. A whole animation gets 512 MB
-// on a PC with 16 GB, of which the system reports a little less. Available is 0 if it isn't known.
+// on a PC with 16 GB, of which the system reports a little less. Each window is a program of its own, so each can take that
+// much. Available is 0 if it isn't known.
 inline AnimationMemory animationMemory(quint64 physical, quint64 available) {
     constexpr quint64 MB = quint64(1) << 20;
     const quint64 room = (std::min)(physical / 32, available ? available / 4 : physical);
     const qint64 window = qint64(std::clamp(room, 64 * MB, 256 * MB));
     const bool large = physical >= 15 * 1024 * MB && (!available || available / 4 >= 512 * MB);
     return {window, large ? qint64(512 * MB) : window};
+}
+
+// The limit in a file of Linux's control groups; 0 if it has none.
+inline quint64 memoryLimitIn(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.read(32).trimmed().toULongLong() : 0; // "max" isn't a number
 }
 
 inline AnimationMemory animationMemory() {
@@ -56,7 +65,12 @@ inline AnimationMemory animationMemory() {
     status.dwLength = sizeof(status);
     if (GlobalMemoryStatusEx(&status)) return animationMemory(status.ullTotalPhys, status.ullAvailPhys);
 #else
-    if (const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE); pages > 0 && size > 0) return animationMemory(quint64(pages) * quint64(size), 0);
+    if (const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE); pages > 0 && size > 0) {
+        quint64 physical = quint64(pages) * quint64(size);
+        for (const char* limit : {"/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"}) // a container's
+            if (const quint64 most = memoryLimitIn(QString::fromLatin1(limit))) physical = (std::min)(physical, most);
+        return animationMemory(physical, 0);
+    }
 #endif
     return animationMemory(0, 0);
 }
@@ -173,15 +187,87 @@ private:
 };
 
 struct AnimationPicture {
-    QImage image;
+    QImage image; // none if the file has this picture, but it is damaged
     int delay = 100; // ms
+};
+using AnimationPictures = std::map<int, AnimationPicture>;
+
+// What a picture takes: its pixels, and about what is needed to keep track of it.
+constexpr qint64 kPictureCost = 1024;
+inline qint64 costOf(const AnimationPicture& picture) { return picture.image.sizeInBytes() + kPictureCost; }
+
+// Pictures of closed animations. The interface thread only hands them over; the next worker frees them before it reads.
+class AnimationLeftovers {
+public:
+    void add(AnimationPictures&& pictures) {
+        QMutexLocker lock(&m_mutex);
+        m_pictures.push_back(std::move(pictures));
+    }
+    void free() {
+        QMutexLocker lock(&m_mutex);
+        auto gone = std::exchange(m_pictures, {});
+        lock.unlock();
+        for (AnimationPictures& pictures : gone) {
+            qint64 bytes = 0;
+            for (const auto& [number, picture] : pictures) bytes += costOf(picture);
+            pictures.clear();
+            AnimationTestHooks::keptBytes -= bytes;
+        }
+    }
+
+private:
+    QMutex m_mutex;
+    std::vector<AnimationPictures> m_pictures;
+};
+
+// The thread that reads, one file at a time. A read of a network share that has gone away can take minutes, and nothing
+// ends it. Such a thread is left behind: its jobs own all they use, and it ends when the read returns. For the interface
+// thread only.
+class AnimationThread {
+public:
+    static constexpr int kMostLeft = 4;    // further files wait until one of these returns
+
+    AnimationThread() = default;
+    AnimationThread(const AnimationThread&) = delete;
+    AnimationThread& operator=(const AnimationThread&) = delete;
+    ~AnimationThread() {
+        if (m_pool->waitForDone(AnimationTestHooks::patience)) delete m_pool;
+        else leave(m_pool);
+    }
+    QThreadPool& pool() { return *m_pool; }
+    void replaceWith(QThreadPool* pool) { leave(std::exchange(m_pool, pool)); }
+    static QThreadPool* create() {
+        auto* pool = new QThreadPool;
+        pool->setMaxThreadCount(1);
+        pool->setExpiryTimeout(-1); // the reader's objects stay with their thread
+        return pool;
+    }
+    // How many haven't returned yet.
+    static int left() {
+        std::erase_if(s_left, [](QThreadPool* pool) {
+            if (!pool->waitForDone(0)) return false;
+            delete pool;
+            return true;
+        });
+        return int(s_left.size());
+    }
+
+private:
+    static void leave(QThreadPool* pool) {
+        pool->setExpiryTimeout(0);
+        s_left.push_back(pool);
+    }
+    static inline std::vector<QThreadPool*> s_left;
+    QThreadPool* m_pool = create();
 };
 
 // The interface thread says which picture it shows or waits for, and takes finished ones. All reading happens in the
-// pool, which must have one thread only and outlive this. notify is called on that thread, once until state() is called.
+// pool, which must have one thread only. notify is called on that thread, once until state() is called, and never after
+// cancel().
 class AnimationStream final : public std::enable_shared_from_this<AnimationStream> {
 public:
     static constexpr int kLast = (std::numeric_limits<int>::max)(); // the last picture, while their number isn't known
+    static constexpr int kMostPictures = 1024; // that are kept, however small
     struct State {
         bool still = false;    // no animation and no pages: nothing to show
         bool begun = false;    // the first picture was read
@@ -192,26 +278,41 @@ public:
         int count = 0;         // 0: not known yet
     };
 
-    AnimationStream(QThreadPool& pool, QString path, bool loop, std::function<void()> notify)
-        : m_pool(pool), m_path(std::move(path)), m_notify(std::move(notify)), m_loop(loop) {}
-
-    ~AnimationStream() { giveBack(); }
+    AnimationStream(QThreadPool& pool, std::shared_ptr<AnimationLeftovers> leftovers, QString path, bool loop, bool watched, std::function<void()> notify)
+        : m_path(std::move(path)), m_leftovers(std::move(leftovers)), m_pool(&pool), m_notify(std::move(notify)), m_loop(loop), m_watched(watched) {}
 
     void start() {
         QMutexLocker lock(&m_mutex);
         wake();
     }
-    // Ends reading soon, and frees everything on the worker.
-    void cancel() {
+    // Ends reading soon. What it returns becomes true when the thread has come to the end of this animation.
+    std::shared_ptr<const std::atomic<bool>> cancel() {
         m_stop = true;
-        m_pool.start([self = shared_from_this()] {
+        QMutexLocker lock(&m_mutex);
+        m_notify = nullptr;
+        m_leftovers->add(std::exchange(m_pictures, {}));
+        auto passed = std::make_shared<std::atomic<bool>>(false);
+        m_pool->start([self = shared_from_this(), passed] {
             self->m_reading.reset();
-            QMutexLocker lock(&self->m_mutex);
-            auto gone = std::exchange(self->m_pictures, {});
-            lock.unlock();
-            gone.clear();
-            self->giveBack();
+            self->m_leftovers->free();
+            *passed = true;
         });
+        return passed;
+    }
+    // Reads with this pool, because the other one's thread doesn't come back. False if it has just done so.
+    bool moveTo(QThreadPool& pool) {
+        QMutexLocker lock(&m_mutex);
+        if (m_entered) return false;
+        m_pool = &pool;
+        ++m_turn; // what waits in the other pool does nothing
+        if (m_running) post();
+        return true;
+    }
+    // While nobody sees the animation, nothing is read.
+    void watch(bool watched) {
+        QMutexLocker lock(&m_mutex);
+        m_watched = watched;
+        wake();
     }
     State state() {
         QMutexLocker lock(&m_mutex);
@@ -220,20 +321,28 @@ public:
     }
     std::optional<AnimationPicture> picture(int number) const {
         QMutexLocker lock(&m_mutex);
-        const auto found = m_pictures.find(number);
-        return found == m_pictures.end() ? std::nullopt : std::optional(found->second);
+        const AnimationPicture* found = find(number);
+        return found && !found->image.isNull() ? std::optional(*found) : std::nullopt;
     }
     // The file has this picture, but it is damaged.
     bool unreadable(int number) const {
         QMutexLocker lock(&m_mutex);
-        return m_unreadable.contains(number);
+        const AnimationPicture* found = find(number);
+        return found && found->image.isNull();
     }
     // The picture that is shown or waited for. The step is -1 while the user goes back. Retry: try a broken file again.
     void focus(int number, int step, bool loop, bool retry) {
         QMutexLocker lock(&m_mutex);
+        if (std::exchange(m_loop, loop) != loop) m_run = 0;
+        qint64 moved = qint64(number) - m_focus;
+        if (moved == -1) {
+            m_run = has(m_focus) ? m_run + 1 : 0;
+        } else {
+            if (moved < 0 && wraps()) moved += m_count;
+            m_run = moved >= 0 && moved <= m_run ? m_run - int(moved) : 0;
+        }
         m_focus = number;
         m_back = step < 0;
-        m_loop = loop;
         if (retry) m_broken = false;
         wake();
     }
@@ -252,9 +361,17 @@ private:
     void wake() {
         if (m_running || m_stop || next().first == Job::None) return;
         m_running = true;
-        m_pool.start([self = shared_from_this()] { self->run(); });
+        post();
     }
-    bool has(int number) const { return m_pictures.contains(number) || m_unreadable.contains(number); }
+    void post() {
+        m_pool->start([self = shared_from_this(), turn = m_turn] { self->run(turn); });
+    }
+    const AnimationPicture* find(int number) const {
+        ++AnimationTestHooks::looked;
+        const auto found = m_pictures.find(number);
+        return found == m_pictures.end() ? nullptr : &found->second;
+    }
+    bool has(int number) const { return find(number); }
     bool wraps() const { return m_loop && m_counted; }
     // The number of the picture so far from the focus, or -1 if there is none.
     int numberAt(int distance) const {
@@ -262,22 +379,20 @@ private:
         if (number >= 0 && (!m_counted || number < m_count)) return int(number);
         return wraps() && qAbs(distance) < m_count ? int((number + m_count) % m_count) : -1;
     }
-    // How many pictures may be kept: at least the one shown and, in an animation, the next two.
-    qint64 room() const { return (std::max)(qint64(m_animated ? 3 : 1), m_memory.window / (std::max)(qint64(1), m_largest)); }
-    // More than the window, for an animation that then never has to be read again. While the number of pictures isn't
-    // known, those read so far count. Only one animation at a time gets it, so that several windows don't add up.
-    void chooseWhole() {
-        const qint64 needed = m_largest * (m_counted ? m_count : qint64(m_pictures.size()) + 1);
-        const void* nobody = nullptr;
-        m_whole = m_animated && needed > m_memory.window && needed <= m_memory.whole && (s_whole == this || s_whole.compare_exchange_strong(nobody, this));
-        if (!m_whole) giveBack();
+    // How many pictures may be kept. One more than the shown one lets playback go on while the next is read, and two more
+    // make up for a slow one, so these may take twice the window. If not even two fit in that, each is read when it is due.
+    qint64 room() const {
+        const qint64 cost = (std::max)(kPictureCost, m_largest), least = m_animated ? std::clamp(2 * m_memory.window / cost, qint64(1), qint64(3)) : 1;
+        return std::clamp(m_memory.window / cost, least, qint64(kMostPictures));
     }
-    void giveBack() {
-        const void* self = this;
-        s_whole.compare_exchange_strong(self, nullptr);
+    // More than the window, for an animation that then never has to be read again. While the number of pictures isn't
+    // known, those read so far count.
+    void chooseWhole() {
+        const qint64 count = m_counted ? m_count : qint64(m_pictures.size()) + 1;
+        m_whole = m_animated && count <= kMostPictures && m_largest * count <= m_memory.whole;
     }
     bool allFit() const { return m_counted && room() >= m_count; }
-    int around() const { return int((std::min)(room() - 1, qint64(1) << 20)); }
+    int around() const { return int(room() - 1); }
     int behind() const { return (std::max)(around() > 2 ? 1 : 0, around() * (m_back ? 3 : 1) / 4); }
     int ahead() const { return allFit() ? m_count - 1 : around() - behind(); }
     bool kept(int number) const {
@@ -288,24 +403,49 @@ private:
         const qint64 forward = (distance + m_count) % m_count;
         return forward <= ahead() || m_count - forward <= behind();
     }
+    // Takes out what isn't kept: up to two ranges of numbers.
+    AnimationPictures dropFar() {
+        AnimationPictures gone;
+        if (m_whole || allFit()) return gone;
+        const auto drop = [&](qint64 from, qint64 end) { // without the end
+            if (from >= kLast) return;
+            for (auto at = m_pictures.lower_bound(int((std::max)(from, qint64(0)))); at != m_pictures.end() && at->first < end;) {
+                ++AnimationTestHooks::looked;
+                m_bytes -= costOf(at->second);
+                gone.insert(m_pictures.extract(at++));
+            }
+        };
+        const qint64 first = qint64(m_focus) - behind(), last = qint64(m_focus) + ahead();
+        if (!wraps()) {
+            drop(0, first);
+            drop(last + 1, kLast);
+        } else if (last - first + 1 < m_count) {
+            const qint64 from = (first + m_count) % m_count, to = last % m_count;
+            if (from > to) drop(to + 1, from);
+            else {
+                drop(0, from);
+                drop(to + 1, m_count);
+            }
+        }
+        m_run = (std::min)(m_run, ahead());
+        return gone;
+    }
     // Whether the pictures from the shown one on last long enough for something else to be done first.
     bool enoughAhead() const {
-        int time = 0;
-        for (int distance = 0, end = ahead(); distance <= end; ++distance) {
+        qint64 time = 0;
+        for (int distance = 0, end = (std::min)(ahead(), 100); distance <= end; ++distance) {
             const int number = numberAt(distance);
             if (number < 0) return true;
-            const auto found = m_pictures.find(number);
-            if (found == m_pictures.end()) {
-                if (m_unreadable.contains(number)) continue;
-                return distance > 1 && time >= 250;
-            }
-            time += found->second.delay;
+            const AnimationPicture* found = find(number);
+            if (!found) return false;
+            if (!found->image.isNull()) time += (std::max)(found->delay, 10); // none is shown for less
+            if (distance > 0 && time >= 250) return true;
         }
         return true;
     }
     // What to do now, and for which picture. Reading ahead waits until a few pictures are missing, then goes on until none is.
     std::pair<Job, int> next() {
-        if (m_still || m_broken) return {Job::None, 0};
+        if (m_still || m_broken || !m_watched) return {Job::None, 0};
         if (!m_opened) return {Job::Begin, 0};
         if (m_focus == kLast && !m_counted) return {Job::Count, 0};
         if (m_counted && m_focus >= m_count) return {Job::None, 0}; // the interface thread puts that right
@@ -325,33 +465,40 @@ private:
                 return {Job::Read, numberAt(m_pages ? -nearest : -farthest)};
             }
         }
-        for (int distance = 1, end = ahead(); distance <= end; ++distance) {
-            const int number = numberAt(distance);
+        for (const int end = ahead(); m_run < end; ++m_run) { // from where the last search ended
+            const int number = numberAt(m_run + 1);
             if (number < 0) break;
             if (has(number)) continue;
-            if (!m_filling && !allFit() && distance > end - end / 4) break;
+            if (!m_filling && !allFit() && m_run + 1 > end - end / 4) break;
             m_filling = true;
             return {Job::Read, number};
         }
         m_filling = false;
         return m_counted ? std::pair{Job::None, 0} : std::pair{Job::Count, 0};
     }
-    void tell(QMutexLocker<QMutex>& lock) {
-        const bool first = !std::exchange(m_notified, true);
-        lock.unlock();
-        if (first && !m_stop) m_notify();
+    void tell() {
+        if (m_notify && !std::exchange(m_notified, true)) m_notify();
     }
 
     // On the worker, without the mutex, from here on.
-    void run() {
+    void run(int turn) {
+        {
+            QMutexLocker lock(&m_mutex);
+            if (turn != m_turn) return;
+            m_entered = true;
+        }
+        m_leftovers->free(); // never the pictures of two animations at once
         for (;;) {
             QMutexLocker lock(&m_mutex);
             const auto [job, number] = m_stop ? std::pair{Job::None, 0} : next();
             if (job == Job::None) {
                 m_running = false;
-                m_settled = true;
-                const bool complete = m_still || (m_counted && qsizetype(m_pictures.size()) + m_unreadable.size() >= m_count);
-                tell(lock);
+                const bool complete = m_still || (m_counted && qint64(m_pictures.size()) >= m_count);
+                if (m_watched && !m_stop) {
+                    m_settled = true;
+                    tell();
+                }
+                lock.unlock();
                 if (complete) m_reading.reset();
                 else if (m_reading) m_reading->file.release();
                 return;
@@ -409,12 +556,13 @@ private:
         else if (m_gif.done()) {
             m_count = (std::max)(m_gif.count(), m_reading->next);
             m_counted = true;
-            tell(lock);
+            tell();
         }
     }
     void read(int wanted) {
         const bool again = !m_reading || m_reading->file.failed() || (!m_pages && m_reading->next > wanted);
         if (again && !open()) return stopReading();
+        dropPictures(); // before there is one more
         Reading& reading = *m_reading;
         QImageReader& reader = reading.reader;
         const int number = m_pages ? wanted : reading.next;
@@ -431,33 +579,36 @@ private:
         reading.next = number + 1;
         {
             QMutexLocker lock(&m_mutex);
-            if (!picture.image.isNull() && (!kept(number) || has(number))) return; // on the way to a later one
+            if (!kept(number) || has(number)) return; // on the way to a later one
         }
         if (!picture.image.isNull()) {
             picture.image = withPlainClearPixels(reader, std::move(picture.image));
             if (!picture.image.colorSpace().isValid()) picture.image.setColorSpace(QColorSpace::SRgb);
         }
-        std::vector<AnimationPicture> gone; // freed after the mutex
+        {
+            QMutexLocker lock(&m_mutex);
+            if (m_stop) return; // cancel() has taken the others
+            const qint64 cost = costOf(picture);
+            m_largest = (std::max)(m_largest, cost);
+            m_bytes += cost;
+            AnimationTestHooks::keptBytes += cost;
+            m_pictures.emplace(number, std::move(picture));
+            chooseWhole();
+            m_begun = m_countNext = true;
+        }
+        dropPictures(); // if this one is larger than the others
+        if (const qint64 bytes = AnimationTestHooks::keptBytes; bytes > AnimationTestHooks::mostBytes) AnimationTestHooks::mostBytes = bytes;
         QMutexLocker lock(&m_mutex);
-        if (picture.image.isNull()) m_unreadable.insert(number);
-        else {
-            m_largest = (std::max)(m_largest, qint64(picture.image.sizeInBytes()));
-            m_pictures.insert_or_assign(number, std::move(picture));
-        }
-        chooseWhole();
-        qint64 bytes = 0;
-        for (auto at = m_pictures.begin(); at != m_pictures.end();) {
-            if (kept(at->first)) {
-                bytes += at->second.image.sizeInBytes();
-                ++at;
-            } else {
-                gone.push_back(std::move(at->second));
-                at = m_pictures.erase(at);
-            }
-        }
-        if (bytes > AnimationTestHooks::mostBytes) AnimationTestHooks::mostBytes = bytes;
-        m_begun = m_countNext = true;
-        tell(lock);
+        tell();
+    }
+    void dropPictures() {
+        QMutexLocker lock(&m_mutex);
+        const qint64 before = m_bytes;
+        AnimationPictures gone = dropFar();
+        const qint64 freed = before - m_bytes;
+        lock.unlock();
+        gone.clear();
+        AnimationTestHooks::keptBytes -= freed;
     }
     void stopReading() {
         QMutexLocker lock(&m_mutex);
@@ -471,14 +622,11 @@ private:
         if (number == 0) return;
         m_count = number;
         m_counted = true;
-        tell(lock);
+        tell();
     }
 
-    static inline std::atomic<const void*> s_whole{nullptr}; // the animation that has more than its window
-
-    QThreadPool& m_pool;
     const QString m_path;
-    const std::function<void()> m_notify;
+    const std::shared_ptr<AnimationLeftovers> m_leftovers;
     std::atomic<bool> m_stop{false};
 
     // The worker's own
@@ -487,12 +635,15 @@ private:
     GifPictureCount m_gif;
 
     mutable QMutex m_mutex; // for all below; the worker alone writes m_pages, and may read it without
-    std::map<int, AnimationPicture> m_pictures;
-    QSet<int> m_unreadable;
-    int m_focus = 0, m_count = 0;
+    QThreadPool* m_pool;
+    std::function<void()> m_notify;
+    AnimationPictures m_pictures;
+    qint64 m_bytes = 0;
+    int m_run = 0; // so many pictures behind the focus are here without a gap
+    int m_focus = 0, m_count = 0, m_turn = 0;
     AnimationMemory m_memory{};
     qint64 m_largest = 0;
-    bool m_whole = false, m_loop, m_back = false, m_pages = false, m_animated = false, m_counted = false;
+    bool m_whole = false, m_loop, m_watched, m_entered = false, m_back = false, m_pages = false, m_animated = false, m_counted = false;
     bool m_running = false, m_filling = true, m_opened = false, m_begun = false, m_still = false, m_broken = false, m_settled = false, m_notified = false, m_countNext = false;
 };
 

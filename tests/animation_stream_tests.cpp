@@ -19,6 +19,7 @@ using detail::AnimationTestHooks;
 
 namespace {
 constexpr int kDeadline = 20000, kPictures = 100, kColumns = 20, kRows = 5;
+constexpr qint64 kKept = 40 * 10 * 4 + detail::kPictureCost; // what one of the small pictures takes
 constexpr QSize kCell(2, 2), kLargeCell(96, 216); // the canvas has 40 x 10, or 1920 x 1080 pixels
 
 int delayOf(int number) { return 20 + number % 3 * 10; }
@@ -166,6 +167,20 @@ QByteArray apng() {
     return file.first(33) + part("acTL", be(2, 4) + be(0, 4)) + control(0) + file.mid(33, data + 12 + size - 33) + control(1) + part("fdAT", be(2, 4) + pixels) + part("IEND", {});
 }
 
+// The read of this picture doesn't return until it gets back.
+struct Stall {
+    static inline std::atomic<int> at{-1}, stuck{0};
+    static inline QSemaphore back;
+    explicit Stall(int number) { at = number; }
+    static void before(int number) {
+        int expected = number;
+        if (number < 0 || !at.compare_exchange_strong(expected, -1)) return;
+        ++stuck;
+        back.acquire();
+        --stuck;
+    }
+};
+
 // What the worker does. While it is held, each picture needs a permit, and so does counting them if that is held too.
 struct Reads {
     static inline std::atomic<bool> held{false}, countHeld{false};
@@ -174,6 +189,7 @@ struct Reads {
     static void before(int number) {
         if (++now > 1) ++together;
         if (QThread::currentThread() == QCoreApplication::instance()->thread()) ++onInterface;
+        Stall::before(number);
         while ((number < 0 ? countHeld : held) && !permits.tryAcquire(1, 20)) {}
         if (number >= 0) ++all;
         --now;
@@ -227,9 +243,21 @@ private slots:
     void stepsAndJumps();
     void readsAgainOnlyWhatDoesNotFit_data();
     void readsAgainOnlyWhatDoesNotFit();
-    void oneAnimationGetsMore();
+    void neverTwoAtOnce();
+    void largePictures_data();
+    void largePictures();
+    void manyTinyPictures();
+    void longestDelays();
+    void standsStillUnseen();
+    void keepsTheRestOfTheTime();
+    void opensUnseen();
+    void stalledReadIsLeftBehind();
+    void stalledReadWhileStepping();
+    void stalledReadsHaveALimit();
+    void endsDuringAStalledRead();
     void memoryByPc_data();
     void memoryByPc();
+    void memoryOfAContainer();
     void quickStepsAreNotLost();
     void firstPictureComesFirst();
     void slowReaderIsWaitedFor();
@@ -241,7 +269,10 @@ private slots:
     void damagedPictureIsPassedOver();
     void stills_data();
     void stills();
+    void fileCanBeReplaced_data();
     void fileCanBeReplaced();
+    void errorInTheMiddle();
+    void readsEndEarly();
     void countsLikeTheReader();
     void largeAnimation();
 
@@ -262,6 +293,7 @@ void AnimationStreamTests::initTestCase() {
 
 void AnimationStreamTests::init() {
     AnimationTestHooks::mostBytes = 0;
+    AnimationTestHooks::patience = 1000;
     AnimationTestHooks::memoryLimit = AnimationTestHooks::wholeLimit = 0;
     Reads::all = Reads::together = Reads::onInterface = 0;
 }
@@ -269,6 +301,7 @@ void AnimationStreamTests::init() {
 void AnimationStreamTests::cleanup() {
     QCOMPARE(int(Reads::onInterface), 0);
     QCOMPARE(int(Reads::together), 0);
+    Stall::back.release(Stall::stuck); // after a failure
 }
 
 QString AnimationStreamTests::write(const QString& name, const QByteArray& bytes) {
@@ -289,7 +322,7 @@ void AnimationStreamTests::playsEveryPicture_data() { formats({0, 10, 1}); }
 void AnimationStreamTests::playsEveryPicture() {
     QFETCH(QString, format);
     QFETCH(int, room);
-    const qint64 limit = room * 40 * 10 * 4;
+    const qint64 limit = room * kKept;
     AnimationTestHooks::memoryLimit = limit;
     AnimationController controller;
     Shown shown(controller);
@@ -310,8 +343,8 @@ void AnimationStreamTests::playsEveryPicture() {
         QCOMPARE(controller.frameImage().colorSpace(), QColorSpace(QColorSpace::SRgb));
         QCOMPARE(shown.problem(kPictures), QString());
     }
-    const qint64 picture = controller.frameImage().sizeInBytes(), most = AnimationTestHooks::mostBytes;
-    if (room) QVERIFY2(most > 0 && most <= qMax(limit, 3 * picture), qPrintable(QStringLiteral("%1 pictures kept").arg(double(most) / picture)));
+    const qint64 most = AnimationTestHooks::mostBytes;
+    if (room) QVERIFY2(most > 0 && most <= qMax(limit, 2 * kKept), qPrintable(QStringLiteral("%1 pictures kept").arg(double(most) / kKept)));
     else QCOMPARE(int(Reads::all), kPictures); // once each
 }
 
@@ -320,7 +353,7 @@ void AnimationStreamTests::stepsAndJumps_data() { formats({0, 40, 10, 1}); }
 void AnimationStreamTests::stepsAndJumps() {
     QFETCH(QString, format);
     QFETCH(int, room);
-    AnimationTestHooks::memoryLimit = room * 40 * 10 * 4;
+    AnimationTestHooks::memoryLimit = room * kKept;
     AnimationController controller;
     controller.load(m_files[format], 1);
     UNTIL(controller.frameCount() == kPictures);
@@ -370,24 +403,23 @@ void AnimationStreamTests::readsAgainOnlyWhatDoesNotFit_data() {
 // The window has room for 10. An animation that fits as a whole grows in memory as it plays and is read once.
 void AnimationStreamTests::readsAgainOnlyWhatDoesNotFit() {
     QFETCH(int, whole);
-    const qint64 picture = 40 * 10 * 4;
-    AnimationTestHooks::memoryLimit = 10 * picture;
-    AnimationTestHooks::wholeLimit = whole * picture;
+    AnimationTestHooks::memoryLimit = 10 * kKept;
+    AnimationTestHooks::wholeLimit = whole * kKept;
     AnimationController controller;
     Shown shown(controller);
     controller.setSpeed(4);
     controller.load(m_files["gif"], 1);
-    UNTIL(shown.entries.size() == 20);
-    QVERIFY(Reads::all < 40); // no more ahead than otherwise
+    UNTIL(shown.entries.size() >= 20);
+    QVERIFY(Reads::all <= shown.entries.size() + 11); // no more ahead than otherwise
     UNTIL(shown.entries.size() > (whole < kPictures ? 2 * kPictures : kPictures + 15));
     QCOMPARE(shown.problem(kPictures), QString());
     if (whole < kPictures) {
         QVERIFY(Reads::all > 2 * kPictures);
-        QVERIFY(AnimationTestHooks::mostBytes <= 10 * picture);
+        QCOMPARE(qint64(AnimationTestHooks::mostBytes), 10 * kKept);
         return;
     }
     QCOMPARE(int(Reads::all), kPictures);
-    QCOMPARE(qint64(AnimationTestHooks::mostBytes), kPictures * picture);
+    QCOMPARE(qint64(AnimationTestHooks::mostBytes), kPictures * kKept);
     for (const int n : {70, 3, 99, 50, 0}) { // each is there at once
         controller.jumpToFrame(n);
         QVERIFY(shows(controller, n));
@@ -395,29 +427,254 @@ void AnimationStreamTests::readsAgainOnlyWhatDoesNotFit() {
     QCOMPARE(int(Reads::all), kPictures);
 }
 
-// Of two windows, one gets the memory for a whole animation, and the other when the first has given it back.
-void AnimationStreamTests::oneAnimationGetsMore() {
-    AnimationTestHooks::memoryLimit = 10 * 40 * 10 * 4;
-    AnimationTestHooks::wholeLimit = kPictures * 40 * 10 * 4;
-    const auto keepsAll = [&](AnimationController& controller) -> std::optional<bool> {
-        controller.clear();
+// The old pictures are freed before the first new one is read, also if the new file was opened while the old one was read.
+void AnimationStreamTests::neverTwoAtOnce() {
+    AnimationTestHooks::memoryLimit = kPictures * kKept;
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    for (int round = 0; round < 13; ++round) {
+        loaded.clear();
+        const int reads = Reads::all;
+        controller.load(m_files[round % 2 ? "gif" : "webp"], 1);
+        if (round % 3) UNTIL(loaded.count() == 1);
+        else UNTIL(Reads::all >= reads + 60);
+    }
+    UNTIL(loaded.count() == 1);
+    QCOMPARE(qint64(AnimationTestHooks::keptBytes), kPictures * kKept);
+    QCOMPARE(qint64(AnimationTestHooks::mostBytes), kPictures * kKept);
+    controller.clear();
+    UNTIL(AnimationTestHooks::keptBytes == 0);
+}
+
+void AnimationStreamTests::largePictures_data() {
+    QTest::addColumn<qint64>("limit");
+    QTest::addColumn<int>("kept");
+    QTest::newRow("two fit") << 2 * kKept << 3;
+    QTest::newRow("one fits") << kKept << 2;
+    QTest::newRow("not even one fits") << kKept - 1 << 1;
+}
+
+// Fewer of them are kept, and all are still played.
+void AnimationStreamTests::largePictures() {
+    QFETCH(qint64, limit);
+    QFETCH(int, kept);
+    AnimationTestHooks::memoryLimit = limit;
+    AnimationController controller;
+    Shown shown(controller);
+    controller.setSpeed(4);
+    controller.load(m_files["gif"], 1);
+    UNTIL(shown.entries.size() > kPictures + 5);
+    QCOMPARE(shown.problem(kPictures), QString());
+    QCOMPARE(qint64(AnimationTestHooks::mostBytes), kept * kKept);
+}
+
+// 100000 pictures of 1 x 1 pixels: only so many are kept, and one more shown costs no more than in a short animation.
+void AnimationStreamTests::manyTinyPictures() {
+    constexpr int count = 100000, first = 50, last = 250;
+    constexpr int most = detail::AnimationStream::kMostPictures;
+    QByteArray bytes("GIF89a\1\0\1\0\x80\0\0\0\0\0\xFF\xFF\xFF", 19);
+    const QByteArray picture("\x21\xF9\x04\0\2\0\0\0,\0\0\0\0\1\0\1\0\0\2\2\x44\1\0", 23);
+    bytes += picture.repeated(count) + ';';
+    AnimationTestHooks::wholeLimit = AnimationTestHooks::memoryLimit = qint64(1) << 28;
+    AnimationController controller;
+    int shown = 0, reads = 0;
+    qint64 looked = 0;
+    connect(&controller, &AnimationController::frameImageChanged, &controller, [&] {
+        if (controller.isActive() && ++shown == first) {
+            reads = Reads::all;
+            looked = AnimationTestHooks::looked;
+        }
+    });
+    controller.setSpeed(4);
+    controller.load(write("tiny.gif", bytes), 1);
+    UNTIL(controller.frameCount() == count);
+    UNTIL(shown >= last);
+    controller.pause();
+    QCOMPARE(controller.currentFrame(), shown - 1);
+    const qint64 steps = Reads::all - reads + shown - first;
+    QVERIFY2(AnimationTestHooks::looked - looked < 60 * steps, qPrintable(QString::number(double(AnimationTestHooks::looked - looked) / steps)));
+    QVERIFY(Reads::all <= shown + most);
+    QVERIFY(AnimationTestHooks::mostBytes <= most * (4 + detail::kPictureCost));
+    controller.jumpToFrame(5000);
+    UNTIL(controller.currentFrame() == 5000);
+}
+
+// Delays of a WebP file can be hours. Together they are more than an int holds.
+void AnimationStreamTests::longestDelays() {
+    QByteArray bytes = webp(5);
+    for (qsizetype at = 0; (at = bytes.indexOf("ANMF", at)) >= 0; at += 4) bytes.replace(at + 8 + 12, 3, QByteArray(3, '\xFF'));
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(write("hours.webp", bytes), 1);
+    UNTIL(loaded.count() == 1);
+    QCOMPARE(controller.currentDelayMs(), 0xFFFFFF);
+    QVERIFY(controller.isPlaying() && shows(controller, 0));
+    controller.nextFrame();
+    QVERIFY(shows(controller, 1));
+}
+
+// Nobody sees the animation: nothing is read or shown, and then it goes on with the next picture.
+void AnimationStreamTests::standsStillUnseen() {
+    AnimationTestHooks::memoryLimit = 10 * kKept; // never done with reading
+    AnimationController controller;
+    Shown shown(controller);
+    QSignalSpy changed(&controller, &AnimationController::visibleChanged), playing(&controller, &AnimationController::playingChanged);
+    controller.setSpeed(4);
+    controller.load(m_files["gif"], 1);
+    for (int round = 1; round <= 3; ++round) {
+        UNTIL(shown.entries.size() > round * 45);
+        controller.setVisible(false);
+        const int reads = Reads::all;
+        const qsizetype entries = shown.entries.size();
+        QVERIFY(!QTest::qWaitFor([&] { return Reads::all > reads + 1 || shown.entries.size() > entries; }, 300)); // sleep-ok: nothing may happen
+        QCOMPARE(int(Reads::now), 0);
+        QVERIFY(controller.isPlaying());
+        controller.setVisible(true);
+    }
+    UNTIL(shown.entries.size() > kPictures + 60);
+    QCOMPARE(shown.problem(kPictures), QString());
+    QCOMPARE(changed.count(), 6);
+    QCOMPARE(playing.count(), 1);
+}
+
+// The time that a picture is unseen doesn't count.
+void AnimationStreamTests::keepsTheRestOfTheTime() {
+    AnimationController controller;
+    controller.setSpeed(0.1);
+    QElapsedTimer seen;
+    qint64 rest = -1;
+    connect(&controller, &AnimationController::currentFrameChanged, &controller, [&] {
+        if (controller.currentFrame() == 1) controller.setVisible(false); // 300 ms are left
+        if (controller.currentFrame() == 2) rest = seen.elapsed();
+    });
+    controller.load(m_files["gif"], 1);
+    UNTIL(controller.currentFrame() == 1);
+    QVERIFY(!QTest::qWaitFor([&] { return controller.currentFrame() != 1; }, 400)); // sleep-ok: nothing may happen
+    seen.start();
+    controller.setVisible(true);
+    UNTIL(rest >= 0);
+    QVERIFY2(rest >= 250, qPrintable(QString::number(rest)));
+}
+
+void AnimationStreamTests::opensUnseen() {
+    AnimationController controller;
+    Shown shown(controller);
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.setVisible(false);
+    controller.setSpeed(4);
+    controller.load(m_files["gif"], 1);
+    QVERIFY(!QTest::qWaitFor([&] { return Reads::all > 0 || controller.isActive() || loaded.count() > 0; }, 300)); // sleep-ok: nothing may happen
+    controller.setVisible(true);
+    UNTIL(shown.entries.size() > 5);
+    // Hidden while the worker still reads: that isn't the end of reading.
+    controller.setVisible(false);
+    {
+        Held held;
+        controller.load(m_files["webp"], 1);
+        controller.setVisible(true);
+        Reads::permits.release(2);
+        UNTIL(int(Reads::now) == 1 && controller.isActive());
+        loaded.clear();
+        controller.setVisible(false);
+        Reads::permits.release(1);
+        UNTIL(int(Reads::now) == 0);
+        QVERIFY(!QTest::qWaitFor([&] { return loaded.count() > 0 || controller.currentFrame() > 0; }, 300)); // sleep-ok: nothing may happen
+        shown.entries.clear();
+        controller.setVisible(true);
+        // Three pictures of 20, 30 and 40 ms aren't enough to start with.
+        QVERIFY(!QTest::qWaitFor([&] { return loaded.count() > 0 || controller.currentFrame() > 0; }, 300)); // sleep-ok: nothing may happen
+    }
+    UNTIL(loaded.count() == 1);
+    UNTIL(shown.entries.size() > kPictures);
+    QCOMPARE(shown.problem(kPictures), QString());
+}
+
+// A read that doesn't return keeps its thread, but not the next file, nor the memory of its own.
+void AnimationStreamTests::stalledReadIsLeftBehind() {
+    AnimationTestHooks::memoryLimit = kPictures * kKept;
+    AnimationController controller;
+    controller.setSpeed(4);
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    Stall stall(60);
+    controller.load(m_files["gif"], 1);
+    UNTIL(int(Stall::stuck) == 1);
+    controller.load(m_files["webp"], 2);
+    controller.load(m_files["tiff"], 3);
+    controller.load(m_files["webp"], 4);
+    UNTIL(loaded.count() == 1);
+    QCOMPARE(loaded[0][0].toULongLong(), 4ULL);
+    QCOMPARE(detail::AnimationThread::left(), 1);
+    QCOMPARE(qint64(AnimationTestHooks::mostBytes), kPictures * kKept);
+    Shown shown(controller);
+    controller.load(m_files["gif"], 5); // now without a wait: there is a new thread
+    UNTIL(loaded.count() == 2);
+    QCOMPARE(int(Stall::stuck), 1);
+    Stall::back.release(); // its picture comes too late
+    UNTIL(detail::AnimationThread::left() == 0);
+    UNTIL(shown.entries.size() > kPictures);
+    QCOMPARE(shown.problem(kPictures), QString());
+    QCOMPARE(qint64(AnimationTestHooks::keptBytes), kPictures * kKept);
+    QCOMPARE(qint64(AnimationTestHooks::mostBytes), kPictures * kKept);
+    QCOMPARE(loaded.count(), 2);
+    Reads::together = 0; // these were two threads
+}
+
+// Also while one file after the other is opened.
+void AnimationStreamTests::stalledReadWhileStepping() {
+    AnimationController controller;
+    Stall stall(3);
+    controller.load(m_files["gif"], 1);
+    UNTIL(int(Stall::stuck) == 1);
+    int files = 0;
+    UNTIL([&] {
+        controller.load(m_files[++files % 2 ? "webp" : "gif"], 1);
+        return detail::AnimationThread::left() == 1;
+    }());
+    QVERIFY(files > 10);
+    UNTIL(controller.isActive());
+    Stall::back.release();
+    UNTIL(detail::AnimationThread::left() == 0);
+    Reads::together = 0;
+}
+
+// If too many are left behind, the next file waits until one of them returns.
+void AnimationStreamTests::stalledReadsHaveALimit() {
+    constexpr int most = detail::AnimationThread::kMostLeft;
+    AnimationTestHooks::patience = 100;
+    AnimationController controller;
+    controller.setSpeed(4);
+    for (int n = 0; n <= most; ++n) {
+        QCOMPARE(detail::AnimationThread::left(), qMax(0, n - 1));
+        Stall::at = 0;
         controller.load(m_files["gif"], 1);
-        if (!QTest::qWaitFor([&] { return controller.frameCount() == kPictures; }, kDeadline)) return std::nullopt;
-        controller.pause();
-        controller.jumpToFrame(kPictures - 1);
-        if (!QTest::qWaitFor([&] { return shows(controller, kPictures - 1); }, kDeadline)) return std::nullopt;
-        const int earlier = 40;
-        controller.jumpToFrame(earlier);
-        const bool there = controller.currentFrame() == earlier;
-        if (!QTest::qWaitFor([&] { return shows(controller, earlier); }, kDeadline)) return std::nullopt;
-        return there;
-    };
-    AnimationController first, second;
-    QCOMPARE(keepsAll(first), true);
-    QCOMPARE(keepsAll(second), false);
-    QCOMPARE(keepsAll(first), true); // another file in the same window
-    first.clear();
-    UNTIL(keepsAll(second) == true);
+        UNTIL(int(Stall::stuck) == n + 1);
+    }
+    controller.load(m_files["webp"], 1);
+    const auto more = [&] { return controller.isActive() || detail::AnimationThread::left() > most; };
+    QVERIFY(!QTest::qWaitFor(more, 700)); // sleep-ok: nothing may happen
+    QCOMPARE(detail::AnimationThread::left(), most);
+    Shown shown(controller);
+    Stall::back.release();
+    UNTIL(shown.entries.size() > 5);
+    QCOMPARE(shown.problem(kPictures), QString());
+    Stall::back.release(most);
+    UNTIL(detail::AnimationThread::left() == 0);
+    Reads::together = 0;
+}
+
+// The controller ends while the read goes on, and hears nothing more of it.
+void AnimationStreamTests::endsDuringAStalledRead() {
+    Stall stall(3);
+    {
+        AnimationController controller;
+        controller.load(m_files["gif"], 1);
+        UNTIL(int(Stall::stuck) == 1);
+    }
+    QCOMPARE(int(Stall::stuck), 1);
+    QCOMPARE(detail::AnimationThread::left(), 1);
+    Stall::back.release();
+    UNTIL(detail::AnimationThread::left() == 0);
+    QCOMPARE(qint64(AnimationTestHooks::keptBytes), 0);
 }
 
 void AnimationStreamTests::memoryByPc_data() {
@@ -450,8 +707,14 @@ void AnimationStreamTests::memoryByPc() {
     QCOMPARE(memory.whole, qint64(whole) << 20);
 }
 
+void AnimationStreamTests::memoryOfAContainer() {
+    QCOMPARE(detail::memoryLimitIn(write("memory", "536870912\n")), quint64(536870912));
+    QCOMPARE(detail::memoryLimitIn(write("memory", "max\n")), quint64(0));
+    QCOMPARE(detail::memoryLimitIn(m_folder.filePath("none")), quint64(0));
+}
+
 void AnimationStreamTests::quickStepsAreNotLost() {
-    AnimationTestHooks::memoryLimit = 10 * 40 * 10 * 4;
+    AnimationTestHooks::memoryLimit = 10 * kKept;
     AnimationController controller;
     controller.load(m_files["gif"], 1);
     UNTIL(controller.frameCount() == kPictures);
@@ -502,6 +765,7 @@ void AnimationStreamTests::slowReaderIsWaitedFor() {
     UNTIL(int(Reads::now) == 1);
     UNTIL(int(Reads::all) == 4);
     QCOMPARE(controller.currentFrame(), 0);
+    QVERIFY(!QTest::qWaitFor([&] { return controller.currentFrame() != 0; }, 300)); // sleep-ok: four pictures of 110 ms aren't enough to start with
     int ready = 20;
     Reads::permits.release(ready - 4);
     for (; ready < 40; ++ready) {
@@ -519,7 +783,7 @@ void AnimationStreamTests::slowReaderIsWaitedFor() {
 }
 
 void AnimationStreamTests::otherPhotoInTheMiddle() {
-    AnimationTestHooks::memoryLimit = 10 * 40 * 10 * 4;
+    AnimationTestHooks::memoryLimit = 10 * kKept;
     const QString other = write("other.gif", gif(7));
     AnimationController controller;
     controller.setSpeed(4);
@@ -565,7 +829,7 @@ void AnimationStreamTests::endsWhileReading() {
 }
 
 void AnimationStreamTests::stopsAtTheEndWithoutLoop() {
-    AnimationTestHooks::memoryLimit = 10 * 40 * 10 * 4;
+    AnimationTestHooks::memoryLimit = 10 * kKept;
     AnimationController controller;
     controller.setLoop(false);
     controller.setSpeed(4);
@@ -665,10 +929,18 @@ void AnimationStreamTests::stills() {
     QCOMPARE(int(Reads::all), 0);
 }
 
+void AnimationStreamTests::fileCanBeReplaced_data() {
+    QTest::addColumn<bool>("sameSize");
+    QTest::newRow("larger") << false;
+    QTest::newRow("same size, another time") << true;
+}
+
 // While nothing is read, other programs can replace the file. The pictures of the new one never mix with the old ones.
 void AnimationStreamTests::fileCanBeReplaced() {
-    AnimationTestHooks::memoryLimit = 10 * 40 * 10 * 4;
-    const QString path = write("replaced.gif", gif(kPictures));
+    QFETCH(bool, sameSize);
+    AnimationTestHooks::memoryLimit = 10 * kKept;
+    const QByteArray old = gif(kPictures);
+    const QString path = write("replaced.gif", old);
     AnimationController controller;
     QSignalSpy loaded(&controller, &AnimationController::loaded);
     controller.load(path, 1);
@@ -678,20 +950,62 @@ void AnimationStreamTests::fileCanBeReplaced() {
     UNTIL(shows(controller, 30));
     UNTIL([&] {
         QSaveFile file(path);
-        const QByteArray bytes = gif(kPictures, {4, 2}); // larger, so that only its time and size tell
+        const QByteArray bytes = sameSize ? old : gif(kPictures, {4, 2});
         return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
     }());
+    if (sameSize) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTime().addSecs(100), QFileDevice::FileModificationTime));
+    }
     controller.jumpToFrame(5); // not kept any more
     QVERIFY(shows(controller, 30));
     controller.play(); // as far as there are pictures of the old file
     UNTIL(!controller.isPlaying());
-    QVERIFY(controller.currentFrame() >= 30 && shows(controller, controller.currentFrame()));
+    QVERIFY2(controller.currentFrame() >= 30 && controller.currentFrame() < 50 && shows(controller, controller.currentFrame()), qPrintable(QString::number(controller.currentFrame())));
     QCOMPARE(controller.frameImage().size(), QSize(40, 10));
+    QCOMPARE(controller.frameCount(), kPictures); // the end of reading isn't the end of the animation
     controller.load(path, 2);
     UNTIL(loaded.count() == 2);
-    QCOMPARE(controller.frameImage().size(), QSize(80, 10));
+    QCOMPARE(controller.frameImage().size(), QSize(sameSize ? 40 : 80, 10));
     // It can be deleted while it plays, too.
     QVERIFY(QFile::remove(path));
+}
+
+// A read error isn't the end of the file: the reader gets no more either way, but the animation isn't shorter now.
+void AnimationStreamTests::errorInTheMiddle() {
+    const QByteArray bytes = gif(18, kLargeCell / 4, true); // more than is buffered
+    const QString path = write("error.gif", bytes);
+    std::atomic<bool> stop{false};
+    detail::AnimationFile file(path, stop);
+    std::optional<detail::AnimationFile::Identity> identity;
+    QVERIFY(file.start(identity));
+    QVERIFY(file.seek(bytes.size() - 5));
+    QCOMPARE(file.read(5).size(), 5);
+    QVERIFY(file.read(5).isEmpty());
+    QVERIFY(!file.failed()); // the end
+    QVERIFY(file.seek(0));
+    QCOMPARE(file.read(10), bytes.first(10));
+    file.release();
+    QVERIFY(QFile::resize(path, bytes.size() / 2));
+    QVERIFY(file.seek(bytes.size() / 4));
+    QVERIFY(file.read(bytes.size() / 8).isEmpty());
+    QVERIFY(file.failed());
+}
+
+// Once the animation is closed, the reader gets nothing more, however much it still wants.
+void AnimationStreamTests::readsEndEarly() {
+    const QByteArray bytes = gif(18, kLargeCell / 4, true);
+    std::atomic<bool> stop{false};
+    detail::AnimationFile file(write("early.gif", bytes), stop);
+    std::optional<detail::AnimationFile::Identity> identity;
+    QVERIFY(file.start(identity));
+    QImageReader reader(&file, "gif");
+    QVERIFY(!reader.read().isNull());
+    QVERIFY(file.pos() < bytes.size() / 2);
+    stop = true;
+    QVERIFY(file.seek(bytes.size() / 2)); // past what is buffered
+    QVERIFY(file.read(1000).isEmpty());
+    QVERIFY(file.failed());
 }
 
 // The count from the block headers is the reader's own, for whole, cut and damaged files.
