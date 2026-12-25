@@ -2098,7 +2098,7 @@ tasks:
     pr: 85
   - id: GIF-CLEAR-PIXELS
     title: "Uncovered areas of a GIF have one defined colour"
-    state: "implementing"
+    state: "done"
     wave: 3
     owner: "track"
     branch: "claude/gif-clear-pixels"
@@ -2106,6 +2106,7 @@ tasks:
     requirements: ["FMT-02"]
     outcome: "The area that a small first frame leaves free has one defined value in still pictures, thumbnails and animations."
     acceptance: "Generated GIF files with and without transparency, failing on the base; cost per frame measured. Fresh review and a full gate."
+    state_note: "Landed with integration batch 15 (PR 117). Reviews: docs/verification/GIF-CLEAR-PIXELS-REVIEW.md and -REVIEW-R2.md."
     pr: 113
   # ---------------------------------------------------------------- Wave 5
   - id: COPY-DURABLE
