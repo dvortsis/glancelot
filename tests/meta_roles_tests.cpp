@@ -14,6 +14,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtConcurrent/QtConcurrentRun>
+#include <limits>
 #include <QtTest>
 #include <chrono>
 
@@ -553,11 +554,14 @@ private slots:
         ReadGate gate(false);
         Grid grid(folder.path, "name"); QVERIFY(grid.settle());
         QSignalSpy changes(&grid.model, &QAbstractItemModel::dataChanged);
-        grid.model.requestMetadata(-10, 5000); // around 2495: nothing of this folder
+        grid.model.requestMetadata(700, 5000); // nothing of this folder
         QCOMPARE(states(grid.model).count("pending"), 0);
-        grid.model.requestMetadata(0, 599);
-        QCOMPARE(states(grid.model).count("pending"), DirectoryEntryModel::kMaxMetadataWindow);
-        QCOMPARE(state(grid.model, 43), QString("unrequested")); QCOMPARE(state(grid.model, 44), QString("pending")); QCOMPARE(state(grid.model, 555), QString("pending")); QCOMPARE(state(grid.model, 556), QString("unrequested"));
+        const int far = std::numeric_limits<int>::max();
+        for (const auto& [first, last] : {std::pair(0, 599), std::pair(-10, 5000), std::pair(-far, far)}) {
+            grid.model.requestMetadata(700, 5000); grid.model.requestMetadata(first, last);
+            QCOMPARE(states(grid.model).count("pending"), DirectoryEntryModel::kMaxMetadataWindow);
+            QCOMPARE(state(grid.model, 43), QString("unrequested")); QCOMPARE(state(grid.model, 44), QString("pending")); QCOMPARE(state(grid.model, 555), QString("pending")); QCOMPARE(state(grid.model, 556), QString("unrequested"));
+        }
         // A storm: only the newest window is wanted.
         QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
         for (int i = 0; i < 50; ++i) grid.model.requestMetadata(i * 10, i * 10 + 39);
@@ -661,6 +665,17 @@ private slots:
         QVERIFY(grid.settle()); grid.model.refresh(); QVERIFY(grid.settle()); QVERIFY(!grid.model.metadataPartial());
         grid.model.requestAllMetadata(); QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait);
         QVERIFY(!grid.model.metadataPartial()); QCOMPARE(states(grid.model).count("ready"), 6); QCOMPARE(gate.reads(), 6);
+    }
+    void aFilterReadsThePhotosItShows() {
+        const Folder folder;
+        ReadGate gate;
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        grid.model.setFilter("p1"); grid.model.requestMetadata(0, 5);
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model), QStringList{"ready"}, kWait);
+        grid.model.setFilter("p2"); // as many photos, so the view asks for nothing
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model), QStringList{"ready"}, kWait);
+        QCOMPARE(gate.reads(), 2);
+        grid.model.clearFilter(); QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait);
     }
     void aKeyPassIncludesFilteredRows() {
         const Folder folder;
