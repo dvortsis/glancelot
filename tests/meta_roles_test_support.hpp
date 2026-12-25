@@ -81,7 +81,7 @@ class ReadGate {
 public:
     explicit ReadGate(bool open = true, int folderFiles = glancelot::kFolderKeyFiles, int folderMs = glancelot::kFolderKeyMs, int overdueMs = 600000, std::function<QString(const QString&)> drive = {}) {
         state_->open = open;
-        glancelot::detail::setMetaReadSeam({[state = state_](const QString& path) {
+        seam_ = {[state = state_](const QString& path) {
             std::unique_lock lock(state->mutex);
             state->paths << path;
             if (state->onRead) state->onRead(path);
@@ -89,8 +89,10 @@ public:
             state->changed.wait(lock, [&] { return state->open || state->allowed > 0 || state->allowedIn.value(folder) > 0; });
             if (state->open) return;
             if (state->allowedIn.value(folder) > 0) --state->allowedIn[folder]; else --state->allowed;
-        }, folderFiles, folderMs, overdueMs, std::move(drive)});
+        }, folderFiles, folderMs, overdueMs, 150, std::move(drive)};
+        glancelot::detail::setMetaReadSeam(seam_);
     }
+    void change(const std::function<void(glancelot::detail::MetaReadSeam&)>& limits) { limits(seam_); glancelot::detail::setMetaReadSeam(seam_); }
     ~ReadGate() { open(); glancelot::detail::setMetaReadSeam({}); }
     void open() { set([&] { state_->open = true; }); }
     void close() { set([&] { state_->open = false; state_->allowed = 0; }); }
@@ -107,6 +109,7 @@ private:
         bool open{true}; int allowed{}; QHash<QString, int> allowedIn; QStringList paths; std::function<void(const QString&)> onRead;
     };
     template <class Change> void set(Change change) { { const std::scoped_lock lock(state_->mutex); change(); } state_->changed.notify_all(); }
+    glancelot::detail::MetaReadSeam seam_;
     std::shared_ptr<State> state_ = std::make_shared<State>();
 };
 }

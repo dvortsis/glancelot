@@ -113,7 +113,8 @@ struct MetaReadSeam {
     std::function<void(const QString& path)> beforeRead; // on the worker, before a file is opened
     int folderFiles{kFolderKeyFiles}, folderMs{kFolderKeyMs};
     int overdueMs{2000}; // a read that takes this long doesn't hold up the others
-    std::function<QString(const QString& path)> drive; // instead of the drive that the path names
+    int graceMs{150};    // a folder that is read this fast is not cut short by a key
+    std::function<QString(const QString& path)> drive{}; // instead of the drive that the path names
 };
 void setMetaReadSeam(MetaReadSeam seam);
 void forgetSortKeys(); // every folder's record

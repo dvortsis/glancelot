@@ -255,6 +255,10 @@ Decided by the lead after a measurement: on an SSD, files that were never opened
 9. `setSort` and `setIncludeHidden` don't stop the window's reads. Results are found by path and revision, so an old one can't land on a wrong row. Leaving the folder, hiding the grid and a newer window do stop them.
 10. **A hung read** gives its scheduler slot back after 2 s. A drive with two such reads gets no more until one returns; other drives go on.
 
+Added on 2026-12-25, after the second review:
+
+11. **Headers are read in natural name order**, whoever lists the folder and however the file system orders it. So the photos that a partial order knows are the first by name, in the grid and in traversal alike.
+12. **The GUI thread never waits for a listing.** What it says to a folder's record (a lease, F5, a key press) goes past the lock under which 100,000 photos are gone through, and large records are freed on a worker.
 ## Not covered
 
 - Writing ratings, labels or picks (C1, C2), and sidecar parsing rules (C1 implements the overlay).

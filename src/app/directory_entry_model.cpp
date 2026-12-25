@@ -743,12 +743,14 @@ struct DirectoryEntryModel::Private {
         if (rows.empty() && rawListing.rows.empty()) { endProvisional(); return; }
         q->beginResetModel();
         endProvisional();
-        rows.clear();
-        index.clear();
-        rawListing.rows.clear();
-        rawListing.index.clear();
+        // Freeing 100,000 rows takes several frames, so a worker does it.
+        struct Rows { std::vector<Row> rows, raw; QHash<QString, int> index, rawIndex; };
+        auto old = std::make_shared<Rows>();
+        old->rows.swap(rows); old->raw.swap(rawListing.rows);
+        old->index.swap(index); old->rawIndex.swap(rawListing.index);
         q->endResetModel();
         emit q->countChanged();
+        if (old->raw.size() > 1000) QThreadPool::globalInstance()->start([old = std::move(old)]() mutable { old.reset(); });
     }
     void changedRows(const QSet<QString>& keys, const QList<int>& roles) {
         int first = -1, last = -1, n = 0;
