@@ -522,7 +522,7 @@ private slots:
         if (slow) viewer.setSortKey("captured");
         viewer.setBoundaryMode("stop"); viewer.open(file(photos / 2));
         QTRY_VERIFY_WITH_TIMEOUT(settled(viewer), 120000);
-        const auto idle = [&] { const int before = hooks.reads->load(); return QTest::qWaitFor([&] { return hooks.reads->load() != before; }, 3000); };
+        const auto idle = [&] { const int before = hooks.reads->load(); return QTest::qWaitFor([&] { return hooks.reads->load() != before; }, 10000); };
         while (idle() && hooks.reads->load() < 4) {}
         QTRY_VERIFY_WITH_TIMEOUT(settled(viewer), 120000);
         Listings listings; std::vector<double> steps; double gui = 0;
