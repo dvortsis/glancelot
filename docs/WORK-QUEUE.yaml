@@ -1275,7 +1275,7 @@ tasks:
   - id: A2
     title: META-ROLES core (F042 core)
     owner: lead
-    state: "implementing"
+    state: "review"
     branch: "claude/a2"
     depends: ["A1", "PHASE2-CONTRACTS"]
     brief_notes: "See R3-N9 in docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md."
