@@ -117,7 +117,8 @@ struct DirectoryEntryModel::Private {
         tuning = directory_scan::testSeam.tuning; enumerator = directory_scan::testSeam.enumerator; beforeProbes = directory_scan::testSeam.beforeProbes;
         beforeDryCheck = directory_scan::testSeam.beforeDryCheck;
 #endif
-        metaPool->setMaxThreadCount(2); // the window and the key pass; one header is read at a time in any case
+        // The window and the key pass, and room for reads that hang: two at most for each dead drive. Otherwise they run in turn.
+        metaPool->setMaxThreadCount(8);
         metaTimer.setInterval(kMetaTickMs);
         QObject::connect(&metaTimer, &QTimer::timeout, q, [this] { publishMetadata(); });
         drainTimer.setInterval(kDrainIntervalMs);

@@ -110,7 +110,8 @@ void readXmp(const Bytes& packet, Found& found) {
     }
 }
 // One EXIF or TIFF block. `whole` is false if the read limit cut it, and then what is out of reach is unknown, not damaged.
-void readTiff(Bytes tiff, bool whole, Found& found) {
+// `picture`: the block is the file itself, so its size tags are the picture's. Inside another format they are often out of date.
+void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
     if (tiff.startsWith("II*\0", 4)) tiff.little = true;
     else if (!tiff.startsWith("MM\0*", 4)) return;
     const auto outOfReach = [&] { found.damaged = found.damaged || whole; };
@@ -138,8 +139,8 @@ void readTiff(Bytes tiff, bool whole, Found& found) {
             if (!tiff.has(entry, 12)) { outOfReach(); break; }
             const auto tag = tiff.u16(entry);
             if (!inExif) {
-                if (tag == 0x0100) found.width = number(entry);
-                else if (tag == 0x0101) found.height = number(entry);
+                if (picture && tag == 0x0100) found.width = number(entry);
+                else if (picture && tag == 0x0101) found.height = number(entry);
                 else if (tag == 0x0112) found.orientation = int(number(entry));
                 else if (tag == 0x02BC) readXmp(value(entry, 1), found);
                 else if (tag == 0x4746 && tiff.u16(entry + 2) == 3) found.exifRating = ratingFrom(std::int16_t(tiff.u16(entry + 8)));
@@ -171,7 +172,7 @@ void readJpeg(const Bytes& file, qint64 fileSize, Found& found) {
         if (length < 2 || length > fileSize - at - 2) { found.damaged = true; return; }
         const bool whole = file.has(at + 2, length);
         const Bytes payload = file.part(at + 4, whole ? length - 2 : file.size - at - 4);
-        if (marker == 0xE1 && payload.startsWith("Exif\0\0", 6)) readTiff(payload.part(6, payload.size - 6), whole, found);
+        if (marker == 0xE1 && payload.startsWith("Exif\0\0", 6)) readTiff(payload.part(6, payload.size - 6), whole, false, found);
         else if (marker == 0xE1 && payload.startsWith("http://ns.adobe.com/xap/1.0/\0", 29)) readXmp(payload.part(29, payload.size - 29), found);
         else if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC && payload.has(0, 5)) {
             found.height = payload.number(1, 2, false); found.width = payload.number(3, 2, false);
@@ -192,7 +193,7 @@ void readPng(const Bytes& file, qint64 fileSize, Found& found) {
         if (metadata && length > fileSize - at) { found.damaged = true; return; }
         const Bytes payload = file.part(at, whole ? length : file.size - at);
         if (type.startsWith("IHDR", 4)) { found.width = payload.number(0, 4, false); found.height = payload.number(4, 4, false); }
-        else if (type.startsWith("eXIf", 4)) readTiff(payload, whole, found);
+        else if (type.startsWith("eXIf", 4)) readTiff(payload, whole, false, found);
         else if (type.startsWith("iTXt", 4) && payload.startsWith("XML:com.adobe.xmp\0\0", 19)) readXmp(payload, found); // uncompressed
         else if (type.startsWith("IEND", 4)) return;
         at += length + 4;
@@ -211,7 +212,7 @@ void readWebp(const Bytes& file, qint64 fileSize, Found& found) {
         else if (type.startsWith("VP8L", 4) && payload.has(0, 5) && !found.width) {
             const quint32 bits = payload.number(1, 4, true);
             found.width = (bits & 0x3FFF) + 1; found.height = ((bits >> 14) & 0x3FFF) + 1;
-        } else if (type.startsWith("EXIF", 4)) readTiff(payload.startsWith("Exif\0\0", 6) ? payload.part(6, payload.size - 6) : payload, whole, found);
+        } else if (type.startsWith("EXIF", 4)) readTiff(payload.startsWith("Exif\0\0", 6) ? payload.part(6, payload.size - 6) : payload, whole, false, found);
         else if (type.startsWith("XMP ", 4)) readXmp(payload, found);
         at += length + length % 2;
     }
@@ -224,7 +225,7 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw) {
     else if (file.startsWith("\x89PNG\r\n\x1A\n", 8)) readPng(file, fileSize, found);
     else if (file.startsWith("RIFF", 4) && file.part(8, 4).startsWith("WEBP", 4)) readWebp(file, fileSize, found);
     else if (file.startsWith("II*\0", 4) || file.startsWith("MM\0*", 4)) {
-        readTiff(file, header.size() == fileSize, found);
+        readTiff(file, header.size() == fileSize, true, found);
         if (raw) { // the main directory of a RAW file often describes a small preview
             const QSize photo = detail::rawPhotoSize(header);
             found.width = photo.isValid() ? photo.width() : 0; found.height = photo.isValid() ? photo.height() : 0;
@@ -261,34 +262,92 @@ std::shared_ptr<const detail::MetaReadSeam> seam() { const std::scoped_lock lock
 // One header read at a time in the whole process, so on storage with two background slots one stays free for thumbnails. Where
 // there is one slot, a thumbnail that was refused gets the next turn. A turn covers the files read in a few milliseconds:
 // each release wakes everything that waits for a slot, and a release per file would do that thousands of times a second.
-// A read that hangs on a dead network share must not hold up another folder, so a turn that is long overdue doesn't count.
+// A read that hangs on a dead network share must not hold up anything else: a turn that is long overdue is taken away together
+// with its slot, also when nobody here waits for one, because thumbnails do. A drive with two such reads gets no more until one
+// returns, so there are never more than two stuck threads for each.
 constexpr auto kTurn = std::chrono::milliseconds(8);
 constexpr auto kRetry = std::chrono::milliseconds(15);
+constexpr int kHungPerDrive = 2;
 std::atomic_bool thumbnailRefused{};
 // Who goes first: the rows on screen, then a folder that somebody waits for, then what runs in the background. That also stays
 // out of the way of a photo that is being opened.
 enum class Rank : std::size_t { Window, Order, Background };
-struct Gate { std::mutex mutex; std::condition_variable changed; std::uint64_t holder{}, last{}; Clock::time_point since; std::array<int, 3> waiting{}; }; // holder 0: free
+struct Gate {
+    std::mutex mutex;
+    std::condition_variable_any changed, checked;
+    std::uint64_t holder{}, last{}; // holder 0: free
+    Clock::time_point since;
+    std::shared_ptr<detail::IoJobLease> lease; // the holder's slot
+    QString drive;                             // and where it reads
+    QHash<std::uint64_t, QString> hung;        // the reads whose turn was taken away, by drive
+    bool watched{};
+    std::array<int, 3> waiting{};
+};
 Gate& gate() { static auto* only = new Gate; return *only; }
+// The drive or share, from the path alone: asking the system could hang as well. Off Windows, where a disk is usually mounted.
+QString driveOf(const QString& path) {
+    if (const auto test = seam(); test->drive) return test->drive(path);
+#ifdef Q_OS_WIN
+    return path.section('/', 0, path.startsWith("//") ? 3 : 0).toCaseFolded();
+#else
+    return path.section('/', 0, path.startsWith("/run/") ? 5 : path.startsWith("/media/") ? 3 : path.startsWith("/mnt/") ? 2 : 1);
+#endif
+}
+// Under the gate's lock. Whether the turn was overdue and has been taken away; the slot goes back when `slot` does, without the lock.
+bool takeOverdue(Gate& shared, std::shared_ptr<detail::IoJobLease>& slot) {
+    if (!shared.holder || Clock::now() - shared.since <= std::chrono::milliseconds(seam()->overdueMs)) return false;
+    shared.hung.insert(std::exchange(shared.holder, 0), shared.drive);
+    slot = std::move(shared.lease);
+    return true;
+}
+// Sleeps from one turn's limit to the next, on a thread of its own, and ends when nothing is read.
+void watchTurns() {
+    auto& shared = gate();
+    std::unique_lock lock(shared.mutex);
+    while (shared.holder) {
+        shared.checked.wait_until(lock, shared.since + std::chrono::milliseconds(seam()->overdueMs) + std::chrono::milliseconds(1));
+        if (std::shared_ptr<detail::IoJobLease> slot; takeOverdue(shared, slot)) {
+            lock.unlock();
+            slot.reset(); shared.changed.notify_all();
+            lock.lock();
+        }
+    }
+    shared.watched = false;
+}
+QThreadPool& watcher() { static auto* pool = [] { auto* made = new QThreadPool; made->setMaxThreadCount(1); return made; }(); return *pool; }
 class ReadTurn {
 public:
     ~ReadTurn() { end(); }
     // Waits for a turn unless one is running. False as soon as `wanted` is, which is asked every few milliseconds.
     bool take(const QString& path, Rank rank, const std::function<bool()>& wanted) {
-        if (lease_ && Clock::now() < until_) return wanted();
+        if (id_ && Clock::now() < until_) return wanted();
         end();
         auto& shared = gate();
+        const QString drive = driveOf(path);
         std::unique_lock lock(shared.mutex);
         bool yield = thumbnailRefused.exchange(false);
-        ++shared.waiting[std::size_t(rank)];
-        const auto leave = qScopeGuard([&] { --shared.waiting[std::size_t(rank)]; }); // still under the lock
+        bool counted = false; // among those who go before the lower ranks. Not while its own drive is dead: that would hold up every other.
+        const auto count = [&](bool now) { if (counted != now) { shared.waiting[std::size_t(rank)] += now ? 1 : -1; counted = now; } };
+        const auto leave = qScopeGuard([&] { count(false); }); // still under the lock
         for (;;) {
             if (!wanted()) return false;
             bool first = !yield && (rank != Rank::Background || IoScheduler::instance().activeForegroundJobs() == 0);
             for (std::size_t other = 0; other < std::size_t(rank); ++other) first = first && !shared.waiting[other];
-            if (first && (!shared.holder || Clock::now() - shared.since > std::chrono::milliseconds(seam()->overdueMs))) {
-                lease_ = detail::admitIoJob(JobPriority::Metadata, MetaKeys::kMaxReadBytes, path);
-                if (lease_) { shared.since = Clock::now(); until_ = shared.since + kTurn; shared.holder = id_ = ++shared.last; return true; }
+            if (std::shared_ptr<detail::IoJobLease> slot; takeOverdue(shared, slot)) {
+                lock.unlock();
+                slot.reset(); shared.changed.notify_all();
+                lock.lock();
+                continue;
+            }
+            const bool usable = std::count(shared.hung.cbegin(), shared.hung.cend(), drive) < kHungPerDrive;
+            count(usable);
+            if (first && !shared.holder && usable) {
+                if (auto slot = detail::admitIoJob(JobPriority::Metadata, MetaKeys::kMaxReadBytes, path)) {
+                    shared.lease = std::move(slot); shared.drive = drive;
+                    shared.since = Clock::now(); until_ = shared.since + kTurn; shared.holder = id_ = ++shared.last;
+                    if (!std::exchange(shared.watched, true)) watcher().start(watchTurns);
+                    return true;
+                }
             }
             // A refusal is tried again by time as well as after a turn: admissionAvailable waits for the GUI thread.
             const auto holder = shared.holder;
@@ -297,13 +356,16 @@ public:
         }
     }
     void end() {
-        if (!lease_) return;
-        lease_.reset();
-        { const std::scoped_lock lock(gate().mutex); if (gate().holder == id_) gate().holder = 0; }
-        gate().changed.notify_all();
+        if (!id_) return;
+        auto& shared = gate();
+        std::shared_ptr<detail::IoJobLease> slot;
+        { const std::scoped_lock lock(shared.mutex); if (shared.holder == id_) slot = std::move(shared.lease); }
+        slot.reset(); // before the turn, or the next one is refused
+        { const std::scoped_lock lock(shared.mutex); if (shared.holder == id_) shared.holder = 0; else shared.hung.remove(id_); }
+        id_ = 0;
+        shared.changed.notify_all();
     }
 private:
-    std::shared_ptr<detail::IoJobLease> lease_;
     std::uint64_t id_{};
     Clock::time_point until_;
 };
@@ -454,6 +516,7 @@ void readFolder(const std::shared_ptr<FolderPass>& pass) {
         lock.unlock();
         auto keys = cache.find(key, wanted.size, wanted.modified);
         bool taken = true, read = false;
+        if (keys) turn.end(); // no slot is held for what is known. Never under the pass's lock: a turn's wait takes both.
         if (!keys) {
             taken = turn.take(path, order ? Rank::Order : Rank::Background, [&] { const std::scoped_lock again(pass->mutex); return order ? waited() : background(); });
             if (taken) keys = cache.find(key, wanted.size, wanted.modified); // another reader may have been here meanwhile
@@ -473,6 +536,7 @@ void readFolder(const std::shared_ptr<FolderPass>& pass) {
             else pass->queue.push_front(name); // for later, or changed once more
         }
         pass->changed.notify_all();
+        if (pass->queue.empty() || !(waited() || background())) { lock.unlock(); turn.end(); lock.lock(); } // publishing takes a while
     }
     finishOrder(*pass);
     pass->reading = false;
@@ -726,8 +790,9 @@ void installSortKeyReader() {
 }
 void detail::setMetaReadSeam(MetaReadSeam seam) {
     auto next = std::make_shared<const MetaReadSeam>(std::move(seam));
-    const std::scoped_lock lock(seamHolder().mutex);
-    seamHolder().seam = std::move(next);
+    { const std::scoped_lock lock(seamHolder().mutex); seamHolder().seam = std::move(next); }
+    const std::scoped_lock lock(gate().mutex);
+    gate().checked.notify_all(); // it may sleep by the old limit
 }
 int detail::listingsWaiting() {
     const std::scoped_lock all(passes().mutex);

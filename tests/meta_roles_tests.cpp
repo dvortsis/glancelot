@@ -122,6 +122,15 @@ private slots:
         Exif png = dated; png.orientation = 6;
         row("PNG with eXIf and XMP", QByteArray("\x89PNG\r\n\x1A\n", 8) + chunk("IHDR", ihdr.out + QByteArray("\x08\2\0\0\0", 5)) + chunk("eXIf", tiffBlock(png))
             + chunk("iTXt", QByteArray("XML:com.adobe.xmp\0\0\0\0\0", 22) + "<x xmp:Rating=\"5\"/>"), ready, at, turned, 5);
+        // An editor resized these and left the camera's numbers in EXIF.
+        const QByteArray old = tiffBlock(dated, QSize(6000, 4000));
+        row("PNG with an old size in EXIF", QByteArray("\x89PNG\r\n\x1A\n", 8) + chunk("IHDR", ihdr.out + QByteArray("\x08\2\0\0\0", 5)) + chunk("eXIf", old), ready, at, size);
+        const auto part = [](const QByteArray& type, const QByteArray& data) { Writer w; w.number(quint32(data.size()), 4); return type + w.out + data + QByteArray(data.size() % 2, '\0'); };
+        Writer canvas; canvas.number(8, 4); canvas.number(399, 3); canvas.number(299, 3);
+        const QByteArray webp = "WEBP" + part("VP8X", canvas.out) + part("EXIF", old);
+        Writer riff; riff.number(quint32(webp.size()), 4);
+        row("WebP with an old size in EXIF", "RIFF" + riff.out + webp, ready, at, size);
+        row("JPEG with an old size in EXIF, the frame past the limit", jpeg(size, segment(0xE1, QByteArray("Exif\0\0", 6) + old) + segment(0xE2, QByteArray(40 * 1024, 'x')) + segment(0xE2, QByteArray(40 * 1024, 'x'))), ready, at);
         // Damage: nothing from such a file is trusted.
         const QByteArray good = jpeg(size, exifSegment(dated));
         row("a truncated APP1", good.left(60), MetaState::Failed);
@@ -466,16 +475,54 @@ private slots:
         gate.open(); QTRY_VERIFY_WITH_TIMEOUT(stuck.isFinished(), kWait); QCOMPARE(stuck.result(), kByDate);
     }
     void aHungReadDoesNotFollowTheGrid() {
-        const Folder hung, folder;
-        ReadGate gate(false, kFolderKeyFiles, kFolderKeyMs, 50);
-        for (const auto& each : {hung.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Ssd);
+        const Folder hung, second, folder;
+        ReadGate gate(false, kFolderKeyFiles, kFolderKeyMs, 50, [good = folder.path](const QString& path) { return path.startsWith(good) ? "good" : "bad"; });
+        for (const auto& each : {hung.path, second.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Network);
         Grid grid(hung.path, "name"); QVERIFY(grid.settle());
         grid.model.requestMetadata(0, 5); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        grid.model.setDirectory(second.path); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 5); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 2, kWait);
         grid.model.setDirectory(folder.path); QVERIFY(grid.settle());
         grid.model.requestMetadata(0, 5);
         for (int i = 0; i < 6; ++i) gate.allow(folder.path);
         QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait);
-        QCOMPARE(gate.reads(), 7); QCOMPARE(IoScheduler::instance().activeJobCount(), 1); // the first one still hangs
+        QCOMPARE(gate.reads(), 8);
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait); // the first two still hang, without a slot
+    }
+    void aHungReadGivesItsSlotBack() {
+        const Folder hung, folder;
+        for (const auto& each : {hung.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Network); // one background slot
+        ReadGate gate(false, kFolderKeyFiles, 600000, 200);
+        auto stuck = QtConcurrent::run([&] { return hung.sorted(kCaptured); });
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        const auto thumbnail = [&] { const auto id = allocateIoJobId(); const bool admitted = IoScheduler::instance().tryAdmit(id, JobPriority::Thumbnail, 1, folder.path); if (admitted) IoScheduler::instance().release(id); return admitted; };
+        QTRY_VERIFY_WITH_TIMEOUT(thumbnail(), kWait); // though no other header is wanted
+        QVERIFY(!stuck.isFinished()); QCOMPARE(IoScheduler::instance().activeJobCount(), 0);
+        auto pass = QtConcurrent::run([&] { return folder.sorted(kCaptured); });
+        for (int i = 0; i < 6; ++i) gate.allow(folder.path);
+        QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait); QCOMPARE(pass.result(), kByDate); QVERIFY(!stuck.isFinished());
+        gate.open(); QTRY_VERIFY_WITH_TIMEOUT(stuck.isFinished(), kWait); QCOMPARE(stuck.result(), kByDate);
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
+    }
+    void aDriveHasTwoHungReadsAtMost() {
+        const Folder first, second, third, elsewhere;
+        ReadGate gate(false, kFolderKeyFiles, 600000, 50, [&](const QString& path) { return path.startsWith(elsewhere.path) ? "good" : "bad"; });
+        QList<QFuture<QStringList>> stuck;
+        for (const auto* folder : {&first, &second}) {
+            stuck << QtConcurrent::run([folder] { return folder->sorted(kCaptured); });
+            QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), int(stuck.size()), kWait);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
+        stuck << QtConcurrent::run([&] { return third.sorted(kCaptured); });
+        Grid grid(third.path, "name"); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 5); // photos on screen go first, but not when their drive is dead
+        for (int i = 0; i < 6; ++i) gate.allow(elsewhere.path);
+        auto good = QtConcurrent::run([&] { return elsewhere.sorted(kCaptured); });
+        QTRY_VERIFY_WITH_TIMEOUT(good.isFinished(), kWait); QCOMPARE(good.result(), kByDate);
+        QCOMPARE(gate.reads(), 8); // none for the third folder
+        gate.allow(first.path); // one read returns
+        QTRY_VERIFY_WITH_TIMEOUT(gate.reads() > 8, kWait);
+        gate.open(); for (auto& each : stuck) { QTRY_VERIFY_WITH_TIMEOUT(each.isFinished(), kWait); QCOMPARE(each.result(), kByDate); }
     }
     void aCancelledPassHandsOver() {
         const Folder folder;
