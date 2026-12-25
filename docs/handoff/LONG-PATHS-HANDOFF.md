@@ -3,7 +3,7 @@
 - **Branch:** `claude/long-paths`
 - **PR:** [dvortsis/glancelot#110](https://github.com/dvortsis/glancelot/pull/110)
 - **Exact base:** `f3cfa41bea83636b264604a1813002d7654c436e` (`lead/integrate-14`)
-- **Code tip:** `a439b356e4268b7d444b778849f29ca92b3d3669`; the commit after it changes this handoff only
+- **Code tip:** `aa056ba0d431e53ccfbabbc517bee690bc74cbd0`; the commit after it changes this handoff only
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022, long path setting of the system on (read, never changed)
 
 Windows drops a dot or a space at the end of a name in an ordinary path, so "trip." and "trip" can be taken for one folder. This part tells them apart. Commands on very long paths behave as before and follow in part 2, with the same helper. One thing changed for them: the decoder opens files through the app's shared read now, so a photo at such a path is shown where it failed before.
@@ -125,6 +125,7 @@ After the first review, with the new parts taken out again:
 | The checks in the settings export, import and backup, and of the output options | `handed_paths_tests`: `settingsExport`, `settingsImport`, `settingsBackup` and `commandLine` fail with both endings. `path_writes_tests` fails and names the lines |
 | The check of the name that the shell found | `shortNameOfSuchAFolder` fails |
 | Our own resolving | six rows of `absolutePath` fail, and `openingKeepsTheName` with a dot |
+| The check where a settings backup is read | `settingsBackup` fails with both endings: with a dot the neighbour's backup is read, with a space the message is a wrong one |
 
 `openingKeepsTheName` with a space passes without the change, since Qt keeps a space there. It stays as a guard.
 
@@ -147,7 +148,7 @@ $ ctest -R '^(navigation|directory_listing|directory_model|folder_tree|file_oper
 100% tests passed out of 11
 ```
 
-All of these ran on the code tip. `file_operation_service`, `recovery`, `recovery_startup`, `ui_settings`, `monitor_customization`, `selection_export`, `operation_journal`, `copy_move`, `copy_safety` and `mutation` passed on 1ef4e393's code, before `isLink` and `probe` were given their final shape. Not run again after the review: `metadata`, `metadata_safety`, `animation`, `format`, `format_fixtures`, `format_gaps`, `reader_limits`, `decode_client`, `thumbnails`, `asset_group_ui`, `export_ui`, `platform_integration`, `contract_headers` and `translation_coverage_ui`, which passed on earlier commits of this branch. Not run here: the full suite (hosted `viewer` job), and `fs_watch_budget` and `folder_grid`, which the full gate runs.
+These ran on a439b356. After it only `package::read` in `settings_recovery.cpp` and the test of it changed; on the code tip `handed_paths_tests` (14 passed) and `path_writes_tests` (23 passed) ran again. `file_operation_service`, `recovery`, `recovery_startup`, `ui_settings`, `monitor_customization`, `selection_export`, `operation_journal`, `copy_move`, `copy_safety` and `mutation` passed on 1ef4e393's code, before `isLink` and `probe` were given their final shape. Not run again after the review: `metadata`, `metadata_safety`, `animation`, `format`, `format_fixtures`, `format_gaps`, `reader_limits`, `decode_client`, `thumbnails`, `asset_group_ui`, `export_ui`, `platform_integration`, `contract_headers` and `translation_coverage_ui`, which passed on earlier commits of this branch. Not run here: the full suite (hosted `viewer` job), and `fs_watch_budget` and `folder_grid`, which the full gate runs.
 
 Reading a folder of 20,000 files, six runs of each version in turn, other builds running, measured before `isLink` and `probe` got their final shape, the middle run in milliseconds from the fastest to the slowest:
 
