@@ -40,10 +40,12 @@ inline QImage withPlainClearPixels(const QImageReader& reader, QImage image) {
 // build on it, and none costs more to read. readPage passes over the frame in front, and pictureCount doesn't count it.
 class FilledCanvasGif final : public QIODevice {
 public:
-    // Where the frame in front belongs, and what it is; nothing if the file isn't one of these or its header is damaged.
+    // Where the frame in front belongs, and what it is; nothing if the file isn't one of these or its header is cut off.
+    // Refused: a damaged file for which nobody can say, so that it must not be read.
     struct Front {
         qint64 at = 0;
         QByteArray bytes;
+        bool refused = false;
     };
     static std::optional<Front> front(QIODevice& source) {
         const qint64 position = source.pos();
@@ -103,13 +105,15 @@ private:
         qint64 at = start;
         bool transparent = false;
         while (holds(at, 2) && byte(at) == '!') { // extensions, in blocks up to one of length 0; at only grows
-            const bool control = byte(at + 1) == 0xF9;
+            const bool control = byte(at + 1) == 0xF9, application = byte(at + 1) == 0xFF;
             at += 2;
             for (bool first = true;; first = false) {
                 if (!holds(at, 1)) return std::nullopt;
                 const int length = byte(at);
+                // These two have a first block of a fixed length. The reader takes an empty one for something else.
+                if ((control || application) && first && length == 0) return Front{0, {}, true};
                 // The last one says it for the first frame, however long it is.
-                if (control && first && length > 0) {
+                if (control && first) {
                     if (!holds(at + 1, 1)) return std::nullopt;
                     transparent = byte(at + 1) & 1;
                 }

@@ -129,6 +129,7 @@ QString difference(const QImage& shown, const QImage& expected) {
 // The picture as the viewer reads it, and as the reader alone does.
 struct Both {
     QImage shown, alone;
+    bool refused = false;
 };
 Both readBoth(QByteArray bytes) {
     QBuffer source(&bytes);
@@ -136,12 +137,35 @@ Both readBoth(QByteArray bytes) {
     Both both;
     {
         QImageReader reader;
-        if (detail::selectFormat(reader, source)) both.shown = detail::withPlainClearPixels(reader, detail::readImage(reader));
+        both.refused = !detail::selectFormat(reader, source);
+        if (!both.refused) both.shown = detail::withPlainClearPixels(reader, detail::readImage(reader));
     }
     source.seek(0);
     both.alone = QImageReader(&source, "gif").read();
     return both;
 }
+
+// The only form that is refused though the reader may take it: an extension of these two kinds without a first block.
+bool hasEmptyExtension(const QByteArray& bytes) { return bytes.contains(QByteArray("\x21\xF9\0", 3)) || bytes.contains(QByteArray("\x21\xFF\0", 3)); }
+
+// Says that its file is whole and puts all of it in place, but answers with less.
+class Shrunk final : public QIODevice {
+public:
+    Shrunk(const QByteArray& bytes, qint64 held) : m_bytes(bytes), m_held(held) { open(QIODevice::ReadOnly | QIODevice::Unbuffered); }
+    qint64 size() const override { return m_bytes.size(); }
+
+protected:
+    qint64 readData(char* data, qint64 most) override {
+        const QByteArray part = m_bytes.mid(pos(), most);
+        std::copy(part.begin(), part.end(), data);
+        return qBound<qint64>(0, m_held - pos(), part.size());
+    }
+    qint64 writeData(const char*, qint64) override { return -1; }
+
+private:
+    const QByteArray m_bytes;
+    const qint64 m_held;
+};
 
 // On an opaque canvas everything outside the first frame has the background colour, and on another one it is 0. The
 // reader alone says which it is.
@@ -192,6 +216,8 @@ private slots:
     void onlyThatFileGetsAFrame();
     void extensionsInFront_data();
     void extensionsInFront();
+    void emptyExtensionWithoutTable();
+    void fileThatShrinks();
     void cutOffGif();
     void damagedHeader();
     void cutOffBmp_data();
@@ -413,28 +439,58 @@ void GifClearPixelsTests::onlyThatFileGetsAFrame() {
 void GifClearPixelsTests::extensionsInFront_data() {
     QTest::addColumn<QByteArray>("extensions");
     QTest::addColumn<bool>("opaque");
+    QTest::addColumn<bool>("refused");
     const QByteArray clear("\x21\xF9\x04\1\5\0\2\0", 8), opaque("\x21\xF9\x04\0\5\0\0\0", 8);
-    QTest::newRow("none") << QByteArray() << true;
-    QTest::newRow("transparent, then opaque") << clear + opaque << true;
-    QTest::newRow("opaque, then transparent") << opaque + clear << false;
-    QTest::newRow("transparent, then a comment") << clear + QByteArray("\x21\xFE\2ab\0", 6) << false;
-    QTest::newRow("5 bytes") << QByteArray("\x21\xF9\x05\0\5\0\0\0\0", 9) << true;
-    QTest::newRow("3 bytes") << QByteArray("\x21\xF9\x03\0\5\0\0", 7) << true;
-    QTest::newRow("a second block") << QByteArray("\x21\xF9\x04\0\5\0\0\2\1\1\0", 11) << true;
-    QTest::newRow("very many blocks") << "\x21\xFE" + QByteArray("\1a").repeated(70000) + '\0' << true;
-    QTest::newRow("very many extensions") << QByteArray("\x21\xFE\0", 3).repeated(70000) + opaque << true;
-    QTest::newRow("very many blocks, then transparent") << "\x21\xFE" + QByteArray("\1a").repeated(70000) + '\0' + clear << false;
+    QTest::newRow("none") << QByteArray() << true << false;
+    QTest::newRow("transparent, then opaque") << clear + opaque << true << false;
+    QTest::newRow("opaque, then transparent") << opaque + clear << false << false;
+    QTest::newRow("transparent, then a comment") << clear + QByteArray("\x21\xFE\2ab\0", 6) << false << false;
+    QTest::newRow("5 bytes") << QByteArray("\x21\xF9\x05\0\5\0\0\0\0", 9) << true << false;
+    QTest::newRow("3 bytes") << QByteArray("\x21\xF9\x03\0\5\0\0", 7) << true << false;
+    QTest::newRow("a second block") << QByteArray("\x21\xF9\x04\0\5\0\0\2\1\1\0", 11) << true << false;
+    QTest::newRow("very many blocks") << "\x21\xFE" + QByteArray("\1a").repeated(70000) + '\0' << true << false;
+    QTest::newRow("very many extensions") << QByteArray("\x21\xFE\0", 3).repeated(70000) + opaque << true << false;
+    QTest::newRow("very many blocks, then transparent") << "\x21\xFE" + QByteArray("\1a").repeated(70000) + '\0' + clear << false << false;
+    QTest::newRow("empty comment") << QByteArray("\x21\xFE\0", 3) << true << false;
+    QTest::newRow("empty control") << QByteArray("\x21\xF9\0", 3) << true << true;
+    QTest::newRow("empty control and a 0") << QByteArray("\x21\xF9\0\0", 4) << true << true;
+    QTest::newRow("opaque, then empty control and a 0") << opaque + QByteArray("\x21\xF9\0\0", 4) << true << true;
+    QTest::newRow("empty application") << QByteArray("\x21\xFF\0", 3) << true << true;
+    QTest::newRow("empty application and a 0") << QByteArray("\x21\xFF\0\0", 4) << true << true;
 }
 
-// The reader decides whether the canvas is opaque, whatever stands in front of the first frame.
+// The reader decides whether the canvas is opaque, whatever stands in front of the first frame. Damaged extensions that
+// can be read in more than one way are refused.
 void GifClearPixelsTests::extensionsInFront() {
     QFETCH(QByteArray, extensions);
     QFETCH(bool, opaque);
+    QFETCH(bool, refused);
     const Gif gif{{40, 30}, 2, 2, {{{5, 5, 20, 20}}}};
     const QByteArray bytes = file(gif, 1).replace(13 + 12 + kBeforeControl, 8, extensions);
     const Both both = readBoth(bytes);
+    QCOMPARE(both.refused, refused);
+    if (refused) return;
     QCOMPARE(both.alone.format(), opaque ? QImage::Format_RGB32 : QImage::Format_ARGB32);
     QCOMPARE(freeArea(both, bytes, gif.frames.first().place), QString());
+}
+
+// Without a table for all frames the free area has a fixed colour anyway, so that nothing has to be refused.
+void GifClearPixelsTests::emptyExtensionWithoutTable() {
+    const Gif gif{{40, 30}, 0, 0, {{{5, 5, 20, 20}}}};
+    const QByteArray bytes = file(gif, 1).replace(13 + kBeforeControl, 8, QByteArray("\x21\xF9\0\0", 4));
+    const Both both = readBoth(bytes);
+    QVERIFY(!both.refused && !both.alone.isNull());
+    QCOMPARE(freeArea(both, bytes, gif.frames.first().place), QString());
+}
+
+// Bytes that the file no longer has when they are read don't count.
+void GifClearPixelsTests::fileThatShrinks() {
+    const QByteArray bytes = file({{40, 30}, 2, 2, {{{5, 5, 20, 20}}}}, 1);
+    const qsizetype needed = 13 + 12 + kBeforeControl + 8 + 10; // up to the end of the first frame's header
+    for (qsizetype held = 0; held <= bytes.size(); ++held) {
+        Shrunk source(bytes, held);
+        QCOMPARE(detail::FilledCanvasGif::front(source).has_value(), held >= needed);
+    }
 }
 
 // Cut off anywhere: no picture, or one whose free area and missing pixels have the background colour.
@@ -463,22 +519,22 @@ void GifClearPixelsTests::cutOffGif() {
     QCOMPARE(background, colour(colours(2, 1), 2));
 }
 
-// Extensions built by chance, and any byte of the headers changed: the file is read or refused as the reader does it, and
-// the free area is right.
+// Extensions built by chance, and any byte of the headers changed: the file is read as the reader does it, and the free
+// area is right, or it is refused for an empty extension.
 void GifClearPixelsTests::damagedHeader() {
     const Gif gif{{40, 30}, 2, 2, {{{5, 5, 20, 20}}}};
     const QByteArray whole = file(gif, 1);
     const qsizetype control = 13 + 12 + kBeforeControl, frame = control + 8;
     QCOMPARE(whole[frame], ',');
     QRandomGenerator random(1);
-    int opaque = 0, transparent = 0;
+    int opaque = 0, transparent = 0, refused = 0;
     for (int n = 0; n < 2000; ++n) {
         QByteArray extensions;
         for (int count = random.bounded(5); count > 0; --count) {
             extensions += '!';
-            extensions += random.bounded(3) ? '\xF9' : char(random.bounded(256));
-            for (int blocks = random.bounded(1, 4); blocks > 0; --blocks) {
-                const int length = random.bounded(1, 8);
+            extensions += random.bounded(3) ? '\xF9' : random.bounded(2) ? '\xFF' : char(random.bounded(256));
+            for (int blocks = random.bounded(4); blocks > 0; --blocks) {
+                const int length = random.bounded(8);
                 extensions += char(length);
                 for (int i = 0; i < length; ++i) extensions += char(random.bounded(256));
             }
@@ -486,10 +542,15 @@ void GifClearPixelsTests::damagedHeader() {
         }
         const QByteArray bytes = QByteArray(whole).replace(control, 8, extensions);
         const Both both = readBoth(bytes);
+        if (both.refused) {
+            QVERIFY2(hasEmptyExtension(bytes), extensions.toHex(' ').constData());
+            ++refused;
+            continue;
+        }
         QVERIFY2(freeArea(both, bytes, gif.frames.first().place).isEmpty(), extensions.toHex(' ').constData());
         if (!both.alone.isNull()) ++(both.alone.format() == QImage::Format_RGB32 ? opaque : transparent);
     }
-    QVERIFY(opaque > 200 && transparent > 200);
+    QVERIFY(opaque > 200 && transparent > 200 && refused > 200);
 
     for (qsizetype at = 6; at < frame + 10; ++at)
         for (const char value : {'\0', '\1', '\3', '\5', '\x7F', '\x80', '\xFF', ',', '!', ';'}) {
@@ -499,6 +560,7 @@ void GifClearPixelsTests::damagedHeader() {
             const auto number = [&](qsizetype place) { return uchar(bytes[place]) | uchar(bytes[place + 1]) << 8; };
             QRect place(number(frame + 1), number(frame + 3), number(frame + 5), number(frame + 7));
             if (place.size() != gif.frames.first().place.size()) place.setSize({qMax(1, place.width()), gif.canvas.height()}); // the reader draws surplus pixels below
+            if (both.refused && (hasEmptyExtension(bytes) || both.alone.isNull())) continue;
             const QString wrong = freeArea(both, bytes, place);
             QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("byte %1 is %2: %3").arg(at).arg(uchar(value)).arg(wrong)));
         }
