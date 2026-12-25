@@ -148,7 +148,7 @@ None.
 
 1. The ladder is on. A JPEG with at least twice the pixels that the window needs, and the JPEG inside a RAW file, come in two steps. Everything else is decoded once, as before.
 2. The canvas measures zoom, position and rotation in pixels of the photo, not of the picture it holds. It keeps the first picture as long as that has a pixel for every physical pixel on screen, and takes the full one in the next frame when it does not: zoom, loupe, rotation, a larger window, a denser monitor.
-3. The full decode runs beside the first step, once the photo has been the current one for 75 ms (150 ms until batch 9), if there is memory for both and the photo is not on a hard disk. Otherwise it runs after the first step. A step to another photo cancels both.
+3. The full decode runs beside the first step, once the photo has been the current one for 150 ms, if there is memory for both and the photo is not on a hard disk. Otherwise it runs after the first step. A step to another photo cancels both.
 4. Copying the picture waits for full detail and says so. If the user moves on or full detail fails, nothing is copied and the status says why.
 5. If memory is short, the scaled photo stays, the status says why, and the viewer tries again by itself.
 6. Pixels over 8 MiB are copied out of the decoder's buffer on a thread of their own.
@@ -576,14 +576,15 @@ diagnostics_tests     Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 39
 | 61 MP, 3840, 0 | 391 (344-566) | 1180 (995-1441) |
 
 - **Against `main`, at 75 ms:** the first picture comes 24 to 59 % sooner. Full detail comes later: 82 to 93 ms at 24 MP, 171 to 381 ms at 61 MP.
-- **75 ms was taken instead of 150.** Compared round by round, full detail comes 58 to 98 ms sooner (medians) in three of the four cases; at 61 MP in the 3840 view there is no clear difference. The first picture was later in 22 of 40 rounds and its median moved by -17 to +17 ms, so no delay shows, but one of a few ms can't be excluded.
+- **Against `main`, at 150 ms, which is what ships:** the first picture comes 19 to 62 % sooner. Full detail comes later: 153 to 212 ms at 24 MP, 217 to 426 ms at 61 MP.
+- **75 ms was taken instead of 150 at first,** and taken back after the tapping was measured ("After batch 11"). Compared round by round, full detail comes 58 to 98 ms sooner (medians) in three of the four cases; at 61 MP in the 3840 view there is no clear difference. The first picture was later in 22 of 40 rounds and its median moved by -17 to +17 ms, so no delay shows, but one of a few ms can't be excluded.
 - **0 was not taken:** the first picture was later in 28 of 40 rounds, by 9 to 24 ms (medians), and every step of a held key would start a full decode.
-- **The price of 75 ms:** a held key still decodes first steps only, but tapping about six times a second now starts a full decode for each photo. The older run above has 7.1 s of processor time for twenty such steps with 0, and 6.0 s with 150 ms. 75 ms was not measured there.
+- **The price of 75 ms:** a held key still decodes first steps only, but tapping about six times a second starts a full decode for each photo. The older run above has 7.1 s of processor time for twenty such steps with 0, and 6.0 s with 150 ms. 75 ms was not measured there, but later: see "After batch 11".
 
 - **61 MP in the 3840 view gains nothing from a shorter wait,** probably because both decodes together (242 + 39 MB) are over the 256 MiB limit, so they run one after the other. That is calculated, not looked at.
 - **These numbers don't depend on how a stopped decoder is waited for** (PR 84): each run opens one photo in a fresh viewer and never leaves it.
 
-The tests were run again after the change to 75 ms: see "After batch 10".
+The tests were run again at 75 ms: see "After batch 10".
 
 ### After batch 10
 
@@ -650,13 +651,66 @@ acceptance_tests      Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 150
 diagnostics_tests     Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 49438ms
 ```
 
+### After batch 11
+
+`main` at `a3df49fc` is merged, with batch 11 (`b336cac6`, which has PR 84 and PR 85) and PR 99. No conflicts.
+
+**The settling time is 150 ms again.** Tapping was measured: 12 steps, one every 167 ms, through 13 copies of a generated JPEG, with four settling times in alternation. Gate lock held, performance cores, 9.3 GB free, one warm-up round and 7 that count.
+
+| Photo, view, settling time | First pictures before the next tap, of 77 | First picture of the last photo, ms | Rounds in which that was later than with 150 ms | Full detail of the last photo, ms | Full decodes started in 12 steps |
+| --- | --- | --- | --- | --- | --- |
+| 24 MP, 2048, 75 ms | 25 | 175 (142-306) | 4 of 7 | 446 | 12 |
+| 24 MP, 2048, 100 ms | 25 | 180 (161-303) | 2 of 7 | 480 | 7 |
+| 24 MP, 2048, 125 ms | 31 | 161 (143-199) | 1 of 7 | 490 | 5 |
+| **24 MP, 2048, 150 ms** | 37 | 182 (169-198) | | 522 | 1 |
+| 24 MP, 3840, 75 ms | 0 | 308 (255-451) | 1 of 7 | 478 | 11 |
+| 24 MP, 3840, 100 ms | 0 | 294 (276-430) | 3 of 7 | 512 | 7 |
+| 24 MP, 3840, 125 ms | 0 | 273 (236-350) | 2 of 7 | 519 | 5 |
+| **24 MP, 3840, 150 ms** | 0 | 331 (268-447) | | 593 | 2 |
+| 61 MP, 2048, 75 ms | 0 | 316 (288-482) | 7 of 7 | 1157 | 12 |
+| 61 MP, 2048, 100 ms | 0 | 299 (256-430) | 5 of 7 | 1126 | 9 |
+| 61 MP, 2048, 125 ms | 0 | 280 (236-313) | 4 of 7 | 987 | 4 |
+| **61 MP, 2048, 150 ms** | 0 | 268 (236-370) | | 992 | 2 |
+| 61 MP, 3840, 75 ms | 0 | 399 (357-428) | 3 of 7 | 1172 | 12 |
+| 61 MP, 3840, 100 ms | 0 | 406 (326-469) | 5 of 7 | 1144 | 9 |
+| 61 MP, 3840, 125 ms | 0 | 426 (396-578) | 7 of 7 | 1218 | 5 |
+| **61 MP, 3840, 150 ms** | 0 | 386 (368-407) | | 1148 | 2 |
+
+Medians, lowest and highest in brackets. The last photo is the one the user stops at.
+
+- **75 ms is slower,** so the rule excludes it: fewer photos appear while tapping (25 against 37), and the last one of 61 MP in the 2048 view came later in every round, by 64 ms (median).
+- **100 and 125 ms are not clearly free of that either:** fewer photos in time (25 and 31), and in the 61 MP, 3840 case the last one was later in 5 and 7 of 7 rounds. With seven rounds the differences between neighbouring settings are uncertain, and some cases go the other way, mostly at 24 MP. 150 ms is the only one of the four without a sign of a delay in the first pictures.
+- **What that costs:** full detail of a single photo comes later. "After batch 9" has 58 to 98 ms (medians) in three of four cases.
+
+Test output with all of this merged and 150 ms (Windows, offscreen, whole programs, performance cores, per-test home):
+
+```
+decode_tier_tests     Totals: 157 passed, 0 failed, 0 skipped, 0 blacklisted, 250692ms
+failed_open_ui_tests  Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 322005ms
+late_baseline_tests   Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 2455ms
+fs_watch_tests        Totals: 90 passed, 0 failed, 0 skipped, 0 blacklisted, 118174ms
+cache_tests           Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 10339ms
+decode_client_tests   Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 13088ms
+format_tests          Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 10430ms
+format_gaps_tests     Totals: 100 passed, 0 failed, 0 skipped, 0 blacklisted, 1365ms
+reader_limits_tests   Totals: 72 passed, 0 failed, 0 skipped, 0 blacklisted, 4168ms
+reference_pin_tests   Totals: 19 passed, 0 failed, 2 skipped, 0 blacklisted, 42664ms
+window_slot_tests     Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 30090ms
+photo_canvas_tests    Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 9719ms
+monitor_output_tests  Totals: 72 passed, 0 failed, 2 skipped, 0 blacklisted, 3926ms
+acceptance_tests      Totals: 21 passed, 0 failed, 0 skipped, 0 blacklisted, 10314ms
+diagnostics_tests     Totals: 125 passed, 0 failed, 0 skipped, 0 blacklisted, 33444ms
+```
+
+`format_fixture_tests`, `metadata_tests` and `animation_tests` were not run again after batch 11, nor were the tests that batch 11 and PR 99 bring; the hosted `viewer` job runs them.
+
 ### Failure and cancellation cases covered
 
 Those of part 1 with the ladder on, and: thirty quick steps that start no full decode, side by side and one after the other; a step while both decodes run; a full decode that fails beside its first step; no memory for both, or only for the first step, and memory that comes back; a copy that waits while the user moves on, while full detail fails, and while the file is checked again; a result that is still being copied when its photo is gone.
 
 ### Decisions taken
 
-- **75 ms settling time** since batch 9 ("After batch 9" has the numbers), by the lead's rule: a shorter wait is taken if it brings full detail closer without delaying the first picture. What follows was the reason for 150 ms before. It covers a held key and quick tapping, and full detail still comes 21 to 28 % sooner than one after the other in the 3840 view, compared across two runs. 250 ms would also cover four steps a second and save about 15 % of the processor time there, but costs 84 to 166 ms on every photo.
+- **150 ms settling time.** 75 ms was tried after batch 9 and taken back by the lead's rule: a shorter wait is taken only if it doesn't delay the first picture, and while somebody taps, it does ("After batch 11" has the numbers). 150 ms covers a held key and quick tapping, and full detail still comes 21 to 28 % sooner than one after the other in the 3840 view, compared across two runs. 250 ms would also cover four steps a second and save about 15 % of the processor time there, but costs 84 to 166 ms on every photo.
 - **RAW in two steps,** both labelled `preview`. At 45 MP the first step is there 292 ms (3840) and 503 ms (2048) sooner than the whole preview was before.
 - **The full picture is not drawn until it is needed.** Drawing it at once would change the edges a little on every photo at rest, for no more detail.
 - **Quick copies stay where they were.** Up to 8 MiB are copied on the interface thread.
@@ -668,6 +722,7 @@ None.
 ### Known limits and unverified
 
 - **Part 1's decoder still has the shift of up to a pixel,** so the ladder must stay off until this part is merged.
-- **Quick steps with a settling time of 75 ms were not measured,** neither their processor time nor how soon each first picture comes. The speeds of the merged code are for single photos, 24 and 61 MP, generated.
+- **The speeds are for generated JPEG files of 24 and 61 MP** that are in the disk cache already.
+- **Tapping six times a second is faster than the first pictures of large photos.** In three of the four cases that were measured, none came before the next tap, with any settling time. Whether that feels right needs a person.
 - **Only a person can check:** the swap on real monitors with display scaling, and moving the window between two monitors of different density. All pictures here were drawn off screen. Real camera files, a hard disk and a network drive were not tried either.
 - The full suite and the gate were not run here.
