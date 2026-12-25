@@ -1,6 +1,7 @@
 #pragma once
 // EN-11: read-only opens of original media by in-process readers (metadata,
 // animation frames), with the decoder worker's share mode.
+#include "../core/system_path.hpp"
 #include <QDir>
 #include <QFile>
 #include <QString>
@@ -20,11 +21,12 @@ namespace glancelot::detail {
 // name (MoveFileEx REPLACE_EXISTING / QSaveFile commit): Windows refuses that while
 // any handle is open, so readers still keep their handles short. If the native
 // open fails (for example a path only QFile's long-path handling reaches), fall
-// back to QFile so no file that was readable before becomes unreadable.
+// back to QFile so no file that was readable before becomes unreadable, except where
+// QFile would open another file (a name that ends in a dot).
 inline bool openSharedRead(QFile& file, const QString& path) {
 #ifdef Q_OS_WIN
-    const QString native = QDir::toNativeSeparators(path);
-    const HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(native.utf16()), GENERIC_READ,
+    const std::filesystem::path native = QDir::toNativeSeparators(path).toStdWString();
+    const HANDLE handle = CreateFileW(systemPath(native).c_str(), GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle != INVALID_HANDLE_VALUE) {
         const int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY);
@@ -33,6 +35,7 @@ inline bool openSharedRead(QFile& file, const QString& path) {
         _close(descriptor);
         return false;
     }
+    if (ambiguousName(native)) return false;
 #endif
     file.setFileName(path);
     return file.open(QIODevice::ReadOnly);

@@ -1,4 +1,5 @@
 #include "glancelot/animation_controller.hpp"
+#include "gif_clear_pixels.hpp"
 #include "image_formats.hpp"
 #include "shared_file_read.hpp"
 #include <QImageReader>
@@ -206,7 +207,7 @@ void AnimationController::jumpToFrame(int frame) {
             detail::openSharedRead(source, d->filePath); // never blocks delete or rename-away (EN-11)
             QImageReader reader;
             if (!detail::isRawFile(d->filePath) && detail::selectFormat(reader, source) && reader.jumpToImage(frame)) {
-                QImage img = detail::readPage(reader);
+                QImage img = detail::readPage(reader); // never a GIF: its reader can't jump
                 if (!img.isNull()) {
                     if (frame < d->frameCache.size()) {
                         d->frameCache[frame] = img;
@@ -295,7 +296,7 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
         QImageReader reader;
         const bool readable = !raw && detail::selectFormat(reader, source);
         const QString fmt = readable ? QString::fromLatin1(reader.format()).toLower() : QString();
-        const int count = readable ? reader.imageCount() : 0;
+        const int count = readable ? detail::pictureCount(reader) : 0;
 
         const auto showNothing = [&] {
             QMetaObject::invokeMethod(self.data(), [self, token]() {
@@ -319,7 +320,7 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
             reader.jumpToImage(i);
             int delay = reader.nextImageDelay();
             if (i < predecodeCount) {
-                QImage frame = i == 0 ? detail::readFirstPicture(reader, copy) : detail::readPage(reader);
+                QImage frame = detail::withPlainClearPixels(reader, i == 0 ? detail::readFirstPicture(reader, copy) : detail::readPage(reader));
                 if (!reader.device()) return showNothing(); // the file can't be read any more
                 if (!frame.isNull()) {
                     if (!frame.colorSpace().isValid()) frame.setColorSpace(QColorSpace::SRgb);

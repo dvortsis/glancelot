@@ -1962,13 +1962,13 @@ ApplicationWindow {
                 objectName: "sortButton"
                 visible: topPanel.fitSort
                 iconName: viewer.sortDescending ? "arrow-down" : "arrow-up"
-                text: ({ name: qsTr("Name"), modified: qsTr("Date"), size: qsTr("Size"), shuffle: qsTr("Shuffle") }[viewer.sortKey])
+                text: ({ name: qsTr("Name"), modified: qsTr("Date modified"), size: qsTr("Size"), shuffle: qsTr("Shuffle"), captured: qsTr("Date taken"), dimensions: qsTr("Dimensions") }[viewer.sortKey])
                 enabled: viewer.fileCount > 0
                 onClicked: app.invoke("sort")
                 tip: viewer.bindingFor("sort-reverse").length
                      ? qsTr("%1; reverse with %2").arg(app.withShortcut(qsTr("Cycle file order"), "sort")).arg(viewer.bindingFor("sort-reverse"))
                      : app.withShortcut(qsTr("Cycle file order"), "sort")
-                readonly property string orderName: ({ name: qsTr("name"), modified: qsTr("date modified"), size: qsTr("size"), shuffle: qsTr("shuffle") }[viewer.sortKey]) || ""
+                readonly property string orderName: ({ name: qsTr("name"), modified: qsTr("date modified"), size: qsTr("size"), shuffle: qsTr("shuffle"), captured: qsTr("date taken"), dimensions: qsTr("dimensions") }[viewer.sortKey]) || ""
                 Accessible.name: viewer.sortDescending ? qsTr("File order: %1, descending").arg(orderName) : qsTr("File order: %1, ascending").arg(orderName)
                 Accessible.description: qsTr("Changes the order of photos inside folders, not the folder order")
             }
