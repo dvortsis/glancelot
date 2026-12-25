@@ -1,6 +1,6 @@
 # D1A review, round 5: PR 69 after batches 9, 10 and 11
 
-**Verdict: CHANGES REQUIRED** (one point, a fix of about one line and a test)
+**Verdict: APPROVED at `3ed2d90d2aeaa9deb51d55515c6ef74b903d8616`,** see "Confirmation" at the end. At `852094b4` it was CHANGES REQUIRED (one point, a fix of about one line and a test), and the text up to there describes that head.
 
 | | |
 | --- | --- |
@@ -148,3 +148,50 @@ r5HowOftenTheOldTimerWins  quiet: 0 errors in 40; with all cores busy it ran int
 - When this was written, the hosted `viewer` and `linux-viewer` jobs were still running on this head; `guard`, `fuzz-smoke` and both `core` jobs had passed. The handoff leaves `format_fixture_tests`, `metadata_tests`, `animation_tests` and the tests of batch 11 to them.
 - The variant of point 1 with a pinned photo, by reading only.
 - Real monitors, a hard disk, network drives, real camera files, and a real shortage of memory. The full suite, Linux on this PC and the gate were not run.
+
+## Confirmation
+
+**APPROVED** at `3ed2d90d2aeaa9deb51d55515c6ef74b903d8616`. Reviewed: `git diff 852094b4 3ed2d90d`, whose code ends at `46439b03e5d30fd41ec4e7a6f095b41d30946b34`; the last commit changes the handoff only.
+
+**Point 1 is fixed.** `decode()` stops the one named timer and forgets `earlyWanted` before it starts a step, and `cancel()` does the same. My measurement with the real decoder, on this head, with idle cores:
+
+```
+40 steps waited, in 0 of them the full decode started before its first step was admitted, 0 errors over a good photo
+```
+
+**The other paths that used the timer,** by reading, with the tests that cover them:
+
+| Path | Result |
+| --- | --- |
+| The same photo is checked again, or the watcher's first look comes late | `cancel()` stops the timer. The new first step sets it again when it announces its size, so side by side still works. With whole pixels on screen there is nothing to start |
+| Zooming while a photo waits | It never touched the timer: `retryDetail()` asks `decoding()` first (`nothingStartsBesideAPhotoThatWaits` zooms the pinned photo) |
+| Full detail after the first step | It has its own timer, which is unchanged. That step forgot `earlyWanted` before too |
+| A step, a slideshow step, a tab switch, the same photo opened again | All three places that raise the generation call `cancel()` right after it. The timer now uses the current path and generation, and `startEarlyFull()` still compares the generation with `earlyWanted` |
+| A photo that is renamed | Better than before: the timer held the old name |
+
+**Taken out,** once each, against the three new tests and eight older ones about waits, side-by-side decodes, quick steps and the slideshow:
+
+| Taken out | Failed |
+| --- | --- |
+| Forgetting the first try before a first step | `theFullNeverGoesBeforeItsFirstStep` (2 of 2) |
+| `decoding()` counts a photo that waits | `nothingStartsBesideAPhotoThatWaits` |
+| `startHeld()` yields to a photo that waits | `nothingStartsBesideAPhotoThatWaits` |
+| The wait remembers its step | `aFullInsteadOfAFailedStepWaits` |
+| Forgetting in `cancel()` | nothing. Harmless: the next `decode()` forgets too, and another photo has another generation |
+
+**`decode()` retiring a live decoder: I agree with the author** that nothing gets there. Every caller has stopped the decoder, runs after it has ended, or asks `decoding()` first. I let that line write a file whenever a decoder was alive: none appeared in complete runs of `decode_tier_tests` and `failed_open_ui_tests`. The line may stay as a safeguard without a test.
+
+The unmodified head. `failed_open_ui_tests` ran completely, in three parts; without the setup and cleanup that each part repeats, that is all 94:
+
+```
+decode_tier_tests           Totals: 164 passed, 0 failed, 0 skipped, 0 blacklisted, 214688ms
+failed_open_ui_tests 1 of 3 Totals: 20 passed, 0 failed, 0 skipped, 0 blacklisted, 83835ms
+failed_open_ui_tests 2 of 3 Totals: 51 passed, 0 failed, 0 skipped, 0 blacklisted, 83442ms
+failed_open_ui_tests 3 of 3 Totals: 27 passed, 0 failed, 0 skipped, 0 blacklisted, 82989ms
+```
+
+**Hosted jobs on `46439b03`,** looked up one by one: `guard`, `fuzz-smoke`, both `core` jobs, `viewer`, `linux-viewer` and `ci-ok` succeeded. The run around them is listed as cancelled.
+
+**The new tests** have no fixed sleep and set the order themselves. No file outside the grant was changed.
+
+**Still unverified:** real monitors, a hard disk, network drives, real camera files and a real shortage of memory; the full suite and the gate on this PC. The merge with batch 12, which the handoff expects to conflict in `src/worker/main.cpp`, needs its own look.
