@@ -376,6 +376,10 @@ if(GLANCELOT_BUILD_VIEWER)
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
     include(cmake/TiffPlugin.cmake)
   endif()
+  # BUILD-HARDENING: the binaries that ship, and our own libraries in them. Call it when everything is linked.
+  include(cmake/BuildHardening.cmake)
+  glancelot_harden(glancelot glancelot-decoder glancelot_qtiff)
+  include(cmake/BuildHardeningTests.cmake)
   if(WIN32)
     set(deploy_options DEPLOY_TOOL_OPTIONS --exclude-plugins qicns,qtiff) # qtiff is installed below, from this build
   endif()

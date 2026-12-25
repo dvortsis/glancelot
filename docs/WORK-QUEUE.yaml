@@ -2473,7 +2473,7 @@ tasks:
     state_note: "Merged December 22, 2026 in PR 62 (76b9467) after the full gate on 8adb18e: Windows 72 of 72, Docker 71 of 71 (docs/verification/INTEGRATE-5/README.md)."
   - id: BUILD-HARDENING
     title: "Compiler and linker protections in release builds"
-    state: "ready"
+    state: "review"
     wave: 5
     owner: "track"
     depends: ["TIFF-READER-UPDATE"]
@@ -2481,6 +2481,8 @@ tasks:
     outcome: "The viewer, the decoder and our TIFF plugin are built with the platform's standard protections on Windows and Linux."
     acceptance: "A script checks the shipped binaries for them; decode and startup times measured against the base. Fresh review and a full gate; docs/handoff/BUILD-HARDENING-HANDOFF.md"
     granted_files: ["agreed with the lead at the start"]
+    branch: "claude/build-hardening"
+    pr: 97
   - id: OWN-PLUGINS-FIRST
     title: "Use the image plugins that ship with the app"
     state: "done"

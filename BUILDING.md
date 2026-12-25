@@ -37,6 +37,10 @@ The installed Qt is never changed. The build folder holds a copy of Qt's plugin 
 
 Core-only validation: `./scripts/build.ps1 -BuildDir build-core -CoreOnly -Test`.
 
+### Compiler and linker protections
+
+Release builds of the viewer, the decoder and the TIFF plugin use the platform's standard protections (`cmake/BuildHardening.cmake`): on Windows ASLR with high entropy, DEP, stack checks, Control Flow Guard and shadow stacks (CET); on Linux PIE, full RELRO, a non-executable stack, stack and stack clash protection, `_FORTIFY_SOURCE=3` and `-fcf-protection`. Debug, sanitizer and fuzz builds and the test programs don't get them. The CTest `build_hardening` checks the built files. For an installed folder or an unpacked package, run `python tools/platform/check_hardening.py --folder <folder>`.
+
 ## Linux
 
 On Ubuntu 24.04 one command installs everything, builds and tests. It mirrors the Dockerfile `qt` and `build` stages, so a cloud or desktop session gets the same Qt and image formats (WebP, TIFF and TGA through `qtimageformats`, as on Windows):
