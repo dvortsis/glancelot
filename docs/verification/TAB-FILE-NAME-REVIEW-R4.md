@@ -1,6 +1,8 @@
-# TAB-FILE-NAME: review, round 4 (PR 78)
+# TAB-FILE-NAME: review, rounds 4 and 5 (PR 78)
 
-**Verdict: CHANGES REQUIRED** (two findings, each with a small fix that I tried)
+**Verdict of round 5, at `33ffbc7cee59e1daa0961e13cbb924d5603c4f49`: APPROVED** ([Round 5](#round-5)). The rest of this document is round 4.
+
+**Verdict of round 4, at `cc6cfe40`: CHANGES REQUIRED** (two findings, each with a small fix that I tried)
 
 - Reviewed head: `cc6cfe40dab51a6bdd7555cdde8c2b2b29cc2e5c`. Scope: `git diff 065925c4 cc6cfe40` only.
 - Fresh reviewer, who worked on neither the packet nor its earlier reviews. Windows 11, Release, offscreen, software renderer. Line numbers are those of the head.
@@ -108,3 +110,84 @@ My own check, five tabs at 540 px, the second one active, on both heads. It cove
 - Linux and the gate's own failure. There is no finished hosted run on this head.
 - A real finger, mouse, screen or graphics driver. Touch was simulated.
 - The rest of `input_ui_tests` and the full suite.
+
+## Round 5
+
+**Verdict: APPROVED**
+
+- Reviewed head: `33ffbc7cee59e1daa0961e13cbb924d5603c4f49`. Scope: the author's change against `cc6cfe40`, without what came from `main` at `0b60bfa4`: `git diff $(git merge-tree --write-tree cc6cfe40 0b60bfa4) 33ffbc7c`, two files. The merge had no conflicts.
+- Same reviewer and set-up as round 4, with a new build of this head.
+
+### The findings of round 4
+
+| Point | State |
+| --- | --- |
+| Finding 1: `aClickOnATabLands` fails at random | closed: 0 of 88 runs failed, see below |
+| Finding 2: a photo step throws the tabs to the start | closed: the strip stays put in all six cases, and also mirrored |
+| Note 1: rules without a test | closed: each part taken out is now caught, see below |
+| Note 2: wide bar | at rest closed, under a finger open and not new, see note 1 below |
+| Note 3: wheel without a pointer over the strip | closed: it ends by itself, and the name has its full width again (225 of 225 px) |
+
+### Repeats
+
+No failure in 128 runs of the two tests:
+
+| How | `aClickOnATabLands` | `tabsKeepTheirPlaceWhileStepping` |
+| --- | --- | --- |
+| Alone, one after another | 14 of 14 | 8 of 8 |
+| Six at a time with two busy processes | 24 of 24 | 12 of 12 |
+| Frames at most every 10 ms | 12 of 12 | 6 of 6 |
+| Frames at most every 20 ms (failed 3 of 12 in round 4) | 24 of 24 | 6 of 6 |
+| Frames at most every 40 ms | 12 of 12 | 6 of 6 |
+| Inside the whole program | 2 of 2 | 2 of 2 |
+
+The cause of round 4 is gone, not just rarer. The test now waits until the strip itself has received the finger's last position, so no move can still be held back. It also lengthens the three seconds where a slow machine could use them up. All loops and waits are bounded, with at least 10 s, and there are no fixed sleeps.
+
+### The program change
+
+- **`forceLayout()` can't loop.** It can change the row's width once, which asks for one more `revealActive`, and that one finds nothing to change. `contentX` changes no width. Measured with eight tabs, the most there can be: 3 or 4 calls for each photo step, none in the second after it, about 2 to 3 microseconds for a call.
+- **It is needed.** With `implicitWidth` alone, `tabsKeepTheirPlaceWhileStepping` failed in 8 of 12 runs. My suggestion in round 4 was incomplete.
+- **Photo steps without a drag** are better too. With eight tabs at 1180 and 540 px, the strip used to go to the start and back at every step (up to 822 px). Now it doesn't move at all.
+- **Which events end the scrolling:** the table of round 4 holds, with "yes" in every row. Without a pointer over the strip, a wheel turn now lasts through a photo step and ends after three seconds, like a drag.
+
+### Each part taken out
+
+`aClickOnATabLands`, three runs each:
+
+| Taken out | Failed |
+| --- | --- |
+| `implicitWidth` (back to `childrenRect`) | 3 of 3 |
+| `forceLayout()` | 3 of 3 |
+| The guard for a drag in `onPhotoChanged` | 3 of 3 |
+| `onPhotoChanged` | 2 of 3 |
+| `onTabSetChanged` | 3 of 3 |
+| The timer after a wheel turn without a pointer | 3 of 3 |
+| The repair of round 4 (a state change ends the scrolling again) | 3 of 3 |
+
+### Mirrored layout
+
+With Qt's `-reverse`, three functions fail here as well. All three expect left to right; the strip itself behaves correctly:
+
+| Function | Why it fails |
+| --- | --- |
+| `unusualNamesShowAsWritten` | expects the name aligned left; mirrored it is aligned right |
+| `tabsKeepTheirPlaceWhileStepping` | expects `contentX > 0` for the last tab. Mirrored, that tab is at the left end, so 0 is right, and it is in view (`strip 0, tab 363..420`) |
+| `aClickOnATabLands` | drags to the left, where a mirrored strip has no more tabs |
+
+I ran my own check mirrored, dragging towards the side that has tabs. All 45 cases and the photo steps at rest came out as they do left to right: the strip stays put, the active tab is in view, and the name gets its width back.
+
+### Other runs
+
+- `tab_file_name_ui_tests` as a whole, twice: 16 passed, 1 failed. The one is `unusualNamesShowAsWritten` in a temporary folder with a very long path; with a short path it passed.
+- `tabStripSwitchesLocationsAndHidesAtOneTab` passed.
+
+### Notes, not blocking
+
+1. In the wide bar, a state change under a finger still moves the strip (174 to 0 at 1180 px with eight tabs). `main` has the same logic. The handoff should say that the drag is protected in the narrow bar only.
+2. `onPhotoChanged` taken out was caught in 2 of 3 runs only. In the third, the scrolling probably ended because the strip lost sight of the pointer for a moment. That can hide a fault, but it can't make the test fail without one.
+
+### Not verified in round 5
+
+- Linux, and a hosted run: there were no check results on this head.
+- 200 % text and 150 ms a frame, and the rest of `input_ui_tests`. The author runs these.
+- A real finger, mouse, screen or graphics driver.
