@@ -1,6 +1,6 @@
 # B2-SLIM-B2 review: the services follow the operation journal (PR 106)
 
-**Verdict: CHANGES REQUIRED.** The review isn't finished: error injection at every step, timings and five mutations are still open.
+**Verdict: CHANGES REQUIRED.** Findings 1, 2, 3, 5, 6 and 7 must be fixed; 4 is decided. This is the finished first round.
 
 - Head: `0b6372b485614eb86bf6dc35440592da2deae177` (`claude/b2-slim-b2`)
 - Base: tree `0d3dc94016dfc5fa95f33120bf7ccff5b6c3f1a6`, from `git merge-tree --write-tree f8eb9f72 0b60bfa4`. Part 1 (`f8eb9f72`) is approved separately.
@@ -79,9 +79,31 @@ transfer: heap-use-after-free, freed by planTransfer, called from the emit at co
 rename:   heap-use-after-free, freed by planRename, called from the emit at mutation_service.cpp:313
 ```
 
+The crashing test itself passes under the sanitizer, because only Qt's own libraries, which aren't instrumented, touch the freed summary there. With one more line in that test that reads the spy's argument, the sanitizer reports the same fault; with a local copy in the emit, the same run is clean. The Linux crash itself was not reproduced, since there is no Linux build here, but "unaligned fastbin chunk" fits a reference count changed in a freed block.
+
 The app has one receiver per signal, the QML flow, so users probably don't meet it today.
 
 Fix: emit a local copy in all five places: `copy_move_service.cpp` 1498 and 1542, `mutation_service.cpp` 313 and 344, `file_operation_service.cpp` 434 (1542, 344 and 434 are from reading). Add a test in which the first receiver withdraws the plan and a second one reads the argument.
+
+### 7. Copying many small files is slower than main
+
+Lead's limit without a journal: about 20 %. Measured on Windows: six rounds, base and head in turn, 4,000-byte files, median with the spread in brackets, in ms. Other sessions were building at the same time, so the spread is wide.
+
+| | Copy 1,000 files | Move 600, same volume | Move 200, file by file | Copy 1 file into a folder of 10,000 |
+|---|---|---|---|---|
+| Base | 2888 (2340-4186) | 631 (369-847) | 948 (572-1313) | 8 (4-13) |
+| Head, no journal | 4324 (3974-5160) | 811 (525-1442) | 1332 (1120-2648) | 48 (33-125) |
+| Head, journal installed | 4742 (3535-5850) | 1114 (739-1524) | 1979 (1128-2673) | 78 (67-192) |
+| Head without the final rename | 2887 (2195-3540) | 537 (437-605) | 954 (780-1223) | 34 (30-50) |
+| Head without `keepReadOnly` | 3416 (2671-4084) | 637 (529-919) | 1285 (1032-2203) | 42 (27-76) |
+| Head without the sweep | 3792 (3493-5488) | 768 (439-1730) | 1542 (1156-1923) | 6 (5-13) |
+| Head without the flush of the new name | 3650 (3153-5160) | 624 (515-792) | 1092 (676-1566) | 32 (29-57) |
+
+- **Copy:** head took 1.23 to 1.85 times as long as base in the same round (median 1.39), slower in all six. With the journal the median was 1.69.
+- **The step that costs it is the final rename.** Without it, the median equals base. The variant writes to the final name directly, so it also leaves out the second name. `keepReadOnly` may cost something too, but the spread is too wide to say.
+- **One file into a large folder:** the sweep lists the whole folder for every copy, which main did only for Overwrite. That is about 40 ms for 10,000 files, and is gone without the sweep.
+
+The rename is what keeps an unfinished file from having the photo's name, so it can't just go. Cheaper ways to try: rename through the handle that is already open (`SetFileInformationByHandle`), and list only `.~gl*.tmp` in the sweep. Not tried.
 
 ## Decided
 
@@ -96,12 +118,12 @@ Lead decision: accepted. The handoff and a test must name both, and a removal th
 
 ## Not blocking
 
-7. When the last copy gets a free name in `keepCopy`, the record still names the first target, and its message has no path. The file has a photo's name, so the sweep doesn't touch it. From reading.
-8. Without a record, a last copy that can't get any name is swept after 24 hours. The handoff says so.
-9. A same-volume folder move counts the whole tree for the record's size limit, though it records one rename. From reading.
-10. On Linux file systems without `renameat2` and hard links, a crash can leave an empty file under the photo's name. From reading.
-11. For the trash, a failed item is recorded with its batch of 64, not at once as the handoff says. From reading.
-12. When an unfinished copy can't be removed, the message names the folder but not the file, which now has a temporary name.
+8. When the last copy gets a free name in `keepCopy`, the record still names the first target, and its message has no path. The file has a photo's name, so the sweep doesn't touch it. From reading.
+9. Without a record, a last copy that can't get any name is swept after 24 hours. The handoff says so.
+10. A same-volume folder move counts the whole tree for the record's size limit, though it records one rename. From reading.
+11. On Linux file systems without `renameat2` and hard links, a crash can leave an empty file under the photo's name. From reading.
+12. For the trash, a failed item is recorded with its batch of 64, not at once as the handoff says. From reading.
+13. When an unfinished copy can't be removed, the message names the folder but not the file, which now has a temporary name.
 
 ## What survives a crash
 
@@ -123,7 +145,7 @@ The process ended itself at every call of the copy and journal test hooks: 1,002
 | Sidecar replaced, not recorded | new sidecar, old one under its backup name | done |
 | Sidecar replace half done (1177, simulated) | old one under its backup name, new one as `.~gl*.tmp` | not started, old sidecar back |
 
-RAW + JPEG + sidecar groups and folders were killed at every step too, with the same results per file. Cancelling at each of 396 steps (copy, and moves of files, a group and a folder to another volume) was clean.
+RAW + JPEG + sidecar groups and folders were killed at every step too, with the same results per file. Cancelling at each of 396 steps (copy, and moves of files, a group and a folder to another volume) was clean. So was an injected error at each of 569 steps (copy, both kinds of move, a group, a folder, rename, case-only rename, trash). At two steps in each, nothing had been touched and the service asked again, as designed; the move whose original disappears had none.
 
 ## Tests
 
@@ -143,5 +165,24 @@ The changed tests in `asset_group_ui_tests` and `b1_followup_ui_tests`: the chan
 | M8: items that never ran are left open | `cancelDuringACopy` |
 | M9: a taken backup name is reused | `aGivenBackupNameIsUsedAndNeverReused` |
 | P9 (author's): a copy starts without its own record | `foldersAreRecorded`, `withoutAConfirmedNameItTakesTheNextOne` |
+| P10 (author's): the last copy is taken back | `aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere` |
+| P11 (author's): the last copy keeps its temporary name | `theLastCopyNeverKeepsATemporaryName` and 2 more |
+| P13 (author's): a move whose original stayed counts as done | `aMoveWithFailures` |
+| P17 (author's): a failure is not written at once | `aFailureIsRecordedBeforeTheNextItem` |
+| P18 (author's): the replace deletes what it set aside | `aGivenBackupNameIsUsedAndNeverReused`, `anEditBetweenTheSealAndTheReplaceSurvives` |
+
+P6 and P30 make no test fail. The author's reasons are right by reading: `recordOutcomes` checks the displaced original itself, and `removeBackup` refuses unless the new content is at its name.
 
 M1, M3 and M6 need a test, or a reason why there is none.
+
+## Hosted run
+
+Run 51777975439 on this head: `guard`, `fuzz-smoke` and both `core` jobs passed. `linux-viewer` failed (finding 6). The Windows `viewer` job was cancelled during its tests, so it says nothing.
+
+## Not verified
+
+- Power loss, and a real second volume, network drive, FAT or exFAT drive.
+- `ReplaceFile` error 1177 for real. By Microsoft's documentation the replacement then already has the target's attributes and streams; the simulation leaves that out. The handling of the names is right.
+- Anything on Linux beyond the hosted log.
+- `asset_group_ui` and `b1_followup_ui` as a whole on Windows. The 20 plain repeats of `asset_group_ui` were not run, because the sanitizer had found the fault.
+- Commits after `0b6372b4`.
