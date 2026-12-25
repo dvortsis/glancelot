@@ -27,11 +27,11 @@ DBL reset everything QSize(1280, 800) 1.5 overlap at 1 of 1 scroll positions; qu
 DBL reset everything QSize(960, 600) 1.5 overlap at 1 of 1 scroll positions; question 1, after 2nd press still open 0, feedback 'All settings have been reset to defaults.'
 ```
 
-I tried 100 %, 150 % and 200 %. The other combinations had no overlap.
+I tried 100 %, 150 % and 200 %, not 125 %. The other combinations had no overlap.
 
 **Why it blocks.** It loses all settings, shortcuts and presets, with no undo, and there is nothing to scroll at 1280x800: the overlap is always there. On the base, the same probe for "everything" finds no overlap at 1280x800 or 960x600, because the old dialog was off centre. So this PR brings the fault to ordinary window sizes. At 540x360 the base has it too.
 
-**Fix.** Move the rule that Replace has into the shared parts, so every dialog gets it: a press on a `danger` button doesn't count if it comes within the system's double-click interval of a press on another control. For example, `UiButton` notes the time stamp of each press in one shared place, and a `danger` button compares with it. The code in `ExportDialog.qml` can then go. The guard should also cover the delete confirmation, which can be opened from a context menu anywhere in the window; I read that case and did not run it. Add a test row per reset at a size where the buttons overlap, and assert the overlap first, as the Replace test does.
+**Fix.** Move the rule that Replace has into the shared parts, so every dialog gets it: a press on a `danger` button doesn't count if it comes within the system's double-click interval of the press that opened the dialog. The guard must know that press whatever received it, menu items included, so noting presses in `UiButton` alone is not enough. The delete confirmation needs it too: it can be opened from a context menu that lies anywhere in the window. I know that case from reading only. How to do it is the author's choice; the code in `ExportDialog.qml` can then go. Add a test row per reset at a size where the buttons overlap, and assert the overlap first, as the Replace test does.
 
 ## Should be fixed in the same round
 
@@ -65,7 +65,11 @@ HELD delete: phase "executing" repeat stops it true
 HELD delete results: open after one repeat false
 ```
 
-Nothing is destroyed, and from reading the base behaves the same. Smallest fix: `ignoreKeyRepeat` on every footer button, and the check on `isAutoRepeat` that the export field has also in the name fields.
+Nothing is destroyed. Whether the base does the same is open: my run on the base was inconclusive, because the base gives the focus a turn later than my probe sent its keys. The key handlers of the name fields and the missing `ignoreKeyRepeat` were there before.
+
+A double-click with the mouse may do the same, because Stop, Cancel export and Done appear at the right end of the footer, where the action was. I did not run that.
+
+Smallest fix: `ignoreKeyRepeat` on every footer button, and the check on `isAutoRepeat` that the export field has also in the name fields.
 
 ## Notes, not needed before the merge
 
@@ -88,27 +92,27 @@ The same dialog, scrolled by the same amounts, drawn twice at 200 % text:
 
 ## Every dialog
 
-"Safe first" means that the safe button is left of the action (right in a mirrored window) and before it in tab order.
+The footer is given in order; in a mirrored window it runs from right to left. The last column is from reading unless it is about a reset or Replace.
 
-| Dialog | First focus | Enter there | Escape | Footer | Double-click |
+| Dialog | First focus | Enter there | Escape | Footer | Second press of a double-click |
 | --- | --- | --- | --- | --- | --- |
-| Delete confirmation | Cancel | Cancels | Cancels. Nothing while it runs: Stop is the way | Cancel, Move to Recycle Bin (danger) | No guard (B-1) |
-| Delete results | Close | Closes | Closes | Close | Safe |
-| Rename | Name field | Renames, if the name is new and valid | Cancels | Cancel, Rename | Safe |
-| New folder | Name field | Creates | Cancels | Cancel, Create | Safe |
+| Delete confirmation | Cancel | Cancels | Cancels. Nothing while it runs: Stop is the way | Cancel, Move to Recycle Bin (danger) | No guard, not run (B-1) |
+| Delete results | Close | Closes | Closes | Close | Nothing destructive |
+| Rename | Name field | Renames, if the name is new and valid | Cancels | Cancel, Rename | Nothing destructive |
+| New folder | Name field | Creates | Cancels | Cancel, Create | Nothing destructive |
 | Export form | Path field | Exports; an existing file is asked about | Cancels | Cancel, Export | Guarded |
-| Export running | Cancel export | Cancels the export | Cancels the export | Cancel export | Safe |
+| Export running | Cancel export | Cancels the export | Cancels the export | Cancel export | Not run (M-2) |
 | Replace question | Keep the file | Back to the form | Back to the form | Keep the file, Replace (danger) | Guarded; see note 3 |
-| Export result | Done | Closes | Closes | Show in folder, Done | Safe |
-| Paste | The action if it can run, else Cancel | Copies or moves; replaces nothing | Cancels | Cancel, Copy or Move here | Safe |
-| Transfer results | Close | Closes | Closes | Close | Safe |
-| Stop and close Glancelot? | Keep running | Keeps running | Keeps running. Nothing while stopping | Keep running, Stop and close | Safe |
+| Export result | Done | Closes | Closes | Show in folder, Done | Not run (M-2) |
+| Paste | The action if it can run, else Cancel | Copies or moves; replaces nothing | Cancels | Cancel, Copy or Move here | Nothing destructive |
+| Transfer results | Close | Closes | Closes | Close | Nothing destructive |
+| Stop and close Glancelot? | Keep running | Keeps running | Keeps running. Nothing while stopping | Keep running, Stop and close | Nothing destructive |
 | Six resets in Settings | Cancel | Cancels | Cancels | Cancel, the reset (danger) | **Resets (B-1)** |
 | Reset monitor preferences | Cancel | Cancels | Cancels | Cancel, Reset preferences (danger) | **Resets (B-1)** |
-| Favourite alias | Name field | Saves | Cancels | Cancel, Save | Safe |
-| Diagnostics message | Done | Closes | Closes | Done | Safe |
-| Help | Search field | Nothing | Closes | Customize shortcuts, Done | Safe |
-| Settings, Displays and workspaces | Own first control | The control's own | Closes | None | Safe |
+| Favourite alias | Name field | Saves | Cancels | Cancel, Save | Nothing destructive |
+| Diagnostics message | Done | Closes | Closes | Done | Nothing destructive |
+| Help | Search field | Nothing | Closes | Customize shortcuts, Done | Nothing destructive |
+| Settings, Displays and workspaces | Own first control | The control's own | Closes | None | Nothing destructive |
 | Open, save, import and export files | The system's dialogs | | | | |
 
 No dialog in `ui/` is left out. Menus and the lists of drop-down fields are the only other popups.
@@ -131,11 +135,39 @@ No dialog in `ui/` is left out. Menus and the lists of drop-down fields are the 
 
 ## Tests
 
-Mutation runs in progress.
+The packet's own test program, unchanged, against the reviewed files:
+
+```text
+Totals: 117 passed, 0 failed, 0 skipped, 0 blacklisted, 25979ms
+```
+
+That is 26 s here, far below the limit of about 200 s. It uses one window, has no fixed sleep, and waits with deadlines of 10 s.
+
+My own mutations of the QML, each run against the rows that should notice:
+
+| Change | Result |
+| --- | --- |
+| None | 5 passed |
+| Dialogs not centred | Fails: "centre 240, 138.5" |
+| Escape doesn't close dialogs with buttons | Fails: `escapeCancelsFromEveryControl(rename)` |
+| Reset question focuses the reset button | Fails: `placedAndFocused(reset viewing)` |
+| Replace compares with 100 ms | Fails: double-click and touch double tap |
+| A third press isn't part of the row | Fails: triple click |
+| "Stop and close" has the first focus | Fails: `placedAndFocused(stop and close)` |
+
+Gaps, from reading the tests:
+
+- No reset, and no delete, is opened with a double-click (B-1).
+- Held Enter is tested only for the start of an export (M-2).
+- No label is longer than today's (M-1).
+- No test presses outside a dialog.
+
+Five more mutations, `export_ui`, and a second probe of M-2 were prepared, but a full gate took the machine before they could run.
 
 ## Unverified
 
 - A real keyboard, mouse, touch screen and screen reader.
 - The time stamps that Qt gives real Windows mouse events. The guard relies on them being the times of the presses, not of their processing; the tests set their own.
 - Linux. The hosted runs of this branch were all cancelled, so neither hosted job has finished on it.
-- The full suite, `grid_ui` and `input_ui`.
+- `export_ui` on this commit by me (the handoff has a passing run), the full suite, `grid_ui` and `input_ui`.
+- Overlaps at 125 % text, focus after opening a dialog from the grid, and the base's behaviour with a held Enter.
