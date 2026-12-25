@@ -8,8 +8,8 @@ Part 2 of 3 of B2-SLIM-B. Trash, copy, move, rename and new folder now follow th
 | Exact base | `main` at `c24483a6` (batch 14, which has part one), merged in |
 | To see only this part | `git diff c24483a6 HEAD` |
 | Review round 1 | `docs/verification/B2-SLIM-B2-REVIEW.md` on `claude/review-b2-slim-b2` (`67affac7`), of `0b6372b4`. For the fixes: `git diff 0b6372b4 HEAD`, which also shows batch 14 |
-| Code tip | `10e53fb8`; the commits after it change documents only |
-| Size | 1,348 lines added and 200 removed in code, 1,950 added and 24 removed in tests; documents not counted |
+| Code tip | `a27fc4ca`; the commits after it change documents only |
+| Size | 1,351 lines added and 200 removed in code, 1,950 added and 24 removed in tests; documents not counted |
 | Next | `claude/b2-slim-b3`: the notice, the kept-files view, and `install()` |
 
 ## What changed
@@ -92,7 +92,7 @@ None.
 
 ## Speed
 
-Release build, 500 files of 60 KB in turn with `main`'s service (`0b60bfa4`), 24 rounds of copying and 8 of moving to another drive. Other builds ran on this PC, so the figures scatter; the last column is the median of the ratios within a round.
+Release build, 500 files of 60 KB in turn with `main`'s service (`0b60bfa4`), 24 rounds of copying and 8 of moving to another drive. Other builds ran on this PC, so the figures scatter; the last column is the median of the ratios within a round. The move is a stand-in: a fault point makes the rename fail on one and the same drive, so that the files are copied as they are for another drive.
 
 | | `main`, ms per file | This part, no journal | This part, with a journal | Ratio without / with |
 | --- | --- | --- | --- | --- |
@@ -169,7 +169,7 @@ Review round 1. M1, M3 and M6 are the review's own numbers; its tests were missi
 | R8: Closing waits for the sweep without a limit | `aTransferDoesNotWaitForTheSweep` |
 | R9: Closing doesn't wait for the sweep at all | `closingInTheMiddleOfASweep` |
 
-R1, R8 and R9 ran only the named test, because every other test would wait too. R7 and R9 weren't caught at first; the tests were made stricter. Q1 and Q3 to Q12, M1, M3 and M6 ran on `4b8ed045`, before the sweep got its thread; Q2 and all of R ran on the services' code of this handoff.
+R1, R8 and R9 ran only the named test, because every other test would wait too. R7 and R9 weren't caught at first; the tests were made stricter. Q1 and Q3 to Q12, M1, M3 and M6 ran on `4b8ed045`, before the sweep got its thread; Q2 and all of R ran on the services' code of this handoff, except that the list of swept folders has a mutex since.
 
 P9, P11, P16, P17, P20, P24, P25 and P26 weren't caught at first; tests were added for them. P2, P4, P14 and P24 end in a wait that times out. P16, P26, P31 and P32 ran on the final code of the services (`a9c3e662`). The others ran before two small fixes in `CopyMoveService` (P31, P32), part one's second round and the merge of `main`. While P9 ran, `companionSummaryIsBounded` in `asset_group_tests` failed once. It uses no journal and passes in the unchanged run, so I count it as load on this PC.
 
@@ -177,26 +177,26 @@ P9, P11, P16, P17, P20, P24, P25 and P26 weren't caught at first; tests were add
 
 ```
 $ ctest -R '^(operation_journal|operation_journal_service|copy_move|copy_safety|file_operation_service|file_operations|asset_group|mutation)$'   (Windows, Release, offscreen)
-1/8 Test  #5: file_operations ..................   Passed    0.40 sec
-2/8 Test #15: file_operation_service ...........   Passed    1.50 sec
-3/8 Test #35: mutation .........................   Passed    0.34 sec
-4/8 Test #36: copy_move ........................   Passed    3.20 sec
-5/8 Test #37: copy_safety ......................   Passed    1.20 sec
-6/8 Test #38: operation_journal ................   Passed   41.41 sec
-7/8 Test #39: operation_journal_service ........   Passed   42.43 sec
-8/8 Test #58: asset_group ......................   Passed   25.41 sec
+1/8 Test  #5: file_operations ..................   Passed    0.38 sec
+2/8 Test #15: file_operation_service ...........   Passed    1.35 sec
+3/8 Test #35: mutation .........................   Passed    0.27 sec
+4/8 Test #36: copy_move ........................   Passed    3.21 sec
+5/8 Test #37: copy_safety ......................   Passed    1.33 sec
+6/8 Test #38: operation_journal ................   Passed   41.38 sec
+7/8 Test #39: operation_journal_service ........   Passed   37.36 sec
+8/8 Test #58: asset_group ......................   Passed   25.79 sec
 100% tests passed out of 8
 
 One earlier run at the merge of batch 14 had a failure in asset_group: aSourceThatCannotBeCheckedIsKept(drive removed, delete, folder) could not get
 a free drive letter (drive->isValid()). Other sessions were testing on this PC, and their tests take letters the same way. The next two runs passed.
 
-operation_journal_service: Totals: 84 passed, 0 failed, 1 skipped, 0 blacklisted, 41780ms
-operation_journal: Totals: 165 passed, 0 failed, 1 skipped, 0 blacklisted, 41080ms
-copy_move: Totals: 27 passed, 0 failed, 1 skipped, 0 blacklisted, 2930ms
-copy_safety: Totals: 11 passed, 0 failed, 1 skipped, 0 blacklisted, 1089ms
-file_operation_service: Totals: 9 passed, 0 failed, 3 skipped, 0 blacklisted, 1356ms
-asset_group: Totals: 228 passed, 0 failed, 2 skipped, 0 blacklisted, 25338ms
-mutation: Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 169ms
+operation_journal_service: Totals: 84 passed, 0 failed, 1 skipped, 0 blacklisted, 37269ms
+operation_journal: Totals: 165 passed, 0 failed, 1 skipped, 0 blacklisted, 41180ms
+copy_move: Totals: 27 passed, 0 failed, 1 skipped, 0 blacklisted, 2967ms
+copy_safety: Totals: 11 passed, 0 failed, 1 skipped, 0 blacklisted, 1187ms
+file_operation_service: Totals: 9 passed, 0 failed, 3 skipped, 0 blacklisted, 1232ms
+asset_group: Totals: 228 passed, 0 failed, 2 skipped, 0 blacklisted, 25607ms
+mutation: Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 135ms
 
 The app itself builds. UI programs that use these services, at the merge of batch 14:
 Test #50: translation_coverage_ui ..........   Passed   39.78 sec
