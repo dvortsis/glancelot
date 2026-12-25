@@ -351,6 +351,23 @@ private slots:
         grid.model.setSort("dimensions", false); QVERIFY(grid.settle());
         QCOMPARE(namesOf(grid.model), kByName); QCOMPARE(gate.reads(), 3); QVERIFY(!grid.model.sortPartial());
     }
+    void aFolderThatShowsKeepsItsRecord() {
+        const Folder folder, elsewhere;
+        ReadGate gate(false, 2);
+        gate.allow(2);
+        Grid grid(folder.path); QVERIFY(grid.settle()); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
+        QVERIFY(sortKeysShown(folder.path));
+        // Bigger folders than all records together may hold, listed one after the other.
+        detail::setMetaReadSeam({.folderFiles = 0});
+        for (int visit = 0; visit < 3; ++visit) {
+            std::vector<std::filesystem::path> files; std::vector<FileMeta> meta;
+            const auto root = std::filesystem::path(elsewhere.path.toStdU16String()) / std::to_string(visit);
+            for (std::size_t i = 0; i <= MetadataKeyCache::kMaxEntries / 2; ++i) { files.push_back(root / (std::to_string(i) + ".jpg")); meta.push_back({.modified = 1, .size = 1, .known = true}); }
+            QVERIFY(!readSortKeys(files, meta, {}));
+        }
+        QVERIFY(sortKeysShown(folder.path));
+        QCOMPARE(folder.sorted(kCaptured), namesOf(grid.model)); QCOMPARE(gate.reads(), 3); // no new pass
+    }
     void theBackgroundMakesWay() {
         const Folder folder, other;
         ReadGate gate(false, 2);
