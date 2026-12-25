@@ -83,6 +83,10 @@ Rectangle {
     readonly property int targetWidth: compact ? Math.max(96, Math.floor(currentBucketSize * 0.85)) : (currentBucketSize + 16)
     readonly property int columns: detailsLayout ? 1 : Math.max(1, Math.min(24, Math.floor(grid.width / targetWidth)))
     readonly property int count: grid.count
+    // Qt's software renderer paints a Shape that lies wholly outside a clip, so the ratings there have to be hidden. No other
+    // renderer needs that, and then nothing here follows the scrolling.
+    readonly property bool softwareDrawn: GraphicsInfo.api === GraphicsInfo.Software
+    function inView(top, height) { return top + height - Theme.gapXs > grid.contentY && top + Theme.gapXs < grid.contentY + grid.height }
     readonly property int thumbEdge: currentBucketSize >= 220 ? 512 : 256
     // DirectoryEntryModel::SelectMode (the model is a context property, so its enum type is not registered)
     readonly property int modeReplace: 0
@@ -1202,32 +1206,53 @@ Rectangle {
                     // F014 rating, top right: beside the link badge, or under it where the row is too narrow for all three.
                     // Unrated photos, most of them, get no badge at all.
                     Loader {
+                        id: ratingSlot
                         active: cell.ratingText.length > 0
                         sourceComponent: Item {
-                            width: preview.width; height: preview.height
+                            property alias badge: ratingBadge
                             readonly property real beside: cell.isLink ? linkBadge.width + Theme.gapXs : 0
-                            readonly property real room: width - 2 * Theme.gapXs - beside - (typeBadge.visible ? typeBadge.width + Theme.gapXs : 0)
+                            readonly property real room: width - Theme.gapXs - beside - (typeBadge.visible ? typeBadge.width + 2 * Theme.gapXs : 0)
+                            width: preview.width; height: preview.height
                             RatingBadge {
+                                id: ratingBadge
                                 readonly property bool lower: width > parent.room
                                 anchors { right: parent.right; top: parent.top; margins: Theme.gapXs }
                                 anchors.rightMargin: Theme.gapXs + (lower ? 0 : parent.beside)
-                                anchors.topMargin: Theme.gapXs + (lower ? typeBadge.height + Theme.gapXs : 0)
+                                anchors.topMargin: Theme.gapXs + (lower ? typeBadge.height + Theme.gapXxs : 0)
                                 rating: cell.rating || 0
                                 description: cell.ratingText
+                                drawn: !panel.softwareDrawn || panel.inView(cell.y + cell.padding + y, height)
                             }
                         }
                     }
-                    Label { // tag
-                        textFormat: Text.PlainText
+                    // The tag of the photo being viewed: the word, or an eye where the word has no room of its own.
+                    Loader {
+                        active: cell.isCurrent
                         anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
-                        visible: cell.isCurrent
-                        text: qsTr("Viewing")
-                        leftPadding: Theme.gapXs + Theme.gapXxs; rightPadding: leftPadding
-                        topPadding: Theme.gapXxs; bottomPadding: Theme.gapXxs
-                        font.pixelSize: Theme.textCaption
-                        font.weight: Font.Medium
-                        color: Theme.textOnPrimary
-                        background: Rectangle { color: Theme.primary; radius: Theme.radiusSmall }
+                        sourceComponent: Rectangle {
+                            objectName: "gridViewingTag"
+                            readonly property Item mark: ratingSlot.item ? ratingSlot.item.badge : null
+                            readonly property bool apart: !mark || mark.y + mark.height + Theme.gapXxs <= preview.height - Theme.gapXs - word.implicitHeight
+                            readonly property bool brief: word.implicitWidth > (apart ? preview.width - 2 * Theme.gapXs : mark.x - 2 * Theme.gapXs)
+                            width: brief ? eye.width + 2 * Theme.gapXxs : word.implicitWidth
+                            height: brief ? eye.height + 2 * Theme.gapXxs : word.implicitHeight
+                            visible: !brief || !mark || mark.x >= width + Theme.gapXs // the rating stays
+                            color: Theme.primary
+                            radius: Theme.radiusSmall
+                            Label {
+                                id: word
+                                objectName: "gridViewingWord"
+                                textFormat: Text.PlainText
+                                visible: !parent.brief
+                                text: qsTr("Viewing")
+                                leftPadding: Theme.gapXs + Theme.gapXxs; rightPadding: leftPadding
+                                topPadding: Theme.gapXxs; bottomPadding: Theme.gapXxs
+                                font.pixelSize: Theme.textCaption
+                                font.weight: Font.Medium
+                                color: Theme.textOnPrimary
+                            }
+                            UiIcon { id: eye; anchors.centerIn: parent; visible: parent.brief; name: "eye"; size: 12; lineWidth: 2; color: Theme.textOnPrimary }
+                        }
                     }
                 }
                 Label {

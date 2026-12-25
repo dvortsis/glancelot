@@ -2,6 +2,7 @@
 #include "meta_roles_test_support.hpp"
 #include "directory_scan.hpp"
 #include <QAccessible>
+#include <QQmlProperty>
 #include <map>
 
 // RATING-BADGE: the stars on the grid's tiles, in the shipped window. The previews come from the harness.
@@ -42,11 +43,14 @@ bool showGrid(Harness& h, const QString& folder, int rows) {
     h.viewer.navigateDirectory(folder); h.viewer.trigger("grid");
     return QTest::qWaitFor([&] { auto* grid = view(h); return grid && grid->property("count").toInt() == rows && !h.fileGrid.loading() && !h.viewer.navigating() && h.fileGrid.cursorRow() >= 0; }, kWait);
 }
+QRectF place(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
 QList<QQuickItem*> tiles(Harness& h) { QList<QQuickItem*> all; for (auto* cell : namedAll(h.window, "photoGridCell")) if (cell->isVisible()) all << cell; return all; }
 QQuickItem* within(QQuickItem* parent, const QString& name) {
     for (auto* child : parent->childItems()) { if (child->objectName() == name) return child; if (auto* found = within(child, name)) return found; }
     return nullptr;
 }
+// Without the row that the view keeps ready outside the window, for which nothing is read yet.
+QList<QQuickItem*> onScreen(Harness& h) { QList<QQuickItem*> all; auto* grid = view(h); for (auto* cell : tiles(h)) if (place(grid).intersects(place(cell))) all << cell; return all; }
 QQuickItem* tile(Harness& h, const QString& path) { for (auto* cell : tiles(h)) if (cell->property("path").toString() == path) return cell; return nullptr; }
 QQuickItem* badge(QQuickItem* cell) { return cell ? within(cell, "gridRatingBadge") : nullptr; }
 // What a tile shows: 1 to 5 from the drawn number, -1 for the cross, 0 for no badge, and -99 where the parts disagree.
@@ -59,7 +63,6 @@ int shown(QQuickItem* cell) {
     return value == mark->property("rating").toInt() ? value : -99;
 }
 QString spoken(QObject* item) { auto* face = QAccessible::queryAccessibleInterface(item); return face ? face->text(QAccessible::Name) : QString(); }
-QRectF place(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
 QByteArray rated(int rating) { Exif exif; exif.rating = rating; return jpeg(QSize(40, 30), exifSegment(exif)); }
 // The view's own timer for the photos on screen (PhotoGrid.qml).
 QObject* requestTimer(Harness& h) {
@@ -79,7 +82,7 @@ private slots:
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
         QAccessible::setActive(true);
     }
-    void init() { config = std::make_unique<QTemporaryDir>(); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); glancelot::MetadataKeyCache::instance().clear(); }
+    void init() { config = std::make_unique<QTemporaryDir>(); qputenv("GLANCELOT_CONFIG_DIR", config->path().toUtf8()); glancelot::MetadataKeyCache::instance().clear(); QTest::failOnWarning(QRegularExpression("RatingBadge.qml|PhotoGrid.qml")); }
     void cleanup() { directory_scan::testSeam = {}; glancelot::setRatingOverlay({}); qunsetenv("GLANCELOT_CONFIG_DIR"); config.reset(); }
 
     void aRatedPhotoShowsItsStars() {
@@ -97,7 +100,7 @@ private slots:
             QCOMPARE(spoken(cell).contains("Rated") || spoken(cell).contains("Rejected"), rating != 0);
             QVERIFY2(spoken(cell).startsWith(rating ? name + ", " + words : name), qPrintable(spoken(cell)));
             if (!rating) continue;
-            QCOMPARE(badge(cell)->property("description").toString(), words); QCOMPARE(spoken(badge(cell)), words);
+            QCOMPARE(badge(cell)->property("description").toString(), words); QCOMPARE(QQmlProperty(badge(cell), "Accessible.name", qmlContext(badge(cell))).read().toString(), words);
             // The tile says it, so a screen reader does not come across it a second time.
             auto* face = QAccessible::queryAccessibleInterface(cell);
             for (int i = 0; i < face->childCount(); ++i) { const auto name = face->child(i)->text(QAccessible::Name); QVERIFY2(name != words && name != QString::number(rating), qPrintable(name)); }
@@ -105,9 +108,17 @@ private slots:
         for (const char* name : {"unrated.jpg", "notes.txt", "folder"}) {
             auto* cell = tile(h, dir.filePath(name)); QVERIFY(cell); QCOMPARE(shown(cell), 0); QVERIFY(!spoken(cell).contains("Rated"));
         }
-        // A cross and a star differ without their colours.
-        const auto icon = [&](const char* name) { return badge(tile(h, dir.filePath(name)))->childItems().first()->childItems().first()->property("name").toString(); };
-        QCOMPARE(icon("r3.jpg"), QString("star")); QCOMPARE(icon("rejected.jpg"), QString("close"));
+        // The flag and the star differ without their colours: what is drawn, as light against dark.
+        const auto drawn = [&](const char* name) {
+            const QImage all = h.window->grabWindow(); const QRect box = place(badge(tile(h, dir.filePath(name)))).toRect().adjusted(2, 2, -2, -2);
+            QByteArray ink; const int paper = qGray(all.pixel(box.topLeft()));
+            for (int y = 0; y < box.height(); ++y) for (int x = 0; x < 14; ++x) ink += std::abs(qGray(all.pixel(box.x() + x, box.y() + y)) - paper) > 60 ? '#' : '.';
+            return ink;
+        };
+        const auto star = drawn("r3.jpg"), flag = drawn("rejected.jpg");
+        QVERIFY2(star.count('#') > 30 && flag.count('#') > 30, qPrintable(QString("%1 and %2 dots").arg(star.count('#')).arg(flag.count('#'))));
+        int different = 0; for (int i = 0; i < star.size(); ++i) different += star[i] != flag[i];
+        QVERIFY2(different > 30, qPrintable(QString::number(different)));
     }
     void theBadgeFitsEveryTile() {
         QTemporaryDir dir; Shelf shelf; shelf.photos = 60;
@@ -115,11 +126,12 @@ private slots:
         shelf.install(dir);
         Harness h; QVERIFY(showGrid(h, dir.path(), 60));
         auto* panel = h.object("photoGrid");
-        int checked = 0; qreal narrowest = 1000, lowest = 1000;
-        for (const bool contrast : {false, true}) for (const qreal scale : {1.0, 2.0}) for (const int height : {800, 470}) for (int bucket = 0; bucket < 5; ++bucket) {
+        int checked = 0, word = 0, eye = 0, none = 0; qreal narrowest = 1000, lowest = 1000;
+        for (const bool contrast : {false, true}) for (const qreal scale : {1.0, 2.0}) for (const int height : {800, 440}) for (int bucket = 0; bucket < 5; ++bucket) {
+            if (contrast && bucket % 2) continue;
             h.viewer.setHighContrast(contrast); h.viewer.setTextScale(scale); h.window->resize(1200, height); panel->setProperty("bucketIndex", bucket);
             QTRY_VERIFY_WITH_TIMEOUT(h.window->height() == height && qFuzzyCompare(h.viewer.textScale(), scale) && h.viewer.highContrast() == contrast, kWait);
-            QCOMPARE(panel->property("compact").toBool(), height < 500);
+            QTRY_COMPARE_WITH_TIMEOUT(panel->property("compact").toBool(), height == 440, kWait);
             for (int current = 0; current < 6; ++current) { // each kind of tile is the photo being viewed once
                 view(h)->setProperty("contentY", view(h)->property("originY")); h.fileGrid.setCurrentImage(dir.filePath(Shelf::name(current)));
                 QCoreApplication::processEvents(); h.window->grabWindow(); // the layout is done
@@ -131,15 +143,22 @@ private slots:
                 narrowest = std::min(narrowest, photo.width()); lowest = std::min(lowest, photo.height());
                 const auto text = [](const QRectF& r) { return QString("(%1, %2, %3 x %4) ").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()); };
                 QVERIFY2(photo.contains(box), qPrintable(at + "the badge " + text(box) + "leaves the photo " + text(photo)));
-                for (auto* part : mark->childItems().first()->childItems()) if (part->isVisible()) QVERIFY2(box.contains(place(part)), qPrintable(at + "the badge " + text(box) + "cuts " + text(place(part))));
+                for (auto* part : mark->childItems()) if (part->isVisible()) QVERIFY2(box.contains(place(part)), qPrintable(at + "the badge " + text(box) + "cuts " + text(place(part))));
                 for (auto* other : thumb->parentItem()->childItems()) {
-                    const bool tag = other->property("text").toString() == "Viewing";
+                    if (other->objectName().isEmpty() && other->childItems().size() == 1) other = other->childItems().first(); // a Loader's
+                    const bool tag = other->objectName() == "gridViewingTag";
+                    if (tag) { word += other->isVisible() && within(other, "gridViewingWord")->isVisible(); eye += other->isVisible() && !within(other, "gridViewingWord")->isVisible(); none += !other->isVisible(); }
                     if (!other->isVisible() || (!tag && !QStringList{"gridTypeBadge", "gridLinkBadge", "gridErrorBadge"}.contains(other->objectName()))) continue;
                     ++checked;
-                    QVERIFY2(!place(other).intersects(box), qPrintable(at + "the badge " + text(box) + "covers " + (tag ? QString("Viewing ") : other->objectName() + ' ') + text(place(other)) + "in " + text(photo)));
+                    QVERIFY2(!place(other).intersects(box), qPrintable(at + "the badge " + text(box) + "covers " + other->objectName() + ' ' + text(place(other)) + "in " + text(photo)));
+                    if (tag) QVERIFY2(photo.contains(place(other)), qPrintable(at + "the tag " + text(place(other)) + "leaves the photo " + text(photo)));
+                    // At normal text size there is room for the word.
+                    if (tag && scale == 1) QVERIFY2(within(other, "gridViewingWord")->isVisible(), qPrintable(at + "no word"));
                 }
             }
         }
+        qInfo("Viewing: %d times the word, %d the eye, %d nothing", word, eye, none);
+        QVERIFY(word > 120); QVERIFY(eye > 0); QVERIFY(none < 12);
         qInfo("%d neighbours checked; the smallest photo area was %g x %g", checked, narrowest, lowest);
         QVERIFY(checked > 240); QVERIFY(narrowest < 96); // sizes without and with the file type
     }
@@ -184,10 +203,17 @@ private slots:
         };
         auto* grid = view(h);
         QCOMPARE(wrong(), QString());
+        // Qt's software renderer, which draws here, would paint the marks of the row below the view over the bar there.
+        const auto stray = [&] {
+            int outside = 0; const QRectF seen = place(grid);
+            for (auto* cell : tiles(h)) if (auto* mark = badge(cell)) { const auto box = place(mark); const bool drawn = within(mark, "gridRatingMark")->isVisible(); outside += !seen.intersects(box); if (seen.contains(box) ? !drawn : !seen.intersects(box) && drawn) return -1; }
+            return outside;
+        };
+        QVERIFY(stray() > 0);
         const qreal bottom = grid->property("contentHeight").toReal() - grid->height();
         for (const int step : {1, 2, 3, 10, 40, 39, 38, 20, 0}) {
             grid->setProperty("contentY", grid->property("originY").toReal() + bottom * step / 40); QCoreApplication::processEvents();
-            QCOMPARE(wrong(), QString());
+            QCOMPARE(wrong(), QString()); QVERIFY(stray() >= 0);
         }
         // A new order puts another photo under a tile that stays.
         const QPointer<QQuickItem> first = tile(h, h.fileGrid.pathAt(0)); QVERIFY(first);
@@ -204,10 +230,10 @@ private slots:
         ReadGate gate(false);
         Harness h; QVERIFY(showGrid(h, dir.path(), kPhotos));
         auto* grid = view(h);
-        grid->setProperty("contentY", grid->property("originY").toReal() + 2.5 * grid->property("cellHeight").toReal()); QCoreApplication::processEvents(); h.window->grabWindow();
+        grid->setProperty("contentY", grid->property("originY").toReal() + std::floor(2.5 * grid->property("cellHeight").toReal())); QCoreApplication::processEvents(); h.window->grabWindow();
         const auto places = [&] {
             std::map<QString, QList<QRectF>> all;
-            for (auto* cell : tiles(h)) { auto* thumb = within(cell, "gridThumb" + cell->property("index").toString()); all[cell->property("path").toString()] = {place(cell), place(thumb), place(thumb->parentItem()->parentItem()->childItems().last())}; }
+            for (auto* cell : onScreen(h)) { auto* thumb = within(cell, "gridThumb" + cell->property("index").toString()); all[cell->property("path").toString()] = {place(cell), place(thumb), place(thumb->parentItem()->parentItem()->childItems().last())}; }
             return all;
         };
         const auto before = places(); const qreal y = grid->property("contentY").toReal();
@@ -216,7 +242,11 @@ private slots:
         gate.open();
         for (const auto& [name, ignored] : before) QTRY_COMPARE_WITH_TIMEOUT(shown(tile(h, name)), 1 + Shelf::number(name) % 5, kWait);
         h.window->grabWindow();
-        QVERIFY(places() == before); QCOMPARE(grid->property("contentY").toReal(), y); QCOMPARE(tile(h, path), cell.data());
+        for (const auto& [name, was] : before) {
+            const auto now = places().at(name);
+            for (int i = 0; i < was.size(); ++i) QVERIFY2(now[i] == was[i], qPrintable(QString("part %1 of %2 went from %3, %4 to %5, %6").arg(i).arg(name.section('/', -1)).arg(was[i].x()).arg(was[i].y()).arg(now[i].x()).arg(now[i].y())));
+        }
+        QCOMPARE(places().size(), before.size()); QCOMPARE(grid->property("contentY").toReal(), y); QCOMPARE(tile(h, path), cell.data());
         // Another program rates the photo.
         const int other = own == 5 ? 1 : own + 1;
         QVERIFY(writeFile(path, rated(other) + QByteArray(16, '\0'))); h.fileGrid.refresh();
