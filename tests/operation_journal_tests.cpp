@@ -354,6 +354,9 @@ private slots:
     void readOnlyPartialIsRemoved();
     void resolvedOperationsArePruned();
     void damagedRecordNamesTheHeldFile();
+    void stillHeldOnlyLooks();
+    void stillHeldSaysWhetherItCanGoBack();
+    void stillHeldIsBounded();
     void keptCopyCanBeSaved();
     void damagedCopySaysSo();
     void damageNeverHidesAFile_data();
@@ -1768,6 +1771,117 @@ void OperationJournalTests::damagedRecordNamesTheHeldFile() {
         QCOMPARE(entriesIn(rig.journalDir()).filter("pre-").size() + entriesIn(rig.journalDir()).filter("op-").size(), 0);
         QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
     }
+}
+
+// The view of kept files asks at any time, also about what reconcile reports only once or can't see.
+void OperationJournalTests::stillHeldOnlyLooks() {
+    const auto everything = [](const Rig& rig) {
+        QHash<QString, QByteArray> all;
+        for (const QString& dir : {rig.journalDir(), rig.media()})
+            for (const QString& name : entriesIn(dir)) all.insert(dir + '/' + name, bytesOf(dir + '/' + name));
+        return all;
+    };
+    for (const bool damaged : {false, true}) {
+        Rig rig;
+        QVERIFY(rig.crash("sidecar", "replaced"));
+        const auto journal = rig.open();
+        QCOMPARE(journal->reconcile().backups.size(), 1u);
+        const OperationId id = journal->list().at(0).id;
+        if (damaged) {
+            QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
+            lines[1][10] = 'X';                                                   // the intent itself
+            QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n')));
+        }
+        const QString held = rig.file(".~gb0000000b.tmp"), media = rig.media();
+        const auto before = everything(rig);
+        Status status;
+        auto now = journal->stillHeld(id, &status);
+        QCOMPARE(status.code, Code::Ok);
+        QCOMPARE(now.files.at(0).backupPath, held);
+        QCOMPARE(now.files.at(0).targetPath, rig.file("a.xmp"));
+        QCOMPARE(now.files.at(0).state, damaged ? BackupState::RecordDamaged : BackupState::TargetOccupied);
+        QCOMPARE(now.partLost, damaged);
+        QVERIFY(!now.more && !now.away);
+        // The drive is away: reconcile says it once, this every time.
+        detail::setHookForTesting([media](Point p, const QString& path) { return p == Point::Look && path.startsWith(media); });
+        for (int ask = 0; ask < 2; ++ask) {
+            now = journal->stillHeld(id, &status);
+            QCOMPARE(status.code, Code::Ok);
+            QVERIFY(now.files.empty() && now.away);
+            QCOMPARE(now.away->backupPath, held);
+        }
+        // Cancelled, there is no half answer.
+        std::stop_source stop;
+        detail::setHookForTesting([&stop](Point p, const QString&) { if (p == Point::Look) stop.request_stop(); return false; });
+        now = journal->stillHeld(id, &status, stop.get_token());
+        QCOMPARE(status.code, Code::Cancelled);
+        QVERIFY(now.files.empty() && !now.away);
+        detail::setHookForTesting({});
+        QVERIFY(everything(rig) == before);
+        journal->stillHeld({id.value + 1}, &status);
+        QCOMPARE(status.code, Code::Conflict);
+    }
+    // While a window runs it, its files are nobody else's business.
+    Rig rig;
+    const auto journal = rig.open();
+    const auto running = beginOne(*journal, Kind::Copy);
+    Status status;
+    rig.open()->stillHeld(running->id(), &status);
+    QCOMPARE(status.code, Code::Busy);
+}
+void OperationJournalTests::stillHeldSaysWhetherItCanGoBack() {
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "replaced"));
+    const auto journal = rig.open();
+    journal->reconcile();
+    const OperationId id = journal->list().at(0).id;
+    const QString held = rig.file(".~gb0000000b.tmp"), name = rig.file("a.xmp");
+    const auto state = [&] { return journal->stillHeld(id, nullptr).files.at(0).state; };
+    QCOMPARE(state(), BackupState::TargetOccupied);
+    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Conflict);
+    QVERIFY(QFile::remove(name));
+    QVERIFY(QFile::rename(held, rig.file("aside")) && writeBytes(held, "something else"));
+    QCOMPARE(state(), BackupState::IdentityMismatch);
+    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Conflict);
+    QVERIFY(QFile::remove(held) && QFile::rename(rig.file("aside"), held));
+    QCOMPARE(state(), BackupState::RestoreFailed);
+    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Ok);
+    QCOMPARE(bytesOf(name), kOld);
+    Status status;
+    QVERIFY(journal->stillHeld(id, &status).files.empty());
+    QCOMPARE(status.code, Code::Ok);
+}
+void OperationJournalTests::stillHeldIsBounded() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.kind = Kind::Copy; header.itemCount = kMaxBackupFindings + 1; header.totalPathBytes = 1 << 20;
+    auto operation = journal->begin(header, nullptr);
+    QVERIFY(operation);
+    const OperationId id = operation->id();
+    const TargetSnapshot source = snapshot(rig.file("a.jpg"));
+    for (quint32 from = 0; from < header.itemCount; from += quint32(kMaxIntentBatch)) {
+        std::vector<ItemIntent> batch;
+        for (quint32 i = from; i < (std::min)(header.itemCount, from + quint32(kMaxIntentBatch)); ++i) {
+            ItemIntent intent;
+            intent.index = i; intent.kind = Kind::Copy; intent.source = source;
+            intent.target = rig.file(QStringLiteral("copy%1.jpg").arg(i));
+            intent.partialPath = rig.file(QStringLiteral(".~gl%1.tmp").arg(i, 8, 16, QLatin1Char('0')));
+            QVERIFY(writeBytes(intent.partialPath, "part"));
+            batch.push_back(intent);
+        }
+        QCOMPARE(operation->recordIntents(batch).code, Code::Ok);
+    }
+    operation.reset();
+    QVERIFY(journal->stillHeld(id, nullptr).files.empty());                       // the source is untouched, so they hold nothing of value
+    QVERIFY(QFile::remove(rig.file("a.jpg")));
+    auto now = journal->stillHeld(id, nullptr);
+    QCOMPARE(now.files.size(), std::size_t(kMaxBackupFindings));
+    QVERIFY(now.more);
+    QVERIFY(QFile::remove(rig.file(".~gl00000000.tmp")));
+    now = journal->stillHeld(id, nullptr);
+    QCOMPARE(now.files.size(), std::size_t(kMaxBackupFindings));
+    QVERIFY(!now.more);
 }
 
 void OperationJournalTests::keptCopyCanBeSaved() {

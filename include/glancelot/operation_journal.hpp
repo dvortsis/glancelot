@@ -112,7 +112,8 @@ enum class BackupState : std::uint8_t {
     RestoreFailed,   // the target name is free and the identity matched, but the move back failed; message says why
     TrashFailed,     // an Overwrite's replaced original couldn't reach the trash; it stays where the finding says
     RecordDamaged    // a file that a damaged record mentions, or may have mentioned (backupPath is empty when no name can be made
-                     // out). Never moved or trashed from here, and never recorded
+                     // out). Never moved or trashed from here, and never recorded. stillHeld also gives it to a partial copy and to
+                     // a file that reconcile hasn't looked at yet
 };
 struct BackupFinding {
     OperationId operation; quint32 index{};
@@ -158,6 +159,17 @@ public:
     // with nothing changed, for a taken name or any other file. Trash goes through TrashBackend.
     Status restoreBackup(OperationId operation, quint32 index);
     Status trashBackup(OperationId operation, quint32 index);
+    // The files that an operation still keeps outside the journal, looked up now: the ones that discard refuses for. Reads only: it moves,
+    // removes and records nothing. A file of a healthy record is TargetOccupied, IdentityMismatch, or RestoreFailed when it can be put
+    // back now. Busy while a window runs the operation or its record can't be opened; Conflict for an unknown id or a newer version's
+    // record; Cancelled with nothing listed.
+    struct StillHeld {
+        std::vector<BackupFinding> files;     // at most kMaxBackupFindings
+        bool more{};                          // there are more than that
+        std::optional<BackupFinding> away;    // the first file whose folder can't be read now; there may be others
+        bool partLost{};                      // part of the record can't be read, so it may have named files that nothing here mentions
+    };
+    StillHeld stillHeld(OperationId operation, Status* status, std::stop_token cancel = {}) const;
     // The copies of earlier content that the journal keeps for an operation. `original` is empty when the record no longer names it.
     struct KeptCopy { quint32 index{}; QString original; qint64 bytes{}; };
     std::vector<KeptCopy> keptCopies(OperationId operation, std::size_t max = kMaxBackupFindings) const;

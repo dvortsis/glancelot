@@ -164,6 +164,17 @@ void addFinding(OperationJournal::ReconcileReport& report, BackupFinding finding
     else report.backups.push_back(std::move(finding));
 }
 
+// What the user reads about a file at a held name. An in-place write removes its own older copy, so what it leaves may be another
+// program's newer one.
+QString stillThere(const ItemIntent& intent, const TargetSnapshot& original, const QString& path) {
+    return (intent.preimagePath.isEmpty() ? QStringLiteral("An older copy of %1 is still in this folder as %2.")
+                                          : QStringLiteral("Another version of %1 is still in this folder as %2.")).arg(QFileInfo(original.path).fileName(), QFileInfo(path).fileName());
+}
+QString notTheOriginal(const QString& path) { return QStringLiteral("%1 is not the file that was recorded, so it was not moved.").arg(shown(path)); }
+QString nameIsFree(const TargetSnapshot& original, const QString& path) {
+    return QStringLiteral("%1 is no longer in this folder. An older copy is kept as %2.").arg(QFileInfo(original.path).fileName(), shown(path));
+}
+
 // One pass over one operation whose owner is gone.
 class Pass {
 public:
@@ -298,15 +309,12 @@ private:
             const Look name = look(original.path, original.identity.volume);
             if (name.seen == Seen::Unreachable) return {Held::Unreachable, {}, path, {}};
             const QString file = QFileInfo(original.path).fileName();
-            // An in-place write removes its own older copy, so what it leaves may be another program's newer one.
-            const Held occupied{Held::Kept, BackupState::TargetOccupied, path,
-                                (intent.preimagePath.isEmpty() ? QStringLiteral("An older copy of %1 is still in this folder as %2.")
-                                                               : QStringLiteral("Another version of %1 is still in this folder as %2.")).arg(file, QFileInfo(path).fileName())};
+            const Held occupied{Held::Kept, BackupState::TargetOccupied, path, stillThere(intent, original, path)};
             if (name.seen == Seen::Present) return extraName(path, held, original.path, name) && removeName(path) ? Held{Held::ExtraRemoved, {}, path, {}, true} : occupied;
             if (!isOriginal(original, held))
-                return {Held::Kept, BackupState::IdentityMismatch, path, QStringLiteral("%1 is not the file that was recorded, so it was not moved.").arg(shown(path))};
+                return {Held::Kept, BackupState::IdentityMismatch, path, notTheOriginal(path)};
             if (before && *before != BackupState::RestoreFailed)
-                return {Held::Kept, BackupState::RestoreFailed, path, QStringLiteral("%1 is no longer in this folder. An older copy is kept as %2.").arg(file, shown(path))};
+                return {Held::Kept, BackupState::RestoreFailed, path, nameIsFree(original, path)};
             QString error = QStringLiteral("it was tried before");
             const Moved moved = before ? Moved::Failed : moveBack(path, original.path, original.kind == TargetKind::Folder && !original.link, &error);
             if (moved == Moved::Yes) return {Held::Restored, BackupState::Restored, path, QStringLiteral("%1 was put back after an interrupted replace.").arg(file), true};
@@ -775,6 +783,47 @@ OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token ca
         if (interrupted || holds) Pass(core, id, *owned, cancel, report).run();
     }
     return report;
+}
+
+OperationJournal::StillHeld OperationJournal::stillHeld(OperationId operation, Status* status, std::stop_token cancel) const {
+    const Core& core = *d->core;
+    const quint64 id = operation.value;
+    const auto end = [status](Code code, const QString& why, StillHeld held = {}) { if (status) *status = {code, why}; return held; };
+    if (!QFileInfo::exists(core.operationPath(id))) return end(Code::Conflict, QStringLiteral("no such operation"));
+    Status locked;
+    const auto owner = core.own(id, &locked);           // nobody changes the record meanwhile
+    if (!owner) return end(locked.code, locked.detail);
+    const Scan scan = scanFile(core.operationPath(id));
+    const QString notNow = QStringLiteral("the operation's record can't be read right now");
+    if (scan.health == Health::Unreadable) return end(Code::Busy, notNow);
+    if (!core.mayRemove(id, scan, Core::Why::Discard)) return end(Code::Conflict, QStringLiteral("a newer version wrote this record"));
+    const HeldNames names = heldNames(core, id, scan, cancel);
+    if (names.unreadable) return end(Code::Busy, notNow);
+    StillHeld held;
+    held.partLost = names.lost;
+    if (names.away) held.away = damagedFinding(id, *names.away, true);
+    QFile file(core.operationPath(id));
+    const bool healthy = scan.health == Health::Good && !names.lost && file.open(QIODevice::ReadOnly);
+    for (const HeldName& name : names.found) {
+        if (cancel.stop_requested()) break;
+        if (held.files.size() >= std::size_t(kMaxBackupFindings)) { held.more = true; break; }
+        BackupFinding finding = damagedFinding(id, name, false);
+        const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), name.index, [](const ItemState& i, quint32 wanted) { return i.index < wanted; });
+        QJsonObject o;
+        ItemIntent intent;
+        if (healthy && !name.partial && item != scan.items.end() && item->index == name.index && readRecordAt(file, item->intentAt, &o) && readIntent(o, &intent)) {
+            const TargetSnapshot& original = intent.overwritten ? *intent.overwritten : intent.source;
+            const Look at = look(name.path, original.identity.volume), own = look(original.path, original.identity.volume);
+            const auto say = [&finding](BackupState state, const QString& message) { finding.state = state; finding.message = message; };
+            if (!item->holdsOriginal()) finding.message = QStringLiteral("%1 is kept as %2. Glancelot looks at it again when it next starts.").arg(QFileInfo(original.path).fileName(), shown(name.path));
+            else if (own.seen == Seen::Present) say(BackupState::TargetOccupied, stillThere(intent, original, name.path));
+            else if (at.seen == Seen::Present && !isOriginal(original, at)) say(BackupState::IdentityMismatch, notTheOriginal(name.path));
+            else say(BackupState::RestoreFailed, nameIsFree(original, name.path));
+        }
+        held.files.push_back(std::move(finding));
+    }
+    if (cancel.stop_requested()) return end(Code::Cancelled, {});
+    return end(Code::Ok, {}, std::move(held));
 }
 
 Status OperationJournal::restoreBackup(OperationId operation, quint32 index) {
