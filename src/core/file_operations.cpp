@@ -1,5 +1,6 @@
 #include "glancelot/file_operations.hpp"
 #include "link_policy.hpp"
+#include "revalidation.hpp"
 #include <algorithm>
 #include <cwctype>
 #include <exception>
@@ -104,6 +105,7 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     t.kind = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? TargetKind::Folder : TargetKind::File;
     t.link = (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
     t.identity = {info.dwVolumeSerialNumber, (std::uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow};
+    if (const auto none = detail::noFileIndexForTesting.load(); none && none(path)) t.identity.file = 0;
     // FILETIME ticks are file_clock ticks on MSVC (the same unit directory_listing publishes).
     t.modified = std::int64_t((std::uint64_t(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime);
     t.bytes = t.kind == TargetKind::File ? ((std::uintmax_t(info.nFileSizeHigh) << 32) | info.nFileSizeLow) : 0;
@@ -144,6 +146,7 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
     t.path = path;
     t.link = S_ISLNK(st.st_mode);
     t.identity = {std::uint64_t(st.st_dev), std::uint64_t(st.st_ino)};
+    if (const auto none = detail::noFileIndexForTesting.load(); none && none(path)) t.identity.file = 0;
     t.modified = ticks(st);
     if (t.link) {
         // Classify a link by what it names, for wording only; its contents are never read or counted.
@@ -259,13 +262,13 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
         if (found->readOnlyVolume) { reject(path, PlanRejection::ReadOnlyVolume, "the drive is read-only"); continue; }
         accepted.push_back({found->target, i});
     }
-    // Duplicates: the same item twice (same spelling or same identity), or an item inside another target.
+    // Duplicates: the same item twice (same spelling or same identity, where the volume has one), or an item inside another target.
     std::vector<bool> drop(accepted.size());
     for (std::size_t i = 0; i < accepted.size(); ++i) {
         for (std::size_t j = 0; j < accepted.size() && !drop[i]; ++j) {
             if (i == j || drop[j]) continue;
             const auto& a = accepted[j].target; const auto& b = accepted[i].target;
-            const bool same = fold(a.path) == fold(b.path) || a.identity == b.identity;
+            const bool same = fold(a.path) == fold(b.path) || detail::provenSame(a.identity, b.identity);
             if (same ? j < i : (a.kind == TargetKind::Folder && !a.link && sameOrAncestor(a.path, b.path))) drop[i] = true;
         }
         if (drop[i]) reject(accepted[i].target.path, PlanRejection::Duplicate, "it is already included");
@@ -299,10 +302,9 @@ std::vector<DeleteResult> executeDeletion(const DeletionPlan& plan, TrashBackend
         } else if (!(now = snapshotTarget(planned.path, error))) {
             results.push_back(error ? result(planned.path, DeleteOutcome::Failed, error.message())
                                     : result(planned.path, DeleteOutcome::Missing, "it no longer exists"));
-        } else if (!(now->identity == planned.identity) || now->kind != planned.kind || now->link != planned.link) {
-            results.push_back(result(planned.path, DeleteOutcome::Changed, "it was replaced by a different item"));
-        } else if (planned.kind == TargetKind::File && (now->bytes != planned.bytes || now->modified != planned.modified)) {
-            results.push_back(result(planned.path, DeleteOutcome::Changed, "it was modified"));
+        } else if (!detail::stillTheSame(planned, *now)) {
+            const bool modified = detail::provenSame(now->identity, planned.identity) && now->kind == planned.kind && now->link == planned.link;
+            results.push_back(result(planned.path, DeleteOutcome::Changed, modified ? "it was modified" : "it was replaced by a different item"));
         } else {
             try {
                 auto moved = backend.moveToTrash(planned);

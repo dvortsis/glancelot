@@ -1,3 +1,4 @@
+#include "../core/revalidation.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
 #include "glancelot/mutation_service.hpp"
@@ -101,9 +102,7 @@ SnapshotState compareToSnapshot(const MutationTarget& snapshot) {
     const auto now = snapshotTarget(snapshot.path, error);
     if (error) return SnapshotState::Unknown; // can't confirm it is the same item, so it isn't touched
     if (!now) return copy_safety::presenceOf(displayPath(snapshot.path)) == copy_safety::Presence::Gone ? SnapshotState::Missing : SnapshotState::Unknown;
-    const bool same = now->identity == snapshot.identity && now->kind == snapshot.kind && now->link == snapshot.link
-        && (snapshot.kind != TargetKind::File || (now->bytes == snapshot.bytes && now->modified == snapshot.modified));
-    return same ? SnapshotState::Same : SnapshotState::Changed;
+    return glancelot::detail::stillTheSame(snapshot, *now) ? SnapshotState::Same : SnapshotState::Changed;
 }
 }
 
