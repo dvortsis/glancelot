@@ -100,7 +100,7 @@ My own check, five tabs at 540 px, the second one active, on both heads. It cove
 - **Old program, new test:** 3 of 3 failed, as they should: `under the finger: tab 2 goes from 398 to 563`.
 - **Old test, frames at most every 150 ms:** 6 of 6 failed at `scrolled`, like the gate. New test: 6 of 6 passed.
 - **Test rules:** no fixed sleeps, all waits have at least 10 s, the loop for the drag is bounded. Apart from finding 1 it checks more than before. After the drag, the extra check took 5 to 18 ms of the 3 s.
-- **Whole program**, three runs: finding 1 in two of them. `unusualNamesShowAsWritten` failed in two, in a temporary folder with a very long path, which is a known limit of its long names. With a short one it passed 3 of 3. The other 15 tests passed each time.
+- **Whole program**, three runs: finding 1 in two of them. `unusualNamesShowAsWritten` failed in two, in a temporary folder with a very long path, which is a known limit of its long names. With a short one it passed 3 of 3. The other 13 tests passed each time.
 - **Neighbours:** `tabStripSwitchesLocationsAndHidesAtOneTab` passed. `b1_followup_opened_ui_tests`: 59 passed, 116 skipped (they run as their own tests), and of those the rows "tab, same folder" for the grid and the preview passed.
 
 ## Not verified
