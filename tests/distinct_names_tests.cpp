@@ -84,7 +84,7 @@ private slots:
     void verbatimForm_data() {
         QTest::addColumn<QString>("path");
         QTest::addColumn<QString>("expected");
-        const QString deep = QString(240, 'n');
+        const QString deep = QString(300, 'n');
         const auto row = [](const char* name, const QString& path, const QString& expected) { QTest::newRow(name) << path << expected; };
         row("ordinary", "C:\\trip\\a.png", "C:\\trip\\a.png");
         row("ordinary with parts to resolve", "C:/trip/../a.png", "C:/trip/../a.png");
@@ -92,12 +92,12 @@ private slots:
         row("space", "C:/trip /a.png", "\\\\?\\C:\\trip \\a.png");
         row("three dots", "C:\\...\\a.png", "\\\\?\\C:\\...\\a.png");
         row("the item itself", "C:\\trip\\a.png.", "\\\\?\\C:\\trip\\a.png.");
-        row("long", "C:\\" + deep, "\\\\?\\C:\\" + deep);
-        row("long, resolved", "C:/x/./y/..//" + deep + "/", "\\\\?\\C:\\x\\" + deep + "\\");
+        row("long", "C:\\" + deep, "C:\\" + deep);
+        row("resolved", "C:/x/./y/..//trip./", "\\\\?\\C:\\x\\trip.\\");
         row("never above the drive", "C:\\..\\..\\trip.", "\\\\?\\C:\\trip.");
         row("back to the drive", "C:\\trip.\\..", "\\\\?\\C:\\");
         row("share", "\\\\nas\\photos\\trip.\\a.png", "\\\\?\\UNC\\nas\\photos\\trip.\\a.png");
-        row("long share", "//nas/photos/" + deep, "\\\\?\\UNC\\nas\\photos\\" + deep);
+        row("share with slashes", "//nas/photos/trip ", "\\\\?\\UNC\\nas\\photos\\trip ");
         row("never above the share", "\\\\nas\\photos\\..\\..\\trip.", "\\\\?\\UNC\\nas\\photos\\trip.");
         row("already", "\\\\?\\C:\\trip.\\a.png", "\\\\?\\C:\\trip.\\a.png");
         row("device", "\\\\.\\NUL", "\\\\.\\NUL");
@@ -229,6 +229,21 @@ private slots:
         QCOMPARE(calls, 0);
         QVERIFY(n.untouched());
     }
+    // The shell may delete a very long path instead of recycling it, so one never gets that far.
+    void veryLongPathsDontReachTheTrash() {
+        const Neighbours n("."); QVERIFY(n.make());
+        QString deep = n.target;
+        while (deep.size() < 300) { deep += "/" + QString(40, 'n'); QVERIFY(pathtest::makeFolder(deep)); }
+        QVERIFY(pathtest::write(deep + "/a.png", n.mine));
+        int calls = 0;
+        CountingTrash backend(&calls);
+        const DeletionPlan plan = planDeletion({native(deep + "/a.png"), native(deep)});
+        QCOMPARE(int(plan.targets.size()), 0);
+        QCOMPARE(int(plan.rejected.size()), 2);
+        QCOMPARE(int(executeDeletion(plan, backend).size()), 0);
+        QCOMPARE(calls, 0);
+        QCOMPARE(pathtest::read(deep + "/a.png"), std::optional(n.mine));
+    }
     // What the shell found is compared with what was checked, right before it is asked to delete.
     void shellItemIsTheTarget() {
         const Neighbours n("."); QVERIFY(n.make());
@@ -342,6 +357,16 @@ private slots:
         const QJsonObject reply = QJsonDocument::fromJson(decoder.readAllStandardOutput().split('\n').value(0)).object();
         QCOMPARE(reply["phase"].toString(), QString("thumb"));
         QCOMPARE(QSize(reply["width"].toInt(), reply["height"].toInt()), QSize(30, 20));
+
+        // Full detail: the first reply has the photo's size. Without the memory for the pixels it then stops.
+        QProcess photoDecoder;
+        photoDecoder.start(QStringLiteral(GLANCELOT_DECODER_PATH), {photo});
+        QVERIFY(photoDecoder.waitForStarted(10000));
+        photoDecoder.closeWriteChannel();
+        QVERIFY(photoDecoder.waitForFinished(20000));
+        const QJsonObject probe = QJsonDocument::fromJson(photoDecoder.readAllStandardOutput().split('\n').value(0)).object();
+        QCOMPARE(probe["phase"].toString(), QString("probe"));
+        QCOMPARE(QSize(probe["sourceWidth"].toInt(), probe["sourceHeight"].toInt()), QSize(30, 20));
     }
     // A RAW file is read by its own path, not through the image readers.
     void rawPreview() {

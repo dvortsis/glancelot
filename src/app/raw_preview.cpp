@@ -1,4 +1,5 @@
 #include "glancelot/raw_preview.hpp"
+#include "name_guard.hpp"
 #include "shared_file_read.hpp"
 #include <QFile>
 #include <QFileInfo>
@@ -277,8 +278,10 @@ RawPreviewResult RawPreviewExtractor::extractPreview(const QString& filePath) {
         return result;
     }
 
-    QFile file;
-    if (!detail::openSharedRead(file, filePath)) {
+    // Opened by its name, the file can be mapped, and one of any size is searched whole. Through a handle Qt can't map it and only the
+    // start is read, so that is only for a name that Qt would take for another one.
+    QFile file(filePath);
+    if (!(name_guard::ambiguous({filePath}) ? detail::openSharedRead(file, filePath) : file.open(QIODevice::ReadOnly))) {
         result.error = QStringLiteral("Cannot open file: %1").arg(filePath);
         return result;
     }

@@ -1,8 +1,8 @@
 #pragma once
 // Private helper (not a public contract): how a path is given to a Windows file call. Windows drops a dot or a space at the end
-// of a name in an ordinary path, so "trip." and "trip" become one folder, and many calls stop at 260 characters. The \\?\ form has
-// neither limit. Use systemPath() only in the call itself: its result is never kept, shown, compared, or given to Qt (which strips
-// the prefix again) or to the shell (which refuses it).
+// of a name in an ordinary path, so "trip." and "trip" become one folder. The \\?\ form keeps them apart. Use systemPath() only in
+// the call itself: its result is never kept, shown, compared, or given to Qt (which strips the prefix again) or to the shell
+// (which refuses it).
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -27,12 +27,12 @@ inline constexpr bool hasAmbiguousPart(std::wstring_view p) {
     }
     return false;
 }
-// The \\?\ form of an absolute path that needs one. Every other path comes back unchanged. Windows takes the form literally, so
+// The \\?\ form of an absolute path with such a part. Every other path comes back unchanged, very long ones too: with the form they
+// would reach the shell's delete, which may not recycle them. Windows takes the form literally, so
 // "." and ".." and forward slashes are resolved here. Pure text, so network paths can be tested without a network.
 inline std::wstring verbatimForm(const std::wstring& p) {
-    constexpr std::size_t kLongFrom = 240; // below the smallest limit: 248 for a new folder
     const bool share = p.size() > 2 && isSeparator(p[0]) && isSeparator(p[1]) && !isSeparator(p[2]);
-    if (isVerbatim(p) || !(isDrive(p) || share) || (p.size() < kLongFrom && !hasAmbiguousPart(p))) return p;
+    if (isVerbatim(p) || !(isDrive(p) || share) || !hasAmbiguousPart(p)) return p;
     std::wstring out = share ? L"\\\\?\\UNC" : L"\\\\?";
     const std::size_t rootParts = share ? 2 : 1;         // ".." stops at the drive, or at the share
     std::size_t parts = 0;
