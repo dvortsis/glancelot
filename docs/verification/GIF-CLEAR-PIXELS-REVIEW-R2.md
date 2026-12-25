@@ -1,6 +1,6 @@
 # GIF-CLEAR-PIXELS review, round 2
 
-**Verdict: CHANGES REQUIRED**
+**Verdict: APPROVED** at `3826c8ee2ff0b6470a05732ff9abd172086a8499`, see [Confirmation of the fix](#confirmation-of-the-fix). The review below is of `5a9fc77f`, with CHANGES REQUIRED.
 
 - **PR:** [dvortsis/glancelot#113](https://github.com/dvortsis/glancelot/pull/113)
 - **Reviewed:** `git diff 7994e8e587e177805706d8cf6a4bdd639c33dfe4 5a9fc77f2877cc8b1e38c9f0df5ee80739cec16b` (3 files), against the findings of [round 1](GIF-CLEAR-PIXELS-REVIEW.md)
@@ -147,3 +147,51 @@ No fixed sleeps. 13 mutations of the search, 11 caught:
 
 - Linux: the installed system has no Qt or CMake, so nothing was built or run there. The PR has no hosted checks on this head. The changed code doesn't depend on the platform.
 - The full suite, and the window itself.
+
+## Confirmation of the fix
+
+**APPROVED**
+
+- **Reviewed:** `git diff 5a9fc77f2877cc8b1e38c9f0df5ee80739cec16b 3826c8ee2ff0b6470a05732ff9abd172086a8499` (`gif_clear_pixels.hpp`, `selectFormat` in `image_formats.hpp`, tests, handoff)
+- **Finding 1:** fixed. A file with a table for all frames and, in front of the first picture, a control or application extension with an empty first block is refused.
+- **Finding 2:** fixed with `fileThatShrinks`. **Finding 3** needed no change.
+
+Generated files of three frames each, with many empty blocks, transparency, every disposal, and first frames with and without their own table:
+
+| | With a table for all frames | Without one |
+| --- | --- | --- |
+| Files | 12,000 | 8,000 |
+| Refused | 3,923, each with an empty block or a stray byte | 0 |
+| Of these, the reader alone has a picture for | 439 | - |
+| Read | 7,800, 5,886 of them opaque | 5,516, 4,178 of them opaque |
+| Without one defined colour in the free area | 0 | 0 |
+| Count, delay, size, format or loops not as with the plain reader | 0 | 0 |
+
+**Files without a table for all frames** are right to be left alone: the free area is black in every opaque file without an empty block or stray byte, whatever the header says about the background, and has one defined colour in the 306 files read with an empty first block too.
+
+**Ordinary files:** 3,000 files, 8,960 pictures, no difference to the plain reader.
+
+**Callers of `selectFormat`** (read, not run): each treats the refusal as any other file it can't read.
+
+| Caller | Result |
+| --- | --- |
+| Decoder, photo | The message about supported formats, as for any file it can't read |
+| Decoder, thumbnail | "Unsupported format for thumbnails." |
+| Metadata | Name and size of the file stay, format and dimensions are empty |
+| Animation, loading and single frames | Nothing to play |
+
+The packet's tests:
+
+```text
+run 1 exit 0  Totals: 113 passed, 0 failed, 0 skipped, 0 blacklisted, 7992ms
+run 2 exit 0  Totals: 113 passed, 0 failed, 0 skipped, 0 blacklisted, 8997ms
+```
+
+| Mutation | Failed tests |
+| --- | --- |
+| Empty application extension not refused | 3 |
+| Empty control extension not refused | 4 |
+| Every empty extension refused | 3 |
+| Refusal not looked at in `selectFormat` | 6 |
+
+Still unverified: Linux, the full suite, and the window itself.
