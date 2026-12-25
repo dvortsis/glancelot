@@ -3,7 +3,8 @@
 - **Branch:** `claude/long-paths-2`
 - **PR:** [dvortsis/glancelot#114](https://github.com/dvortsis/glancelot/pull/114), stacked on [#110](https://github.com/dvortsis/glancelot/pull/110)
 - **Exact base:** `4b0cb2a5da302056197a6cacf1bfd6e58ad26141` (the tip of #110), with `main` at `c24483a630931fa382208c3512e7c1d1549b88a4` merged in
-- **Code tip:** `7883fc13fddde08772c636492bb97f1a469ebc73`, where the tests ran; after it only this handoff and one comment in `system_path.hpp` changed
+- **Code tip:** `ea2c8038c50b9665e165aac7331df4b62c2736d9`, where the last tests ran; only this handoff changed after it
+- **Review:** the first round reviewed `53324f9c` and asked for changes ([review](https://github.com/dvortsis/glancelot/blob/claude/review-long-paths-2/docs/verification/LONG-PATHS-2-REVIEW.md)); `git diff 53324f9c..HEAD` is the answer to it
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022, long path setting of the system on (read, never changed)
 
 ## What changed
@@ -95,25 +96,57 @@ All of these are granted by the lead, the two lines in `processError` of `viewer
 | The early return in `openSharedRead` | `openingAMissingPhoto(dot)` |
 | Ending the second try to start the decoder | `openingTheLongestPath`, with "Opening this photo timed out" |
 
+After the review, again one part at a time. The first rows are `long_paths_tests`, the last four `long_paths_ui_tests`:
+
+| Switched off | Failing tests |
+| --- | --- |
+| Going on after the counted entries | `folderWithMoreThanIsCounted`, `folderThatCantBeRead`, `longPathMadeAfterTheConfirmation` |
+| Refusing what can't be read | `folderThatCantBeRead` |
+| The second look before the delete | `folderThatCantBeRead`, `longPathMadeAfterTheConfirmation`, `shortNameOfALongFolder` |
+| The real name instead of the short one | `shortNameOfALongFolder` |
+| Rename: the old path; the new path | `refused` (3); `renamingToALongPath` |
+| Copy out: volume and file number | `copyingOutAChangedFile(another file of the same size and time, before it is opened)` |
+| Copy out: the state read at the start | `copyingOutAChangedFile(after the first look, with the same size and time)` |
+| Copy out: the exception in the folder branch | `copyingOutBesideAFolderOfThatName` |
+| Copy out: no folders and links; no own name with such an ending | `copyingOutWhatIsRefused`, for the folder; for the name |
+| `winPath()` for a share | `copyingOutOfAShare` (2) |
+| The reason for a locked file | `copyingOutALockedFile` |
+| `navigation.cpp`: ordinary form for the entries | `reading` (10) |
+| `folder_tree_model.cpp` | `treeRowOfAnUnlistedFolder` |
+| `viewer_controller.cpp`: saved photo; saved folder; tab | `goingBack` (300, dot); `goingBack` (both, photo gone); `goingBack(dot)` |
+| `asset_group.cpp`: the wide probe | `companionsAndTakenNames` |
+| `selection_export.cpp`; `selection_export_service.cpp` (2) | `exportingAList`, each time |
+| `numbered_name.cpp` | `companionsAndTakenNames` |
+| The text for "not everything could be checked" | `deleting` |
+| The text for "copy it instead" | `moving` |
+| Rename: the old path; the new path | `renaming`, each time |
+
+In `file_operations_tests`, with one count shared by all chosen items: "FAIL: each folder is counted with its own limit".
+
 In `path_writes_tests`, without either of the two new rules for indented functions, all 25 rows of `sees` fail.
 
 `opening` with a space passes without `fileStamp`: Windows drops only a dot in the middle of a path. The row stays as a guard. Switching off the form of each entry in the folder list alone isn't caught by a test of its own. The rows with a space in `ownContent` and `openingAMissingPhoto` are guards too, except for the probe.
 
 ## Results
 
+At the code tip:
+
 ```
 $ long_paths_tests
-Totals: 45 passed, 0 failed, 0 skipped, 0 blacklisted, 33538ms
+Totals: 64 passed, 0 failed, 0 skipped, 0 blacklisted
 
-$ ctest -R '^(path_writes|distinct_names|handed_paths|navigation|directory_listing|directory_model|folder_tree|file_operations|file_operation_service|asset_group)$'
-100% tests passed out of 10
-
-$ ctest -R '^(copy_move|copy_safety|mutation|selection_export|operation_journal|metadata|animation|decode_client|thumbnails|decode_tier)$'
-100% tests passed out of 10
-
-$ ctest -R '^(late_baseline|fs_watch|recovery|tabs_recovery|format|reader_limits|contract_headers|literal_text_ui|tab_file_name_ui|failed_open_ui)$'
-100% tests passed out of 10
+$ ctest -R '^(file_operations|file_operation_service|mutation|copy_move|selection_export|asset_group|folder_tree|navigation|path_writes|long_paths_ui|command_handlers_ui)$'
+100% tests passed out of 11
 ```
+
+One commit earlier, with the same code outside the tests:
+
+```
+$ ctest -R '^(file_operations|file_operation_service|mutation|copy_move|copy_safety|selection_export|path_writes|handed_paths|distinct_names|asset_group|folder_tree|operation_journal|translation_coverage_ui)$'
+100% tests passed out of 13
+```
+
+Before the review, at `7883fc13`, and not repeated since: `directory_listing`, `directory_model`, `metadata`, `animation`, `decode_client`, `thumbnails`, `decode_tier`, `late_baseline`, `fs_watch`, `recovery`, `tabs_recovery`, `format`, `reader_limits`, `contract_headers`, `literal_text_ui`, `tab_file_name_ui` and `failed_open_ui` passed. The review ran `asset_group_ui` (70 passed) at `53324f9c`.
 
 ## Failure and cancellation cases covered
 
