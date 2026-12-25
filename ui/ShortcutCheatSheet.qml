@@ -4,17 +4,39 @@ import QtQuick.Layouts
 import Glancelot
 
 // In-app keyboard shortcut cheat sheet and discovery modal (SHORTCUTS-HELP-01 / F056).
-// Displays categorized cards of core viewer workflows with dynamic keybindings
-// queried directly from viewer.bindingFor(). Includes instant live search and a
+// Displays categorized cards of core viewer workflows. The names and the current keys come from the command registry
+// (viewer.commands), so the sheet, the menus and Settings call a command by one name. Includes instant live search and a
 // one-click bridge to the Settings dialog shortcuts remapper.
 UiDialog {
     id: dialog
     objectName: "shortcutCheatSheet"
     required property var host
 
-    title: "Keyboard Shortcuts"
-    implicitWidth: Math.min(parent ? parent.width - 48 : 820, 840)
-    implicitHeight: Math.min(parent ? parent.height - 48 : 640, 680)
+    // DIAG-OPEN-FOLDER: with a message, the sheet shows only that. It is this dialog and not one of its own, so that the
+    // window's modal state (keys, slideshow, focus afterwards) covers it.
+    readonly property var folderService: typeof DiagnosticsFolder !== "undefined" ? DiagnosticsFolder : null
+    property string folderMessage: ""
+    property string folderPath: ""
+    readonly property bool showsMessage: folderMessage.length > 0
+    function showFolderMessage(message, path) {
+        folderMessage = message
+        folderPath = path
+        open()
+    }
+    Connections {
+        target: viewer
+        function onViewCommand(id) { if (id === "open-diagnostics-folder" && dialog.folderService) dialog.folderService.open() }
+    }
+    Connections {
+        target: dialog.folderService
+        function onNothingRecorded() { dialog.showFolderMessage(qsTr("Nothing has been recorded. Glancelot writes a log only after a warning or a crash."), "") }
+        function onOpenFailed(path) { dialog.showFolderMessage(qsTr("Glancelot couldn't open the folder with the log and crash files. You can open it yourself:"), path) }
+    }
+
+    title: showsMessage ? qsTr("Diagnostics folder") : "Keyboard Shortcuts"
+    implicitWidth: Math.min(parent ? parent.width - 48 : 820, showsMessage ? 480 : 840)
+    implicitHeight: showsMessage ? implicitHeaderHeight + topPadding + implicitContentHeight + bottomPadding
+                                 : Math.min(parent ? parent.height - 48 : 640, 680)
 
     property string filterText: searchField.text.trim().toLowerCase()
 
@@ -23,78 +45,104 @@ UiDialog {
             name: "Navigation",
             icon: "chevron-right",
             items: [
-                { id: "next", label: "Next image", defaultKeys: "Right" },
-                { id: "previous", label: "Previous image", defaultKeys: "Left" },
-                { id: "next-folder", label: "Next folder", defaultKeys: "PgDown" },
-                { id: "previous-folder", label: "Previous folder", defaultKeys: "PgUp" },
-                { id: "navigate-back", label: "Back in folder history", defaultKeys: "Alt+Left" },
-                { id: "navigate-forward", label: "Forward in folder history", defaultKeys: "Alt+Right" },
-                { id: "open", label: "Open image file", defaultKeys: "Ctrl+O" }
+                { id: "next" },
+                { id: "previous" },
+                { id: "next-folder" },
+                { id: "previous-folder" },
+                { id: "navigate-back" },
+                { id: "navigate-forward" },
+                { id: "open" }
             ]
         },
         {
             name: "Canvas & Viewing",
             icon: "eye",
             items: [
-                { id: "fit", label: "Fit image (shrink only)", defaultKeys: "F" },
-                { id: "actual", label: "Actual size (1:1)", defaultKeys: "1" },
-                { id: "zoom-in", label: "Zoom in", defaultKeys: "+" },
-                { id: "zoom-out", label: "Zoom out", defaultKeys: "-" },
-                { id: "rotate", label: "Rotate clockwise", defaultKeys: "R" },
-                { id: "background", label: "Cycle background tone", defaultKeys: "B" },
-                { id: "fullscreen", label: "Toggle fullscreen", defaultKeys: "F11" },
-                { id: "frameless", label: "Toggle window frame", defaultKeys: "Ctrl+F11" }
+                { id: "fit" },
+                { id: "actual" },
+                { id: "zoom-in" },
+                { id: "zoom-out" },
+                { id: "rotate" },
+                { id: "background" },
+                { id: "fullscreen" },
+                { id: "frameless" }
             ]
         },
         {
             name: "Panes & Workspaces",
             icon: "split",
             items: [
-                { id: "grid", label: "Toggle folder grid", defaultKeys: "G" },
-                { id: "filmstrip", label: "Toggle filmstrip", defaultKeys: "T" },
-                { id: "tree", label: "Toggle folder tree", defaultKeys: "Ctrl+B" },
-                { id: "view-combined", label: "Combined grid and preview", defaultKeys: "Ctrl+Shift+G" },
-                { id: "sort", label: "Cycle sort order", defaultKeys: "S" },
-                { id: "sort-reverse", label: "Reverse sort order", defaultKeys: "Shift+S" },
-                { id: "palette", label: "Command palette", defaultKeys: "Ctrl+Shift+P" },
-                { id: "settings", label: "Settings dialog", defaultKeys: "Ctrl+," }
+                { id: "grid" },
+                { id: "filmstrip" },
+                { id: "tree" },
+                { id: "view-combined" },
+                { id: "sort" },
+                { id: "sort-reverse" },
+                { id: "palette" },
+                { id: "settings" }
             ]
         },
         {
             name: "Selection & Files",
             icon: "folder",
             items: [
-                { id: "filter", label: "Filter folder files", defaultKeys: "Ctrl+F" },
-                { id: "select-all", label: "Select all in grid", defaultKeys: "Ctrl+A" },
-                { id: "clear-selection", label: "Clear selection", defaultKeys: "Ctrl+D" },
-                { id: "invert-selection", label: "Invert selection", defaultKeys: "Ctrl+I" },
-                { id: "grid-zoom-in", label: "Zoom in grid thumbnails", defaultKeys: "Ctrl+=" },
-                { id: "grid-zoom-out", label: "Zoom out grid thumbnails", defaultKeys: "Ctrl+-" },
-                { id: "delete-selection", label: "Delete selection", defaultKeys: "Delete" },
-                { id: "delete-current-file", label: "Delete current photo", defaultKeys: "Ctrl+Delete" },
-                { id: "delete-current-folder", label: "Delete current folder", defaultKeys: "Ctrl+Shift+Delete" },
-                { id: "copy-path", label: "Copy file path", defaultKeys: "Ctrl+C" },
-                { id: "copy-file", label: "Copy file URL", defaultKeys: "Ctrl+Shift+C" },
-                { id: "copy-image", label: "Copy image bitmap", defaultKeys: "Ctrl+Alt+C" },
-                { id: "reveal-in-file-manager", label: "Reveal in File Manager", defaultKeys: "Ctrl+Alt+R" },
-                { id: "open-terminal", label: "Open Terminal", defaultKeys: "Ctrl+Alt+T" }
+                { id: "filter" },
+                { id: "select-all", nativeKeys: "Ctrl+A" },
+                { id: "clear-selection" },
+                { id: "invert-selection" },
+                { id: "grid-zoom-in" },
+                { id: "grid-zoom-out" },
+                { id: "delete-selection" },
+                { id: "delete-current-file" },
+                { id: "delete-current-folder" },
+                { id: "copy-path" },
+                { id: "copy-file" },
+                { id: "copy-image" },
+                { id: "reveal-in-file-manager" },
+                { id: "open-terminal" }
+            ]
+        },
+        {
+            name: "Help",
+            icon: "info",
+            items: [
+                { id: "shortcuts-help" },
+                { id: "open-diagnostics-folder" }
             ]
         }
     ]
 
-    function activeBinding(cmdId, defaultKey) {
-        if (typeof viewer !== "undefined" && viewer && viewer.bindingFor) {
-            const b = viewer.bindingFor(cmdId)
-            if (b && b.length > 0) return b
-        }
-        return defaultKey || ""
+    readonly property var registry: {
+        const table = ({})
+        for (const command of viewer.commands) table[command.id] = command
+        return table
+    }
+    function commandLabel(cmdId) { return registry[cmdId] ? registry[cmdId].label : cmdId }
+    // The keys of a command as the rest of the app writes them; empty when it has none. `nativeKeys` is a key the grid
+    // handles itself, for a command that has no shortcut of its own.
+    function bindingOf(item) { return registry[item.id] && registry[item.id].binding || item.nativeKeys || "" }
+    // The keys of one press. A "+" separates keys only when a key follows it; at the end it is the plus key itself.
+    function keysOf(step) { return step.split(/\+(?!$)/) }
+    // Everything drawn for a shortcut, in order: key caps, and the marks between them. A chord such as "Ctrl+K, Ctrl+C" is
+    // two presses.
+    function keyParts(item) {
+        const binding = bindingOf(item), parts = []
+        if (!binding.length) return [{ text: "Unassigned", cap: false }] // the word Settings uses
+        binding.split(", ").forEach((step, press) => {
+            if (press > 0) parts.push({ text: ",", cap: false })
+            keysOf(step).forEach((key, at) => {
+                if (at > 0) parts.push({ text: "+", cap: false })
+                parts.push({ text: key, cap: true })
+            })
+        })
+        return parts
     }
 
     function itemMatches(item) {
         if (!dialog.filterText) return true
-        const labelMatch = item.label.toLowerCase().indexOf(dialog.filterText) >= 0
+        const labelMatch = commandLabel(item.id).toLowerCase().indexOf(dialog.filterText) >= 0
         const idMatch = item.id.toLowerCase().indexOf(dialog.filterText) >= 0
-        const key = activeBinding(item.id, item.defaultKeys).toLowerCase()
+        const key = bindingOf(item).toLowerCase()
         const keyMatch = key.indexOf(dialog.filterText) >= 0
         return labelMatch || idMatch || keyMatch
     }
@@ -117,14 +165,49 @@ UiDialog {
 
     onOpened: {
         searchField.text = ""
-        Qt.callLater(() => searchField.forceActiveFocus())
+        Qt.callLater(() => (dialog.showsMessage ? doneButton : searchField).forceActiveFocus(Qt.TabFocusReason))
     }
+    onClosed: { folderMessage = ""; folderPath = "" }
 
     contentItem: ColumnLayout {
         spacing: Theme.gapMd
 
+        Label {
+            objectName: "diagnosticsFolderMessage"
+            visible: dialog.showsMessage
+            textFormat: Text.PlainText
+            text: dialog.folderMessage
+            color: Theme.text
+            font.pixelSize: Theme.textBody
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+        // Selectable, to copy into a file manager.
+        TextEdit {
+            objectName: "diagnosticsFolderPath"
+            visible: dialog.folderPath.length > 0
+            textFormat: TextEdit.PlainText
+            text: dialog.folderPath
+            readOnly: true
+            selectByMouse: true
+            activeFocusOnTab: true
+            color: Theme.text
+            selectionColor: Theme.primary
+            selectedTextColor: Theme.textOnPrimary
+            font.family: Theme.monoFamily
+            font.pixelSize: Theme.textSmall
+            wrapMode: TextEdit.WrapAnywhere
+            onActiveFocusChanged: if (activeFocus) selectAll()
+            Layout.fillWidth: true
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
+        }
+
         // Top Search Bar & Subtitle
         RowLayout {
+            visible: !dialog.showsMessage
             Layout.fillWidth: true
             spacing: Theme.gapSm
 
@@ -166,6 +249,7 @@ UiDialog {
         // Main Scrollable Area with Cards
         ScrollView {
             id: scrollView
+            visible: !dialog.showsMessage
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -232,7 +316,7 @@ UiDialog {
                         id: catGrid
                         visible: dialog.totalMatchCount() > 0
                         Layout.fillWidth: true
-                        columns: dialog.width >= 620 ? 2 : 1
+                        columns: dialog.width >= 620 * Theme.textScale ? 2 : 1 // large text needs the full width
                         columnSpacing: Theme.gapMd
                         rowSpacing: Theme.gapMd
 
@@ -304,65 +388,53 @@ UiDialog {
                                         model: modelData.items
 
                                         delegate: RowLayout {
+                                            id: shortcutRow
                                             required property var modelData
+                                            objectName: "shortcutRow-" + modelData.id
                                             visible: dialog.itemMatches(modelData)
                                             Layout.fillWidth: true
+                                            Layout.minimumHeight: Theme.rowHeight
                                             spacing: Theme.gapSm
-                                            implicitHeight: Theme.rowHeight
 
-                                            Label {
+                                            Label { // wraps: the end of a name can be what matters, as in "to the Recycle Bin"
+                                                objectName: "shortcutLabel"
                                                 textFormat: Text.PlainText
-                                                text: modelData.label
+                                                text: dialog.commandLabel(shortcutRow.modelData.id)
                                                 color: Theme.text
                                                 font.pixelSize: Theme.textBody
-                                                elide: Text.ElideRight
+                                                wrapMode: Text.Wrap
                                                 Layout.fillWidth: true
                                                 Layout.alignment: Qt.AlignVCenter
                                             }
 
-                                            // Key badge sequence
+                                            // Key caps
                                             RowLayout {
-                                                id: keyBadges
-                                                spacing: 4
+                                                spacing: Theme.gapXs
                                                 Layout.alignment: Qt.AlignVCenter
 
-                                                readonly property string binding: dialog.activeBinding(modelData.id, modelData.defaultKeys)
-                                                readonly property var keys: binding.length > 0 ? binding.split("+") : ["unbound"]
-
                                                 Repeater {
-                                                    model: keyBadges.keys
+                                                    model: dialog.keyParts(shortcutRow.modelData)
 
-                                                    delegate: RowLayout {
+                                                    delegate: Rectangle {
                                                         required property var modelData
-                                                        required property int index
-                                                        spacing: 4
-
-                                                        Rectangle {
-                                                            implicitHeight: 22
-                                                            implicitWidth: keyLabel.implicitWidth + 12
-                                                            radius: Theme.radiusSmall
-                                                            color: Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05)
-                                                            border.width: Theme.borderWidth
-                                                            border.color: Theme.border
-
-                                                            Label {
-                                                                textFormat: Text.PlainText
-                                                                id: keyLabel
-                                                                anchors.centerIn: parent
-                                                                text: modelData
-                                                                color: modelData === "unbound" ? Theme.muted : Theme.text
-                                                                font.family: Theme.monoFamily
-                                                                font.pixelSize: Theme.textCaption
-                                                                font.weight: Font.Medium
-                                                            }
-                                                        }
+                                                        objectName: modelData.cap ? "keyCap" : "keySeparator"
+                                                        implicitHeight: Math.max(22, keyLabel.implicitHeight + Theme.gapXs)
+                                                        implicitWidth: modelData.cap ? Math.max(implicitHeight, keyLabel.implicitWidth + Theme.gapMd) : keyLabel.implicitWidth
+                                                        radius: Theme.radiusSmall
+                                                        color: !modelData.cap ? "transparent" : Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05)
+                                                        border.width: modelData.cap ? Theme.borderWidth : 0
+                                                        border.color: Theme.border
 
                                                         Label {
+                                                            id: keyLabel
+                                                            objectName: "keyText"
                                                             textFormat: Text.PlainText
-                                                            visible: index < keyBadges.keys.length - 1
-                                                            text: "+"
-                                                            color: Theme.muted
+                                                            anchors.centerIn: parent
+                                                            text: parent.modelData.text
+                                                            color: parent.modelData.cap ? Theme.text : Theme.muted
+                                                            font.family: parent.modelData.cap ? Theme.monoFamily : Theme.fontFamily
                                                             font.pixelSize: Theme.textCaption
+                                                            font.weight: parent.modelData.cap ? Font.Medium : Font.Normal
                                                         }
                                                     }
                                                 }
@@ -377,28 +449,39 @@ UiDialog {
             }
         }
 
-        // Footer Row: Hints & Customization Bridge
+        // Footer Row: Hints & Customization Bridge. A footer wider than the dialog would push the keys out of it, so the hint
+        // goes first and then the button's text gets shorter.
         RowLayout {
+            id: footer
+            readonly property bool showsHint: dialog.availableWidth >= 600 * Theme.textScale
+            readonly property bool showsLongText: dialog.availableWidth >= 340 * Theme.textScale
             Layout.fillWidth: true
             Layout.topMargin: Theme.gapXs
             spacing: Theme.gapMd
 
+            Item { visible: dialog.showsMessage; Layout.fillWidth: true }
+
             UiIcon {
+                visible: !dialog.showsMessage && footer.showsHint
                 name: "info"
                 size: 14
                 color: Theme.muted
             }
 
             Label {
+                visible: !dialog.showsMessage
                 textFormat: Text.PlainText
-                text: "Press ? or F1 anytime to open • Esc to close"
+                text: footer.showsHint ? "Press ? or F1 anytime to open • Esc to close" : ""
                 color: Theme.muted
                 font.pixelSize: Theme.textCaption
                 Layout.fillWidth: true
             }
 
             UiButton {
-                text: "Customize shortcuts in Settings…"
+                objectName: "customizeShortcuts"
+                visible: !dialog.showsMessage
+                text: footer.showsLongText ? "Customize shortcuts in Settings…" : "Customize…"
+                Accessible.name: "Customize shortcuts in Settings…"
                 iconName: "keyboard"
                 tip: "Open full shortcut customization table in Settings (Ctrl+,)"
                 onClicked: {
@@ -412,7 +495,9 @@ UiDialog {
             }
 
             UiButton {
-                text: "Done"
+                id: doneButton
+                objectName: "doneButton"
+                text: dialog.showsMessage ? qsTr("Done") : "Done"
                 onClicked: dialog.close()
             }
         }

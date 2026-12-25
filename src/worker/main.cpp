@@ -265,7 +265,7 @@ int decodePhoto(const PhotoRequest& requested) {
     QImageReader reader;
     reader.setAutoTransform(true);
     if (!glancelot::detail::selectFormat(reader, source))
-        return fail(raw ? "Unsupported RAW preview format." : "This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, and TGA images.");
+        return fail(raw ? "Unsupported RAW preview format." : "This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
     const QSize stored = reader.size();
     if (!stored.isValid() || stored.width() > 32768 || stored.height() > 32768)
         return fail(raw ? "Invalid or unsupported RAW preview dimensions." : "Invalid or unsupported image dimensions.");
