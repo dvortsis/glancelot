@@ -153,7 +153,7 @@ r5HowOftenTheOldTimerWins  quiet: 0 errors in 40; with all cores busy it ran int
 
 **APPROVED** at `3ed2d90d2aeaa9deb51d55515c6ef74b903d8616`. Reviewed: `git diff 852094b4 3ed2d90d`, whose code ends at `46439b03e5d30fd41ec4e7a6f095b41d30946b34`; the last commit changes the handoff only.
 
-**Point 1 is fixed.** `decode()` stops the one named timer and forgets `earlyWanted` before it starts a step, and `cancel()` does the same. My measurement with the real decoder, on this head, with idle cores:
+**Point 1 is fixed.** `decode()` stops the one named timer and forgets `earlyWanted` before it starts a step, and `cancel()` does the same. My measurement with the real decoder and idle cores, in a build of this head that also held my review switches, all off:
 
 ```
 40 steps waited, in 0 of them the full decode started before its first step was admitted, 0 errors over a good photo
@@ -193,5 +193,9 @@ failed_open_ui_tests 3 of 3 Totals: 27 passed, 0 failed, 0 skipped, 0 blackliste
 **Hosted jobs on `46439b03`,** looked up one by one: `guard`, `fuzz-smoke`, both `core` jobs, `viewer`, `linux-viewer` and `ci-ok` succeeded. The run around them is listed as cancelled.
 
 **The new tests** have no fixed sleep and set the order themselves. No file outside the grant was changed.
+
+**Not measured again or not tried by me:** the same measurement with all cores busy, which gave no result in my earlier try with a fix in place (it ran into the test program's time limit); the new test sets that order itself, so it doesn't depend on load. The author's mutation of `idle()` is the author's own report.
+
+**Hosted checks on the head itself:** none ran on `3ed2d90d`. The lead needs a green `ci-ok` on the commit that is merged.
 
 **Still unverified:** real monitors, a hard disk, network drives, real camera files and a real shortage of memory; the full suite and the gate on this PC. The merge with batch 12, which the handoff expects to conflict in `src/worker/main.cpp`, needs its own look.
