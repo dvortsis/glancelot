@@ -327,6 +327,7 @@ private slots:
     void unreadableFileLeavesTheRecordAsItIs_data();
     void unreadableFileLeavesTheRecordAsItIs();
     void restoredFileThatCannotBeReadIsNotDoneLater();
+    void originalEditedWhileHeldKeepsItsPreimage();
     void preimageGoesOnlyAfterTheOutcomeIsWritten();
     void preimageThatCannotGoKeepsItsRecord();
     void cutRecordKeepsItsPreimages_data();
@@ -1340,6 +1341,26 @@ void OperationJournalTests::restoredFileThatCannotBeReadIsNotDoneLater() {
     QCOMPARE(resultOf(*other).outcome, Outcome::Unknown);
 }
 
+// Killed while the original was at its held name, and that file was edited there before the next start put it back. The preimage is
+// the last copy of what it was (B2-SLIM-A-REVIEW-R3, M11).
+void OperationJournalTests::originalEditedWhileHeldKeepsItsPreimage() {
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "away"));
+    QVERIFY(QFile::remove(rig.file(".~gl0000000b.tmp")));
+    QFile held(rig.file(".~gb0000000b.tmp"));
+    QVERIFY(held.open(QIODevice::ReadWrite) && held.write(kNew) == kNew.size());         // even with the content we were going to write
+    held.close();
+    const auto journal = rig.open();
+    QCOMPARE(tally(journal->reconcile()), (QList<int>{0, 0, 1, 0, 1}));
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kNew);
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Unknown);
+    QCOMPARE(resultOf(*journal).undo, 0u);
+    const OperationId id = journal->list().at(0).id;
+    QCOMPARE(journal->dismiss(id).code, Code::Conflict);
+    QVERIFY(prunedPast(*journal, id.value));
+    QCOMPARE(bytesOf(rig.journalDir() + "/pre-" + detail::hex(id.value) + "-0.bin"), kOld);
+}
+
 void OperationJournalTests::preimageGoesOnlyAfterTheOutcomeIsWritten() {
     Rig rig;
     QVERIFY(rig.crash("sidecar", "sealed"));
@@ -1571,6 +1592,10 @@ void OperationJournalTests::refusedWithoutAJournal() {
 }
 
 int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);     // a crash ends the test program without a dialog or a report
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
     QCoreApplication app(argc, argv);
     if (argc > 1 && QByteArray(argv[1]).startsWith("--")) return childMain(app.arguments());
     OperationJournalTests tests;
