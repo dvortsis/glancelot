@@ -649,6 +649,17 @@
     </message>
 </context>
 <context>
+    <name>Journal</name>
+    <message>
+        <source>Glancelot can&apos;t record this change, so it can&apos;t check it after a crash.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réçõrd thîs çhàñgé, sõ ît çàñ&apos;t çhéçk ît àftér à çràsh.]</translation>
+    </message>
+    <message>
+        <source>Stopped, because Glancelot could no longer record the change.</source>
+        <translation>[Stõppéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
+    </message>
+</context>
+<context>
     <name>Layout</name>
     <message>
         <source>Layout settings could not be read; defaults are active.</source>
