@@ -874,9 +874,6 @@ private slots:
 
     // ---- an in-place write (tests 16 and 19), as the sidecar service will do it ----
     void theBackupNameIsRecordedBeforeTheReplace() {
-#ifndef Q_OS_WIN
-        QSKIP("Only ReplaceFileW sets the original aside; rename(2) replaces it in one step");
-#else
         Rig rig;
         writeBytes(rig.file("a.xmp"), "rating=3");
         QVERIFY(rig.killed({"sidecar-replace"}));
@@ -887,12 +884,8 @@ private slots:
         QCOMPARE(report.backups[0].state, BackupState::Restored);
         QCOMPARE(bytesOf(rig.file("a.xmp")), QByteArray("rating=3"));
         QCOMPARE(entriesIn(rig.media()), QStringList{"a.xmp"});
-#endif
     }
     void aGivenBackupNameIsUsedAndNeverReused() {
-#ifndef Q_OS_WIN
-        QSKIP("Windows only");
-#else
         Rig rig;
         const QString target = rig.file("a.xmp"), fresh = rig.file("new"), backup = copy_safety::backupPathFor(target);
         writeBytes(target, "rating=3");
@@ -904,10 +897,60 @@ private slots:
         QCOMPARE(bytesOf(backup), QByteArray("an earlier original"));
         QCOMPARE(bytesOf(target), QByteArray("rating=3"));
         QVERIFY(QFile::remove(backup));
-        QVERIFY(copy_safety::replaceFileAtomically(fresh, target, &error, nullptr, backup));
-        QCOMPARE(entriesIn(rig.media()), QStringList{"a.xmp"});
+        QVERIFY2(copy_safety::replaceFileAtomically(fresh, target, &error, nullptr, backup), qPrintable(error));
+        QCOMPARE(entriesIn(rig.media()), (QStringList{QFileInfo(backup).fileName(), "a.xmp"}));
         QCOMPARE(bytesOf(target), QByteArray("rating=4"));
-#endif
+        QCOMPARE(bytesOf(backup), QByteArray("rating=3"));                          // the caller's to compare and remove
+    }
+    // Another program saves the sidecar after it was sealed and before it is replaced. Both versions survive (review of part one, B3).
+    void anEditBetweenTheSealAndTheReplaceSurvives_data() {
+        QTest::addColumn<bool>("edited");
+        QTest::addColumn<bool>("simpleVolume");
+        for (const bool edited : {false, true}) for (const bool simple : {false, true})
+            QTest::addRow("%s, %s", edited ? "edited" : "not edited", simple ? "volume without a one-step replace" : "ordinary volume") << edited << simple;
+    }
+    void anEditBetweenTheSealAndTheReplaceSurvives() {
+        QFETCH(bool, edited);
+        QFETCH(bool, simpleVolume);
+        Rig rig;
+        const QString sidecar = rig.file("a.xmp");
+        writeBytes(sidecar, "rating=3");
+        OperationHeader header;
+        header.kind = Kind::SidecarWrite; header.itemCount = 1; header.totalPathBytes = 2000;
+        auto operation = rig.journal->begin(header, nullptr);
+        QVERIFY(operation);
+        std::error_code failure;
+        ItemIntent intent;
+        intent.kind = Kind::SidecarWrite;
+        intent.source = mutation_journal::snapshotOf(*snapshotTarget(assets::detail::nativePath(sidecar), failure));
+        intent.target = sidecar;
+        intent.partialPath = copy_safety::temporaryPathFor(sidecar);
+        intent.backupPath = copy_safety::backupPathFor(sidecar);
+        intent.preimagePath = operation->preimagePathFor(0);
+        QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+        QVERIFY(writeBytes(intent.partialPath, "rating=4"));
+        QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+            // The last moment before the replace. The same size on purpose.
+            if (point == FaultPoint::Replace && edited) writeBytes(sidecar, "rating=5");
+            return simpleVolume && (point == FaultPoint::ReplaceUnsupported || point == FaultPoint::NoReplaceUnsupported);
+        });
+        const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        QString error;
+        QVERIFY2(copy_safety::replaceFileAtomically(intent.partialPath, sidecar, &error, nullptr, intent.backupPath), qPrintable(error));
+        QCOMPARE(bytesOf(intent.backupPath), QByteArray(edited ? "rating=5" : "rating=3"));
+        QCOMPARE(operation->removeBackup(0).code, edited ? Code::Conflict : Code::Ok);
+        QCOMPARE(operation->recordOutcomes({{0, Outcome::Done, {}, {}, {}, 0, {}}}).code, Code::Ok);
+        QCOMPARE(operation->setState(State::Completed).code, Code::Ok);
+        operation.reset();
+        const auto report = rig.journal->reconcile();
+        QCOMPARE(bytesOf(sidecar), QByteArray("rating=4"));
+        QCOMPARE(report.backups.size(), edited ? 1u : 0u);
+        QCOMPARE(QFile::exists(intent.backupPath), edited);
+        if (edited) {
+            QCOMPARE(bytesOf(intent.backupPath), QByteArray("rating=5"));
+            QCOMPARE(report.backups[0].backupPath, intent.backupPath);
+        }
     }
 
     // ---- volumes without a file index (test 14) ----

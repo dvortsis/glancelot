@@ -42,12 +42,14 @@ Presence presenceOf(const QString& path);
 //   hidden, system and not-indexed attributes; that fallback refuses a target with explicit or protected
 //   permissions rather than loosen them, and loses streams, creation time, short name and object ID.
 // - POSIX: the replacement takes the target's permission bits (rwx only, never set-id or sticky), then
-//   rename(2) and a best-effort fsync of the directory.
+//   rename(2) and a best-effort fsync of the directory. With a chosen backup name the target is renamed to
+//   that first, so its name is free for a moment.
 // Paths longer than MAX_PATH are passed to Windows with the \\?\ prefix.
 // `backupPath`, when given, is that backup's name, chosen and journaled by the caller before the replace starts: a name from
-// backupPathFor that nothing has. Unused on POSIX, where the replace is one step.
+// backupPathFor that nothing has. Whatever has the target's name at the moment of the replace is then kept there, on every
+// system, and it is the caller's to remove: another program may have saved the file after the caller last looked at it.
 // On failure the target is unchanged and `error` says why. `originalDisplaced` is set only if Windows left the
-// original under the backup name and it could not be moved back; `error` then names that file.
+// original under the backup name and it could not be moved back (with `backupPath`, POSIX too); `error` then names that file.
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error = nullptr,
                            bool* originalDisplaced = nullptr, const QString& backupPath = {});
 // The first free ".~gb<8 hex>.tmp" beside `targetPath`, or empty when there is none or its folder can't be read. Never swept.
@@ -94,9 +96,9 @@ enum class FaultPoint {
     SelfCheck,   // the check that a folder isn't copied into itself; true makes it find nothing (an alias it can't see)
     RemoveSource, // a move's removal of its source after a verified cross-volume copy (simulates a locked original); before
                   // the last look at the source and the copy
-    // Windows only, inside replaceFileAtomically:
-    ReplaceUnsupported,  // ReplaceFileW reports ERROR_NOT_SUPPORTED, so the MoveFileExW fallback runs
-    ReplacePartial,      // ReplaceFileW renamed the target to its backup name, then failed (error 1177)
+    // Inside replaceFileAtomically. On POSIX the last two only happen with a chosen backup name.
+    ReplaceUnsupported,  // Windows: ReplaceFileW reports ERROR_NOT_SUPPORTED, so the MoveFileExW fallback runs
+    ReplacePartial,      // the target has its backup name, and the replacement did not get the target's (Windows error 1177)
     RestoreBackup,       // moving that backup back to the target name fails too
 };
 using FaultHook = std::function<bool(FaultPoint point, const QString& path, qint64 bytes)>;

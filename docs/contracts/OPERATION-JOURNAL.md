@@ -138,7 +138,8 @@ On POSIX the plan step also tests a hard link in the destination. A volume that 
 **Keeping the backup.**
 
 - Windows: `ReplaceFileW` leaves the original at the `.~gb<8 hex>.tmp` backup name.
-- POSIX: `rename(2)` leaves no backup, so B2 first hard-links the target to `backupPath`, then replaces.
+- POSIX: `rename(2)` leaves no backup. With a `backupPath`, the target is first renamed to it and the new file then takes the free name without replacing anything (B2-SLIM-B2). For a moment nothing has the name; a crash there is the "away" case of the backup table. A hard link followed by a replacing rename would keep the name filled, but would lose a version that another program saves between the two. Exchanging the two names would leave the original under a temporary name.
+- On every system a backup under a name the caller chose is the caller's to remove, for in-place writes with `Operation::removeBackup`.
 - Both, on the trash route: B2 renames the backup to `replacedPath` (`<stem> (replaced)<ext>` on the first free name, chosen before the intent is written, so the trash shows something recognisable), using a move that can't replace a name that appeared meanwhile, and moves it to the trash, instead of the `DeleteFileW` at `copy_move_service.cpp:444`. If the rename fails, it trashes the file under its backup name.
 
 ## Failure policy

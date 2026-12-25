@@ -245,7 +245,8 @@ bool readExplicitProtection(const std::wstring& path, bool& hasExplicit, QString
 // MoveFileExW replace for volumes where ReplaceFileW does not work. Carries the target's hidden, system and
 // not-indexed attributes over, and refuses (target untouched) when the target has permissions of its own,
 // because the replacement would silently take the folder's inherited permissions instead.
-bool replaceWithoutMerge(const std::wstring& from, const std::wstring& to, QString* error) {
+// With `holdAs`, whatever has the target's name goes there first instead of being overwritten. `displaced` when it couldn't come back.
+bool replaceWithoutMerge(const std::wstring& from, const std::wstring& to, QString* error, const std::wstring& holdAs, bool* displaced) {
     bool hasExplicit = false;
     if (!readExplicitProtection(to, hasExplicit, error)) return false;
     if (hasExplicit) {
@@ -266,8 +267,10 @@ bool replaceWithoutMerge(const std::wstring& from, const std::wstring& to, QStri
         if (error) *error = windowsError(GetLastError());
         return false;
     }
-    if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    const bool held = !holdAs.empty() && MoveFileExW(to.c_str(), holdAs.c_str(), MOVEFILE_WRITE_THROUGH);
+    if ((!holdAs.empty() && !held) || !MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH | (held ? 0 : MOVEFILE_REPLACE_EXISTING))) {
         const DWORD code = GetLastError();
+        if (held && !MoveFileExW(holdAs.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH)) *displaced = true;
         if (changed) SetFileAttributesW(from.c_str(), replacementAttributes);
         if (error) *error = windowsError(code);
         return false;
@@ -862,6 +865,23 @@ QString backupPathFor(const QString& targetPath) {
     return QString();
 }
 
+#ifndef Q_OS_WIN
+namespace {
+enum class HoldResult { Replaced, Unchanged, Displaced };
+// Sets the target aside as `backup` and gives the replacement its name. Neither step overwrites anything. Exchanging the two names in
+// one step would leave the original under the temporary name for a moment, where a crash or a cleanup could cost it.
+HoldResult holdAndReplace(const QString& replacement, const QString& target, const QString& backup) {
+    if (presenceOf(backup) != Presence::Gone) return HoldResult::Unchanged;
+    // rename(2), not a second name and an unlink: that could unlink a version another program put there in between. The name is a random
+    // one that nothing has.
+    if (::rename(QFile::encodeName(target).constData(), QFile::encodeName(backup).constData()) != 0) return HoldResult::Unchanged;
+    syncFolder(QFileInfo(target).absolutePath());
+    if (!injectFault(FaultPoint::ReplacePartial, target, 0) && placeNew(replacement, target, true)) return HoldResult::Replaced;
+    return !injectFault(FaultPoint::RestoreBackup, target, 0) && placeNew(backup, target, true) ? HoldResult::Unchanged : HoldResult::Displaced;
+}
+}
+#endif
+
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error,
                            bool* originalDisplaced, const QString& chosenBackup) {
     if (originalDisplaced) *originalDisplaced = false;
@@ -901,8 +921,9 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
     }
     if (code == ERROR_SUCCESS) {
         // The backup is the old target; the user asked to replace it. If it cannot be deleted now (for
-        // example another program holds it), it stays as a hidden-by-name ".~gb*.tmp" file.
-        DeleteFileW(backup.c_str());
+        // example another program holds it), it stays as a hidden-by-name ".~gb*.tmp" file. A caller that chose
+        // the name first compares what is there with what it meant to replace.
+        if (chosenBackup.isEmpty()) DeleteFileW(backup.c_str());
         return true;
     }
 
@@ -912,7 +933,15 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
     case ERROR_NOT_SUPPORTED:
     case ERROR_INVALID_PARAMETER:
     case ERROR_CALL_NOT_IMPLEMENTED:
-        if (setAside == Presence::Gone && original == Presence::Present) return replaceWithoutMerge(from, to, error);
+        if (setAside == Presence::Gone && original == Presence::Present) {
+            bool displaced = false;
+            if (replaceWithoutMerge(from, to, error, chosenBackup.isEmpty() ? std::wstring() : backup, &displaced)) return true;
+            if (displaced) {
+                if (originalDisplaced) *originalDisplaced = true;
+                if (error) *error += QStringLiteral("; the original file is kept as %1").arg(QDir::toNativeSeparators(backupPath));
+            }
+            return false;
+        }
         break;
     default:
         break;
@@ -942,7 +971,6 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
     if (error) *error = windowsError(code);
     return false;
 #else
-    Q_UNUSED(chosenBackup)
     // The replacement takes the target's permission bits, so a target the user restricted stays restricted.
     // Only rwx bits: never carry a set-id or sticky bit onto new content.
     const QByteArray from = QFile::encodeName(replacementPath);
@@ -965,6 +993,23 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
             }
             modeChanged = true;
         }
+    }
+    if (!chosenBackup.isEmpty()) {
+        // Whatever has the name at that moment is set aside, not only what the caller looked at.
+        const HoldResult result = !targetRead ? (placeNew(replacementPath, targetPath, true) ? HoldResult::Replaced : HoldResult::Unchanged)
+                                              : holdAndReplace(replacementPath, targetPath, chosenBackup);
+        if (result == HoldResult::Replaced) {
+            syncFolder(QFileInfo(targetPath).absolutePath());
+            return true;
+        }
+        if (result == HoldResult::Displaced) {
+            if (originalDisplaced) *originalDisplaced = true;
+            if (error) *error = QStringLiteral("the original file is kept as %1").arg(chosenBackup);
+        } else {
+            if (modeChanged) ::chmod(from.constData(), replacementStat.st_mode & 07777);
+            if (error) *error = QStringLiteral("the file could not be replaced safely");
+        }
+        return false;
     }
     if (::rename(from.constData(), to.constData()) != 0) {
         const int code = errno;
