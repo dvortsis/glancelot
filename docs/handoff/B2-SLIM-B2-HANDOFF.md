@@ -320,5 +320,5 @@ ui/TransferFlow.qml
 - The real Recycle Bin on this PC. The hosted Windows job checks the recorded token on a generated file.
 - **After the approval, Linux:** nothing of "After the approval" was compiled or run there. That includes the sweep's look at the read-only mark, which is what keeps the copy on Linux. The batch's hosted run is the first.
 - **A drive that refuses the read-only attribute,** as some network shares do: there only the record keeps the copy.
-- Linux, before the approval. The hosted run of `f5410dd1` passed there (100 of 100). Earlier, the hosted run of `0b6372b4` passed 96 of 97; the crash in `asset_group_ui` is finding 5 and fixed. The code of this round (the lock on a running copy, the removal of leftovers, the tests that end or outlive a sweep) hasn't been compiled or run on Linux yet: the hosted run on this head is the first. The full suite also runs only there; `folder_grid` (`grid_ui_tests`) wasn't run here because it needs the gate lock.
+- **The full suite on Windows.** The hosted run of `f5410dd1` (51836523572) passed on Linux (100 of 100), but its Windows `viewer` job was cancelled before it finished. The full suite wasn't run on this PC; `folder_grid` (`grid_ui_tests`) needs the gate lock and wasn't run at all.
 
