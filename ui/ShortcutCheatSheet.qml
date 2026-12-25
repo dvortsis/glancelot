@@ -12,9 +12,31 @@ UiDialog {
     objectName: "shortcutCheatSheet"
     required property var host
 
-    title: "Keyboard Shortcuts"
-    implicitWidth: Math.min(parent ? parent.width - 48 : 820, 840)
-    implicitHeight: Math.min(parent ? parent.height - 48 : 640, 680)
+    // DIAG-OPEN-FOLDER: with a message, the sheet shows only that. It is this dialog and not one of its own, so that the
+    // window's modal state (keys, slideshow, focus afterwards) covers it.
+    readonly property var folderService: typeof DiagnosticsFolder !== "undefined" ? DiagnosticsFolder : null
+    property string folderMessage: ""
+    property string folderPath: ""
+    readonly property bool showsMessage: folderMessage.length > 0
+    function showFolderMessage(message, path) {
+        folderMessage = message
+        folderPath = path
+        open()
+    }
+    Connections {
+        target: viewer
+        function onViewCommand(id) { if (id === "open-diagnostics-folder" && dialog.folderService) dialog.folderService.open() }
+    }
+    Connections {
+        target: dialog.folderService
+        function onNothingRecorded() { dialog.showFolderMessage(qsTr("Nothing has been recorded. Glancelot writes a log only after a warning or a crash."), "") }
+        function onOpenFailed(path) { dialog.showFolderMessage(qsTr("Glancelot couldn't open the folder with the log and crash files. You can open it yourself:"), path) }
+    }
+
+    title: showsMessage ? qsTr("Diagnostics folder") : "Keyboard Shortcuts"
+    implicitWidth: Math.min(parent ? parent.width - 48 : 820, showsMessage ? 480 : 840)
+    implicitHeight: showsMessage ? implicitHeaderHeight + topPadding + implicitContentHeight + bottomPadding
+                                 : Math.min(parent ? parent.height - 48 : 640, 680)
 
     property string filterText: searchField.text.trim().toLowerCase()
 
@@ -79,6 +101,14 @@ UiDialog {
                 { id: "reveal-in-file-manager" },
                 { id: "open-terminal" }
             ]
+        },
+        {
+            name: "Help",
+            icon: "info",
+            items: [
+                { id: "shortcuts-help" },
+                { id: "open-diagnostics-folder" }
+            ]
         }
     ]
 
@@ -135,14 +165,49 @@ UiDialog {
 
     onOpened: {
         searchField.text = ""
-        Qt.callLater(() => searchField.forceActiveFocus())
+        Qt.callLater(() => (dialog.showsMessage ? doneButton : searchField).forceActiveFocus(Qt.TabFocusReason))
     }
+    onClosed: { folderMessage = ""; folderPath = "" }
 
     contentItem: ColumnLayout {
         spacing: Theme.gapMd
 
+        Label {
+            objectName: "diagnosticsFolderMessage"
+            visible: dialog.showsMessage
+            textFormat: Text.PlainText
+            text: dialog.folderMessage
+            color: Theme.text
+            font.pixelSize: Theme.textBody
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+        // Selectable, to copy into a file manager.
+        TextEdit {
+            objectName: "diagnosticsFolderPath"
+            visible: dialog.folderPath.length > 0
+            textFormat: TextEdit.PlainText
+            text: dialog.folderPath
+            readOnly: true
+            selectByMouse: true
+            activeFocusOnTab: true
+            color: Theme.text
+            selectionColor: Theme.primary
+            selectedTextColor: Theme.textOnPrimary
+            font.family: Theme.monoFamily
+            font.pixelSize: Theme.textSmall
+            wrapMode: TextEdit.WrapAnywhere
+            onActiveFocusChanged: if (activeFocus) selectAll()
+            Layout.fillWidth: true
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
+        }
+
         // Top Search Bar & Subtitle
         RowLayout {
+            visible: !dialog.showsMessage
             Layout.fillWidth: true
             spacing: Theme.gapSm
 
@@ -184,6 +249,7 @@ UiDialog {
         // Main Scrollable Area with Cards
         ScrollView {
             id: scrollView
+            visible: !dialog.showsMessage
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -393,14 +459,17 @@ UiDialog {
             Layout.topMargin: Theme.gapXs
             spacing: Theme.gapMd
 
+            Item { visible: dialog.showsMessage; Layout.fillWidth: true }
+
             UiIcon {
-                visible: footer.showsHint
+                visible: !dialog.showsMessage && footer.showsHint
                 name: "info"
                 size: 14
                 color: Theme.muted
             }
 
             Label {
+                visible: !dialog.showsMessage
                 textFormat: Text.PlainText
                 text: footer.showsHint ? "Press ? or F1 anytime to open • Esc to close" : ""
                 color: Theme.muted
@@ -410,6 +479,7 @@ UiDialog {
 
             UiButton {
                 objectName: "customizeShortcuts"
+                visible: !dialog.showsMessage
                 text: footer.showsLongText ? "Customize shortcuts in Settings…" : "Customize…"
                 Accessible.name: "Customize shortcuts in Settings…"
                 iconName: "keyboard"
@@ -425,8 +495,9 @@ UiDialog {
             }
 
             UiButton {
+                id: doneButton
                 objectName: "doneButton"
-                text: "Done"
+                text: dialog.showsMessage ? qsTr("Done") : "Done"
                 onClicked: dialog.close()
             }
         }

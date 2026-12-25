@@ -2659,6 +2659,25 @@
     </message>
 </context>
 <context>
+    <name>ShortcutCheatSheet</name>
+    <message>
+        <source>Nothing has been recorded. Glancelot writes a log only after a warning or a crash.</source>
+        <translation>[Ñõthîñg hàs bééñ réçõrdéd. Glàñçélõt wrîtés à lõg õñlý àftér à wàrñîñg õr à çràsh.]</translation>
+    </message>
+    <message>
+        <source>Glancelot couldn't open the folder with the log and crash files. You can open it yourself:</source>
+        <translation>[Glàñçélõt çõûldñ't õpéñ thé fõldér wîth thé lõg àñd çràsh fîlés. Ýõû çàñ õpéñ ît ýõûrsélf:]</translation>
+    </message>
+    <message>
+        <source>Diagnostics folder</source>
+        <translation>[Dîàgñõstîçs fõldér]</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>[Dõñé]</translation>
+    </message>
+</context>
+<context>
     <name>ShortcutRecorder</name>
     <message>
         <source>%1, …</source>

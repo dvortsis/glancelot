@@ -1257,6 +1257,11 @@ Session::~Session() {
     }
 }
 
+QString folder() {
+    const State* s = state;
+    return s && s->process == Process::App ? s->directory : QString();
+}
+
 namespace detail {
 bool LineLimit::take(qint64 now) {
     allowance = std::min(kBurst, allowance + kPerSecond * double(now - last) / 1000);

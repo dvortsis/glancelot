@@ -270,7 +270,7 @@ private slots:
         Sheet sheet; QVERIFY(sheet.open());
         const auto labels = registryLabels(sheet.viewer);
         const auto rows = sheet.rows();
-        QCOMPARE(rows.size(), 37);
+        QCOMPARE(rows.size(), 39);
         QStringList problems; int bin = 0;
         for (const auto& row : rows) {
             const QString shown = row.label->property("text").toString();
