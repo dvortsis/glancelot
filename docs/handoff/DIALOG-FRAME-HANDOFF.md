@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Branch | `claude/dialog-frame` |
-| Base | `b9f4ad790a9c740a523bc09aba842a03f01c8679`, the tip of `lead/integrate-12` on December 24, 2026. `main` at `0b60bfa4` (batch 13, which holds that commit) is merged in, without conflicts |
+| Base | `b9f4ad790a9c740a523bc09aba842a03f01c8679`, the tip of `lead/integrate-12` on December 24, 2026. `main` is merged in twice: `0b60bfa4` (batch 13, without conflicts) and `c24483a6` (batch 14; the only conflict was the queue file, which is main's) |
 | Tip | The head of PR 103. The report to the lead names the SHA |
 
 ## What changed
@@ -37,7 +37,7 @@ For B2-SLIM-B3: `renamePath` and `createFolder` are each still called in one pla
 
 ## Files against the grant
 
-`git diff --name-only b9f4ad79..<tip>`:
+`git diff --name-only origin/main...<tip>`:
 
 | File | Grant |
 | --- | --- |
@@ -50,7 +50,6 @@ For B2-SLIM-B3: `renamePath` and `createFolder` are each still called in one pla
 | `ui/ShortcutCheatSheet.qml` | The brief: its message at 540x360 with 200 % text (N-2) |
 | `tests/export_ui_tests.cpp` | The lead's extra grant. "Keep the file" now comes first. The assertion that it sits where Export was is replaced by the new table |
 | `translations/glancelot_en_XA.ts` | 16 new texts, eight changed ones. By hand, because `lupdate` isn't on this PC |
-| `docs/WORK-QUEUE.yaml` | This packet's row only |
 | `docs/handoff/DIALOG-FRAME-HANDOFF.md`, `docs/verification/dialog-frame/*.png` | Handoff and pictures |
 
 ## Fail-before evidence
@@ -142,33 +141,36 @@ The tests also caught a fault of the first version of this fix: a `TapHandler` i
 
 ## Results
 
-Local, Windows, Release, off screen, software renderer, with `main` at `0b60bfa4` merged in:
+Local, Windows, Release, off screen, software renderer, with `main` at `c24483a6` merged in:
 
 ```
-dialog_frame_ui   Totals: 164 passed, 0 failed, 0 skipped, 0 blacklisted, 44958ms
+dialog_frame_ui   Totals: 166 passed, 0 failed, 0 skipped, 0 blacklisted, 35576ms
 
-ui_settings ......................   Passed    2.77 sec
-shortcuts_help ...................   Passed    5.19 sec
-export_ui ........................   Passed   70.79 sec
-high_contrast_ui .................   Passed    7.59 sec
-literal_text_ui ..................   Passed   16.86 sec
-diagnostics_folder_ui ............   Passed   35.16 sec
-dialog_frame_ui ..................   Passed   45.13 sec
-monitor_customization_ui .........   Passed   37.87 sec
-b1_followup_ui ...................   Passed   57.05 sec
-b1_followup_targets_ui ...........   Passed  103.54 sec
-b1_followup_opened_ui ............   Passed  155.19 sec
-b1_followup_opened_grid_1_ui .....   Passed   89.97 sec
-b1_followup_opened_grid_2_ui .....   Passed   87.28 sec
-b1_followup_opened_preview_1_ui ..   Passed   87.74 sec
-b1_followup_opened_preview_2_ui ..   Passed  104.12 sec
-translation_coverage_ui ..........   Passed   34.77 sec
-layout_presets_ui ................   Passed   62.22 sec
-asset_group_ui ...................   Passed  191.27 sec
-command_routing ..................   Passed   17.51 sec
-command_list_ui ..................   Passed   72.80 sec
-command_handlers_ui ..............   Passed   74.81 sec
+ui_settings ......................   Passed    2.93 sec
+shortcuts_help ...................   Passed    8.19 sec
+translation_coverage_ui ..........   Passed   51.87 sec
+export_ui ........................   Passed   89.63 sec
+high_contrast_ui .................   Passed   11.60 sec
+literal_text_ui ..................   Passed   17.62 sec
+tab_file_name_ui .................   Passed   79.37 sec
+dialog_frame_ui ..................   Passed   35.72 sec
+monitor_customization_ui .........   Passed   63.96 sec
+asset_group_ui ...................   Passed  200.65 sec
+b1_followup_ui ...................   Passed   88.30 sec
+b1_followup_targets_ui ...........   Passed  121.63 sec
+b1_followup_opened_ui ............   Passed  210.66 sec
+b1_followup_opened_grid_1_ui .....   Passed  148.05 sec
+b1_followup_opened_grid_2_ui .....   Passed   81.84 sec
+diagnostics_folder_ui ............   Passed   32.31 sec
+layout_presets_ui ................   Passed   54.04 sec
+command_routing ..................   Passed   13.46 sec
+command_handlers_ui ..............   Passed   98.09 sec
+b1_followup_opened_preview_1_ui ..   Passed  101.89 sec
+b1_followup_opened_preview_2_ui ..   Passed   90.81 sec
+command_list_ui ..................   Passed   76.96 sec
 ```
+
+`whatStartedTheExportNeverReplaces` failed now and then on a busy PC (4 of 714 rows, with six copies of the program running). Something else held the file that the test had just written, probably the virus scanner, and Replace said "couldn't be replaced. It may be open in another app". The guard had worked each time. For that message only, the test now tries again, as the message asks. The same load then gave no failure.
 
 `grid_ui` (one changed test), `input_ui` and Linux run on the hosted jobs, after this commit. The report to the lead has their result.
 
