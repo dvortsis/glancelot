@@ -321,7 +321,8 @@ public:
     ~ReadTurn() { end(); }
     // Waits for a turn unless one is running. False as soon as `wanted` is, which is asked every few milliseconds.
     bool take(const QString& path, Rank rank, const std::function<bool()>& wanted) {
-        if (id_ && Clock::now() < until_) return wanted();
+        const auto photoOpening = [&] { return rank == Rank::Background && IoScheduler::instance().activeForegroundJobs() > 0; };
+        if (id_ && Clock::now() < until_ && !photoOpening()) return wanted();
         end();
         auto& shared = gate();
         const QString drive = driveOf(path);
@@ -332,7 +333,7 @@ public:
         const auto leave = qScopeGuard([&] { count(false); }); // still under the lock
         for (;;) {
             if (!wanted()) return false;
-            bool first = !yield && (rank != Rank::Background || IoScheduler::instance().activeForegroundJobs() == 0);
+            bool first = !yield && !photoOpening();
             for (std::size_t other = 0; other < std::size_t(rank); ++other) first = first && !shared.waiting[other];
             if (std::shared_ptr<detail::IoJobLease> slot; takeOverdue(shared, slot)) {
                 lock.unlock();

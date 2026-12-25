@@ -407,7 +407,7 @@ private slots:
         const QTemporaryDir config; const ConfigDir scope(config.path());
         ReadGate gate;
         ViewerController viewer; viewer.setSortKey("captured"); viewer.open(folder.dir.filePath("p2.jpg"));
-        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), kByDate, kWait); QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady(), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), kByDate, kWait); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating(), kWait);
         gate.forget();
         folder.add("p7.jpg", day(2)); // the watcher sees this one
         QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files).value(0), QString("p7.jpg"), kWait);
