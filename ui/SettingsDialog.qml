@@ -708,9 +708,11 @@ UiDialog {
                     visible: dialog.rowMatches(label, description)
                     modified: viewer.sortKey !== "name"
                     UiComboBox {
-                        model: [qsTr("Name"), qsTr("Date modified"), qsTr("Size"), qsTr("Shuffle")]
-                        currentIndex: ["name", "modified", "size", "shuffle"].indexOf(viewer.sortKey)
-                        onActivated: viewer.sortKey = ["name", "modified", "size", "shuffle"][currentIndex]
+                        objectName: "fileOrder"
+                        readonly property var keys: ["name", "captured", "modified", "size", "dimensions", "shuffle"]
+                        model: [qsTr("Name"), qsTr("Date taken"), qsTr("Date modified"), qsTr("Size"), qsTr("Dimensions"), qsTr("Shuffle")]
+                        currentIndex: keys.indexOf(viewer.sortKey)
+                        onActivated: viewer.sortKey = keys[currentIndex]
                         Accessible.name: qsTr("File order")
                     }
                 }

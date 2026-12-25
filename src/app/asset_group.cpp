@@ -1,4 +1,5 @@
 #include "asset_group_internal.hpp"
+#include "../core/system_path.hpp"
 #include "copy_safety.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "glancelot/raw_preview.hpp"
@@ -21,14 +22,14 @@ namespace {
 struct RealLookup final : LookupBackend {
     bool readDirectory(const fs::path& directory, const std::function<bool(const ListingInput&)>& visit) override {
         std::error_code error;
-        fs::directory_iterator it(directory, fs::directory_options::skip_permission_denied, error);
+        fs::directory_iterator it(glancelot::detail::systemPath(directory), fs::directory_options::skip_permission_denied, error);
         if (error) return false;
         for (const fs::directory_iterator end; it != end; it.increment(error)) {
             if (error) return false;
             std::error_code statusError;
             // No-follow: a link is never a member, whatever it points at.
             const auto status = it->symlink_status(statusError);
-            if (!visit({it->path(), !statusError && fs::is_regular_file(status)})) return true;
+            if (!visit({directory / it->path().filename(), !statusError && fs::is_regular_file(status)})) return true;
         }
         return !error;
     }

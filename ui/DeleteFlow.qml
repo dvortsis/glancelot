@@ -65,6 +65,7 @@ Item {
                   duplicate: "It's inside another item that's already included.",
                   inaccessible: "It can't be read, or it's reached through a link.",
                   readOnlyVolume: "It's on a read-only drive.",
+                  unsupportedPath: "A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again.",
                   special: "It's a device or system file." })[reason] || "It can't be moved."
     }
     function outcomeText(outcome, message) {

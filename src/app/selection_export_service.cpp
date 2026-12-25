@@ -1,4 +1,6 @@
 #include "selection_export_service.hpp"
+#include "../core/system_path.hpp"
+#include "name_guard.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -90,6 +92,7 @@ struct ProgressState {
 QString refuseDestination(const QString& text, const fs::path& destination) {
     if (text.trimmed().isEmpty()) return QStringLiteral("destinationEmpty");
     if (!destination.is_absolute()) return QStringLiteral("destinationRelative");
+    if (glancelot::detail::ambiguousName(destination)) return QStringLiteral("unsupportedPath");
     std::error_code error;
     const auto status = fs::status(destination, error);
     if (fs::is_directory(status)) return QStringLiteral("destinationIsFolder");
@@ -132,7 +135,9 @@ QString SelectionExportService::defaultFolder() const {
     return documents.isEmpty() ? QDir::homePath() : documents;
 }
 QString SelectionExportService::localPath(const QUrl& url) const { return QDir::toNativeSeparators(url.toLocalFile()); }
-QUrl SelectionExportService::folderUrl(const QString& path) const { return QUrl::fromLocalFile(path); }
+QUrl SelectionExportService::folderUrl(const QString& path) const {
+    return name_guard::ambiguous({path}) ? QUrl() : QUrl::fromLocalFile(path); // the file dialog would open the neighbour
+}
 
 void SelectionExportService::workerDone() {
     d->worker = {}; // the worker's last act was posting this call, so the join is immediate

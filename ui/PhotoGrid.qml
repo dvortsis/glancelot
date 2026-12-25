@@ -484,7 +484,7 @@ Rectangle {
         function onModelAboutToBeReset() { grid.forceLayout(); panel.rememberViewport() }
         function onModelReset() {
             panel.arrivalAnchor = null
-            panel.viewportAfterReset = { saved: panel.resetViewport, arriving: fileGrid.arriving }
+            panel.viewportAfterReset = { saved: panel.resetViewport, arriving: fileGrid.arriving || fileGrid.sortPartial }
             Qt.callLater(panel.restoreAfterReset) // in case the view did not take the reset
         }
         // The definitive order of a listing that arrived: same rows, same delegates, same visible item.
@@ -521,26 +521,71 @@ Rectangle {
                 onClicked: panel.goUp()
             }
             UiIcon { name: "folder-open"; color: Theme.muted; visible: panel.folderPath.length > 0 }
-            Label {
-                textFormat: Text.PlainText
-                objectName: "gridFolderName"
+            // The name and what is said about the folder share what the buttons leave, so no text here ever moves a button.
+            RowLayout {
+                id: folderLine
+                readonly property real statusRoom: Math.max(0, (width - spacing) * 0.6)
                 Layout.fillWidth: true
                 Layout.minimumWidth: 40
-                text: {
-                    const p = panel.folderPath.replace(/\\/g, "/").replace(/\/+$/, "")
-                    const leaf = p.slice(p.lastIndexOf("/") + 1)
-                    return leaf.length ? leaf : panel.folderPath
+                spacing: Theme.gapSm
+                Label {
+                    textFormat: Text.PlainText
+                    objectName: "gridFolderName"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: {
+                        const p = panel.folderPath.replace(/\\/g, "/").replace(/\/+$/, "")
+                        const leaf = p.slice(p.lastIndexOf("/") + 1)
+                        return leaf.length ? leaf : panel.folderPath
+                    }
+                    elide: Text.ElideMiddle
+                    color: Theme.text
+                    font.pixelSize: Theme.textTitle
+                    font.weight: Font.Medium
+                    Accessible.name: "Folder " + panel.folderPath
                 }
-                elide: Text.ElideMiddle
-                color: Theme.text
-                font.pixelSize: Theme.textTitle
-                font.weight: Font.Medium
-                Accessible.name: "Folder " + panel.folderPath
+                // META-ROLES: an order that needs every photo's header. Shown and spoken once, and only when it takes a while.
+                Label {
+                    id: sortNotice
+                    textFormat: Text.PlainText
+                    objectName: "gridSorting"
+                    readonly property bool sorting: fileGrid.sortPending || fileGrid.sortPartial
+                    property bool slow: false
+                    onSortingChanged: if (!sorting) slow = false
+                    visible: slow
+                    Layout.preferredWidth: Math.min(implicitWidth, folderLine.statusRoom)
+                    elide: Text.ElideRight
+                    text: viewer.sortKey === "dimensions" ? qsTr("Sorting by dimensions…") : qsTr("Sorting by date taken…")
+                    color: Theme.muted
+                    font.pixelSize: Theme.textSmall
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                    Timer {
+                        interval: 500
+                        running: sortNotice.sorting && !sortNotice.slow
+                        onTriggered: { sortNotice.slow = true; if (panel.visible) sortNotice.Accessible.announce(sortNotice.text) }
+                    }
+                }
+                Label {
+                    textFormat: Text.PlainText
+                    objectName: "gridItemCount"
+                    visible: fileGrid.count > 0 && !sortNotice.visible && implicitWidth <= folderLine.statusRoom // a cut number would be a wrong one
+                    text: {
+                        const n = fileGrid.count.toLocaleString(Qt.locale(), "f", 0)
+                        if (fileGrid.arriving) return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match so far") : qsTr("%1 matches so far").arg(n))
+                                                                         : (fileGrid.count === 1 ? qsTr("1 item so far") : qsTr("%1 items so far").arg(n))
+                        return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(n))
+                                                  : (fileGrid.count === 1 ? qsTr("1 item") : qsTr("%1 items").arg(n))
+                    }
+                    color: Theme.muted
+                    font.pixelSize: Theme.textSmall
+                    font.features: { "tnum": 1 }
+                }
             }
             Row { // F042 type chips: show only folders, photos or other files; a second click (or Esc) clears
                 id: kindChips
                 objectName: "gridKindChips"
-                visible: panel.width >= 600 && fileGrid.directory.length > 0
+                visible: panel.width >= 600 * Theme.textScale && fileGrid.directory.length > 0
                 spacing: Theme.gapXxs
                 Accessible.role: Accessible.Grouping
                 Accessible.name: qsTr("Show only")
@@ -576,21 +621,6 @@ Rectangle {
                         Keys.onRightPressed: event => { const other = kindRepeater.itemAt(index + 1); if (other) other.forceActiveFocus(Qt.TabFocusReason); event.accepted = true }
                     }
                 }
-            }
-            Label {
-                textFormat: Text.PlainText
-                objectName: "gridItemCount"
-                visible: fileGrid.count > 0 && panel.width >= 480
-                text: {
-                    const n = fileGrid.count.toLocaleString(Qt.locale(), "f", 0)
-                    if (fileGrid.arriving) return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match so far") : qsTr("%1 matches so far").arg(n))
-                                                                     : (fileGrid.count === 1 ? qsTr("1 item so far") : qsTr("%1 items so far").arg(n))
-                    return fileGrid.hasFilter ? (fileGrid.count === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(n))
-                                              : (fileGrid.count === 1 ? qsTr("1 item") : qsTr("%1 items").arg(n))
-                }
-                color: Theme.muted
-                font.pixelSize: Theme.textSmall
-                font.features: { "tnum": 1 }
             }
             // FILTER-01: Filter bar / pill
             Rectangle {
@@ -738,7 +768,7 @@ Rectangle {
                 objectName: "gridMoveToTrash"
                 visible: fileGrid.selectedCount > 0
                 iconName: "trash"
-                iconOnly: panel.width < 640
+                iconOnly: panel.width < 760
                 text: "Move to " + panel.trashName
                 tip: "Move the selected items to the " + panel.trashName + ". You can restore them from there."
                 Accessible.description: panel.deleteBlocked ? "Unavailable: this drive is read-only" : tip
@@ -770,6 +800,27 @@ Rectangle {
             Accessible.role: Accessible.AlertMessage
         }
     }
+    // META-ROLES: the photos on screen get their date, size and rating read in the background. At most ten requests a second
+    // while the view moves, and the last one is for where it stopped. No delegate asks.
+    Timer {
+        id: metadataRequest
+        interval: 100
+        onTriggered: {
+            if (!panel.visible || !grid.count || grid.cellHeight <= 0) return
+            const top = Math.max(0, grid.contentY - grid.originY)
+            fileGrid.requestMetadata(Math.floor(top / grid.cellHeight) * panel.columns,
+                                     Math.ceil((top + grid.height) / grid.cellHeight) * panel.columns - 1)
+        }
+    }
+    Connections {
+        target: grid
+        function onContentYChanged() { panel.wantMetadata() }
+        function onCountChanged() { panel.wantMetadata() }
+        function onHeightChanged() { panel.wantMetadata() }
+        function onCellHeightChanged() { panel.wantMetadata() }
+    }
+    function wantMetadata() { if (!metadataRequest.running) metadataRequest.start() }
+    onColumnsChanged: wantMetadata()
     GridView {
         id: grid
         objectName: "photoGridView"

@@ -141,6 +141,7 @@ Item {
         case "destinationRelative": showError(qsTr("Enter a full path, including the folder.")); break
         case "destinationIsFolder": showError(qsTr("That's a folder. Add a file name to the end of the path.")); break
         case "folderMissing": showError(qsTr("That folder doesn't exist. Choose another location.")); break
+        case "unsupportedPath": showError(qsTr("A name in that path ends in a dot or a space. Choose another location or name.")); break
         case "destinationProtected": showError(qsTr("“%1” already exists and isn't a .csv or .txt file, so it can't be replaced. Choose another name.").arg(name)); break
         case "destinationIsItem": showError(qsTr("“%1” is one of the items being exported, so it can't be replaced. Choose another name.").arg(name)); break
         case "destinationLocked": showError(qsTr("“%1” couldn't be replaced. It may be open in another app, so close it and try again. The existing file hasn't changed.").arg(name)); break
