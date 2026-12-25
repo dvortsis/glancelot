@@ -766,6 +766,78 @@ private slots:
         QCOMPARE(t.succeeded, 64);
         QCOMPARE(t.failed, 6);
     }
+    void aFolderSaysWhyItStopped_data() {
+        QTest::addColumn<CopyMoveService::TransferMode>("mode");
+        QTest::newRow("copy") << CopyMoveService::TransferMode::Copy;
+        QTest::newRow("move to another drive") << CopyMoveService::TransferMode::Move;
+    }
+    void aFolderSaysWhyItStopped() {
+        QFETCH(CopyMoveService::TransferMode, mode);
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QString album = rig.file("Album");
+        QVERIFY(QDir().mkpath(album));
+        for (int i = 0; i < 70; ++i) writeBytes(album + QStringLiteral("/p%1.jpg").arg(i, 3, 10, QLatin1Char('0')), "photo");
+        copy_safety::setFaultHookForTesting([](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::Place && path.endsWith("p063.jpg")) journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
+            return point == FaultPoint::BeforeRename;
+        });
+        QVERIFY(t.run({album}, mode));
+        QCOMPARE(t.errors.value("Album"), "NotRecorded: " + mutation_journal::stoppedText());
+        QCOMPARE(t.failed, 1);
+        QCOMPARE(entriesIn(t.to + "/Album").size(), 64);
+        QCOMPARE(entriesIn(album).size(), mode == CopyMoveService::TransferMode::Copy ? 70 : 6);
+        for (int i = 64; i < 70; ++i) QVERIFY(QFile::exists(album + QStringLiteral("/p%1.jpg").arg(i, 3, 10, QLatin1Char('0'))));
+    }
+    // Neither name works, so the last copy keeps its temporary one. Then its record must stay, or the sweep would take it for a leftover.
+    void theLastCopyWithoutANameKeepsItsRecord() {
+        Rig rig;
+        rig.install();
+        const QStringList files = rig.photos(2);
+        const QByteArray bytes = bytesOf(files.at(0));
+        {
+            Transfer t(rig);
+            copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+                if (point == FaultPoint::Place) QFile::remove(files.at(0));
+                return point == FaultPoint::BeforeRename || point == FaultPoint::Place;
+            });
+            QVERIFY(t.run({files.at(0)}, CopyMoveService::TransferMode::Move));
+            QCOMPARE(t.failed, 1);
+            copy_safety::setFaultHookForTesting({});
+        }
+        const QString to = rig.temp.filePath("to");
+        QCOMPARE(entriesIn(to).size(), 1);
+        const QString kept = to + "/" + entriesIn(to).at(0);
+        QVERIFY(copy_safety::isTemporaryName(QFileInfo(kept).fileName()));
+        rig.install();
+        rig.journal->reconcile();
+        journal::detail::limits().retained = 0;
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        Transfer later(rig);
+        for (int i = 0; i < 3; ++i) QVERIFY(later.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
+        QCOMPARE(bytesOf(kept), bytes);
+    }
+    // Only writing the outcomes fails, and the journal works again right after. The record must not say that it is finished.
+    void aRecordThatLostAnOutcomeIsNotFinished() {
+        Rig rig;
+        rig.install();
+        auto service = rig.deleter();
+        bool armed = false;
+        journal::detail::setHookForTesting([&](Point p, const QString&) { return p == Point::Append && std::exchange(armed, false); });
+        rig.trash->before = [&](int n) { armed = n == 3; };
+        QSignalSpy ready(service.get(), &FileOperationService::planReady), done(service.get(), &FileOperationService::finished);
+        service->plan(rig.photos(3), "grid");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 20000);
+        QVERIFY(service->confirm(ready.at(0).at(0).toULongLong()));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+        QVERIFY(!armed);
+        QCOMPARE(read(*rig.journal).at(0).summary.state, State::Interrupted);
+        const auto report = rig.journal->reconcile();
+        QCOMPARE(report.operations.size(), 1u);
+        QCOMPARE(report.operations[0].resolvedDone, 3u);
+    }
     void copyingAsksOnceWhenItCannotBeRecorded_data() {
         QTest::addColumn<QString>("reason");
         for (const char* reason : {"folder", "disk-full", "too-large", "journal-full"}) QTest::newRow(reason) << QString(reason);
@@ -921,6 +993,21 @@ private slots:
         QCOMPARE(mutation_journal::unnamed(all), QStringList());
         writeBytes(record, intact);
         QCOMPARE(mutation_journal::unnamed(all), QStringList{unnamed});
+        // So might one whose end is lost, which only a kept copy that it doesn't mention shows, and one of a newer version.
+        const QString stray = rig.journalDir() + "/pre-" + QFileInfo(record).completeBaseName().mid(3) + "-7.bin";
+        writeBytes(stray, "a copy");
+        QCOMPARE(mutation_journal::unnamed(all), QStringList());
+        QVERIFY(QFile::remove(stray));
+        QCOMPARE(mutation_journal::unnamed(all), QStringList{unnamed});
+        lines = intact.split('\n');
+        QJsonObject header;
+        QVERIFY(journal::detail::openLine(lines[0], &header));
+        header.remove("crc");
+        header["v"] = kSchemaVersion + 1;
+        lines[0] = journal::detail::sealLine(header).chopped(1);
+        writeBytes(record, lines.join('\n'));
+        QCOMPARE(mutation_journal::unnamed(all), QStringList());
+        writeBytes(record, intact);
         // So might the records in a folder that can't be opened. Where there never was a folder, only the age counts.
         mutation_journal::install(mutation_journal::adapt(nullptr, rig.journalDir()));
         QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));

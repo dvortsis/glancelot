@@ -1857,7 +1857,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 mutatedSources.append(src);
                 mutatedDestinations.append(destPath);
                 // A child failed, or Cancel stopped the rest: never a clean success, for a copy or a move (N-7).
-                if (!allChildrenOk) return fail(QStringLiteral("Incomplete: not everything in this folder was transferred."));
+                // When the journal stopped, the files in here that didn't run are not reported one by one, so this says why.
+                if (!allChildrenOk) return fail(stopped ? notRecorded : QStringLiteral("Incomplete: not everything in this folder was transferred."));
                 ++successfulCount;
                 QMetaObject::invokeMethod(&state->relay, [self, src, destPath, warning]() {
                     if (self) emit self->itemFinished(src, destPath, true, warning);
@@ -2025,7 +2026,11 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         if (!free.isEmpty() && copy_safety::placeNew(temporary->path(), free, true)) { destPath = free; placed = true; }
                     }
                     temporary->release();
-                    if (!placed) return fail(QStringLiteral("CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed. The copy is %1.").arg(QDir::toNativeSeparators(temporary->path())));
+                    if (!placed) {
+                        const QString message = QStringLiteral("CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed. The copy is %1.").arg(QDir::toNativeSeparators(temporary->path()));
+                        settle(journal::Outcome::Unknown, message); // keeps the record, and with it the name: the sweep leaves a recorded file alone
+                        return fail(message);
+                    }
                     copy_safety::syncFolder(targetDir);
                 }
                 return fail(copyUnconfirmed);
