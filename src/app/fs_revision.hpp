@@ -151,9 +151,10 @@ inline Snapshot snapshot(const QString& directory, std::stop_token stop={}, std:
         const auto name=QDir(directory).filePath(display(it->path().filename()));const auto cost=entryBytes(name);
         if(cost>byteLimit-bytes)return result;
         bytes+=cost;
-        // The iterator's paths begin with the folder as it was opened, in the right form already. Only the entry's own name is new.
+        // The iterator's paths begin with the folder as it was opened, in the right form already. Only the entry's own name and the
+        // length are new.
         const auto& entryPath=it->path();
-        const auto revision=glancelot::detail::ambiguousEnd(entryPath)?probe(entryPath):probeAsGiven(entryPath);
+        const auto revision=glancelot::detail::entryNeedsOtherForm(entryPath)?probe(entryPath):probeAsGiven(entryPath);
         readable=readable&&revision.known;
         result.entries.insert(key(name),Entry{name,revision});
     }

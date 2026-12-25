@@ -34,7 +34,8 @@ struct MutationTarget {
 };
 enum class PlanRejection {
     Missing, Root, Duplicate, Inaccessible, ReadOnlyVolume, Special,
-    UnsupportedPath  // Windows: a name in the path ends in a dot or a space, so the shell may take a neighbour instead; nothing is done
+    UnsupportedPath  // Windows: a name in the path ends in a dot or a space, so the shell may take a neighbour instead,
+                     // or the path (or one inside the folder) is too long for the Recycle Bin; nothing is done
 };
 struct RejectedTarget { std::filesystem::path path; PlanRejection reason; std::string message; };
 struct DeletionPlan {

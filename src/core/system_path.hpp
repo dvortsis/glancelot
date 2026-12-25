@@ -1,8 +1,8 @@
 #pragma once
 // Private helper (not a public contract): how a path is given to a Windows file call. Windows drops a dot or a space at the end
-// of a name in an ordinary path, so "trip." and "trip" become one folder. The \\?\ form keeps them apart. Use systemPath() only in
-// the call itself: its result is never kept, shown, compared, or given to Qt (which strips the prefix again) or to the shell
-// (which refuses it).
+// of a name in an ordinary path, so "trip." and "trip" become one folder, and it doesn't find an ordinary path of 260 characters or
+// more. The \\?\ form keeps the names apart and has no such limit. Use systemPath() only in the call itself: its result is never
+// kept, shown, compared, or given to Qt (which strips the prefix again) or to the shell (which refuses it).
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -27,12 +27,15 @@ inline constexpr bool hasAmbiguousPart(std::wstring_view p) {
     }
     return false;
 }
-// The \\?\ form of an absolute path with such a part. Every other path comes back unchanged, very long ones too: with the form they
-// would reach the shell's delete, which may not recycle them. Windows takes the form literally, so
+// Where the \\?\ form begins. Ordinary calls stop at 260 characters and making a folder stops at 248; a pattern may still be added.
+inline constexpr std::size_t kLongPath = 240;
+// Whether an ordinary call may not find `p`, or may find another item.
+inline constexpr bool needsVerbatim(std::wstring_view p) { return !isVerbatim(p) && (p.size() >= kLongPath || hasAmbiguousPart(p)); }
+// The \\?\ form of an absolute path that needs it. Every other path comes back unchanged. Windows takes the form literally, so
 // "." and ".." and forward slashes are resolved here. Pure text, so network paths can be tested without a network.
 inline std::wstring verbatimForm(const std::wstring& p) {
     const bool share = p.size() > 2 && isSeparator(p[0]) && isSeparator(p[1]) && !isSeparator(p[2]);
-    if (isVerbatim(p) || !(isDrive(p) || share) || !hasAmbiguousPart(p)) return p;
+    if (!needsVerbatim(p) || !(isDrive(p) || share)) return p;
     std::wstring out = share ? L"\\\\?\\UNC" : L"\\\\?";
     const std::size_t rootParts = share ? 2 : 1;         // ".." stops at the drive, or at the share
     std::size_t parts = 0;
@@ -54,21 +57,29 @@ inline std::wstring verbatimForm(const std::wstring& p) {
 
 #ifdef _WIN32
 inline std::filesystem::path systemPath(const std::filesystem::path& path) { return verbatimForm(path.native()); }
+inline bool needsOtherForm(const std::filesystem::path& path) { return needsVerbatim(path.native()); }
 // Whether an ordinary call, Qt or the shell may reach another file than the one `path` names.
 inline bool ambiguousName(const std::filesystem::path& path) { return hasAmbiguousPart(path.native()); }
 // The same without a copy of an ordinary path: `path` itself, or the other form in `made`.
 inline const std::filesystem::path& systemPath(const std::filesystem::path& path, std::filesystem::path& made) {
-    return ambiguousName(path) ? made = systemPath(path) : path;
+    return needsOtherForm(path) ? made = systemPath(path) : path;
 }
-// Only the last name, for the entries of a folder whose own path was looked at already.
-inline bool ambiguousEnd(const std::filesystem::path& path) {
+// needsOtherForm() for an entry of a folder whose own path was looked at already: only the entry's name and the length are new.
+inline bool entryNeedsOtherForm(const std::filesystem::path& path) {
     const auto& text = path.native();
-    return !text.empty() && (text.back() == L'.' || text.back() == L' ');
+    return !text.empty() && (text.back() == L'.' || text.back() == L' ' || (text.size() >= kLongPath && !isVerbatim(text)));
 }
+// For the commands that change files, which don't take very long paths: such a path stays as it is, and isn't found.
+inline std::filesystem::path commandPath(const std::filesystem::path& path) { return ambiguousName(path) ? systemPath(path) : path; }
+// From this length on the shell may delete an item for good instead of moving it to the Recycle Bin.
+inline bool tooLongForCommands(const std::filesystem::path& path) { return path.native().size() >= 260; }
 #else
 inline const std::filesystem::path& systemPath(const std::filesystem::path& path) { return path; }
 inline const std::filesystem::path& systemPath(const std::filesystem::path& path, std::filesystem::path&) { return path; }
 inline bool ambiguousName(const std::filesystem::path&) { return false; }
-inline bool ambiguousEnd(const std::filesystem::path&) { return false; }
+inline bool needsOtherForm(const std::filesystem::path&) { return false; }
+inline bool entryNeedsOtherForm(const std::filesystem::path&) { return false; }
+inline const std::filesystem::path& commandPath(const std::filesystem::path& path) { return path; }
+inline bool tooLongForCommands(const std::filesystem::path&) { return false; }
 #endif
 }

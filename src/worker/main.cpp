@@ -1,7 +1,6 @@
 #include <QCoreApplication>
 #include <QColorSpace>
 #include <QFile>
-#include <QFileInfo>
 #include <QImageReader>
 #include <QPainter>
 #include <QLibraryInfo>
@@ -96,10 +95,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
         return image;
     }
 
-    // QFileInfo stats lazily: read the values now, or the later comparison would compare two post-decode stats.
-    const QFileInfo initialInfo(path);
-    const qint64 initialSize = initialInfo.size();
-    const QDateTime initialModified = initialInfo.lastModified();
+    const auto initial = glancelot::detail::fileStamp(path);
     QFile source;
     if (!openSharedRead(source, path)) { error = "Cannot read this file."; return {}; }
     QImageReader reader;
@@ -114,8 +110,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
     QImage image = glancelot::detail::readImage(reader);
     source.close();
-    const QFileInfo after(path);
-    if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) { error = "File changed while decoding."; return {}; }
+    if (!initial.file || glancelot::detail::fileStamp(path) != initial) { error = "File changed while decoding."; return {}; }
     if (image.isNull()) { error = "Image decode failed: " + reader.errorString(); return {}; }
     if ((std::max)(image.width(), image.height()) > edge)
         image = image.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -235,9 +230,7 @@ int decodePhoto(const PhotoRequest& requested) {
     QFile file;
     QBuffer preview;
     qint64 extractUs = 0;
-    const QFileInfo initialInfo(path);
-    const qint64 initialSize = initialInfo.size();
-    const QDateTime initialModified = initialInfo.lastModified();
+    const auto initial = glancelot::detail::fileStamp(path);
     if (raw) {
         QElapsedTimer timer;
         timer.start();
@@ -303,10 +296,7 @@ int decodePhoto(const PhotoRequest& requested) {
     QImage image = raw ? reader.read() : glancelot::detail::readImage(reader);
     source.close();
     if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
-    if (!raw) {
-        const QFileInfo after(path);
-        if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) return fail("File changed while decoding; retry when the writer finishes.");
-    }
+    if (!raw && (!initial.file || glancelot::detail::fileStamp(path) != initial)) return fail("File changed while decoding; retry when the writer finishes.");
     const bool tagged = image.colorSpace().isValid();
     if (!tagged) image.setColorSpace(QColorSpace::SRgb);
     glancelot::detail::keepHdrColorsInRange(image);
@@ -328,7 +318,7 @@ int decodePhoto(const PhotoRequest& requested) {
     reply(describe({{"phase", "decoded"}, {"stride", image.width()*4}, {"tagged", tagged},
         {"color", tagged ? "Embedded profile converted to sRGB" : raw ? "RAW embedded preview sRGB" : "Untagged source assumed sRGB"},
         {"sourceToken",verifiedToken},
-        {"fileStamp", QStringLiteral("%1:%2").arg(initialSize).arg(initialModified.toMSecsSinceEpoch())}}, image.size()));
+        {"fileStamp", QStringLiteral("%1:%2").arg(initial.size).arg(initial.modified.toMSecsSinceEpoch())}}, image.size()));
     // Parent copies the immutable pixels before acknowledging. No original file handle is held here.
     if (!std::fgets(request, sizeof(request), stdin)) return 1;
     return 0;

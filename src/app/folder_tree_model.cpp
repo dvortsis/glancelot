@@ -216,7 +216,7 @@ struct FolderTreeModel::Private {
         // The parent was listed under the link policy already, so only the child itself needs checking.
         watcher->setFuture(QtConcurrent::run(pool, [path = probe.path, token = probe.stop.get_token()] {
             std::error_code ec;
-            return !token.stop_requested() && fs::is_directory(path, ec) && !glancelot::detail::isLink(path);
+            return !token.stop_requested() && fs::is_directory(glancelot::detail::systemPath(path), ec) && !glancelot::detail::isLink(path);
         }));
     }
     void applyProbe(quint64 seq, bool usable) {

@@ -66,6 +66,7 @@ Item {
                   inaccessible: "It can't be read, or it's reached through a link.",
                   readOnlyVolume: "It's on a read-only drive.",
                   unsupportedPath: "A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again.",
+                  pathTooLong: "Its path, or one inside it, is too long for the " + trashName + ". Shorten the name of a folder above it, then try again.",
                   special: "It's a device or system file." })[reason] || "It can't be moved."
     }
     function outcomeText(outcome, message) {

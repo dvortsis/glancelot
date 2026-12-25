@@ -1,5 +1,6 @@
 #include "glancelot/file_operations.hpp"
 #include "system_path.hpp"
+#include "read_target.hpp"
 #include "link_policy.hpp"
 #include <algorithm>
 #include <cwctype>
@@ -83,9 +84,9 @@ bool missingError(DWORD error) {
         || error == ERROR_BAD_NETPATH || error == ERROR_BAD_NET_NAME || error == ERROR_INVALID_DRIVE;
 }
 // Reads the item itself (never a reparse target). nullopt + clear error: the path does not exist.
-std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool volumeFacts) {
+std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool volumeFacts, bool veryLong = false) {
     error.clear();
-    HANDLE handle = CreateFileW(detail::systemPath(path).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    HANDLE handle = CreateFileW((veryLong ? detail::systemPath(path) : detail::commandPath(path)).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                 nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         const DWORD last = GetLastError();
@@ -132,7 +133,7 @@ std::int64_t ticks(const struct stat& st) {
     return std::int64_t(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec;
 #endif
 }
-std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool volumeFacts) {
+std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool volumeFacts, bool = false) {
     error.clear();
     struct stat st{};
     if (::lstat(path.c_str(), &st) != 0) {
@@ -172,8 +173,9 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
 #endif
 
 // Bounded, no-follow count of everything under each folder target. Links inside count as one file and are never
-// entered; an unreadable subfolder or the shared budget marks the count incomplete ("at least").
-bool countContents(MutationTarget& target, std::uint64_t& budget, std::stop_token cancel) {
+// entered; an unreadable subfolder or the shared budget marks the count incomplete ("at least"). Stops with `tooLong` at a path
+// inside that is too long for the shell.
+bool countContents(MutationTarget& target, std::uint64_t& budget, std::stop_token cancel, [[maybe_unused]] bool& tooLong) {
     std::vector<fs::path> pending{target.path};
     while (!pending.empty()) {
         if (cancel.stop_requested()) return false;
@@ -192,6 +194,7 @@ bool countContents(MutationTarget& target, std::uint64_t& budget, std::stop_toke
             if (name == L"." || name == L"..") continue;
             if (budget == 0) { target.contentCountComplete = false; FindClose(find); return true; }
             --budget;
+            if (detail::tooLongForCommands(directory / data.cFileName)) { tooLong = true; FindClose(find); return true; }
             const bool folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
             if (folder) { ++target.contentFolders; pending.push_back(directory / data.cFileName); }
             else ++target.contentFiles;
@@ -224,6 +227,11 @@ std::optional<MutationTarget> snapshotTarget(const fs::path& path, std::error_co
     if (!found) return std::nullopt;
     return found->target;
 }
+std::optional<MutationTarget> detail::readTarget(const fs::path& path, std::error_code& error) {
+    auto found = probe(normal(path), error, false, true);
+    if (!found) return std::nullopt;
+    return found->target;
+}
 
 DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_token cancel, std::uint64_t contentLimit) {
     DeletionPlan plan;
@@ -241,6 +249,7 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
         const fs::path path = normal(raw);
         if (lexicalRoot(path)) { reject(path, PlanRejection::Root, "filesystem roots cannot be moved to the trash"); continue; }
         if (detail::ambiguousName(path)) { reject(path, PlanRejection::UnsupportedPath, "a name in its path ends in a dot or a space"); continue; }
+        if (detail::tooLongForCommands(path)) { reject(path, PlanRejection::UnsupportedPath, "its path is too long"); continue; }
         // Never through a link: every ancestor must be the real folder it names.
         if (!detail::safePath(path.parent_path(), cancel)) {
             if (cancel.stop_requested()) return cancelled();
@@ -276,7 +285,9 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
     for (std::size_t i = 0; i < accepted.size(); ++i) {
         if (drop[i]) continue;
         auto target = accepted[i].target;
-        if (target.kind == TargetKind::Folder && !target.link && !countContents(target, budget, cancel)) return cancelled();
+        bool tooLong = false;
+        if (target.kind == TargetKind::Folder && !target.link && !countContents(target, budget, cancel, tooLong)) return cancelled();
+        if (tooLong) { reject(target.path, PlanRejection::UnsupportedPath, "a path inside it is too long"); continue; }
         plan.targets.push_back(std::move(target));
     }
     if (cancel.stop_requested()) return cancelled();
@@ -295,6 +306,8 @@ std::vector<DeleteResult> executeDeletion(const DeletionPlan& plan, TrashBackend
         std::optional<MutationTarget> now;
         if (detail::ambiguousName(planned.path)) {
             results.push_back(result(planned.path, DeleteOutcome::Failed, "a name in its path ends in a dot or a space"));
+        } else if (detail::tooLongForCommands(planned.path)) {
+            results.push_back(result(planned.path, DeleteOutcome::Failed, "its path is too long"));
         } else if (!detail::safePath(planned.path.parent_path())) {
             std::error_code parentError;
             if (!fs::exists(fs::symlink_status(planned.path.parent_path(), parentError)))

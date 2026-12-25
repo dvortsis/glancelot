@@ -85,6 +85,7 @@ RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, as
     plan.snapshot = snapshotTarget(source, probeError);
     QString error;
     if (error = name_guard::refusal({plan.source}); !error.isEmpty()) {}
+    else if (glancelot::detail::tooLongForCommands(source)) error = QCoreApplication::translate("Rename", "The path is too long to rename this here. Shorten the name of a folder above it, then try again.");
     else if (probeError || !plan.snapshot) error = QStringLiteral("Source item does not exist.");
 
     QVariantList renames, collisions;

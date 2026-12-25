@@ -207,14 +207,14 @@ QString outcomeName(DeleteOutcome outcome) {
     default: return "failed";
     }
 }
-QString reasonName(PlanRejection reason) {
-    switch (reason) {
+QString reasonName(const RejectedTarget& rejected) {
+    switch (rejected.reason) {
     case PlanRejection::Missing: return "missing";
     case PlanRejection::Root: return "root";
     case PlanRejection::Duplicate: return "duplicate";
     case PlanRejection::ReadOnlyVolume: return "readOnlyVolume";
     case PlanRejection::Special: return "special";
-    case PlanRejection::UnsupportedPath: return "unsupportedPath";
+    case PlanRejection::UnsupportedPath: return glancelot::detail::ambiguousName(rejected.path) ? "unsupportedPath" : "pathTooLong";
     default: return "inaccessible";
     }
 }
@@ -290,7 +290,7 @@ struct FileOperationService::Private {
                                        {"contentFolders", double(t.contentFolders)}, {"contentCountComplete", t.contentCountComplete}});
         }
         for (const auto& r : plan.rejected)
-            rejected.append(QVariantMap{{"path", displayPath(r.path)}, {"name", leafName(r.path)}, {"reason", reasonName(r.reason)},
+            rejected.append(QVariantMap{{"path", displayPath(r.path)}, {"name", leafName(r.path)}, {"reason", reasonName(r)},
                                         {"message", QString::fromStdString(r.message)}});
         return {{"id", id}, {"origin", origin}, {"targets", targets}, {"rejected", rejected}, {"fileCount", files},
                 {"folderCount", folders}, {"contentFiles", double(contentFiles)}, {"contentFolders", double(contentFolders)},

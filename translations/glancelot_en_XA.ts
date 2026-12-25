@@ -1960,6 +1960,10 @@
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
     </message>
     <message>
+        <source>The path is too long to rename this here. Shorten the name of a folder above it, then try again.</source>
+        <translation>[Thé pàth îs tõõ lõñg tõ réñàmé thîs héré. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>It&apos;s open in another app. Close it there and try again.</source>
         <translation>[Ît&apos;s õpéñ îñ àñõthér àpp. Çlõsé ît théré àñd trý àgàîñ.]</translation>
     </message>
@@ -2680,8 +2684,8 @@
         <translation>[Ñõthîñg hàs bééñ réçõrdéd. Glàñçélõt wrîtés à lõg õñlý àftér à wàrñîñg õr à çràsh.]</translation>
     </message>
     <message>
-        <source>Glancelot couldn't open the folder with the log and crash files. You can open it yourself:</source>
-        <translation>[Glàñçélõt çõûldñ't õpéñ thé fõldér wîth thé lõg àñd çràsh fîlés. Ýõû çàñ õpéñ ît ýõûrsélf:]</translation>
+        <source>Glancelot couldn&apos;t open the folder with the log and crash files. You can open it yourself:</source>
+        <translation>[Glàñçélõt çõûldñ&apos;t õpéñ thé fõldér wîth thé lõg àñd çràsh fîlés. Ýõû çàñ õpéñ ît ýõûrsélf:]</translation>
     </message>
     <message>
         <source>Diagnostics folder</source>
@@ -2808,6 +2812,10 @@
     <message>
         <source>A part of Glancelot is missing (glancelot-decoder), so photos can&apos;t be opened. Install Glancelot again.</source>
         <translation>[À pàrt õf Glàñçélõt îs mîssîñg (glàñçélõt-déçõdér), sõ phõtõs çàñ&apos;t bé õpéñéd. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The path of this photo is too long. Shorten the name of a folder above it, then open it again.</source>
+        <translation>[Thé pàth õf thîs phõtõ îs tõõ lõñg. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ õpéñ ît àgàîñ.]</translation>
     </message>
     <message>
         <source>Sorting by %1%2…</source>
@@ -3249,6 +3257,10 @@
     <message>
         <source>A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again.</source>
         <translation>[À ñàmé îñ îts pàth õr thé déstîñàtîõñ éñds îñ à dõt õr à spàçé. Réñàmé ît wîth thé àpp õr sýstém thàt màdé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again.</source>
+        <translation>[Îts pàth îs tõõ lõñg tõ mõvé ît. Çõpý ît, õr shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It&apos;s a link to something that no longer exists, so it was skipped.</source>
