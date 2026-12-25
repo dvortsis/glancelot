@@ -1827,26 +1827,15 @@ tasks:
     title: Journal adopted by the mutation services, and the restart report
     requirements: [META-07, SYS-06]
     owner: lead
-    state: "implementing"
+    state: implementing
     depends: [B2-SLIM-A, B1, B1-FOLLOWUP]
     wave: 4
     outcome: "The lines of the B2-slim decision marked B: the protocol in FileOperationService, CopyMoveService and MutationService; ordinary copies written to a partial and renamed into place; the sweep change; the trash token and recorded capabilities; the notice when the journal cannot record; one restart report with Show in folder, Put back and Move to Trash. No undo, retry, Overwrite, asset-scope rename or history list."
     acceptance: "Tests 14 to 28 of the B2-slim decision in tests/operation_journal_service_tests.cpp and tests/operation_journal_ui_tests.cpp, including the error 1177 check (test 17) recorded in the handoff, the exact notice sentence and its once-per-session rule (test 23), and a string search that finds no promise of undo or history in the UI. Fresh review and a full gate; docs/handoff/B2-SLIM-B-HANDOFF.md"
     granted_files: ["include/glancelot/file_operations.hpp (the frozen diff)", "src/app/copy_safety.hpp (the frozen diff for the backup name)", "src/app/copy_move_service.cpp (after B1-FOLLOWUP merges)", src/app/mutation_service.cpp, src/app/file_operation_service.cpp, ui/RestartReport.qml, src/app/restart_report.*, "ui/Main.qml (one Loader)", "src/app/viewer_controller.{cpp,hpp} (one member and one construction line)", tests/operation_journal_service_tests.cpp, tests/operation_journal_ui_tests.cpp, "cmake/ViewerSources.cmake (B2-SLIM block)"]
-    state_note: "From the reviews of December 22: prune reconciled operations that hold no file and have nothing unknown; report an item on a drive that never returns once per operation; find the leftover backup beside a finished operation; list() must not drop old Corrupt operations; a read-only source moved across drives. User, December 22: Overwrite and pair rename are 1.1 (docs/decisions/2026-12-22-overwrite-and-pair-rename-1.1.md). Lead, December 22: the report offers Save a copy for a held original whose result is unknown, and Discard behind a confirmation; after a crash between seal and partial, an unchanged file index reads as Unknown; an unreachable drive is reported once, and again only when its state changes. To settle before a service uses the journal (B2-SLIM-A-REVIEW-R3.md): Discard needs an engine and header change, because six kinds of kept records can't be pruned or dismissed and a full journal refuses sidecar writes for good; record OriginalDisplaced before removing the partial; measuring blocks list() and other windows; the contract and the report cover cut records; an Unknown failed replace followed by another program's file at the name must not let pruning remove the last copy; a test for a held original that was edited before it is put back. Decisions of December 24 and 25: docs/decisions/2026-12-25-lead-build-decisions.md."
-    branch: "claude/b2-slim-b2"
-    pr: 106
-    stacked: "Three parts: PR 100 (claude/b2-slim-b1, the engine), PR 106 (claude/b2-slim-b2, the services), then the report window"
-  - id: COPY-DURABLE
-    title: "A copy is reported once it is safely on the drive"
-    state: "planned"
-    state_note: "Starts when PR 106 has merged; it edits the same files."
-    wave: 4
-    owner: "track"
-    depends: ["B2-SLIM-A"]
-    requirements: ["SYS-06", "META-07"]
-    outcome: "Copies are flushed in groups before they are reported as done; lands before the restart report is switched on."
-    acceptance: "A test that the flush precedes the report, and measured times for many small and few large files. Fresh review and a full gate."
+    state_note: "From the reviews of December 22: prune reconciled operations that hold no file and have nothing unknown; report an item on a drive that never returns once per operation; find the leftover backup beside a finished operation; list() must not drop old Corrupt operations; a read-only source moved across drives. User, December 22: Overwrite and pair rename are 1.1 (docs/decisions/2026-12-22-overwrite-and-pair-rename-1.1.md). Lead, December 22: the report offers Save a copy for a held original whose result is unknown, and Discard behind a confirmation; after a crash between seal and partial, an unchanged file index reads as Unknown; an unreachable drive is reported once, and again only when its state changes. To settle before a service uses the journal (B2-SLIM-A-REVIEW-R3.md): Discard needs an engine and header change, because six kinds of kept records can't be pruned or dismissed and a full journal refuses sidecar writes for good; record OriginalDisplaced before removing the partial; measuring blocks list() and other windows; the contract and the report cover cut records; an Unknown failed replace followed by another program's file at the name must not let pruning remove the last copy; a test for a held original that was edited before it is put back."
+    branch: "claude/b2-slim-b1 (then claude/b2-slim-b2 and claude/b2-slim-b3, stacked)"
+    pr: 100
   - id: B2-UNDO
     title: Undo, operation center, Overwrite and asset-scope rename (F017, F062; the rest of OPERATION-JOURNAL)
     requirements: []  # F017 and F062 are feature proposals with no requirement row; 1.1 by the scope decision
@@ -2118,6 +2107,16 @@ tasks:
     outcome: "The area that a small first frame leaves free has one defined value in still pictures, thumbnails and animations."
     acceptance: "Generated GIF files with and without transparency, failing on the base; cost per frame measured. Fresh review and a full gate."
   # ---------------------------------------------------------------- Wave 5
+  - id: COPY-DURABLE
+    title: "A copy is reported once it is safely on the drive"
+    state: "planned"
+    state_note: "Starts when PR 106 has merged; it edits the same files."
+    wave: 4
+    owner: "track"
+    depends: ["B2-SLIM-A"]
+    requirements: ["SYS-06", "META-07"]
+    outcome: "Copies are flushed in groups before they are reported as done; lands before the restart report is switched on."
+    acceptance: "A test that the flush precedes the report, and measured times for many small and few large files. Fresh review and a full gate."
   - id: F4
     title: Soak and fuzz (PERF-SOAK)
     requirements: [SYS-02, SYS-05]
