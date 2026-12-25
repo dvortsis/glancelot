@@ -1,0 +1,535 @@
+********* Start testing of B1FollowupOpenedUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : B1FollowupOpenedUiTests::initTestCase()
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens, one more tab) runs as its own tests, b1_followup_opened_grid_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(333) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same folder, from a photo, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, same photo, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(tab, other folder, its photo gone, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(new tab, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same folder, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, same photo, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close tab, other folder, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(close another tab, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(slideshow, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(previous, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(next folder, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(wheel over the preview, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(folder tree, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(path bar, folder without photos, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same folder, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, same photo, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(drop, other folder, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, same folder, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(open, other folder, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload after a change, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(reload of the photo shown, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(gone from the disk, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(rename of the open photo, cursor elsewhere, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+SKIP   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromThePreview(delete, the next photo opens, one more tab) runs as its own tests, b1_followup_opened_preview_*
+C:\actions-runner-glancelot\_work\glancelot\glancelot\tests\b1_followup_opened_ui_tests.cpp(338) : failure location
+QWARN  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(saved session) QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(saved session) No QRhi found for window 0x204cae0fbe0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(saved session) No QRhi found for window 0x204cae0fbe0, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(saved session)
+QWARN  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(started with a file) No QRhi found for window 0x204cae0cce0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(started with a file) No QRhi found for window 0x204cae0cce0, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aStartInTheBothViewShowsItsPhoto(started with a file)
+QWARN  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() No QRhi found for window 0x204cae0c9e0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() No QRhi found for window 0x204cae0c9e0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() No QRhi found for window 0x204cae0c9e0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() No QRhi found for window 0x204cae0c9e0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens() No QRhi found for window 0x204cae0c9e0, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTickedSelectionStaysWhenAPhotoOpens()
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView() No QRhi found for window 0x204cae0fde0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView() No QRhi found for window 0x204cae0fde0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView() No QRhi found for window 0x204cae0fde0, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsScrolledIntoView()
+QWARN  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) No QRhi found for window 0x204cae0d3e0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) No QRhi found for window 0x204cae0d3e0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) No QRhi found for window 0x204cae0d3e0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder) No QRhi found for window 0x204cae0d3e0, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(same folder)
+QWARN  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) No QRhi found for window 0x204cea23d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) No QRhi found for window 0x204cea23d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) No QRhi found for window 0x204cea23d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) No QRhi found for window 0x204cea23d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder) No QRhi found for window 0x204cea23d60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aPhotoTheFilterHidesIsStillShownAndTaken(other folder)
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) No QRhi found for window 0x204cea23060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) No QRhi found for window 0x204cea23060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) No QRhi found for window 0x204cea23060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) No QRhi found for window 0x204cea23060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch) No QRhi found for window 0x204cea23060, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch)
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) No QRhi found for window 0x204cea25460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) No QRhi found for window 0x204cea25460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) No QRhi found for window 0x204cea25460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab) No QRhi found for window 0x204cea25460, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(closing the tab)
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) No QRhi found for window 0x204cea25560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) No QRhi found for window 0x204cea25560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) No QRhi found for window 0x204cea25560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) No QRhi found for window 0x204cea25560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop) No QRhi found for window 0x204cea25560, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(drop)
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(open)
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) No QRhi found for window 0x204cea23460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) No QRhi found for window 0x204cea23460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) No QRhi found for window 0x204cea23460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree) No QRhi found for window 0x204cea23460, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tree)
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a click) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a click) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a click) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a click) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a click) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a click)
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a right-click) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a right-click) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a right-click) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a right-click) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a right-click) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theFolderJustLeftIsNotTaken(tab switch, then a right-click)
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(click) No QRhi found for window 0x204cea22b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(click) No QRhi found for window 0x204cea22b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(click) No QRhi found for window 0x204cea22b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(click) No QRhi found for window 0x204cea22b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(click) No QRhi found for window 0x204cea22b60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(click)
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(right-click) No QRhi found for window 0x204cea25960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(right-click) No QRhi found for window 0x204cea25960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(right-click) No QRhi found for window 0x204cea25960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(right-click) No QRhi found for window 0x204cea25960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(right-click) No QRhi found for window 0x204cea25960, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(right-click)
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Ctrl+Space) No QRhi found for window 0x204cea23b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Ctrl+Space) No QRhi found for window 0x204cea23b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Ctrl+Space) No QRhi found for window 0x204cea23b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Ctrl+Space) No QRhi found for window 0x204cea23b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Ctrl+Space) No QRhi found for window 0x204cea23b60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Ctrl+Space)
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Home) No QRhi found for window 0x204cea23160, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Home) No QRhi found for window 0x204cea23160, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Home) No QRhi found for window 0x204cea23160, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Home) No QRhi found for window 0x204cea23160, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Home) No QRhi found for window 0x204cea23160, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(Home)
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(select-all) No QRhi found for window 0x204cea25660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(select-all) No QRhi found for window 0x204cea25660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(select-all) No QRhi found for window 0x204cea25660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(select-all) No QRhi found for window 0x204cea25660, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(select-all)
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(invert-selection) No QRhi found for window 0x204cea22960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(invert-selection) No QRhi found for window 0x204cea22960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(invert-selection) No QRhi found for window 0x204cea22960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(invert-selection) No QRhi found for window 0x204cea22960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(invert-selection) No QRhi found for window 0x204cea22960, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt(invert-selection)
+QWARN  : B1FollowupOpenedUiTests::theGridAloneTakesItsOwnItem() No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridAloneTakesItsOwnItem() No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridAloneTakesItsOwnItem() No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theGridAloneTakesItsOwnItem()
+QWARN  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked) No QRhi found for window 0x204cea25b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked) No QRhi found for window 0x204cea25b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked) No QRhi found for window 0x204cea25b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked) No QRhi found for window 0x204cea25b60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(two ticked)
+QWARN  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(one ticked, the cursor on another) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(one ticked, the cursor on another) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(one ticked, the cursor on another) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(one ticked, the cursor on another) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(one ticked, the cursor on another) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::tickedFilesAreStillTakenWhileTheFilterHidesThePhoto(one ticked, the cursor on another)
+QWARN  : B1FollowupOpenedUiTests::aPhotoThatOpensByItselfBehindTheFilterTakesNothing() No QRhi found for window 0x204cea22e60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoThatOpensByItselfBehindTheFilterTakesNothing() No QRhi found for window 0x204cea22e60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoThatOpensByItselfBehindTheFilterTakesNothing() No QRhi found for window 0x204cea22e60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aPhotoThatOpensByItselfBehindTheFilterTakesNothing()
+QWARN  : B1FollowupOpenedUiTests::aPhotoOpenedInAnotherSpellingIsTaken() No QRhi found for window 0x204cea23260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoOpenedInAnotherSpellingIsTaken() No QRhi found for window 0x204cea23260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoOpenedInAnotherSpellingIsTaken() No QRhi found for window 0x204cea23260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoOpenedInAnotherSpellingIsTaken() No QRhi found for window 0x204cea23260, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aPhotoOpenedInAnotherSpellingIsTaken()
+QWARN  : B1FollowupOpenedUiTests::aRightClickOnAnotherTickedFileShowsIt() No QRhi found for window 0x204cea25460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aRightClickOnAnotherTickedFileShowsIt() No QRhi found for window 0x204cea25460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aRightClickOnAnotherTickedFileShowsIt() No QRhi found for window 0x204cea25460, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aRightClickOnAnotherTickedFileShowsIt()
+QWARN  : B1FollowupOpenedUiTests::theChangedMessageTakesTheKeysFromADetachedGrid() No QRhi found for window 0x204cea25d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theChangedMessageTakesTheKeysFromADetachedGrid() No QRhi found for window 0x204cea25d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theChangedMessageTakesTheKeysFromADetachedGrid() No QRhi found for window 0x204cea25d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theChangedMessageTakesTheKeysFromADetachedGrid() No QRhi found for window 0x204cea25d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theChangedMessageTakesTheKeysFromADetachedGrid() No QRhi found for window 0x204cea25d60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theChangedMessageTakesTheKeysFromADetachedGrid()
+QWARN  : B1FollowupOpenedUiTests::aCommandOutsideTheTestFolderIsRefused() No QRhi found for window 0x204cea22f60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aCommandOutsideTheTestFolderIsRefused() No QRhi found for window 0x204cea22f60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aCommandOutsideTheTestFolderIsRefused()
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(one tab) No QRhi found for window 0x204cea24f60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(one tab) No QRhi found for window 0x204cea24f60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(one tab) No QRhi found for window 0x204cea24f60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(one tab) No QRhi found for window 0x204cea24f60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(one tab) No QRhi found for window 0x204cea24f60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(one tab) No QRhi found for window 0x204cea24f60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(one tab)
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs) No QRhi found for window 0x204cea25060, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theGridPlacesItsOwnCursorWhenItChangesFolder(two tabs)
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the tree opens the same folder) No QRhi found for window 0x204cea24b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the tree opens the same folder) No QRhi found for window 0x204cea24b60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the tree opens the same folder) No QRhi found for window 0x204cea24b60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the tree opens the same folder)
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(path bar to another folder and back) No QRhi found for window 0x204cea24760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(path bar to another folder and back) No QRhi found for window 0x204cea24760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(path bar to another folder and back) No QRhi found for window 0x204cea24760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(path bar to another folder and back) No QRhi found for window 0x204cea24760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(path bar to another folder and back) No QRhi found for window 0x204cea24760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(path bar to another folder and back) No QRhi found for window 0x204cea24760, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(path bar to another folder and back) No QRhi found for window 0x204cea24760, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(path bar to another folder and back)
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the entered folder is gone) No QRhi found for window 0x204cea23860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the entered folder is gone) No QRhi found for window 0x204cea23860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the entered folder is gone) No QRhi found for window 0x204cea23860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the entered folder is gone) No QRhi found for window 0x204cea23860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the entered folder is gone) QFileSystemWatcher: FindNextChangeNotification failed for "<temp>\glt-abbf9b04\b1_followup_opened_ui_tests-wXhwyG\box\files\b1_followup_opened_ui_tests-FYgKzI\b\empty"  (Access is denied.)
+PASS   : B1FollowupOpenedUiTests::onlyTheEnteredFoldersFirstPhotoStaysBehindTheCursor(the entered folder is gone)
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing at once) No QRhi found for window 0x204cea22c60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing at once) No QRhi found for window 0x204cea22c60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing at once) No QRhi found for window 0x204cea22c60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing at once) No QRhi found for window 0x204cea22c60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing at once)
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing at once) No QRhi found for window 0x204cea23a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing at once) No QRhi found for window 0x204cea23a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing at once) No QRhi found for window 0x204cea23a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing at once) No QRhi found for window 0x204cea23a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing at once) No QRhi found for window 0x204cea23a60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing at once)
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing at once) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing at once) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing at once) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing at once) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing at once) No QRhi found for window 0x204cea22560, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing at once)
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing held back) No QRhi found for window 0x204cea24260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing held back) No QRhi found for window 0x204cea24260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing held back) No QRhi found for window 0x204cea24260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing held back) No QRhi found for window 0x204cea24260, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, listing held back)
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing held back) No QRhi found for window 0x204cea22c60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing held back) No QRhi found for window 0x204cea22c60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing held back) No QRhi found for window 0x204cea22c60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing held back) No QRhi found for window 0x204cea22c60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing held back) No QRhi found for window 0x204cea22c60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, listing held back)
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing held back) No QRhi found for window 0x204cea23360, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing held back) No QRhi found for window 0x204cea23360, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing held back) No QRhi found for window 0x204cea23360, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing held back) No QRhi found for window 0x204cea23360, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, listing held back)
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, one row first) No QRhi found for window 0x204cea25660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, one row first) No QRhi found for window 0x204cea25660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, one row first) No QRhi found for window 0x204cea25660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, one row first) No QRhi found for window 0x204cea25660, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(parent, one row first)
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, one row first) No QRhi found for window 0x204cea22260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, one row first) No QRhi found for window 0x204cea22260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, one row first) No QRhi found for window 0x204cea22260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, one row first) No QRhi found for window 0x204cea22260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, one row first) No QRhi found for window 0x204cea22260, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(child, one row first)
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, one row first) No QRhi found for window 0x204cea24060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, one row first) No QRhi found for window 0x204cea24060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, one row first) No QRhi found for window 0x204cea24060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, one row first) No QRhi found for window 0x204cea24060, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, one row first) No QRhi found for window 0x204cea24060, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aTabInAnotherFolderShowsItsPhoto(sibling, one row first)
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the folder opened) No QRhi found for window 0x204cea25860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the folder opened) No QRhi found for window 0x204cea25860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the folder opened) No QRhi found for window 0x204cea25860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the folder opened) No QRhi found for window 0x204cea25860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the folder opened) No QRhi found for window 0x204cea25860, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the folder opened)
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the listing arrived) No QRhi found for window 0x204cea23e60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the listing arrived) No QRhi found for window 0x204cea23e60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the listing arrived) No QRhi found for window 0x204cea23e60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the listing arrived) No QRhi found for window 0x204cea23e60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(dropped before the listing arrived)
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a step to the next folder) No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a step to the next folder) No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a step to the next folder) No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a step to the next folder) No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a step to the next folder) No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a step to the next folder)
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop from one) No QRhi found for window 0x204cea22460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop from one) No QRhi found for window 0x204cea22460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop from one) No QRhi found for window 0x204cea22460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop from one) No QRhi found for window 0x204cea22460, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop from one)
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop of a photo the grid lacks) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop of a photo the grid lacks) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop of a photo the grid lacks) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop of a photo the grid lacks) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop of a photo the grid lacks) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop of a photo the grid lacks) No QRhi found for window 0x204cea23660, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown(only subfolders, a drop of a photo the grid lacks)
+PASS   : B1FollowupOpenedUiTests::theControllerSaysThatAPhotoWasOpened()
+PASS   : B1FollowupOpenedUiTests::aRestoredWindowSaysThatItsPhotoWasOpened(its photo)
+PASS   : B1FollowupOpenedUiTests::aRestoredWindowSaysThatItsPhotoWasOpened(its photo is gone)
+PASS   : B1FollowupOpenedUiTests::aRestoredWindowSaysThatItsPhotoWasOpened(only a folder)
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor() No QRhi found for window 0x204cea22a60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theGridSaysThatTheUserMovedTheCursor()
+QWARN  : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto() No QRhi found for window 0x204cea24360, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto() No QRhi found for window 0x204cea24360, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto() No QRhi found for window 0x204cea24360, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto() No QRhi found for window 0x204cea24360, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::aClickWhileRowsArriveTakesThePressedPhoto()
+QWARN  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown() No QRhi found for window 0x204cea23960, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theBothViewStartsFromWhatWasShown()
+QWARN  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() No QRhi found for window 0x204cea24560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() No QRhi found for window 0x204cea24560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() No QRhi found for window 0x204cea24560, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView() No QRhi found for window 0x204cea24560, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theDetachedGridsCursorIsNoTargetForThePhotoView()
+QWARN  : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid() No QRhi found for window 0x204cea24860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid() No QRhi found for window 0x204cea24860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid() No QRhi found for window 0x204cea24860, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid() No QRhi found for window 0x204ca653670, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theDetachedPhotoIsNoTargetForTheGrid()
+QWARN  : B1FollowupOpenedUiTests::theTreeGivesUpTheCommands(keys in the details) No QRhi found for window 0x204cea24260, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theTreeGivesUpTheCommands(keys in the details) No QRhi found for window 0x204cea24260, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theTreeGivesUpTheCommands(keys in the details)
+QWARN  : B1FollowupOpenedUiTests::theTreeGivesUpTheCommands(hidden by focus mode) No QRhi found for window 0x204cf13a090, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theTreeGivesUpTheCommands(hidden by focus mode) No QRhi found for window 0x204cf13a090, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theTreeGivesUpTheCommands(hidden by focus mode) No QRhi found for window 0x204cf13a090, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theTreeGivesUpTheCommands(hidden by focus mode)
+PASS   : B1FollowupOpenedUiTests::cleanupTestCase()
+Totals: 59 passed, 0 failed, 116 skipped, 0 blacklisted, 97355ms
+********* Finished testing of B1FollowupOpenedUiTests *********

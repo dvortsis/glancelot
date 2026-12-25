@@ -70,7 +70,7 @@ The operating system may keep its own record of the crash, as it does for any pr
 
 ### When there is none
 
-- Windows ends a program at once for some faults, such as a damaged heap. Only Windows records those.
+- Windows ends a program at once for some faults, such as a damaged heap or, since the release build uses Control Flow Guard, a call through a damaged function pointer. Only Windows records those.
 - On Linux, a stack overflow outside the main thread.
 - Writing it is limited to 5 seconds. A crash inside the system's memory or library functions can block it that long. Then there is no file, and the app ends as it would have.
 - A decoder that is stopped while it writes, because you moved on to another photo, leaves nothing on Windows.
