@@ -649,7 +649,7 @@ std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& s
     return found;
 }
 
-QStringList unnamedFiles(const QString& journalDirectory, const QStringList& files) {
+QStringList unnamedFiles(const QString& journalDirectory, const QStringList& files, const std::stop_token& stop) {
     Core core;
     core.dir = QDir::cleanPath(QDir::fromNativeSeparators(journalDirectory));
     if (!QDir(core.dir).isReadable()) return {};
@@ -659,6 +659,7 @@ QStringList unnamedFiles(const QString& journalDirectory, const QStringList& fil
     QSet<QString> named;
     const Core::Preimages kept = core.preimages();
     for (const quint64 id : core.ids()) {
+        if (stop.stop_requested()) return {};
         const QString record = core.operationPath(id);
         const Scan scan = scanFile(record);
         if (scan.health == Health::Missing) continue;       // pruned since the listing

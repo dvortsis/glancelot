@@ -7,6 +7,10 @@
 #include <atomic>
 #include <csignal>
 #include <mutex>
+#include <thread>
+#ifndef Q_OS_WIN
+#include <sys/file.h>
+#endif
 #include "operation_journal_internal.hpp"   // first: it sets NOMINMAX before windows.h
 #include "copy_safety.hpp"
 #include "copy_safety_test_support.hpp"
@@ -144,6 +148,53 @@ struct Transfer {
     }
 };
 
+// Leftovers in the target folder, a day old, and a sweep that stops right before it removes the first one until it is told to go on. The state is
+// shared with the sweep's thread, which can outlive this.
+struct Sweeping {
+    struct Gate { QSemaphore reached, go, copyReached, copyGo; std::atomic<bool> holdCopy{false}; };
+    std::shared_ptr<Gate> gate = std::make_shared<Gate>();
+    QString to;
+    QStringList leftovers;
+    explicit Sweeping(const Rig& rig, int count = 3) : to(rig.temp.filePath("to")) {
+        QDir().mkpath(to);
+        for (int i = 0; i < count; ++i) {
+            leftovers << to + QStringLiteral("/.~gl0123abc%1.tmp").arg(i);
+            writeBytes(leftovers.back(), "nobody's");
+        }
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        copy_safety::setFaultHookForTesting([gate = gate](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::RemoveLeftover) { gate->reached.release(); gate->go.tryAcquire(1, 60000); }
+            if (point == FaultPoint::AfterChunk && gate->holdCopy.exchange(false)) { gate->copyReached.release(); gate->copyGo.tryAcquire(1, 60000); }
+            return false;
+        });
+    }
+    ~Sweeping() {
+        gate->go.release(100);
+        gate->copyGo.release(100);
+        copy_safety::setFaultHookForTesting({});
+        copy_safety::sweepClockAheadForTesting = 0;
+    }
+    bool reached() { return gate->reached.tryAcquire(1, 20000); }
+    void release() { gate->go.release(100); }
+    bool finish() { release(); return QTest::qWaitFor([] { return copy_safety::sweepsPendingForTesting == 0; }, 20000); }
+    void holdCopy() { gate->holdCopy = true; }
+    bool copyReached() { return gate->copyReached.tryAcquire(1, 20000); }
+    void releaseCopy() { gate->copyGo.release(); }
+    int left() const { return int(std::count_if(leftovers.begin(), leftovers.end(), [](const QString& path) { return QFile::exists(path); })); }
+};
+
+QSemaphore* const sweepReached = new QSemaphore; // never destroyed: used after everything static is gone
+QSemaphore* const sweepGoes = new QSemaphore;
+void endTheSweep() {
+    sweepGoes->release(100);
+    for (int i = 0; i < 2000 && copy_safety::sweepsPendingForTesting != 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5)); // sleep-ok: the end of a child process, with no event loop left
+    if (copy_safety::sweepsPendingForTesting != 0) std::_Exit(7);
+}
+bool waitAtALeftover(FaultPoint point, const QString&, qint64) {
+    if (point == FaultPoint::RemoveLeftover) { sweepReached->release(); sweepGoes->tryAcquire(1, 60000); }
+    return false;
+}
+
 int childMain(const QStringList& args) {
     const QString media = args.value(3), what = args.value(4);
     mutation_journal::install(mutation_journal::adapt(std::shared_ptr<OperationJournal>(OperationJournal::open(args.value(2), nullptr)), args.value(2)));
@@ -160,6 +211,29 @@ int childMain(const QStringList& args) {
         service.planRename(media + "/photo.jpg", "Photo.JPG", "file");
         if (!ready.wait(20000) || !service.confirmRename(ready.at(0).at(0).toULongLong())) return 3;
         done.wait(20000);
+        return 4;
+    }
+    if (what == "exit-in-a-sweep") {                 // main registered endTheSweep first, so it runs last
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        copy_safety::setFaultHookForTesting(waitAtALeftover);
+        CopyMoveService service;
+        QSignalSpy done(&service, &CopyMoveService::batchFinished);
+        service.enqueueTransfer({media + "/p000.jpg"}, media + "/../to", CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+        return done.wait(20000) && sweepReached->tryAcquire(1, 20000) ? 5 : 4;
+    }
+    if (what == "hang-in-a-copy") {
+        mutation_journal::install(nullptr);
+        copy_safety::setFaultHookForTesting([](FaultPoint point, const QString&, qint64) {
+            if (point != FaultPoint::AfterChunk) return false;
+            std::puts("copying");
+            std::fflush(stdout);
+            QSemaphore().tryAcquire(1, 120000);      // the test ends this program
+            return false;
+        });
+        CopyMoveService service;
+        QSignalSpy done(&service, &CopyMoveService::batchFinished);
+        service.enqueueTransfer({media + "/p000.jpg"}, media + "/../to", CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+        done.wait(120000);
         return 4;
     }
     if (what == "copy-second") {
@@ -1188,38 +1262,137 @@ private slots:
     void aTransferDoesNotWaitForTheSweep() {
         Rig rig;
         const QStringList files = rig.photos(2);
-        rig.install();
-        struct Slow final : mutation_journal::Journal { // the sweep asks it what may go, and has to wait for the answer
-            std::shared_ptr<mutation_journal::Journal> real = mutation_journal::installed();
-            mutable QSemaphore asked, answer;
-            Status probe() override { return real->probe(); }
-            std::unique_ptr<mutation_journal::Record> begin(const OperationHeader& header, Status* status) override { return real->begin(header, status); }
-            QString reason(const Status& refusal) const override { return real->reason(refusal); }
-            QStringList unnamed(const QStringList& old) const override { asked.release(); answer.tryAcquire(1, 60000); return old; }
-        };
-        const auto slow = std::make_shared<Slow>();
-        mutation_journal::install(slow);
-        const QString to = rig.temp.filePath("to"), leftover = to + "/.~gl0123abcd.tmp";
-        QDir().mkpath(to);
-        writeBytes(leftover, "nobody's");
-        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
-        const auto back = qScopeGuard([&] { slow->answer.release(); copy_safety::sweepClockAheadForTesting = 0; });
+        Sweeping sweep(rig);
         auto service = std::make_unique<CopyMoveService>();
         QSignalSpy done(service.get(), &CopyMoveService::batchFinished);
         for (int i = 0; i < 2; ++i) {
-            service->enqueueTransfer({files.at(i)}, to, CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+            service->enqueueTransfer({files.at(i)}, sweep.to, CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
             QTRY_COMPARE_WITH_TIMEOUT(done.size(), i + 1, 20000);
             QCOMPARE(done.at(i).at(1).toInt(), 1);
         }
-        QVERIFY(slow->asked.tryAcquire(1, 20000));
+        QVERIFY(sweep.reached());
         QCOMPARE(copy_safety::sweepsPendingForTesting.load(), 1);
         QElapsedTimer closing;
         closing.start();
         service.reset();
         QVERIFY2(closing.elapsed() < 5000, qPrintable(QString::number(closing.elapsed())));
-        slow->answer.release();
-        QTRY_COMPARE_WITH_TIMEOUT(copy_safety::sweepsPendingForTesting.load(), 0, 20000);
-        QVERIFY(QFile::exists(leftover)); // nothing is removed any more once the service is gone
+        QVERIFY(sweep.finish());
+        QCOMPARE(sweep.left(), 3);                   // not even the one it was about to remove
+    }
+    // Closing asks the sweep to stop and waits for the file it is at, but not for a drive that doesn't answer. What is left behind then owns all
+    // it uses: here even the journal and the journal's folder are gone before it goes on.
+    void closingInTheMiddleOfASweep_data() {
+        QTest::addColumn<bool>("answers");
+        QTest::newRow("the file is done soon") << true;
+        QTest::newRow("the drive doesn't answer") << false;
+    }
+    void closingInTheMiddleOfASweep() {
+        QFETCH(bool, answers);
+        Rig rig;
+        const QStringList files = rig.photos(1);
+        rig.install();
+        Sweeping sweep(rig);
+        auto t = std::make_unique<Transfer>(rig);
+        QSignalSpy done(&t->service, &CopyMoveService::batchFinished);
+        t->service.enqueueTransfer({files.at(0)}, sweep.to, CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+        QVERIFY(sweep.reached());
+        if (answers) sweep.release();
+        t.reset();
+        QCOMPARE(copy_safety::sweepsPendingForTesting.load(), answers ? 0 : 1);
+        if (!answers) {
+            mutation_journal::install(nullptr);
+            rig.journal.reset();
+            QVERIFY(QDir(rig.journalDir()).removeRecursively());
+            QVERIFY(sweep.finish());
+            QCOMPARE(sweep.left(), 3);
+        }
+    }
+    // The program ends while a sweep hangs, and the drive answers only after everything static is gone.
+    void theProgramEndsInTheMiddleOfASweep() {
+        Rig rig;
+        const QStringList files = rig.photos(1);
+        const QString to = rig.temp.filePath("to");
+        QDir().mkpath(to);
+        writeBytes(to + "/.~gl0123abcd.tmp", "nobody's");
+        QProcess p;
+        p.start(QCoreApplication::applicationFilePath(), {"--serve", rig.journalDir(), rig.media(), "exit-in-a-sweep"});
+        QVERIFY(p.waitForFinished(60000));
+        QCOMPARE(p.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(p.exitCode(), 5);
+        QVERIFY(QFile::exists(to + "/.~gl0123abcd.tmp"));
+        QCOMPARE(bytesOf(to + "/p000.jpg"), bytesOf(files.at(0)));
+    }
+    // Between the decision that nobody needs a file and its removal, anything can happen to it.
+    void aLeftoverIsLookedAtAgainBeforeItGoes_data() {
+        QTest::addColumn<QString>("meanwhile");
+        QTest::addColumn<bool>("goes");
+        QTest::newRow("nothing") << "nothing" << true;
+        QTest::newRow("it was written to") << "written" << false;
+        QTest::newRow("another file has the name") << "replaced" << false;
+        QTest::newRow("somebody has it open for writing") << "open" << false;
+        QTest::newRow("a transfer runs in the folder") << "transfer" << true;
+    }
+    void aLeftoverIsLookedAtAgainBeforeItGoes() {
+        QFETCH(QString, meanwhile);
+        QFETCH(bool, goes);
+        Rig rig;
+        const QStringList files = rig.photos(2, 200000);
+        Sweeping sweep(rig, 1);
+        const QString leftover = sweep.leftovers.at(0);
+        CopyMoveService service;
+        QSignalSpy done(&service, &CopyMoveService::batchFinished);
+        const auto copy = [&](int i) { service.enqueueTransfer({files.at(i)}, sweep.to, CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth); };
+        copy(0);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+        QVERIFY(sweep.reached());
+        QFile open(leftover);
+        if (meanwhile == "written" || meanwhile == "open") {
+            QVERIFY(open.open(QIODevice::Append));
+            if (meanwhile == "written") { open.write("more"); open.close(); }
+#ifndef Q_OS_WIN
+            else QVERIFY(::flock(open.handle(), LOCK_EX | LOCK_NB) == 0);   // as a running copy does
+#endif
+        } else if (meanwhile == "replaced") {
+            QVERIFY(QFile::rename(leftover, rig.temp.filePath("aside"))); // keeps the first one, so that its file number isn't used again
+            QVERIFY(writeBytes(leftover, "nobody's"));
+        } else if (meanwhile == "transfer") {
+            sweep.holdCopy();                        // the sweep goes on while this copy is half done
+            copy(1);
+            QVERIFY(sweep.copyReached());
+        }
+        QVERIFY(sweep.finish());
+        QCOMPARE(QFile::exists(leftover), !goes);
+        if (meanwhile != "transfer") return;
+        sweep.releaseCopy();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 20000);
+        QCOMPARE(done.at(1).at(1).toInt(), 1);
+        QCOMPARE(bytesOf(sweep.to + "/p001.jpg"), bytesOf(files.at(1)));
+    }
+    // Another window is in the middle of a copy that is a day old, and no journal says so.
+    void aRunningCopyOfAnotherWindowIsNoLeftover() {
+        Rig rig;
+        const QStringList files = rig.photos(2, 200000);
+        const QString to = rig.temp.filePath("to");
+        QDir().mkpath(to);
+        QProcess other;
+        other.start(QCoreApplication::applicationFilePath(), {"--serve", rig.journalDir(), rig.media(), "hang-in-a-copy"});
+        const auto end = qScopeGuard([&] { other.kill(); other.waitForFinished(20000); });
+        const auto partials = [&] { const QStringList all = entriesIn(to); return std::count_if(all.begin(), all.end(), copy_safety::isTemporaryName); };
+        QVERIFY(QTest::qWaitFor([&] { return other.canReadLine() || (other.waitForReadyRead(100), other.canReadLine()); }, 30000));
+        QCOMPARE(partials(), 1);
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        {
+            Transfer t(rig);
+            QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
+        }
+        QCOMPARE(partials(), 1);
+        other.kill();
+        QVERIFY(other.waitForFinished(20000));
+        Transfer t(rig);
+        QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
+        QCOMPARE(partials(), 0);                     // now it is one
     }
     // A journal that can't take another record can still be read, and one of its records may be all that names an old partial.
     void aFullJournalKeepsThePartialsItNames() {
@@ -1268,15 +1441,15 @@ private slots:
         lines[1][10] = 'X';
         writeBytes(record, lines.join('\n'));
         const QStringList all{named, unnamed};
-        QCOMPARE(mutation_journal::unnamed(all), QStringList());
+        QCOMPARE(mutation_journal::unnamedNow()(all, {}), QStringList());
         writeBytes(record, intact);
-        QCOMPARE(mutation_journal::unnamed(all), QStringList{unnamed});
+        QCOMPARE(mutation_journal::unnamedNow()(all, {}), QStringList{unnamed});
         // So might one whose end is lost, which only a kept copy that it doesn't mention shows, and one of a newer version.
         const QString stray = rig.journalDir() + "/pre-" + QFileInfo(record).completeBaseName().mid(3) + "-7.bin";
         writeBytes(stray, "a copy");
-        QCOMPARE(mutation_journal::unnamed(all), QStringList());
+        QCOMPARE(mutation_journal::unnamedNow()(all, {}), QStringList());
         QVERIFY(QFile::remove(stray));
-        QCOMPARE(mutation_journal::unnamed(all), QStringList{unnamed});
+        QCOMPARE(mutation_journal::unnamedNow()(all, {}), QStringList{unnamed});
         lines = intact.split('\n');
         QJsonObject header;
         QVERIFY(journal::detail::openLine(lines[0], &header));
@@ -1284,7 +1457,7 @@ private slots:
         header["v"] = kSchemaVersion + 1;
         lines[0] = journal::detail::sealLine(header).chopped(1);
         writeBytes(record, lines.join('\n'));
-        QCOMPARE(mutation_journal::unnamed(all), QStringList());
+        QCOMPARE(mutation_journal::unnamedNow()(all, {}), QStringList());
         writeBytes(record, intact);
         // So might the records in a folder that can't be opened. Where there never was a folder, only the age counts.
         mutation_journal::install(mutation_journal::adapt(nullptr, rig.journalDir()));
@@ -1619,6 +1792,7 @@ int main(int argc, char** argv) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);     // a crash ends the test program without a dialog or a report
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 #endif
+    if (argc > 4 && QByteArray(argv[4]) == "exit-in-a-sweep") std::atexit(endTheSweep);
     QCoreApplication app(argc, argv);
     if (argc > 1 && QByteArray(argv[1]).startsWith("--")) return childMain(app.arguments());
     OperationJournalServiceTests tests;

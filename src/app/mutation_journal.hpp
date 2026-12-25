@@ -4,6 +4,7 @@
 // Nothing is recorded until a journal is installed; tests that don't install one never write to a journal.
 #include "glancelot/operation_journal.hpp"
 #include "asset_group_internal.hpp"
+#include "copy_safety.hpp"
 #include <QCoreApplication>
 #include <QStringList>
 #include <QVariantMap>
@@ -29,7 +30,8 @@ struct Journal {
     // when the journal's folder can't be written.
     virtual QString reason(const journal::Status& refusal) const = 0;
     // Of these old temporary copies, the ones that surely no record names. None while any record can't be read.
-    virtual QStringList unnamed(const QStringList& files) const = 0;
+    // The answer comes from the records on the disk, so the function owns all it needs and works after the journal is gone.
+    virtual copy_safety::Unnamed unnamedNow() const = 0;
 };
 // The real journal behind the interface (mutation_journal.cpp, which needs the journal's sources). Null, when its folder can't be used,
 // gives one that records nothing, so that the services say so.
@@ -67,9 +69,9 @@ inline void markUnrecorded(QVariantMap& summary, const QString& why) {
 }
 
 // For the sweep of old temporary copies (copy_safety): one that a record names isn't a leftover, reconcile takes care of it.
-inline QStringList unnamed(const QStringList& files) {
+inline copy_safety::Unnamed unnamedNow() {
     const auto journal = installed();
-    return journal ? journal->unnamed(files) : files;
+    return journal ? journal->unnamedNow() : copy_safety::Unnamed();
 }
 
 // The notice of the B2-slim decision (line 5), word for word.

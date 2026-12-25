@@ -27,10 +27,12 @@ public:
         const QStorageInfo volume(directory_);
         return volume.isValid() && volume.isReady() && !volume.isReadOnly() && volume.bytesAvailable() < detail::leastRoom.load() ? QStringLiteral("disk-full") : QStringLiteral("folder");
     }
-    QStringList unnamed(const QStringList& files) const override {
-        if (journal_) return journal::detail::unnamedFiles(directory_, files);
-        // A folder that is there and can't be opened may hold records. Without a folder there never were any.
-        return QFileInfo::exists(directory_) ? QStringList() : files;
+    copy_safety::Unnamed unnamedNow() const override {
+        return [directory = directory_, usable = journal_ != nullptr](const QStringList& files, const std::stop_token& stop) {
+            if (usable) return journal::detail::unnamedFiles(directory, files, stop);
+            // A folder that is there and can't be opened may hold records. Without a folder there never were any.
+            return QFileInfo::exists(directory) ? QStringList() : files;
+        };
     }
     journal::Status probe() override { return journal_ ? journal_->probe() : unusable(); }
     std::unique_ptr<Record> begin(const journal::OperationHeader& header, journal::Status* status) override {

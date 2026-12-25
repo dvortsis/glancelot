@@ -41,6 +41,7 @@
 #pragma comment(lib, "advapi32.lib")
 #endif
 #else
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <cerrno>
 #include <cstdio>
@@ -161,14 +162,14 @@ namespace copy_safety {
 namespace {
 
 QMutex& safetyMutex() {
-    static QMutex mutex;
+    static QMutex& mutex = *new QMutex; // these are never destroyed: a worker left behind by closing may still use them
     return mutex;
 }
 
 // Temporaries a copy in this process is writing right now; removeStaleTemporaries() leaves them alone.
 // Keyed by inFlightKey(), so two batches that spell the same folder differently still see each other.
 QSet<QString>& inFlightTemporaries() {
-    static QSet<QString> paths;
+    static QSet<QString>& paths = *new QSet<QString>;
     return paths;
 }
 
@@ -308,7 +309,7 @@ bool isFolderLink(const QFileInfo& info) {
 bool entersFolder(const QFileInfo& info) { return !isShortcut(info) && info.isDir() && !info.isSymbolicLink(); }
 
 FaultHook& faultHook() {
-    static FaultHook hook;
+    static FaultHook& hook = *new FaultHook;
     return hook;
 }
 
@@ -462,7 +463,9 @@ private:
 #else
     bool create(const QString& path) {
         file_.setFileName(path);
-        return file_.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+        if (!file_.open(QIODevice::WriteOnly | QIODevice::NewOnly)) return false;
+        (void)::flock(file_.handle(), LOCK_EX | LOCK_NB); // tells another window's sweep that this copy is still being made
+        return true;
     }
 #endif
     QFile file_;
@@ -479,7 +482,7 @@ QString temporaryPathFor(const QString& targetPath) {
 }
 
 bool isTemporaryName(const QString& fileName) {
-    static const QRegularExpression pattern(QStringLiteral("^\\.~gl[0-9a-f]{8}\\.tmp$"));
+    static const QRegularExpression& pattern = *new QRegularExpression(QStringLiteral("^\\.~gl[0-9a-f]{8}\\.tmp$")); // never destroyed, as above
     return pattern.match(fileName).hasMatch();
 }
 
@@ -1142,43 +1145,108 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
 }
 
 namespace {
-// How long ago the file itself was made or changed, whatever modified time it was given. Nothing when that can't be told.
-std::optional<qint64> ageInMs(const QString& path) {
-    qint64 since = 0; // milliseconds since 1970
+constexpr qint64 kLeftoverAgeMs = 24LL * 60 * 60 * 1000;
+// Whether the file itself was made or changed so long ago, whatever modified time it was given. Not when that can't be told.
 #ifdef Q_OS_WIN
-    const HANDLE handle = openForIdentity(path);
-    if (handle == INVALID_HANDLE_VALUE) return std::nullopt;
+bool isOld(HANDLE file) {
     FILE_BASIC_INFO times{};
-    const bool read = GetFileInformationByHandleEx(handle, FileBasicInfo, &times, sizeof(times));
-    CloseHandle(handle);
+    if (file == INVALID_HANDLE_VALUE || !GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof(times))) return false;
+    if (times.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) return false;
     const qint64 newest = (std::max)(times.ChangeTime.QuadPart, times.CreationTime.QuadPart);
-    if (!read || newest <= 0) return std::nullopt;
-    since = newest / 10000 - 11644473600000;
+    return newest > 0 && QDateTime::currentMSecsSinceEpoch() + sweepClockAheadForTesting.load() - (newest / 10000 - 11644473600000) >= kLeftoverAgeMs;
+}
 #else
-    since = stateOf(path).changed / 1000000;
-    if (since <= 0) return std::nullopt;
+FileState stateOf(int file) {
+    struct stat info {};
+    if (file < 0 || ::fstat(file, &info) != 0 || !S_ISREG(info.st_mode)) return {};
+#ifdef Q_OS_DARWIN
+    const timespec& modified = info.st_mtimespec;
+    const timespec& changed = info.st_ctimespec;
+#else
+    const timespec& modified = info.st_mtim;
+    const timespec& changed = info.st_ctim;
 #endif
-    return QDateTime::currentMSecsSinceEpoch() + sweepClockAheadForTesting.load() - since;
+    return {true, quint64(info.st_dev), quint64(info.st_ino), qint64(info.st_size), qint64(modified.tv_sec) * 1000000000 + modified.tv_nsec,
+            qint64(changed.tv_sec) * 1000000000 + changed.tv_nsec, !(info.st_mode & S_IWUSR)};
+}
+bool isOld(const FileState& state) {
+    return state.known && state.changed > 0 && QDateTime::currentMSecsSinceEpoch() + sweepClockAheadForTesting.load() - state.changed / 1000000 >= kLeftoverAgeMs;
+}
+#endif
+bool isInFlight(const QString& path) {
+    QMutexLocker locker(&safetyMutex());
+    return inFlightTemporaries().contains(inFlightKey(path));
+}
+// The state of a temporary that nobody can still need by its age alone. Looks without keeping another window from anything.
+std::optional<FileState> oldTemporary(const QString& path) {
+#ifdef Q_OS_WIN
+    const HANDLE file = CreateFileW(winPath(path).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    const FileState state = stateOf(file);
+    const bool old = state.known && isOld(file);
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+#else
+    const int file = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    const FileState state = stateOf(file);
+    const bool old = isOld(state);
+    if (file >= 0) ::close(file);
+#endif
+    return old ? std::optional(state) : std::nullopt;
+}
+// Removes a leftover only while everything that made it one is still true: `path` is the very file that was looked at, unchanged and as
+// old, no transfer of this process uses it, and no other window has it open for writing. When in doubt it stays.
+bool removeLeftover(const QString& path, const FileState& seen) {
+    if (isInFlight(path)) return false;
+#ifdef Q_OS_WIN
+    // Not sharing the right to write: this fails while a copy into it runs, in any process, and none can start before it is gone.
+    const HANDLE file = CreateFileW(winPath(path).c_str(), DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    FILE_DISPOSITION_INFO gone{TRUE};
+    const bool removed = stateOf(file) == seen && isOld(file) && SetFileInformationByHandle(file, FileDispositionInfo, &gone, sizeof(gone));
+    CloseHandle(file);
+    return removed;
+#else
+    // A running copy holds a lock on its temporary, see TemporaryCopy::create. The name is looked at again right before it goes; POSIX
+    // can't remove a file through its descriptor.
+    const QByteArray name = QFile::encodeName(path);
+    const int file = ::open(name.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (file < 0) return false;
+    const FileState state = stateOf(file);
+    struct stat now {};
+    const bool removed = ::flock(file, LOCK_EX | LOCK_NB) == 0 && state == seen && isOld(state) && ::lstat(name.constData(), &now) == 0
+        && quint64(now.st_dev) == seen.volume && quint64(now.st_ino) == seen.file && ::unlink(name.constData()) == 0;
+    ::close(file);
+    return removed;
+#endif
 }
 }
 
-int removeStaleTemporaries(const QString& directory, const std::function<QStringList(const QStringList&)>& unnamed, std::stop_token stop) {
-    constexpr qint64 kDayMs = 24LL * 60 * 60 * 1000;
-    QStringList stale;
-    for (QDirIterator files(directory, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot); files.hasNext() && !stop.stop_requested();) {
+int removeStaleTemporaries(const QString& directory, const Unnamed& unnamed, std::stop_token stop) {
+    QStringList old;
+    QHash<QString, FileState> seen;
+    for (QDirIterator files(directory, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot); !stop.stop_requested() && files.hasNext();) {
         const QFileInfo entry = files.nextFileInfo();
-        if (!isTemporaryName(entry.fileName()) || entry.isSymbolicLink()) continue;
+        if (!isTemporaryName(entry.fileName())) continue;
         const QString path = clean(entry.absoluteFilePath());
-        {
-            QMutexLocker locker(&safetyMutex());
-            if (inFlightTemporaries().contains(inFlightKey(path))) continue;
+        if (isInFlight(path)) continue;
+        if (const auto state = oldTemporary(path)) {
+            old.append(path);
+            seen.insert(path, *state);
         }
-        if (const auto age = ageInMs(path); !age || *age < kDayMs) continue;
-        stale.append(path);
     }
-    if (stale.isEmpty() || stop.stop_requested()) return 0;
-    if (unnamed) stale = unnamed(stale);
-    return int(std::count_if(stale.cbegin(), stale.cend(), [&stop](const QString& path) { return !stop.stop_requested() && QFile::remove(path); }));
+    if (old.isEmpty() || stop.stop_requested()) return 0;
+    // Asked after the listing, and other windows record a name before they create the file. So whatever is recorded later isn't about a
+    // file that was here, a day old, before the question.
+    if (unnamed) old = unnamed(old, stop);
+    int removed = 0;
+    for (const QString& path : std::as_const(old)) {
+        if (stop.stop_requested()) break;
+        injectFault(FaultPoint::RemoveLeftover, path, 0);
+        if (stop.stop_requested()) break;
+        removed += removeLeftover(path, seen.value(path));
+    }
+    return removed;
 }
 
 void setFaultHookForTesting(FaultHook hook) {
@@ -1430,8 +1498,9 @@ struct CopyMoveService::Private {
             if (sweptFolders.contains(folder) || sweepStop.stop_requested()) continue;
             sweptFolders.insert(folder);
             ++copy_safety::sweepsPendingForTesting;
-            sweepPool->start([folder, stop = sweepStop.get_token()] { // what a record names stays; reconcile takes care of it
-                copy_safety::removeStaleTemporaries(folder, mutation_journal::unnamed, stop);
+            // What a record names stays; reconcile takes care of it. This owns all it uses, so it can outlive the service and the journal.
+            sweepPool->start([folder, unnamed = mutation_journal::unnamedNow(), stop = sweepStop.get_token()] {
+                copy_safety::removeStaleTemporaries(folder, unnamed, stop);
                 --copy_safety::sweepsPendingForTesting;
             });
         }
