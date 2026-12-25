@@ -380,17 +380,19 @@ private slots:
         gate.open(); QTRY_VERIFY_WITH_TIMEOUT(stuck.isFinished(), kWait); QCOMPARE(stuck.result(), kByDate);
     }
     void aHungReadDoesNotFollowTheGrid() {
-        const Folder hung, folder;
-        ReadGate gate(false, kFolderKeyFiles, kSlowFolderKeyMs, 50);
-        for (const auto& each : {hung.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Ssd);
+        const Folder hung, second, folder;
+        ReadGate gate(false, kFolderKeyFiles, kSlowFolderKeyMs, 50, [good = folder.path](const QString& path) { return path.startsWith(good) ? "good" : "bad"; });
+        for (const auto& each : {hung.path, second.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Network);
         Grid grid(hung.path, "name"); QVERIFY(grid.settle());
         grid.model.requestMetadata(0, 5); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        grid.model.setDirectory(second.path); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 5); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 2, kWait);
         grid.model.setDirectory(folder.path); QVERIFY(grid.settle());
         grid.model.requestMetadata(0, 5);
         for (int i = 0; i < 6; ++i) gate.allow(folder.path);
         QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait);
-        QCOMPARE(gate.reads(), 7);
-        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait); // the first one still hangs, without a slot
+        QCOMPARE(gate.reads(), 8);
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait); // the first two still hang, without a slot
     }
     void aHungReadGivesItsSlotBack() {
         const Folder hung, folder;
