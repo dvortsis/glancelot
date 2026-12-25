@@ -398,7 +398,8 @@ private slots:
         QCOMPARE(namesOf(grid.model), kByDate); QVERIFY(!grid.model.sortPartial()); // the order stays until the new one is whole
         gate.open();
         QTRY_COMPARE_WITH_TIMEOUT(namesOf(grid.model), (QStringList{"p1.jpg", "p6.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p5.jpg"}), kWait);
-        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait); QCOMPARE(gate.reads(), 6);
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait);
+        QCOMPARE(gate.reads(), 6);
         QCOMPARE(other.sorted(kCaptured), kByDate); QCOMPARE(gate.reads(), 6); // that folder is still known
     }
     void onlyTheRefreshCommandReadsAgain() {
@@ -436,13 +437,15 @@ private slots:
         QCOMPARE(QStringList(listed.begin(), listed.end()), without);
         // Its content comes to this computer, and the next listing has it read.
         QVERIFY(setRemote(p6, false));
-        grid.model.refresh(); QTRY_COMPARE_WITH_TIMEOUT(namesOf(grid.model), kByDate, kWait); QCOMPARE(gate.reads(), 6);
+        grid.model.refresh(); QTRY_COMPARE_WITH_TIMEOUT(namesOf(grid.model), kByDate, kWait);
+        QCOMPARE(gate.reads(), 6);
         // It goes again. What was read stays, also after a refresh that the user asked for.
         QVERIFY(setRemote(p6, true));
         refreshSortKeys(folder.path); grid.model.refresh();
         QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 11, kWait); QVERIFY(grid.settle());
         QCOMPARE(namesOf(grid.model), kByDate); QCOMPARE(folder.sorted(kCaptured), kByDate);
-        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait); QCOMPARE(gate.reads(), 11);
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait);
+        QCOMPARE(gate.reads(), 11);
         QVERIFY(setRemote(p6, false));
     }
     void aPhotoThatGoesRemoteBeforeItsTurnIsNotRead() {
