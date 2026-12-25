@@ -2210,7 +2210,7 @@ tasks:
     title: "The current file's name stays visible when two or more tabs are open"
     requirements: ["FS-02", "UX-05"]
     owner: "lead"
-    state: "implementing"
+    state: review
     state_note: "Visual audit V1-36 (VIS-7; reports not yet published), observed on c326602: with two or more tabs the tab strip replaces the title, so in photo view no bar shows the file name, and a frameless or full-screen window shows it nowhere. Same priority as FAILED-OPEN-CLEAR and required before C2, because the user must always see which file Delete, rename or a rating acts on. Waits for SAFETY-02, which edits the same labels. Lead, December 23: the bar names the file that commands would take, in every view; with several ticked it shows their number, and with the keys in the folder tree it names the folder, with a folder icon. Stacked on B1-FOLLOWUP and lands after it."
     depends: ["SAFETY-02"]
     wave: 1
