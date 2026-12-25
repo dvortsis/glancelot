@@ -1,6 +1,8 @@
-# TAB-FILE-NAME: review, round 2 (PR 78)
+# TAB-FILE-NAME: review, rounds 2 and 3 (PR 78)
 
-**Verdict: CHANGES REQUIRED** (one finding)
+**Verdict of round 3, at `065925c4653e2f4b5e4f9d35e75beaa15dcf5858`: APPROVED** ([Round 3](#round-3)). The rest of this document is round 2.
+
+**Verdict of round 2, at `791c7420`: CHANGES REQUIRED** (one finding)
 
 - Reviewed head: `791c74200aa31ecc4a99ed8fb0053eecd1b6dd70`
 - Base: `0b3bdfe562ddb70904efe2b262b9fa841f5f04c6` (integration batch 10). This PR's own content is `git diff 0b3bdfe5 791c7420`.
@@ -130,3 +132,68 @@ Note 1 is worth taking along in the same push.
 - A real screen, graphics driver, touch screen, screen reader or fonts for Hebrew, Arabic and Japanese. Touch was simulated.
 - The full Windows run on this PC, which is the tester's.
 - `folder_grid`, `input_ui`, `b1_followup_opened_ui` and `info_pane_ui` were not run locally. The hosted results stand for them.
+
+## Round 3
+
+**Verdict: APPROVED**
+
+- Reviewed head: `065925c4653e2f4b5e4f9d35e75beaa15dcf5858`. Scope: only what is new since `791c7420`.
+- New in this round: `7170b22e` (the fixes and their tests) and `065925c4` (the handoff and one line in a test). The merges `0672d354` (`main` at `6bdc9807`) and `a950730c` (`main` at `a3df49fc`) needed no resolution. In the PR's other product, translation and build files, its own changes are the same as before.
+- Same machine and set-up as round 2, built from this head.
+
+### The points of round 2
+
+| Point | State |
+| --- | --- |
+| Finding 1: the name stays short or missing after the keys were on a tab | closed. `focusedTab` is cleared when that tab goes (`ui/Main.qml` 2065, 2066). In my own check all three ways end with the full width and the name in the top bar. |
+| Note 1: a hard flick shows no other tab | closed. The strip has no `rightMargin` beside the named tab (1989), and the wheel uses the same margin. |
+| Note 3: `theFolderTreeNamesItsFolder` in a worktree | closed. The test compared paths with case. It passes here with the temp folder inside the worktree, where it failed before. |
+| Note 9: Delete takes nothing | the handoff records that the lead confirmed it |
+
+### Tests
+
+`tab_file_name_ui_tests`, temp folder inside the worktree: `Totals: 17 passed, 0 failed, 0 skipped, 0 blacklisted, 53910ms`.
+
+With one part undone:
+
+```text
+without onItemRemoved
+FAIL!  : theNameHasItsPlaceBackAfterTheKeysWereOnATab() 'failures.isEmpty()' returned FALSE. (
+700 px, right: 120 px, named by: tab; before: 247 px, named by: tab
+... the same for slideshow and enter ...
+-540 px, right: 96 px, named by: statusBarTitle; before: 238 px, named by: tab
+... the same for slideshow and enter)
+
+with the old margin, wheel as it is now
+FAIL!  : aClickOnATabLands() 'clicks >= 12' returned FALSE. (9)
+
+with the old margin and the old wheel, as at 791c7420
+FAIL!  : aClickOnATabLands() 'inScene(strip).contains(tabRect(2)) && ...' returned FALSE. (tab 2 at 201, tab 0 to 319, strip to 456)
+```
+
+### The wheel and the margin
+
+My own check used 3 and 6 tabs with short and long names, every tab active once, left-to-right and right-to-left layout, at 1180, 700 and 540 px and frameless at 540 px with 200 % text. It compared this head with the same head with the old margin and wheel, 388 looks each. In the narrow bar, where the active tab carries the name:
+
+| Question | This head | Old margin and wheel |
+| --- | --- | --- |
+| Strip past its last tab | 0 | 39 |
+| First or last tab out of reach by wheel | 0 | 0 |
+| Active tab cut off | 0 | 0 |
+| Strip in another place after a photo step | 0 | 0 |
+| Strip in another place after flicks both ways, once it has settled | 0 | 0 |
+
+- **After a hard flick** at 700 and 540 px the strip ends at its last tab, and the new test taps that tab. The active tab was alone in view 4 times, against 27. All 4 were in right-to-left layout with the first tab active and a flick towards the end where the strip already stood, so nothing had moved.
+- **No jump when another tab becomes active.** The strip goes to its place in one step, about 10 to 30 ms after the switch, as before the change.
+- **Right-to-left** is supported (`LayoutMirroring`). At rest the bars look the same as with the old margin, in both directions.
+
+### Notes, not blocking
+
+10. **The strip can stay scrolled with no pointer over it.** In the check above, after the wheel had turned both ways and the pointer had left, `scrolled` sometimes stayed true. The name then keeps its shorter place (152 px in these windows) until the next photo or tab. It is still shown in its tab. This isn't new: it happened with the old margin too, in one of two runs (19 cases there; 39 and 15 in the two runs of this head). I couldn't reproduce it on purpose: in 144 targeted tries for each version the strip always went back. I don't know the cause, or whether a real mouse can do it. By reading, only a change of `stripHover` ends a turn of the wheel, so a wheel that arrives while the strip doesn't count as hovered has nothing to end it. Starting `scrolledRest` in that case would be a small safeguard for a later change.
+11. In the frameless window at 540 px with 200 % text, my simulated finger didn't move the strip, with either version. Wheel and keys do. I didn't look into why.
+
+### Not verified in round 3
+
+- The hosted run 51695616120 on this head was cancelled during the tests. `guard`, `core` and `fuzz-smoke` had passed. There is no hosted Windows or Linux UI result for this head.
+- Neighbouring test programs were not run by me. The handoff lists the author's runs.
+- What round 2 lists: a pinned photo, the reference window, and a real screen, finger, screen reader and graphics driver.
