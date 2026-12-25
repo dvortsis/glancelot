@@ -10,7 +10,7 @@ PR 98, head `63dbd61059deee40b6494cdbda32de448ab43706`, merged to `main` as `b33
 
 The QTest files count 3715 test functions passed, 2 failed and 138 skipped. The two failures are on purpose: `budget_selftest_strict` passes only if its missed time budgets are reported as failures. Of the skipped ones, 116 are rows of `b1_followup_opened_ui` that run as tests of their own, `b1_followup_opened_grid_*` and `b1_followup_opened_preview_*`. The user and computer names and the temporary folder in paths are replaced with `<user>`, `<host>` and `<temp>`.
 
-`docker_start` ran on Windows and in the hosted Linux job, but not in the Docker build. It writes no QTest file, so the batch adds it to the list of such tests in `scripts/ci/ctest_report.py`.
+`docker_start` ran on Windows and in the hosted Linux job, but not in the Docker build, whose build stage has no copy of `docker/`. It writes no QTest file, so the batch adds it to the list of such tests in `scripts/ci/ctest_report.py`.
 
 The gate started before the hosted jobs on this head had finished. They were green before the merge.
 
@@ -22,7 +22,7 @@ The gate started before the hosted jobs on this head had finished. They were gre
 | FORMAT-GAPS | [FORMAT-GAPS-REVIEW-R2.md](../FORMAT-GAPS-REVIEW-R2.md) |
 | OPEN-FILTER-STRINGS | [OPEN-FILTER-STRINGS-REVIEW.md](../OPEN-FILTER-STRINGS-REVIEW.md) |
 | DOCKER-START | [DOCKER-START-REVIEW.md](../DOCKER-START-REVIEW.md) |
-| The merges and their conflicts | [Comment on PR 98](https://github.com/dvortsis/glancelot/pull/98), by reading only |
+| The merges and their conflicts | [Comment on PR 98](https://github.com/dvortsis/glancelot/pull/98#issuecomment-8024558156), by reading only |
 
 ## Not covered
 
