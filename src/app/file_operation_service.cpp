@@ -214,7 +214,8 @@ QString reasonName(const RejectedTarget& rejected) {
     case PlanRejection::Duplicate: return "duplicate";
     case PlanRejection::ReadOnlyVolume: return "readOnlyVolume";
     case PlanRejection::Special: return "special";
-    case PlanRejection::UnsupportedPath: return glancelot::detail::ambiguousName(rejected.path) ? "unsupportedPath" : "pathTooLong";
+    case PlanRejection::UnsupportedPath: return glancelot::detail::ambiguousName(rejected.path) ? "unsupportedPath"
+        : glancelot::detail::tooLongForCommands(rejected.path) ? "pathTooLong" : "pathInsideTooLong";
     default: return "inaccessible";
     }
 }

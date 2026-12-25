@@ -173,9 +173,9 @@ std::optional<Probe> probe(const fs::path& path, std::error_code& error, bool vo
 #endif
 
 // Bounded, no-follow count of everything under each folder target. Links inside count as one file and are never
-// entered; an unreadable subfolder or the shared budget marks the count incomplete ("at least"). Stops with `tooLong` at a path
-// inside that is too long for the shell.
-bool countContents(MutationTarget& target, std::uint64_t& budget, std::stop_token cancel, [[maybe_unused]] bool& tooLong) {
+// entered; an unreadable subfolder or the shared budget marks the count incomplete ("at least"). Stops at a path
+// inside that is too long for the shell, with that path in `tooLong`.
+bool countContents(MutationTarget& target, std::uint64_t& budget, std::stop_token cancel, [[maybe_unused]] fs::path& tooLong) {
     std::vector<fs::path> pending{target.path};
     while (!pending.empty()) {
         if (cancel.stop_requested()) return false;
@@ -194,7 +194,7 @@ bool countContents(MutationTarget& target, std::uint64_t& budget, std::stop_toke
             if (name == L"." || name == L"..") continue;
             if (budget == 0) { target.contentCountComplete = false; FindClose(find); return true; }
             --budget;
-            if (detail::tooLongForCommands(directory / data.cFileName)) { tooLong = true; FindClose(find); return true; }
+            if (detail::tooLongForCommands(directory / data.cFileName)) { tooLong = directory / data.cFileName; FindClose(find); return true; }
             const bool folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
             if (folder) { ++target.contentFolders; pending.push_back(directory / data.cFileName); }
             else ++target.contentFiles;
@@ -285,9 +285,13 @@ DeletionPlan planDeletion(const std::vector<fs::path>& requested, std::stop_toke
     for (std::size_t i = 0; i < accepted.size(); ++i) {
         if (drop[i]) continue;
         auto target = accepted[i].target;
-        bool tooLong = false;
+        fs::path tooLong;
         if (target.kind == TargetKind::Folder && !target.link && !countContents(target, budget, cancel, tooLong)) return cancelled();
-        if (tooLong) { reject(target.path, PlanRejection::UnsupportedPath, "a path inside it is too long"); continue; }
+        if (!tooLong.empty()) { // the message is the path inside it, for the confirmation to name
+            const auto inside = tooLong.lexically_relative(target.path).u8string();
+            reject(target.path, PlanRejection::UnsupportedPath, std::string(inside.begin(), inside.end()));
+            continue;
+        }
         plan.targets.push_back(std::move(target));
     }
     if (cancel.stop_requested()) return cancelled();

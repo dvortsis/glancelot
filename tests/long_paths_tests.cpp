@@ -302,6 +302,14 @@ private slots:
         QCOMPARE(plan.targets.size(), std::size_t(0));
         QCOMPARE(plan.rejected.size(), std::size_t(1));
         QCOMPARE(int(plan.rejected[0].reason), int(PlanRejection::UnsupportedPath));
+        // The confirmation names the first such path.
+        int calls = 0;
+        FileOperationService trash(std::make_unique<CountingTrash>(&calls));
+        QSignalSpy ready(&trash, &FileOperationService::planReady);
+        trash.plan({album}, "folders");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
+        QCOMPARE(reasonOf(ready[0][1].toMap()), QString("pathInsideTooLong"));
+        QCOMPARE(QDir::fromNativeSeparators(ready[0][1].toMap()["rejected"].toList()[0].toMap()["message"].toString()), named(deep, 260).mid(album.size() + 1));
     }
     // A short path on a drive letter can stand for a long one, and then it needs nothing special.
     void driveLetterForALongFolder() {

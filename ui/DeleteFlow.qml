@@ -59,14 +59,16 @@ Item {
         }
         return text
     }
-    function rejectionText(reason) {
+    function rejectionText(reason, message) {
+        const inside = message && message.length > 90 ? message.slice(0, 40) + "…" + message.slice(-49) : message
         return ({ missing: "It no longer exists.",
                   root: "Drives and other top-level locations can't be moved to the " + trashName + ".",
                   duplicate: "It's inside another item that's already included.",
                   inaccessible: "It can't be read, or it's reached through a link.",
                   readOnlyVolume: "It's on a read-only drive.",
                   unsupportedPath: "A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again.",
-                  pathTooLong: "Its path, or one inside it, is too long for the " + trashName + ". Shorten the name of a folder above it, then try again.",
+                  pathTooLong: "Its path is too long for the " + trashName + ". Shorten the name of a folder above it, then try again.",
+                  pathInsideTooLong: "The path of “" + inside + "” in it is too long for the " + trashName + ". Shorten a folder name in that path, then try again.",
                   special: "It's a device or system file." })[reason] || "It can't be moved."
     }
     function outcomeText(outcome, message) {
@@ -332,7 +334,7 @@ Item {
                                 spacing: 0
                                 Layout.fillWidth: true
                                 Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                                Caption { text: flow.rejectionText(modelData.reason) }
+                                Caption { text: flow.rejectionText(modelData.reason, modelData.message) }
                             }
                         }
                         Caption { visible: flow.rejected.length > flow.shownNames; text: "and " + (flow.rejected.length - flow.shownNames) + " more" }
