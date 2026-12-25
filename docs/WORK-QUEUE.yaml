@@ -2221,7 +2221,8 @@ tasks:
     title: "One rule for every dialog (placement, first focus, footer order, Escape)"
     requirements: ["UX-11", "SYS-06"]
     owner: "lead"
-    state: "planned"
+    state: "implementing"
+    branch: claude/dialog-frame
     state_note: "Visual audit VIS-8: V2-04, V2-07, V2-15, V2-16, V2-22 (the extension-only name), V2-23, V2-25 (reports not yet published). V2-06 is in CONTRAST-AFTER-E6. Lands before C2, E4 and B8A, which add dialogs. Waits for SAFETY-02 and for B1 (PR 16), which rewrites the delete, rename and transfer dialogs. PR 25 also edits ui/UiDialog.qml; whichever lands second merges main. V2-15 and V2-25 were seen with posted input and need one check with a real keyboard. The five one-click resets ask first here; an Undo after a reset is E5-REQ's clause, which is with the user."
     depends: ["SAFETY-02", "B1"]
     wave: 2

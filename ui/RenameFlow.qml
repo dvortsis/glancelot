@@ -89,19 +89,22 @@ Item {
         renameFailure = ""
         renameValidation = mutationService.validateTargetName(renameParentDir, fileName, renameTargetPath)
         renameIsFolder = renameValidation.isFolder === true // a dot says nothing: folders have them, and files may not
-        const dot = renameIsFolder ? -1 : fileName.lastIndexOf(".")
         planPreview()
         renameDialog.open()
-
-        // Focus and select base name without extension for easy editing
-        Qt.callLater(() => {
-            renameField.forceActiveFocus()
-            if (dot > 0) {
-                renameField.select(0, dot)
-            } else {
-                renameField.selectAll()
-            }
-        })
+    }
+    // The name of a file without its extension is what a rename changes.
+    function selectBaseName() {
+        const dot = renameIsFolder ? -1 : renameField.text.lastIndexOf(".")
+        if (dot > 0) renameField.select(0, dot)
+        else renameField.selectAll()
+    }
+    // What the service says about the name, and one mistake it can't know: a photo whose name was deleted up to the extension
+    // would become a hidden file without a type. A file that had no name before its dot (".gitignore") may get another such name.
+    function validateRename(name) {
+        const result = mutationService.validateTargetName(renameParentDir, name, renameTargetPath)
+        if (result.valid && !renameIsFolder && renameInitialName.lastIndexOf(".") > 0 && /^\s*\.[^.]*$/.test(name))
+            return { valid: false, error: qsTr("Enter a name in front of the extension.") }
+        return result
     }
 
     function openNewFolder(parentDirectory) {
@@ -113,11 +116,6 @@ Item {
         newFolderField.text = suggested
         newFolderValidation = mutationService.validateTargetName(newFolderParentDir, suggested)
         newFolderDialog.open()
-
-        Qt.callLater(() => {
-            newFolderField.forceActiveFocus()
-            newFolderField.selectAll()
-        })
     }
 
     function planPreview() { renamePlanId = mutationService.planRename(renameTargetPath, renameField.text, renameScope) }
@@ -165,9 +163,11 @@ Item {
     // 1. Rename Dialog
     UiDialog {
         id: renameDialog
+        objectName: "renameDialog"
         title: root.renameIsFolder ? qsTr("Rename Folder") : qsTr("Rename File")
-        width: Math.min(480, host ? host.width - Theme.gapXl * 2 : 480)
-        anchors.centerIn: parent
+        message: root.renameIsFolder ? qsTr("Enter a new name for this folder:") : qsTr("Enter a new name for this file:")
+        initialFocus: renameField
+        onOpened: root.selectBaseName()
 
         onClosed: {
             previewDelay.stop()
@@ -178,13 +178,10 @@ Item {
             root.flowClosed()
         }
 
-        ColumnLayout {
-            spacing: Theme.gapMd
-            width: parent.width
-
+        contentItem: UiDialog.Body {
             Label {
                 textFormat: Text.PlainText
-                text: root.renameIsFolder ? qsTr("Enter a new name for this folder:") : qsTr("Enter a new name for this file:")
+                text: renameDialog.message
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
                 font.family: Theme.fontFamily
@@ -193,13 +190,14 @@ Item {
 
             UiTextField {
                 id: renameField
+                objectName: "renameField"
                 Layout.fillWidth: true
                 Accessible.name: root.renameIsFolder ? qsTr("New folder name") : qsTr("New file name")
                 readOnly: root.renameStranded
                 onTextChanged: {
                     root.renameFailure = ""
                     if (root.mutationService && root.renameParentDir.length > 0) {
-                        root.renameValidation = root.mutationService.validateTargetName(root.renameParentDir, text, root.renameTargetPath)
+                        root.renameValidation = root.validateRename(text)
                         previewDelay.restart()
                     }
                 }
@@ -258,49 +256,42 @@ Item {
                     Layout.fillWidth: true
                 }
             }
-
-            RowLayout {
-                spacing: Theme.gapSm
-                Layout.alignment: Qt.AlignRight
-                Layout.topMargin: Theme.gapSm
-
-                UiButton {
-                    objectName: "renameCancel"
-                    text: qsTr("Cancel")
-                    variant: "quiet"
-                    onClicked: renameDialog.close()
-                }
-
-                UiButton {
-                    objectName: "renameConfirm"
-                    text: qsTr("Rename")
-                    variant: "primary"
-                    enabled: root.renameAllowed
-                    onClicked: root.executeRename()
-                }
-            }
         }
+        actions: [
+            UiButton {
+                objectName: "renameCancel"
+                text: qsTr("Cancel")
+                variant: "outline"
+                onClicked: renameDialog.close()
+            },
+            UiButton {
+                objectName: "renameConfirm"
+                text: qsTr("Rename")
+                variant: "primary"
+                enabled: root.renameAllowed
+                onClicked: root.executeRename()
+            }
+        ]
     }
 
     // 2. New Folder Dialog
     UiDialog {
         id: newFolderDialog
+        objectName: "newFolderDialog"
         title: qsTr("Create New Folder")
-        width: Math.min(480, host ? host.width - Theme.gapXl * 2 : 480)
-        anchors.centerIn: parent
+        message: qsTr("Enter a name for the new folder:")
+        initialFocus: newFolderField
+        onOpened: newFolderField.selectAll()
 
         onClosed: {
             root.newFolderParentDir = ""
             root.flowClosed()
         }
 
-        ColumnLayout {
-            spacing: Theme.gapMd
-            width: parent.width
-
+        contentItem: UiDialog.Body {
             Label {
                 textFormat: Text.PlainText
-                text: qsTr("Enter a name for the new folder:")
+                text: newFolderDialog.message
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
                 font.family: Theme.fontFamily
@@ -309,6 +300,7 @@ Item {
 
             UiTextField {
                 id: newFolderField
+                objectName: "newFolderField"
                 Layout.fillWidth: true
                 Accessible.name: qsTr("Name for the new folder")
                 onTextChanged: {
@@ -341,26 +333,22 @@ Item {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
-
-            RowLayout {
-                spacing: Theme.gapSm
-                Layout.alignment: Qt.AlignRight
-                Layout.topMargin: Theme.gapSm
-
-                UiButton {
-                    text: qsTr("Cancel")
-                    variant: "quiet"
-                    onClicked: newFolderDialog.close()
-                }
-
-                UiButton {
-                    text: qsTr("Create")
-                    variant: "primary"
-                    enabled: root.newFolderValidation.valid
-                    onClicked: root.executeCreateFolder()
-                }
-            }
         }
+        actions: [
+            UiButton {
+                objectName: "newFolderCancel"
+                text: qsTr("Cancel")
+                variant: "outline"
+                onClicked: newFolderDialog.close()
+            },
+            UiButton {
+                objectName: "newFolderConfirm"
+                text: qsTr("Create")
+                variant: "primary"
+                enabled: root.newFolderValidation.valid
+                onClicked: root.executeCreateFolder()
+            }
+        ]
     }
 }
 

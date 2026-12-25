@@ -205,19 +205,25 @@ UiDialog {
                         UiButton { text: qsTr("Delete preset"); enabled: presetChoice.currentIndex >= 0; onClicked: customization.deletePreset(presetChoice.currentValue) }
                     }
                     Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; objectName: "monitorPresetScope"; text: qsTr("Saved for this window only. Workspace presets include pane placement and lock state; pane layout presets in Settings are saved for every window. Images are never stored in presets. Applying a preset does not automatically enable output."); color: Theme.muted }
-                    UiButton { text: qsTr("Reset monitor preferences…"); onClicked: resetConfirm.open() }
+                    UiButton { objectName: "monitorReset"; text: qsTr("Reset monitor preferences…"); onClicked: resetConfirm.open() }
                 }
             }
         }
         UiButton { objectName: "monitorRecover"; text: qsTr("Recover all panes to controller"); Layout.fillWidth: true; onClicked: host.invoke("monitor-recover") }
     }
     UiDialog {
-        id: resetConfirm; title: qsTr("Reset monitor preferences?"); anchors.centerIn: parent
-        width: Math.min(440,dialog.width-Theme.gapLg)
-        contentItem: ColumnLayout {
-            Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("This removes this slot’s monitor presets, re-docks panes and clears their layout locks. Original images and other slots are unchanged."); color: Theme.text }
-            UiButton { text: qsTr("Reset preferences"); onClicked: { customization.resetPreferences(); resetConfirm.close() } }
-            UiButton { text: qsTr("Cancel"); onClicked: resetConfirm.close() }
+        id: resetConfirm
+        objectName: "monitorResetConfirmation"
+        title: qsTr("Reset monitor preferences?")
+        message: qsTr("This removes this slot’s monitor presets, re-docks panes and clears their layout locks. Original images and other slots are unchanged.")
+        preferredWidth: 440
+        initialFocus: resetCancel
+        contentItem: UiDialog.Body {
+            Label { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; lineHeight: 1.4; text: resetConfirm.message; font.pixelSize: Theme.textBody; color: Theme.text }
         }
+        actions: [
+            UiButton { id: resetCancel; objectName: "monitorResetCancel"; variant: "outline"; text: qsTr("Cancel"); onClicked: resetConfirm.close() },
+            UiButton { objectName: "monitorResetConfirm"; variant: "danger"; ignoreKeyRepeat: true; text: qsTr("Reset preferences"); onClicked: { customization.resetPreferences(); resetConfirm.close() } }
+        ]
     }
 }

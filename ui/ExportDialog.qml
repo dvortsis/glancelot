@@ -23,6 +23,7 @@ Item {
     property string rootFolder: ""
     property var summary: null
     property int done: 0
+    property real exportPressedAt: -Infinity // the time stamp of the press on Export
     property int total: 0
     property bool stopping: false
     property var result: null
@@ -56,6 +57,8 @@ Item {
     function number(n) { return Number(n).toLocaleString(Qt.locale(), "f", 0) }
     function itemsText(n) { return n === 1 ? qsTr("1 item") : qsTr("%1 items").arg(number(n)) }
     function leaf(path) { return String(path).replace(/[\\/]+$/, "").split(/[\\/]/).pop() }
+    // A question has to fit above its buttons in the smallest window, whatever the file is called.
+    function shortName(name) { return name.length > 80 ? name.slice(0, 50) + "…" + name.slice(-25) : name }
     function parentFolder(path) {
         const text = String(path)
         const cut = Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\"))
@@ -77,6 +80,7 @@ Item {
         if (!paths || paths.length === 0) { notice(qsTr("Select items in the grid to export them.")); return }
         if (destinationField.text.length === 0) destinationField.text = joined(service.defaultFolder(), csv ? "selection.csv" : "selection.txt")
         rootFolder = folder || parentFolder(paths[0])
+        exportPressedAt = -Infinity
         useTargets(paths)
         dialog.open()
     }
@@ -109,10 +113,10 @@ Item {
         if (id === 0) return
         jobId = id
         phase = "running"
-        stopButton.forceActiveFocus(Qt.TabFocusReason)
+        dialog.focusWithRing(stopButton)
     }
     function focusDestination() {
-        destinationField.forceActiveFocus(Qt.TabFocusReason)
+        dialog.focusWithRing(destinationField)
         const name = leaf(destinationField.text)
         const dot = name.lastIndexOf(".")
         const end = destinationField.text.length - (dot > 0 ? name.length - dot : 0)
@@ -126,16 +130,16 @@ Item {
         case "nothingToExport":
             result = outcome
             phase = "done"
-            doneButton.forceActiveFocus(Qt.TabFocusReason)
+            dialog.focusWithRing(doneButton)
             return
         case "cancelled":
             statusText = qsTr("Export cancelled. Nothing was written.")
-            cancelButton.forceActiveFocus(Qt.TabFocusReason)
+            dialog.focusWithRing(cancelButton)
             return
         case "destinationExists":
             result = outcome
             phase = "replace"
-            keepButton.forceActiveFocus(Qt.TabFocusReason)
+            dialog.focusWithRing(keepButton)
             return
         case "destinationEmpty": showError(qsTr("Enter where to save the file.")); break
         case "destinationRelative": showError(qsTr("Enter a full path, including the folder.")); break
@@ -196,14 +200,13 @@ Item {
     UiDialog {
         id: dialog
         objectName: "exportDialog"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(560, (parent ? parent.width : 560) - 2 * Theme.gapLg)
-        // The whole dialog stays inside the window; the form scrolls when space is short.
-        readonly property real maximumBody: (parent ? parent.height : 600) - 2 * Theme.gapLg - topPadding - bottomPadding - implicitHeaderHeight - Theme.controlHeight - Theme.gapLg - 8 - (footer.visible ? footer.implicitHeight + Theme.gapLg : 0)
+        preferredWidth: 560
         title: flow.phase === "done" ? qsTr("Export finished") : qsTr("Export selection")
-        closePolicy: flow.phase === "running" || flow.phase === "replace" ? Popup.NoAutoClose : Popup.CloseOnEscape
+        // Escape cancels a running export and answers the replace question with no.
+        escapeAction: flow.phase === "running" || flow.phase === "replace" ? flow.cancelOrBack : null
         closable: flow.phase !== "running" // a running export is cancelled, never dismissed
+        initialFocus: destinationField
+        body: details
         onOpened: flow.focusDestination()
         onClosed: {
             if (flow.phase === "checking") service.cancel()
@@ -211,265 +214,251 @@ Item {
             flow.phase = ""
             flow.flowClosed()
         }
-        ColumnLayout {
-            anchors.fill: parent
+        contentItem: ColumnLayout {
             spacing: Theme.gapLg
-            // Escape cancels a running export and backs out of the replace question. Elsewhere the dialog handles it.
-            Keys.onEscapePressed: event => {
-                if (flow.phase === "running" || flow.phase === "replace") { flow.cancelOrBack(); event.accepted = true }
-                else event.accepted = false
-            }
-            ScrollView {
+            UiDialog.Body {
                 id: details
+                spacing: Theme.gapLg
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(body.implicitHeight, Math.max(Theme.rowHeight * 2, dialog.maximumBody))
-                contentWidth: availableWidth
-                clip: true
-                ScrollBar.vertical: UiScrollBar {}
-                ColumnLayout {
-                    id: body
-                    width: details.availableWidth
-                    spacing: Theme.gapLg
+                Layout.fillHeight: true
 
-                    // What will be exported, or the result once it has been.
+                // What will be exported, or the result once it has been.
+                ColumnLayout {
+                    visible: flow.phase !== "done"
+                    spacing: Theme.gapXs
+                    Layout.fillWidth: true
+                    RowLayout {
+                        objectName: "exportChecking"
+                        visible: flow.phase === "checking"
+                        spacing: Theme.gapSm
+                        UiIcon { name: "spinner"; color: Theme.muted }
+                        Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                    }
+                    Label {
+                        textFormat: Text.PlainText
+                        objectName: "exportSummary"
+                        visible: flow.summary !== null && flow.phase !== "checking"
+                        text: {
+                            const s = flow.summary
+                            if (!s) return ""
+                            if (s.status === "tooMany") return qsTr("%1 items is more than can be exported at once. The limit is %2.").arg(flow.number(s.total)).arg(flow.number(s.maxItems))
+                            const count = s.files + s.folders
+                            if (count === 0) return qsTr("None of the selected items can be exported.")
+                            if (s.folders === 0) return count === 1 ? qsTr("1 file to export") : qsTr("%1 files to export").arg(flow.number(count))
+                            if (s.files === 0) return count === 1 ? qsTr("1 folder to export") : qsTr("%1 folders to export").arg(flow.number(count))
+                            return qsTr("%1 to export").arg(flow.itemsText(count))
+                        }
+                        color: Theme.text
+                        font.pixelSize: Theme.textBody
+                        font.features: { "tnum": 1 }
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    Caption {
+                        objectName: "exportUnavailable"
+                        visible: flow.summary !== null && flow.phase !== "checking" && flow.summary.unavailable > 0
+                        text: flow.summary ? (flow.summary.unavailable === 1 ? qsTr("1 selected item can't be included, because it's missing or its name can't be written as text.")
+                                                                             : qsTr("%1 selected items can't be included, because they're missing or their names can't be written as text.").arg(flow.number(flow.summary.unavailable))) : ""
+                    }
+                }
+
+                // The selection moved behind the dialog: what was captured stays, and switching is explicit.
+                ColumnLayout {
+                    objectName: "exportSelectionChanged"
+                    visible: flow.selectionMoved && flow.phase !== "done"
+                    spacing: Theme.gapSm
+                    Layout.fillWidth: true
+                    Caption {
+                        objectName: "exportSelectionNote"
+                        text: flow.currentPaths.length === 0
+                              ? qsTr("The selection is now empty. This export still uses the %1 you started with.").arg(flow.itemsText(flow.capturedPaths.length))
+                              : flow.fill(qsTr("The selection is now %1. This export still uses the %2 you started with."), [flow.itemsText(flow.currentPaths.length), flow.itemsText(flow.capturedPaths.length)])
+                        Accessible.role: Accessible.AlertMessage
+                        Accessible.name: text
+                    }
+                    UiButton {
+                        objectName: "exportUseCurrent"
+                        visible: flow.currentPaths.length > 0
+                        enabled: flow.phase === "ready"
+                        variant: "outline"
+                        text: qsTr("Use the current selection")
+                        Layout.maximumWidth: implicitWidth
+                        onClicked: flow.useTargets(flow.currentPaths)
+                    }
+                }
+
+                // The form stays visible, and disabled, while the export runs, so the dialog doesn't jump.
+                GridLayout {
+                    visible: flow.phase !== "done"
+                    enabled: flow.phase === "ready" || flow.phase === "checking"
+                    columns: details.availableWidth >= 440 ? 2 : 1
+                    columnSpacing: Theme.gapMd
+                    rowSpacing: Theme.gapMd
+                    Layout.fillWidth: true
                     ColumnLayout {
-                        visible: flow.phase !== "done"
                         spacing: Theme.gapXs
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        FieldLabel { text: qsTr("File type") }
+                        UiComboBox {
+                            id: formatBox
+                            objectName: "exportFormat"
+                            implicitWidth: 120
+                            Layout.fillWidth: true
+                            model: [qsTr("CSV spreadsheet"), qsTr("Plain text path list")]
+                            Accessible.name: qsTr("File type")
+                            onActivated: index => flow.setFormat(index === 0)
+                        }
+                    }
+                    ColumnLayout {
+                        spacing: Theme.gapXs
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        FieldLabel { text: qsTr("Paths") }
+                        UiComboBox {
+                            id: pathsBox
+                            objectName: "exportPaths"
+                            implicitWidth: 120
+                            Layout.fillWidth: true
+                            model: [qsTr("Full paths"), qsTr("Relative to “%1”").arg(flow.leaf(flow.rootFolder))]
+                            Accessible.name: qsTr("Paths")
+                        }
+                    }
+                    ColumnLayout {
+                        spacing: Theme.gapXs
+                        Layout.columnSpan: parent.columns
+                        Layout.fillWidth: true
+                        FieldLabel { text: qsTr("Save to") }
                         RowLayout {
-                            objectName: "exportChecking"
-                            visible: flow.phase === "checking"
                             spacing: Theme.gapSm
-                            UiIcon { name: "spinner"; color: Theme.muted }
-                            Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                            Layout.fillWidth: true
+                            UiTextField {
+                                id: destinationField
+                                objectName: "exportDestination"
+                                Layout.fillWidth: true
+                                Accessible.name: qsTr("Save to")
+                                Accessible.description: flow.errorText
+                                onTextEdited: flow.clearMessages()
+                                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) flow.startExport(false) }
+                                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) flow.startExport(false) }
+                            }
+                            UiButton {
+                                objectName: "exportBrowse"
+                                variant: "outline"
+                                text: qsTr("Browse…")
+                                onClicked: {
+                                    const folder = flow.parentFolder(destinationField.text)
+                                    if (folder.length) saveDialog.currentFolder = service.folderUrl(folder)
+                                    saveDialog.open()
+                                }
+                            }
                         }
+                        RowLayout {
+                            objectName: "exportError"
+                            visible: flow.errorText.length > 0
+                            spacing: Theme.gapSm
+                            Layout.fillWidth: true
+                            Layout.topMargin: Theme.gapXxs
+                            UiIcon { name: "alert"; color: Theme.danger; Layout.alignment: Qt.AlignTop; Layout.topMargin: Theme.gapXxs }
+                            ColumnLayout {
+                                spacing: Theme.gapXxs
+                                Layout.fillWidth: true
+                                Label {
+                                    textFormat: Text.PlainText
+                                    objectName: "exportErrorText"
+                                    text: flow.errorText
+                                    color: Theme.danger
+                                    font.pixelSize: Theme.textSmall
+                                    wrapMode: Text.Wrap
+                                    lineHeight: 1.4
+                                    Layout.fillWidth: true
+                                    Accessible.role: Accessible.AlertMessage
+                                    Accessible.name: text
+                                }
+                                Caption {
+                                    objectName: "exportErrorDetail"
+                                    visible: flow.errorDetail.length > 0
+                                    text: flow.errorDetail
+                                }
+                            }
+                        }
+                    }
+                    UiSwitch {
+                        id: formulaSwitch
+                        objectName: "exportFormulas"
+                        visible: flow.csv
+                        checked: true
+                        text: qsTr("Protect against spreadsheet formulas")
+                        description: qsTr("Adds an apostrophe in front of values that start with =, +, - or @, so a spreadsheet shows them as text and doesn't run them.")
+                        Layout.columnSpan: parent.columns
+                        Layout.fillWidth: true
+                    }
+                }
+
+                // The result.
+                ColumnLayout {
+                    objectName: "exportResult"
+                    visible: flow.phase === "done"
+                    spacing: Theme.gapSm
+                    Layout.fillWidth: true
+                    Label {
+                        textFormat: Text.PlainText
+                        objectName: "exportResultText"
+                        text: {
+                            if (!flow.result) return ""
+                            const name = flow.leaf(flow.result.destination)
+                            if (flow.result.status === "nothingToExport")
+                                return flow.result.replacing ? qsTr("Nothing could be exported, so “%1” was not changed.").arg(name)
+                                                             : qsTr("Nothing could be exported, so “%1” was not created.").arg(name)
+                            return flow.fill(qsTr("Exported %1 to “%2”."), [flow.itemsText(flow.result.written), name])
+                        }
+                        color: Theme.text
+                        font.pixelSize: Theme.textBody
+                        font.features: { "tnum": 1 }
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        Accessible.role: Accessible.AlertMessage
+                        Accessible.name: text
+                    }
+                    Caption {
+                        objectName: "exportResultPath"
+                        visible: !flow.nothingExported
+                        text: flow.result ? flow.result.destination : ""
+                        wrapMode: Text.WrapAnywhere
+                    }
+                    ColumnLayout { // items left out, each with its reason
+                        objectName: "exportSkipped"
+                        visible: flow.result !== null && flow.result.skippedCount > 0
+                        spacing: Theme.gapXs
+                        Layout.fillWidth: true
+                        Layout.topMargin: Theme.gapSm
                         Label {
                             textFormat: Text.PlainText
-                            objectName: "exportSummary"
-                            visible: flow.summary !== null && flow.phase !== "checking"
-                            text: {
-                                const s = flow.summary
-                                if (!s) return ""
-                                if (s.status === "tooMany") return qsTr("%1 items is more than can be exported at once. The limit is %2.").arg(flow.number(s.total)).arg(flow.number(s.maxItems))
-                                const count = s.files + s.folders
-                                if (count === 0) return qsTr("None of the selected items can be exported.")
-                                if (s.folders === 0) return count === 1 ? qsTr("1 file to export") : qsTr("%1 files to export").arg(flow.number(count))
-                                if (s.files === 0) return count === 1 ? qsTr("1 folder to export") : qsTr("%1 folders to export").arg(flow.number(count))
-                                return qsTr("%1 to export").arg(flow.itemsText(count))
-                            }
+                            objectName: "exportSkippedTitle"
+                            text: flow.result ? qsTr("Left out (%1):").arg(flow.number(flow.result.skippedCount)) : ""
                             color: Theme.text
-                            font.pixelSize: Theme.textBody
-                            font.features: { "tnum": 1 }
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
+                            font.pixelSize: Theme.textSmall
+                            font.weight: Font.DemiBold
+                        }
+                        Repeater {
+                            model: flow.result ? flow.result.skipped.slice(0, flow.shownNames) : []
+                            delegate: ColumnLayout {
+                                required property var modelData
+                                spacing: 0
+                                Layout.fillWidth: true
+                                Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                                Caption { objectName: "exportSkipReason"; text: flow.reasonText(modelData.reason) }
+                            }
                         }
                         Caption {
-                            objectName: "exportUnavailable"
-                            visible: flow.summary !== null && flow.phase !== "checking" && flow.summary.unavailable > 0
-                            text: flow.summary ? (flow.summary.unavailable === 1 ? qsTr("1 selected item can't be included, because it's missing or its name can't be written as text.")
-                                                                                 : qsTr("%1 selected items can't be included, because they're missing or their names can't be written as text.").arg(flow.number(flow.summary.unavailable))) : ""
-                        }
-                    }
-
-                    // The selection moved behind the dialog: what was captured stays, and switching is explicit.
-                    ColumnLayout {
-                        objectName: "exportSelectionChanged"
-                        visible: flow.selectionMoved && flow.phase !== "done"
-                        spacing: Theme.gapSm
-                        Layout.fillWidth: true
-                        Caption {
-                            objectName: "exportSelectionNote"
-                            text: flow.currentPaths.length === 0
-                                  ? qsTr("The selection is now empty. This export still uses the %1 you started with.").arg(flow.itemsText(flow.capturedPaths.length))
-                                  : flow.fill(qsTr("The selection is now %1. This export still uses the %2 you started with."), [flow.itemsText(flow.currentPaths.length), flow.itemsText(flow.capturedPaths.length)])
-                            Accessible.role: Accessible.AlertMessage
-                            Accessible.name: text
-                        }
-                        UiButton {
-                            objectName: "exportUseCurrent"
-                            visible: flow.currentPaths.length > 0
-                            enabled: flow.phase === "ready"
-                            variant: "outline"
-                            text: qsTr("Use the current selection")
-                            Layout.maximumWidth: implicitWidth
-                            onClicked: flow.useTargets(flow.currentPaths)
-                        }
-                    }
-
-                    // The form stays visible, and disabled, while the export runs, so the dialog doesn't jump.
-                    GridLayout {
-                        visible: flow.phase !== "done"
-                        enabled: flow.phase === "ready" || flow.phase === "checking"
-                        columns: body.width >= 440 ? 2 : 1
-                        columnSpacing: Theme.gapMd
-                        rowSpacing: Theme.gapMd
-                        Layout.fillWidth: true
-                        ColumnLayout {
-                            spacing: Theme.gapXs
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            FieldLabel { text: qsTr("File type") }
-                            UiComboBox {
-                                id: formatBox
-                                objectName: "exportFormat"
-                                implicitWidth: 120
-                                Layout.fillWidth: true
-                                model: [qsTr("CSV spreadsheet"), qsTr("Plain text path list")]
-                                Accessible.name: qsTr("File type")
-                                onActivated: index => flow.setFormat(index === 0)
-                            }
-                        }
-                        ColumnLayout {
-                            spacing: Theme.gapXs
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            FieldLabel { text: qsTr("Paths") }
-                            UiComboBox {
-                                id: pathsBox
-                                objectName: "exportPaths"
-                                implicitWidth: 120
-                                Layout.fillWidth: true
-                                model: [qsTr("Full paths"), qsTr("Relative to “%1”").arg(flow.leaf(flow.rootFolder))]
-                                Accessible.name: qsTr("Paths")
-                            }
-                        }
-                        ColumnLayout {
-                            spacing: Theme.gapXs
-                            Layout.columnSpan: parent.columns
-                            Layout.fillWidth: true
-                            FieldLabel { text: qsTr("Save to") }
-                            RowLayout {
-                                spacing: Theme.gapSm
-                                Layout.fillWidth: true
-                                UiTextField {
-                                    id: destinationField
-                                    objectName: "exportDestination"
-                                    Layout.fillWidth: true
-                                    Accessible.name: qsTr("Save to")
-                                    Accessible.description: flow.errorText
-                                    onTextEdited: flow.clearMessages()
-                                    Keys.onReturnPressed: flow.startExport(false)
-                                    Keys.onEnterPressed: flow.startExport(false)
-                                }
-                                UiButton {
-                                    objectName: "exportBrowse"
-                                    variant: "outline"
-                                    text: qsTr("Browse…")
-                                    onClicked: {
-                                        const folder = flow.parentFolder(destinationField.text)
-                                        if (folder.length) saveDialog.currentFolder = service.folderUrl(folder)
-                                        saveDialog.open()
-                                    }
-                                }
-                            }
-                            RowLayout {
-                                objectName: "exportError"
-                                visible: flow.errorText.length > 0
-                                spacing: Theme.gapSm
-                                Layout.fillWidth: true
-                                Layout.topMargin: Theme.gapXxs
-                                UiIcon { name: "alert"; color: Theme.danger; Layout.alignment: Qt.AlignTop; Layout.topMargin: Theme.gapXxs }
-                                ColumnLayout {
-                                    spacing: Theme.gapXxs
-                                    Layout.fillWidth: true
-                                    Label {
-                                        textFormat: Text.PlainText
-                                        objectName: "exportErrorText"
-                                        text: flow.errorText
-                                        color: Theme.danger
-                                        font.pixelSize: Theme.textSmall
-                                        wrapMode: Text.Wrap
-                                        lineHeight: 1.4
-                                        Layout.fillWidth: true
-                                        Accessible.role: Accessible.AlertMessage
-                                        Accessible.name: text
-                                    }
-                                    Caption {
-                                        objectName: "exportErrorDetail"
-                                        visible: flow.errorDetail.length > 0
-                                        text: flow.errorDetail
-                                    }
-                                }
-                            }
-                        }
-                        UiSwitch {
-                            id: formulaSwitch
-                            objectName: "exportFormulas"
-                            visible: flow.csv
-                            checked: true
-                            text: qsTr("Protect against spreadsheet formulas")
-                            description: qsTr("Adds an apostrophe in front of values that start with =, +, - or @, so a spreadsheet shows them as text and doesn't run them.")
-                            Layout.columnSpan: parent.columns
-                            Layout.fillWidth: true
-                        }
-                    }
-
-                    // The result.
-                    ColumnLayout {
-                        objectName: "exportResult"
-                        visible: flow.phase === "done"
-                        spacing: Theme.gapSm
-                        Layout.fillWidth: true
-                        Label {
-                            textFormat: Text.PlainText
-                            objectName: "exportResultText"
-                            text: {
-                                if (!flow.result) return ""
-                                const name = flow.leaf(flow.result.destination)
-                                if (flow.result.status === "nothingToExport")
-                                    return flow.result.replacing ? qsTr("Nothing could be exported, so “%1” was not changed.").arg(name)
-                                                                 : qsTr("Nothing could be exported, so “%1” was not created.").arg(name)
-                                return flow.fill(qsTr("Exported %1 to “%2”."), [flow.itemsText(flow.result.written), name])
-                            }
-                            color: Theme.text
-                            font.pixelSize: Theme.textBody
-                            font.features: { "tnum": 1 }
-                            wrapMode: Text.Wrap
-                            Layout.fillWidth: true
-                            Accessible.role: Accessible.AlertMessage
-                            Accessible.name: text
-                        }
-                        Caption {
-                            objectName: "exportResultPath"
-                            visible: !flow.nothingExported
-                            text: flow.result ? flow.result.destination : ""
-                            wrapMode: Text.WrapAnywhere
-                        }
-                        ColumnLayout { // items left out, each with its reason
-                            objectName: "exportSkipped"
-                            visible: flow.result !== null && flow.result.skippedCount > 0
-                            spacing: Theme.gapXs
-                            Layout.fillWidth: true
-                            Layout.topMargin: Theme.gapSm
-                            Label {
-                                textFormat: Text.PlainText
-                                objectName: "exportSkippedTitle"
-                                text: flow.result ? qsTr("Left out (%1):").arg(flow.number(flow.result.skippedCount)) : ""
-                                color: Theme.text
-                                font.pixelSize: Theme.textSmall
-                                font.weight: Font.DemiBold
-                            }
-                            Repeater {
-                                model: flow.result ? flow.result.skipped.slice(0, flow.shownNames) : []
-                                delegate: ColumnLayout {
-                                    required property var modelData
-                                    spacing: 0
-                                    Layout.fillWidth: true
-                                    Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                                    Caption { objectName: "exportSkipReason"; text: flow.reasonText(modelData.reason) }
-                                }
-                            }
-                            Caption {
-                                visible: flow.result !== null && flow.result.skippedCount > flow.shownNames
-                                text: flow.result ? qsTr("and %1 more").arg(flow.number(flow.result.skippedCount - flow.shownNames)) : ""
-                            }
+                            visible: flow.result !== null && flow.result.skippedCount > flow.shownNames
+                            text: flow.result ? qsTr("and %1 more").arg(flow.number(flow.result.skippedCount - flow.shownNames)) : ""
                         }
                     }
                 }
             }
             // Outside the scrolled form, so progress and the replace question are never below the fold in a short window.
             ColumnLayout {
-                id: footer
                 visible: flow.statusText.length > 0 || flow.phase === "running" || flow.phase === "replace"
                 spacing: Theme.gapSm
                 Layout.fillWidth: true
@@ -514,7 +503,7 @@ Item {
                     textFormat: Text.PlainText
                     objectName: "exportReplaceQuestion"
                     visible: flow.phase === "replace"
-                    text: flow.result ? qsTr("“%1” already exists. Replace it with this export?").arg(flow.leaf(flow.result.destination)) : ""
+                    text: flow.result ? qsTr("“%1” already exists. Replace it with this export?").arg(flow.shortName(flow.leaf(flow.result.destination))) : ""
                     color: Theme.text
                     font.pixelSize: Theme.textBody
                     wrapMode: Text.Wrap
@@ -523,69 +512,79 @@ Item {
                     Accessible.name: text
                 }
             }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.gapSm
-                Item { Layout.fillWidth: true }
-                UiButton {
-                    objectName: "exportReveal"
-                    visible: flow.phase === "done" && !flow.nothingExported
-                    variant: "outline"
-                    text: qsTr("Show in folder")
-                    onClicked: viewer.revealInFileManager(flow.result.destination)
-                }
-                UiButton {
-                    id: doneButton
-                    objectName: "exportDone"
-                    visible: flow.phase === "done"
-                    variant: "primary"
-                    text: qsTr("Done")
-                    onClicked: dialog.close()
-                }
-                // Replace is not in the trailing slot that Export just occupied, so a double-click on Export can't confirm it.
-                UiButton {
-                    objectName: "exportReplace"
-                    visible: flow.phase === "replace"
-                    variant: "danger"
-                    ignoreKeyRepeat: true
-                    text: qsTr("Replace")
-                    onClicked: flow.startExport(true)
-                }
-                UiButton {
-                    id: keepButton
-                    objectName: "exportKeep"
-                    visible: flow.phase === "replace"
-                    variant: "outline"
-                    text: qsTr("Keep the file")
-                    onClicked: flow.cancelOrBack()
-                }
-                UiButton {
-                    id: stopButton
-                    objectName: "exportStop"
-                    visible: flow.phase === "running"
-                    variant: "outline"
-                    text: flow.stopping ? qsTr("Stopping…") : qsTr("Cancel export")
-                    enabled: !flow.stopping
-                    onClicked: flow.cancelOrBack()
-                }
-                UiButton {
-                    id: cancelButton
-                    objectName: "exportCancel"
-                    visible: flow.phase === "checking" || flow.phase === "ready"
-                    variant: "outline"
-                    text: qsTr("Cancel")
-                    onClicked: dialog.close()
-                }
-                UiButton {
-                    objectName: "exportStart"
-                    visible: flow.phase === "checking" || flow.phase === "ready"
-                    variant: "primary"
-                    text: qsTr("Export")
-                    enabled: flow.usable
-                    onClicked: flow.startExport(false)
-                }
-            }
         }
+        actions: [
+            UiButton {
+                objectName: "exportReveal"
+                visible: flow.phase === "done" && !flow.nothingExported
+                variant: "outline"
+                text: qsTr("Show in folder")
+                onClicked: viewer.revealInFileManager(flow.result.destination)
+            },
+            UiButton {
+                id: doneButton
+                objectName: "exportDone"
+                visible: flow.phase === "done"
+                variant: "primary"
+                text: qsTr("Done")
+                onClicked: dialog.close()
+            },
+            UiButton {
+                id: keepButton
+                objectName: "exportKeep"
+                visible: flow.phase === "replace"
+                variant: "outline"
+                ignoreKeyRepeat: true // a held Enter that started the export leaves the question open
+                text: qsTr("Keep the file")
+                onClicked: flow.cancelOrBack()
+            },
+            UiButton {
+                objectName: "exportReplace"
+                visible: flow.phase === "replace"
+                variant: "danger"
+                ignoreKeyRepeat: true
+                text: qsTr("Replace")
+                // It appears where Export was. A press that belongs to the click or tap on Export (the second of a double-click, by
+                // the times of the events themselves) must not answer for the user, and neither must the next one of such a row.
+                property bool belongsToExport: false
+                TapHandler {
+                    onGrabChanged: (transition, point) => {
+                        if (transition !== PointerDevice.GrabPassive) return
+                        parent.belongsToExport = point.timestamp - flow.exportPressedAt < Application.styleHints.mouseDoubleClickInterval
+                        if (parent.belongsToExport) flow.exportPressedAt = point.timestamp
+                    }
+                }
+                onCanceled: belongsToExport = false
+                onClicked: { if (belongsToExport) belongsToExport = false; else flow.startExport(true) }
+            },
+            UiButton {
+                id: stopButton
+                objectName: "exportStop"
+                visible: flow.phase === "running"
+                variant: "outline"
+                text: flow.stopping ? qsTr("Stopping…") : qsTr("Cancel export")
+                enabled: !flow.stopping
+                onClicked: flow.cancelOrBack()
+            },
+            UiButton {
+                id: cancelButton
+                objectName: "exportCancel"
+                visible: flow.phase === "checking" || flow.phase === "ready"
+                variant: "outline"
+                text: qsTr("Cancel")
+                onClicked: dialog.close()
+            },
+            UiButton {
+                objectName: "exportStart"
+                visible: flow.phase === "checking" || flow.phase === "ready"
+                variant: "primary"
+                text: qsTr("Export")
+                enabled: flow.usable
+                ignoreKeyRepeat: true
+                TapHandler { onGrabChanged: (transition, point) => { if (transition === PointerDevice.GrabPassive) flow.exportPressedAt = point.timestamp } }
+                onClicked: flow.startExport(false)
+            }
+        ]
     }
 
     FileDialog {
