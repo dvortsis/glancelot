@@ -441,6 +441,7 @@ bool fillFromPass(FolderPass& pass, bool resumed, const std::vector<fs::path>& f
             if (!keys) {
                 if (reads >= limits->folderFiles || (deadline && Clock::now() >= *deadline) || !turn.take(path, cancel, deadline)) {
                     if (cancel.stop_requested()) return true;
+                    turn.end(); // the budget is over, and the rest only takes what is known
                     record = &(pass.files[name] = {.size = listed.size, .modified = listed.modified, .unread = true});
                 } else {
                     ++reads;
