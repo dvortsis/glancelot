@@ -325,6 +325,7 @@ private slots:
         QStringList members;
         for (const auto& planned : asset.included) members << shown(planned.member.path);
         QCOMPARE(members, QStringList({folder + "/b.cr3", folder + "/b.xmp"}));
+        QVERIFY(assets::detail::activeLookupBackend().snapshot(native(folder + "/b.xmp"))); // how a companion from a listing is checked again
         QVERIFY(assets::detail::occupiedOnDisk(folder + "/b.xmp"));
         QVERIFY(!assets::detail::occupiedOnDisk(folder + "/c.xmp"));
     }
@@ -457,7 +458,7 @@ private slots:
         QTest::addColumn<int>("what");
         QTest::newRow("before it starts") << int(Rewritten);
         QTest::newRow("before it is opened") << int(RewrittenLate);
-        QTest::newRow("another file of the same size and time") << int(Swapped);
+        QTest::newRow("another file of the same size and time, before it is opened") << int(Swapped);
         QTest::newRow("after the first look, with the same size and time") << int(EditedLate);
     }
     void copyingOutAChangedFile() {
@@ -477,8 +478,8 @@ private slots:
             const bool sameLooks = what == Swapped || what == EditedLate;
             done = pathtest::write(photo, sameLooks ? "two" : "another one") && (!sameLooks || pathtest::changedAt(photo, &*time));
         };
-        if (what == RewrittenLate || what == EditedLate) copy_safety::setFaultHookForTesting([&](copy_safety::FaultPoint point, const QString& path, qint64) {
-            // The file's state is read first, then its folder's.
+        if (what != Rewritten) copy_safety::setFaultHookForTesting([&](copy_safety::FaultPoint point, const QString& path, qint64) {
+            // After the check at the start of the item: the file's state is read first, then its folder's.
             if (!done && point == copy_safety::FaultPoint::ReadState && path == (what == EditedLate ? root.path("trip.") : photo)) change();
             return false;
         });
