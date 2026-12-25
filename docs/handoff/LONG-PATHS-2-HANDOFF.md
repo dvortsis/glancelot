@@ -10,11 +10,11 @@
 
 - **Photos at very long paths open like any other**, up to the 32,000 characters Windows allows a program's arguments: image, thumbnails, details, animation, RAW preview, folder list, tree and navigation. `systemPath()` gives the `\\?\` form from 240 characters on. As before it goes into the system call only.
 - **One path is still too long:** the decoder can't be started with it. The status says "The path of this photo is too long. Shorten the name of a folder above it, then open it again." It used to say that a part of the app is missing.
-- **That reason stays on screen.** A second try after a late first look at the folder failed without a word, and the decoder's deadline replaced the reason with "timed out" after 15 seconds. That happened on the base too, for a missing decoder. The second try now ends at once.
+- **That reason stays on screen.** A second try after a late first look at the folder failed without a word, and the decoder's deadline replaced the reason with "timed out" after 15 seconds. Read from the code, not run: the same happened with a missing decoder. The second try now ends at once.
 - **Photos in a folder whose name ends in a dot or a space open without a neighbour too.** The decoder's check for changes used Qt, which found no such file. `fileStamp()` in `shared_file_read.hpp` asks the opened file instead.
 - **Such folders, and paths of 260 characters or more, are watched by looking every two seconds.** Qt can't watch them. That isn't reported as a fault.
 - **Copying single files out of such a folder works.** The confirmed file is opened once and must have the volume, file number, size and time that the confirmation recorded; the copy reads from that open file. Otherwise it stops with "Changed: it isn't the file you confirmed."
-- **Commands that change files stay closed, by default.** Reading uses the wide probe (`detail::readTarget`), commands the narrow one (`snapshotTarget`). On top of that rename, move and delete refuse 260 characters or more, each with its reason. Above that length the shell may delete for good instead of using the Recycle Bin.
+- **Commands that change files stay closed, by default.** Reading uses the wide probe (`detail::readTarget`), commands the narrow one (`snapshotTarget`). On top of that rename, move and delete refuse 260 characters or more, each with its reason.
 - **A folder that holds such a path isn't deleted** either. The message names the first one inside.
 - **After the review of part 1:** `path_writes_tests` knows `QImageWriter`, the shell's move, copy, rename and new-item calls and the C library's `_w` calls, and sees where an indented function ends. No place in the sources was new to it. New rows check the folder scan, the companion lookup, the watcher's snapshot and `openSharedRead` beside a neighbour.
 
@@ -68,7 +68,7 @@ ui/DeleteFlow.qml
 ui/TransferFlow.qml
 ```
 
-`cmake/LongPathsTests.cmake`, the comment in `include/glancelot/file_operations.hpp` and the places in `viewer_controller.cpp` are granted by the lead. The line in `processError` there is new: see "That reason stays on screen".
+`cmake/LongPathsTests.cmake`, the comment in `include/glancelot/file_operations.hpp` and the restore place in `viewer_controller.cpp` are granted by the lead. Not named in a grant, and for the lead to confirm: in `viewer_controller.cpp`, two lines in the decoder's `processError` (the text for the longest path, and ending the second try). `folder_tree_model.cpp`, `numbered_name.cpp`, `animation_controller.cpp`, `metadata_parser.cpp`, `fs_monitor.hpp` and `selection_export_service.cpp` each use the helper in calls that read; without that the photo or folder would open but not be listed, watched, animated or described.
 
 ## Fail-before evidence
 
@@ -84,7 +84,7 @@ ui/TransferFlow.qml
 | The form in the companion lookup (`asset_group.cpp`) | `ownContent(dot)` |
 | The form in the watcher's probe (`fs_revision.hpp`) | 16 rows, among them `ownContent` (all 3), `reading` (6), `watching` (3) |
 | The form for an entry's own ending in a snapshot | `ownContent(only a file in it)`, `reading` (short folder, 260 and 300) |
-| The early return in `openSharedRead` | `openingAMissingPhoto(dot)`: it opens the neighbour |
+| The early return in `openSharedRead` | `openingAMissingPhoto(dot)` |
 | Ending the second try to start the decoder | `openingTheLongestPath`, with "Opening this photo timed out" |
 
 In `path_writes_tests`, without either of the two new rules for indented functions, all 25 rows of `sees` fail.
@@ -126,4 +126,6 @@ A file changed between the confirmation and the copy, before and while it is ope
 
 ## Open questions for the lead
 
-None. Agreed for later: whichever of PR 106 and this one lands second lets the journal record such a source for a copy only, with a test for a crash at each step. The list in `path_writes_tests.cpp` then also needs the lines that PR 106 adds.
+1. Are the two lines in `processError` of `viewer_controller.cpp` fine? They are outside the places granted so far.
+
+Agreed for later: whichever of PR 106 and this one lands second lets the journal record such a source for a copy only, with a test for a crash at each step. The list in `path_writes_tests.cpp` then also needs the lines that PR 106 adds.
