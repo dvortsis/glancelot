@@ -21,6 +21,8 @@ struct Record {
 struct Journal {
     virtual ~Journal() = default;
     virtual journal::Status probe() = 0;
+    // Whether there are records to read, also when nothing can be added to them, for example because the journal is full.
+    virtual bool readable() const = 0;
     virtual std::unique_ptr<Record> begin(const journal::OperationHeader& header, journal::Status* status) = 0;
 };
 // The real journal behind the interface (mutation_journal.cpp, which needs the journal's sources). Null, when its folder can't be used,
@@ -46,6 +48,12 @@ inline std::shared_ptr<Journal> installed() {
 inline bool cannotRecord() {
     const auto journal = installed();
     return journal && journal->probe().code != journal::Code::Ok;
+}
+
+// Whether a record may name a temporary copy, which then isn't a leftover that anyone may clean up. Reconcile takes care of those.
+inline bool mayNameFiles() {
+    const auto journal = installed();
+    return journal && journal->readable();
 }
 
 // The notice of the B2-slim decision (line 5), word for word.

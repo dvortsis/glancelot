@@ -16,6 +16,7 @@ private:
 class RealJournal final : public Journal {
 public:
     explicit RealJournal(std::shared_ptr<journal::OperationJournal> journal) : journal_(std::move(journal)) {}
+    bool readable() const override { return journal_ != nullptr; }
     journal::Status probe() override { return journal_ ? journal_->probe() : unusable(); }
     std::unique_ptr<Record> begin(const journal::OperationHeader& header, journal::Status* status) override {
         if (!journal_) { if (status) *status = unusable(); return nullptr; }

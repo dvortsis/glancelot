@@ -803,6 +803,46 @@ private slots:
         QVERIFY(t.run({files.at(2)}, CopyMoveService::TransferMode::Copy));
         QVERIFY(!QFile::exists(other));
     }
+    // A journal that can't take another record can still be read, and one of its records may be all that names an old partial.
+    void aFullJournalKeepsThePartialsItNames() {
+        Rig rig;
+        Transfer t(rig);
+        const QStringList files = rig.photos(3);
+        const QString named = t.to + "/.~gl0123abcd.tmp";
+        writeBytes(named, "all that is left of a photo");
+        rig.install();
+        {
+            OperationHeader header;
+            header.kind = Kind::Copy; header.itemCount = 1; header.totalPathBytes = 2000;
+            auto operation = rig.journal->begin(header, nullptr);
+            std::error_code error;
+            ItemIntent intent;
+            intent.kind = Kind::Copy;
+            intent.source = mutation_journal::snapshotOf(*snapshotTarget(assets::detail::nativePath(files.at(2)), error));
+            intent.target = t.to + "/p002.jpg";
+            intent.partialPath = named;
+            QVERIFY(operation && operation->recordIntents({intent}).code == Code::Ok);
+        }
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        journal::detail::limits().operationBytes = 1000;
+        QSignalSpy ready(&t.service, &CopyMoveService::transferPlanReady), done(&t.service, &CopyMoveService::batchFinished);
+        const quint64 first = t.service.planTransfer({files.at(0)}, t.to, CopyMoveService::TransferMode::Copy, "file");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 20000);
+        ready.clear();
+        QVERIFY(t.service.confirmTransfer(first, CopyMoveService::CollisionPolicy::RenameBoth, false));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 20000);
+        const QVariantMap again = planned(ready);
+        QVERIFY(again.value("unrecorded").toBool());
+        QVERIFY(t.service.confirmTransfer(again.value("id").toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth, false));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+        QVERIFY(QFile::exists(t.to + "/p000.jpg"));
+        QCOMPARE(bytesOf(named), QByteArray("all that is left of a photo"));
+        // Without a journal folder there are no records to ask, and only the age counts.
+        mutation_journal::install(mutation_journal::adapt(nullptr));
+        QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
+        QVERIFY(!QFile::exists(named));
+    }
     void aReadOnlyFileGoesToAnotherDrive() {
         Rig rig;
         rig.install();

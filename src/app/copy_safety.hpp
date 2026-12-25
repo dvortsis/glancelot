@@ -68,8 +68,8 @@ bool createNewFolder(const QString& path);
 
 // Removes leftover temporaries (isTemporaryName) in `directory` that are older than 24 hours, e.g. after a crash. Another window may
 // be writing a younger one. The age is that of the file itself, by its creation and change times: its modified time is the
-// original's. One whose age can't be told stays. Never touches any other file. Returns how many it removed. For copies that
-// the operation journal doesn't record; it takes care of the others itself.
+// original's. One whose age can't be told stays. Never touches any other file. Returns how many it removed. Only for when there
+// is no operation journal to read: a record may name such a file, and reconcile takes care of those.
 int removeStaleTemporaries(const QString& directory);
 // Test-only: how much later than now the sweep believes it is, in milliseconds.
 inline std::atomic<qint64> sweepClockAheadForTesting{0};

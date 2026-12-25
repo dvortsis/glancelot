@@ -1956,7 +1956,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
             }
             const QString targetDir = QFileInfo(destPath).absolutePath();
-            if (!recording.on() && !sweptDirectories.contains(targetDir)) { // reconcile removes what recorded copies leave
+            if (!mutation_journal::mayNameFiles() && !sweptDirectories.contains(targetDir)) { // reconcile removes what recorded copies leave
                 sweptDirectories.insert(targetDir);
                 copy_safety::removeStaleTemporaries(targetDir);
             }
