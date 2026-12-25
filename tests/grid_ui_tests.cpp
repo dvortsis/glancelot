@@ -1333,7 +1333,7 @@ private slots:
         {   // Fresh start: the empty state carries the "how to begin" hint, so the toast stays hidden.
             Harness h; QVERIFY(h.window);
             auto* toast = h.window->findChild<QQuickItem*>("statusToast"); QVERIFY(toast);
-            QCOMPARE(h.viewer.status(), QString("Open a JPEG or PNG to begin.")); // Main.qml suppresses exactly this text
+            QCOMPARE(h.viewer.status(), QString("Open a photo to begin.")); // Main.qml suppresses exactly this text
             QTest::qWait(50); QVERIFY(!toast->isVisible());
         }
         {   // A settings file from a newer version is reported at start-up, even though the empty state is showing.
@@ -1341,7 +1341,7 @@ private slots:
             QVERIFY(settings.open(QIODevice::WriteOnly)); settings.write("{\"schema\":99}"); settings.close();
             Harness h; QVERIFY(h.window);
             auto* toast = h.window->findChild<QQuickItem*>("statusToast"); QVERIFY(toast);
-            QVERIFY(h.viewer.status() != "Open a JPEG or PNG to begin.");
+            QVERIFY(h.viewer.status() != "Open a photo to begin.");
             QTRY_VERIFY(toast->isVisible());
         }
     }
@@ -1864,11 +1864,10 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_F6); QTRY_VERIFY(canvas->hasActiveFocus());
         QTest::keyClick(h.window, Qt::Key_Escape); QTRY_VERIFY(h.view()->hasActiveFocus()); // Escape returns to the grid
         QVERIFY(h.window->property("combinedMode").toBool());
-        // Arrow keys on the preview step through photos; the preview then shows the viewer's photo, not the cursor.
+        // Arrow keys on the preview step through photos, and the grid's cursor goes along.
         QTest::keyClick(h.window, Qt::Key_F6); QTRY_VERIFY(canvas->hasActiveFocus());
-        const int cursor = h.selected();
         QTest::keyClick(h.window, Qt::Key_Left); QTRY_VERIFY(h.viewer.filePath().endsWith("e.png") && h.viewer.imageReady());
-        QCOMPARE(h.selected(), cursor); QTRY_COMPARE(previewState(h), QString(""));
+        QCOMPARE(h.selected(), h.fileGrid.rowOf(media.file("e.png"))); QTRY_COMPARE(previewState(h), QString(""));
     }
     void folderAndUnsupportedCursorShowStatesAndNeverDecode() {
         CombinedFolder media; QVERIFY(media.root.isValid());

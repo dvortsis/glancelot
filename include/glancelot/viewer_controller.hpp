@@ -64,6 +64,7 @@ class ViewerController : public QObject {
     Q_PROPERTY(int activeIoJobs READ activeIoJobs NOTIFY ioStatsChanged)
     Q_PROPERTY(qint64 admittedIoBytes READ admittedIoBytes NOTIFY ioStatsChanged)
     Q_PROPERTY(MetadataModel* metadataModel READ metadataModel CONSTANT)
+    Q_PROPERTY(QVariantMap photoFormats READ photoFormats CONSTANT) // patterns: "*.jpg", "*.JPG" and so on; names: for a sentence
     Q_PROPERTY(bool metadataVisible READ isMetadataVisible WRITE setMetadataVisible NOTIFY metadataVisibleChanged)
     Q_PROPERTY(glancelot::AnimationController* animationController READ animationController CONSTANT)
     Q_PROPERTY(glancelot::MutationService* mutationService READ mutationService CONSTANT)
@@ -191,6 +192,7 @@ public:
 
     // Metadata Inspector (META-HUD-01 / META-01 / UX-04)
     MetadataModel* metadataModel() const;
+    QVariantMap photoFormats() const;
     bool isMetadataVisible() const;
     void setMetadataVisible(bool visible);
     Q_INVOKABLE void toggleMetadata();
@@ -233,6 +235,9 @@ signals:
     void treeShown();
     void viewCommand(const QString& id);
     void tabsChanged();
+    // Someone opened this photo: an open, a tab, a step, a restore, the next one after a delete. Sent once for each, and never when
+    // the open photo is read again or followed to a new name. `automatic`: a folder was opened and its first photo came with it.
+    void photoOpened(const QString& path, bool automatic);
     void pathCompletions(const QString& text, const QStringList& names);
 private:
     struct Private;

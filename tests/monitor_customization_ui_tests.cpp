@@ -123,6 +123,8 @@ private slots:
         QTemporaryDir media;Harness h;QVERIFY(h.window);h.window->resize(1180,780);h.window->show();QImage generated(64,48,QImage::Format_RGB32);generated.fill(Qt::red);
         for(int i=0;i<80;++i)QVERIFY(generated.save(media.filePath(QString("photo-%1.png").arg(i,3,10,QChar('0')))));
         h.layout.setContentMode("combined");h.viewer.open(media.filePath("photo-000.png"));QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady(),15000);QTRY_COMPARE(h.grid.count(),80);
+        // As a key in the grid does. The preview does not follow a change of the model alone.
+        QVERIFY(QMetaObject::invokeMethod(h.window->findChild<QQuickItem*>("photoGrid"),"select",Q_ARG(QVariant,2),Q_ARG(QVariant,QVariant())));
         auto* panel=h.window->findChild<QQuickItem*>("photoGrid");auto* view=h.window->findChild<QQuickItem*>("photoGridView");QVERIFY(panel);QVERIFY(view);panel->setProperty("bucketIndex",1);h.grid.select(2);QTRY_COMPARE(h.viewer.filePath(),media.filePath("photo-002.png"));QTRY_VERIFY(h.viewer.imageReady());QTest::qWait(100);view->setProperty("contentY",120.);h.window->requestActivate();view->forceActiveFocus();QTRY_VERIFY(view->hasActiveFocus());const auto scroll=view->property("contentY").toDouble();QVERIFY(scroll>0);
         const auto selected=h.grid.selectedPaths();const auto display=h.viewer.displayManager()->displays().first().id;
         QVERIFY(h.monitor.detachPane("grid",display));QTRY_VERIFY(panel->window()!=h.window);QTRY_VERIFY(view->hasActiveFocus());QTRY_VERIFY(std::abs(view->property("contentY").toDouble()-scroll)<1.);

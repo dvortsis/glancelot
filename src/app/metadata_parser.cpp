@@ -693,7 +693,7 @@ void parseIptcPayload(const uchar* data, qint64 size, MetadataRecord& record, co
                     record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.ObjectName"), QStringLiteral("Title"), val, val, QStringLiteral("IPTC")});
                     break;
                 case 25: // Keywords
-                    if (!work.xmpKeywords) record.iptcKeywords.append(val); // the first source keeps the field
+                    if (!work.xmpKeywords && !val.isEmpty()) record.iptcKeywords.append(val); // the first source with a value keeps the field
                     record.items.append(MetadataItem{QStringLiteral("IPTC.Application2.Keywords"), QStringLiteral("Keyword"), val, val, QStringLiteral("IPTC")});
                     break;
                 case 80: // By-line
@@ -862,15 +862,13 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
         if (detail::selectFormat(reader, source)) {
             record.fileFormat = QString::fromLatin1(reader.format()).toUpper();
             size = reader.size();
-            transform = reader.transformation();
+            transform = detail::transformation(reader);
         }
     }
     record.storedWidth = size.width();
     record.storedHeight = size.height();
 
-    if (transform == QImageIOHandler::TransformationRotate90 ||
-        transform == QImageIOHandler::TransformationRotate270 ||
-        transform == QImageIOHandler::TransformationFlipAndRotate90) {
+    if (transform.testFlag(QImageIOHandler::TransformationRotate90)) { // orientations 5 to 8
         record.displayWidth = size.height();
         record.displayHeight = size.width();
     } else {

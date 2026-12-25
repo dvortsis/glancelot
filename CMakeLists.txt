@@ -349,6 +349,7 @@ if(GLANCELOT_BUILD_VIEWER)
   endif()
   include(cmake/ReferencePinTests.cmake)
   include(cmake/AssetGroupTests.cmake) # B1; also adds src/app/asset_group.cpp to glancelot_platform
+  include(cmake/B1FollowupTests.cmake)
   include(cmake/ExportUiTests.cmake) # B3 (F070)
   include(cmake/E6Tests.cmake) # E6 (F052/F053)
   include(cmake/StackConfirmTests.cmake)
@@ -362,7 +363,11 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
   include(cmake/XmpTests.cmake) # C1A
   include(cmake/DiagnosticsTests.cmake) # DIAG
+  include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
+  include(cmake/DockerStartTests.cmake) # DOCKER-START
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
+  include(cmake/FormatGapsTests.cmake) # FORMAT-GAPS
+  include(cmake/OpenFilterTests.cmake) # OPEN-FILTER-STRINGS
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

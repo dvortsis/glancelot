@@ -97,6 +97,12 @@ Rectangle {
         : (fileGrid.loading && fileGrid.count === 0) ? "loading" : !fileGrid.accessible ? "inaccessible"
         : (fileGrid.count === 0 && !fileGrid.loading) ? "empty" : ""
     signal itemActivated(string path)
+    // The user moved the cursor: a key, type-ahead, a click, or a folder entered from here. Never sent when the grid places it.
+    signal cursorMoved()
+    property string goTo: ""          // the photo the host wants under the cursor whenever the listing has it
+    property string enteredFolder: "" // the folder the user entered here last, until any other navigation
+    property bool showGoTo: false     // it still has to come into view, unless the user scrolls first
+    onGoToChanged: { showGoTo = goTo.length > 0; goToPhoto() }
     signal dismissed()
     signal foldersRequested()
     // INPUT-02: a context menu was asked for at (x, y) in this pane over `row` (-1: empty area). The host owns the menu.
@@ -105,11 +111,21 @@ Rectangle {
     signal deleteRequested(var paths)
     property bool deleteBlocked: false // every item here is on a read-only drive
     readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
-    // The selected paths, or the cursor item when nothing is selected.
-    function deletionTargets() {
-        const selected = fileGrid.selectedPaths()
-        return selected.length ? selected : (selectedPath.length ? [selectedPath] : [])
+    // Whether the preview names an opened photo that the cursor isn't on: its row hasn't arrived, or a filter hides it. Then the
+    // cursor's item is one that nobody chose, and no command takes it until the user moves the cursor or clicks.
+    function awaitsPhoto() { return goTo.length > 0 && host.pathKey(goTo) !== host.pathKey(fileGrid.pathAt(fileGrid.cursorRow)) }
+    // Whether nothing is ticked: at most the cursor's own item is selected.
+    function onlyCursorSelected() {
+        const picked = fileGrid.selectedPaths()
+        return picked.length === 0 || (picked.length === 1 && picked[0] === fileGrid.pathAt(fileGrid.cursorRow))
     }
+    // What a command in this pane takes. This is the one place that decides it: the selected paths, or the cursor's item when
+    // nothing is selected. targetPath() is for commands that take one item.
+    function deletionTargets() {
+        const selected = awaitsPhoto() && onlyCursorSelected() ? [] : fileGrid.selectedPaths()
+        return selected.length ? selected : (targetPath().length ? [targetPath()] : [])
+    }
+    function targetPath() { return awaitsPhoto() ? "" : fileGrid.pathAt(fileGrid.cursorRow) }
     Accessible.role: Accessible.Pane
     Accessible.name: "Folder grid"
 
@@ -130,11 +146,37 @@ Rectangle {
         const dot = name.lastIndexOf(".")
         return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toUpperCase().slice(0, 5) : ""
     }
-    function select(index, mode) {
+    function select(index, mode) { if (fileGrid.count > 0) { place(index, mode); cursorMoved() } }
+    function place(index, mode) {
         if (fileGrid.count <= 0) return
         const row = Math.max(0, Math.min(fileGrid.count - 1, index))
         fileGrid.select(row, mode === undefined ? panel.modeReplace : mode)
         grid.positionViewAtIndex(row, GridView.Contain)
+    }
+    function moveCursorTo(row) { fileGrid.select(row, modeToggle); fileGrid.select(row, modeToggle) } // the selection stays
+    // A right-click, or the menu key: a click on the item, except that a selection it belongs to stays.
+    function chooseForMenu(row) {
+        if (fileGrid.selectedPaths().indexOf(fileGrid.pathAt(row)) < 0) { select(row); return }
+        if (row !== fileGrid.cursorRow) moveCursorTo(row)
+        cursorMoved()
+    }
+    // Select all and Invert can leave just the cursor's item selected. The user did that, so it counts as chosen.
+    function changeSelection(change) {
+        settleByUser()
+        change()
+        if (awaitsPhoto() && fileGrid.selectedCount === 1 && onlyCursorSelected()) cursorMoved()
+    }
+    // The cursor's own single selection goes along; anything else that is selected stays as it is.
+    function goToPhoto() {
+        const row = goTo.length ? fileGrid.rowOf(goTo) : -1
+        if (row < 0) return false
+        if (row !== fileGrid.cursorRow) {
+            if (fileGrid.cursorRow < 0 ? fileGrid.selectedPaths().length === 0 : fileGrid.selectedPaths().length === 1 && onlyCursorSelected()) fileGrid.select(row, modeReplace)
+            else moveCursorTo(row)
+        }
+        if (showGoTo) grid.positionViewAtIndex(row, GridView.Contain)
+        showGoTo = false
+        return true
     }
     function focusGrid() { if (visible && inputEnabled) grid.forceActiveFocus(Qt.TabFocusReason) }
     // N-1: moves the keyboard to the type chips (the active one, else the first). False when they are not shown.
@@ -165,7 +207,7 @@ Rectangle {
     // nor a return to the browsed position applies any more. With no rows yet, a key or click has done nothing.
     function settleByUser() {
         if (fileGrid.count === 0) return
-        recoveryViewport = null
+        recoveryViewport = null; showGoTo = false
         if (fileGrid.loading && placeCursor) { placeCursor = false; entering = false; revealPath = "" }
     }
     // Places the cursor once a listing has landed: on the revealed photo, else keeps it, else the first entry.
@@ -173,17 +215,19 @@ Rectangle {
     // replaces the selection or scrolls the view.
     function reveal() {
         if (!visible || !placeCursor || folderPath.length === 0) return
+        if (goTo.length) { revealPath = goTo; showGoTo = true }
         const row = revealPath.length ? fileGrid.rowOf(revealPath) : -1
         // Before the listing has landed only what has a row can be placed: the photo as soon as it arrives, or the cursor
         // once the order is final. A cursor with no row waits for the baseline, which may carry it across a rename.
         const cursorHasItsRow = !revealPath.length && !fileGrid.arriving && fileGrid.cursorRow >= 0
         if (fileGrid.loading && row < 0 && !cursorHasItsRow) return
         placeCursor = false; entering = false
+        if (goToPhoto()) { revealPath = ""; return }
         if (revealPath.length) {
             revealPath = ""
-            if (row >= 0) { select(row); return }
+            if (row >= 0) { place(row); return }
         }
-        if (fileGrid.cursorRow < 0) { if (fileGrid.count > 0) select(0) }
+        if (fileGrid.cursorRow < 0) { if (fileGrid.count > 0) place(0) }
         else grid.positionViewAtIndex(fileGrid.cursorRow, GridView.Contain)
     }
     function showNotice(text) { noticeText = text; noticeTimer.restart() }
@@ -286,22 +330,25 @@ Rectangle {
     function activate() {
         const row = fileGrid.cursorRow
         if (!inputEnabled || row < 0) return
+        if (awaitsPhoto()) { host.nothingToTake(); return }
         const path = fileGrid.pathAt(row), kind = fileGrid.kindAt(row)
-        if (kind === "folder") { noticeText = ""; viewer.navigateDirectory(path); return }
+        if (kind === "folder") { enterFolder(path); return }
         if (kind === "image") { if (!viewer.isCurrentImage(path)) viewer.open(path); itemActivated(path); return }
         // Unsupported files are never decoded, previewed or launched.
         const name = path.slice(path.lastIndexOf("/") + 1)
-        showNotice("“" + name + "” isn't a photo Glancelot can open. Supported formats are JPEG and PNG.")
+        // The name goes in last, because it can hold a "%1" of its own.
+        showNotice(qsTr("“%2” isn't a photo Glancelot can open. It opens %1 files.").arg(viewer.photoFormats.names).arg(name))
     }
     // The menu key opens the menu on the cursor item, or the pane's corner when there is none.
     function contextAtCursor() {
-        const row = fileGrid.cursorRow
+        const row = awaitsPhoto() ? -1 : fileGrid.cursorRow
         if (row < 0) { contextRequested(grid.x + Theme.gapMd, grid.y + Theme.gapMd, -1); return }
         const column = row % columns, line = Math.floor(row / columns)
         const x = grid.x + (column + 0.5) * grid.cellWidth, y = grid.y + (line + 1) * grid.cellHeight - grid.contentY + grid.originY
         contextRequested(Math.max(grid.x, Math.min(x, grid.x + grid.width - 1)), Math.max(grid.y, Math.min(y, grid.y + grid.height - 1)), row)
     }
-    function goUp() { if (inputEnabled && parentPath.length) { noticeText = ""; viewer.navigateDirectory(parentPath) } }
+    function goUp() { if (inputEnabled && parentPath.length) enterFolder(parentPath) }
+    function enterFolder(path) { noticeText = ""; viewer.navigateDirectory(path); enteredFolder = path; cursorMoved() }
     // A press decides everything. It stops the view, and the file under it, by path, is what the click acts on, and the
     // double-click that the click may begin, wherever the rows, the items or the view have gone by then.
     property var pressedOn: null // {path, and its item's place in the view and the view's layout at the press}
@@ -356,6 +403,7 @@ Rectangle {
         const ctrl = (modifiers & Qt.ControlModifier) !== 0, shift = (modifiers & Qt.ShiftModifier) !== 0
         fileGrid.select(row, ctrl && shift ? panel.modeExtendRange : shift ? panel.modeRange
                         : ctrl ? panel.modeToggle : panel.modeReplace)
+        cursorMoved()
         focusGrid()
     }
     // One table for both shortcut override and handling, so the grid claims exactly the keys it uses.
@@ -410,6 +458,8 @@ Rectangle {
     Connections {
         target: fileGrid
         function onLoadingChanged() { if (panel.visible && !fileGrid.loading) Qt.callLater(panel.reveal) }
+        // Also sent at the end of every listing, so a photo that comes with a refresh is found.
+        function onSelectionChanged() { if (panel.goTo.length) Qt.callLater(panel.goToPhoto) }
         function onArrivingChanged() {
             panel.arrivalAnchor = null
             if (!panel.visible) return
@@ -426,7 +476,7 @@ Rectangle {
         function onRowsAboutToBeInserted() { panel.holdArrivalAnchor() }
         function onCountChanged() {
             panel.keepArrivalAnchor()
-            if (panel.visible && fileGrid.arriving && panel.placeCursor && panel.revealPath.length) Qt.callLater(panel.reveal)
+            if (panel.visible && fileGrid.arriving && panel.placeCursor && (panel.revealPath.length || panel.goTo.length)) Qt.callLater(panel.reveal)
         }
         // A reset (a filtered listing's definitive order, a refresh): the view only takes it after this handler, in the
         // delegate model's own one-shot modelReset connection, where it regenerates at the top and then announces its
@@ -447,7 +497,7 @@ Rectangle {
         }
         function onCurrentImageChanged() { if (panel.entering && panel.placeCursor) { panel.revealPath = fileGrid.currentImage; panel.entryCurrentPath = fileGrid.currentImage } }
     }
-    Timer { id: noticeTimer; interval: 4000; onTriggered: panel.noticeText = "" }
+    Timer { id: noticeTimer; objectName: "gridNoticeTimer"; interval: Math.max(4000, 60 * panel.noticeText.length); onTriggered: panel.noticeText = "" }
     Timer { id: searchTimer; interval: 3000; onTriggered: { searchQuery = ""; preSearchPath = "" } }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
 
@@ -661,7 +711,7 @@ Rectangle {
                         focusPolicy: Qt.NoFocus
                         implicitHeight: Theme.controlHeight - Theme.gapSm
                         implicitWidth: implicitHeight
-                        onClicked: { panel.settleByUser(); fileGrid.invertSelection(); panel.focusGrid() }
+                        onClicked: { panel.changeSelection(() => fileGrid.invertSelection()); panel.focusGrid() }
                     }
                     UiButton {
                         objectName: "gridClearSelection"
@@ -878,15 +928,15 @@ Rectangle {
             if (action === "up") { panel.goUp(); return }
             if (action === "menu") { panel.contextAtCursor(); return }
             if (action === "kinds") { panel.focusKindChips(); return }
-            if (action === "all") { fileGrid.selectAll(); return }
-            if (action === "invert") { fileGrid.invertSelection(); return }
+            if (action === "all") { panel.changeSelection(() => fileGrid.selectAll()); return }
+            if (action === "invert") { panel.changeSelection(() => fileGrid.invertSelection()); return }
             if (action === "clear") { fileGrid.clearSelection(); return }
             if (action === "zoomIn") { panel.zoomIn(); return }
             if (action === "zoomOut") { panel.zoomOut(); return }
             if (action === "zoomReset") { panel.resetZoom(); return }
             if (action === "escape") { if (fileGrid.selectedCount > 1) fileGrid.clearSelection(); else panel.dismissed(); return }
             if (action === "toggle") {
-                if (fileGrid.cursorRow >= 0) fileGrid.select(fileGrid.cursorRow, panel.modeToggle)
+                if (fileGrid.cursorRow >= 0) { fileGrid.select(fileGrid.cursorRow, panel.modeToggle); panel.cursorMoved() }
                 else panel.select(0)
                 return
             }
@@ -966,7 +1016,7 @@ Rectangle {
                            : kind === "file" ? name + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
                            : name + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
             Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
-                                  : kind === "file" ? "Glancelot opens JPEG and PNG photos only."
+                                  : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
                                   : (previewFailed ? "Preview unavailable. " : "") + "Press Enter or double-click to open."
             Accessible.selected: isSelected
             Accessible.focusable: true
@@ -1327,6 +1377,7 @@ Rectangle {
     Connections {
         target: viewer
         function onViewCommand(id) {
+            if (id === "explicit-navigation") panel.enteredFolder = "" // enterFolder sets its own after this
             if (id === "filter") {
                 panel.openFilter()
             }
@@ -1336,10 +1387,10 @@ Rectangle {
             // listing's placement first (A1), as the Clear and Invert buttons do.
             else if (id === "grid-open") panel.activate()
             else if (id === "grid-up") panel.goUp()
-            else if (id === "grid-select-all") { panel.settleByUser(); fileGrid.selectAll() }
-            else if (id === "select-all") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.selectAll() } }
+            else if (id === "grid-select-all") panel.changeSelection(() => fileGrid.selectAll())
+            else if (id === "select-all") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.changeSelection(() => fileGrid.selectAll()) }
             else if (id === "clear-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.clearSelection() } }
-            else if (id === "invert-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) { panel.settleByUser(); fileGrid.invertSelection() } }
+            else if (id === "invert-selection") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.changeSelection(() => fileGrid.invertSelection()) }
             else if (id === "grid-zoom-in") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomIn() }
             else if (id === "grid-zoom-out") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.zoomOut() }
             else if (id === "grid-zoom-reset") { if (panel.host.paneAvailable("grid") || panel.host.gridScope) panel.resetZoom() }
@@ -1347,8 +1398,8 @@ Rectangle {
                 let target = ""
                 const hasGridFocusOrSelection = panel.host.focusWithin(panel) || panel.host.gridScope || panel.selectedCount > 0
                 const targets = panel.deletionTargets()
-                if (hasGridFocusOrSelection && (panel.selectedPath.length > 0 || targets.length > 0)) {
-                    target = panel.selectedPath.length > 0 ? panel.selectedPath : targets[0]
+                if (hasGridFocusOrSelection && targets.length > 0) {
+                    target = panel.targetPath().length > 0 ? panel.targetPath() : targets[0]
                 } else if (viewer.filePath.length > 0) {
                     target = viewer.filePath
                 } else {
@@ -1362,7 +1413,6 @@ Rectangle {
                 if (gridActive) {
                     const dt = panel.deletionTargets()
                     if (dt.length > 0) targets = dt
-                    else if (panel.selectedPath.length > 0) targets = [panel.selectedPath]
                 }
                 if (targets.length === 0 && viewer.filePath.length > 0) {
                     targets = [viewer.filePath]

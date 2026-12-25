@@ -61,7 +61,7 @@ TESTS_FAILED = 8  # ctest's exit code when it ran to the end and tests failed
 
 # Tests without a QTest result file: only their exit code counts. Every other test needs `-o <build>/<name>-results.txt,txt`.
 NO_QTEST = {"build_hardening", "build_hardening_tool", "contract_headers", "directory_listing", "docker_build_args",
-            "file_operations", "image_plugin_list", "navigation", "packaging_checks", "perf_trace",
+            "docker_start", "file_operations", "image_plugin_list", "navigation", "packaging_checks", "perf_trace",
             "provenance_configure", "qt_sources", "recovery_process", "selection_export"}
 
 # Tests that run only where the machine is set up for them (docs/CI-GATE-RUNNER.md). The hosted Windows viewer job, which

@@ -1,5 +1,6 @@
 # The TIFF reader: the qtiff plugin of Qt Image Formats 6.8.3, built with libtiff 4.7.2 instead of the 4.7.0 in Qt's
-# binary package. The plugin's own source is unchanged, and so is libtiff's (cmake/TiffSources.cmake).
+# binary package. libtiff's source is unchanged (cmake/TiffSources.cmake). The plugin's has one
+# change, made below: each tile starts empty.
 #
 # Every build makes its own, so the tests run on the plugin that ships:
 #   * <build>/qt/plugins is a copy of Qt's plugin folder with this one in place of Qt's qtiff. A qt.conf beside the
@@ -59,6 +60,29 @@ foreach(header tif_config.h tiffconf.h)
     "${tiff_dir}/config/${header}" COPYONLY)
 endforeach()
 
+# The change, in a copy: the archive's own file stays as it is. An update of Qt that no longer has the line stops here.
+set(qtiff_changed "${tiff_dir}/changed/qtiffhandler.cpp")
+set(qtiff_line "                    if (TIFFReadTile(tiff, buf, x, y, 0, 0) < 0) {\n")
+file(READ "${qtiff_source}/qtiffhandler.cpp" qtiff_code)
+string(REPLACE "\r\n" "\n" qtiff_code "${qtiff_code}")
+string(REPLACE "${qtiff_line}" "" qtiff_rest "${qtiff_code}")
+string(LENGTH "${qtiff_code}" qtiff_length)
+string(LENGTH "${qtiff_rest}" qtiff_rest_length)
+string(LENGTH "${qtiff_line}" qtiff_line_length)
+math(EXPR qtiff_removed "${qtiff_length} - ${qtiff_rest_length}")
+if(NOT qtiff_removed EQUAL qtiff_line_length)
+  message(FATAL_ERROR "qtiffhandler.cpp of Qt Image Formats has not exactly one place that reads a tile, so cmake/TiffPlugin.cmake can't change it.")
+endif()
+string(REPLACE "${qtiff_line}" "                    ::memset(buf, 0, byteTileSize); // Glancelot: each tile starts empty\n${qtiff_line}" qtiff_code "${qtiff_code}")
+string(PREPEND qtiff_code "// Changed by the Glancelot project on December 23, 2026: each tile starts empty (cmake/TiffPlugin.cmake).\n")
+set(qtiff_written)
+if(EXISTS "${qtiff_changed}")
+  file(READ "${qtiff_changed}" qtiff_written)
+endif()
+if(NOT qtiff_written STREQUAL qtiff_code) # else an unchanged file would be compiled again
+  file(WRITE "${qtiff_changed}" "${qtiff_code}")
+endif()
+
 # The same files that Qt's src/plugins/imageformats/tiff/CMakeLists.txt compiles.
 set(libtiff_files tif_aux tif_close tif_codec tif_color tif_compress tif_dir tif_dirinfo tif_dirread tif_dirwrite
   tif_dumpmode tif_error tif_extension tif_fax3 tif_fax3sm tif_flush tif_getimage tif_hash_set tif_luv tif_lzw tif_next
@@ -73,9 +97,9 @@ list(TRANSFORM libtiff_files PREPEND "${libtiff_source}/")
 list(TRANSFORM libtiff_files APPEND ".c")
 
 qt_add_plugin(glancelot_qtiff SHARED CLASS_NAME QTiffPlugin PLUGIN_TYPE imageformats OUTPUT_NAME qtiff)
-target_sources(glancelot_qtiff PRIVATE "${qtiff_source}/main.cpp" "${qtiff_source}/qtiffhandler.cpp"
+target_sources(glancelot_qtiff PRIVATE "${qtiff_source}/main.cpp" "${qtiff_changed}"
   "${qtiff_source}/qtiffhandler_p.h" ${libtiff_files})
-target_include_directories(glancelot_qtiff PRIVATE "${tiff_dir}/config" "${libtiff_source}")
+target_include_directories(glancelot_qtiff PRIVATE "${tiff_dir}/config" "${libtiff_source}" "${qtiff_source}")
 # The configuration header leaves this one out on little-endian machines, which are all that Glancelot supports.
 target_compile_definitions(glancelot_qtiff PRIVATE WORDS_BIGENDIAN=0)
 target_link_libraries(glancelot_qtiff PRIVATE Qt6::Core Qt6::Gui ${tiff_zlib})

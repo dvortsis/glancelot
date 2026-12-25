@@ -272,6 +272,8 @@ private:
             facts << (value(322, 0) ? "tiles of " + size(value(322, 0), value(323, 0)) : QStringLiteral("%1 strips").arg(field(directory, 273).size()));
             facts << QHash<quint32, QString>{{1, "uncompressed"}, {5, "LZW"}, {8, "ZIP"}, {32773, "PackBits"}}.value(value(259, 1), "unknown");
             if (value(317, 1) == 2) facts << "differences";
+            if (value(284, 1) == 2) facts << "planes";
+            if (!field(directory, 34675).isEmpty()) facts << "profile";
             if (value(274, 1) != 1) facts << QStringLiteral("orientation %1").arg(value(274, 1));
             pages << facts.join(", ");
         }
@@ -563,6 +565,7 @@ void FormatFixtureTests::playsAndPages() {
     QCOMPARE(controller.isAnimated(), timed);
     for (int n = 0; n < fixture.frames.size(); ++n) {
         controller.jumpToFrame(n);
+        QVERIFY(controller.frameImage().format() != QImage::Format_CMYK8888); // the viewer can't draw it
         const QString found = difference(controller.frameImage(), fixture.frames[n].picture, fixture);
         QVERIFY2(found.isEmpty(), qPrintable(QStringLiteral("Picture %1: %2").arg(n + 1).arg(found)));
         if (timed) QCOMPARE(controller.currentDelayMs(), fixture.frames[n].delay);

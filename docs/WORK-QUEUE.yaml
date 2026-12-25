@@ -1983,7 +1983,9 @@ tasks:
     title: The Open dialog and five strings name every supported format
     requirements: [FMT-02, FMT-03, FMT-06]
     owner: lead
-    state: ready
+    state: implementing
+    branch: "claude/open-filter-strings"
+    pr: 91
     state_note: "Audit F-126 (A-07; D-10 for the --help text). The two ui/PhotoGrid.qml strings wait for PR 7 to merge or go to the A1 session, as B3-FOLLOWUPS does. The worker's own message belongs to D1B. Seen by F5A too: the Open dialog, About and the grid name only JPEG and PNG."
     depends: []
     wave: 4
@@ -2178,7 +2180,7 @@ tasks:
     title: Info and the I key show the metadata inspector on a new profile
     requirements: [UX-03]
     owner: lead
-    state: "implementing"
+    state: review
     state_note: "Found by the December 21 visual audit: the button highlights but nothing opens, because the pane needs both viewer.metadataVisible and the layout's own visible setting. Extended by the visual addendum, VIS-2: V1-15, V1-22 and the wrap part of V1-23 (reports not yet published). Same slot as FAILED-OPEN-CLEAR. Also: a blank IPTC keyword must not hide the XMP keywords (XMP-NESTED-TEXT-REVIEW.md)."
     depends: [FAILED-OPEN-CLEAR]
     wave: 1
@@ -2547,7 +2549,7 @@ tasks:
     granted_files: ["docs/verification/FUZZ-LONG/*"]
   - id: MILESTONE-CHECK-FIX
     title: "Two blind spots of the milestone check, and its self-test in CI"
-    state: "ready"
+    state: "review"
     wave: 5
     owner: "lead"
     depends: []
