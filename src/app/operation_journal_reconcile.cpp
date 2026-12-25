@@ -367,7 +367,11 @@ private:
                 const bool placed = target.seen == Seen::Present && extraName(intent.partialPath, partial, intent.target, target);
                 if (!placed && source.seen == Seen::Unreachable) return tryLater();
                 // Without its source a partial copy may be all that is left of the file, so it stays.
-                if (!placed && !untouched(intent.source, source)) return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
+                // Marked, so that a sweep that asks another journal leaves it alone too.
+                if (!placed && !untouched(intent.source, source)) {
+                    if (partial.now.kind == TargetKind::File && !partial.now.link) copy_safety::makeReadOnly(intent.partialPath);
+                    return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
+                }
                 if (!removePartial(intent, partial)) return tryLater();
                 if (!placed) return notStarted();
             }
@@ -649,6 +653,31 @@ std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& s
     std::erase_if(found, [&](const HeldName& f) { return claimed.contains(key(f.path)); });
     if (found.size() > max) found.resize(max);
     return found;
+}
+
+QStringList unnamedFiles(const QString& journalDirectory, const QStringList& files, const std::stop_token& stop) {
+    Core core;
+    core.dir = QDir::cleanPath(QDir::fromNativeSeparators(journalDirectory));
+    if (!QDir(core.dir).isReadable()) return {};
+    // By file name, which is random: the folder may have been renamed since, or be reached through a junction or another drive letter.
+    // Two files with one such name are both kept.
+    const auto nameOf = [](const QString& path) { return QFileInfo(path).fileName().toCaseFolded(); };
+    QSet<QString> named;
+    const Core::Preimages kept = core.preimages();
+    for (const quint64 id : core.ids()) {
+        if (stop.stop_requested()) return {};
+        const QString record = core.operationPath(id);
+        const Scan scan = scanFile(record);
+        if (scan.health == Health::Missing) continue;       // pruned since the listing
+        if ((scan.health != Health::Good && scan.health != Health::Empty) || Core::cutShort(scan, kept.value(id))) return {};
+        const Rest rest = readPastDamage(record, 0, [&named, &nameOf](const ItemIntent& intent, quint64, bool) {
+            for (const QString& path : {intent.partialPath, intent.backupPath, intent.replacedPath}) if (!path.isEmpty()) named.insert(nameOf(path));
+        });
+        if (rest != Rest::Whole) return {};
+    }
+    QStringList unnamed = files;
+    unnamed.removeIf([&named, &nameOf](const QString& file) { return named.contains(nameOf(file)); });
+    return unnamed;
 }
 
 #ifdef Q_OS_WIN
