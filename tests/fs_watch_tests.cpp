@@ -519,6 +519,37 @@ private slots:
         QVERIFY(!process.readAllStandardOutput().contains("\"decoded\""));
         QCOMPARE(hash(path),replacementHash);QCOMPARE(QImage(path).pixelColor(0,0),QColor(Qt::blue));
     }
+    void failedDecodeNamesTheNewRevision_data() {
+        QTest::addColumn<QString>("name");QTest::addColumn<bool>("changed");
+        for(const QString name:{"a.png","a.dng"})for(const bool changed:{false,true})QTest::addRow("%s, %s",qPrintable(name),changed?"changed":"unchanged")<<name<<changed;
+    }
+    // The pixels are cut off, so the decode fails after the size is announced. Only a file that was written meanwhile is worth another try.
+    void failedDecodeNamesTheNewRevision() {
+        QFETCH(QString,name);QFETCH(bool,changed);QTemporaryDir files;QVERIFY(files.isValid());const auto path=files.filePath(name);
+        QImage image(64,64,QImage::Format_RGB32);for(int y=0;y<64;++y)for(int x=0;x<64;++x)image.setPixel(x,y,qRgb(x*31%256,y*57%256,x*y*13%256));
+        QByteArray bytes;QBuffer buffer(&bytes);QVERIFY(buffer.open(QIODevice::WriteOnly));
+        if(name.endsWith("png")) {
+            QVERIFY(image.save(&buffer,"PNG"));buffer.close();bytes.truncate(bytes.size()/2);
+        } else { // a preview without the tables for its numbers
+            QVERIFY(image.save(&buffer,"JPEG"));buffer.close();
+            for(qsizetype at=2;at+4<bytes.size()&&bytes[at+1]!='\xDA';at+=2+qFromBigEndian<quint16>(bytes.constData()+at+2))if(bytes[at+1]=='\xDB')bytes[at+1]='\xFE';
+            if(bytes.size()<4096)bytes.insert(bytes.size()-2,QByteArray(4096-bytes.size(),'\0'));
+            QByteArray raw;QDataStream stream(&raw,QIODevice::WriteOnly);stream.setByteOrder(QDataStream::LittleEndian);
+            stream.writeRawData("II",2);stream<<quint16(42)<<quint32(8)<<quint16(2)<<quint16(0x201)<<quint16(4)<<quint32(1)<<quint32(38)
+                <<quint16(0x202)<<quint16(4)<<quint32(1)<<quint32(bytes.size())<<quint32(0);
+            bytes=raw+bytes;
+        }
+        QVERIFY(write(path,bytes));QProcess process;process.start(decoder(),{path});
+        const auto terminate=qScopeGuard([&]{if(process.state()!=QProcess::NotRunning){process.kill();process.waitForFinished(1000);}});
+        QTRY_VERIFY_WITH_TIMEOUT(process.canReadLine(),10000);const auto probe=QJsonDocument::fromJson(process.readLine()).object();
+        QCOMPARE(probe.value("phase").toString(),QString("probe"));QCOMPARE(probe.value("bytes").toInteger(),qint64(64*64*4));
+        if(changed)QVERIFY(write(path,bytes+"more"));
+        glancelot::detail::TransferSegment transfer("Glancelot-failed-test-"+QUuid::createUuid().toString(QUuid::WithoutBraces));QVERIFY(transfer.create(64*64*4));
+        process.write(QJsonDocument(QJsonObject{{"key",transfer.key()}}).toJson(QJsonDocument::Compact)+'\n');
+        QTRY_VERIFY_WITH_TIMEOUT(process.canReadLine(),10000);const auto reply=QJsonDocument::fromJson(process.readLine()).object();
+        QCOMPARE(reply.value("phase").toString(),QString("error"));const auto error=reply.value("error").toString();
+        QCOMPARE(error.contains("changed while decoding"),changed);QCOMPARE(error.contains("decode failed"),!changed);
+    }
     void rawWorkerRevisionProtocol_data() {
         QTest::addColumn<bool>("changed");QTest::newRow("unchanged")<<false;QTest::newRow("replaced-after-probe")<<true;
     }

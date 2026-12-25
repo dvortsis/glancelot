@@ -142,7 +142,6 @@ UiDialog {
             return rowMatches("About", "Glancelot local-first photo viewer")
                 || rowMatches("Glancelot", "About version commit built build")
                 || rowMatches("Settings management", "Export import backup reset")
-                || rowMatches("Early alpha", "")
                 || rowMatches("Type", "Geist fonts")
         }
         return true
@@ -847,14 +846,6 @@ UiDialog {
                     visible: dialog.settingsFeedback.length > 0
                     text: dialog.settingsFeedback
                     color: Theme.accent
-                }
-                SectionLabel {
-                    text: qsTr("Early alpha")
-                    visible: dialog.rowMatches("Early alpha", "")
-                }
-                Note {
-                    text: qsTr("JPEG and PNG, displayed as SDR in sRGB. Monitor profile calibration and native HDR output are not yet qualified.")
-                    visible: dialog.rowMatches("Early alpha", text)
                 }
                 SectionLabel {
                     text: qsTr("Type")

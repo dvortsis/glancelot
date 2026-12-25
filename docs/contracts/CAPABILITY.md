@@ -25,7 +25,7 @@ Give one place that states what this build, this machine and this source can act
 
 - `contracts.hpp` declared `DisplayCapabilities` and `DecoderCapability`, which nothing used. PHASE2-CONTRACTS deleted them.
 - Fixed claims:
-  - `ui/SettingsDialog.qml:845`, "JPEG and PNG, displayed as SDR in sRGB…";
+  - the "Early alpha" text in `ui/SettingsDialog.qml`, which named two formats, displayed as SDR in sRGB (removed by OPEN-FILTER-STRINGS);
   - the status suffix " · display profile not yet managed" (`viewer_controller.cpp:1001`, `:1047`).
 - `MetadataParser` defaults `record.bitDepth = 8` and `record.colorSpace = "sRGB"` (`metadata_parser.cpp:550-551`). `colorSpace` is then overwritten when EXIF ColorSpace (`:297-298`) or an ICC profile (`:598`) is found, but `bitDepth` is never parsed. The HUD must show bit depth as unknown, and colour space as unknown when neither source was found, until a parser reads them.
 - `DisplayInfo.colorSpace` is already `"Unknown"` when the platform reports none. `output_color::build` (`src/render/output_color.hpp:64`) already returns honest fallback text for the presentation window.

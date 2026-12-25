@@ -1395,7 +1395,7 @@ ApplicationWindow {
             Image {
                 visible: !emptyState.compactContent && !emptyState.unavailable
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: app.height < 480 ? 96 : 144
+                Layout.preferredWidth: app.height < 480 ? 72 : 144
                 Layout.preferredHeight: Layout.preferredWidth
                 source: "qrc:/brand/mascots/transparent/01_mascot_standing.png"
                 fillMode: Image.PreserveAspectFit
@@ -1447,7 +1447,7 @@ ApplicationWindow {
                 // The last tab left has no other tabs to reassure about.
                 text: emptyState.unavailable ? (viewer.tabs.length > 1 ? qsTr("Reconnect the drive or network share, then retry. Your other tabs keep their places.")
                                                                        : qsTr("Reconnect the drive or network share, then retry."))
-                                             : qsTr("or drop a JPEG or PNG here. Arrow keys browse the folder.")
+                                             : qsTr("or drop a JPEG, PNG or camera RAW file here. Arrow keys browse the folder.")
                 color: Theme.muted
                 font.pixelSize: Theme.textSmall
                 wrapMode: Text.Wrap
@@ -2434,7 +2434,7 @@ ApplicationWindow {
         border.color: canvas.rendererError ? Theme.danger : Theme.border
         // Only the controller's default "how to begin" hint is suppressed while the empty state says the same thing.
         // Every other status, including settings-load errors present at start-up, still shows (tested).
-        readonly property bool defaultHint: viewer.status === "Open a JPEG or PNG to begin."
+        readonly property bool defaultHint: viewer.status === "Open a photo to begin."
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
         visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
@@ -2529,7 +2529,8 @@ ApplicationWindow {
         id: openDialog
         title: qsTr("Open a photo")
         // The patterns are not translated: only the labels in front of them are.
-        nameFilters: [qsTr("Photographs (%1)").arg("*.jpg *.jpeg *.png *.JPG *.JPEG *.PNG"), qsTr("All files (%1)").arg("*")]
+        nameFilters: [qsTr("Photos (%1)").arg(viewer.photoFormats.patterns.join(" ")), qsTr("All files (%1)").arg("*")]
+        options: FileDialog.HideNameFilterDetails // or the list shows every pattern
         onAccepted: { viewer.open(selectedFile.toString()); app.showCanvas() }
         onRejected: app.focusContent()
     }
