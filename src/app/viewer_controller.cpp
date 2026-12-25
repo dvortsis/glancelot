@@ -27,6 +27,7 @@
 #include "glancelot/settings_file.hpp"
 #include "settings_retry.hpp"
 #include "glancelot/platform_integration.hpp"
+#include "name_guard.hpp"
 #include "glancelot/metadata_model.hpp"
 #include "glancelot/metadata_parser.hpp"
 #include <QtConcurrent/QtConcurrentRun>
@@ -1941,6 +1942,11 @@ bool ViewerController::copyFileUrls(const QStringList& paths) {
         emit stateChanged();
         return false;
     }
+    if (std::ranges::any_of(resolved, [](const QString& p) { return name_guard::ambiguous({p}); })) { // a paste would take the neighbour
+        d->status = name_guard::text();
+        emit stateChanged();
+        return false;
+    }
     QStringList nativePaths;
     QList<QUrl> urls;
     nativePaths.reserve(resolved.size());
@@ -2011,7 +2017,7 @@ bool ViewerController::revealInFileManager(const QString& path) {
     }
     const bool ok = glancelot::PlatformIntegration::revealInFileManager(target);
     if (!ok) {
-        d->status = QCoreApplication::translate("Status","Could not open file manager.");
+        d->status = name_guard::ambiguous({target}) ? name_guard::text() : QCoreApplication::translate("Status","Could not open file manager.");
         emit stateChanged();
         return false;
     }
@@ -2035,7 +2041,7 @@ bool ViewerController::openTerminal(const QString& directory) {
     }
     const bool ok = glancelot::PlatformIntegration::openTerminal(targetDir);
     if (!ok) {
-        d->status = QCoreApplication::translate("Status","Could not open terminal.");
+        d->status = name_guard::ambiguous({targetDir}) ? name_guard::text() : QCoreApplication::translate("Status","Could not open terminal.");
         emit stateChanged();
         return false;
     }

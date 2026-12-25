@@ -1,5 +1,6 @@
 #include "selection_export_service.hpp"
 #include "../core/system_path.hpp"
+#include "name_guard.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -134,7 +135,9 @@ QString SelectionExportService::defaultFolder() const {
     return documents.isEmpty() ? QDir::homePath() : documents;
 }
 QString SelectionExportService::localPath(const QUrl& url) const { return QDir::toNativeSeparators(url.toLocalFile()); }
-QUrl SelectionExportService::folderUrl(const QString& path) const { return QUrl::fromLocalFile(path); }
+QUrl SelectionExportService::folderUrl(const QString& path) const {
+    return name_guard::ambiguous({path}) ? QUrl() : QUrl::fromLocalFile(path); // the file dialog would open the neighbour
+}
 
 void SelectionExportService::workerDone() {
     d->worker = {}; // the worker's last act was posting this call, so the join is immediate

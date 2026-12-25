@@ -277,6 +277,8 @@ private slots:
         request.destination = native(n.target + "/list.csv" + ending);
         QCOMPARE(int(exportSelection(request).status), int(ExportStatus::Failed));
         SelectionExportService service;
+        QVERIFY(service.folderUrl(n.odd).isEmpty()); // the file dialog would open the neighbour
+        QCOMPARE(service.folderUrl(n.plain), QUrl::fromLocalFile(n.plain));
         QSignalSpy prepared(&service, &SelectionExportService::prepared), finished(&service, &SelectionExportService::finished);
         service.prepare({n.plain + "/a.png"});
         QTRY_COMPARE_WITH_TIMEOUT(prepared.count(), 1, 10000);
