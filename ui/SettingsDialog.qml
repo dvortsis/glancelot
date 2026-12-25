@@ -16,6 +16,9 @@ UiDialog {
     property string bindingMessage: ""
     property bool bindingFailed: false
     property string settingsFeedback: ""
+    // The question before a reset. The command "Reset workspace layout" asks it too, without the settings behind it.
+    readonly property bool asking: resetConfirm.visible
+    function askReset(what) { resetConfirm.ask(what) }
     readonly property bool wide: availableWidth >= 600
     readonly property var sections: [
         { id: "appearance", label: qsTr("Appearance"), icon: "appearance" },
@@ -909,7 +912,7 @@ UiDialog {
                     }
                     UiButton {
                         objectName: "reset-shortcuts"
-                    text: qsTr("Restore default shortcuts…")
+                        text: qsTr("Restore default shortcuts…")
                         variant: "outline"
                         Layout.topMargin: Theme.gapSm
                         onClicked: resetConfirm.ask("shortcuts")
@@ -958,7 +961,7 @@ UiDialog {
                 }
                 UiButton {
                     objectName: "reset-all"
-                    text: qsTr("Reset all settings to defaults...")
+                    text: qsTr("Reset all settings to defaults…")
                     variant: "danger-quiet"
                     Layout.topMargin: Theme.gapXs
                     visible: dialog.rowMatches("Reset all settings to defaults", "Restore default settings")
@@ -1022,7 +1025,7 @@ UiDialog {
             browsing: { title: qsTr("Reset browsing?"), message: qsTr("File order, the filmstrip and the folder tree go back to their defaults."), action: qsTr("Reset browsing") },
             layout: { title: qsTr("Reset the workspace layout?"), message: qsTr("The panes go back to their default places, sizes and view. The lock and every freeze are turned off."), action: qsTr("Reset layout") },
             shortcuts: { title: qsTr("Restore the default shortcuts?"), message: qsTr("Shortcuts that you changed or added are replaced by the defaults."), action: qsTr("Restore defaults") },
-            all: { title: qsTr("Reset all settings"), message: qsTr("Restore all settings to their original defaults? This will reset your theme, keyboard shortcuts, workspace layout, and preferences."), action: qsTr("Reset everything") }
+            all: { title: qsTr("Reset all settings?"), message: qsTr("Your theme, keyboard shortcuts, workspace layout and preferences go back to their defaults."), action: qsTr("Reset everything") }
         })[what] || ({ title: "", message: "", action: "" })
         function ask(id) { what = id; open() }
         function run() {
@@ -1059,7 +1062,6 @@ UiDialog {
                 objectName: "resetConfirm"
                 text: resetConfirm.question.action
                 variant: "danger"
-                ignoreKeyRepeat: true
                 onClicked: resetConfirm.run()
             }
         ]

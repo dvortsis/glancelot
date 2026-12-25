@@ -472,7 +472,6 @@ Item {
                 objectName: "transferConfirm"
                 visible: !(flow.phase === "confirm" && !flow.canConfirm && !flow.replanning)
                 variant: "primary"
-                ignoreKeyRepeat: true
                 text: flow.isMove ? qsTr("Move here") : qsTr("Copy here")
                 enabled: flow.canConfirm
                 Layout.maximumWidth: implicitWidth
@@ -519,7 +518,6 @@ Item {
                 objectName: "closeStop"
                 visible: !closeDialog.stopping || flow.stopIsSlow
                 variant: "primary"
-                ignoreKeyRepeat: true
                 text: closeDialog.stopping ? qsTr("Close anyway") : qsTr("Stop and close")
                 Layout.maximumWidth: implicitWidth
                 onClicked: { if (closeDialog.stopping) flow.host.close(); else flow.stopAndClose() }
@@ -554,7 +552,7 @@ Item {
             model: flow.results
             ScrollBar.vertical: UiScrollBar {
                 parent: failureList.parent
-                x: failureList.x + failureList.width + Theme.gapXs
+                x: closeResults.mirrored ? failureList.x - width - Theme.gapXs : failureList.x + failureList.width + Theme.gapXs
                 y: failureList.y
                 height: failureList.height
                 policy: failureList.contentHeight > failureList.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded // there is more to read

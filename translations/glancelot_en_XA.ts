@@ -2302,8 +2302,8 @@
         <translation>[Împõrt séttîñgs...]</translation>
     </message>
     <message>
-        <source>Reset all settings to defaults...</source>
-        <translation>[Rését àll séttîñgs tõ défàûlts...]</translation>
+        <source>Reset all settings to defaults…</source>
+        <translation>[Rését àll séttîñgs tõ défàûlts…]</translation>
     </message>
     <message>
         <source>Type</source>
@@ -2322,12 +2322,12 @@
         <translation>[Împõrt Séttîñgs]</translation>
     </message>
     <message>
-        <source>Reset all settings</source>
-        <translation>[Rését àll séttîñgs]</translation>
+        <source>Reset all settings?</source>
+        <translation>[Rését àll séttîñgs?]</translation>
     </message>
     <message>
-        <source>Restore all settings to their original defaults? This will reset your theme, keyboard shortcuts, workspace layout, and preferences.</source>
-        <translation>[Réstõré àll séttîñgs tõ théîr õrîgîñàl défàûlts? Thîs wîll rését ýõûr thémé, kéýbõàrd shõrtçûts, wõrkspàçé làýõût, àñd préféréñçés.]</translation>
+        <source>Your theme, keyboard shortcuts, workspace layout and preferences go back to their defaults.</source>
+        <translation>[Ýõûr thémé, kéýbõàrd shõrtçûts, wõrkspàçé làýõût àñd préféréñçés gõ bàçk tõ théîr défàûlts.]</translation>
     </message>
     <message>
         <source>Cancel</source>

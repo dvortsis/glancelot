@@ -14,6 +14,7 @@ Rectangle {
     // The HUD must stay open while the pointer is over the panel or the keyboard cursor is inside it.
     property int focusedControls: 0
     property bool favoritesExpanded: true
+    readonly property bool modal: aliasDialog.visible
     readonly property bool keepOpen: hover.hovered || list.activeFocus || (typeof favoritesList !== "undefined" && favoritesList.activeFocus) || focusedControls > 0 || address.activeFocus || resizer.pressed
     readonly property int indent: 12
     // Drag the trailing edge to resize (this session); the host bounds it so the photo keeps most of the window.
@@ -1013,6 +1014,8 @@ Rectangle {
                 placeholderText: "e.g. Vacation 2026"
                 Accessible.name: "Display name"
                 Layout.fillWidth: true
+                Keys.onReturnPressed: event => { event.accepted = event.isAutoRepeat } // the Enter that chose the menu item saves nothing
+                Keys.onEnterPressed: event => { event.accepted = event.isAutoRepeat }
                 onAccepted: aliasDialog.save()
             }
         }

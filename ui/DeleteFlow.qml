@@ -369,7 +369,6 @@ Item {
                 objectName: "deleteConfirm"
                 visible: flow.phase !== "executing" && !(flow.phase === "confirm" && flow.targets.length === 0)
                 variant: "danger"
-                ignoreKeyRepeat: true
                 iconName: "trash"
                 text: "Move to " + flow.trashName
                 enabled: flow.phase === "confirm" && !flow.replanning && flow.targets.length > 0
@@ -398,7 +397,7 @@ Item {
             model: flow.failures
             ScrollBar.vertical: UiScrollBar {
                 parent: failureList.parent
-                x: failureList.x + failureList.width + Theme.gapXs
+                x: closeResults.mirrored ? failureList.x - width - Theme.gapXs : failureList.x + failureList.width + Theme.gapXs
                 y: failureList.y
                 height: failureList.height
                 policy: failureList.contentHeight > failureList.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded // there is more to read

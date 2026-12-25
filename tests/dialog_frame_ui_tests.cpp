@@ -9,6 +9,7 @@
 #include "glancelot/settings_file.hpp"
 #include <QAccessible>
 #include <QPointer>
+#include <QSignalSpy>
 #include <QStyleHints>
 #include <qpa/qwindowsysteminterface.h>
 #include <atomic>
@@ -185,6 +186,31 @@ class DialogFrameUiTests : public QObject {
         }
         return order;
     }
+    // A press and its release with a time stamp of their own, as a real mouse or touch screen sends them.
+    ulong now = 10'000'000;
+    void tap(QPoint at, bool touch = false) {
+        static QPointingDevice* screen = QTest::createTouchDevice();
+        const QPointF global = h->window->mapToGlobal(at);
+        if (touch) {
+            QWindowSystemInterface::TouchPoint point;
+            point.id = 1; point.pressure = 1; point.area = QRectF(global - QPointF(4, 4), QSizeF(8, 8));
+            point.state = QEventPoint::Pressed;
+            QWindowSystemInterface::handleTouchEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now, screen, {point});
+            point.state = QEventPoint::Released;
+            QWindowSystemInterface::handleTouchEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now + 40, screen, {point});
+        } else {
+            QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now, at, global, Qt::LeftButton, Qt::LeftButton, QEvent::MouseButtonPress);
+            QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now + 40, at, global, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease);
+        }
+    }
+    const Row& named(const char* name) const { for (const auto& row : rows) if (!qstrcmp(row.name, name)) return row; qFatal("no such row"); }
+    // The buttons in the footer, in their order.
+    static QList<QQuickItem*> footerButtons(QObject* dialog) {
+        QList<QQuickItem*> all;
+        for (auto* item : within(frameOf(dialog))) if (item->objectName() == "dialogActions")
+            for (auto* child : item->childItems()) if (child->inherits("QQuickAbstractButton") && child->isVisible()) all << child;
+        return all;
+    }
     // Everything a dialog's action could have changed.
     QByteArray state() const {
         QByteArray all = QByteArray::number(trashed->load()) + bytesOf(settingsFilePath()) + bytesOf(exported);
@@ -238,7 +264,7 @@ private slots:
             {"new folder", "Create New Folder", nullptr, [this] { invoke(object("renameFlow"), "openNewFolder", files.path()); }, "Cancel", "Create", false, "QQuickTextField"},
             {"export", "", "exportDialog", [this] { openExport(); }, "Cancel", "Export", false, "QQuickTextField"},
             {"replace an export", "", "exportDialog", [this] { askToReplace(); }, "Keep the file", "Replace", true, nullptr},
-            {"reset everything", "Reset all settings", nullptr, reset("about", "Reset all settings"), "Cancel", "Reset everything", true, nullptr},
+            {"reset everything", "Reset all settings?", nullptr, reset("about", "Reset all settings"), "Cancel", "Reset everything", true, nullptr},
             {"reset monitors", "Reset monitor preferences?", nullptr, [this] {
                 invoke(object("monitorSettings"), "openPage", 3, "");
                 QTRY_VERIFY_WITH_TIMEOUT(isOpen(object("monitorSettings")), kWait);
@@ -301,6 +327,7 @@ private slots:
                     QTRY_VERIFY2_WITH_TIMEOUT(action->isEnabled() || !row.destructive, where.constData(), kWait);
                     if (action->isEnabled()) QVERIFY2(tabOrder(dialog).indexOf(action) > tabOrder(dialog).indexOf(safe), qPrintable(where + ": tab order"));
                 }
+                if (!qstrcmp(row.name, "export")) QTRY_COMPARE_WITH_TIMEOUT(ofClass(frame, "QQuickFlickable")->property("contentY").toReal(), 0.0, kWait); // the field is in sight from the top
                 if (opening == 2) capture(QString("%1-%2x%3").arg(QString(row.name).replace(' ', '-')).arg(size.width()).arg(size.height()));
                 closeAll();
             }
@@ -534,6 +561,8 @@ private slots:
         QObject* dialog = object("favoriteAliasDialog");
         QTRY_VERIFY_WITH_TIMEOUT(isOpen(dialog), kWait);
         QCOMPARE(frameOf(dialog)->window(), host());
+        QVERIFY(h->window->property("modalOpen").toBool());
+        QVERIFY(host()->isActive()); // the main window doesn't come in front of the question
         QTRY_VERIFY_WITH_TIMEOUT(qAbs(sceneRect(frameOf(dialog)).center().x() - host()->width() / 2.0) <= 1, kWait);
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), kWait);
@@ -547,23 +576,8 @@ private slots:
     }
     void whatStartedTheExportNeverReplaces() {
         QFETCH(QString, with);
-        static QPointingDevice* screen = QTest::createTouchDevice();
-        static ulong now = 10'000'000;
         now += 60'000;
-        const auto tap = [&](QPoint at) {
-            const QPointF global = h->window->mapToGlobal(at);
-            if (with.startsWith("touch")) {
-                QWindowSystemInterface::TouchPoint point;
-                point.id = 1; point.pressure = 1; point.area = QRectF(global - QPointF(4, 4), QSizeF(8, 8));
-                point.state = QEventPoint::Pressed;
-                QWindowSystemInterface::handleTouchEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now, screen, {point});
-                point.state = QEventPoint::Released;
-                QWindowSystemInterface::handleTouchEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now + 40, screen, {point});
-            } else {
-                QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now, at, global, Qt::LeftButton, Qt::LeftButton, QEvent::MouseButtonPress);
-                QWindowSystemInterface::handleMouseEvent<QWindowSystemInterface::SynchronousDelivery>(h->window, now + 40, at, global, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease);
-            }
-        };
+        const auto tap = [&](QPoint at) { this->tap(at, with.startsWith("touch")); };
         const auto phase = [&] { return exportFlow()->property("phase").toString(); };
         resize(kSmall); // where the question doesn't make the dialog taller, so its buttons don't move away from the pointer
         openExport();
@@ -600,6 +614,211 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(phase(), QString("done"), kWait);
         QVERIFY(bytesOf(exported).contains("photo.jpg"));
         QVERIFY(write(exported, "an earlier list"));
+    }
+
+    // The question can open under the pointer. The second press of a double-click must not confirm it, whatever took the first one.
+    void aDoubleClickNeverConfirms_data() {
+        QTest::addColumn<QString>("name"); QTest::addColumn<QString>("opener"); QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale");
+        QTest::addColumn<bool>("overlap"); QTest::addColumn<QString>("with");
+        const auto row = [](const char* name, const char* opener, QSize size, qreal scale, bool overlap, const char* with = "double-click") {
+            QTest::addRow("%s, %s", name, with) << name << opener << size << scale << overlap << with; };
+        row("reset everything", "reset-all", kLarge, 1.5, true);
+        row("reset everything", "reset-all", kLarge, 1.5, true, "triple click");
+        row("reset everything", "reset-all", kLarge, 1.5, true, "touch double tap");
+        row("reset layout", "layoutReset", {800, 600}, 2, true);
+        row("reset viewing", "reset-viewing", kSmall, 2, true);
+        row("reset monitors", "monitorReset", kSmall, 1.5, true);
+        // The two buttons never meet at the sizes tried, so the second press goes to where the danger button is.
+        row("reset appearance", "reset-appearance", kLarge, 1, false);
+        row("reset browsing", "reset-browsing", kLarge, 1, false);
+        row("restore shortcuts", "reset-shortcuts", kLarge, 1, false);
+        row("delete", "", kLarge, 1, false); // from the context menu, which is no button of ours
+        row("delete", "", kLarge, 1, false, "touch double tap");
+    }
+    void aDoubleClickNeverConfirms() {
+        QFETCH(QString, name); QFETCH(QString, opener); QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(bool, overlap); QFETCH(QString, with);
+        const Row& row = named(name.toUtf8());
+        const bool touch = with.startsWith("touch");
+        now += 60'000;
+        resize(size);
+        scaleText(scale);
+        openRow(row); // to learn where its button is
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(button(frameOf(dialogOf(row)), row.action)->isEnabled(), kWait);
+        const QRectF danger = sceneRect(button(frameOf(dialogOf(row)), row.action));
+        QPoint first, second = danger.center().toPoint();
+        QObject* page = nullptr;
+        if (opener.isEmpty()) {
+            closeAll();
+            QVERIFY(QMetaObject::invokeMethod(h->window, "openCanvasMenu", Q_ARG(QVariant, 200), Q_ARG(QVariant, 40)));
+            QObject* menu = object("canvasContextMenu");
+            QTRY_VERIFY_WITH_TIMEOUT(menu && menu->property("opened").toBool(), kWait);
+            (void)h->window->grabWindow();
+            for (int i = 0; i < menu->property("count").toInt(); ++i) {
+                QQuickItem* item = nullptr;
+                QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+                if (item && item->property("commandId").toString() == "delete-current-file") first = sceneCenter(item);
+            }
+            QVERIFY(!first.isNull());
+        } else {
+            QMetaObject::invokeMethod(dialogOf(row), "close"); // Settings stays open behind it
+            QTRY_VERIFY_WITH_TIMEOUT(!dialogOf(row), kWait);
+            page = object(name == "reset monitors" ? "monitorSettings" : "settingsDialog");
+            QVERIFY(isOpen(page));
+            QQuickItem* control = nullptr;
+            for (auto* item : within(frameOf(page))) if (item->objectName() == opener) control = item;
+            QVERIFY(control);
+            QQuickItem* flick = control;
+            while (flick && !flick->inherits("QQuickFlickable")) flick = flick->parentItem();
+            QVERIFY(flick);
+            const qreal most = qMax<qreal>(0, flick->property("contentHeight").toReal() - flick->height());
+            QRectF common;
+            for (qreal y = 0; y <= most + 9 && common.isEmpty(); y += 10) {
+                flick->setProperty("contentY", qMin(y, most));
+                const QRectF seen = sceneRect(control) & sceneRect(flick);
+                common = seen & danger;
+                if (common.width() < 8 || common.height() < 8) common = {};
+                if (!overlap && seen.height() >= control->height() - 0.5) { first = seen.center().toPoint(); break; }
+            }
+            if (overlap) { QVERIFY2(!common.isEmpty(), "the buttons don't meet, so this shows nothing"); first = second = common.center().toPoint(); }
+            QVERIFY(!first.isNull());
+        }
+        const auto before = state();
+        now += 5'000;
+        tap(first, touch);
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen(dialogOf(row)), kWait);
+        (void)h->window->grabWindow();
+        QTRY_VERIFY_WITH_TIMEOUT(button(frameOf(dialogOf(row)), row.action)->isEnabled(), kWait);
+        QVERIFY(sceneRect(button(frameOf(dialogOf(row)), row.action)).contains(second));
+        now += 150; tap(second, touch);
+        if (with == "triple click") { now += 350; tap(second, touch); }
+        QCoreApplication::processEvents();
+        QVERIFY2(isOpen(dialogOf(row)), "the second press confirmed the question");
+        QCOMPARE(state(), before);
+        now += 5'000; tap(second, touch); // a press of its own is an answer
+        QTRY_VERIFY_WITH_TIMEOUT(!dialogOf(row), kWait);
+        if (opener.isEmpty()) QTRY_VERIFY_WITH_TIMEOUT(state() != before, kWait);
+        if (name == "reset everything") QVERIFY(page->property("settingsFeedback").toString().startsWith("All settings"));
+    }
+
+    // A key that is still held from whatever opened the dialog answers nothing, and neither does letting go of it.
+    void aHeldKeyAnswersNothing_data() {
+        QTest::addColumn<int>("at"); QTest::addColumn<int>("key");
+        for (int i = 0; i < int(rows.size()); ++i) if (!rows[i].layoutOnly) for (const auto& [key, name] : {std::pair{Qt::Key_Return, "Enter"}, std::pair{Qt::Key_Space, "Space"}})
+            if (key == Qt::Key_Return || !rows[i].field || !qstrcmp(rows[i].field, "action")) QTest::addRow("%s, %s", rows[i].name, name) << i << int(key);
+    }
+    void aHeldKeyAnswersNothing() {
+        QFETCH(int, at); QFETCH(int, key);
+        const Row& row = rows[at];
+        resize(kLarge);
+        openRow(row);
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY2_WITH_TIMEOUT(firstOf(row, frameOf(dialogOf(row)))->hasActiveFocus(), qPrintable(focusNow()), kWait);
+        const auto before = state();
+        const QVariant phase = exportFlow() ? exportFlow()->property("phase") : QVariant();
+        for (int i = 0; i < 5; ++i) sendKey(h->window, key, true);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+        QGuiApplication::sendEvent(h->window, &release);
+        QCoreApplication::processEvents();
+        QVERIFY(isOpen(dialogOf(row)));
+        QCOMPARE(state(), before);
+        if (exportFlow()) QCOMPARE(exportFlow()->property("phase"), phase);
+    }
+    // The same where the work itself brings up the next button: the result of an export stays until it is answered.
+    void aHeldEnterLeavesTheResultOpen() {
+        resize(kLarge);
+        openExport();
+        if (QTest::currentTestFailed()) return;
+        const QString fresh = files.filePath("fresh.csv");
+        const auto tidy = qScopeGuard([&] { QFile::remove(fresh); });
+        exportFlow()->findChild<QQuickItem*>("exportDestination")->setProperty("text", fresh);
+        QObject* dialog = exportFlow()->findChild<QObject*>("exportDialog");
+        button(frameOf(dialog), "Export")->forceActiveFocus(Qt::TabFocusReason);
+        sendKey(h->window, Qt::Key_Return, false);
+        QCOMPARE(exportFlow()->property("phase").toString(), QString("running"));
+        for (int i = 0; i < 5; ++i) sendKey(h->window, Qt::Key_Return, true); // on "Cancel export"
+        QTRY_COMPARE_WITH_TIMEOUT(exportFlow()->property("phase").toString(), QString("done"), kWait);
+        QVERIFY(bytesOf(fresh).contains("photo.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(button(frameOf(dialog), "Done")->hasActiveFocus(), kWait);
+        for (int i = 0; i < 5; ++i) sendKey(h->window, Qt::Key_Return, true);
+        QVERIFY(isOpen(dialog));
+        sendKey(h->window, Qt::Key_Return, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen(dialog), kWait);
+    }
+
+    void theLayoutCommandAsksFirst() {
+        resize(kLarge);
+        QVERIFY(h->layout.resize("tree", 333));
+        const auto size = [&] { return h->layout.pane("tree")["extent"].toInt(); };
+        const Row& row = named("reset layout");
+        for (const bool confirm : {false, true}) {
+            h->viewer.trigger("layout-reset");
+            QTRY_VERIFY_WITH_TIMEOUT(isOpen(dialogOf(row)), kWait);
+            QVERIFY(!isOpen(object("settingsDialog")));
+            QCOMPARE(size(), 333);
+            QVERIFY(h->window->property("modalOpen").toBool());
+            QTRY_VERIFY_WITH_TIMEOUT(button(frameOf(dialogOf(row)), row.safe)->hasActiveFocus(), kWait);
+            press(button(frameOf(dialogOf(row)), confirm ? row.action : row.safe));
+            QTRY_VERIFY_WITH_TIMEOUT(!h->window->property("modalOpen").toBool(), kWait);
+            if (confirm) QTRY_VERIFY_WITH_TIMEOUT(size() != 333, kWait); else QCOMPARE(size(), 333);
+        }
+    }
+
+    void aViewerKeyDoesNothingBehindTheAliasDialog() {
+        resize(kLarge);
+        QSignalSpy commands(&h->viewer, &ViewerController::viewCommand);
+        const auto fits = [&] { int n = 0; for (const auto& call : commands) n += call.at(0).toString() == "fit"; return n; };
+        QMetaObject::invokeMethod(h->window, "focusContent");
+        QCOMPARE(h->viewer.bindingFor("fit"), QString("F"));
+        QTest::keyClick(h->window, Qt::Key_F);
+        QTRY_COMPARE_WITH_TIMEOUT(fits(), 1, kWait); // the key works without the dialog
+        openAlias(h->window);
+        QObject* dialog = object("favoriteAliasDialog");
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen(dialog), kWait);
+        QVERIFY(h->window->property("modalOpen").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(ofClass(frameOf(dialog), "QQuickTextField")->hasActiveFocus(), kWait);
+        button(frameOf(dialog), "Cancel")->forceActiveFocus(Qt::TabFocusReason); // a field keeps the keys to itself anyway
+        QTest::keyClick(h->window, Qt::Key_F);
+        QCoreApplication::processEvents();
+        QCOMPARE(fits(), 1);
+        QVERIFY(isOpen(dialog));
+        closeAll();
+        QTRY_VERIFY_WITH_TIMEOUT(!h->window->property("modalOpen").toBool(), kWait);
+    }
+
+    // Another language needs more room: buttons that don't fit side by side stand one below the other. This is the last test,
+    // because the buttons keep the text that it gives them.
+    void longerButtonsStayInTheSmallestWindow() {
+        resize(kSmall);
+        scaleText(2);
+        int stacked = 0;
+        for (const Row& row : rows) {
+            if (row.action.isEmpty()) continue;
+            row.open();
+            if (QTest::currentTestFailed()) return;
+            QTRY_VERIFY2_WITH_TIMEOUT(isOpen(dialogOf(row)), row.name, kWait);
+            QObject* dialog = dialogOf(row);
+            QTRY_COMPARE_WITH_TIMEOUT(int(footerButtons(dialog).size()), 2, kWait);
+            const auto buttons = footerButtons(dialog);
+            QStringList texts;
+            for (auto* control : buttons) { const QString text = control->property("text").toString(); texts << text; control->setProperty("text", text + QString((text.size() * 2 + 4) / 5, 'n')); }
+            (void)h->window->grabWindow();
+            const auto rect = [&](int i) { return sceneRect(buttons.at(i)); };
+            const auto where = [&] { return qPrintable(QString("%1: %2..%3 and %4..%5").arg(row.name).arg(rect(0).left()).arg(rect(0).right()).arg(rect(1).left()).arg(rect(1).right())); };
+            const QRectF frame = sceneRect(frameOf(dialog));
+            QVERIFY2(QRectF(QPointF(0, 0), QSizeF(kSmall)).contains(frame), row.name);
+            for (int i : {0, 1}) QTRY_VERIFY2_WITH_TIMEOUT(sceneRect(frameOf(dialog)).contains(rect(i)), where(), kWait);
+            const bool below = rect(1).top() >= rect(0).bottom();
+            stacked += below;
+            QVERIFY2(below ? qAbs(rect(0).right() - rect(1).right()) < 1 : rect(0).right() <= rect(1).left(), where());
+            if (buttons.at(1)->isEnabled()) QVERIFY2(tabOrder(dialog).indexOf(buttons.at(1)) > tabOrder(dialog).indexOf(buttons.at(0)), row.name);
+            QQuickItem* flick = ofClass(frameOf(dialog), "QQuickFlickable");
+            QVERIFY2(flick && flick->height() >= 24 && sceneRect(flick).bottom() <= rect(0).top(), row.name); // the text can still be read
+            capture(QString("%1-540x360-200-longer").arg(QString(row.name).replace(' ', '-')));
+            for (int i : {0, 1}) buttons.at(i)->setProperty("text", texts.at(i));
+            closeAll();
+        }
+        QVERIFY(stacked >= 4);
     }
 };
 

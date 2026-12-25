@@ -223,7 +223,7 @@ UiDialog {
         }
         actions: [
             UiButton { id: resetCancel; objectName: "monitorResetCancel"; variant: "outline"; text: qsTr("Cancel"); onClicked: resetConfirm.close() },
-            UiButton { objectName: "monitorResetConfirm"; variant: "danger"; ignoreKeyRepeat: true; text: qsTr("Reset preferences"); onClicked: { customization.resetPreferences(); resetConfirm.close() } }
+            UiButton { objectName: "monitorResetConfirm"; variant: "danger"; text: qsTr("Reset preferences"); onClicked: { customization.resetPreferences(); resetConfirm.close() } }
         ]
     }
 }

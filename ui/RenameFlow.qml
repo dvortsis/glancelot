@@ -202,13 +202,13 @@ Item {
                     }
                 }
                 Keys.onReturnPressed: event => {
-                    if (root.renameAllowed) {
+                    if (root.renameAllowed && !event.isAutoRepeat) {
                         root.executeRename()
                         event.accepted = true
                     }
                 }
                 Keys.onEnterPressed: event => {
-                    if (root.renameAllowed) {
+                    if (root.renameAllowed && !event.isAutoRepeat) {
                         root.executeRename()
                         event.accepted = true
                     }
@@ -309,13 +309,13 @@ Item {
                     }
                 }
                 Keys.onReturnPressed: event => {
-                    if (root.newFolderValidation.valid) {
+                    if (root.newFolderValidation.valid && !event.isAutoRepeat) {
                         root.executeCreateFolder()
                         event.accepted = true
                     }
                 }
                 Keys.onEnterPressed: event => {
-                    if (root.newFolderValidation.valid) {
+                    if (root.newFolderValidation.valid && !event.isAutoRepeat) {
                         root.executeCreateFolder()
                         event.accepted = true
                     }

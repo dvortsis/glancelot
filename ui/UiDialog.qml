@@ -9,6 +9,8 @@ import Glancelot
 // - `actions` are the buttons, in the order Cancel, then the action. They are the frame's own footer, so whatever the text
 //   size, a long text scrolls (`Body`) and the buttons stay in the window;
 // - Escape closes it from any control. A state in which Escape means something else sets `escapeAction`;
+// - a button answers only to a press of its own: not to the rest of a double-click or double tap that opened the dialog or
+//   brought the button up, and not to a held key;
 // - a screen reader hears the title, and `message` if the dialog has one.
 // Content without buttons goes in the default slot or in `contentItem`.
 Dialog {
@@ -51,6 +53,29 @@ Dialog {
     // The window behind may still have a focus change of its own to do, such as the one after another dialog closed.
     function keepFocus() { if (opened && !activeFocus) giveFocus() }
 
+    // The time stamp of the last press in the window, whatever took it (a menu, a row, a button), and of the last one before the
+    // buttons changed: when the dialog opened, or when others appeared in their place. The stamps are those of the events, so a
+    // slow computer changes nothing, and no timer runs.
+    property real lastPressAt: -Infinity
+    property real buttonsAfter: -Infinity
+    readonly property Item pressWatch: Item { // in front of the window's content and its popups, and takes nothing from them
+        parent: dialog.hasActions && dialog.parent ? dialog.parent.parent : null
+        anchors.fill: parent
+        z: 2000000 // the overlay with the popups has 1000001
+        TapHandler {
+            acceptedButtons: Qt.AllButtons
+            onGrabChanged: (transition, point) => { if (transition === PointerDevice.GrabPassive) dialog.lastPressAt = point.timestamp }
+        }
+    }
+    function noteNewButtons() { buttonsAfter = lastPressAt }
+    // True for a press that belongs to the click before the buttons changed. The next one of such a row belongs to it too.
+    function belongsToClickBefore() {
+        const since = lastPressAt - buttonsAfter
+        if (!(since > 0 && since < Application.styleHints.mouseDoubleClickInterval)) return false
+        buttonsAfter = lastPressAt
+        return true
+    }
+
     readonly property Shortcut escapeShortcut: Shortcut {
         sequence: "Escape"
         enabled: dialog.visible && dialog.escapeAction !== null
@@ -83,14 +108,16 @@ Dialog {
             else if (bottom > flick.contentY + flick.height) scrollBy(bottom - flick.contentY - flick.height)
         }
         onFocusedChanged: revealFocus()
-        onFocusTopChanged: revealFocus()
-        onHeightChanged: revealFocus()
+        // Settling layout may have scrolled further than it takes: a control that is in sight from the top shows from there.
+        function revealAgain() { if (focused && focusTop >= 0 && focusTop + focused.height <= flick.height) flick.contentY = 0; revealFocus() }
+        onFocusTopChanged: revealAgain()
+        onHeightChanged: revealAgain()
         spacing: Theme.gapMd
         contentWidth: availableWidth
         Component.onCompleted: contentItem.clip = true // not the view itself: the bar stands beside the content, in the dialog's padding
         ScrollBar.vertical: UiScrollBar {
             parent: view
-            x: view.width + Theme.gapXs
+            x: view.mirrored ? -width - Theme.gapXs : view.width + Theme.gapXs
             height: view.height
             policy: view.contentHeight > view.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded // shows that there is more to read
         }
@@ -146,12 +173,26 @@ Dialog {
         visible: dialog.hasActions
         implicitHeight: actionRow.implicitHeight + dialog.padding
         Keys.onPressed: event => dialog.scrollWithKey(event)
-        RowLayout {
+        Component.onCompleted: for (const button of actionRow.buttons) {
+            button.ignoreKeyRepeat = true
+            button.Layout.alignment = Qt.AlignRight | Qt.AlignVCenter
+            button.visibleChanged.connect(dialog.noteNewButtons)
+        }
+        GridLayout { // one row, or one button below the other where the row doesn't fit
             id: actionRow
             objectName: "dialogActions"
+            readonly property var buttons: Array.from(children).filter(child => child.ignoreKeyRepeat !== undefined)
+            readonly property real available: parent.width - dialog.leftPadding - dialog.rightPadding
+            readonly property bool fits: buttons.reduce((sum, button) => sum + (button.visible ? button.implicitWidth + columnSpacing : 0), -columnSpacing) <= available
             anchors { right: parent.right; rightMargin: dialog.rightPadding; top: parent.top }
-            width: Math.min(implicitWidth, parent.width - dialog.leftPadding - dialog.rightPadding)
-            spacing: Theme.gapSm
+            width: Math.min(implicitWidth, available)
+            columns: fits ? Math.max(1, children.length) : 1
+            columnSpacing: Theme.gapSm
+            rowSpacing: Theme.gapSm
+        }
+        MouseArea { // in front of the buttons: it takes a press that isn't meant for them, and lets every other one through
+            anchors.fill: actionRow
+            onPressed: mouse => mouse.accepted = dialog.belongsToClickBefore()
         }
     }
     background: Rectangle {

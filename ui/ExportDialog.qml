@@ -23,7 +23,6 @@ Item {
     property string rootFolder: ""
     property var summary: null
     property int done: 0
-    property real exportPressedAt: -Infinity // the time stamp of the press on Export
     property int total: 0
     property bool stopping: false
     property var result: null
@@ -80,7 +79,6 @@ Item {
         if (!paths || paths.length === 0) { notice(qsTr("Select items in the grid to export them.")); return }
         if (destinationField.text.length === 0) destinationField.text = joined(service.defaultFolder(), csv ? "selection.csv" : "selection.txt")
         rootFolder = folder || parentFolder(paths[0])
-        exportPressedAt = -Infinity
         useTargets(paths)
         dialog.open()
     }
@@ -534,7 +532,6 @@ Item {
                 objectName: "exportKeep"
                 visible: flow.phase === "replace"
                 variant: "outline"
-                ignoreKeyRepeat: true // a held Enter that started the export leaves the question open
                 text: qsTr("Keep the file")
                 onClicked: flow.cancelOrBack()
             },
@@ -542,20 +539,8 @@ Item {
                 objectName: "exportReplace"
                 visible: flow.phase === "replace"
                 variant: "danger"
-                ignoreKeyRepeat: true
                 text: qsTr("Replace")
-                // It appears where Export was. A press that belongs to the click or tap on Export (the second of a double-click, by
-                // the times of the events themselves) must not answer for the user, and neither must the next one of such a row.
-                property bool belongsToExport: false
-                TapHandler {
-                    onGrabChanged: (transition, point) => {
-                        if (transition !== PointerDevice.GrabPassive) return
-                        parent.belongsToExport = point.timestamp - flow.exportPressedAt < Application.styleHints.mouseDoubleClickInterval
-                        if (parent.belongsToExport) flow.exportPressedAt = point.timestamp
-                    }
-                }
-                onCanceled: belongsToExport = false
-                onClicked: { if (belongsToExport) belongsToExport = false; else flow.startExport(true) }
+                onClicked: flow.startExport(true)
             },
             UiButton {
                 id: stopButton
@@ -580,8 +565,6 @@ Item {
                 variant: "primary"
                 text: qsTr("Export")
                 enabled: flow.usable
-                ignoreKeyRepeat: true
-                TapHandler { onGrabChanged: (transition, point) => { if (transition === PointerDevice.GrabPassive) flow.exportPressedAt = point.timestamp } }
                 onClicked: flow.startExport(false)
             }
         ]
