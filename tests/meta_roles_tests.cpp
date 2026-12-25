@@ -900,10 +900,12 @@ private slots:
         grid.model.clearFilter(); QCOMPARE(states(grid.model).count("ready"), 6);
     }
 
+    void theGuiThreadKeepsItsBudget_data() { QTest::addColumn<int>("rows"); QTest::newRow("10,000 rows") << 10000; QTest::newRow("100,000 rows") << 100000; }
     void theGuiThreadKeepsItsBudget() {
-        // 10,000 rows and no files: their keys are known already, so results come as fast as they can be shown.
+        QFETCH(int, rows);
+        // Many rows and no files: their keys are known already, so results come as fast as they can be shown.
         const QTemporaryDir dir;
-        FakeFolder fake; fake.total = 10000;
+        FakeFolder fake; fake.total = rows;
         const SeamScope source(&fake, 2048);
         MetaKeys keys; keys.state = MetaState::Ready; keys.pixelWidth = keys.pixelHeight = 9;
         for (int i = 0; i < fake.total; ++i) MetadataKeyCache::instance().store(directory_scan::keyFor(dir.filePath(fake.name(i))), std::uintmax_t(i), i, keys);
@@ -925,7 +927,7 @@ private slots:
             worst << longest;
         }
         const double best = *std::min_element(worst.begin(), worst.end());
-        qInfo("10,000 rows: the longest GUI work was %.2f ms, best of three (%.2f, %.2f, %.2f)", best, worst[0], worst[1], worst[2]);
+        qInfo("%d rows: the longest GUI work was %.2f ms, best of three (%.2f, %.2f, %.2f)", rows, best, worst[0], worst[1], worst[2]);
         GLANCELOT_BUDGET_VERIFY2(best < 8, qPrintable(QString("%1 ms").arg(best)));
     }
 

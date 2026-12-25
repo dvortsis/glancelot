@@ -109,6 +109,7 @@ struct DirectoryEntryModel::Private {
     PassState passState{PassState::None};
     std::stop_source passStop;
     std::shared_ptr<std::atomic<PassState>> passResult;
+    std::vector<glancelot::MetaFile> passFiles; std::size_t passNext{}; bool passListing{}; // what the pass reads, gathered over several ticks
 
     explicit Private(DirectoryEntryModel* owner) : q(owner) {
         pool->setMaxThreadCount(kMaxConcurrentListings);
@@ -308,18 +309,29 @@ struct DirectoryEntryModel::Private {
         if (pending(before) != pending(state) || (before == PassState::Partial) != (state == PassState::Partial)) emit q->sortStateChanged();
     }
     void startPass() {
-        std::vector<glancelot::MetaFile> files;
-        files.reserve(rawListing.rows.size()); // every photo of the folder, also those that a filter hides
-        for (const auto& row : rawListing.rows) if (hasMetadata(row) && (!row.remote || metadataOf(row))) files.push_back({row.path, row.key, std::uintmax_t(row.size), row.stamp});
         passStop = {}; passResult = std::make_shared<std::atomic<PassState>>(PassState::Running);
+        passFiles.clear(); passNext = 0; passListing = true;
         if (!metaTimer.isActive()) metaTimer.start();
-        metaPool->start([work = meta, files = std::move(files), stop = passStop.get_token(), result = passResult] {
+        setPassState(PassState::Running);
+    }
+    // Every photo of the folder, also those that a filter hides. A listing that replaces the rows ends the pass first.
+    void listPass(const QElapsedTimer& budget) {
+        const auto& all = rawListing.rows;
+        if (passNext == 0) passFiles.reserve(all.size());
+        while (passNext < all.size()) {
+            if (budget.elapsed() >= kMetaTickBudgetMs) return;
+            for (const auto end = std::min(passNext + 256, all.size()); passNext < end; ++passNext) {
+                const Row& row = all[passNext];
+                if (hasMetadata(row) && (!row.remote || metadataOf(row))) passFiles.push_back({row.path, row.key, std::uintmax_t(row.size), row.stamp});
+            }
+        }
+        passListing = false;
+        metaPool->start([work = meta, files = std::exchange(passFiles, {}), stop = passStop.get_token(), result = passResult] {
             const bool complete = glancelot::loadMetaKeys(files, glancelot::MetaPass::Folder, stop, [&](const QString& key) { const std::scoped_lock lock(work->mutex); work->done.push_back(key); });
             *result = complete ? PassState::Complete : PassState::Partial;
         });
-        setPassState(PassState::Running);
     }
-    void stopPass() { passStop.request_stop(); passResult.reset(); }
+    void stopPass() { passStop.request_stop(); passResult.reset(); passListing = false; passFiles = {}; }
     // The rows are gone: nothing on its way is wanted.
     void dropMetadata() {
         stopPass();
@@ -336,6 +348,7 @@ struct DirectoryEntryModel::Private {
     }
     void publishMetadata() {
         QElapsedTimer budget; budget.start();
+        if (passListing) listPass(budget);
         const auto result = passResult ? passResult->load() : PassState::None; // before the rows, so that none follow its end
         bool running = false;
         if (metaNext == metaDone.size()) {
