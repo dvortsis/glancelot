@@ -8,6 +8,7 @@
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/settings_file.hpp"
 #include <QAccessible>
+#include <QDeadlineTimer>
 #include <QPointer>
 #include <QSignalSpy>
 #include <QStyleHints>
@@ -446,6 +447,35 @@ private slots:
         QVERIFY(inBody >= 4);
     }
 
+    // A click gives the focus with its press. The text must not scroll then, or the release misses the control.
+    void aClickInAScrolledDialogHitsItsControl_data() { QTest::addColumn<bool>("fromTheFooter"); QTest::newRow("the focus is on a button") << true; QTest::newRow("the focus is in the text") << false; }
+    void aClickInAScrolledDialogHitsItsControl() {
+        QFETCH(bool, fromTheFooter);
+        resize(kSmall);
+        scaleText(2);
+        openRow(named("export"));
+        if (QTest::currentTestFailed()) return;
+        QObject* dialog = dialogOf(named("export"));
+        QQuickItem *frame = frameOf(dialog), *flick = ofClass(frame, "QQuickFlickable"), *box = dialog->findChild<QQuickItem*>("exportFormat"), *field = ofClass(frame, "QQuickTextField");
+        QVERIFY(flick && box);
+        QTRY_VERIFY_WITH_TIMEOUT(field->hasActiveFocus(), kWait);
+        if (fromTheFooter) button(frame, "Cancel")->forceActiveFocus(Qt::TabFocusReason);
+        (void)h->window->grabWindow();
+        const qreal scrolled = qRound(box->height());
+        QVERIFY(flick->property("contentHeight").toReal() - flick->height() >= scrolled);
+        flick->setProperty("contentY", scrolled);
+        (void)h->window->grabWindow();
+        QVERIFY(sceneRect(flick).contains(sceneRect(box)));
+        QVERIFY(sceneRect(box).bottom() + scrolled <= sceneRect(flick).bottom()); // it is in sight from the top as well, which is no reason to go there
+        now += 5'000;
+        tap(sceneCenter(box));
+        QObject* list = box->property("popup").value<QObject*>();
+        QTRY_VERIFY_WITH_TIMEOUT(list && list->property("opened").toBool(), kWait);
+        QCOMPARE(flick->property("contentY").toReal(), scrolled);
+        QMetaObject::invokeMethod(list, "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!list->property("visible").toBool(), kWait);
+    }
+
     void aScreenReaderHearsTheTitle_data() { forEachRow(); }
     void aScreenReaderHearsTheTitle() {
         QFETCH(int, at);
@@ -613,7 +643,18 @@ private slots:
         // A press of its own is an answer.
         if (keys) { button(frame, "Replace")->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h->window, Qt::Key_Return); }
         else { now += 5'000; tap(where); }
-        QTRY_COMPARE_WITH_TIMEOUT(phase(), QString("done"), kWait);
+        const auto error = [&] { return exportFlow()->property("errorText").toString(); };
+        const auto ended = [&] { return phase() == "done" || phase() == "ready"; };
+        QTRY_VERIFY_WITH_TIMEOUT(ended(), kWait);
+        // A virus scanner can hold the file that this test has just written. The form then says so and asks to try again.
+        const auto press = [&](const char* name) { button(frame, name)->forceActiveFocus(Qt::TabFocusReason); QTest::keyClick(h->window, Qt::Key_Return); };
+        for (QDeadlineTimer until(3 * kWait); phase() == "ready" && error().contains("couldn't be replaced") && !until.hasExpired();) {
+            press("Export");
+            QTRY_COMPARE_WITH_TIMEOUT(phase(), QString("replace"), kWait);
+            press("Replace");
+            QTRY_VERIFY_WITH_TIMEOUT(ended(), kWait);
+        }
+        QVERIFY2(phase() == "done", qPrintable(phase() + ": " + error()));
         QVERIFY(bytesOf(exported).contains("photo.jpg"));
         QVERIFY(write(exported, "an earlier list"));
     }
@@ -806,13 +847,13 @@ private slots:
             for (auto* control : buttons) { const QString text = control->property("text").toString(); texts << text; control->setProperty("text", text + QString((text.size() * 2 + 4) / 5, 'n')); }
             (void)h->window->grabWindow();
             const auto rect = [&](int i) { return sceneRect(buttons.at(i)); };
-            const auto where = [&] { return qPrintable(QString("%1: %2..%3 and %4..%5").arg(row.name).arg(rect(0).left()).arg(rect(0).right()).arg(rect(1).left()).arg(rect(1).right())); };
+            const auto where = [&] { return QString("%1: %2..%3 and %4..%5").arg(row.name).arg(rect(0).left()).arg(rect(0).right()).arg(rect(1).left()).arg(rect(1).right()).toUtf8(); };
             const QRectF frame = sceneRect(frameOf(dialog));
             QVERIFY2(QRectF(QPointF(0, 0), QSizeF(kSmall)).contains(frame), row.name);
-            for (int i : {0, 1}) QTRY_VERIFY2_WITH_TIMEOUT(sceneRect(frameOf(dialog)).contains(rect(i)), where(), kWait);
+            for (int i : {0, 1}) QTRY_VERIFY2_WITH_TIMEOUT(sceneRect(frameOf(dialog)).contains(rect(i)), where().constData(), kWait);
             const bool below = rect(1).top() >= rect(0).bottom();
             stacked += below;
-            QVERIFY2(below ? qAbs(rect(0).right() - rect(1).right()) < 1 : rect(0).right() <= rect(1).left(), where());
+            QVERIFY2(below ? qAbs(rect(0).right() - rect(1).right()) < 1 : rect(0).right() <= rect(1).left(), where().constData());
             if (buttons.at(1)->isEnabled()) QVERIFY2(tabOrder(dialog).indexOf(buttons.at(1)) > tabOrder(dialog).indexOf(buttons.at(0)), row.name);
             QQuickItem* flick = ofClass(frameOf(dialog), "QQuickFlickable");
             QVERIFY2(flick && flick->height() >= 24 && sceneRect(flick).bottom() <= rect(0).top(), row.name); // the text can still be read

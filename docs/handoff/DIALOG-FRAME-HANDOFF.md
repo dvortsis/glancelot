@@ -88,13 +88,13 @@ UiDialog without the accessible title aScreenReaderHearsTheTitle, all 18 rows: A
 UiDialog without escapeAction()       escapeCancelsFromEveryControl(replace an export): Actual "replace"  Expected "ready"
 Body without revealFocus              aControlThatGetsTheFocusIsScrolledIntoView: exportFormulas 279..519 in 71..284
                                       buttonsStayInTheSmallestWindow(export, large targets): field 32,248 328x44 in 32,72 476x200
-Body without onFocusTopChanged        aControlThatGetsTheFocusIsScrolledIntoView: exportFormulas 115..355 in 71..284
+Body as it was without following      aControlThatGetsTheFocusIsScrolledIntoView: exportFormulas 115..355 in 71..284
 Footer without its keys               theKeysScrollALongText: contentY > 0 returned FALSE
 Result list without its reset         buttonsStayInTheSmallestWindow(delete results, large targets): it opens scrolled
 Alias dialog without its own parent   aDetachedTree...: Actual "viewerWindow"  Expected "detached-tree"
 ```
 
-The runs also found three faults in this packet, all fixed. `b1_followup_targets_ui` failed in 6 rows, because a pane that was still due to take the focus took it from the rename dialog. That is what `keepFocus` prevents. And the scroll check let a tall switch pass although only its end was in sight. And with large targets and 200 % text, the layout moved the export field after it had been scrolled into view, so `Body` now follows the position of the focused control (`focusTop`).
+The runs also found three faults in this packet, all fixed. `b1_followup_targets_ui` failed in 6 rows, because a pane that was still due to take the focus took it from the rename dialog. That is what `keepFocus` prevents. And the scroll check let a tall switch pass although only its end was in sight. And with large targets and 200 % text, the layout moved the export field after it had been scrolled into view, so `Body` now follows the place of the focused control (`focused`).
 
 ## The review's findings (`docs/verification/DIALOG-FRAME-REVIEW.md`, at `047466b1`)
 
@@ -102,7 +102,7 @@ The runs also found three faults in this packet, all fixed. `b1_followup_targets
 | --- | --- |
 | B-1, a double-click confirms a reset | The rule is in `UiDialog` for every button in a footer, Replace and Delete included. See the first decision |
 | M-1, long labels | The footer wraps |
-| M-2, held keys | Every footer button ignores repeats, for Enter and Space, and so do the three name fields |
+| M-2, held keys | Every footer button ignores repeats, for Enter and Space, and so do the three name fields. The check in the rename field has no test that fails without it; the other two have |
 | Note 1, the export form opens scrolled | Fixed |
 | Note 2, scroll bar in a mirrored window | Moved to the left side. No test |
 | Note 3, "Cancel export" and Replace share a place | Not covered: a single press meant for one can still land on the other in the moment the question appears |
@@ -129,7 +129,14 @@ Main window comes to the front        aDetachedTree...: focus window is "viewerW
 Body without onContentHeightChanged   buttonsStayInTheSmallestWindow(export, large targets): field 32,248 328x44 in 32,72 476x200
 ```
 
-Two lines in `Body` have no test that fails every time without them, because it depends on the order in which the layout settles: the return to the top in `revealAgain` (failed once: `contentY` 6 instead of 0) and `onFocusHeightChanged` (the full run failed twice before it was there: field 32,240 328x44 in 32,72 476x200, and passes with it).
+`Body` follows the focused control when the layout moves it, and must not move anything under the pointer when only the focus changes:
+
+```
+Body without the return to the top    buttonsStayInTheSmallestWindow(export, large targets): field 32,248 328x44 in 32,72 476x200
+Return to the top on every focus      aClickInAScrolledDialogHitsItsControl, both rows: contentY Actual 0  Expected 32
+```
+
+One part has no test that fails without it: following a control whose place changes while it keeps the focus. The other two hooks cover the cases the tests reach. It stays, because the order in which the layout settles isn't fixed, and an earlier version failed two full runs that way.
 
 The tests also caught a fault of the first version of this fix: a `TapHandler` in front of the window kept the release of every mouse click from the button below. It is a `PointHandler` now, which only looks on.
 

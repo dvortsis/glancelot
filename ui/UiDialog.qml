@@ -95,24 +95,24 @@ Dialog {
         default property alias contents: column.data
         readonly property Flickable flick: contentItem
         function scrollBy(step) { flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + step)) }
-        readonly property Item focused: Window.activeFocusItem
-        readonly property real focusTop: { // where the focused control is in the content, or -1; it follows every move of the layout
+        // The control that has the focus and its place in the content; no item if it isn't in here. It follows every move of the layout.
+        readonly property var focused: {
+            const item = Window.activeFocusItem
             let top = 0
-            for (let at = focused; at !== column; at = at.parent) { if (!at) return -1; top += at.y }
-            return top
+            for (let at = item; at !== column; at = at.parent) { if (!at) return { item: null }; top += at.y }
+            return { item: item, top: top, height: item.height }
         }
-        readonly property real focusHeight: focused ? focused.height : 0
+        property Item revealed: null
         function revealFocus() {
-            if (!focused || focusTop < 0) return
-            const bottom = focusTop + Math.min(focusHeight, flick.height) // of a taller one, its beginning
-            if (focusTop < flick.contentY) scrollBy(focusTop - flick.contentY)
+            if (!focused.item) return
+            const bottom = focused.top + Math.min(focused.height, flick.height) // of a taller one, its beginning
+            if (focused.top < flick.contentY) scrollBy(focused.top - flick.contentY)
             else if (bottom > flick.contentY + flick.height) scrollBy(bottom - flick.contentY - flick.height)
         }
-        onFocusedChanged: revealFocus()
-        // Settling layout may have scrolled further than it takes: a control that is in sight from the top shows from there.
-        function revealAgain() { if (focused && focusTop >= 0 && focusTop + focusHeight <= flick.height) flick.contentY = 0; revealFocus() }
-        onFocusTopChanged: revealAgain()
-        onFocusHeightChanged: revealAgain()
+        // While the layout settles it may scroll further than needed, so a control that is in sight from the top shows from there.
+        // Not when the focus moves: a click gives it with the press, and a control that then moved away would miss the release.
+        function revealAgain() { if (focused.item && focused.top + focused.height <= flick.height) flick.contentY = 0; revealFocus() }
+        onFocusedChanged: { if (focused.item === revealed) revealAgain(); else { revealed = focused.item; revealFocus() } }
         onHeightChanged: revealAgain()
         Connections { target: view.flick; function onContentHeightChanged() { view.revealFocus() } } // there was no room to scroll before
         spacing: Theme.gapMd
