@@ -3,7 +3,7 @@
 - **Branch:** `claude/long-paths`
 - **PR:** [dvortsis/glancelot#110](https://github.com/dvortsis/glancelot/pull/110)
 - **Exact base:** `f3cfa41bea83636b264604a1813002d7654c436e` (`lead/integrate-14`)
-- **Code tip:** `1ef4e39389e8adaa815cb222af5582e6914bb4cc`; the commit after it changes this handoff only
+- **Code tip:** `a439b356e4268b7d444b778849f29ca92b3d3669`; the commit after it changes this handoff only
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022, long path setting of the system on (read, never changed)
 
 Windows drops a dot or a space at the end of a name in an ordinary path, so "trip." and "trip" can be taken for one folder. This part tells them apart. Commands on very long paths behave as before and follow in part 2, with the same helper. One thing changed for them: the decoder opens files through the app's shared read now, so a photo at such a path is shown where it failed before.
@@ -31,9 +31,8 @@ Windows drops a dot or a space at the end of a name in an ordinary path, so "tri
 - **Every delete checks what the shell found** (`platform_trash::isTarget`): the item the shell made from the path must be the same file, by volume and file number, as the one that was checked. Otherwise nothing is deleted. A path that the shell found with such a name in it is refused too, because the shell could reach the neighbour with it; a short 8.3 name can lead there. Measured cost: 76 to 79 microseconds per item. Two limits: between this check and the shell's own work a small gap remains, small but not closed. And a drive that reports file number 0 for everything can't prove an identity; there the text checks protect the neighbour. `platform_trash.hpp` says so.
 - **Reading goes to the right file:** listing, navigation, file states, image and metadata reads, RAW previews, thumbnails and full decodes. The decoder uses the app's `openSharedRead` now instead of its own copy of it. `openSharedRead` no longer falls back to `QFile` for such a name.
 - **What leaves the app for another program** was searched for in all of `src` and `ui`. Copy file, Show in Explorer, the terminal and the start folder of the export's file dialog are the places on this base, and all four are covered. Left as they are: Copy path and Copy folder path (plain text that names the right file), Copy image (pixels), and the metadata panel's copy (text). There is no dragging out of the window, "open with", share, print or wallpaper command.
-
 - **Paths are resolved by our own rule** (`name_guard::absolutePath`). Windows drops the ending while it resolves a path such as `C:/x/./trip./a.png` or `C:trip.`, before any check could see it. Opening a photo or a folder, and the settings backup, use it. Other paths go to Qt as before.
-- **Nothing can be forgotten later:** `path_writes_tests` reads `src` and `app` and finds every line that writes, renames, changes or removes something. Each must ask about the name earlier in the same function, or stand on a list in the test with the reason why it needn't. A new line, or a changed number of lines, fails the test and is named. It is a search by text: it sees that a function asks, not that it asks about the right path.
+- **A place that forgets to ask is found:** `path_writes_tests` reads `src` and `app` and finds every line that writes, renames, changes or removes something. Each must ask about the name earlier in the same function, or stand on a list in the test with the reason why it needn't. A new line, or a changed number of lines, fails the test and is named. It is a search by text: it sees that a function asks, not that it asks about the right path.
 - **Ordinary names cost nothing extra when a folder is read:** the folder's path is looked at once, and per file only the end of its own name. Before, each file's whole path was read again and copied.
 
 ## Decisions taken
@@ -133,24 +132,24 @@ After the first review, with the new parts taken out again:
 
 ```
 $ distinct_names_tests
-Totals: 64 passed, 0 failed, 1 skipped, 0 blacklisted, 4742ms
+Totals: 64 passed, 0 failed, 1 skipped, 0 blacklisted, 4649ms
 
 $ handed_paths_tests
-Totals: 14 passed, 0 failed, 0 skipped, 0 blacklisted, 1483ms
+Totals: 14 passed, 0 failed, 0 skipped, 0 blacklisted, 1989ms
 
 $ path_writes_tests
-Totals: 23 passed, 0 failed, 0 skipped, 0 blacklisted, 101ms
+Totals: 23 passed, 0 failed, 0 skipped, 0 blacklisted, 143ms
 
 $ fs_watch_tests
-Totals: 90 passed, 0 failed, 0 skipped, 0 blacklisted, 93056ms
+Totals: 90 passed, 0 failed, 0 skipped, 0 blacklisted, 86726ms
 
-$ ctest -R '^(navigation|directory_listing|directory_model|folder_tree|file_operations|file_operation_service|late_baseline|recovery|recovery_startup|ui_settings|monitor_customization|selection_export|asset_group|decode_tier|operation_journal|copy_move|copy_safety|mutation|path_writes|distinct_names|handed_paths)$'
-100% tests passed out of 21
+$ ctest -R '^(navigation|directory_listing|directory_model|folder_tree|file_operations|late_baseline|asset_group|decode_tier|path_writes|distinct_names|handed_paths)$'
+100% tests passed out of 11
 ```
 
-After the `ctest` run, only `handed_paths_tests` got more cases. Not run again after the review: `metadata`, `metadata_safety`, `animation`, `format`, `format_fixtures`, `format_gaps`, `reader_limits`, `decode_client`, `thumbnails`, `asset_group_ui`, `export_ui`, `platform_integration`, `contract_headers` and `translation_coverage_ui`, which passed on earlier commits of this branch. Not run here: the full suite (hosted `viewer` job), and `fs_watch_budget` and `folder_grid`, which the full gate runs.
+All of these ran on the code tip. `file_operation_service`, `recovery`, `recovery_startup`, `ui_settings`, `monitor_customization`, `selection_export`, `operation_journal`, `copy_move`, `copy_safety` and `mutation` passed on 1ef4e393's code, before `isLink` and `probe` were given their final shape. Not run again after the review: `metadata`, `metadata_safety`, `animation`, `format`, `format_fixtures`, `format_gaps`, `reader_limits`, `decode_client`, `thumbnails`, `asset_group_ui`, `export_ui`, `platform_integration`, `contract_headers` and `translation_coverage_ui`, which passed on earlier commits of this branch. Not run here: the full suite (hosted `viewer` job), and `fs_watch_budget` and `folder_grid`, which the full gate runs.
 
-Reading a folder of 20,000 files, six runs of each version in turn, other builds running, the middle run in milliseconds from the fastest to the slowest:
+Reading a folder of 20,000 files, six runs of each version in turn, other builds running, measured before `isLink` and `probe` got their final shape, the middle run in milliseconds from the fastest to the slowest:
 
 | | `fs_watch::snapshot` | `openDirectory` |
 | --- | --- | --- |
