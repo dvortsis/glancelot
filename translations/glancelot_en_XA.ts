@@ -874,8 +874,8 @@
         <translation>[Ñàmé]</translation>
     </message>
     <message>
-        <source>Date</source>
-        <translation>[Dàté]</translation>
+        <source>Date modified</source>
+        <translation>[Dàté mõdîfîéd]</translation>
     </message>
     <message>
         <source>Size</source>
@@ -2918,6 +2918,10 @@
     <message>
         <source>dimensions</source>
         <translation>[dîméñsîõñs]</translation>
+    </message>
+    <message>
+        <source>date modified</source>
+        <translation>[dàté mõdîfîéd]</translation>
     </message>
 </context>
 <context>

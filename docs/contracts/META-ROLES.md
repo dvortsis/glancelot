@@ -171,6 +171,7 @@ MetaKeys readMetaKeys(const QString& path, std::stop_token cancel);
 | --- | --- |
 | Admission refused | The row stays `pending` and is retried by the waiting worker every few milliseconds |
 | Read error, unsupported format, truncated or cyclic metadata | `metaState` is `failed` or `unavailable`; the `*Known` flag stays false; the file sorts last; nothing throws across the worker boundary |
+| The content isn't on this computer (Windows) | Not read. `metaState` is `unavailable`, the file sorts last, and nothing counts as partial |
 | Cancel during the order pass | Cooperative through `std::stop_token` between files (a blocked OS read cannot be interrupted, the same limit as listing). No order is published and the old order stays |
 | Folder budget exhausted | Publish with unread files last and `sortPartial = true`, read the rest in the background, publish once more |
 | Key pass: a file can't be read, or the cache's bound was reached | The row stays unknown or `failed`, and `metadataPartial = true` |
@@ -244,6 +245,13 @@ Decided by the lead after a measurement: on an SSD, files that were never opened
 3. A step inside a folder never waits. Only landing in another folder may, at most 4 s, and a key press ends it.
 4. `requestAllMetadata` reads the whole folder in the background. `metadataPartial` is left for files that can't be read and for the cache's bound.
 5. The grid says "Sorting by date taken…" when that takes longer than half a second, once.
+6. **An explicit refresh (F5) reads the folder again.** A photo's revision is its path, size and modified time, so a tool that changes the date taken and restores both isn't noticed otherwise. F5 sets aside what is known of the folder's files. An order that shows stays until all are read again, and is then replaced once. A change that the watcher reports, or a visit to the folder, doesn't do this.
+7. **Files whose content isn't on this computer are never read**, neither for an order nor for the rows on screen nor by `requestAllMetadata`, because that could download them. On Windows these are the files marked `OFFLINE`, `RECALL_ON_OPEN` or `RECALL_ON_DATA_ACCESS`. `FileMeta` has `bool remote{}` for it, appended last, which every listing fills from the attributes it already has. They are looked at once more just before a file is opened.
+   - Such a photo counts as "date unknown": last, by natural name. Its `metaState` is `unavailable`. It is no error, and neither `sortPartial` nor `metadataPartial` is set because of it.
+   - Once its content is here, the next listing has it read. What was read before the content went away stays valid, also after F5.
+   - `remote` isn't part of a file's revision or of the cache key. A file that changes only this hasn't changed.
+   - Elsewhere than on Windows `remote` is always false: there is no common mark for such files, so they are read like any other.
+8. **A hung read** gives its scheduler slot back after 2 s. A drive with two such reads gets no more until one returns; other drives go on.
 
 ## Not covered
 

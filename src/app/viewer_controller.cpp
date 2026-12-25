@@ -927,6 +927,7 @@ struct ViewerController::Private {
         const AutomaticMove automatic(this); // F015: reopening or relisting what is shown never moves a tab
         monitor->acknowledge(value);
         const bool manual=value.forced&&std::exchange(retryRequested,false); // F5
+        if(manual)for(const auto& folder:{value.directory,displayPath(nav.snapshot().directory)})if(!folder.isEmpty())glancelot::refreshSortKeys(folder);
         const auto& current=*value.after;
         // A proven original identity wins even when a new object already reused
         // its former pathname. Matching was performed on the monitor worker.
@@ -1193,7 +1194,7 @@ struct ViewerController::Private {
         status=sortFeedback;
     }
     static QString sortLabel(glancelot::SortKey key) {
-        return key==glancelot::SortKey::Captured?QCoreApplication::translate("Status","date taken"):key==glancelot::SortKey::Dimensions?QCoreApplication::translate("Status","dimensions"):sortKeyName(key);
+        return key==glancelot::SortKey::Captured?QCoreApplication::translate("Status","date taken"):key==glancelot::SortKey::Modified?QCoreApplication::translate("Status","date modified"):key==glancelot::SortKey::Dimensions?QCoreApplication::translate("Status","dimensions"):sortKeyName(key);
     }
     static QString sortingStatus(const glancelot::SortSpec& sort) {
         return QCoreApplication::translate("Status","Sorting by %1%2…").arg(sortLabel(sort.key),sort.descending?QCoreApplication::translate("Status"," (reversed)"):QString());

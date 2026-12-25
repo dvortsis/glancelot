@@ -32,6 +32,7 @@ struct FileMeta {
     std::int64_t captured{};                     // wall-clock milliseconds on a fixed epoch
     std::uint32_t pixelWidth{}, pixelHeight{};   // display-oriented
     bool capturedKnown{}, dimensionsKnown{};
+    bool remote{};                               // the content isn't on this computer: reading it could start a download
 };
 // META-ROLES order path. Fills the extended keys for `files` (same length as `meta`) on the calling worker thread. It honours
 // `cancel`, reads a bounded header per file under IoScheduler Metadata admission, and leaves a *Known flag false for any file

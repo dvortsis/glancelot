@@ -78,6 +78,7 @@ DirectoryListing listDirectory(const fs::path& directory, const SortSpec& sort, 
         // FILETIME ticks are file_clock ticks on MSVC, so ordering matches Navigator's metadata exactly.
         entry.meta = FileMeta{std::int64_t((std::uint64_t(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime),
                               std::uintmax_t((std::uint64_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow), true};
+        entry.meta.remote = detail::contentIsRemote(attributes);
         if (!admit(std::move(entry))) break;
     } while (FindNextFileW(find, &data));
     const DWORD enumerationError = GetLastError();

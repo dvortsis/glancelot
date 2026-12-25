@@ -34,8 +34,10 @@ class MetadataKeyCache {
 public:
     static constexpr std::size_t kMaxEntries = 100000; // the listing cap
     static MetadataKeyCache& instance();
-    std::optional<MetaKeys> find(const QString& pathKey, std::uintmax_t size, std::int64_t modified) const;
+    // `remote`: the file can't be read again now, so what forgetFolder() set aside still counts.
+    std::optional<MetaKeys> find(const QString& pathKey, std::uintmax_t size, std::int64_t modified, bool remote = false) const;
     void store(const QString& pathKey, std::uintmax_t size, std::int64_t modified, const MetaKeys& keys);
+    void forgetFolder(const QString& folderKey); // every file directly in it, at once and without a walk; for an explicit refresh
     void invalidate(const QString& pathKey);
     void clear();
     std::size_t size() const;
@@ -57,7 +59,7 @@ void setRatingOverlay(RatingOverlay overlay);
 // The display path and the key pass. `key` is the path key; the other two are the listed revision.
 struct MetaFile { QString path, key; std::uintmax_t size{}; std::int64_t modified{}; };
 // What is known without I/O: capture date and size, and the rating too if hasRating() says so. Any thread.
-std::optional<MetaKeys> knownMetaKeys(const QString& key, std::uintmax_t size, std::int64_t modified);
+std::optional<MetaKeys> knownMetaKeys(const QString& key, std::uintmax_t size, std::int64_t modified, bool remote = false);
 bool hasRating(const MetaKeys& keys); // false: an installed overlay has not been asked for this file yet
 enum class MetaPass { Window, Folder }; // the rows on screen, ahead of everything else, or a whole folder, behind everything else
 // Worker thread. Makes each file known in turn and calls `done` with its key, also for a file that has changed meanwhile and so
@@ -96,6 +98,9 @@ public:
     SortKeyScope(const SortKeyScope&) = delete;
     SortKeyScope& operator=(const SortKeyScope&) = delete;
 };
+// GUI thread, for an explicit refresh: what is known of the folder's files is read again when they are listed next. An order that
+// shows stays until that is through, and no listing waits for it.
+void refreshSortKeys(const QString& folder);
 void endSortKeyWait();                         // any thread; a key was pressed, or the user wants to move on
 bool sortKeysShown(const QString& folder);     // whether listing the folder can take the order that shows
 // Installs readSortKeys, and lets any key press end a wait for a landing. Call it on the GUI thread, which IoScheduler needs to

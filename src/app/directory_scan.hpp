@@ -78,7 +78,12 @@ struct Row {
     bool link{}, hidden{};
     qint64 size{-1}, modified{-1};
     qint64 stamp{}; // the modified time as listed, in file clock ticks: with the size, the revision that META-ROLES reads by
-    bool operator==(const Row&) const = default;
+    bool remote{};  // FileMeta::remote
+    // Where the content is doesn't make it another file, so `remote` alone is no change.
+    bool operator==(const Row& other) const {
+        return path == other.path && name == other.name && key == other.key && kind == other.kind && link == other.link && hidden == other.hidden
+            && size == other.size && modified == other.modified && stamp == other.stamp;
+    }
 };
 inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) {
     Row row;
@@ -87,7 +92,7 @@ inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) 
     row.key = keyFor(row.path);
     row.kind = entry.kind; row.link = entry.link; row.hidden = entry.hidden;
     if (entry.meta.known && entry.kind != glancelot::EntryKind::Folder) row.size = qint64(entry.meta.size);
-    row.modified = modifiedMs(entry.meta); row.stamp = entry.meta.modified;
+    row.modified = modifiedMs(entry.meta); row.stamp = entry.meta.modified; row.remote = entry.meta.remote;
     return row;
 }
 
@@ -291,6 +296,7 @@ inline Outcome enumerate(const fs::path& directory, bool includeHidden, std::sto
         // FILETIME ticks are file_clock ticks on MSVC, so ordering matches Navigator's metadata exactly.
         entry.meta = FileMeta{std::int64_t((std::uint64_t(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime),
                               std::uintmax_t((std::uint64_t(data.nFileSizeHigh) << 32) | data.nFileSizeLow), true};
+        entry.meta.remote = glancelot::detail::contentIsRemote(attributes);
         if (!admit(std::move(entry))) { stopped = true; break; }
     } while (FindNextFileW(find, &data));
     const DWORD enumerationError = stopped ? ERROR_NO_MORE_FILES : GetLastError();

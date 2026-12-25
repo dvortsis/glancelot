@@ -57,6 +57,9 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(h.viewer.snapshot().files.empty() ? QString() : QString::fromStdString(h.viewer.snapshot().files.front().filename().string()), QString("p399.jpg"), 15000);
         auto* button = h.object("sortButton"); QVERIFY(button);
         QCOMPARE(button->property("text").toString(), QString("Date taken")); QCOMPARE(button->property("orderName").toString(), QString("date taken"));
+        h.viewer.setSortKey("modified");
+        QCOMPARE(button->property("text").toString(), QString("Date modified")); QCOMPARE(button->property("orderName").toString(), QString("date modified"));
+        QTRY_VERIFY_WITH_TIMEOUT(h.viewer.status().startsWith("Sorted by date modified"), 15000);
         h.viewer.setSortKey("dimensions");
         QCOMPARE(button->property("text").toString(), QString("Dimensions")); QCOMPARE(button->property("orderName").toString(), QString("dimensions"));
         QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, "settings"));

@@ -5,6 +5,7 @@
 #include "glancelot/viewer_controller.hpp"
 #include "budget_assert.hpp"
 #include "meta_roles_test_support.hpp"
+#include "../src/core/link_policy.hpp"
 #include "perf_enum_test_support.hpp"
 #include "settings_policy.hpp"
 #include <QBuffer>
@@ -53,6 +54,20 @@ struct Grid {
     bool settled() const { return !model.loading() && !model.arriving() && !model.sortPending(); }
     bool settle() { return QTest::qWaitFor([&] { return settled(); }, kWait); }
 };
+#ifdef Q_OS_WIN
+// Any program may set this flag, and Windows then fetches nothing. The files stay ordinary ones.
+bool setRemote(const QString& path, bool remote) { return SetFileAttributesW(native(path).c_str(), remote ? FILE_ATTRIBUTE_OFFLINE : FILE_ATTRIBUTE_NORMAL); }
+#endif
+// Another date in the same number of bytes, with the old modified time: nothing in a listing shows it.
+bool editUnseen(const Folder& folder, const QString& name, const QByteArray& date, QSize size) {
+    const auto path = native(folder.dir.filePath(name));
+    std::error_code error;
+    const auto time = fs::last_write_time(path, error); const auto bytes = fs::file_size(path, error);
+    folder.add(name, date, size);
+    fs::last_write_time(path, time, error);
+    return !error && fs::file_size(path, error) == bytes && fs::last_write_time(path, error) == time;
+}
+qsizetype distinct(QStringList paths) { paths.removeDuplicates(); return paths.size(); }
 struct ConfigDir {
     QByteArray before = qgetenv("GLANCELOT_CONFIG_DIR"); bool had = qEnvironmentVariableIsSet("GLANCELOT_CONFIG_DIR");
     explicit ConfigDir(const QString& path) { qputenv("GLANCELOT_CONFIG_DIR", path.toUtf8()); }
@@ -369,6 +384,90 @@ private slots:
         QVERIFY(sortKeysShown(folder.path));
         QCOMPARE(folder.sorted(kCaptured), namesOf(grid.model)); QCOMPARE(gate.reads(), 3); // no new pass
     }
+    void aRefreshReadsTheFolderAgain() {
+        const Folder folder, other;
+        ReadGate gate;
+        Grid grid(folder.path); QVERIFY(grid.settle()); QCOMPARE(namesOf(grid.model), kByDate);
+        grid.model.requestMetadata(0, 5);
+        QCOMPARE(other.sorted(kCaptured), kByDate); QCOMPARE(gate.reads(), 12);
+        QVERIFY(editUnseen(folder, "p1.jpg", day(1), QSize(100, 100)));
+        grid.model.refresh(); QVERIFY(grid.settle()); // as after a change in the folder
+        QCOMPARE(namesOf(grid.model), kByDate); QCOMPARE(gate.reads(), 12);
+        gate.close(); gate.forget();
+        refreshSortKeys(folder.path); grid.model.refresh(); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), kByDate); QVERIFY(!grid.model.sortPartial()); // the order stays until the new one is whole
+        gate.open();
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(grid.model), (QStringList{"p1.jpg", "p6.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p5.jpg"}), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait); QCOMPARE(gate.reads(), 6);
+        QCOMPARE(other.sorted(kCaptured), kByDate); QCOMPARE(gate.reads(), 6); // that folder is still known
+    }
+    void onlyTheRefreshCommandReadsAgain() {
+        const Folder folder;
+        const QTemporaryDir config; const ConfigDir scope(config.path());
+        ReadGate gate;
+        ViewerController viewer; viewer.setSortKey("captured"); viewer.open(folder.dir.filePath("p2.jpg"));
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), kByDate, kWait); QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady(), kWait);
+        gate.forget();
+        folder.add("p7.jpg", day(2)); // the watcher sees this one
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files).value(0), QString("p7.jpg"), kWait);
+        for (const auto& path : gate.paths()) QVERIFY2(path.endsWith("p7.jpg"), qPrintable(path));
+        gate.forget();
+        viewer.trigger("refresh");
+        QTRY_COMPARE_WITH_TIMEOUT(distinct(gate.paths()), 7, kWait);
+    }
+#ifdef Q_OS_WIN
+    void remoteFilesAreRecognised() {
+        for (const DWORD flag : {FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS}) QVERIFY(detail::contentIsRemote(flag | FILE_ATTRIBUTE_ARCHIVE));
+        QVERIFY(!detail::contentIsRemote(FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN));
+    }
+    void aRemotePhotoIsNotRead() {
+        const Folder folder; const QString p6 = folder.dir.filePath("p6.jpg");
+        QVERIFY(setRemote(p6, true));
+        ReadGate gate;
+        const QStringList without{"p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg", "p6.jpg"};
+        Grid grid(folder.path); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 5); grid.model.requestAllMetadata(); QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait);
+        QCOMPARE(namesOf(grid.model), without); QVERIFY(!grid.model.sortPartial()); QVERIFY(!grid.model.metadataPartial());
+        QCOMPARE(state(grid.model, 5), QString("unavailable")); QCOMPARE(gate.reads(), 5);
+        bool partial = true;
+        QCOMPARE(folder.sorted(kCaptured, &partial), without); QVERIFY(!partial);
+        std::vector<QString> listed;
+        for (const auto& entry : listDirectory(native(folder.path), kCaptured).entries) listed.push_back(directory_scan::displayPath(entry.path.filename()));
+        QCOMPARE(QStringList(listed.begin(), listed.end()), without);
+        // Its content comes to this computer, and the next listing has it read.
+        QVERIFY(setRemote(p6, false));
+        grid.model.refresh(); QTRY_COMPARE_WITH_TIMEOUT(namesOf(grid.model), kByDate, kWait); QCOMPARE(gate.reads(), 6);
+        // It goes again. What was read stays, also after a refresh that the user asked for.
+        QVERIFY(setRemote(p6, true));
+        refreshSortKeys(folder.path); grid.model.refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 11, kWait); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), kByDate); QCOMPARE(folder.sorted(kCaptured), kByDate);
+        QTRY_COMPARE_WITH_TIMEOUT(states(grid.model).count("ready"), 6, kWait); QCOMPARE(gate.reads(), 11);
+        QVERIFY(setRemote(p6, false));
+    }
+    void aPhotoThatGoesRemoteBeforeItsTurnIsNotRead() {
+        const Folder folder; const QString p6 = folder.dir.filePath("p6.jpg");
+        ReadGate gate(false);
+        Grid grid(folder.path); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        QVERIFY(setRemote(p6, true));
+        gate.open(); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model).last(), QString("p6.jpg")); QVERIFY(!grid.model.sortPartial()); QVERIFY(!gate.paths().contains(p6)); QCOMPARE(gate.reads(), 5);
+        QVERIFY(setRemote(p6, false));
+    }
+    void beingRemoteIsNoChangeOfTheFile() {
+        const Folder folder; const QString p6 = folder.dir.filePath("p6.jpg");
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        const QString thumbnail = grid.model.thumbnailSource(5, 256);
+        QSignalSpy changes(&grid.model, &QAbstractItemModel::dataChanged), resets(&grid.model, &QAbstractItemModel::modelReset), removed(&grid.model, &QAbstractItemModel::rowsRemoved);
+        for (const bool remote : {true, false}) {
+            QVERIFY(setRemote(p6, remote)); grid.model.refresh(); QVERIFY(grid.settle());
+            QTRY_COMPARE_WITH_TIMEOUT(state(grid.model, 5), QString(remote ? "unavailable" : "unrequested"), kWait);
+        }
+        QCOMPARE(resets.count() + removed.count(), 0); QCOMPARE(grid.model.thumbnailSource(5, 256), thumbnail);
+        QCOMPARE(changes.count(), 2);
+        for (const auto& change : changes) { const auto roles = change[2].value<QList<int>>(); QVERIFY(roles.contains(DirectoryEntryModel::MetaStateRole) && !roles.contains(DirectoryEntryModel::ModifiedRole)); }
+    }
+#endif
     void theBackgroundMakesWay() {
         const Folder folder, other;
         ReadGate gate(false, 2);

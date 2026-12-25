@@ -239,11 +239,12 @@ struct DirectoryEntryModel::Private {
     }
     static bool hasMetadata(const Row& row) { return row.kind == glancelot::EntryKind::Image && row.size >= 0; }
     static std::optional<glancelot::MetaKeys> metadataOf(const Row& row) {
-        return hasMetadata(row) ? glancelot::knownMetaKeys(row.key, std::uintmax_t(row.size), row.stamp) : std::nullopt;
+        return hasMetadata(row) ? glancelot::knownMetaKeys(row.key, std::uintmax_t(row.size), row.stamp, row.remote) : std::nullopt;
     }
     QString metaState(const Row& row) const {
         if (!hasMetadata(row)) return QStringLiteral("unavailable");
         const auto keys = metadataOf(row);
+        if (!keys && row.remote) return QStringLiteral("unavailable"); // reading it could start a download
         if (!keys || !glancelot::hasRating(*keys)) return metaPending.contains(row.key) ? QStringLiteral("pending") : QStringLiteral("unrequested");
         return keys->state == glancelot::MetaState::Ready ? QStringLiteral("ready")
              : keys->state == glancelot::MetaState::Failed ? QStringLiteral("failed") : QStringLiteral("unavailable");
@@ -272,6 +273,7 @@ struct DirectoryEntryModel::Private {
             if (!hasMetadata(row)) continue;
             const auto keys = metadataOf(row);
             if (keys && glancelot::hasRating(*keys)) { if (before.contains(row.key)) changed.push_back(i); continue; }
+            if (!keys && row.remote) { if (before.contains(row.key)) changed.push_back(i); continue; }
             files.push_back({row.path, row.key, std::uintmax_t(row.size), row.stamp});
             metaPending.insert(row.key);
             if (!before.contains(row.key)) changed.push_back(i);
@@ -308,7 +310,7 @@ struct DirectoryEntryModel::Private {
     void startPass() {
         std::vector<glancelot::MetaFile> files;
         files.reserve(rawListing.rows.size()); // every photo of the folder, also those that a filter hides
-        for (const auto& row : rawListing.rows) if (hasMetadata(row)) files.push_back({row.path, row.key, std::uintmax_t(row.size), row.stamp});
+        for (const auto& row : rawListing.rows) if (hasMetadata(row) && (!row.remote || metadataOf(row))) files.push_back({row.path, row.key, std::uintmax_t(row.size), row.stamp});
         passStop = {}; passResult = std::make_shared<std::atomic<PassState>>(PassState::Running);
         if (!metaTimer.isActive()) metaTimer.start();
         metaPool->start([work = meta, files = std::move(files), stop = passStop.get_token(), result = passResult] {
@@ -681,16 +683,18 @@ struct DirectoryEntryModel::Private {
     void updateMetadata(Listing& listing) {
         const auto& incoming = listing.rows;
         int firstChanged = -1, lastChanged = -1;
+        std::vector<int> moved; // the content came to this computer or went
         for (int i = 0; i < int(rows.size()); ++i) {
             if (!(rows[std::size_t(i)] == incoming[std::size_t(i)])) {
                 rows[std::size_t(i)] = incoming[std::size_t(i)];
                 if (firstChanged < 0) firstChanged = i;
                 lastChanged = i;
-            }
+            } else if (rows[std::size_t(i)].remote != incoming[std::size_t(i)].remote) { rows[std::size_t(i)].remote = !rows[std::size_t(i)].remote; moved.push_back(i); }
         }
         index = std::move(listing.index);
         endProvisional();
         if (firstChanged >= 0) emit q->dataChanged(q->index(firstChanged), q->index(lastChanged));
+        metadataChanged(std::move(moved));
     }
     // Publishes a new order of the same rows. VerticalSortHint makes QML item views rebind in place instead of resetting.
     void reorder(Listing listing) {

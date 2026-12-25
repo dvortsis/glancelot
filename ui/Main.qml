@@ -1879,7 +1879,7 @@ ApplicationWindow {
                 objectName: "sortButton"
                 visible: topPanel.fitSort
                 iconName: viewer.sortDescending ? "arrow-down" : "arrow-up"
-                text: ({ name: qsTr("Name"), modified: qsTr("Date"), size: qsTr("Size"), shuffle: qsTr("Shuffle"), captured: qsTr("Date taken"), dimensions: qsTr("Dimensions") }[viewer.sortKey])
+                text: ({ name: qsTr("Name"), modified: qsTr("Date modified"), size: qsTr("Size"), shuffle: qsTr("Shuffle"), captured: qsTr("Date taken"), dimensions: qsTr("Dimensions") }[viewer.sortKey])
                 enabled: viewer.fileCount > 0
                 onClicked: app.invoke("sort")
                 tip: viewer.bindingFor("sort-reverse").length

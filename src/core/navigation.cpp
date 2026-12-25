@@ -72,7 +72,7 @@ fs::path absolutePath(const fs::path& p, std::error_code& ec) {
     return fs::absolute(p, ec).lexically_normal();
 }
 // Junctions and other reparse points are also excluded, including volume mounts (src/core/link_policy.hpp).
-bool link(const fs::path& p) { return detail::isLink(p); }
+bool link(const fs::path& p, bool* remote = nullptr) { return detail::isLink(p, remote); }
 using detail::safePath;
 struct ScanCancelled {};
 using MetaMap = std::unordered_map<fs::path::string_type, FileMeta>;
@@ -95,7 +95,8 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
                 && ::stat(path.c_str(), &childDevice) == 0 && parentDevice.st_dev == childDevice.st_dev;
         }
 #endif
-        if (!ec && sameVolume && !link(path) && (directories ? fs::is_directory(status) :
+        bool remote = false;
+        if (!ec && sameVolume && !link(path, &remote) && (directories ? fs::is_directory(status) :
             (fs::is_regular_file(status) && isSupportedImage(path)))) {
             if (result.size() >= limit) { if (truncated) *truncated = true; break; }
             result.push_back(path);
@@ -104,8 +105,9 @@ std::vector<fs::path> entries(const fs::path& directory, bool directories, std::
                 std::error_code sizeError, timeError;
                 const auto size = it->file_size(sizeError);
                 const auto time = it->last_write_time(timeError);
-                (*meta)[path.native()] = FileMeta{sizeError || timeError ? 0 : std::int64_t(time.time_since_epoch().count()),
-                                                  sizeError ? 0 : size, !sizeError && !timeError};
+                auto& listed = (*meta)[path.native()] = FileMeta{sizeError || timeError ? 0 : std::int64_t(time.time_since_epoch().count()),
+                                                                 sizeError ? 0 : size, !sizeError && !timeError};
+                listed.remote = remote;
             }
         }
         ec.clear();

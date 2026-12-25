@@ -3,6 +3,7 @@
 #include "io_job_lease.hpp"
 #include "metadata_payload.hpp"
 #include "shared_file_read.hpp"
+#include "../core/link_policy.hpp"
 #include "glancelot/raw_preview.hpp"
 #include <QCache>
 #include <QCoreApplication>
@@ -393,13 +394,26 @@ bool unchanged(const fs::path& path, const FileMeta& listed) {
 #endif
 }
 
+// Asked just before a file is opened: a sync program may have taken its content away since it was listed.
+bool remoteNow([[maybe_unused]] const QString& path) {
+#ifdef Q_OS_WIN
+    const auto attributes = GetFileAttributesW(fs_watch::native(path).c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && detail::contentIsRemote(attributes);
+#else
+    return false;
+#endif
+}
+
 // ---- One reader per folder
 struct SortRecord {
     std::uintmax_t size{};
     std::int64_t modified{}, captured{};
     std::uint32_t width{}, height{};
     bool capturedKnown{}, unread{};
-    bool of(const FileMeta& listed) const { return size == listed.size && modified == listed.modified; }
+    // Not read because the content isn't here. `late`: that was seen only when it was about to be read, and no listing has said so
+    // yet. Once one has, a listing that finds the content here has it read.
+    bool remote{}, late{};
+    bool of(const FileMeta& listed) const { return size == listed.size && modified == listed.modified && (!remote || late || listed.remote); }
 };
 // One photo of a folder: what every listing sees, and what has been read since and shows with the rest.
 struct SortEntry {
@@ -412,6 +426,11 @@ bool sameFile(const FileMeta& a, const FileMeta& b) { return a.size == b.size &&
 SortRecord recordOf(const FileMeta& listed, const MetaKeys& keys) {
     return {listed.size, listed.modified, keys.captureTime.value_or(0), keys.pixelWidth, keys.pixelHeight, keys.captureTime.has_value(), false};
 }
+SortRecord remoteRecord(const FileMeta& listed) {
+    SortRecord record{.size = listed.size, .modified = listed.modified};
+    record.remote = true; record.late = !listed.remote;
+    return record;
+}
 }
 struct FolderPass {
     std::mutex mutex; // of everything but `key`, `folder` and `used`
@@ -422,6 +441,7 @@ struct FolderPass {
     std::size_t queued{}, read{}; // entries in these states; a file being read is still queued
     bool shows{};                 // the first order is out
     bool reading{};               // the reader runs
+    bool again{};                 // everything is to be read again, from the next listing on
     int waiting{}, landing{}, leases{}, reads{};
     std::optional<Clock::time_point> started, deadline; // of the first order
     std::uint64_t orders{};       // how often everything that was read showed
@@ -432,6 +452,7 @@ struct FolderPass {
         else if (entry.state == SortEntry::Queued && !(entry.shows && entry.shown.of(entry.wanted))) {
             if (!entry.shows) entry.shown = {}; // a photo that was edited keeps its place until it has been read again
             entry.shown.size = entry.wanted.size; entry.shown.modified = entry.wanted.modified; entry.shown.unread = true;
+            entry.shown.remote = entry.shown.late = false;
         }
         entry.shows = true;
     }
@@ -447,6 +468,18 @@ struct FolderPass {
             entry.shows = false;
         }
         shows = false;
+    }
+    void readAgain() {
+        again = false;
+        if (shows && !leases) hide(); // nothing would bring a new order in
+        for (auto& [name, entry] : files) {
+            if (entry.state == SortEntry::Queued) continue;
+            if (entry.state == SortEntry::Read) --read;
+            entry.state = SortEntry::Settled;
+            // An order that shows stays, and is replaced when all are in. Else the listing starts anew.
+            if (shows && entry.shows && !entry.shown.remote) { entry.state = SortEntry::Queued; ++queued; queue.push_back(name); }
+        }
+        ++orders; changed.notify_all(); // whoever waits looks at its files once more
     }
 };
 namespace {
@@ -515,12 +548,16 @@ void readFolder(const std::shared_ptr<FolderPass>& pass) {
         const QString path = pass->folder + (pass->folder.endsWith('/') ? "" : "/") + fs_watch::display(fs::path(name)), key = fs_watch::key(path);
         lock.unlock();
         auto keys = cache.find(key, wanted.size, wanted.modified);
-        bool taken = true, read = false;
+        bool taken = true, read = false, remote = false;
         if (keys) turn.end(); // no slot is held for what is known. Never under the pass's lock: a turn's wait takes both.
         if (!keys) {
             taken = turn.take(path, order ? Rank::Order : Rank::Background, [&] { const std::scoped_lock again(pass->mutex); return order ? waited() : background(); });
             if (taken) keys = cache.find(key, wanted.size, wanted.modified); // another reader may have been here meanwhile
-            if (taken && !keys) {
+            if (taken && !keys && (remote = remoteNow(path))) {
+                keys = cache.find(key, wanted.size, wanted.modified, true);
+                if (keys) { cache.store(key, wanted.size, wanted.modified, *keys); remote = false; } else keys = MetaKeys{};
+            }
+            else if (taken && !keys) {
                 keys = readMetaKeys(path, {});
                 read = true;
                 if (unchanged(fs_watch::native(path), wanted)) cache.store(key, wanted.size, wanted.modified, *keys);
@@ -532,7 +569,7 @@ void readFolder(const std::shared_ptr<FolderPass>& pass) {
         found = pass->files.find(name);
         if (found != pass->files.end() && found->second.state == SortEntry::Queued) {
             auto& entry = found->second;
-            if (taken && sameFile(entry.wanted, wanted)) { entry.next = recordOf(wanted, *keys); entry.state = SortEntry::Read; --pass->queued; ++pass->read; }
+            if (taken && sameFile(entry.wanted, wanted)) { entry.next = remote ? remoteRecord(wanted) : recordOf(wanted, *keys); entry.state = SortEntry::Read; --pass->queued; ++pass->read; }
             else pass->queue.push_front(name); // for later, or changed once more
         }
         pass->changed.notify_all();
@@ -578,23 +615,32 @@ public:
 }
 
 struct MetadataKeyCache::Private {
-    struct Entry { std::uintmax_t size{}; std::int64_t modified{}; MetaKeys keys; };
+    struct Entry { std::uintmax_t size{}; std::int64_t modified{}; MetaKeys keys; std::uint64_t stored{}; };
     mutable QMutex mutex;
+    std::uint64_t clock{};
+    QHash<QString, std::uint64_t> forgotten; // folders, and up to when
     mutable QCache<QString, Entry> entries{qsizetype(kMaxEntries)};
 };
 MetadataKeyCache::MetadataKeyCache() : d(new Private) {}
 MetadataKeyCache& MetadataKeyCache::instance() { static MetadataKeyCache cache; return cache; }
-std::optional<MetaKeys> MetadataKeyCache::find(const QString& pathKey, std::uintmax_t size, std::int64_t modified) const {
+std::optional<MetaKeys> MetadataKeyCache::find(const QString& pathKey, std::uintmax_t size, std::int64_t modified, bool remote) const {
     const QMutexLocker lock(&d->mutex);
     const auto* entry = d->entries.object(pathKey);
-    return entry && entry->size == size && entry->modified == modified ? std::optional(entry->keys) : std::nullopt;
+    if (!entry || entry->size != size || entry->modified != modified) return std::nullopt;
+    if (!remote && !d->forgotten.isEmpty() && entry->stored <= d->forgotten.value(pathKey.left(pathKey.lastIndexOf('/')))) return std::nullopt;
+    return entry->keys;
 }
 void MetadataKeyCache::store(const QString& pathKey, std::uintmax_t size, std::int64_t modified, const MetaKeys& keys) {
     const QMutexLocker lock(&d->mutex);
-    d->entries.insert(pathKey, new Private::Entry{size, modified, keys});
+    d->entries.insert(pathKey, new Private::Entry{size, modified, keys, ++d->clock});
+}
+void MetadataKeyCache::forgetFolder(const QString& folderKey) {
+    const QMutexLocker lock(&d->mutex);
+    if (d->forgotten.size() >= 64) { d->entries.clear(); d->forgotten.clear(); } // rare, and only costs reading again
+    d->forgotten.insert(folderKey.endsWith('/') ? folderKey.chopped(1) : folderKey, d->clock);
 }
 void MetadataKeyCache::invalidate(const QString& pathKey) { const QMutexLocker lock(&d->mutex); d->entries.remove(pathKey); }
-void MetadataKeyCache::clear() { const QMutexLocker lock(&d->mutex); d->entries.clear(); }
+void MetadataKeyCache::clear() { const QMutexLocker lock(&d->mutex); d->entries.clear(); d->forgotten.clear(); }
 std::size_t MetadataKeyCache::size() const { const QMutexLocker lock(&d->mutex); return std::size_t(d->entries.size()); }
 
 namespace {
@@ -610,7 +656,7 @@ void setRatingOverlay(RatingOverlay overlay) {
     holder.generation = holder.overlay ? ++last : 0;
 }
 bool hasRating(const MetaKeys& keys) { return keys.overlay == overlayHolder().generation; }
-std::optional<MetaKeys> knownMetaKeys(const QString& key, std::uintmax_t size, std::int64_t modified) { return MetadataKeyCache::instance().find(key, size, modified); }
+std::optional<MetaKeys> knownMetaKeys(const QString& key, std::uintmax_t size, std::int64_t modified, bool remote) { return MetadataKeyCache::instance().find(key, size, modified, remote); }
 bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_token cancel, const std::function<void(const QString& key)>& done) {
     if (files.empty()) return true;
     std::shared_ptr<const RatingOverlay> overlay;
@@ -618,6 +664,7 @@ bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_t
     { const std::scoped_lock lock(overlayHolder().mutex); overlay = overlayHolder().overlay; generation = overlayHolder().generation; }
     ReadTurn turn;
     auto& cache = MetadataKeyCache::instance();
+    std::unordered_set<const MetaFile*> remote;
     for (const auto& file : files) {
         if (cancel.stop_requested()) return true;
         auto keys = cache.find(file.key, file.size, file.modified);
@@ -628,6 +675,10 @@ bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_t
             // Another pass may have read it during the wait.
             keys = cache.find(file.key, file.size, file.modified);
             if (keys && keys->overlay && keys->overlay != generation) keys.reset();
+            if (!keys && remoteNow(file.path)) {
+                if (const auto kept = cache.find(file.key, file.size, file.modified, true)) cache.store(file.key, file.size, file.modified, *kept);
+                remote.insert(&file); done(file.key); continue;
+            }
             if (!keys) {
                 keys = readMetaKeys(file.path, cancel);
                 if (keys->state == MetaState::Unrequested) return true; // stopped
@@ -644,7 +695,7 @@ bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_t
     }
     return pass == MetaPass::Window || std::all_of(files.begin(), files.end(), [&](const MetaFile& file) {
         const auto keys = cache.find(file.key, file.size, file.modified);
-        return keys && keys->state != MetaState::Failed;
+        return remote.contains(&file) || (keys && keys->state != MetaState::Failed);
     });
 }
 MetaKeys readMetaKeys(const QString& path, std::stop_token cancel) {
@@ -667,6 +718,7 @@ bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& met
     std::unique_lock lock(pass->mutex);
     if (pass->shows && caller.navigation && caller.stepIn == folderKey) return fillFromShown(*pass, files, meta);
 
+    if (pass->again) pass->readAgain();
     const auto patience = Clock::now() + std::chrono::milliseconds(kNewFileKeyMs);
     const auto limits = seam();
     std::vector<SortEntry*> entries(files.size()); // erased only while nobody waits
@@ -678,17 +730,22 @@ bool readSortKeys(const std::vector<fs::path>& files, std::vector<FileMeta>& met
         mine.clear();
         for (std::size_t i = 0; i < files.size(); ++i) {
             if (!meta[i].known) continue;
-            const FileMeta listed{meta[i].modified, meta[i].size, true};
+            FileMeta listed{meta[i].modified, meta[i].size, true};
+            listed.remote = meta[i].remote;
             const auto name = files[i].filename().native();
             auto& entry = pass->files[name];
             entries[i] = &entry;
+            if (listed.remote) entry.shown.late = entry.next.late = false;
             if (entry.shows && entry.shown.of(listed)) continue;
-            if (!sameFile(entry.wanted, listed) || entry.state == SortEntry::Settled) {
+            if (!sameFile(entry.wanted, listed) || entry.state == SortEntry::Settled || (entry.state == SortEntry::Read && !entry.next.of(listed))) {
                 entry.wanted = listed;
                 if (entry.state == SortEntry::Read) { entry.state = SortEntry::Settled; --pass->read; }
-                if (const auto keys = MetadataKeyCache::instance().find(fs_watch::key(fs_watch::display(files[i])), listed.size, listed.modified)) {
+                if (const auto keys = MetadataKeyCache::instance().find(fs_watch::key(fs_watch::display(files[i])), listed.size, listed.modified, listed.remote)) {
                     if (entry.state == SortEntry::Queued) --pass->queued;
                     entry.next = recordOf(listed, *keys); entry.state = SortEntry::Read; ++pass->read;
+                } else if (listed.remote) {
+                    if (entry.state == SortEntry::Queued) --pass->queued;
+                    entry.next = remoteRecord(listed); entry.state = SortEntry::Read; ++pass->read;
                 } else if (entry.state != SortEntry::Queued) { entry.state = SortEntry::Queued; ++pass->queued; added.push_back(name); }
             }
             mine.push_back(&entry);
@@ -756,6 +813,17 @@ SortKeyLease::~SortKeyLease() {
 }
 SortKeyScope::SortKeyScope(const QString& stepIn) { caller = {true, stepIn.isEmpty() ? QString() : fs_watch::key(stepIn)}; }
 SortKeyScope::~SortKeyScope() { caller = {}; }
+void refreshSortKeys(const QString& folder) {
+    const auto key = fs_watch::key(folder);
+    MetadataKeyCache::instance().forgetFolder(key);
+    auto& all = passes();
+    const std::scoped_lock lock(all.mutex);
+    const auto found = all.folders.find(key);
+    if (found == all.folders.end()) return;
+    if (found.value().use_count() == 1) { all.folders.erase(found); return; }
+    const std::scoped_lock own(found.value()->mutex);
+    found.value()->again = true;
+}
 void endSortKeyWait() {
     if (landings == 0) return;
     const std::scoped_lock all(passes().mutex);
