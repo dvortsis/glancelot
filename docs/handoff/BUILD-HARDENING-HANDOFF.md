@@ -6,8 +6,8 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | --- | --- |
 | Branch | `claude/build-hardening`, PR 97 |
 | Base | `98fa2dcccabc80116ae14548e2b4ce872b60bd51` (`main`) |
-| Commits | `1e2b4d6` the change; `8017227` the two test names in `scripts/ci/ctest_report.py`; `480faf6` a fix to the check script; then this document, with a clearer report line in the script and its test |
-| Review diff | `git diff 98fa2dc <tip>` |
+| Commits | `1e2b4d6` the change; `8017227` the two test names in `scripts/ci/ctest_report.py`; `480faf6` a fix to the check script; `0a7c49e` this document, with a clearer report line in the script and its test; `ef4eeb4` the merge of `main` (`a3df49f`); the others change this document |
+| Review diff | `git diff a3df49f <tip>`: `main` is merged in, so this shows the packet alone |
 
 ## What changed
 
@@ -114,9 +114,9 @@ The cost of one protection, as the full set against the build without it:
 
 ## Grant check
 
-`git diff --name-only 98fa2dc..<tip>`: `BUILDING.md`, `CMakeLists.txt`, `cmake/BuildHardening.cmake`, `cmake/BuildHardeningTests.cmake`, `docs/WORK-QUEUE.yaml` (own row), `docs/handoff/BUILD-HARDENING-HANDOFF.md`, `tools/platform/check_hardening.py`, `tools/platform/test_check_hardening.py`: all granted in the brief. `scripts/ci/ctest_report.py` is lead-owned: the lead granted it for this one change, the two names in `NO_QTEST` (label `lead-grant`). `cmake/TiffPlugin.cmake` needed no change.
+`git diff --name-only a3df49f..<tip>`: `BUILDING.md`, `CMakeLists.txt`, `cmake/BuildHardening.cmake`, `cmake/BuildHardeningTests.cmake`, `docs/WORK-QUEUE.yaml` (own row), `docs/handoff/BUILD-HARDENING-HANDOFF.md`, `tools/platform/check_hardening.py`, `tools/platform/test_check_hardening.py`: all granted in the brief. `scripts/ci/ctest_report.py` is lead-owned: the lead granted it for this one change, the two names in `NO_QTEST` (label `lead-grant`). `cmake/TiffPlugin.cmake` needed no change.
 
-`git merge-tree` of the tip: no conflict with `main` (`6bdc980`) or `lead/integrate-10` (`0b3bdfe`). With `lead/integrate-11` (`63dbd61`) there is the expected one in `NO_QTEST`: keep all names, `docker_start` included. With `claude/format-gaps` (`4196be2`) there is one in `docs/SUPPORTED-CAPABILITIES.md`, a file that this branch doesn't touch; PR 85 has the same conflict with `main`.
+`main` (`a3df49f`) is merged in, because `NO_QTEST` conflicted. The list keeps the names of both sides, `docker_start` included. It was the only conflict.
 
 ## Results on Windows
 
@@ -160,6 +160,8 @@ Release, -fsanitize=address,undefined: OFF
 Release, GLANCELOT_FUZZ: OFF
 ```
 
+Real configurations on Windows: for Debug, and for Release with `/fsanitize=address`, `build.ninja` holds no `/guard:cf` or `/CETCOMPAT`, and `build_hardening` is not registered. RelWithDebInfo, with the decoder and the plugin built: no linker warning, `PASS 2 files have every protection`.
+
 ## Results on Linux
 
 The repository's own `qt` and `sources` Docker stages, with a build of the three shipped targets; the image was removed afterwards. `build_hardening` and `build_hardening_tool` pass:
@@ -174,7 +176,7 @@ PASS 3 files have every protection
 
 ## Hosted CI
 
-On `1e2b4d6` (run 51502239797) every test passed, 84 of 84 on Windows and 83 of 83 on Linux. Both viewer jobs were still red, because the two new tests were missing from `NO_QTEST`; `8017227` adds them. Both `core` jobs, `fuzz-smoke` and `guard` passed. The result for the tip is on PR 97.
+On `03b036d`, the last commit before the merge of `main`, every hosted check passed: `viewer`, `linux-viewer`, both `core` jobs, `fuzz-smoke`, `guard` and `ci-ok`. The first run, on `1e2b4d6`, passed every test (84 on Windows, 83 on Linux), but both viewer jobs were red because the new tests were missing from `NO_QTEST`. The merged tip was not built on this PC; its hosted result is on PR 97.
 
 ## Decisions taken
 
@@ -188,7 +190,7 @@ On `1e2b4d6` (run 51502239797) every test passed, 84 of 84 on Windows and 83 of 
 
 ## Unverified
 
-- **A real Debug, sanitizer or RelWithDebInfo build on this PC**, stopped before it ran to free the machine. What is shown is the decision above, and hosted `fuzz-smoke`. A RelWithDebInfo link should be tried once for linker warnings.
+- **Finished Debug and sanitizer programs on Windows.** They were configured, not built.
 - Whether the cost in decoding is below 2 % (see "Speed"), and any cost on Linux, which was not measured. There only the plugin's binding changes.
 - The native Windows display, a real graphics driver and native dialogs with CFG and CET on. The runs here were offscreen. Worth a look in the next manual test.
 - `recovery_process` with shadow stacks on. It was left out here, and whether the hosted machine enforces them is not known. The full gate on this PC covers it.
