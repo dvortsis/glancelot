@@ -12,6 +12,9 @@
 #include "operation_journal_internal.hpp"   // first: it sets NOMINMAX before windows.h
 #include "copy_safety.hpp"
 #include "copy_safety_test_support.hpp"
+#ifdef Q_OS_WIN
+#include <io.h>
+#endif
 
 using namespace glancelot::journal;
 using cstest::entriesIn;
@@ -1789,7 +1792,8 @@ void OperationJournalTests::stillHeldOnlyLooks() {
         const OperationId id = journal->list().at(0).id;
         if (damaged) {
             QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
-            lines[1][10] = 'X';                                                   // the intent itself
+            QVERIFY(lines[1].contains("\"kind\""));
+            lines[1].replace("\"kind\"", "\"kinX\"");                             // the intent itself; its paths can still be made out
             QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n')));
         }
         const QString held = rig.file(".~gb0000000b.tmp"), media = rig.media();
@@ -1865,8 +1869,8 @@ void OperationJournalTests::stillHeldIsBounded() {
         for (quint32 i = from; i < (std::min)(header.itemCount, from + quint32(kMaxIntentBatch)); ++i) {
             ItemIntent intent;
             intent.index = i; intent.kind = Kind::Copy; intent.source = source;
-            intent.target = rig.file(QStringLiteral("copy%1.jpg").arg(i));
-            intent.partialPath = rig.file(QStringLiteral(".~gl%1.tmp").arg(i, 8, 16, QLatin1Char('0')));
+            intent.target = rig.media() + QStringLiteral("/copy%1.jpg").arg(i);
+            intent.partialPath = rig.media() + QStringLiteral("/.~gl%1.tmp").arg(i, 8, 16, QLatin1Char('0'));
             QVERIFY(writeBytes(intent.partialPath, "part"));
             batch.push_back(intent);
         }
@@ -2217,7 +2221,7 @@ void OperationJournalTests::lookingForHeldFilesCanBeCancelled() {
 // B3: between the seal and the replace another program saves the file. Its version is what the replace moves to the held name.
 void OperationJournalTests::anotherProgramsEditSurvivesTheReplace_data() {
     QTest::addColumn<QString>("how");
-    for (const char* how : {"nobody", "written in place", "replaced", "still open", "nothing at the name"}) QTest::newRow(how) << QString(how);
+    for (const char* how : {"nobody", "written in place", "replaced", "still open", "still open, delete shared", "nothing at the name"}) QTest::newRow(how) << QString(how);
 }
 void OperationJournalTests::anotherProgramsEditSurvivesTheReplace() {
     QFETCH(QString, how);
@@ -2237,12 +2241,19 @@ void OperationJournalTests::anotherProgramsEditSurvivesTheReplace() {
     QVERIFY(QFile::rename(intent.target, intent.backupPath));
     if (how != "nothing at the name") QVERIFY(QFile::rename(intent.partialPath, intent.target));
     QFile editor(intent.backupPath);
-    const bool open = how == "still open";
+    const bool open = how.startsWith("still open");
     if (open) {
 #ifndef Q_OS_WIN
         QSKIP("Only Windows can tell that another program has a file open.");
+#else
+        if (how == "still open") QVERIFY(editor.open(QIODevice::ReadWrite));
+        else {                                                                    // nothing but the open for writing is in the way
+            const HANDLE file = CreateFileW(QDir::toNativeSeparators(intent.backupPath).toStdWString().c_str(), GENERIC_READ | GENERIC_WRITE,
+                                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+            QVERIFY(file != INVALID_HANDLE_VALUE);
+            QVERIFY(editor.open(_open_osfhandle(intptr_t(file), 0), QIODevice::ReadWrite, QFileDevice::AutoCloseHandle));
+        }
 #endif
-        QVERIFY(editor.open(QIODevice::ReadWrite));
     }
     const bool removed = how == "nobody";
     QCOMPARE(operation->removeBackup(0).code, removed ? Code::Ok : open ? Code::Busy : Code::Conflict);
