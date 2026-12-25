@@ -143,5 +143,5 @@ UI skills used: application-interface-design, layout-spacing, component-geometry
 - V2-15 and V2-25 with a real keyboard. The tests send key events through Qt.
 - A real screen reader. The test reads the name, role and description from Qt's accessibility tree.
 - A real touch screen. The double tap uses touch events with their own time stamps.
-- The scrolled export form on a GPU: the stray arrows in the 200 % pictures should not be there (see Results).
+- **For the runbook, on a real screen:** set 200 % text, make the window 540x360, open "Export selection" and scroll the form. No drop-down arrow may show outside the form. The software-rendered pictures do show them there (see Results).
 - Linux on a real desktop. The hosted job covers offscreen.
