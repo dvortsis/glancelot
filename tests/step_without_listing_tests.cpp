@@ -2,6 +2,7 @@
 // nothing; what changes in the folder is listed once, in the background, while steps go on.
 #include <QtTest>
 #include <QFutureWatcher>
+#include <QImage>
 #include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -73,12 +74,13 @@ struct Listings {
 };
 // The one reader of sort keys. While it is closed, a listing by date taken hangs, as one on a slow drive does.
 struct SlowKeys {
-    struct State { std::atomic_bool open{true}, deaf{}; std::atomic_int waiting{}; };
+    struct State { std::atomic_bool open{true}, deaf{}; std::atomic_int waiting{}; fs::path only; }; // only: the folder that is slow; set it first
     std::shared_ptr<State> state = std::make_shared<State>();
     SlowKeys() {
         setDefaultSortKeyReader([state = state](const std::vector<fs::path>& files, std::vector<FileMeta>& meta, std::stop_token cancel) {
+            const bool slow = state->only.empty() || (!files.empty() && files.front().parent_path() == state->only);
             ++state->waiting;
-            while (!state->open && (state->deaf || !cancel.stop_requested())) QThread::msleep(1); // sleep-ok: the hang itself
+            while (slow && !state->open && (state->deaf || !cancel.stop_requested())) QThread::msleep(1); // sleep-ok: the hang itself
             --state->waiting;
             for (std::size_t i = 0; i < files.size(); ++i) { meta[i].capturedKnown = true; meta[i].captured = -std::int64_t(i); } // the reverse of the names
             return true;
@@ -338,6 +340,88 @@ private slots:
         QVERIFY(QFile::rename(folder.path(11), folder.dir.filePath("p0045a.jpg")));
         viewer.reconcileRenamedPath(folder.path(11), folder.dir.filePath("p0045a.jpg")); SETTLE(viewer);
         QCOMPARE(where(viewer), QString("p0045a.jpg 47/51"));
+    }
+    // A listing that is ready must not get lost when another photo is opened at that moment.
+    void aListingIsTakenAlsoIfAPhotoIsOpenedMeanwhile() {
+        QTemporaryDir dir; QImage image(8, 8, QImage::Format_RGB32); image.fill(Qt::red);
+        const auto file = [&](int i) { return dir.filePath(QStringLiteral("p%1.png").arg(i)); };
+        for (int i = 1; i <= 3; ++i) QVERIFY(image.save(file(i)));
+        // The search for the next folder uses the thread that takes the order. It starts once a photo near the end shows.
+        struct Gate { std::atomic_bool entered{}, release{}; }; const auto gate = std::make_shared<Gate>();
+        Hooks hooks; hooks.decoderProgram.clear();
+        hooks.discover = [gate](int, std::stop_token) -> std::optional<fs::path> {
+            gate->entered = true;
+            while (!gate->release) QThread::msleep(1); // sleep-ok: the gate itself
+            return std::nullopt;
+        };
+        ViewerController viewer; const auto open = qScopeGuard([gate] { gate->release = true; });
+        viewer.setBoundaryMode("continue"); viewer.open(file(2));
+        QTRY_VERIFY_WITH_TIMEOUT(gate->entered.load(), kWait);
+        QVERIFY(!viewer.navigating()); QCOMPARE(viewer.fileCount(), 3);
+        QVERIFY(QFile::copy(file(1), file(4)));
+        viewer.reconcileRemovedPaths({dir.filePath("other.png")}); // has the folder listed
+        QTRY_VERIFY_WITH_TIMEOUT(viewer.navigating(), kWait);      // listed, and waiting to be taken
+        viewer.open(file(3)); gate->release = true;
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 4, kWait);
+        SETTLE(viewer); QCOMPARE(viewer.currentIndex(), 3);
+    }
+    void aListingThatFailedIsTriedAgain() {
+        QTemporaryDir root; const auto here = root.filePath("here"), away = root.filePath("away");
+        QVERIFY(QDir().mkdir(here)); for (int i = 0; i < 6; ++i) QVERIFY(write(here + '/' + name(i)));
+        Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.open(here + '/' + name(1)); SETTLE(viewer);
+        QVERIFY(QDir().rename(here, away));
+        Listings listings; int seen = 0;
+        viewer.reconcileRemovedPaths({here + "/other.jpg"});
+        QTRY_VERIFY_WITH_TIMEOUT((seen += listings.take()) > 0, kWait);
+        QVERIFY(QDir().rename(away, here)); QVERIFY(write(here + '/' + name(6)));
+        SETTLE(viewer); QCOMPARE(viewer.fileCount(), 6);
+        STEP(viewer, 1); QCOMPARE(shown(viewer), name(2));
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(2, 3, 7), kWait);
+    }
+    void thePhotoOnScreenFindsItsNewPlace_data() {
+        QTest::addColumn<int>("watcher");
+        QTest::newRow("working") << int(Hooks::Working);
+        QTest::newRow("more files than it compares") << int(Hooks::TooLarge);
+    }
+    void thePhotoOnScreenFindsItsNewPlace() {
+        QFETCH(int, watcher);
+        Folder folder(0); for (int i = 0; i < 6; ++i) QVERIFY(write(folder.path(i), QByteArray(10 + i, 'x')));
+        Hooks hooks(static_cast<Hooks::Watcher>(watcher)); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.setSortKey("size"); viewer.open(folder.path(1)); SETTLE(viewer);
+        QTRY_VERIFY_WITH_TIMEOUT(hooks.reads->load() >= 2, kWait);
+        QVERIFY(write(folder.path(1), QByteArray(100, 'x')));
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(1, 6, 6), kWait);
+        SETTLE(viewer); STEP(viewer, -1); QCOMPARE(where(viewer), at(5, 5, 6));
+    }
+    void anotherOrderDoesNotWaitForASlowListing() {
+        Folder folder(10); SlowKeys keys; Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.setSortKey("captured"); viewer.open(folder.path(6)); SETTLE(viewer);
+        keys.state->open = false; keys.state->deaf = true;
+        QVERIFY(write(folder.path(10))); STEP(viewer, 1); QCOMPARE(shown(viewer), name(5));
+        QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 1, kWait);
+        viewer.setSortKey("dimensions");
+        QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 2, kWait); // it reads for the new order beside the one that hangs
+        keys.state->open = true;
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 11, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(5, 6, 11), kWait); // no dimensions here, so by name
+    }
+    void eachTabHasItsFolder() {
+        Folder one(8), two(5); SlowKeys keys; keys.state->only = fs_watch::native(one.path(0)).parent_path(); Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.setSortKey("captured"); // the last name first
+        viewer.open(one.path(5)); SETTLE(viewer); QCOMPARE(where(viewer), at(5, 3, 8));
+        keys.state->open = false; keys.state->deaf = true;
+        QVERIFY(write(one.path(8))); STEP(viewer, 1); QCOMPARE(where(viewer), at(4, 4, 8));
+        QTRY_VERIFY_WITH_TIMEOUT(keys.state->waiting > 0, kWait); // the first folder is being listed when the tab changes
+        QVERIFY(viewer.newTab()); viewer.open(two.path(2));
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(2, 3, 5), kWait); SETTLE(viewer);
+        keys.state->open = true; QTRY_VERIFY_WITH_TIMEOUT(keys.state->waiting == 0, kWait);
+        STEP(viewer, 1); QCOMPARE(where(viewer), at(1, 4, 5)); QCOMPARE(viewer.filePath(), QDir::cleanPath(two.path(1)));
+        QVERIFY(viewer.activateTab(0));
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(4, 5, 9), kWait); SETTLE(viewer);
+        STEP(viewer, 1); QCOMPARE(viewer.filePath(), QDir::cleanPath(one.path(3)));
+        QVERIFY(viewer.activateTab(1));
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(1, 4, 5), kWait);
     }
     void closingWaitsOnceForADriveThatHangs() {
         Folder folder(10); SlowKeys keys; Hooks hooks(Hooks::Silent);

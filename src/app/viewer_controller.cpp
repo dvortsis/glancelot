@@ -255,7 +255,7 @@ struct ViewerController::Private {
     quint64 orderGeneration{};                         // of the listing that is wanted; the result of any other is dropped
     bool orderBusy{},orderAgain{};                     // one runs; the folder has changed since it began
     bool orderCompletes{};                             // it brings the whole order for sortKeysComplete
-    std::shared_ptr<const glancelot::FolderOrder> freshOrder; // listed, and not taken yet
+    std::shared_ptr<const glancelot::FolderOrder> freshOrder; // listed; kept until `nav` has it or something newer
     bool freshCompletes{};
     QString orderDoubt;                                // the folder that has changed, when only a listing can say how
     QString seenFolder; std::uint64_t seenStamp{};     // when the watcher last saw its folder change
@@ -412,7 +412,7 @@ struct ViewerController::Private {
     explicit Private(ViewerController* owner):q(owner) {
         trace("controller:construct");
         navigationPool->setMaxThreadCount(1);
-        sortKeyPool->setMaxThreadCount(2); // one may hang on a dead share
+        sortKeyPool->setMaxThreadCount(3); // one may hang on a dead share, one lists the folder again
         for (const auto& command: registry) bindings[QString::fromStdString(command.id)] = QString::fromStdString(command.defaultBinding);
         confirmedBindings=bindings;
         load();
@@ -1072,8 +1072,8 @@ struct ViewerController::Private {
             // The independent current-file probe can still establish a revision,
             // and explicit refresh must remain useful in a larger directory.
             if(value.subsequent||value.forced)emit q->filesInvalidated();
-            if(value.forced)orderDoubt=fs_watch::key(value.directory);
             const bool changed=value.imageBefore.known&&value.imageAfter.known&&!(value.imageBefore==value.imageAfter);
+            if(value.forced||value.fileEvent||changed)orderDoubt=fs_watch::key(value.directory);
             if(!path.isEmpty()&&value.imageAfter.known&&(value.forced||value.fileEvent||changed)) {
                 cache.clear();notifyCacheChanged();const auto target=path;reopen(target,manual);
             }
@@ -1144,8 +1144,8 @@ struct ViewerController::Private {
             auto order=watcher->future().takeResult();watcher->deleteLater();
             if(wanted!=orderGeneration)return;
             orderBusy=false;
-            if(!order||order->failed)askedStamp=0; // the next look at the folder may try again
-            else { freshOrder=std::move(order);freshCompletes=orderCompletes&&!orderAgain;if(!orderAgain)orderCompletes=false; }
+            if(!order||order->failed)orderDoubt=folderKey(nav.snapshot().directory); // tried again at the next step or report
+            else { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
             if(orderAgain)refreshOrder();
             takeFreshOrder();
         });
@@ -1162,12 +1162,15 @@ struct ViewerController::Private {
     // that come meanwhile wait those few milliseconds.
     void takeFreshOrder() {
         if(!freshOrder||navigationBusy||pendingNavigation||!navigationReady||!nav.order())return;
-        const auto order=std::exchange(freshOrder,nullptr);const bool completes=std::exchange(freshCompletes,false);
-        if(order->serial<=nav.order()->serial) { // a step has found out more since it began
-            if(completes)refreshOrder(true);else checkOrder();
+        const auto& known=*nav.order();
+        if(freshOrder->serial<=known.serial||freshOrder->sort!=nav.sort()||freshOrder->directory.native()!=known.directory.native()) {
+            const bool taken=freshOrder->serial==known.serial,completes=std::exchange(freshCompletes,false);
+            freshOrder.reset();
+            if(!taken){if(completes)refreshOrder(true);else checkOrder();} // a step has found out more since it began
             return;
         }
-        submitNavigation({generation,++navigationGeneration,true,[copy=nav,order,completes]() mutable {
+        // It is let go only when `nav` has it: a photo that is opened meanwhile drops the result of this job.
+        submitNavigation({generation,++navigationGeneration,true,[copy=nav,order=freshOrder,completes=freshCompletes]() mutable {
             const bool taken=copy.adopt(order);
             NavigationResult result{std::move(copy),std::nullopt};result.sortCompletion=result.orderComplete=completes&&taken;return result;
         }});
@@ -1706,6 +1709,7 @@ struct ViewerController::Private {
                     dropOrderRefresh();
                     if(wanted&&nav.order())orderDoubt=folderKey(oldOrder->directory); // its reason may be younger than this listing
                 }
+                if(result.orderComplete)freshCompletes=false; // said once
                 observe();
                 const auto newDir = displayPath(nav.snapshot().directory);
                 const bool folderCrossed = !oldDir.isEmpty() && !newDir.isEmpty() && QDir(oldDir) != QDir(newDir);

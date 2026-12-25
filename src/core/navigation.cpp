@@ -605,6 +605,10 @@ bool Navigator::openKnown(const fs::path& file) {
         if (state_.row >= 0 && lookAt(state_.current).seen == Seen::Gone) gone.push_back(state_.row); // it was renamed
         amend(gone, std::pair(path, look.meta));
         row = indexOf(order_->files.list(), path);
+    } else if (movedInOrder(sort_.key, order_->meta[std::size_t(row)], look.meta)) {
+        const auto listed = files[std::size_t(row)]; // amend() replaces the list
+        amend({row}, std::pair(listed, look.meta));
+        row = indexOf(order_->files.list(), listed);
     }
     take(order_, row);
     stale_ = folderStamp(state_.directory) != order_->stamp;
