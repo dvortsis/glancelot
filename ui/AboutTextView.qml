@@ -11,7 +11,7 @@ UiDialog {
     property string textId: ""
     property bool failed: false
     anchors.centerIn: parent
-    width: Math.min(640 * Theme.textScale, (parent ? parent.width : 540) - 2 * Theme.gapLg)
+    width: Math.min(680 * Theme.textScale, (parent ? parent.width : 540) - 2 * Theme.gapLg)
     height: Math.min(640, (parent ? parent.height : 360) - 2 * Theme.gapLg)
 
     function show(id, heading) {
@@ -21,6 +21,10 @@ UiDialog {
         open()
         if (links) links.loadText(id)
     }
+    // The GPL is set for a typewriter, with centered lines. Where its lines don't fit in that font, the narrower one keeps them whole.
+    property int longestLine: 0
+    readonly property TextMetrics typewriter: TextMetrics { font.family: Theme.monoFamily; font.pixelSize: Theme.textSmall; text: "0".repeat(view.longestLine) }
+    readonly property bool monospaced: textId === "license" && typewriter.advanceWidth <= content.width
     onOpened: content.forceActiveFocus(Qt.TabFocusReason)
     onClosed: content.text = ""
 
@@ -29,6 +33,7 @@ UiDialog {
         function onTextLoaded(id, text) {
             if (!view.visible || id !== view.textId) return // closed, or another text was asked for since
             view.failed = text.length === 0
+            view.longestLine = text.split("\n").reduce((longest, line) => Math.max(longest, line.length), 0)
             content.text = text
             content.cursorPosition = 0
             flick.contentY = 0
@@ -64,7 +69,7 @@ UiDialog {
                 color: Theme.text
                 selectionColor: Theme.primary
                 selectedTextColor: Theme.textOnPrimary
-                font.family: Theme.fontFamily
+                font.family: view.monospaced ? Theme.monoFamily : Theme.fontFamily
                 font.pixelSize: Theme.textSmall
                 wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
                 Accessible.name: view.title

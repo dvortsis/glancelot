@@ -5,7 +5,7 @@ import Glancelot
 
 // REL-01: this build's provenance on the About page, under the name and the version: the BuildInfo singleton
 // (src/app/build_info.*) holds the values `glancelot --version` prints. Values are selectable for bug reports. The short
-// commit is shown; its tooltip and accessible description give the full SHA. An executable that does not link build_info
+// commit and the day of the build are shown; the full SHA and the exact time are in tooltips and accessible descriptions. An executable that does not link build_info
 // has no BuildInfo, and the rows stay hidden. Qt and the system come from AboutLinks (src/app/about_links.*), if it is linked.
 GridLayout {
     id: about
@@ -21,6 +21,12 @@ GridLayout {
         case "local": return qsTr("Local build")
         default: return ""
         }
+    }
+    // The day in the user's own time and format, with a short month and no weekday; Qt has no such format of its own.
+    function day(isoTime) {
+        const locale = Qt.locale(), time = new Date(isoTime)
+        if (isNaN(time)) return isoTime
+        return time.toLocaleDateString(locale, locale.dateFormat(Locale.LongFormat).replace(/^d{3,4}[,.]?\s*|[,\s]*d{3,4}$/g, "").replace("MMMM", "MMM"))
     }
     visible: info !== null
     columns: 2
@@ -65,8 +71,14 @@ GridLayout {
     Key { text: qsTr("Built") }
     Value {
         objectName: "aboutBuilt"
-        text: about.info ? about.info.builtAt : ""
+        text: about.info ? about.day(about.info.builtAt) : ""
+        font.family: Theme.fontFamily
         Accessible.name: qsTr("Built %1").arg(text)
+        Accessible.description: about.info ? about.info.builtAt : ""
+        HoverHandler { id: builtHover }
+        ToolTip.visible: builtHover.hovered
+        ToolTip.text: about.info ? about.info.builtAt : ""
+        ToolTip.delay: 500
     }
     Key { text: qsTr("Build") }
     Label {

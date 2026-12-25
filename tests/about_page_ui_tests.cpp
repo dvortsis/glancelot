@@ -73,6 +73,21 @@ QStringList cutOff(Harness& h) {
     }
     return problems;
 }
+// Icons that show although they are scrolled out of the page (the software renderer does not cut them off), or don't although
+// they are in it.
+QStringList wrongIcons(Harness& h) {
+    QStringList problems;
+    int seen = 0;
+    for (auto* at : visibleItems(item(h, "aboutPage"))) {
+        if (at->metaObject()->indexOfProperty("lineWidth") < 0 || !at->property("size").isValid()) continue;
+        ++seen;
+        const QRectF box = inView(at);
+        const bool there = box.bottom() > 0 && box.top() < scroller(at)->height();
+        if (there != (at->opacity() > 0)) problems << QString("%1 at %2").arg(at->property("name").toString()).arg(box.top());
+    }
+    if (seen < 5) problems << QString("only %1 icons found").arg(seen);
+    return problems;
+}
 bool shot(Harness& h, const QString& name) {
     const QString folder = qEnvironmentVariable("GLANCELOT_ABOUT_EVIDENCE");
     if (folder.isEmpty()) return true;
@@ -87,6 +102,7 @@ class AboutPageUiTests final : public QObject {
 private slots:
     void initTestCase() {
         AboutLinks::setUrlOpener([](const QUrl& url) { opened << url.toString(QUrl::FullyEncoded); return browserWorks; });
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
         QQuickStyle::setStyle("Basic");
         for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
             QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
@@ -109,7 +125,9 @@ private slots:
         QCOMPARE(textOf(h, "aboutName"), QString("Glancelot"));
         QCOMPARE(spoken(item(h, "aboutName"))->role(), QAccessible::Heading);
         QCOMPARE(textOf(h, "aboutVersion"), "Version " + build.version);
-        QCOMPARE(textOf(h, "aboutBuilt"), build.builtAt);
+        const QDate day = QDateTime::fromString(build.builtAt, Qt::ISODate).toLocalTime().date();
+        QCOMPARE(textOf(h, "aboutBuilt"), QLocale().toString(day, "MMM d, yyyy"));
+        QCOMPARE(spoken(item(h, "aboutBuilt"))->text(QAccessible::Description), build.builtAt); // the exact time
         QCOMPARE(textOf(h, "aboutQt"), QString::fromLatin1(qVersion()));
         QVERIFY2(textOf(h, "aboutSystem").startsWith(QSysInfo::prettyProductName()), qPrintable(textOf(h, "aboutSystem")));
         for (const char* name : {"aboutCommit", "aboutKind", "aboutQt", "aboutSystem", "aboutCopyDetails", "aboutLicense", "aboutNotices",
@@ -214,7 +232,6 @@ private slots:
             QCOMPARE(textView(h)->property("title").toString(), QString(title));
             QCOMPARE(text->property("textFormat").toInt(), int(Qt::PlainText));
             QVERIFY(text->property("readOnly").toBool()); QVERIFY(text->property("selectByMouse").toBool());
-            qInfo() << h.window->activeFocusItem();
             QVERIFY(text->hasActiveFocus());
             QCOMPARE(spoken(text)->text(QAccessible::Name), QString(title));
             QVERIFY(text->property("contentWidth").toReal() <= text->width() + 1);
@@ -231,6 +248,27 @@ private slots:
             QVERIFY(settings(h)->property("opened").toBool());
             QTRY_VERIFY_WITH_TIMEOUT(item(h, button)->hasActiveFocus(), kWait);
         }
+        // The GPL's centered lines need a typewriter font, but not at the price of broken lines.
+        const auto show = [&](const char* id) {
+            QMetaObject::invokeMethod(textView(h), "show", Q_ARG(QVariant, QString(id)), Q_ARG(QVariant, QString("Text")));
+            const QString expected = repositoryFile(QByteArray(id) == "license" ? "LICENSE" : "THIRD_PARTY_NOTICES.md");
+            return QTest::qWaitFor([&] { return viewOpen(h) && textOf(h, "aboutText") == expected; }, kWait);
+        };
+        const auto family = [&] { return item(h, "aboutText")->property("font").value<QFont>().family(); };
+        const auto lines = [&] { return item(h, "aboutText")->property("lineCount").toInt(); };
+        const int written = int(repositoryFile("LICENSE").count('\n')) + 1;
+        QVERIFY(show("license"));
+        QCOMPARE(family(), QString("Geist"));
+        for (const qreal scale : {1.0, 2.0}) {
+            h.window->resize(1280, 800); h.viewer.setTextScale(scale);
+            QTRY_COMPARE_WITH_TIMEOUT(family(), QString("Geist Mono"), kWait);
+            QTRY_COMPARE_WITH_TIMEOUT(lines(), written, kWait);               // no line is broken
+        }
+        h.viewer.setTextScale(1.0);
+        QTRY_COMPARE_WITH_TIMEOUT(lines(), written, kWait);
+        QVERIFY(shot(h, "text-1280-LICENSE"));
+        QVERIFY(show("notices"));
+        QCOMPARE(family(), QString("Geist"));
         // A text that can't be read says so instead of staying empty.
         QVERIFY(QMetaObject::invokeMethod(textView(h), "show", Q_ARG(QVariant, QString("nothing")), Q_ARG(QVariant, QString("License"))));
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "aboutTextFailure"), kWait);
@@ -243,11 +281,10 @@ private slots:
             QVERIFY(openAbout(h));
             QTRY_VERIFY_WITH_TIMEOUT(h.window->activeFocusItem() && h.window->activeFocusItem()->property("text").toString() == "About", kWait);
             QStringList reached;
-            for (int i = 0; i < 8; ++i) {
+            for (int i = 0; i < 9; ++i) {
                 QTest::keyClick(h.window, Qt::Key_Tab);
                 auto* focus = h.window->activeFocusItem(); QVERIFY(focus);
-                qInfo() << focus << focus->property("text") << focus->parentItem();
-                if (i < order.size()) reached << focus->objectName();
+                if (focus->objectName().startsWith("about")) reached << focus->objectName();
                 QVERIFY2(focus->property("visualFocus").toBool(), qPrintable(focus->objectName()));
                 QTRY_VERIFY2_WITH_TIMEOUT(inside(focus), qPrintable(focus->property("text").toString()), kWait); // the settings management too
                 QVERIFY(!spoken(focus)->text(QAccessible::Name).isEmpty());
@@ -307,16 +344,20 @@ private slots:
         for (const char* other : {"wheel zoom", "early alpha"}) { search->setProperty("text", QString(other)); QVERIFY2(!matches(), other); }
     }
     void nothingIsCutOff_data() {
-        QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<QString>("mode");
+        QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<QString>("mode"); QTest::addColumn<QString>("family");
         for (const QSize size : {QSize(1280, 800), QSize(540, 360)}) for (const qreal scale : {1.0, 2.0}) for (const char* mode : {"dark", "light"})
-            QTest::addRow("%dx%d-%d-%s", size.width(), size.height(), int(scale * 100), mode) << size << scale << QString(mode);
+            QTest::addRow("%dx%d-%d-%s", size.width(), size.height(), int(scale * 100), mode) << size << scale << QString(mode) << QString("slate-ice");
+        for (const char* family : {"terracotta", "high-contrast"}) for (const char* mode : {"dark", "light"})
+            QTest::addRow("1280x800-100-%s-%s", mode, family) << QSize(1280, 800) << 1.0 << QString(mode) << QString(family);
     }
     void nothingIsCutOff() {
-        QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(QString, mode);
+        QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(QString, mode); QFETCH(QString, family);
         static std::unique_ptr<Harness> shared;
-        const auto done = qScopeGuard([&] { if (QByteArray(QTest::currentDataTag()) == "540x360-200-light") shared.reset(); });
+        const auto done = qScopeGuard([&] { if (QByteArray(QTest::currentDataTag()) == "1280x800-100-light-high-contrast") shared.reset(); });
         if (!shared) { shared = std::make_unique<Harness>(); QVERIFY(shared->window); QVERIFY(activate(*shared)); }
         Harness& h = *shared;
+        h.viewer.setHighContrast(family == "high-contrast");
+        if (family != "high-contrast") { h.theme.setFamily(family); QCOMPARE(h.theme.family(), family); }
         h.window->resize(size); h.theme.setMode(mode); h.viewer.setTextScale(scale);
         QVERIFY(openAbout(h));
         QTRY_VERIFY2_WITH_TIMEOUT(cutOff(h).isEmpty(), qPrintable(cutOff(h).join('\n')), kWait);
@@ -328,7 +369,10 @@ private slots:
             for (int part = 1; more > 0 && part <= std::ceil(more / flick->height()); ++part) {
                 flick->setProperty("contentY", std::min(more, part * flick->height())); QVERIFY(shot(h, name + QString("-part%1").arg(part + 1)));
             }
-        flick->setProperty("contentY", 0);
+        for (const qreal y : {more, more / 2, 0.0}) {
+            flick->setProperty("contentY", std::max(0.0, y));
+            QTRY_VERIFY2_WITH_TIMEOUT(wrongIcons(h).isEmpty(), qPrintable(wrongIcons(h).join('\n')), kWait);
+        }
     }
     void everyTextIsInThePseudoLocale() {
         QFile catalog(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/translations/glancelot_en_XA.ts"));

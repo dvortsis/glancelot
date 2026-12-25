@@ -37,8 +37,9 @@ ColumnLayout {
         failedLink = links.open(id) ? "" : id
         if (!failedLink.length) return
         failure.Accessible.announce(failureText.text)
-        Qt.callLater(settings.revealItem, failure)
+        Qt.callLater(revealFailure)
     }
+    function revealFailure() { if (failure.visible) settings.revealItem(failure) }
     onVisibleChanged: if (!visible) { failedLink = ""; detailsCopied = false; addressCopied = false }
 
     // The page is longer than a small window: the control that the keyboard reaches scrolls into sight, here and further down.
@@ -136,7 +137,7 @@ ColumnLayout {
 
     ColumnLayout {
         visible: page.shown("identity")
-        spacing: Theme.gapMd
+        spacing: Theme.gapLg
         RowLayout {
             spacing: Theme.gapLg
             Image {
@@ -295,6 +296,8 @@ ColumnLayout {
         id: failure
         objectName: "aboutLinkFailure"
         visible: page.failedLink.length > 0
+        onYChanged: Qt.callLater(page.revealFailure) // it gets its place and its height only now
+        onHeightChanged: Qt.callLater(page.revealFailure)
         spacing: Theme.gapSm
         RowLayout {
             spacing: Theme.gapSm
