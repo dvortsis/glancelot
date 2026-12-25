@@ -40,10 +40,12 @@ inline QImage withPlainClearPixels(const QImageReader& reader, QImage image) {
 // build on it, and none costs more to read. readPage passes over the frame in front, and pictureCount doesn't count it.
 class FilledCanvasGif final : public QIODevice {
 public:
-    // Where the frame in front belongs, and what it is; nothing if the file isn't one of these or its header is damaged.
+    // Where the frame in front belongs, and what it is; nothing if the file isn't one of these or its header is cut off.
+    // Refused: a damaged file for which nobody can say, so that it must not be read.
     struct Front {
         qint64 at = 0;
         QByteArray bytes;
+        bool refused = false;
     };
     static std::optional<Front> front(QIODevice& source) {
         const qint64 position = source.pos();
@@ -83,42 +85,46 @@ protected:
 
 private:
     static std::optional<Front> search(QIODevice& source) {
-        // A part of the file, empty if the file ends before it does.
-        const auto part = [&source](qint64 at, qint64 count) {
-            const QByteArray bytes = at + count <= source.size() && source.seek(at) ? source.read(count) : QByteArray();
-            return bytes.size() == count ? bytes : QByteArray();
+        QByteArray piece; // of the file, from pieceAt on: a read for each block would take longer
+        qint64 pieceAt = 0;
+        const qint64 size = source.size(); // once, for it asks the system each time
+        const auto holds = [&](qint64 at, qint64 count) { // whether the file has these bytes; the piece then has them too
+            if (at + count > size) return false;
+            if (at < pieceAt || at + count > pieceAt + piece.size()) {
+                piece = source.seek(at) ? source.read(at == 0 ? 4096 : 65536) : QByteArray(); // the first is enough for most files
+                pieceAt = at;
+            }
+            return count <= pieceAt + piece.size() - at;
         };
-        const auto number = [](const QByteArray& bytes, qsizetype at) { return uchar(bytes[at]) | uchar(bytes[at + 1]) << 8; };
-        const QByteArray header = part(0, 13); // signature, canvas, flags, background colour
-        if (header.isEmpty() || !(header[10] & 0x80)) return std::nullopt; // no table, no background colour: the canvas is black
-        const qint64 start = 13 + 3 * (qint64(2) << (header[10] & 7));
+        const auto byte = [&](qint64 at) { return int(uchar(piece[at - pieceAt])); };
+        const auto number = [&](qint64 at) { return byte(at) | byte(at + 1) << 8; };
+
+        if (!holds(0, 13) || !(byte(10) & 0x80)) return std::nullopt; // no table, no background colour: the canvas is black
+        const int width = number(6), height = number(8);
+        const qint64 start = 13 + 3 * (qint64(2) << (byte(10) & 7));
         qint64 at = start;
-        for (int blocks = 0; blocks < 1 << 16; ++blocks) { // in front of the first frame, their parts included
-            const QByteArray kind = part(at, 2);
-            if (kind.isEmpty()) return std::nullopt;
-            if (kind[0] == ',') {
-                const QByteArray frame = part(at, 10);
-                if (frame.isEmpty() || !(frame[9] & 0x80)) return std::nullopt;
-                if (number(frame, 1) == 0 && number(frame, 3) == 0 && number(frame, 5) >= number(header, 6) && number(frame, 7) >= number(header, 8)) return std::nullopt;
-                // No table, and of the pixels, of 8 bits each, only the codes for start and end.
-                return Front{start, frame.first(9) + QByteArray("\0\x08\x03\0\x03\x02\0", 7)};
-            }
-            if (kind[0] != '!') return std::nullopt;
-            if (kind[1] == '\xF9') { // about the next frame
-                const QByteArray control = part(at + 2, 6);
-                if (control.isEmpty() || control[0] != 4 || control[5] != 0 || (control[1] & 1)) return std::nullopt; // transparent
-                at += 8;
-                continue;
-            }
+        bool transparent = false;
+        while (holds(at, 2) && byte(at) == '!') { // extensions, in blocks up to one of length 0; at only grows
+            const bool control = byte(at + 1) == 0xF9, application = byte(at + 1) == 0xFF;
             at += 2;
-            for (;; ++blocks) {
-                const QByteArray length = blocks < 1 << 16 ? part(at, 1) : QByteArray();
-                if (length.isEmpty()) return std::nullopt;
-                at += 1 + uchar(length[0]);
-                if (length[0] == 0) break;
+            for (bool first = true;; first = false) {
+                if (!holds(at, 1)) return std::nullopt;
+                const int length = byte(at);
+                // These two have a first block of a fixed length. The reader takes an empty one for something else.
+                if ((control || application) && first && length == 0) return Front{0, {}, true};
+                // The last one says it for the first frame, however long it is.
+                if (control && first) {
+                    if (!holds(at + 1, 1)) return std::nullopt;
+                    transparent = byte(at + 1) & 1;
+                }
+                at += 1 + length;
+                if (length == 0) break;
             }
         }
-        return std::nullopt;
+        if (transparent || !holds(at, 10) || byte(at) != ',' || !(byte(at + 9) & 0x80)) return std::nullopt;
+        if (number(at + 1) == 0 && number(at + 3) == 0 && number(at + 5) >= width && number(at + 7) >= height) return std::nullopt;
+        // The place of the first frame, no table, and of the pixels, of 8 bits each, only the codes for start and end.
+        return Front{start, piece.mid(at - pieceAt, 9) + QByteArray("\0\x08\x03\0\x03\x02\0", 7)};
     }
 
     QIODevice& m_source;

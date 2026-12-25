@@ -138,9 +138,11 @@ inline bool selectFormat(QImageReader& reader, QIODevice& source) {
         }
         if (format == "tga" && !tgaHasAlpha(source)) continue;
         const auto rows = format == "bmp" ? TopRowFirstBmp::height(first) : std::nullopt;
+        const auto front = format == "gif" ? FilledCanvasGif::front(source) : std::nullopt;
+        if (front && front->refused) continue;
         QIODevice* device = &source;
         if (rows) device = new TopRowFirstBmp(source, *rows);
-        else if (auto front = format == "gif" ? FilledCanvasGif::front(source) : std::nullopt) device = new FilledCanvasGif(source, *std::move(front));
+        else if (front) device = new FilledCanvasGif(source, *front);
         reader.setDevice(device); // also forgets the format tried before
         reader.setFormat(format);
         if (reader.canRead()) return true;
