@@ -3,9 +3,9 @@
 Three stacked PRs, as the lead agreed: `claude/a2` (this part, the order path), `claude/a2-ui` (the roles, the visible window, the key pass and the interface) and `claude/a2-background` (a partial order is finished in the background). Each has a section here. Part 3 replaces some of what parts 1 and 2 did; those places say so.
 
 - **Branch:** `claude/a2`, PR 101
-- **Code tip:** `404f1da61f5ee81e12d3b4ea641f6228feed47c4`
-- **Batch 13** (`3b15f71315f70a01fd263be12eee6f1650eabe79`, `origin/lead/integrate-13`) is merged in, without conflicts, as the lead asked.
-- **Exact base:** `a3df49fcc2f0e0f3bf4297b88ce005e9200c5e33` (`main`). Not stacked.
+- **Code tip:** `abdefc72d77003e74b7205140e5af2bb7a180f66`
+- Batch 13 (`3b15f71315f70a01fd263be12eee6f1650eabe79`, `origin/lead/integrate-13`) and batch 14 (`c24483a6`) are merged in, as the lead asked. The only conflicts were in the translation catalog (both sides kept) and in the A2 row of the queue (`main`'s kept).
+- **Exact base:** `c24483a630931fa382208c3512e7c1d1549b88a4` (`main`, by merge). Not stacked.
 - **Contract:** `docs/contracts/META-ROLES.md`, and R3-N9 in `docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md`.
 
 ## What a user gets
@@ -33,7 +33,6 @@ Three stacked PRs, as the lead agreed: `claude/a2` (this part, the order path), 
 | `src/app/metadata_keys.cpp`, `.hpp`, `src/core/sort_keys.hpp` | New, this packet's |
 | `src/core/navigation.cpp`, `directory_listing.cpp`, `src/app/directory_scan.hpp`, `directory_entry_model.cpp`, `viewer_controller.cpp`, `settings_policy.cpp`, `app/main.cpp` | The contract's migration table |
 | `src/app/metadata_parser.cpp`, `metadata_payload.hpp` | Not in the contract, which says the HUD's parser stays untouched. Its rule for the size of a RAW photo is now callable as `detail::rawPhotoSize`, so that the HUD and the order can't disagree. Its behaviour is unchanged. |
-| `docs/WORK-QUEUE.yaml` | The A2 row: state and branch |
 | `docs/handoff/A2-HANDOFF.md` | This file |
 
 ## Tests
@@ -137,8 +136,8 @@ A header cut at every length, a cyclic directory, a directory or date outside it
 # Part 2: the roles, the visible window, the key pass and the interface (`claude/a2-ui`)
 
 - **Branch:** `claude/a2-ui`, PR 104, stacked on PR 101
-- **Code tip:** `39316603851550c77d0f7db87d48c8d50e0d2912`
-- **Exact base:** `404f1da61f5ee81e12d3b4ea641f6228feed47c4`, the tip of `claude/a2`, with batch 13. The branch was cut at `3012c0f2`; part 1's later commits are merged in.
+- **Code tip:** `b51a5091290447752887a964dad81836304382ae`
+- **Exact base:** `abdefc72d77003e74b7205140e5af2bb7a180f66`, the tip of `claude/a2`, with batches 13 and 14. The branch was cut at `3012c0f2`; part 1's later commits are merged in.
 
 ## What a user gets
 
@@ -155,7 +154,7 @@ A header cut at every length, a cyclic directory, a directory or date outside it
 
 ## Files, and the grant check
 
-`git diff --name-only 404f1da61f5ee81e12d3b4ea641f6228feed47c4..claude/a2-ui`:
+`git diff --name-only abdefc72d77003e74b7205140e5af2bb7a180f66..claude/a2-ui`:
 
 | Files | Why |
 | --- | --- |
@@ -259,8 +258,8 @@ The details list still shows the modified time under the order by date taken. A6
 # Part 3: a partial order is finished in the background (`claude/a2-background`)
 
 - **Branch:** `claude/a2-background`, PR 105 with base `main`, so its hosted jobs run the whole stack
-- **Code tip:** `659582088368132aaf7dc2514fd1ee90ed51e357`. The commit after it changes only this file and the A2 row of the queue.
-- **Exact base:** `39316603851550c77d0f7db87d48c8d50e0d2912`, the tip of `claude/a2-ui` (part 2), with batch 13
+- **Code tip:** `5146883118ea249023b77e8701c5c17aba2eea5d`. The commit after it changes only this file.
+- **Exact base:** `b51a5091290447752887a964dad81836304382ae`, the tip of `claude/a2-ui` (part 2), with batches 13 and 14
 
 ### With the PRs that land first
 
@@ -271,7 +270,7 @@ Trial merges with `git merge-tree`, which changes no branch:
 | Batch 13, `3b15f713` | `CMakeLists.txt`, `docs/SUPPORTED-CAPABILITIES.md`, `docs/WORK-QUEUE.yaml`, `src/core/navigation.cpp`, `translations/glancelot_en_XA.ts`, `ui/SettingsDialog.qml` | None; merged |
 | D1A, `441cc98d` (PR 69) | `CMakeLists.txt`, `src/app/viewer_controller.cpp`, `translations/glancelot_en_XA.ts`, `ui/Main.qml` | None. The functions it changes in the controller are untouched here. |
 | B2-SLIM-B1, `f8eb9f72` | `docs/WORK-QUEUE.yaml` | None |
-| `lead/integrate-14`, `f3cfa41b`, which has both | `CMakeLists.txt`, `docs/WORK-QUEUE.yaml`, `src/app/viewer_controller.cpp`, `translations/glancelot_en_XA.ts`, `ui/Main.qml` | None |
+| `lead/integrate-14`, `f3cfa41b`, which has both (merged since) | `CMakeLists.txt`, `docs/WORK-QUEUE.yaml`, `src/app/viewer_controller.cpp`, `translations/glancelot_en_XA.ts`, `ui/Main.qml` | None |
 
 These merges were only computed, not built or tested.
 
@@ -305,7 +304,7 @@ These merges were only computed, not built or tested.
 
 ## Files, and the grant check
 
-`git diff --name-only 39316603851550c77d0f7db87d48c8d50e0d2912..claude/a2-background`:
+`git diff --name-only b51a5091290447752887a964dad81836304382ae..claude/a2-background`:
 
 | Files | Why |
 | --- | --- |
@@ -315,9 +314,8 @@ These merges were only computed, not built or tested.
 | `src/app/directory_entry_model.cpp` | The lease, the final order in place, remote rows |
 | `src/app/viewer_controller.cpp` | `startResort`, `changeSort`, `scan`, `navigate`, the navigation job's completion, `reconcileRemovedPaths` (one argument); named to the lead beforehand |
 | `ui/Main.qml` | One word on the sort button: "Date modified" |
-| `ui/PhotoGrid.qml` | The line in the header; one condition that keeps a filtered grid at the top |
+| `ui/PhotoGrid.qml` | The line in the header, the place of the item count, when the type chips and a label show; one condition that keeps a filtered grid at the top |
 | `docs/contracts/META-ROLES.md` | Told to by the lead |
-| `docs/WORK-QUEUE.yaml` | The A2 row: state |
 | `docs/SUPPORTED-CAPABILITIES.md`, `translations/glancelot_en_XA.ts` | One sentence; four messages |
 | `tests/meta_roles_tests.cpp`, `tests/meta_roles_ui_tests.cpp`, `tests/meta_roles_test_support.hpp` | Tests |
 | `docs/handoff/A2-HANDOFF.md` | This file |
@@ -354,7 +352,7 @@ theGuiThreadKeepsItsBudget at 1fa48ae2: 0.87 ms (10,000 rows), 4.05 ms (100,000 
 
 **`theStatusSaysWhenTheOrderIsWhole`** was a fault of the test. It opened a photo that can't be decoded; the viewer tries such a photo again and says so in the status line, as it does without A2. The test now uses one that opens. Before that, 15 of 25 runs of a group of tests failed, all in this test; afterwards none of 25.
 
-**`beingRemoteIsNoChangeOfTheFile`** failed once, and **the cause is not established**. The other checks passed, so the row must have been taken for a changed file: another size, time or attribute in the listing. My guess is that Windows brought the folder's own copy of the new file's size or time up to date late. But 1,500 folders written and listed by a script, on a quieter PC, never showed that. The test photos now get a fixed time and one read first, which would remove that cause, and the test says which size or time it saw. It has passed in every run since, 40 of 40 at the end. If it fails again, that may be a real fault: a file would count as edited when only its attribute changed, and the grid would read its header again.
+**`beingRemoteIsNoChangeOfTheFile`** failed once. The second review found a fault with this symptom, which is fixed (see "After the second review"). That it was the cause of this failure is likely, not proven.
 
 ### Fail-before evidence
 
@@ -391,6 +389,83 @@ Two changes go unnoticed. Listing the key pass's files in one go passes `theGuiT
 The other one is a reader that keeps its turn while it takes photos from the cache. It only costs a waiting thumbnail a few milliseconds.
 
 Against the reviewer's probes, this branch passes 17 of 18 and the interface probe. The one that fails, `ra2_aLookaheadKeepsTheOpenFoldersRecord(large)`, lists the open folder without anything that shows it. In the app the grid and the controller hold a `SortKeyLease` for it, and with one the record stays: `aFolderThatShowsKeepsItsRecord`.
+
+## After the second review
+
+`docs/verification/A2-REVIEW-R2.md` on `claude/review-a2-final`, on `2c76f897`.
+
+| Finding | What changed |
+| --- | --- |
+| 1. A partial order depended on the file system | The grid's `scan` and `listDirectory` pass the photos in natural name order. A first order, and F5, also put in that order what was queued before. |
+| 2. The GUI thread waited for the reader's lock | It never takes that lock now. What it says to a folder's record (a lease, F5, a key press) goes through atomics and a small lock that is never held for long. A listing also looks up what is known before it takes the lock. Old records, and the rows of a folder that the grid leaves, are freed on a worker. |
+| 3. An untouched file could count as edited | A file time is converted the same way every time. A row compares its exact time only. |
+| 4. The line in the header pushed buttons out | The folder's name, the line and the item count share the room that the buttons leave, so none of them moves a button. The item count gives way to the line, and is left out rather than cut. |
+| 5. Changes that no test noticed | Tests for the six that the review names, below. |
+| 6. Closing takes longer when a drive hangs | Left open (see "Unverified"). |
+
+### Decisions taken
+
+- **The lock.** The review asked for short stretches. The GUI thread keeping clear of the lock altogether is simpler to check and doesn't depend on how large a folder is.
+- **The item count now stands beside the folder's name**, left of the type chips. Behind the chips, a longer line would push them to the left.
+- **The type chips and the label "Move to Recycle Bin" need more room now.** With several photos selected, the header was too wide even without the line. The chips show from 600 pixels times the text size, and the label from 760 instead of 640 pixels; below that the button shows only its icon. Filtering by type still works with a wider window or smaller text.
+- **`lupdate` isn't installed here, and downloads aren't allowed.** So the catalog is `main`'s with this stack's messages added by a script, then run through `pseudolocalize.py`. No message of either side is missing, and `translation_coverage_ui` passes.
+
+### Fail-before evidence
+
+| Change | Fails |
+| --- | --- |
+| The grid passes the photos in the file system's order | `photosAreReadInNameOrder(grid)`, `aRefreshThatIsCutShortKeepsTheNameOrder` |
+| `listDirectory` passes them in the file system's order | `photosAreReadInNameOrder(listing)` |
+| The queue is not sorted at a first order | `aFirstOrderSortsWhatWasQueuedBefore` |
+| The queue is not sorted after F5 | `aRefreshThatIsCutShortKeepsTheNameOrder` |
+| File times are converted as before | `oneFileTimeIsOneTime` |
+| A lease takes the lock | `theGuiThreadWaitsForNoListing` |
+| A key press takes the lock | `theGuiThreadWaitsForNoListing` |
+| An old record is freed at once | `theGuiThreadWaitsForNoListing` |
+| The rows of a folder are freed at once | `theGuiThreadWaitsForNoListing` |
+| The end of a lease changes nothing | `aRefreshThatIsCutShortKeepsTheNameOrder` and a test of the background |
+| A cancelled wait doesn't start the background part | `aCancelledListingLeavesTheRestToTheReader` |
+| A waiting listing doesn't look again | `aWaitingListingLooksAgain` |
+| A key press cuts every folder short, also a quick one | `aKeyDoesNotCutAQuickFolderShort` |
+| A key press rings nobody, or a listing doesn't hurry | `aKeyEndsTheWaitForAnotherFolder(a key press)` |
+| The whole order replaces a later status | `theWholeOrderKeepsALaterStatus` |
+| A new photo goes behind the rest of the folder | `aNewPhotoGoesBeforeTheRestOfTheFolder` |
+| Another folder starts with the old sort state | `anotherFolderStartsWithoutTheOldState` |
+| The header as it was, or a line that isn't cut | `noStatusMovesAHeaderButton` |
+| The type chips go by width only, or the label "Move to Recycle Bin" shows from 640 pixels | `noStatusMovesAHeaderButton` |
+
+Of the other changes that the second review tried, four get no test:
+
+- **F5 on a folder that nobody shows keeps the old order:** the app's F5 is always for the folder that shows, so this is only a safeguard.
+- **The whole order is published while a listing waits:** it takes two threads in one exact order, and would show one more order in between.
+- **The whole order is taken while steps are queued:** the queued step takes the whole order by itself.
+- **No second look in the cache after waiting for a turn:** it only costs a second read of 64 KiB.
+
+### Tests
+
+```
+ctest -R '^(meta_roles|meta_roles_ui|translation_coverage_ui)$'
+1/3 Test #49: translation_coverage_ui ..........   Passed   43.24 sec
+2/3 Test #92: meta_roles .......................   Passed   34.44 sec    (132 passed, 0 failed)
+3/3 Test #93: meta_roles_ui ....................   Passed  126.21 sec
+
+Before the last change to the header and its test:
+1/6 Test  #3: navigation .......................   Passed    2.85 sec
+2/6 Test #16: directory_model ..................   Passed   35.74 sec
+3/6 Test #20: grid_search ......................   Passed    0.37 sec
+4/6 Test #21: grid_density .....................   Passed    0.26 sec
+5/6 Test #43: recovery_controller ..............   Passed   17.47 sec
+1/3 Test #23: fs_watch .........................   Passed  118.78 sec
+2/3 Test #26: fs_watch_ui ......................   Passed    5.22 sec
+3/3 Test #53: perf_enum ........................   Passed   86.80 sec
+1/1 Test #54: perf_enum_ui .....................   Passed  263.20 sec
+```
+
+`theGuiThreadWaitsForNoListing` changes the order, takes leases, presses keys, presses F5 and leaves the folder while two workers go through 100,000 photos of it in turn. The longest call was 1.36 ms in the best of three rounds of the last run, and 3.05 ms in the worst (another order). In the first run after `main` was merged, with other builds running, two tests failed their 8 ms limit: this one with 10.03 ms and `theGuiThreadKeepsItsBudget(100,000 rows)` with 8.69 ms. In the three runs since, both passed; the last gave 4.35 ms for the second.
+
+Only the whole stack was built and tested after `main` with batch 14 was merged, not parts 1 and 2 by themselves.
+
+Two of the new tests were too weak at first, which the mutations showed: the header test had lost its selection, and no listing was waiting when the lock test pressed a key. The table is from the corrected tests. The header test also covers 660 pixels, where the label "Move to Recycle Bin" didn't fit. It does not cover an open filter field, which takes about 230 pixels more: a narrow header can then be too wide, as before.
 
 ## Measurements
 
@@ -451,7 +526,7 @@ Found by reading the code, not tried with a sync program. The lead decided to ha
 
 ## Open questions for the lead
 
-1. Below 480 pixels the grid's header has no room for the line, as for the item count. The status line still says it.
+1. *Settled in the second round:* the line in the header has no fixed limit any more.
 2. A feature that called `requestAllMetadata` can't call it off when it is switched off; only leaving the folder, hiding the grid or a new listing does. You asked that it stops when no feature needs it. That takes a new call in `directory_entry_model.hpp`, for example with A4, its first user.
 3. Two readers were faster in all three runs, 0.65 to 1.05 ms a photo against 1.34 to 1.98 ms, but only in a script and on an SSD. Do you want them tried in the app? They would take a second slot from the thumbnails.
 4. A step lists the folder again, on `main` as well: about half a second with 10,000 files, and many seconds with 100,000 on a busy PC. That deserves a packet of its own.
@@ -459,8 +534,9 @@ Found by reading the code, not tried with a sync program. The lead decided to ha
 ## Unverified
 
 - A step among 100,000 real files, compared with `main` (see "Measurements").
-- `perf_enum_ui` and the other suites after the last change to `meta_roles_tests.cpp`, which they don't use.
-- Why `beingRemoteIsNoChangeOfTheFile` failed once (see "Tests").
+- The suites named under "Before the last change to the header" after that change, which touches one line of `ui/PhotoGrid.qml` and one test.
+- That `beingRemoteIsNoChangeOfTheFile` failed for the reason that is now fixed (see "Tests").
 - Linux and `folder_grid`: only through the PR's hosted jobs.
 - Real cards, network shares and hard disks: simulated with the scheduler's path override. The cold measurement used new files on this PC's SSD.
 - That a screen reader speaks the line once: the call is made once, but no screen reader was run.
+- Closing the window with a drive that hangs: the model's second pool, the controller's pool for sort keys and the header readers may each add up to 1 s. One shared limit would be better (finding 6 of the second review, left for later).
