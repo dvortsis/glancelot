@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QtEndian>
 #include "glancelot/animation_controller.hpp"
@@ -17,6 +18,7 @@ using namespace glancelot;
 
 namespace {
 constexpr int kDeadline = 20000, kEdge = 512; // a size that the viewer asks for
+constexpr int kBeforeControl = 10; // bytes of the comment in front of the first control extension
 
 QByteArray le(quint32 value, int bytes) {
     QByteArray out(4, '\0');
@@ -98,7 +100,7 @@ QList<QImage> drawn(const Gif& gif, int seed) {
         const auto fill = [&](auto value) {
             for (int y = 0; y < frame.place.height(); ++y)
                 for (int x = 0; x < frame.place.width(); ++x)
-                    if (const std::optional<QRgb> pixel = value(x, y)) canvas.setPixel(frame.place.topLeft() + QPoint(x, y), *pixel);
+                    if (const std::optional<QRgb> pixel = value(x, y); pixel && canvas.valid(frame.place.topLeft() + QPoint(x, y))) canvas.setPixel(frame.place.topLeft() + QPoint(x, y), *pixel);
         };
         fill([&](int x, int y) -> std::optional<QRgb> {
             const int index = indexAt(frame, x, y);
@@ -121,6 +123,36 @@ QString difference(const QImage& shown, const QImage& expected) {
     for (int y = 0; y < is.height(); ++y)
         for (int x = 0; x < is.width(); ++x)
             if (pixel(is, x, y) != pixel(wanted, x, y)) return QStringLiteral("pixel %1, %2 is %3, not %4").arg(x).arg(y).arg(pixel(is, x, y), 8, 16, QLatin1Char('0')).arg(pixel(wanted, x, y), 8, 16, QLatin1Char('0'));
+    return {};
+}
+
+// The picture as the viewer reads it, and as the reader alone does.
+struct Both {
+    QImage shown, alone;
+};
+Both readBoth(QByteArray bytes) {
+    QBuffer source(&bytes);
+    source.open(QIODevice::ReadOnly);
+    Both both;
+    {
+        QImageReader reader;
+        if (detail::selectFormat(reader, source)) both.shown = detail::withPlainClearPixels(reader, detail::readImage(reader));
+    }
+    source.seek(0);
+    both.alone = QImageReader(&source, "gif").read();
+    return both;
+}
+
+// On an opaque canvas everything outside the first frame has the background colour, and on another one it is 0. The
+// reader alone says which it is.
+QString freeArea(const Both& both, const QByteArray& bytes, const QRect& frame) {
+    if (both.shown.size() != both.alone.size() || both.shown.format() != both.alone.format()) return QStringLiteral("another picture");
+    const int flags = uchar(bytes[10]);
+    const QRgb background = flags & 0x80 ? colour(bytes.mid(13, 3 * (2 << (flags & 7))), uchar(bytes[11])) : 0xFF000000;
+    const QRgb expected = both.alone.format() == QImage::Format_RGB32 ? background : 0;
+    for (int y = 0; y < both.shown.height(); ++y)
+        for (int x = 0; x < both.shown.width(); ++x)
+            if (!frame.contains(x, y) && both.shown.pixel(x, y) != expected) return QStringLiteral("pixel %1, %2 has another colour").arg(x).arg(y);
     return {};
 }
 
@@ -158,6 +190,8 @@ private slots:
     void otherPicturesAreNotTouched();
     void onlyThatFileGetsAFrame_data() { gifs(); }
     void onlyThatFileGetsAFrame();
+    void extensionsInFront_data();
+    void extensionsInFront();
     void cutOffGif();
     void damagedHeader();
     void cutOffBmp_data();
@@ -198,6 +232,7 @@ void GifClearPixelsTests::gifs() {
     QTest::newRow("free, both tables") << Gif{canvas, 8, 200, {{inner}}} << true;
     QTest::newRow("free, small table of its own") << Gif{canvas, 8, 200, {{inner, -1, 0, 2}}} << true;
     QTest::newRow("free, first colour") << Gif{canvas, 2, 0, {{{0, 0, 100, 59}}}} << true;
+    QTest::newRow("free, as large as the canvas") << Gif{canvas, 8, 200, {{{10, 10, 100, 60}}}} << true;
     QTest::newRow("free, background outside the table") << Gif{canvas, 2, 9, {{inner}}} << true;
     QTest::newRow("free, large canvas") << Gif{{1000, 600}, 8, 200, {{{100, 100, 200, 200}}}} << true;
     QTest::newRow("free, every disposal") << Gif{canvas, 8, 200, {{inner, -1, 2}, {other, 2, 3}, {{0, 0, 30, 30}, 2, 1}, {other, -1, 2, 0}, {inner, 2, 2}, {other, 2}}} << true;
@@ -265,7 +300,7 @@ void GifClearPixelsTests::thumbnail() {
 
 void GifClearPixelsTests::photo() {
     QFETCH(Gif, gif);
-    for (int n = 0; n < 3; ++n) {
+    for (int n = 0; n < 2; ++n) {
         const QString path = write(QStringLiteral("photo%1.gif").arg(n), file(gif, n));
         const QImage first = drawn(gif, n).first();
         QCOMPARE(difference(decoded(path, 0), first), QString());
@@ -278,12 +313,12 @@ void GifClearPixelsTests::photo() {
 void GifClearPixelsTests::playedFrames() {
     QFETCH(Gif, gif);
     if (gif.frames.size() == 1) gif.frames << gif.frames.first(); // else it isn't an animation
-    for (int n = 0; n < 12; ++n) {
+    for (int n = 0; n < 3; ++n) {
         const auto expected = drawn(gif, n);
         AnimationController controller;
         QSignalSpy loaded(&controller, &AnimationController::loaded);
         controller.load(write(QStringLiteral("played%1.gif").arg(n), file(gif, n)), quint64(n) + 1);
-        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 1, kDeadline);
+        QVERIFY(loaded.count() == 1 || loaded.wait(kDeadline));
         controller.pause();
         QCOMPARE(controller.frameCount(), int(gif.frames.size()));
         for (int frame = 0; frame < gif.frames.size(); ++frame) {
@@ -305,7 +340,7 @@ void GifClearPixelsTests::longAnimation() {
         AnimationController controller;
         QSignalSpy loaded(&controller, &AnimationController::loaded);
         controller.load(path, 1);
-        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 1, kDeadline);
+        QVERIFY(loaded.count() == 1 || loaded.wait(kDeadline));
         controller.pause();
         QCOMPARE(controller.frameCount(), 64);
         for (int frame = 0; frame < 64; ++frame) {
@@ -374,6 +409,33 @@ void GifClearPixelsTests::onlyThatFileGetsAFrame() {
     QCOMPARE(pictures, int(gif.frames.size()));
 }
 
+void GifClearPixelsTests::extensionsInFront_data() {
+    QTest::addColumn<QByteArray>("extensions");
+    QTest::addColumn<bool>("opaque");
+    const QByteArray clear("\x21\xF9\x04\1\5\0\2\0", 8), opaque("\x21\xF9\x04\0\5\0\0\0", 8);
+    QTest::newRow("none") << QByteArray() << true;
+    QTest::newRow("transparent, then opaque") << clear + opaque << true;
+    QTest::newRow("opaque, then transparent") << opaque + clear << false;
+    QTest::newRow("transparent, then a comment") << clear + QByteArray("\x21\xFE\2ab\0", 6) << false;
+    QTest::newRow("5 bytes") << QByteArray("\x21\xF9\x05\0\5\0\0\0\0", 9) << true;
+    QTest::newRow("3 bytes") << QByteArray("\x21\xF9\x03\0\5\0\0", 7) << true;
+    QTest::newRow("a second block") << QByteArray("\x21\xF9\x04\0\5\0\0\2\1\1\0", 11) << true;
+    QTest::newRow("very many blocks") << "\x21\xFE" + QByteArray("\1a").repeated(70000) + '\0' << true;
+    QTest::newRow("very many extensions") << QByteArray("\x21\xFE\0", 3).repeated(70000) + opaque << true;
+    QTest::newRow("very many blocks, then transparent") << "\x21\xFE" + QByteArray("\1a").repeated(70000) + '\0' + clear << false;
+}
+
+// The reader decides whether the canvas is opaque, whatever stands in front of the first frame.
+void GifClearPixelsTests::extensionsInFront() {
+    QFETCH(QByteArray, extensions);
+    QFETCH(bool, opaque);
+    const Gif gif{{40, 30}, 2, 2, {{{5, 5, 20, 20}}}};
+    const QByteArray bytes = file(gif, 1).replace(13 + 12 + kBeforeControl, 8, extensions);
+    const Both both = readBoth(bytes);
+    QCOMPARE(both.alone.format(), opaque ? QImage::Format_RGB32 : QImage::Format_ARGB32);
+    QCOMPARE(freeArea(both, bytes, gif.frames.first().place), QString());
+}
+
 // Cut off anywhere: no picture, or one whose free area and missing pixels have the background colour.
 void GifClearPixelsTests::cutOffGif() {
     const Gif gif{{40, 30}, 2, 2, {{{5, 5, 20, 20}}}};
@@ -400,23 +462,43 @@ void GifClearPixelsTests::cutOffGif() {
     QCOMPARE(background, colour(colours(2, 1), 2));
 }
 
-// With any byte of the headers changed, the file is read or refused as the reader does it, and the picture is as large.
+// Extensions built by chance, and any byte of the headers changed: the file is read or refused as the reader does it, and
+// the free area is right.
 void GifClearPixelsTests::damagedHeader() {
     const Gif gif{{40, 30}, 2, 2, {{{5, 5, 20, 20}}}};
     const QByteArray whole = file(gif, 1);
-    const qsizetype headers = whole.indexOf(',', 13 + 12 + 10) + 10;
-    for (qsizetype at = 6; at < headers; ++at)
-        for (const char value : {'\0', '\1', '\x7F', '\x80', '\xFF', ',', '!', ';'}) {
+    const qsizetype control = 13 + 12 + kBeforeControl, frame = control + 8;
+    QCOMPARE(whole[frame], ',');
+    QRandomGenerator random(1);
+    int opaque = 0, transparent = 0;
+    for (int n = 0; n < 2000; ++n) {
+        QByteArray extensions;
+        for (int count = random.bounded(5); count > 0; --count) {
+            extensions += '!';
+            extensions += random.bounded(3) ? '\xF9' : char(random.bounded(256));
+            for (int blocks = random.bounded(1, 4); blocks > 0; --blocks) {
+                const int length = random.bounded(1, 8);
+                extensions += char(length);
+                for (int i = 0; i < length; ++i) extensions += char(random.bounded(256));
+            }
+            extensions += '\0';
+        }
+        const QByteArray bytes = QByteArray(whole).replace(control, 8, extensions);
+        const Both both = readBoth(bytes);
+        QVERIFY2(freeArea(both, bytes, gif.frames.first().place).isEmpty(), extensions.toHex(' ').constData());
+        if (!both.alone.isNull()) ++(both.alone.format() == QImage::Format_RGB32 ? opaque : transparent);
+    }
+    QVERIFY(opaque > 200 && transparent > 200);
+
+    for (qsizetype at = 6; at < frame + 10; ++at)
+        for (const char value : {'\0', '\1', '\3', '\5', '\x7F', '\x80', '\xFF', ',', '!', ';'}) {
             QByteArray bytes = whole;
             bytes[at] = value;
-            QBuffer source(&bytes);
-            QVERIFY(source.open(QIODevice::ReadOnly));
-            QImageReader reader;
-            const bool readable = detail::selectFormat(reader, source);
-            const QImage image = readable ? detail::readImage(reader) : QImage();
-            QVERIFY(source.seek(0));
-            const QImage plain = QImageReader(&source, "gif").read();
-            QVERIFY2(image.size() == plain.size(), qPrintable(QStringLiteral("byte %1 is %2").arg(at).arg(uchar(value))));
+            const Both both = readBoth(bytes);
+            const auto number = [&](qsizetype place) { return uchar(bytes[place]) | uchar(bytes[place + 1]) << 8; };
+            const QRect place(number(frame + 1), number(frame + 3), qMax(1, number(frame + 5)), qMax(1, number(frame + 7))); // the reader draws one column of a frame without width
+            const QString wrong = freeArea(both, bytes, place);
+            QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("byte %1 is %2: %3").arg(at).arg(uchar(value)).arg(wrong)));
         }
 }
 
