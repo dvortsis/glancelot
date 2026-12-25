@@ -16,6 +16,9 @@ UiDialog {
     property string bindingMessage: ""
     property bool bindingFailed: false
     property string settingsFeedback: ""
+    // The question before a reset. The command "Reset workspace layout" asks it too, without the settings behind it.
+    readonly property bool asking: resetConfirm.visible
+    function askReset(what) { resetConfirm.ask(what) }
     readonly property bool wide: availableWidth >= 600
     readonly property var sections: [
         { id: "appearance", label: qsTr("Appearance"), icon: "appearance" },
@@ -414,14 +417,12 @@ UiDialog {
                     visible: dialog.rowMatches("Palette", text)
                 }
                 UiButton {
-                    text: qsTr("Reset appearance to defaults")
+                    objectName: "reset-appearance"
+                    text: qsTr("Reset appearance to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
                     visible: dialog.rowMatches(text, "Reset appearance settings to default values")
-                    onClicked: {
-                        viewer.resetSection("appearance")
-                        dialog.settingsFeedback = qsTr("Appearance reset to defaults.")
-                    }
+                    onClicked: resetConfirm.ask("appearance")
                 }
             }
 
@@ -482,14 +483,12 @@ UiDialog {
                     visible: dialog.rowMatches("Viewing controls", text)
                 }
                 UiButton {
-                    text: qsTr("Reset viewing to defaults")
+                    objectName: "reset-viewing"
+                    text: qsTr("Reset viewing to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
                     visible: dialog.rowMatches(text, "Reset viewing settings to default values")
-                    onClicked: {
-                        viewer.resetSection("viewing")
-                        dialog.settingsFeedback = qsTr("Viewing settings reset to defaults.")
-                    }
+                    onClicked: resetConfirm.ask("viewing")
                 }
             }
 
@@ -518,11 +517,11 @@ UiDialog {
                 // Reset also clears the lock and every freeze, so it sits with the lock rather than with one pane's placement.
                 UiButton {
                     objectName: "layoutReset"
-                    text: qsTr("Reset workspace layout")
+                    text: qsTr("Reset workspace layout…")
                     variant: "outline"
                     enabled: !dialog.layoutSaving
                     Accessible.description: resetNote.text
-                    onClicked: paneLayout.reset()
+                    onClicked: resetConfirm.ask("layout")
                 }
                 Note {
                     id: resetNote
@@ -760,14 +759,12 @@ UiDialog {
                     visible: dialog.rowMatches("This window", text)
                 }
                 UiButton {
-                    text: qsTr("Reset browsing to defaults")
+                    objectName: "reset-browsing"
+                    text: qsTr("Reset browsing to defaults…")
                     variant: "outline"
                     Layout.topMargin: Theme.gapSm
                     visible: dialog.rowMatches(text, "Reset browsing settings to default values")
-                    onClicked: {
-                        viewer.resetSection("browsing")
-                        dialog.settingsFeedback = qsTr("Browsing settings reset to defaults.")
-                    }
+                    onClicked: resetConfirm.ask("browsing")
                 }
             }
 
@@ -916,10 +913,11 @@ UiDialog {
                         text: qsTr("No command matches “%1”.").arg(commandSearch.text)
                     }
                     UiButton {
-                        text: qsTr("Restore default shortcuts")
+                        objectName: "reset-shortcuts"
+                        text: qsTr("Restore default shortcuts…")
                         variant: "outline"
                         Layout.topMargin: Theme.gapSm
-                        onClicked: { viewer.resetBindings(); dialog.bindingMessage = qsTr("Default shortcuts restored."); dialog.bindingFailed = false }
+                        onClicked: resetConfirm.ask("shortcuts")
                     }
                 }
             }
@@ -964,11 +962,12 @@ UiDialog {
                     }
                 }
                 UiButton {
-                    text: qsTr("Reset all settings to defaults...")
+                    objectName: "reset-all"
+                    text: qsTr("Reset all settings to defaults…")
                     variant: "danger-quiet"
                     Layout.topMargin: Theme.gapXs
                     visible: dialog.rowMatches("Reset all settings to defaults", "Restore default settings")
-                    onClicked: confirmResetDialog.open()
+                    onClicked: resetConfirm.ask("all")
                 }
                 Note {
                     visible: dialog.settingsFeedback.length > 0
@@ -1018,42 +1017,56 @@ UiDialog {
         }
     }
 
-    UiDialog {
-        id: confirmResetDialog
-        title: qsTr("Reset all settings")
-        width: Math.min(480, dialog.width - 2 * Theme.gapLg)
-        ColumnLayout {
-            spacing: Theme.gapMd
-            anchors.fill: parent
+    UiDialog { // every reset asks here first
+        id: resetConfirm
+        objectName: "resetConfirmation"
+        parent: dialog.Overlay.overlay // the command asks before Settings was ever open, and until then what is inside it has no window
+        property string what: ""
+        readonly property var question: ({
+            appearance: { title: qsTr("Reset appearance?"), message: qsTr("Mode, palette, contrast, text size, target size and motion go back to their defaults."), action: qsTr("Reset appearance") },
+            viewing: { title: qsTr("Reset viewing?"), message: qsTr("The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults."), action: qsTr("Reset viewing") },
+            browsing: { title: qsTr("Reset browsing?"), message: qsTr("File order, the filmstrip and the folder tree go back to their defaults."), action: qsTr("Reset browsing") },
+            layout: { title: qsTr("Reset the workspace layout?"), message: qsTr("The panes go back to their default places, sizes and view. The lock and every freeze are turned off."), action: qsTr("Reset layout") },
+            shortcuts: { title: qsTr("Restore the default shortcuts?"), message: qsTr("Shortcuts that you changed or added are replaced by the defaults."), action: qsTr("Restore defaults") },
+            all: { title: qsTr("Reset all settings?"), message: qsTr("Your theme, keyboard shortcuts, workspace layout and preferences go back to their defaults."), action: qsTr("Reset everything") }
+        })[what] || ({ title: "", message: "", action: "" })
+        function ask(id) { what = id; open() }
+        function run() {
+            close()
+            if (what === "layout") paneLayout.reset()
+            else if (what === "shortcuts") { viewer.resetBindings(); dialog.bindingMessage = qsTr("Default shortcuts restored."); dialog.bindingFailed = false }
+            else if (what === "all") dialog.settingsFeedback = viewer.resetAllSettings() ? qsTr("All settings have been reset to defaults.") : viewer.status || qsTr("Could not reset settings.")
+            else if (viewer.resetSection(what)) dialog.settingsFeedback = ({ appearance: qsTr("Appearance reset to defaults."), viewing: qsTr("Viewing settings reset to defaults."), browsing: qsTr("Browsing settings reset to defaults.") })[what]
+            else dialog.settingsFeedback = viewer.status || qsTr("Could not reset settings.")
+        }
+        title: question.title
+        message: question.message
+        initialFocus: resetCancel
+        contentItem: UiDialog.Body {
             Label {
                 textFormat: Text.PlainText
-                text: qsTr("Restore all settings to their original defaults? This will reset your theme, keyboard shortcuts, workspace layout, and preferences.")
+                text: resetConfirm.message
                 color: Theme.text
                 font.pixelSize: Theme.textBody
                 wrapMode: Text.Wrap
+                lineHeight: 1.4
                 Layout.fillWidth: true
             }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: Theme.gapSm
-                UiButton {
-                    text: qsTr("Cancel")
-                    variant: "outline"
-                    onClicked: confirmResetDialog.close()
-                }
-                UiButton {
-                    text: qsTr("Reset everything")
-                    variant: "danger"
-                    onClicked: {
-                        confirmResetDialog.close()
-                        if (viewer.resetAllSettings()) {
-                            dialog.settingsFeedback = qsTr("All settings have been reset to defaults.")
-                        } else {
-                            dialog.settingsFeedback = viewer.status || qsTr("Could not reset settings.")
-                        }
-                    }
-                }
-            }
         }
+        actions: [
+            UiButton {
+                id: resetCancel
+                objectName: "resetCancel"
+                text: qsTr("Cancel")
+                variant: "outline"
+                onClicked: resetConfirm.close()
+            },
+            UiButton {
+                objectName: "resetConfirm"
+                text: resetConfirm.question.action
+                variant: "danger"
+                onClicked: resetConfirm.run()
+            }
+        ]
     }
 }
