@@ -6,6 +6,7 @@
 #include <QFontMetricsF>
 #include <QPointingDevice>
 #include <QQmlExpression>
+#include <QScopeGuard>
 
 namespace {
 constexpr int kWait = 15000;
@@ -283,6 +284,19 @@ private slots:
             NAMED(h, h.viewer.fileName(), "second");
             QTRY_COMPARE_WITH_TIMEOUT(places(), before, 10000);
         }
+        // More tabs than the bar has room for: the strip stays where it is, with the active tab in view.
+        QVERIFY(sized(h, {1180, 780})); for (int count = 4; count <= 8; ++count) QVERIFY(addTab(h, count));
+        auto* strip = named(h.window, "tabStrip");
+        for (const int active : {7, 5}) {
+            h.viewer.activateTab(active); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == active && h.viewer.imageReady(), kWait);
+            const auto at = [&] { h.window->grabWindow(); const auto tab = inScene(named(h.window, QString("tab-%1").arg(active))); return QString("strip %1, tab %2..%3%4").arg(strip->property("contentX").toReal()).arg(tab.left()).arg(tab.right()).arg(inScene(strip).adjusted(-0.5, -0.5, 0.5, 0.5).contains(tab) ? "" : ", out of view"); };
+            QString before; QTRY_VERIFY_WITH_TIMEOUT([&] { const auto now = at(); const bool still = now == before; before = now; return still; }(), kWait);
+            QVERIFY2(strip->property("contentX").toReal() > 0 && !before.contains("out of"), qPrintable(before));
+            for (int step = 0; step < 2; ++step) { // to the other photo and back
+                const QString was = h.viewer.filePath(); h.viewer.trigger(h.viewer.fileName() == "a.png" ? "next" : "previous"); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.imageReady() && h.viewer.filePath() != was, kWait);
+                QTRY_COMPARE_WITH_TIMEOUT(at(), before, 10000);
+            }
+        }
     }
     // The name takes no tab away: two folders with long names both stay in view, each with its close button.
     void twoTabsStayInViewBesideTheName() {
@@ -509,7 +523,7 @@ private slots:
     // A press on a tab moves nothing under the pointer, so the click lands; and without a status bar the name stays in its tab.
     void aClickOnATabLands() {
         QTemporaryDir root; QVERIFY(root.isValid());
-        QStringList folders; for (const char* folder : {"Spring in the mountains", "Harbour at night", "Studio portraits"}) { folders << folderWith(root, folder, {"IMG_20260412_153000.png"}); QVERIFY(!folders.last().isEmpty()); }
+        QStringList folders; for (const char* folder : {"Spring in the mountains", "Harbour at night", "Studio portraits"}) { folders << folderWith(root, folder, {"IMG_20260412_153000.png", "IMG_20260412_153001.png"}); QVERIFY(!folders.last().isEmpty()); }
         Harness h; QVERIFY(h.window); QVERIFY(sized(h, {700, 600}));
         QVERIFY(opens(h, folders[0] + "/IMG_20260412_153000.png")); QVERIFY(activate(h));
         for (int i = 1; i < 3; ++i) { QVERIFY(addTab(h, i + 1)); QVERIFY(opens(h, folders[i] + "/IMG_20260412_153000.png")); }
@@ -541,9 +555,22 @@ private slots:
         QTest::mouseMove(h.window, QPoint(270, 400)); QVERIFY(settle()); const qreal wide = tabRect(0).width();
         std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
         const QPoint from = sceneCenter(strip) + QPoint(60, 0);
-        const auto stateChanges = [&](const char* when) { // a neighbour is decoded, say: the tabs are the same, and they stay where they are
-            const QRectF before = tabRect(2); emit h.viewer.stateChanged(); QVERIFY(settle());
-            QVERIFY2(strip->property("scrolled").toBool() && qAbs(tabRect(2).left() - before.left()) < 0.5, qPrintable(QString("%1: tab 2 goes from %2 to %3").arg(when).arg(before.left()).arg(tabRect(2).left())));
+        // The three seconds that the tabs stay are lengthened where a slow machine could use them up.
+        QObject* rest = nullptr; for (auto* child : strip->findChildren<QObject*>()) if (child->property("interval").toInt() == 3000) rest = child;
+        QVERIFY(rest);
+        struct Seen : QObject { QPointF at; bool eventFilter(QObject*, QEvent* e) override { if (e->type() == QEvent::TouchUpdate) at = static_cast<QTouchEvent*>(e)->points().first().scenePosition(); return false; } } seen; // the finger, as the strip knows it
+        strip->installEventFilter(&seen); const auto unwatch = qScopeGuard([&] { strip->removeEventFilter(&seen); });
+        const auto stay = [&](const QString& when) {
+            const qreal x = strip->property("contentX").toReal(), left = tabRect(2).left(); QVERIFY2(x > 0, qPrintable(when));
+            const auto check = [&](const char* what) {
+                QVERIFY(settle());
+                QVERIFY2(strip->property("scrolled").toBool() && qAbs(strip->property("contentX").toReal() - x) < 0.5 && qAbs(tabRect(2).left() - left) < 0.5, qPrintable(QString("%1, %2: the strip goes from %3 to %4, tab 2 from %5 to %6").arg(when, what).arg(x).arg(strip->property("contentX").toReal()).arg(left).arg(tabRect(2).left())));
+            };
+            emit h.viewer.stateChanged(); check("the viewer's state changes"); if (QTest::currentTestFailed()) return; // a neighbour is decoded, say: the tabs are the same
+            for (const char* way : {"next", "previous"}) { // the tabs are built anew
+                const QString was = h.viewer.filePath(); h.viewer.trigger(way); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.filePath() != was && h.viewer.imageReady(), kWait);
+                check(way); if (QTest::currentTestFailed()) return;
+            }
         };
         const auto flick = [&](bool hard) {
             int moved = 0; const auto drag = [&](int by) { moved += by; QTest::touchEvent(h.window, finger.get()).move(0, from - QPoint(moved, 0), h.window); QCoreApplication::processEvents(); };
@@ -551,18 +578,30 @@ private slots:
             // The window joins the moves of one frame into one, and the strip follows from the second on: with slow frames that takes more of them.
             QVERIFY(QTest::qWaitFor([&] { if (strip->property("scrolled").toBool()) return true; drag(moved < 120 ? 10 : moved == 120 ? 1 : -1); return false; }, 10000));
             for (int step = 0; step < (hard ? 12 : 6); ++step) drag(10);
-            QTRY_VERIFY_WITH_TIMEOUT(tabRect(0).width() < wide, 10000);
-            if (!hard) { QVERIFY(settle()); stateChanges("under the finger"); if (QTest::currentTestFailed()) return; }
+            if (!hard) { // the finger stops and stays down
+                QTRY_COMPARE_WITH_TIMEOUT(seen.at.toPoint(), from - QPoint(moved, 0), 10000); QTRY_VERIFY_WITH_TIMEOUT(tabRect(0).width() < wide, 10000); QVERIFY(settle());
+                stay("under the finger"); if (QTest::currentTestFailed()) return;
+            }
             QTest::touchEvent(h.window, finger.get()).release(0, from - QPoint(moved, 0), h.window);
-            QTRY_VERIFY_WITH_TIMEOUT(!strip->property("moving").toBool(), 10000); QVERIFY(strip->property("scrolled").toBool());
-            stateChanges("after the drag");
+            QTRY_VERIFY_WITH_TIMEOUT(!strip->property("moving").toBool(), 10000); QVERIFY(strip->property("scrolled").toBool()); QVERIFY(settle());
+            stay("after the drag");
         };
-        flick(false); if (QTest::currentTestFailed()) return;
-        QTRY_VERIFY_WITH_TIMEOUT(!strip->property("scrolled").toBool() && qAbs(tabRect(0).width() - wide) < 0.5, 10000); NAMED(h, name, "after a drag");
-        flick(true); if (QTest::currentTestFailed()) return; // however hard, it ends with the last tab in view, and a tap opens that
+        rest->setProperty("interval", 120000); flick(false); if (QTest::currentTestFailed()) return;
+        rest->setProperty("interval", 3000); QTRY_VERIFY_WITH_TIMEOUT(!strip->property("scrolled").toBool() && qAbs(tabRect(0).width() - wide) < 0.5, 10000); NAMED(h, name, "after a drag");
+        rest->setProperty("interval", 120000); flick(true); if (QTest::currentTestFailed()) return; // however hard, it ends with the last tab in view, and a tap opens that
         const QPoint last = sceneCenter(named(h.window, "tab-2")); QVERIFY2(inScene(strip).contains(tabRect(2)) && !tabRect(2).intersects(inScene(named(h.window, "tab-0")->parentItem())), qPrintable(QString("tab 2 at %1, tab 0 to %2, strip to %3").arg(tabRect(2).left()).arg(tabRect(0).right()).arg(inScene(strip).right())));
         QTest::touchEvent(h.window, finger.get()).press(0, last, h.window); QTest::touchEvent(h.window, finger.get()).release(0, last, h.window);
         QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 2 && h.viewer.imageReady(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!strip->property("scrolled").toBool(), 10000); // another tab ends it at once
+        // After a wheel turn another photo ends it, with the pointer still there; without a pointer it ends by itself.
+        h.viewer.activateTab(0); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 0 && h.viewer.imageReady(), kWait);
+        QObject* hover = nullptr; for (auto* child : strip->findChildren<QObject*>()) if (child->inherits("QQuickHoverHandler")) hover = child;
+        QVERIFY(hover); QTest::mouseMove(h.window, sceneCenter(strip)); QVERIFY(settle()); QTRY_VERIFY_WITH_TIMEOUT(hover->property("hovered").toBool(), 10000);
+        sendWheel(h, sceneCenter(strip), {}, QPoint(0, -120), Qt::NoModifier); QVERIFY(QMetaObject::invokeMethod(rest, "stop")); // the pointer is there, also if the window lost sight of it for a frame
+        QTRY_VERIFY_WITH_TIMEOUT(strip->property("scrolled").toBool() && tabRect(0).width() < wide, 10000);
+        h.viewer.trigger("next"); QTRY_VERIFY_WITH_TIMEOUT(!strip->property("scrolled").toBool() && qAbs(tabRect(0).width() - wide) < 0.5, 10000);
+        QTest::mouseMove(h.window, QPoint(270, 400)); rest->setProperty("interval", 3000);
+        sendWheel(h, sceneCenter(strip), {}, QPoint(0, -120), Qt::NoModifier); QTRY_VERIFY_WITH_TIMEOUT(!strip->property("scrolled").toBool() && qAbs(tabRect(0).width() - wide) < 0.5, 10000);
         h.window->setProperty("frameless", true); h.viewer.setTextScale(2);
         QVERIFY(h.layout.setVisible("statusbar", false)); focusCanvas(h); h.viewer.activateTab(2); QTRY_VERIFY_WITH_TIMEOUT(h.viewer.activeTab() == 2 && h.viewer.imageReady(), kWait);
         for (int other = 0; other < 2; ++other) { named(h.window, QString("tab-%1").arg(other))->forceActiveFocus(Qt::TabFocusReason); QVERIFY(settle()); NAMED(h, name, QString("no status bar, keys on tab %1").arg(other)); }

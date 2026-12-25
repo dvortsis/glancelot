@@ -1985,7 +1985,7 @@ ApplicationWindow {
                 Layout.horizontalStretchFactor: visible ? 3 : -1 // next to the name
                 Layout.maximumWidth: topPanel.nameInTab ? Number.POSITIVE_INFINITY : viewer.tabs.length * (Theme.controlHeight * 7 + Theme.gapXxs) // the widest its tabs get; the name takes the rest
                 clip: true
-                contentWidth: tabRow.childrenRect.width
+                contentWidth: tabRow.implicitWidth // not childrenRect: that shrinks for a moment when a photo step builds the tabs anew, and the strip would jump to its start
                 rightMargin: interactive && !topPanel.nameInTab ? tabCap + Theme.controlHeight : 0 // room to end on a tab boundary; beside a named tab the last one ends at the strip's edge
                 interactive: contentWidth > width
                 boundsBehavior: Flickable.StopAtBounds
@@ -2042,6 +2042,7 @@ ApplicationWindow {
                     else if (focusedTab === index) focusedTab = -1
                 }
                 function revealActive() {
+                    tabRow.forceLayout() // tabs that were just built all stand at 0 until the next frame
                     if (browsing && focusedTab < 0) contentX = Math.max(0, Math.min(contentX, contentWidth - width))
                     else reveal(tabRepeater.itemAt(browsing ? focusedTab : viewer.activeTab))
                 }
@@ -2050,7 +2051,7 @@ ApplicationWindow {
                 // tabsChanged comes with every change of the viewer's state, also in the middle of a drag. Only another tab or number of
                 // tabs ends the scrolling at once; another photo does too, but not under a finger or before its tab could be tapped.
                 readonly property string tabSet: viewer.tabs.length + "/" + viewer.activeTab
-                onTabSetChanged: scrolled = false
+                onTabSetChanged: { scrolled = false; scrolledRest.stop() }
                 readonly property string photo: viewer.filePath
                 onPhotoChanged: if (!moving && !scrolledRest.running) scrolled = false
                 Connections { target: viewer; function onTabsChanged() { Qt.callLater(tabStrip.revealActive) } }
@@ -2059,6 +2060,7 @@ ApplicationWindow {
                     enabled: tabStrip.interactive
                     onWheel: event => {
                         tabStrip.scrolled = true
+                        if (!stripHover.hovered) scrolledRest.restart() // no pointer that could leave
                         tabStrip.contentX = Math.max(0, Math.min(tabStrip.contentWidth + tabStrip.rightMargin - tabStrip.width, tabStrip.contentX - (event.angleDelta.x || event.angleDelta.y)))
                     }
                 }
