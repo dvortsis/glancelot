@@ -35,6 +35,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <QDir>
 #include <QDateTime>
+#include <QDeadlineTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -247,6 +248,18 @@ struct ViewerController::Private {
     std::stop_source sortKeyStop;
     QString sortKeyFolder;                             // the folder whose first order is being waited for
     bool sortKeysComplete{};                           // a whole order replaced a partial one and is to be shown
+    // STEP-WITHOUT-LISTING. Next and Previous go through the order that `nav` holds. Whatever says that the folder has changed since
+    // (the watcher, a step that found a photo gone, this app's own file operations) has it listed once more in the background, and
+    // the new order is taken between two steps.
+    std::stop_source orderStop;
+    quint64 orderGeneration{};                         // of the listing that is wanted; the result of any other is dropped
+    bool orderBusy{},orderAgain{};                     // one runs; the folder has changed since it began
+    bool orderCompletes{};                             // it brings the whole order for sortKeysComplete
+    std::shared_ptr<const glancelot::FolderOrder> freshOrder; // listed, and not taken yet
+    bool freshCompletes{};
+    QString orderDoubt;                                // the folder that has changed, when only a listing can say how
+    QString seenFolder; std::uint64_t seenStamp{};     // when the watcher last saw its folder change
+    std::uint64_t askedStamp{},askedSerial{};          // for which change, and for which outdated order, a listing was asked for
     QJsonObject pendingSortFields;
     int slot{};
     QString pendingFolder, pendingImage, lastDecodedPath;
@@ -303,7 +316,7 @@ struct ViewerController::Private {
         ++generation;cancel();
         path.clear();image=QImage{};imageReady=false;loading=false;metadataModel.clear();lastDecodedPath.clear();
         displayManager.updateImage(QString(),QImage(),generation);
-        nav=Navigator{};nav.setBoundary(boundaryValue(boundary));observe();
+        nav=Navigator{};nav.setBoundary(boundaryValue(boundary));dropOrderRefresh();observe();
         tabUnavailable=true;directoryPending=false;settleNavigation=0;
         status=QCoreApplication::translate("Status","This tab's folder is unavailable: %1. Retry when it is back, or open another photo.").arg(QDir::toNativeSeparators(pendingFolder));
         directoryError=status;
@@ -484,6 +497,7 @@ struct ViewerController::Private {
 #endif
         monitorOptions.manualBaseline=true;
         monitor=std::make_unique<fs_watch::Monitor>(q,[this](fs_watch::Observation value){
+            noteFolder(value); // also when it comes too late for the photo that it was about
             if(value.scope!=monitor->generation()||value.revision<=observationRevision)return;
             observationRevision=value.revision;
             if(!path.isEmpty()&&value.image==path) {
@@ -545,6 +559,7 @@ struct ViewerController::Private {
             if(testHooks&&testHooks->pending)testHooks->pending(*pendingObservation);
 #endif
             reconcileObservation();
+            checkOrder();
         },std::move(monitorOptions));
 
         QObject::connect(&mutationService, &glancelot::MutationService::pathRenamed, q, &ViewerController::reconcileRenamedPath);
@@ -568,6 +583,7 @@ struct ViewerController::Private {
             cache.clear();
             emit q->cacheChanged();
             emit q->filesInvalidated();
+            doubtOrder();
         });
         QObject::connect(&displayManager, &glancelot::DisplayManager::presentationActiveChanged, q, [this](bool) {
             emit q->presentationChanged();
@@ -596,7 +612,7 @@ struct ViewerController::Private {
         QObject::connect(q,&ViewerController::stateChanged,q,[this]{ if(tabList.size()>1) emit q->tabsChanged(); });
     }
     ~Private() {
-        monitor.reset();writePosition(true);navigationStop.request_stop();sortKeyStop.request_stop();
+        monitor.reset();writePosition(true);navigationStop.request_stop();sortKeyStop.request_stop();orderStop.request_stop();
 #ifndef Q_OS_WIN
         // A killed worker's segment is released when it has stopped (retireIoProcess). The event loop that would see that is
         // ending, so wait a moment here: a segment nobody removes outlives every process. Windows needs no wait: closing the
@@ -609,8 +625,9 @@ struct ViewerController::Private {
 #endif
         // A blocked filesystem call cannot honor cancellation. Jobs own only by-value
         // captures, so a stalled thread can be abandoned rather than freezing window close.
-        if(navigationPool->waitForDone(1000))delete navigationPool;
-        if(sortKeyPool->waitForDone(1000))delete sortKeyPool;
+        const QDeadlineTimer deadline(1000); // for both, as both may hang on the same drive
+        if(navigationPool->waitForDone(deadline))delete navigationPool;
+        if(sortKeyPool->waitForDone(deadline))delete sortKeyPool;
     }
     void notePosition(const QString& file) {
         lastDecodedPath=file;
@@ -858,12 +875,11 @@ struct ViewerController::Private {
         if (!idle() || startHeld()) return; // a pinned photo goes before the neighbours
         if (nav.snapshot().boundary != BoundaryMode::ContinueTree) return;
 
-        const auto snapshot = nav.snapshot();
+        const auto& snapshot = nav.snapshot();
         const QString currentDir = q->directory().isEmpty() ? QDir::currentPath() : q->directory();
         if (!IoScheduler::instance().isPrefetchPermitted(currentDir)) return;
         const auto total = int(snapshot.files.size());
-        const auto it = std::find(snapshot.files.begin(), snapshot.files.end(), snapshot.current);
-        const auto current = (it == snapshot.files.end()) ? -1 : int(std::distance(snapshot.files.begin(), it));
+        const auto current = snapshot.row;
         if (total <= 0 || current < 0) return;
 
         int direction = 0;
@@ -1056,6 +1072,7 @@ struct ViewerController::Private {
             // The independent current-file probe can still establish a revision,
             // and explicit refresh must remain useful in a larger directory.
             if(value.subsequent||value.forced)emit q->filesInvalidated();
+            if(value.forced)orderDoubt=fs_watch::key(value.directory);
             const bool changed=value.imageBefore.known&&value.imageAfter.known&&!(value.imageBefore==value.imageAfter);
             if(!path.isEmpty()&&value.imageAfter.known&&(value.forced||value.fileEvent||changed)) {
                 cache.clear();notifyCacheChanged();const auto target=path;reopen(target,manual);
@@ -1066,6 +1083,7 @@ struct ViewerController::Private {
         if(!value.before&&!value.forced&&!value.fileEvent)return;
         const bool changed=value.before&&value.before->entries!=current.entries;
         if(!changed&&!value.fileEvent&&!value.forced)return;
+        orderDoubt=fs_watch::key(value.directory); // checkOrder() follows
         cache.clear();notifyCacheChanged();emit q->filesInvalidated();
         if(removedCovers(path)||removedCovers(path.isEmpty()?value.directory:QString{}))return;
         if(!path.isEmpty()) {
@@ -1080,20 +1098,78 @@ struct ViewerController::Private {
             if(path!=at->path&&fs_watch::key(path)==fs_watch::key(at->path)) {
                 reopen(at->path);return;
             }
-            const bool revisionChanged=value.before&&value.before->entries.contains(oldKey)&&
+            // The folder's entries can be older than the photo on screen. What counts is whether that one has changed.
+            const bool revisionChanged=value.imageBefore.known?!(value.imageBefore==at->revision):value.before&&value.before->entries.contains(oldKey)&&
                 !(value.before->entries[oldKey].revision==at->revision);
             if(revisionChanged||value.fileEvent||value.forced) {
                 const auto target=path;reopen(target,manual);return;
             }
         }
-        // Unrelated membership changes refresh navigation without reopening the
-        // unchanged current image or widening its traversal root.
-        Navigator copy=nav;const auto folder=value.directory;
-        const auto stop=navigationStop.get_token();copy.setCancellation(stop);
-        submitNavigation({generation,++navigationGeneration,true,[copy,folder,stop]() mutable {
-            const auto check=fs_watch::snapshot(folder,stop);
-            if(!check.complete)return NavigationResult{std::move(copy),std::nullopt,"Folder refresh was incomplete; retaining the previous location."};
-            copy.refresh();return NavigationResult{std::move(copy),std::nullopt};
+        // Unrelated membership changes only have the folder listed again, without reopening the unchanged current image.
+    }
+    // What an observation says about the folder's order, whichever photo it was made for.
+    void noteFolder(const fs_watch::Observation& value) {
+        if(!value.after)return;
+        const auto folder=fs_watch::key(value.directory);
+        const auto& revision=value.after->revision;
+        if(revision.known) { seenStamp=seenFolder==folder?std::max(seenStamp,revision.modified):revision.modified; seenFolder=folder; }
+        // Of a folder that is too large to compare, only the event is known. And a file system that keeps no time of change (FAT)
+        // can't say whether anything happened between the listing and the first look, so one more listing makes sure.
+        if((value.folderEvent&&!value.after->complete)||(value.newFolder&&revision.known&&revision.changed==0))orderDoubt=folder;
+        if(value.scope!=monitor->generation())checkOrder(); // else after reconcileObservation()
+    }
+    void doubtOrder() { orderDoubt=folderKey(nav.snapshot().directory);checkOrder(); }
+    // Has the folder listed again if something says that the known order is out of date.
+    void checkOrder() {
+        const auto& known=nav.order();
+        if(!known)return;
+        const auto folder=folderKey(known->directory);
+        const bool changed=seenFolder==folder&&known->stamp<seenStamp&&askedStamp<seenStamp;
+        const bool stale=nav.orderStale()&&askedSerial!=known->serial;
+        if(orderDoubt!=folder&&!changed&&!stale)return;
+        orderDoubt.clear();askedSerial=known->serial;
+        if(seenFolder==folder)askedStamp=seenStamp;
+        refreshOrder();
+    }
+    void refreshOrder(bool completes=false) {
+        const auto& known=nav.order();
+        if(!known)return;
+        orderCompletes=orderCompletes||completes;
+        if(orderBusy){orderAgain=true;return;}
+        orderBusy=true;orderAgain=false;
+        using Order=std::shared_ptr<const glancelot::FolderOrder>;
+        auto* watcher=new QFutureWatcher<Order>(q);
+        const auto wanted=orderGeneration;
+        QObject::connect(watcher,&QFutureWatcher<Order>::finished,q,[this,watcher,wanted] {
+            auto order=watcher->future().takeResult();watcher->deleteLater();
+            if(wanted!=orderGeneration)return;
+            orderBusy=false;
+            if(!order||order->failed)askedStamp=0; // the next look at the folder may try again
+            else { freshOrder=std::move(order);freshCompletes=orderCompletes&&!orderAgain;if(!orderAgain)orderCompletes=false; }
+            if(orderAgain)refreshOrder();
+            takeFreshOrder();
+        });
+        // Not on the navigation worker: steps go on meanwhile.
+        watcher->setFuture(QtConcurrent::run(sortKeyPool,[folder=known->directory,sort=known->sort,stop=orderStop.get_token()]()->Order{return glancelot::listFolder(folder,sort,stop);}));
+    }
+    // Another folder or another order is shown: what is being listed is of no use any more.
+    void dropOrderRefresh() {
+        orderStop.request_stop();orderStop=std::stop_source{};++orderGeneration;
+        orderBusy=orderAgain=orderCompletes=freshCompletes=false;freshOrder.reset();
+        askedStamp=askedSerial=0;
+    }
+    // Gives the new listing to `nav`, on the navigation worker, because finding the photo in it takes time in a large folder. Steps
+    // that come meanwhile wait those few milliseconds.
+    void takeFreshOrder() {
+        if(!freshOrder||navigationBusy||pendingNavigation||!navigationReady||!nav.order())return;
+        const auto order=std::exchange(freshOrder,nullptr);const bool completes=std::exchange(freshCompletes,false);
+        if(order->serial<=nav.order()->serial) { // a step has found out more since it began
+            if(completes)refreshOrder(true);else checkOrder();
+            return;
+        }
+        submitNavigation({generation,++navigationGeneration,true,[copy=nav,order,completes]() mutable {
+            const bool taken=copy.adopt(order);
+            NavigationResult result{std::move(copy),std::nullopt};result.sortCompletion=result.orderComplete=completes&&taken;return result;
         }});
     }
     static QString noFull() { return QCoreApplication::translate("Status","the photo could not be read in full detail."); }
@@ -1623,7 +1699,13 @@ struct ViewerController::Private {
                 if(sequence==settleNavigation)settleNavigation=0;
                 const bool clearedImage=result.directoryVisit&&!result.directoryFailed&&!result.destination;
                 const auto oldDir = displayPath(nav.snapshot().directory);
+                const auto oldOrder=nav.order();
                 nav=std::move(result.navigator); nav.setBoundary(boundaryValue(boundary));
+                if(oldOrder&&nav.order()!=oldOrder&&(!nav.order()||nav.order()->directory!=oldOrder->directory||nav.order()->sort!=oldOrder->sort)) {
+                    const bool wanted=orderBusy||freshOrder;
+                    dropOrderRefresh();
+                    if(wanted&&nav.order())orderDoubt=folderKey(oldOrder->directory); // its reason may be younger than this listing
+                }
                 observe();
                 const auto newDir = displayPath(nav.snapshot().directory);
                 const bool folderCrossed = !oldDir.isEmpty() && !newDir.isEmpty() && QDir(oldDir) != QDir(newDir);
@@ -1647,13 +1729,16 @@ struct ViewerController::Private {
                 if(switchFailed)showUnavailable();
                 else if(result.directoryFailed&&!path.isEmpty())scan(path,generation);
                 if(!result.destination && !pendingNavigation && needsResort()) startResort();
+                takeFreshOrder(); // before the next step that waits, or a held key would keep it off for good
                 if(!navigationBusy && navigationReady && !navigationIntents.empty()) { const auto intent=navigationIntents.front(); navigationIntents.pop_front(); navigate(intent.first,intent.second); }
                 // Later queued work re-detects the supersession when its own result lands.
                 if(switchSuperseded&&tabSettling&&!settleAny&&!navigationBusy&&!pendingNavigation)retryTarget();
             }
             if(!navigationBusy && pendingNavigation) { auto pending=std::move(*pendingNavigation); pendingNavigation.reset(); submitNavigation(std::move(pending)); }
-            if(!navigationBusy)showCompleteOrder();
+            if(!navigationBusy)takeFreshOrder();
+            showCompleteOrder();
             if(!navigationBusy)reconcileObservation();
+            checkOrder();
             navigationSettling=false; emit q->stateChanged(); // the step has settled (R3-B1): the UI may now read a boundary from an unchanged filePath
         });
         future->setFuture(QtConcurrent::run(navigationPool,[work=std::move(job.work),stepIn=job.stepIn,sequence]() mutable { glancelot::perf::detail::GenerationContext context(sequence); const glancelot::SortKeyScope scope(stepIn); return work(); }));
@@ -1687,16 +1772,11 @@ struct ViewerController::Private {
         sortKeysComplete=false;
         if(wanted)sortKeys=std::make_unique<glancelot::SortKeyLease>(displayPath(nav.snapshot().directory),[this]{sortKeysComplete=true;showCompleteOrder();});
     }
-    // Takes the whole order for next/previous and the filmstrip. Only when nothing else runs: a step takes it by itself.
+    // Takes the whole order for next/previous and the filmstrip.
     void showCompleteOrder() {
-        if(!sortKeysComplete||navigationBusy||pendingNavigation||!navigationReady||!navigationIntents.empty()||!sortKeyFolder.isEmpty())return;
+        if(!sortKeysComplete||navigationBusy||pendingNavigation||!navigationReady||!sortKeyFolder.isEmpty())return;
         sortKeysComplete=false;
-        if(!glancelot::detail::needsSortKeys(nav.sort().key))return;
-        Navigator copy=nav;copy.setCancellation(navigationStop.get_token());
-        submitNavigation({generation,++navigationGeneration,true,[copy]() mutable {
-            copy.refresh();
-            NavigationResult result{std::move(copy),std::nullopt};result.sortCompletion=result.orderComplete=true;return result;
-        },{},displayPath(nav.snapshot().directory)});
+        if(glancelot::detail::needsSortKeys(nav.sort().key))refreshOrder(true);
     }
     // Reads the keys for a new order of the folder that is shown. False if they are there already.
     bool readSortKeysFirst() {
@@ -1763,7 +1843,14 @@ struct ViewerController::Private {
         navigationStop.request_stop(); navigationStop=std::stop_source{};
         const auto cancellation=navigationStop.get_token();
         Navigator fallback=nav;fallback.setCancellation(cancellation);
-        submitNavigation({token,++navigationGeneration,true,[file,oldRoot,cancellation,spec=orderFor(nativePath(file).parent_path()),fallback=std::move(fallback)]() mutable {
+        const auto folder=nativePath(file).parent_path();
+        const auto spec=orderFor(folder);
+        const bool known=nav.order()&&spec==nav.sort()&&folderKey(folder)==folderKey(nav.snapshot().directory);
+        submitNavigation({token,++navigationGeneration,true,[file,oldRoot,cancellation,spec,known,fallback=std::move(fallback)]() mutable {
+            if(known) {
+                Navigator copy=fallback;
+                if(copy.openKnown(nativePath(file)))return NavigationResult{std::move(copy),std::nullopt};
+            }
             Navigator result; std::error_code error;
             result.setCancellation(cancellation);
             result.setSort(spec); // nothing is listed yet, so this is free
@@ -1771,6 +1858,12 @@ struct ViewerController::Private {
             if(!oldRoot.empty())result.setRoot(oldRoot);
             return NavigationResult{std::move(result),std::nullopt};
         }});
+    }
+    // Whether the step that opens `file` has settled it in `nav` already, so there is nothing left to look up.
+    bool standsAt(const QString& file) const {
+        const auto& now=nav.snapshot();
+        return navigationReady&&!navigationBusy&&!pendingNavigation&&now.row>=0&&fs_watch::key(displayPath(now.current))==fs_watch::key(file)
+            &&orderFor(now.directory)==nav.sort();
     }
     void navigate(int direction,bool folderOnly) {
         if(!navigationReady || navigationBusy) {
@@ -1783,51 +1876,12 @@ struct ViewerController::Private {
         Navigator copy=nav;
         const auto cancellation=navigationStop.get_token();
         copy.setCancellation(cancellation);
-        submitNavigation({generation,++navigationGeneration,false,[copy,direction,folderOnly,filter=filter]() mutable {
-            if (folderOnly || !filter.isActive()) {
-                const auto destination=folderOnly ? copy.folder(direction) : copy.step(direction);
-                return NavigationResult{std::move(copy),destination};
-            }
-            // Filter is active: intra-folder stepping obeys the filter (grid and traversal agreement)
-            copy.refresh();
-            const auto& allFiles = copy.snapshot().files;
-            std::vector<std::filesystem::path> matchedFiles;
-            matchedFiles.reserve(allFiles.size());
-            for (const auto& f : allFiles) {
-                const QString name = displayPath(f.filename());
-                if (filter.matches(name)) {
-                    matchedFiles.push_back(f);
-                }
-            }
-            if (matchedFiles.empty()) {
-                if (copy.snapshot().boundary == BoundaryMode::ContinueTree) {
-                    const auto destination = copy.folder(direction);
-                    return NavigationResult{std::move(copy), destination};
-                }
-                return NavigationResult{std::move(copy), std::nullopt};
-            }
-            auto found = std::find(matchedFiles.begin(), matchedFiles.end(), copy.snapshot().current);
-            std::optional<std::filesystem::path> destination;
-            if (found != matchedFiles.end()) {
-                if (direction > 0) {
-                    if (found + 1 != matchedFiles.end()) destination = *(found + 1);
-                } else {
-                    if (found != matchedFiles.begin()) destination = *(found - 1);
-                }
-            } else {
-                if (direction > 0) destination = matchedFiles.front();
-                else destination = matchedFiles.back();
-            }
-            if (!destination) {
-                if (copy.snapshot().boundary == BoundaryMode::LoopFolder) {
-                    destination = direction > 0 ? matchedFiles.front() : matchedFiles.back();
-                } else if (copy.snapshot().boundary == BoundaryMode::ContinueTree) {
-                    // Tree boundary crossed: candidate search evaluates directories without temporary filter (NAV-05)
-                    const auto crossDest = copy.folder(direction);
-                    return NavigationResult{std::move(copy), crossDest};
-                }
-            }
-            return NavigationResult{std::move(copy), destination};
+        submitNavigation({generation,++navigationGeneration,false,[copy=std::move(copy),direction,folderOnly,filter=filter]() mutable {
+            // An active filter limits steps inside the folder (grid and traversal agreement).
+            Navigator::Accept accept;
+            if(filter.isActive())accept=[&filter](const std::filesystem::path& file){return filter.matches(displayPath(file.filename()));};
+            const auto destination=folderOnly ? copy.folder(direction) : copy.stepKnown(direction,accept);
+            return NavigationResult{std::move(copy),destination};
         },{},displayPath(nav.snapshot().directory)});
     }
 };
@@ -2137,7 +2191,7 @@ bool ViewerController::isCurrentImage(const QString& path) const {
     };
     return d->imageReady && key(path)==key(d->path);
 }
-int ViewerController::currentIndex() const{const auto& s=d->nav.snapshot(); const auto it=std::find(s.files.begin(),s.files.end(),s.current); return it==s.files.end()?0:int(std::distance(s.files.begin(),it))+1;}
+int ViewerController::currentIndex() const{return d->nav.snapshot().row+1;}
 int ViewerController::fileCount() const{return int(d->nav.snapshot().files.size());}
 int ViewerController::imageWidth() const{return d->image.isNull()||d->shownSource.isEmpty()?d->image.width():d->shownSource.width();}
 int ViewerController::imageHeight() const{return d->image.isNull()||d->shownSource.isEmpty()?d->image.height():d->shownSource.height();}
@@ -2306,7 +2360,7 @@ void ViewerController::open(const QString& value){
     d->decodeAwaitingBaseline=true;d->decodeStartedWithoutBaseline=false;d->decodeStart.start();
     emit stateChanged();
     if(!fromNavigation&&d->automaticMoves==0)emit photoOpened(path,false); // navigation and the tab code send their own
-    d->scan(path,d->generation);
+    if(!fromNavigation||!d->standsAt(path))d->scan(path,d->generation);
 }
 void ViewerController::next(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(1,false);}void ViewerController::previous(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(-1,false);}
 void ViewerController::nextFolder(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(1,true);}void ViewerController::previousFolder(){d->explicitPositionIntent=true;d->noteUserMove();d->navigate(-1,true);}
@@ -2533,6 +2587,7 @@ void ViewerController::reconcileRemovedPaths(const QStringList& paths) {
     // Thumbnails and cached pixels of removed paths are stale; the grid and filmstrip relist (newest generation wins).
     d->cache.clear();d->notifyCacheChanged();
     emit filesInvalidated();
+    d->doubtOrder();
     const QString folder=directory();
     const bool folderRemoved=d->removedCovers(folder);
     const bool imageRemoved=d->removedCovers(d->path);
@@ -2551,8 +2606,9 @@ void ViewerController::reconcileRemovedPaths(const QStringList& paths) {
         // The removed photo keeps its sort position (deleted-current anchor): land on the next eligible image,
         // else the previous one, else show the folder itself.
         d->submitNavigation({d->generation,++d->navigationGeneration,false,[copy,sort,cancellation]() mutable {
-            auto destination=copy.step(1);
-            if(!destination)destination=copy.step(-1);
+            copy.dropMissingCurrent(); // the count is right at once
+            auto destination=copy.stepKnown(1);
+            if(!destination)destination=copy.stepKnown(-1);
             if(destination)return Private::NavigationResult{std::move(copy),destination};
             Navigator target; target.setCancellation(cancellation); target.setSort(sort); std::error_code error;
             if(target.openDirectory(copy.snapshot().directory,error))
@@ -2795,6 +2851,7 @@ void ViewerController::reconcileRenamedPath(const QString& oldPath, const QStrin
     if(!image.isEmpty())open(image);
     else if(!folder.isEmpty())navigateDirectory(folder);
     else {d->observe();d->monitor->refresh();}
+    d->doubtOrder();
     emit filesInvalidated();
 }
 

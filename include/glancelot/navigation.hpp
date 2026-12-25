@@ -1,9 +1,11 @@
 #pragma once
 #include "contracts.hpp"
 #include <functional>
+#include <memory>
 #include <optional>
 #include <system_error>
 #include <stop_token>
+#include <utility>
 
 namespace glancelot {
 bool naturalLess(const std::filesystem::path& a, const std::filesystem::path& b);
@@ -68,6 +70,22 @@ SubtreeImage firstImageInSubtree(const std::filesystem::path& directory, std::st
 std::optional<std::filesystem::path> adjacentFolderImage(
     const std::filesystem::path& root, const std::filesystem::path& directory, int direction,
     std::stop_token cancel = {});
+// One listing of one folder in one order. Whoever shows or steps through the folder shares it; it never changes.
+struct FolderOrder {
+    std::filesystem::path directory;
+    SortSpec sort;
+    SharedFiles files;
+    std::vector<FileMeta> meta;   // parallel to files
+    std::uint64_t stamp{};        // folderStamp() before the listing began; 0 if the folder couldn't be asked
+    std::uint64_t serial{};       // counts up over all orders, by when their listing began: a higher one knows more
+    bool partial{};               // as in sortedImageFiles
+    bool failed{};                // the folder couldn't be read, or not to its end
+    bool amended{};               // changed since by what a step found: another listing is due
+};
+// When the folder's entries last changed, in the unit of the file system (0: it can't be read). Not every file system says.
+std::uint64_t folderStamp(const std::filesystem::path& directory);
+// Null if cancelled.
+std::shared_ptr<const FolderOrder> listFolder(const std::filesystem::path& directory, const SortSpec& sort, std::stop_token cancel = {});
 class Navigator {
 public:
     bool open(const std::filesystem::path& file, std::error_code& error);
@@ -78,21 +96,40 @@ public:
     // Re-lists the current folder in the new order; the current image stays current.
     void setSort(const SortSpec& sort);
     const SortSpec& sort() const { return sort_; }
-    bool sortPartial() const { return sortPartial_; }
+    bool sortPartial() const { return order_ && order_->partial; }
     void setCancellation(std::stop_token cancel) { cancel_ = cancel; }
     std::optional<std::filesystem::path> step(int direction);
+    // The same step through the order that is known, without listing the folder. Only the photos it would land on are looked at:
+    // one that is gone is dropped from the order and passed over, one that belongs elsewhere now (it was written to, in an order
+    // by date or size) is moved there. It lists the folder when many are gone, when the folder can't be reached, and at the end
+    // of a folder that has changed. `accept` limits it to the files of a filter; if `current` is none of them, it goes to the
+    // first or last one, and past the end to the neighbouring folder's natural first or last photo (NAV-05).
+    using Accept = std::function<bool(const std::filesystem::path&)>;
+    std::optional<std::filesystem::path> stepKnown(int direction, const Accept& accept = {});
+    // Makes a file of the current folder the current one without listing, also one that has just come. False if that takes
+    // open(): the file is in another folder, can't be found, or its place is not known.
+    bool openKnown(const std::filesystem::path& file);
+    // Takes `current` out of the order if its file is gone. Its place is kept, so a step goes on from there.
+    void dropMissingCurrent();
+    // Takes a listing made elsewhere. False if it is not of this folder and order, failed, or is older than what is known.
+    bool adopt(const std::shared_ptr<const FolderOrder>& order);
+    const std::shared_ptr<const FolderOrder>& order() const { return order_; }
+    // The last stepKnown() or openKnown() saw that the folder has changed since it was listed, so another listing is due.
+    bool orderStale() const { return stale_ || (order_ && order_->amended); }
     // Explicit folder jump: lands on the natural first/last image of the target folder (NAV-02).
     std::optional<std::filesystem::path> folder(int direction);
     void refresh();
     const NavigationSnapshot& snapshot() const { return state_; }
 private:
     std::optional<std::filesystem::path> enterFolder(int direction, bool sortedLanding);
-    void list(const std::filesystem::path& directory, std::vector<std::filesystem::path>& files, std::vector<FileMeta>& meta);
-    NavigationSnapshot state_;
+    void take(std::shared_ptr<const FolderOrder> order, int row);
+    int place(const std::filesystem::path& file, const FileMeta& meta) const;
+    void amend(std::vector<int> gone, const std::optional<std::pair<std::filesystem::path, FileMeta>>& added = {});
+    NavigationSnapshot state_;     // its files are those of order_
     SortSpec sort_;
-    std::vector<FileMeta> meta_;   // parallel to state_.files
+    std::shared_ptr<const FolderOrder> order_;
     FileMeta anchor_;              // sort key of `current`, kept so a deleted current still has an order position
     std::stop_token cancel_;
-    bool sortPartial_{};
+    bool stale_{};
 };
 }
