@@ -66,7 +66,7 @@ One more, the shortcut in `collectStats`, changes nothing a user could see and n
 
 ### 5. No UI test for the new reasons
 
-`DeleteFlow.rejectionText()` has a new second argument and `TransferFlow` a new reason. Nothing checks the text that the dialogs show.
+`DeleteFlow.rejectionText()` has a new second argument and `TransferFlow` a new reason. Nothing checks the text that the dialogs show. By eye it is right: see below.
 
 ## Minor
 
@@ -82,6 +82,7 @@ One more, the shortcut in `collectStats`, changes nothing a user could see and n
 - **Own name with a dot or space, whole folders, move, and copying into such a folder:** refused.
 - **Watcher:** a new file is noticed at every folder length tried (239, 240, 246 to 249, 255 to 261).
 - **Spellings:** plain, native, `\\?\`, `\.\`, `\..\` and a lower-case drive letter open the same photo with the same path, also with emoji and accents.
+- **Dialogs:** at 540 × 360, also with 200 % text, and at 1180 × 780, the three new reasons wrap inside the dialog, and what doesn't fit can be scrolled to. Seen in pictures drawn off screen.
 - **Thumbnail server:** answers for a path of 32,088 characters.
 - **Cost:** the new file stamp takes 70 to 93 µs per file, `QFileInfo` 58 to 93 µs. The check per folder entry takes 3 to 6 ns.
 - **Windows long path setting:** no program built here declares `longPathAware`, so the setting has no effect on them. It was on, and wasn't changed.
@@ -98,7 +99,7 @@ One more, the shortcut in `collectStats`, changes nothing a user could see and n
 
 ## What ran
 
-Windows 11, MSVC 2022, Qt 6.8.3, own build. The last four suites and the probes ran on a build that also contained the reviewer's switchable changes, all switched off.
+Windows 11, MSVC 2022, Qt 6.8.3, own build. `path_writes_tests`, the three UI suites and the probes ran on a build that also contained the reviewer's switchable changes, all switched off.
 
 ```
 long_paths_tests              Totals: 45 passed, 0 failed, 0 skipped, 0 blacklisted
@@ -120,7 +121,6 @@ long form kept:           FAIL!  : Probe::spellings() 'n.snapshot().files[0].nat
 
 - Linux and the hosted Windows job: every commit has `[skip ci]`.
 - The full suite, `folder_grid` and `fs_watch_budget`.
-- How the longer texts wrap in a small window and at 200 % text size.
 - The real Recycle Bin. Every delete here went to a counting stand-in.
 - A share on another machine. The share was one of the same PC.
 - A PC whose long path setting is off, and OneDrive folders.
