@@ -142,6 +142,7 @@ Item {
                   inaccessible: qsTr("It can't be read."),
                   sameFolder: qsTr("It's already in this folder."),
                   insideItself: qsTr("A folder can't be copied or moved into itself."),
+                  unsupportedPath: qsTr("A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again."),
                   noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
     }
     function failureText(error, destination) {
@@ -161,6 +162,7 @@ Item {
         if (error.startsWith("Interrupted")) return qsTr("It wasn't fully copied, so the unfinished copy was removed. The original couldn't be checked.")
         if (error.startsWith("Unreadable")) return qsTr("It couldn't be read.")
         if (error.startsWith("Changed")) return qsTr("It changed after you confirmed, so it was left in place.")
+        if (error.startsWith("UnsupportedPath")) return rejectionText("unsupportedPath")
         if (error.startsWith("Missing")) return qsTr("It no longer exists.")
         if (error.startsWith("DestinationChanged")) return qsTr("Skipped because the destination changed after you confirmed.")
         if (error.startsWith("InsideItself")) return qsTr("A folder can't be copied or moved into itself.")

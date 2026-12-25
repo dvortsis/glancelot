@@ -55,7 +55,7 @@ DirectoryListing listDirectory(const fs::path& directory, const SortSpec& sort, 
 #ifdef _WIN32
     // FindFirstFileEx returns attributes, size and time with each name: no per-entry stat.
     WIN32_FIND_DATAW data{};
-    const auto pattern = directory / L"*";
+    const auto pattern = detail::systemPath(directory / L"*");
     HANDLE find = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
     if (find == INVALID_HANDLE_VALUE) {
         // A drive root may legitimately contain nothing at all; everything else is "cannot list".

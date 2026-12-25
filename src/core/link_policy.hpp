@@ -1,6 +1,7 @@
 #pragma once
 // Private core helper (not a public contract): the one link/reparse-point policy shared by traversal
 // (navigation.cpp) and the mixed directory listing (directory_listing.cpp).
+#include "system_path.hpp"
 #include <filesystem>
 #include <stop_token>
 #include <system_error>
@@ -16,10 +17,12 @@ namespace glancelot::detail {
 // An unreadable entry is treated as a link, so automatic traversal never follows what it cannot classify.
 inline bool isLink(const std::filesystem::path& p) {
     std::error_code ec;
-    const auto status = std::filesystem::symlink_status(p, ec);
+    std::filesystem::path made;
+    const auto& exact = systemPath(p, made);
+    const auto status = std::filesystem::symlink_status(exact, ec);
     if (ec || std::filesystem::is_symlink(status)) return true;
 #ifdef _WIN32
-    const auto attributes = GetFileAttributesW(p.c_str());
+    const auto attributes = GetFileAttributesW(exact.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return true;
 #endif
     return false;

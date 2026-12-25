@@ -32,7 +32,10 @@ struct MutationTarget {
     std::uint64_t contentFiles{}, contentFolders{};
     bool contentCountComplete{true}; // false when the bound or an unreadable subfolder stopped the count
 };
-enum class PlanRejection { Missing, Root, Duplicate, Inaccessible, ReadOnlyVolume, Special };
+enum class PlanRejection {
+    Missing, Root, Duplicate, Inaccessible, ReadOnlyVolume, Special,
+    UnsupportedPath  // Windows: a name in the path ends in a dot or a space, so the shell may take a neighbour instead; nothing is done
+};
 struct RejectedTarget { std::filesystem::path path; PlanRejection reason; std::string message; };
 struct DeletionPlan {
     std::vector<MutationTarget> targets;   // deduplicated: a descendant of another target is dropped (Duplicate)
