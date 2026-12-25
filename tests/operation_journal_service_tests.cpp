@@ -1461,10 +1461,11 @@ private slots:
         writeBytes(record, intact);
         // So might the records in a folder that can't be opened. Where there never was a folder, only the age counts.
         mutation_journal::install(mutation_journal::adapt(nullptr, rig.journalDir()));
-        QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
+        Transfer second(rig), third(rig);            // a folder is swept once per service
+        QVERIFY(second.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
         QCOMPARE(both(), std::pair(true, true));
         mutation_journal::install(mutation_journal::adapt(nullptr, rig.temp.filePath("no journal here")));
-        QVERIFY(t.run({files.at(3)}, CopyMoveService::TransferMode::Copy));
+        QVERIFY(third.run({files.at(3)}, CopyMoveService::TransferMode::Copy));
         QCOMPARE(both(), std::pair(false, false));
     }
     // Recorded or not, the original goes only after its copy is complete and on the disk.

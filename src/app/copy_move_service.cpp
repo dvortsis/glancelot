@@ -390,6 +390,22 @@ template <class Attempt> bool patiently(Attempt attempt, const std::atomic<bool>
 }
 #endif
 
+// What tells whether a file is still the one that was read: which file it is, its size, its modified time and its change time,
+// which a program can't put back after an edit as it can the modified time (0 where the volume has none). Follows links;
+// a Windows shortcut is itself. `known` is false when it couldn't be read, which says nothing about the file.
+struct FileState {
+    bool known{false};
+    quint64 volume{0}, file{0};
+    qint64 size{-1}, modified{0}, changed{0};
+    bool readOnly{false};
+    bool operator==(const FileState&) const = default;
+    // The same file or folder, whatever happened to its contents. Some volumes report no file number.
+    bool sameItem(const FileState& other) const {
+        return known && other.known && volume == other.volume && (file == 0 || other.file == 0 || file == other.file);
+    }
+    bool sameContents(const FileState& other) const { return sameItem(other) && size == other.size && modified == other.modified; }
+};
+
 // The temporary file one item is copied into. Removes the file on destruction unless released. `chosen` is a name the operation
 // journal knows already; without one, the first free name is taken.
 class TemporaryCopy {
@@ -553,22 +569,6 @@ FileIdentityMatch compareIdentities(const FileIdentity& a, const FileIdentity& b
     return a.info.st_ino == b.info.st_ino ? FileIdentityMatch::Same : FileIdentityMatch::Different;
 }
 #endif
-
-// What tells whether a file is still the one that was read: which file it is, its size, its modified time and its change time,
-// which a program can't put back after an edit as it can the modified time (0 where the volume has none). Follows links;
-// a Windows shortcut is itself. `known` is false when it couldn't be read, which says nothing about the file.
-struct FileState {
-    bool known{false};
-    quint64 volume{0}, file{0};
-    qint64 size{-1}, modified{0}, changed{0};
-    bool readOnly{false};
-    bool operator==(const FileState&) const = default;
-    // The same file or folder, whatever happened to its contents. Some volumes report no file number.
-    bool sameItem(const FileState& other) const {
-        return known && other.known && volume == other.volume && (file == 0 || other.file == 0 || file == other.file);
-    }
-    bool sameContents(const FileState& other) const { return sameItem(other) && size == other.size && modified == other.modified; }
-};
 
 #ifdef Q_OS_WIN
 FileState stateOf(HANDLE handle) {
