@@ -116,7 +116,6 @@ Each fix taken out of the final code, and what fails then:
 Footer lets every press through       aDoubleClickNeverConfirms, all 11 rows (six resets, monitors, delete from the context menu; mouse, triple, touch):
                                       "the second press confirmed the question"
                                       whatStartedTheExportNeverReplaces (double-click, triple click, touch double tap): Actual "running"  Expected "replace"
-Third press starts afresh             both triple click rows
 Footer buttons take repeats           aHeldKeyAnswersNothing, 28 rows; aHeldEnterLeavesTheResultOpen: Actual "ready"  Expected "done"
 UiButton without its Space lines      aHeldKeyAnswersNothing, the 14 rows for Space
 Name fields take repeats              aHeldKeyAnswersNothing(new folder, Enter), (favourite alias, Enter)
@@ -139,46 +138,69 @@ One part has no test that fails without it: following a control whose place chan
 
 The tests also caught a fault of the first version of this fix: a `TapHandler` in front of the window kept the release of every mouse click from the button below. It is a `PointHandler` now, which only looks on.
 
+## The second review's findings (`docs/verification/DIALOG-FRAME-REVIEW-R2.md`, at `c9e26812`)
+
+| Finding | What was done |
+| --- | --- |
+| B-2, "Reset workspace layout" does nothing until Settings has been open | The question is declared inside Settings, and what is inside a dialog has no window until that dialog opens. It now takes the window of the Settings dialog itself. The only other question inside a dialog, for the monitor preferences, does the same, although no command reaches it directly. A new test checks this for every dialog in the window, and `theLayoutCommandAsksFirst` presses the shortcut before Settings was ever open and then opens Settings, where no question may appear |
+| B-3, a test row depends on the fonts | Where the buttons can meet, both presses go to one point. Where they can't, the second goes to the danger button |
+| Note 2, steady clicking never gets through | The wait counts from the press before the question opened |
+| Note 1, labels twice as long | Open. The footer already stacks its buttons; there a single button is wider than the dialog, and only shortening its text would help |
+| Notes 3 and 4 | Unchanged, by the lead's decision |
+
+Each fix taken out of the code at `b13307af`, and what fails then:
+
+```
+Reset question without its parent     everyDialogHasAWindowFromTheStart: "resetConfirmation"
+                                      theLayoutCommandAsksFirst: 'isOpen(dialogOf(row))' returned FALSE
+                                      grid_ui paneCommandsLockIndicatorAndDragCancellation: modalOpen FALSE, as on both hosted systems
+                                      monitor_customization_ui realGridRetainsFocus...: the question isn't open
+Monitor question without its parent   everyDialogHasAWindowFromTheStart: "monitorResetConfirmation 'Reset monitor preferences?'"
+Ignored press starts the wait again   steadyClickingGetsThrough: '!dialogOf(row)' returned FALSE
+Command resets at once                theLayoutCommandAsksFirst
+Footer lets every press through       aDoubleClickNeverConfirms, all 11 rows; steadyClickingGetsThrough; whatStartedTheExportNeverReplaces, 7 rows
+                                      (the four for keys only because the first three leave the replaced file behind)
+```
+
 ## Results
 
 Local, Windows, Release, off screen, software renderer, with `main` at `c24483a6` merged in:
 
 ```
-dialog_frame_ui   Totals: 166 passed, 0 failed, 0 skipped, 0 blacklisted, 35576ms
+dialog_frame_ui   Totals: 168 passed, 0 failed, 0 skipped, 0 blacklisted, 34636ms
+grid_ui, the six functions for panes and layout: Totals: 8 passed, 0 failed, 26385ms
 
-ui_settings ......................   Passed    2.93 sec
-shortcuts_help ...................   Passed    8.19 sec
-translation_coverage_ui ..........   Passed   51.87 sec
-export_ui ........................   Passed   89.63 sec
-high_contrast_ui .................   Passed   11.60 sec
-literal_text_ui ..................   Passed   17.62 sec
-tab_file_name_ui .................   Passed   79.37 sec
-dialog_frame_ui ..................   Passed   35.72 sec
-monitor_customization_ui .........   Passed   63.96 sec
-asset_group_ui ...................   Passed  200.65 sec
-b1_followup_ui ...................   Passed   88.30 sec
-b1_followup_targets_ui ...........   Passed  121.63 sec
-b1_followup_opened_ui ............   Passed  210.66 sec
-b1_followup_opened_grid_1_ui .....   Passed  148.05 sec
-b1_followup_opened_grid_2_ui .....   Passed   81.84 sec
-diagnostics_folder_ui ............   Passed   32.31 sec
-layout_presets_ui ................   Passed   54.04 sec
-command_routing ..................   Passed   13.46 sec
-command_handlers_ui ..............   Passed   98.09 sec
-b1_followup_opened_preview_1_ui ..   Passed  101.89 sec
-b1_followup_opened_preview_2_ui ..   Passed   90.81 sec
-command_list_ui ..................   Passed   76.96 sec
+ui_settings ......................   Passed    2.66 sec
+shortcuts_help ...................   Passed   20.82 sec
+monitor_customization_ui .........   Passed   84.99 sec
+translation_coverage_ui ..........   Passed   53.33 sec
+export_ui ........................   Passed   84.11 sec
+high_contrast_ui .................   Passed   10.37 sec
+literal_text_ui ..................   Passed   20.95 sec
+tab_file_name_ui .................   Passed   86.92 sec
+dialog_frame_ui ..................   Passed   34.78 sec
+asset_group_ui ...................   Passed  258.71 sec
+b1_followup_ui ...................   Passed  100.39 sec
+b1_followup_targets_ui ...........   Passed  123.54 sec
+diagnostics_folder_ui ............   Passed   41.88 sec
+layout_presets_ui ................   Passed   88.68 sec
+command_routing ..................   Passed   19.76 sec
+command_handlers_ui ..............   Passed  124.81 sec
+b1_followup_opened_preview_1_ui ..   Passed  126.47 sec
+command_list_ui ..................   Passed   68.07 sec
 ```
+
+The other four `b1_followup_opened` suites passed at `13ef081c`, before the second review's fixes, and weren't run again.
 
 `whatStartedTheExportNeverReplaces` failed now and then on a busy PC (4 of 714 rows, with six copies of the program running). Something else held the file that the test had just written, probably the virus scanner, and Replace said "couldn't be replaced. It may be open in another app". The guard had worked each time. For that message only, the test now tries again, as the message asks. The same load then gave no failure.
 
-`grid_ui` (one changed test), `input_ui` and Linux run on the hosted jobs, after this commit. The report to the lead has their result.
+At `c9e26812` the hosted Windows job had one failure in 101 tests (B-2), and Linux two in 100 (B-2 and B-3). The rest of `grid_ui`, `input_ui` and Linux run on the hosted jobs again after this commit. The report to the lead has their result.
 
 Pictures of every dialog, in `docs/verification/dialog-frame/`: `1280x800.png`, `540x360.png`, `540x360-200.png` (200 % text), `540x360-200-large-targets.png`, and `540x360-200-longer.png` with labels that are 40 % longer. In those with 200 % text, drop-down arrows of the scrolled export form can show above the dialog. Only Qt's software renderer, which the tests use, draws them: the reviewer saw none with Direct3D 11. Settled, nothing to do.
 
 ## Decisions taken
 
-- **A footer button ignores a press that belongs to the click before it appeared.** The frame notes the time stamp of every press in the window, whatever takes it: a menu item, a row, a button. When the dialog opens, or other buttons appear in its footer, it keeps the last one. A press that comes within the system's double-click interval of that one is ignored, and so is the next one of the same row. No timer runs, no button looks disabled, and a slow computer changes nothing, because the stamps are those of the events. Qt has no separate interval for a double tap. This is the lead's rule, with two differences: it holds for all footer buttons and not only for danger ones, because a double-click on Export could also press "Done" and close the result unread; and it also starts again when buttons change inside an open dialog, which is how Replace is covered without a rule of its own.
+- **A footer button ignores a press that belongs to the click before it appeared.** The frame notes the time stamp of every press in the window, whatever takes it: a menu item, a row, a button. When the dialog opens, or other buttons appear in its footer, it keeps the last one. A press that comes within the system's double-click interval of that one is ignored. An ignored press doesn't start the wait again (the lead's decision), so steady clicking gets through. The price: the third press of a slow triple click, after the interval, is an answer. No timer runs, no button looks disabled, and a slow computer changes nothing, because the stamps are those of the events. Qt has no separate interval for a double tap. This is the lead's rule, with two differences: it holds for all footer buttons and not only for danger ones, because a double-click on Export could also press "Done" and close the result unread; and it also starts again when buttons change inside an open dialog, which is how Replace is covered without a rule of its own.
 - **What the rule doesn't see:** a press in another window (the context menu of a detached grid, with the main window's question opening under the same point), and the press that opens the export form for the first time, because that dialog is loaded only then. The form has no danger button; Replace is covered.
 - **The key that opened a dialog** needs no time: a repeat never answers, and Space answers only if it was also pressed on that button. A second real press of Enter goes to the safe button.
 - **Forms focus their first field** (rename, new folder, alias, export). Typing is what the user came for, and nothing is lost by it.
