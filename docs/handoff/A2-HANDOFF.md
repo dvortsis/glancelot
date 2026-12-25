@@ -45,6 +45,7 @@ Windows, Release, MSVC, through the build slot. The full suite was not run on th
 3/7 Test #20: grid_search ......................   Passed    0.46 sec
 4/7 Test #21: grid_density .....................   Passed    0.31 sec
 5/7 Test #53: perf_enum ........................   Passed   71.44 sec
+6/7 Test #54: perf_enum_ui .....................***Not Run   0.00 sec   (matched by the pattern, but its program was not built)
 7/7 Test #88: meta_roles .......................   Passed    6.60 sec   (first version)
 1/1 Test #88: meta_roles .......................   Passed    4.45 sec   (final version)
 ```
