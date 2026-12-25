@@ -529,15 +529,30 @@ private slots:
         const Folder folder(12), elsewhere(0);
         ReadGate gate(true, 2);
         Grid grid(folder.path); QVERIFY(grid.settle()); QTRY_VERIFY_WITH_TIMEOUT(!grid.model.sortPartial() && grid.settled(), kWait);
+        folder.add("p0.jpg", day(20)); folder.settle("p0.jpg"); // the first by name, and the last that the record gets to know
+        grid.model.refresh(); QVERIFY(grid.settle()); QTRY_VERIFY_WITH_TIMEOUT(!grid.model.sortPartial() && grid.settled(), kWait);
         gate.close(); gate.forget();
         refreshSortKeys(folder.path); grid.model.refresh(); QVERIFY(grid.settle());
         QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait); // F5: read again in the background
         grid.model.setDirectory(elsewhere.path); QVERIFY(grid.settle());
         gate.allow(3);
         QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
-        grid.model.setDirectory(folder.path); QVERIFY(grid.settle()); // p1 is known, and two more are read
-        QCOMPARE(namesOf(grid.model).first(3), (QStringList{"p3.jpg", "p2.jpg", "p1.jpg"})); QVERIFY(grid.model.sortPartial());
-        QCOMPARE(gate.paths().first(3), (QStringList{folder.dir.filePath("p1.jpg"), folder.dir.filePath("p2.jpg"), folder.dir.filePath("p3.jpg")}));
+        grid.model.setDirectory(folder.path); QVERIFY(grid.settle()); // p0 is known, and two more are read
+        QCOMPARE(namesOf(grid.model).first(3), (QStringList{"p2.jpg", "p1.jpg", "p0.jpg"})); QVERIFY(grid.model.sortPartial());
+        QCOMPARE(gate.paths().first(3), (QStringList{folder.dir.filePath("p0.jpg"), folder.dir.filePath("p1.jpg"), folder.dir.filePath("p2.jpg")}));
+    }
+    void aFirstOrderSortsWhatWasQueuedBefore() {
+        const Folder folder(12), elsewhere(0);
+        ReadGate gate(false, 2);
+        gate.allow(2);
+        Grid grid(folder.path); QVERIFY(grid.settle()); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait); // p3, in the background
+        folder.add("p20.jpg", day(1)); folder.settle("p20.jpg");
+        grid.model.refresh(); QVERIFY(grid.settle()); // p20 goes before the rest of the folder that shows
+        grid.model.setDirectory(elsewhere.path); QVERIFY(grid.settle());
+        gate.allow(3);
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait); // p3 is in, and nobody wants more
+        grid.model.setDirectory(folder.path); QVERIFY(grid.settle());
+        QCOMPARE(gate.paths().mid(3, 2), (QStringList{folder.dir.filePath("p4.jpg"), folder.dir.filePath("p5.jpg")}));
     }
     void anUnchangedFolderAnnouncesNoChange() {
         const Folder folder(40);
@@ -1168,7 +1183,7 @@ private slots:
         const QTemporaryDir dir;
         FakeFolder fake; fake.total = 100000;
         const SeamScope source(&fake, 2048);
-        detail::setMetaReadSeam({.folderFiles = 0});
+        detail::setMetaReadSeam({.folderMs = 50}); // long enough that one listing waits while the other goes through the folder
         std::vector<fs::path> files; std::vector<FileMeta> meta;
         for (int i = 0; i < fake.total; ++i) { files.push_back(native(dir.filePath(fake.name(i)))); meta.push_back({.modified = i, .size = std::uintmax_t(i), .known = true}); }
         QList<double> worst;
@@ -1176,11 +1191,13 @@ private slots:
             Grid grid(dir.path(), "name"); QVERIFY(grid.settle());
             std::atomic_int listings{};
             std::stop_source stop;
-            auto other = QtConcurrent::run([&, stop = stop.get_token()] {
+            const auto list = [&, stop = stop.get_token()](int step) {
                 auto changing = meta;
-                while (!stop.stop_requested()) { for (auto& file : changing) ++file.modified; readSortKeys(files, changing, stop); ++listings; }
-            });
-            const auto end = qScopeGuard([&] { stop.request_stop(); other.waitForFinished(); });
+                const SortKeyScope landing({}); // a key press ends its wait
+                while (!stop.stop_requested()) { for (auto& file : changing) file.modified += step; readSortKeys(files, changing, stop); ++listings; }
+            };
+            auto other = QtConcurrent::run([&] { list(1); }), another = QtConcurrent::run([&] { list(-1); }); // one goes through the folder while the other waits
+            const auto end = qScopeGuard([&] { stop.request_stop(); other.waitForFinished(); another.waitForFinished(); });
             double longest = 0; QString what;
             const auto measure = [&](const char* name, const auto& work) {
                 QElapsedTimer clock; clock.start(); work();
@@ -1196,7 +1213,7 @@ private slots:
                 std::this_thread::yield();
             }
             measure("another folder", [&] { grid.model.setDirectory({}); });
-            stop.request_stop(); other.waitForFinished();
+            stop.request_stop(); other.waitForFinished(); another.waitForFinished();
             QVERIFY(!readSortKeys(files, meta, {})); // a large record that nobody uses, which other folders push out
             for (int folder = 0; folder < 3; ++folder) measure("a lease elsewhere", [&] { const SortKeyLease lease(dir.filePath(QString::number(folder)), [] {}); });
             QVERIFY(listings >= 3);

@@ -768,7 +768,7 @@ Rectangle {
                 objectName: "gridMoveToTrash"
                 visible: fileGrid.selectedCount > 0
                 iconName: "trash"
-                iconOnly: panel.width < 640 * Theme.textScale
+                iconOnly: panel.width < 760
                 text: "Move to " + panel.trashName
                 tip: "Move the selected items to the " + panel.trashName + ". You can restore them from there."
                 Accessible.description: panel.deleteBlocked ? "Unavailable: this drive is read-only" : tip
