@@ -1,0 +1,11 @@
+# GIF-CLEAR-PIXELS: the parts of a GIF that no frame has drawn, and BMP files with alpha that are cut off.
+if(BUILD_TESTING)
+  qt_add_executable(gif_clear_pixels_tests tests/gif_clear_pixels_tests.cpp)
+  target_include_directories(gif_clear_pixels_tests PRIVATE include src/app)
+  target_compile_definitions(gif_clear_pixels_tests PRIVATE GLANCELOT_DECODER_PATH="$<TARGET_FILE:glancelot-decoder>")
+  target_link_libraries(gif_clear_pixels_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+  add_dependencies(gif_clear_pixels_tests glancelot-decoder)
+  add_test(NAME gif_clear_pixels COMMAND gif_clear_pixels_tests -o "${CMAKE_CURRENT_BINARY_DIR}/gif_clear_pixels-results.txt,txt" -o -,txt)
+  set_tests_properties(gif_clear_pixels PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+  glancelot_test_labels(gif_clear_pixels LABELS process)
+endif()

@@ -1,6 +1,7 @@
 #pragma once
 // The image formats Glancelot reads, for the decoder process and the viewer's own readers (metadata, animation frames).
 #include "glancelot/raw_preview.hpp"
+#include "gif_clear_pixels.hpp"
 #include "icon_picture.hpp"
 #include <QBuffer>
 #include <QByteArray>
@@ -137,7 +138,10 @@ inline bool selectFormat(QImageReader& reader, QIODevice& source) {
         }
         if (format == "tga" && !tgaHasAlpha(source)) continue;
         const auto rows = format == "bmp" ? TopRowFirstBmp::height(first) : std::nullopt;
-        reader.setDevice(rows ? new TopRowFirstBmp(source, *rows) : &source); // also forgets the format tried before
+        QIODevice* device = &source;
+        if (rows) device = new TopRowFirstBmp(source, *rows);
+        else if (auto front = format == "gif" ? FilledCanvasGif::front(source) : std::nullopt) device = new FilledCanvasGif(source, *std::move(front));
+        reader.setDevice(device); // also forgets the format tried before
         reader.setFormat(format);
         if (reader.canRead()) return true;
         source.seek(0);
@@ -309,6 +313,7 @@ inline QImage readPage(QImageReader& reader) {
         QImage image = emptyPicture(reader, pixels);
         return reader.read(&image) ? inkToRgb(std::move(image)) : QImage();
     }
+    if (format == "gif") passFrontFrame(reader);
     QImage image = reader.read();
     // Adobe's programs store ink upside down, and Qt's reader takes every file for one of theirs.
     if (format == "jpeg" && image.format() == QImage::Format_CMYK8888 && !hasAdobeMarker(*reader.device())) {

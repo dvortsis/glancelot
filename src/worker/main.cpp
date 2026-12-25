@@ -20,6 +20,7 @@
 #include <optional>
 #include <QDateTime>
 #include "../app/fs_source_token.hpp"
+#include "../app/gif_clear_pixels.hpp"
 #include "../app/hdr_color_range.hpp"
 #include "../app/image_formats.hpp"
 #include "../app/transfer_segment.hpp"
@@ -124,7 +125,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
     if (factor < 1.0)
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
-    QImage image = glancelot::detail::readImage(reader);
+    QImage image = glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader));
     source.close();
     const QFileInfo after(path);
     if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) { error = "File changed while decoding."; return {}; }
@@ -312,7 +313,7 @@ int decodePhoto(const PhotoRequest& requested) {
     glancelot::detail::TransferSegment transfer(configuration.value("key").toString());
     if (!transfer.attach() || transfer.size() < capacity) return fail("Cannot attach admitted pixel transfer buffer.");
     if (target != stored) reader.setScaledSize(target); // in the stored orientation; the reader turns the result
-    QImage image = raw ? reader.read() : glancelot::detail::readImage(reader);
+    QImage image = raw ? reader.read() : glancelot::detail::withPlainClearPixels(reader, glancelot::detail::readImage(reader));
     source.close();
     if (image.isNull()) return failDecode(path, initialRevision, (raw ? "RAW preview decode failed: " : "Image decode failed: ") + reader.errorString());
     if (!raw) {
