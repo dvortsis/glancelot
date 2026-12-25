@@ -3,7 +3,7 @@
 - **Branch:** `claude/gif-clear-pixels`
 - **PR:** [dvortsis/glancelot#113](https://github.com/dvortsis/glancelot/pull/113)
 - **Exact base:** `02621306a11850dfe9286268271518c60d902874` (integration batch 14); then `main` `c24483a630931fa382208c3512e7c1d1549b88a4` merged in, without conflicts
-- **Code tip:** `6effcfc4d093d2b68c18e2bdc6e77056ad670bb4`, with the changes after the review of `7994e8e587e177805706d8cf6a4bdd639c33dfe4`. The commit after it is this handoff
+- **Code tip:** `f3b9fdcc28439e6af4f3d9219a1c71070dc91e51`, with the changes after both review rounds. The commit after it is this handoff
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## What changed
@@ -16,7 +16,7 @@ A small first frame with its own colour table is enough for both. Partly transpa
 Both are in the new `src/app/gif_clear_pixels.hpp`:
 
 - `withPlainClearPixels` goes over a picture after it is read. It looks first and writes only if something has to change.
-- `FilledCanvasGif` gives the reader the same file with one more frame in front that has no pixels, only for an opaque canvas with a small first frame that has its own table, in a file with a table for all frames. The reader then fills the canvas itself. `readPage` passes over that frame and `pictureCount` doesn't count it. The search for the first frame skips every extension the same way, reads in pieces of 64 KB, and ends with the file at the latest. The last control extension says whether the canvas is opaque, whatever its length, as it does for the reader. A header that is cut off counts as "not this case".
+- `FilledCanvasGif` gives the reader the same file with one more frame in front that has no pixels, only for an opaque canvas with a small first frame that has its own table, in a file with a table for all frames. The reader then fills the canvas itself. `readPage` passes over that frame and `pictureCount` doesn't count it. The search for the first frame skips every extension the same way, reads in pieces of 64 KB, and ends with the file at the latest. The last control extension says whether the canvas is opaque, whatever its length, as it does for the reader. A header that is cut off counts as "not this case". A control or application extension whose first block is empty can be read in more than one way: such a file is refused as damaged (see "Files that are refused now").
 
 ## The lead has to add
 
@@ -59,14 +59,14 @@ A scaled read gives a premultiplied format, in which a fully transparent pixel i
 On the code, Windows, offscreen:
 
 ```text
-gif_clear_pixels   Totals: 105 passed, 0 failed, 0 skipped, 0 blacklisted, 8598ms (again: 7573ms)
-animation ........ Passed    1.06 sec
-reader_limits .... Passed    6.07 sec
-format_gaps ...... Passed    2.13 sec
-format ........... Passed   24.39 sec
+gif_clear_pixels   Totals: 113 passed, 0 failed, 0 skipped, 0 blacklisted, 7848ms (again: 8183ms)
+animation ........ Passed    0.91 sec
+reader_limits .... Passed    4.87 sec
+format_gaps ...... Passed    1.72 sec
+format ........... Passed   23.25 sec
 ```
 
-The last four ran on the same code in `src`; after them only the new test changed.
+All ran on the code tip.
 
 ### Without the change
 
@@ -84,9 +84,9 @@ The rows "opaque", "free, table of the file" and "free, no table of the file" pa
 
 ### Failure cases
 
-GIF cut off at every length, each header byte replaced by ten other values, and 2,000 files with extensions built by chance: there is a picture exactly when the reader alone gives one, and of the same size. The missing part of a cut file has the background colour, and so has the free area whenever the reader gives an opaque picture.
+GIF cut off at every length, each header byte replaced by ten other values, and 2,000 files with extensions built by chance: there is a picture exactly when the reader alone gives one, and of the same size, or the file is refused for an empty extension. The missing part of a cut file has the background colour, and so has the free area of every opaque picture.
 
-### After the review (docs/verification/GIF-CLEAR-PIXELS-REVIEW.md)
+### After the first review (docs/verification/GIF-CLEAR-PIXELS-REVIEW.md)
 
 | Finding | Change |
 | --- | --- |
@@ -107,6 +107,36 @@ ordinary file                       0.16 ms     0.02 ms
 ```
 
 The numbers from before are the reviewer's.
+
+### After the second review (docs/verification/GIF-CLEAR-PIXELS-REVIEW-R2.md)
+
+| Finding | Change |
+| --- | --- |
+| 1, blocking | A file with an empty first block in a control or application extension in front of the first frame is refused. Five rows in `extensionsInFront`, and `damagedHeader` now builds empty blocks too: every file is refused for that reason, or its free area is right |
+| 2 | New test `fileThatShrinks` |
+
+Without the refusal: 107 passed, 6 failed (the five rows and `damagedHeader`). With a short piece taken as whole: 112 passed, 1 failed (`fileThatShrinks`).
+
+A comparison with the plain reader, run once outside of the test program, on five runs of 12,000 files with extensions built by chance and many empty blocks. The last column is about the number, size and format of the pictures, delays and loops.
+
+```text
+run    refused   read with the frame in front   wrong free area   other differences
+1         5319                           4205                 0                   0
+2         5354                           4171                 0                   0
+3         6910                           2860                 0                   0
+4         5261                           4229                 0                   0
+5         5390                           4060                 0                   0
+```
+
+3,060 of these files have an empty first block in another kind of extension and are read. There the reader and the search agree, so that they stay as they are.
+
+### Files that are refused now
+
+GIF files with a table for all frames and, in front of the first frame, a control or application extension whose first block is empty. The format gives that block a fixed length of 4 or 11 bytes, so no correct program writes such a file, and none is known. No collection of real files was searched for one.
+
+For most of them the reader gives no picture anyway. Of the 60,000 files above, 28,234 are refused, and the reader alone gives a picture for 3,502 of those: 2,375 opaque ones, and 1,127 transparent ones that could be shown before. Those are files where the bytes behind the empty block happen to fit.
+
+Without a table for all frames the free area has a fixed colour in any case, so that these files are still read (`emptyExtensionWithoutTable`).
 
 ## Cost
 
