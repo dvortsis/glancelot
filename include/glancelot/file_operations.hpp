@@ -55,13 +55,18 @@ enum class DeleteOutcome {
     Cancelled,        // not attempted because cancellation was requested first
     Failed            // any other error; message carries the reason
 };
-struct DeleteResult { std::filesystem::path path; DeleteOutcome outcome{DeleteOutcome::Failed}; std::string message; };
+struct DeleteResult { std::filesystem::path path; DeleteOutcome outcome{DeleteOutcome::Failed}; std::string message;
+                      std::string trashToken{}; };  // POSIX: path in the trash; Windows: Recycle Bin item parsing name; empty if none
+enum class TrashAvailability { Unknown, Available, Unavailable };
 
 // Platform trash. Implementations must never fall back to permanent deletion and must not follow links.
 // Tests substitute a backend to simulate unavailable trash, locks and failures.
 struct TrashBackend {
     virtual ~TrashBackend() = default;
     virtual DeleteResult moveToTrash(const MutationTarget& target) = 0;
+    // Worker only. Whether `directory`'s volume has a usable trash. Windows: SHQueryRecycleBinW on the volume root.
+    // POSIX: the home trash on the same device, or a usable .Trash-$uid. Unknown when it can't be told.
+    virtual TrashAvailability probeTrash(const std::filesystem::path& directory) { (void)directory; return TrashAvailability::Unknown; }
 };
 // Current identity/metadata for revalidation; std::nullopt when the path no longer exists.
 std::optional<MutationTarget> snapshotTarget(const std::filesystem::path& path, std::error_code& error);

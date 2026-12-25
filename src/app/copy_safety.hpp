@@ -44,10 +44,14 @@ Presence presenceOf(const QString& path);
 // - POSIX: the replacement takes the target's permission bits (rwx only, never set-id or sticky), then
 //   rename(2) and a best-effort fsync of the directory.
 // Paths longer than MAX_PATH are passed to Windows with the \\?\ prefix.
+// `backupPath`, when given, is that backup's name, chosen and journaled by the caller before the replace starts: a name from
+// backupPathFor that nothing has. Unused on POSIX, where the replace is one step.
 // On failure the target is unchanged and `error` says why. `originalDisplaced` is set only if Windows left the
 // original under the backup name and it could not be moved back; `error` then names that file.
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error = nullptr,
-                           bool* originalDisplaced = nullptr);
+                           bool* originalDisplaced = nullptr, const QString& backupPath = {});
+// The first free ".~gb<8 hex>.tmp" beside `targetPath`, or empty when there is none or its folder can't be read. Never swept.
+QString backupPathFor(const QString& targetPath);
 
 // Renames `from` (a file, folder or link) to `to` on the same volume, and never replaces anything that stands there, whenever
 // it appeared: the system checks and renames in one step. False when the name is taken, and on any other error, including a

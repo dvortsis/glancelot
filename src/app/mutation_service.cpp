@@ -1,6 +1,7 @@
 #include "glancelot/mutation_service.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
+#include "mutation_journal.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -45,7 +46,11 @@ bool isWindowsReservedStem(const QString& stem) {
 }
 
 QVariantMap validateName(const QString& parentDirectory, const QString& newName, const QString& currentPath);
-QVariantMap performRename(const QString& sourcePath, const QString& newName);
+// Never: a call that returns its result at once, perhaps on the GUI thread, where the journal must not be used. Required: nothing runs
+// when it can't be recorded. IfPossible: the user has seen the notice.
+enum class Journaling { Never, Required, IfPossible };
+QVariantMap performRename(const QString& sourcePath, const QString& newName, Journaling journaling);
+QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName, Journaling journaling);
 
 struct RenamePlan {
     QVariantMap summary;
@@ -142,8 +147,10 @@ struct MutationService::Private {
     std::stop_source planStop;
     quint64 nextId{}, planningId{}, readyId{}, runningId{};
     std::optional<RenamePlan> ready;
+    quint64 folderId{};                     // the folder being created
+    QString unrecordedFolder;               // could not be recorded; asking for it again accepts that
 
-    Private() { pool->setMaxThreadCount(2); } // one preview and one rename; a wedged preview never blocks a rename
+    Private() { pool->setMaxThreadCount(3); } // a preview, a rename and a new folder; a wedged one never blocks another
     ~Private() {
         planStop.request_stop();
         if (pool->waitForDone(5000)) delete pool;
@@ -276,7 +283,7 @@ QString MutationService::suggestNewFolderName(const QString& parentDirectory,
 }
 
 QVariantMap MutationService::renamePath(const QString& sourcePath, const QString& newName) {
-    QVariantMap result = performRename(sourcePath, newName);
+    QVariantMap result = performRename(sourcePath, newName, Journaling::Never);
     const bool unchanged = result.take(QStringLiteral("unchanged")).toBool();
     if (result.value(QStringLiteral("success")).toBool() && !unchanged) {
         emit pathRenamed(result.value(QStringLiteral("oldPath")).toString(), result.value(QStringLiteral("newPath")).toString());
@@ -300,14 +307,15 @@ quint64 MutationService::planRename(const QString& sourcePath, const QString& ne
         if (id != d->planningId) return; // superseded: an older name can't replace a newer preview
         d->planningId = 0;
         if (plan.cancelled) return;
-        QVariantMap summary = plan.summary;
-        summary.insert(QStringLiteral("id"), id);
+        plan.summary.insert(QStringLiteral("id"), id);
         d->ready = std::move(plan);
         d->readyId = id;
-        emit renamePlanReady(id, summary);
+        emit renamePlanReady(id, d->ready->summary);
     });
     watcher->setFuture(QtConcurrent::run(d->pool, [sourcePath, newName, scope = assets::detail::scopeFromName(scope), cancel = d->planStop.get_token()] {
-        return buildRenamePlan(sourcePath, newName, scope, cancel);
+        RenamePlan plan = buildRenamePlan(sourcePath, newName, scope, cancel);
+        if (plan.executable && !plan.cancelled && mutation_journal::cannotRecord()) plan.summary.insert(QStringLiteral("unrecorded"), true);
+        return plan;
     }));
     return id;
 }
@@ -315,31 +323,42 @@ quint64 MutationService::planRename(const QString& sourcePath, const QString& ne
 bool MutationService::confirmRename(quint64 id) {
     // Asset scope is never executable until B2: it needs the journal to recover from a partial failure.
     if (id == 0 || id != d->readyId || !d->ready || !d->ready->executable || d->runningId) return false;
-    RenamePlan plan = std::move(*d->ready);
+    const auto plan = std::make_shared<const RenamePlan>(std::move(*d->ready));
     d->ready.reset();
     d->readyId = 0; // one confirmation per plan
     d->runningId = id;
     using Outcome = QVariantMap;
     auto* watcher = new QFutureWatcher<Outcome>(this);
-    connect(watcher, &QFutureWatcher<Outcome>::finished, this, [this, watcher, id] {
+    connect(watcher, &QFutureWatcher<Outcome>::finished, this, [this, watcher, id, plan] {
         const QVariantMap result = watcher->result();
         watcher->deleteLater();
         d->runningId = 0;
+        if (result.value(QStringLiteral("unrecorded")).toBool() && !d->planningId && !d->readyId) {
+            // Nothing was renamed. Back to the prompt once, which now says that this can't be recorded. Once something newer was
+            // asked for, it is a failure like any other.
+            d->ready = *plan;
+            d->readyId = ++d->nextId;
+            d->ready->summary.insert(QStringLiteral("id"), d->readyId);
+            d->ready->summary.insert(QStringLiteral("replaces"), id);
+            d->ready->summary.insert(QStringLiteral("unrecorded"), true);
+            emit renamePlanReady(d->readyId, d->ready->summary);
+            return;
+        }
         const bool success = result.value(QStringLiteral("success")).toBool();
         const QString from = result.value(QStringLiteral("oldPath")).toString(), to = result.value(QStringLiteral("newPath")).toString();
         if (success && !result.value(QStringLiteral("unchanged")).toBool()) emit pathRenamed(from, to);
         emit renameFinished(id, QVariantList{QVariantMap{{"from", from}, {"to", to}, {"success", success}, {"error", result.value(QStringLiteral("error"))}}});
     });
-    watcher->setFuture(QtConcurrent::run(d->pool, [plan = std::move(plan)]() -> QVariantMap {
+    watcher->setFuture(QtConcurrent::run(d->pool, [plan]() -> QVariantMap {
         // What the preview named or nothing: a replaced or vanished source is reported, never substituted.
-        const auto state = plan.snapshot ? assets::detail::compareToSnapshot(*plan.snapshot) : assets::detail::SnapshotState::Missing;
+        const auto state = plan->snapshot ? assets::detail::compareToSnapshot(*plan->snapshot) : assets::detail::SnapshotState::Missing;
         if (state != assets::detail::SnapshotState::Same) {
-            return {{"success", false}, {"oldPath", plan.source}, {"newPath", QString()},
+            return {{"success", false}, {"oldPath", plan->source}, {"newPath", QString()},
                     {"error", state == assets::detail::SnapshotState::Missing ? QStringLiteral("Missing: it no longer exists.")
                             : state == assets::detail::SnapshotState::Unknown ? QStringLiteral("Unreadable: it couldn't be checked, so it wasn't renamed.")
                                                                               : QStringLiteral("Changed: it changed after the preview, so it wasn't renamed.")}};
         }
-        return performRename(plan.source, plan.newName);
+        return performRename(plan->source, plan->newName, plan->summary.value(QStringLiteral("unrecorded")).toBool() ? Journaling::IfPossible : Journaling::Required);
     }));
     return true;
 }
@@ -363,8 +382,8 @@ bool renameItem(const QString& from, const QString& to, int& code) {
 #endif
     return false;
 }
-// What the system said, in words that help where they can.
-QString renameError(int code) {
+enum class RenameFailure { Taken, InUse, Denied, Other };
+RenameFailure renameFailure(int code) {
 #ifdef Q_OS_WIN
     const bool taken = code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS;
     const bool inUse = code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION;
@@ -374,13 +393,59 @@ QString renameError(int code) {
     const bool inUse = code == EBUSY;
     const bool denied = code == EACCES || code == EPERM || code == EROFS;
 #endif
-    if (taken) return QStringLiteral("An item with this name already exists.");
-    if (inUse) return QCoreApplication::translate("Rename", "It's open in another app. Close it there and try again.");
-    if (denied) return QCoreApplication::translate("Rename", "It couldn't be renamed. You may not have permission, or it may be open in another app.");
+    return taken ? RenameFailure::Taken : inUse ? RenameFailure::InUse : denied ? RenameFailure::Denied : RenameFailure::Other;
+}
+// What the system said, in words that help where they can.
+QString renameError(int code) {
+    switch (renameFailure(code)) {
+    case RenameFailure::Taken: return QStringLiteral("An item with this name already exists.");
+    case RenameFailure::InUse: return QCoreApplication::translate("Rename", "It's open in another app. Close it there and try again.");
+    case RenameFailure::Denied: return QCoreApplication::translate("Rename", "It couldn't be renamed. You may not have permission, or it may be open in another app.");
+    case RenameFailure::Other: break;
+    }
     return QCoreApplication::translate("Rename", "It couldn't be renamed: %1").arg(qt_error_string(code).trimmed());
 }
-// Performs the rename and reports it, without touching the service, so a worker can run it too.
-QVariantMap performRename(const QString& sourcePath, const QString& newName) {
+journal::Outcome journalOutcome(int code) {
+    switch (renameFailure(code)) {
+    case RenameFailure::Taken: return journal::Outcome::Collision;
+    case RenameFailure::InUse: return journal::Outcome::InUse;
+    case RenameFailure::Denied: return journal::Outcome::Denied;
+    case RenameFailure::Other: break;
+    }
+    return journal::Outcome::Failed;
+}
+// Records an operation of one item. False when it must not run; `result` then says why.
+bool recordOne(mutation_journal::Recording& recording, journal::ItemIntent intent, Journaling journaling, QVariantMap& result, mutation_journal::Recording::Item& item) {
+    using mutation_journal::Recording;
+    if (journaling == Journaling::Never) return true;
+    journal::OperationHeader header;
+    header.kind = intent.kind;
+    header.itemCount = 1;
+    header.totalPathBytes = mutation_journal::pathBytes(intent.source.path) + mutation_journal::pathBytes(intent.target) + mutation_journal::pathBytes(intent.backupPath);
+    if (recording.begin(header) == Recording::Begin::Failed && journaling == Journaling::Required) {
+        result[QStringLiteral("unrecorded")] = true;
+        result[QStringLiteral("error")] = mutation_journal::unrecordedNotice();
+        return false;
+    }
+    if (!recording.on()) return true;
+    std::vector<journal::ItemIntent> intents{std::move(intent)};
+    std::vector<Recording::Item> items;
+    if (!recording.plan(intents, items)) {
+        result[QStringLiteral("error")] = mutation_journal::stoppedText();
+        return false;
+    }
+    item = items.front();
+    return true;
+}
+journal::TargetSnapshot journalSnapshot(const QString& path) {
+    std::error_code error;
+    const auto now = snapshotTarget(assets::detail::nativePath(path), error);
+    journal::TargetSnapshot snapshot = now ? mutation_journal::snapshotOf(*now) : journal::TargetSnapshot{};
+    snapshot.path = path;
+    return snapshot;
+}
+// Performs the rename and reports it, without touching the service, so a worker can run it too. Only a worker may record it.
+QVariantMap performRename(const QString& sourcePath, const QString& newName, Journaling journaling) {
     QVariantMap result;
     result[QStringLiteral("success")] = false;
     result[QStringLiteral("oldPath")] = clean(sourcePath);
@@ -409,21 +474,48 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName) {
         return result;
     }
 
+    // The name a case-only rename may go through is recorded before the first step: after a crash, nothing else tells whose it is.
+    const bool caseOnly = validation.value(QStringLiteral("isCaseOnly")).toBool();
+    const QString tempName = QStringLiteral(".tmp_rename_%1").arg(QUuid::createUuid().toString(QUuid::Id128));
+    const QString tempPath = clean(QDir(parentDir).filePath(tempName));
+    mutation_journal::Recording recording;
+    mutation_journal::Recording::Item item;
+    if (journaling != Journaling::Never) {
+        journal::ItemIntent intent;
+        intent.kind = journal::Kind::Rename;
+        intent.source = journalSnapshot(cleanSource);
+        intent.target = cleanTarget;
+        if (caseOnly) intent.backupPath = tempPath;
+        if (!recordOne(recording, std::move(intent), journaling, result, item)) return result;
+    }
+    const auto finish = [&](journal::Outcome outcome, const QString& message = {}) {
+        if (!recording.on()) return;
+        journal::ItemOutcome done;
+        done.outcome = outcome;
+        done.message = message;
+        if (outcome == journal::Outcome::Done) {
+            done.resultIdentity = journalSnapshot(cleanTarget).identity;
+            done.undo = std::uint32_t(journal::UndoCapability::ReverseRename);
+        }
+        recording.outcome(item, std::move(done));
+        recording.finish(journal::State::Completed);
+    };
+
     // Never over anything that stands at the new name, whenever it appeared: the check above only gives an early answer.
     int code = 0;
     if (!renameItem(cleanSource, cleanTarget, code)) {
         // Where names ignore case, a new name that differs only in case can count as taken by the item itself. It then goes
         // through a name of its own. Anything else at the new name is another item.
-        if (!validation.value(QStringLiteral("isCaseOnly")).toBool()
+        if (!caseOnly
             || (copy_safety::presenceOf(cleanTarget) == copy_safety::Presence::Present
                 && copy_safety::compareFileIdentity(cleanSource, cleanTarget) != copy_safety::FileIdentityMatch::Same)) {
             result[QStringLiteral("error")] = renameError(code);
+            finish(journalOutcome(code), renameError(code));
             return result;
         }
-        const QString tempName = QStringLiteral(".tmp_rename_%1").arg(QUuid::createUuid().toString(QUuid::Id128));
-        const QString tempPath = clean(QDir(parentDir).filePath(tempName));
         if (!renameItem(cleanSource, tempPath, code)) {
             result[QStringLiteral("error")] = renameError(code);
+            finish(journalOutcome(code), renameError(code));
             return result;
         }
         if (!renameItem(tempPath, cleanTarget, code)) {
@@ -435,17 +527,18 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName) {
                 result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "The rename stopped halfway, and the old name couldn't be put back. The item is now called “%1”, in “%2”. Nothing in it was changed.")
                     .arg(tempName, QDir::toNativeSeparators(parentDir));
             }
+            finish(result.contains(QStringLiteral("stranded")) ? journal::Outcome::OriginalDisplaced : journalOutcome(code), result.value(QStringLiteral("error")).toString());
             return result;
         }
     }
 
+    finish(journal::Outcome::Done);
     result[QStringLiteral("success")] = true;
     result[QStringLiteral("newPath")] = cleanTarget;
     return result;
 }
-}
 
-QVariantMap MutationService::createFolder(const QString& parentDirectory, const QString& folderName) {
+QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName, Journaling journaling) {
     QVariantMap result;
     result[QStringLiteral("success")] = false;
     result[QStringLiteral("path")] = QString();
@@ -458,22 +551,60 @@ QVariantMap MutationService::createFolder(const QString& parentDirectory, const 
         return result;
     }
 
-    const QVariantMap validation = validateTargetName(cleanParent, folderName);
+    const QVariantMap validation = validateName(cleanParent, folderName, {});
     if (!validation.value(QStringLiteral("valid")).toBool()) {
         result[QStringLiteral("error")] = validation.value(QStringLiteral("error")).toString();
         return result;
     }
 
     const QString cleanTarget = clean(parentDir.filePath(folderName));
-    if (!parentDir.mkdir(folderName)) {
-        result[QStringLiteral("error")] = QStringLiteral("Failed to create folder: permission denied.");
-        return result;
+    mutation_journal::Recording recording;
+    mutation_journal::Recording::Item item;
+    journal::ItemIntent intent;
+    intent.kind = journal::Kind::CreateFolder;
+    intent.source.path = intent.target = cleanTarget;
+    intent.source.kind = TargetKind::Folder;
+    if (!recordOne(recording, std::move(intent), journaling, result, item)) return result;
+    const bool made = parentDir.mkdir(folderName);
+    if (!made) result[QStringLiteral("error")] = QStringLiteral("Failed to create folder: permission denied.");
+    if (recording.on()) {
+        journal::ItemOutcome outcome;
+        outcome.outcome = made ? journal::Outcome::Done : journal::Outcome::Failed;
+        outcome.message = result.value(QStringLiteral("error")).toString();
+        if (made) outcome.resultIdentity = journalSnapshot(cleanTarget).identity;
+        recording.outcome(item, std::move(outcome));
+        recording.finish(journal::State::Completed);
     }
+    if (!made) return result;
 
     result[QStringLiteral("success")] = true;
     result[QStringLiteral("path")] = cleanTarget;
-    emit folderCreated(cleanTarget);
     return result;
+}
+}
+
+QVariantMap MutationService::createFolder(const QString& parentDirectory, const QString& folderName) {
+    const QVariantMap result = makeFolder(parentDirectory, folderName, Journaling::Never);
+    if (result.value(QStringLiteral("success")).toBool()) emit folderCreated(result.value(QStringLiteral("path")).toString());
+    return result;
+}
+
+quint64 MutationService::startCreateFolder(const QString& parentDirectory, const QString& folderName) {
+    if (d->folderId) return 0;
+    const quint64 id = d->folderId = ++d->nextId;
+    const QString wanted = clean(QDir(clean(parentDirectory)).filePath(folderName));
+    const Journaling journaling = std::exchange(d->unrecordedFolder, QString()) == wanted ? Journaling::IfPossible : Journaling::Required;
+    auto* watcher = new QFutureWatcher<QVariantMap>(this);
+    connect(watcher, &QFutureWatcher<QVariantMap>::finished, this, [this, watcher, id, wanted] {
+        const QVariantMap result = watcher->result();
+        watcher->deleteLater();
+        d->folderId = 0;
+        if (result.value(QStringLiteral("unrecorded")).toBool()) d->unrecordedFolder = wanted;
+        if (result.value(QStringLiteral("success")).toBool()) emit folderCreated(result.value(QStringLiteral("path")).toString());
+        emit folderFinished(id, result);
+    });
+    watcher->setFuture(QtConcurrent::run(d->pool, [parentDirectory, folderName, journaling] { return makeFolder(parentDirectory, folderName, journaling); }));
+    return id;
 }
 
 } // namespace glancelot

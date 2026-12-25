@@ -72,9 +72,16 @@ public:
     // Emits folderCreated(path) on success.
     Q_INVOKABLE QVariantMap createFolder(const QString& parentDirectory, const QString& folderName);
 
+    // The same on a worker, and recorded in the operation journal, which the calls that return a result at once never do. The answer
+    // is folderFinished(id, result) with createFolder's result; folderCreated comes first when there is a new folder, whoever still
+    // waits. 0 when one is still being created. When it couldn't be recorded nothing was created, the result has "unrecorded": true
+    // and the notice as its error, and asking again for the same folder creates it without a record.
+    Q_INVOKABLE quint64 startCreateFolder(const QString& parentDirectory, const QString& folderName);
+
 signals:
     void pathRenamed(const QString& oldPath, const QString& newPath);
     void folderCreated(const QString& folderPath);
+    void folderFinished(quint64 id, const QVariantMap& result);
     void renamePlanReady(quint64 id, const QVariantMap& summary);
     void renameFinished(quint64 id, const QVariantList& results);
 

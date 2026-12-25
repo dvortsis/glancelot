@@ -273,12 +273,6 @@ bool replaceWithoutMerge(const std::wstring& from, const std::wstring& to, QStri
     }
     return true;
 }
-
-// Name for ReplaceFileW's backup of the replaced target, beside it. Not swept as a leftover.
-QString backupPathFor(const QString& targetPath) {
-    const QString suffix = QString::number(QRandomGenerator::global()->generate(), 16).rightJustified(8, QLatin1Char('0'));
-    return clean(QFileInfo(targetPath).dir().filePath(QStringLiteral(".~gb%1.tmp").arg(suffix)));
-}
 #endif
 
 bool injectFault(FaultPoint point, const QString& path, qint64 bytes);
@@ -776,8 +770,18 @@ bool createNewFolder(const QString& path) {
 #endif
 }
 
+QString backupPathFor(const QString& targetPath) {
+    // An existing ".~gb" may be the only copy of an earlier original (COPY-SAFETY-01 review N2): never reuse one.
+    for (int attempt = 0; attempt < 9; ++attempt) {
+        const QString suffix = QString::number(QRandomGenerator::global()->generate(), 16).rightJustified(8, QLatin1Char('0'));
+        const QString path = clean(QFileInfo(targetPath).dir().filePath(QStringLiteral(".~gb%1.tmp").arg(suffix)));
+        if (presenceOf(path) == Presence::Gone) return path;
+    }
+    return QString();
+}
+
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error,
-                           bool* originalDisplaced) {
+                           bool* originalDisplaced, const QString& chosenBackup) {
     if (originalDisplaced) *originalDisplaced = false;
     if (injectFault(FaultPoint::Replace, targetPath, 0)) {
         if (error) *error = QStringLiteral("injected replace failure");
@@ -798,10 +802,8 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
     // ReplaceFileW keeps the replaced file's attributes, DACL and streams. With a backup name every partial
     // failure leaves the original under a known name: 1175 and 1176 leave both files where they were, and
     // 1177 leaves the original as the backup, which is moved back below.
-    QString backupPath = backupPathFor(targetPath);
-    for (int attempt = 0; attempt < 8 && presenceOf(backupPath) != Presence::Gone; ++attempt) backupPath = backupPathFor(targetPath);
-    // An existing ".~gb" may be the only copy of an earlier original (COPY-SAFETY-01 review N2): never reuse one.
-    if (presenceOf(backupPath) != Presence::Gone) {
+    const QString backupPath = chosenBackup.isEmpty() ? backupPathFor(targetPath) : chosenBackup;
+    if (backupPath.isEmpty() || (!chosenBackup.isEmpty() && presenceOf(backupPath) != Presence::Gone)) {
         if (error) *error = QStringLiteral("no free backup name beside the target");
         return false;
     }
@@ -858,6 +860,7 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
     if (error) *error = windowsError(code);
     return false;
 #else
+    Q_UNUSED(chosenBackup)
     // The replacement takes the target's permission bits, so a target the user restricted stays restricted.
     // Only rwx bits: never carry a set-id or sticky bit onto new content.
     const QByteArray from = QFile::encodeName(replacementPath);
