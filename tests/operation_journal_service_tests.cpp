@@ -90,7 +90,7 @@ struct Rig {
     }
     void install() {                                 // as a start of the viewer does
         journal = OperationJournal::open(journalDir(), nullptr);
-        mutation_journal::install(mutation_journal::adapt(journal));
+        mutation_journal::install(mutation_journal::adapt(journal, journalDir()));
     }
     QStringList photos(int count, int bytes = 2000) const {
         QStringList paths;
@@ -145,7 +145,7 @@ struct Transfer {
 
 int childMain(const QStringList& args) {
     const QString media = args.value(3), what = args.value(4);
-    mutation_journal::install(mutation_journal::adapt(std::shared_ptr<OperationJournal>(OperationJournal::open(args.value(2), nullptr))));
+    mutation_journal::install(mutation_journal::adapt(std::shared_ptr<OperationJournal>(OperationJournal::open(args.value(2), nullptr)), args.value(2)));
     if (what == "rename-between") {                  // the direct rename doesn't work, so the item goes through a name of its own
         const QString direct = media + "/Photo.JPG";
         static int tries = 0;
@@ -706,12 +706,11 @@ private slots:
         QCOMPARE(t.failed, 6);
     }
     void copyingAsksOnceWhenItCannotBeRecorded_data() {
-        QTest::addColumn<bool>("tooLarge");
-        QTest::newRow("a full disk") << false;
-        QTest::newRow("too large to record") << true;
+        QTest::addColumn<QString>("reason");
+        for (const char* reason : {"folder", "disk-full", "too-large", "journal-full"}) QTest::newRow(reason) << QString(reason);
     }
     void copyingAsksOnceWhenItCannotBeRecorded() {
-        QFETCH(bool, tooLarge);
+        QFETCH(QString, reason);
         Rig rig;
         rig.install();
         Transfer t(rig);
@@ -720,7 +719,10 @@ private slots:
         const quint64 first = t.service.planTransfer(files, t.to, CopyMoveService::TransferMode::Move, "file");
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 20000);
         QVERIFY(!planned(ready).contains("unrecorded"));
-        if (tooLarge) journal::detail::limits().operationBytes = 1000;
+        const auto back = qScopeGuard([room = mutation_journal::detail::leastRoom.load()] { mutation_journal::detail::leastRoom = room; });
+        if (reason == "disk-full") mutation_journal::detail::leastRoom = std::numeric_limits<qint64>::max();
+        if (reason == "too-large") journal::detail::limits().operationBytes = 1000;
+        else if (reason == "journal-full") journal::detail::limits().journalBytes = 1000;
         else journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
         QVERIFY(t.service.confirmTransfer(first, CopyMoveService::CollisionPolicy::RenameBoth, false));
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 20000);
@@ -729,6 +731,7 @@ private slots:
         QVERIFY(entriesIn(t.to).isEmpty());
         const QVariantMap again = planned(ready);
         QVERIFY(again.value("unrecorded").toBool());
+        QCOMPARE(again.value("unrecordedReason").toString(), reason);
         QCOMPARE(again.value("replaces").toULongLong(), first);
         QVERIFY(t.service.confirmTransfer(again.value("id").toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth, false));
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
@@ -793,23 +796,24 @@ private slots:
         writeBytes(other, "being written");
         const QStringList files = rig.photos(3);
         QVERIFY(t.run({files.at(0)}, CopyMoveService::TransferMode::Copy));
-        QVERIFY(QFile::exists(other));               // not recorded, but it is younger than 24 hours
-        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
-        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        QVERIFY(QFile::exists(other));               // no record names it, but it is younger than 24 hours
         rig.install();
         QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
-        QVERIFY(QFile::exists(other));               // recorded: reconcile takes care of what copies leave
-        mutation_journal::install(nullptr);
+        QVERIFY(QFile::exists(other));
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
         QVERIFY(t.run({files.at(2)}, CopyMoveService::TransferMode::Copy));
-        QVERIFY(!QFile::exists(other));
+        QVERIFY(!QFile::exists(other));              // a leftover that surely nobody needs goes, records or not
     }
     // A journal that can't take another record can still be read, and one of its records may be all that names an old partial.
     void aFullJournalKeepsThePartialsItNames() {
         Rig rig;
         Transfer t(rig);
-        const QStringList files = rig.photos(3);
-        const QString named = t.to + "/.~gl0123abcd.tmp";
+        const QStringList files = rig.photos(5);
+        const QString named = t.to + "/.~gl0123abcd.tmp", unnamed = t.to + "/.~gl4567abcd.tmp";
+        const auto both = [&] { return QPair(QFile::exists(named), QFile::exists(unnamed)); };
         writeBytes(named, "all that is left of a photo");
+        writeBytes(unnamed, "nobody's");
         rig.install();
         {
             OperationHeader header;
@@ -837,11 +841,49 @@ private slots:
         QVERIFY(t.service.confirmTransfer(again.value("id").toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth, false));
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
         QVERIFY(QFile::exists(t.to + "/p000.jpg"));
-        QCOMPARE(bytesOf(named), QByteArray("all that is left of a photo"));
-        // Without a journal folder there are no records to ask, and only the age counts.
-        mutation_journal::install(mutation_journal::adapt(nullptr));
+        QCOMPARE(both(), QPair(true, false));
+        // A record with an unreadable part might name any of them.
+        writeBytes(unnamed, "nobody's");
+        const QDir records(rig.journalDir(), "op-*.gjl");
+        const QString record = records.filePath(records.entryList(QDir::Files).at(0));
+        const QByteArray intact = bytesOf(record);
+        QByteArrayList lines = intact.split('\n');
+        lines[1][10] = 'X';
+        writeBytes(record, lines.join('\n'));
+        const QStringList all{named, unnamed};
+        QCOMPARE(mutation_journal::unnamed(all), QStringList());
+        writeBytes(record, intact);
+        QCOMPARE(mutation_journal::unnamed(all), QStringList{unnamed});
+        // So might the records in a folder that can't be opened. Where there never was a folder, only the age counts.
+        mutation_journal::install(mutation_journal::adapt(nullptr, rig.journalDir()));
         QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
-        QVERIFY(!QFile::exists(named));
+        QCOMPARE(both(), QPair(true, true));
+        mutation_journal::install(mutation_journal::adapt(nullptr, rig.temp.filePath("no journal here")));
+        QVERIFY(t.run({files.at(3)}, CopyMoveService::TransferMode::Copy));
+        QCOMPARE(both(), QPair(false, false));
+    }
+    // Recorded or not, the original goes only after its copy is complete and on the disk.
+    void anUnrecordedMoveToAnotherDriveIsVerifiedFirst() {
+        Rig rig;
+        mutation_journal::install(mutation_journal::adapt(nullptr, rig.journalDir()));
+        Transfer t(rig);
+        const QStringList files = rig.photos(2);
+        const QByteArray bytes = bytesOf(files.at(1));
+        copy_safety::setFaultHookForTesting([](FaultPoint point, const QString&, qint64) { return point == FaultPoint::BeforeRename || point == FaultPoint::Sync; });
+        QVERIFY(t.run({files.at(0)}, CopyMoveService::TransferMode::Move));
+        QCOMPARE(t.failed, 1);
+        QVERIFY(QFile::exists(files.at(0)));
+        QVERIFY(entriesIn(t.to).isEmpty());
+        QStringList steps;
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::Sync) steps << "sync";
+            if (point == FaultPoint::RemoveSource) steps << (bytesOf(t.to + "/p001.jpg") == bytes ? "remove, copy complete" : "remove");
+            return point == FaultPoint::BeforeRename;
+        });
+        QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Move));
+        QCOMPARE(steps, (QStringList{"sync", "remove, copy complete"}));
+        QVERIFY(!QFile::exists(files.at(1)));
+        QCOMPARE(bytesOf(t.to + "/p001.jpg"), bytes);
     }
     void aReadOnlyFileGoesToAnotherDrive() {
         Rig rig;

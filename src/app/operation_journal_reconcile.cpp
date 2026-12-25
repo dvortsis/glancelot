@@ -640,6 +640,27 @@ std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& s
     return found;
 }
 
+QStringList unnamedFiles(const QString& journalDirectory, const QStringList& files) {
+    Core core;
+    core.dir = QDir::cleanPath(QDir::fromNativeSeparators(journalDirectory));
+    if (!QDir(core.dir).isReadable()) return {};
+    QSet<QString> named;
+    const Core::Preimages kept = core.preimages();
+    for (const quint64 id : core.ids()) {
+        const QString record = core.operationPath(id);
+        const Scan scan = scanFile(record);
+        if (scan.health == Health::Missing) continue;       // pruned since the listing
+        if ((scan.health != Health::Good && scan.health != Health::Empty) || Core::cutShort(scan, kept.value(id))) return {};
+        const Rest rest = readPastDamage(record, 0, [&named](const ItemIntent& intent, quint64, bool) {
+            for (const QString& path : {intent.partialPath, intent.backupPath, intent.replacedPath}) if (!path.isEmpty()) named.insert(key(path));
+        });
+        if (rest != Rest::Whole) return {};
+    }
+    QStringList unnamed = files;
+    unnamed.removeIf([&named](const QString& file) { return named.contains(key(file)); });
+    return unnamed;
+}
+
 #ifdef Q_OS_WIN
 Status removeIfContent(const QString& path, const QByteArray& sha256) {
     // Opened without sharing writes: that fails while another program still has the file open for writing, and nobody can start to

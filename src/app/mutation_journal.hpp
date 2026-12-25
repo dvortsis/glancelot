@@ -5,6 +5,9 @@
 #include "glancelot/operation_journal.hpp"
 #include "asset_group_internal.hpp"
 #include <QCoreApplication>
+#include <QStringList>
+#include <QVariantMap>
+#include <atomic>
 #include <algorithm>
 #include <memory>
 #include <mutex>
@@ -21,17 +24,22 @@ struct Record {
 struct Journal {
     virtual ~Journal() = default;
     virtual journal::Status probe() = 0;
-    // Whether there are records to read, also when nothing can be added to them, for example because the journal is full.
-    virtual bool readable() const = 0;
     virtual std::unique_ptr<Record> begin(const journal::OperationHeader& header, journal::Status* status) = 0;
+    // What to tell the user about a refusal, for the notice to say what helps: "journal-full", "too-large", "disk-full", or "folder"
+    // when the journal's folder can't be written.
+    virtual QString reason(const journal::Status& refusal) const = 0;
+    // Of these old temporary copies, the ones that surely no record names. None while any record can't be read.
+    virtual QStringList unnamed(const QStringList& files) const = 0;
 };
 // The real journal behind the interface (mutation_journal.cpp, which needs the journal's sources). Null, when its folder can't be used,
 // gives one that records nothing, so that the services say so.
-std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal);
+std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal, const QString& directory);
 
 namespace detail {
 struct Slot { std::mutex mutex; std::shared_ptr<Journal> journal; };
 inline Slot& slot() { static Slot value; return value; }
+// With less than this many bytes free, a record that can't be written means a full disk. Tests raise it.
+inline std::atomic<qint64> leastRoom{1 << 20};
 }
 // One journal per process. A running operation keeps the one it began with.
 inline void install(std::shared_ptr<Journal> journal) {
@@ -44,16 +52,24 @@ inline std::shared_ptr<Journal> installed() {
     const std::lock_guard lock(slot.mutex);
     return slot.journal;
 }
-// For a confirmation: whether to say that this change can't be recorded. Worker only. False when no journal is installed at all.
-inline bool cannotRecord() {
+// For a confirmation: why this change can't be recorded, as Journal::reason names it. Worker only. Empty when it can, and when no
+// journal is installed at all.
+inline QString cannotRecord() {
     const auto journal = installed();
-    return journal && journal->probe().code != journal::Code::Ok;
+    const journal::Status status = journal ? journal->probe() : journal::Status{journal::Code::Ok, {}};
+    return status.code == journal::Code::Ok ? QString() : journal->reason(status);
+}
+// Puts that into a plan's summary or a result: "unrecorded" and "unrecordedReason". Nothing for an empty reason.
+inline void markUnrecorded(QVariantMap& summary, const QString& why) {
+    if (why.isEmpty()) return;
+    summary.insert(QStringLiteral("unrecorded"), true);
+    summary.insert(QStringLiteral("unrecordedReason"), why);
 }
 
-// Whether a record may name a temporary copy, which then isn't a leftover that anyone may clean up. Reconcile takes care of those.
-inline bool mayNameFiles() {
+// For the sweep of old temporary copies (copy_safety): one that a record names isn't a leftover, reconcile takes care of it.
+inline QStringList unnamed(const QStringList& files) {
     const auto journal = installed();
-    return journal && journal->readable();
+    return journal ? journal->unnamed(files) : files;
 }
 
 // The notice of the B2-slim decision (line 5), word for word.
@@ -87,6 +103,8 @@ public:
     }
     // Whether this operation is being recorded. Once it is, nothing may run without an intent.
     bool on() const { return !records_.empty(); }
+    // Why begin failed, as Journal::reason names it.
+    const QString& why() const { return why_; }
     // The journal stopped working partway. Nothing more may run.
     bool broken() const { return broken_; }
 
@@ -143,7 +161,7 @@ private:
         if (on()) header.totalPathBytes = 0;            // a further record reserves its room as it grows
         journal::Status status;
         auto record = journal_->begin(header, &status);
-        if (!record) return false;
+        if (!record) { why_ = journal_->reason(status); return false; }
         records_.push_back({std::move(record), 0, capacity});
         return true;
     }
@@ -158,6 +176,7 @@ private:
     std::shared_ptr<Journal> journal_;
     journal::OperationHeader header_;
     std::vector<Open> records_;
+    QString why_;
     bool broken_{};
 };
 }

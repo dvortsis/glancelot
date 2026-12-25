@@ -1044,10 +1044,10 @@ std::optional<qint64> ageInMs(const QString& path) {
 }
 }
 
-int removeStaleTemporaries(const QString& directory) {
+int removeStaleTemporaries(const QString& directory, const std::function<QStringList(const QStringList&)>& unnamed) {
     constexpr qint64 kDayMs = 24LL * 60 * 60 * 1000;
     const QFileInfoList entries = QDir(directory).entryInfoList(QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
-    int removed = 0;
+    QStringList stale;
     for (const QFileInfo& entry : entries) {
         if (!isTemporaryName(entry.fileName()) || entry.isSymbolicLink()) continue;
         const QString path = clean(entry.absoluteFilePath());
@@ -1056,9 +1056,11 @@ int removeStaleTemporaries(const QString& directory) {
             if (inFlightTemporaries().contains(inFlightKey(path))) continue;
         }
         if (const auto age = ageInMs(path); !age || *age < kDayMs) continue;
-        if (QFile::remove(path)) ++removed;
+        stale.append(path);
     }
-    return removed;
+    if (stale.isEmpty()) return 0;
+    if (unnamed) stale = unnamed(stale);
+    return int(std::count_if(stale.cbegin(), stale.cend(), [](const QString& path) { return QFile::remove(path); }));
 }
 
 void setFaultHookForTesting(FaultHook hook) {
@@ -1297,7 +1299,7 @@ struct CopyMoveService::Private {
     // it can't be, the batch runs either way.
     quint64 startBatch(const QList<BatchItem>& items, const QString& destinationDirectory, TransferMode mode, CollisionPolicy collision,
                        std::shared_ptr<const TransferPlan> plan = nullptr);
-    void offerAgain(quint64 batchId, const TransferPlan& plan);
+    void offerAgain(quint64 batchId, const TransferPlan& plan, const QString& reason);
 
     void resetProgress(int items, qint64 bytes) {
         totalItems = items;
@@ -1498,7 +1500,7 @@ quint64 CopyMoveService::planTransfer(const QStringList& sourcePaths, const QStr
     watcher->setFuture(QtConcurrent::run(d->planPool, [requested = std::move(requested), destinationDirectory, mode,
                                                        scope = assets::detail::scopeFromName(scope), cancel = d->planStop.get_token()] {
         TransferPlan plan = buildTransferPlan(requested, destinationDirectory, mode, scope, cancel);
-        if (!plan.cancelled && !plan.items.empty() && mutation_journal::cannotRecord()) plan.summary.insert(QStringLiteral("unrecorded"), true);
+        if (!plan.cancelled && !plan.items.empty()) mutation_journal::markUnrecorded(plan.summary, mutation_journal::cannotRecord());
         return plan;
     }));
     return id;
@@ -1524,7 +1526,7 @@ bool CopyMoveService::confirmTransfer(quint64 id, CollisionPolicy collision, boo
 }
 
 // Nothing was touched. Back to the confirmation once, which now says that this can't be recorded.
-void CopyMoveService::Private::offerAgain(quint64 batchId, const TransferPlan& plan) {
+void CopyMoveService::Private::offerAgain(quint64 batchId, const TransferPlan& plan, const QString& reason) {
     if (planningId || readyId) { // something newer was asked for meanwhile, so this one is over
         const QString why = QStringLiteral("NotRecorded: ") + mutation_journal::unrecordedNotice();
         for (const PlannedItem& planned : plan.items) emit q->itemFinished(planned.item.source, QString(), false, why);
@@ -1536,7 +1538,7 @@ void CopyMoveService::Private::offerAgain(quint64 batchId, const TransferPlan& p
     readyId = ++nextPlanId;
     ready->summary.insert(QStringLiteral("id"), readyId);
     ready->summary.insert(QStringLiteral("replaces"), before);
-    ready->summary.insert(QStringLiteral("unrecorded"), true);
+    mutation_journal::markUnrecorded(ready->summary, reason);
     emit q->transferPlanReady(readyId, ready->summary);
 }
 
@@ -1580,11 +1582,11 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             if (recording.begin(header) == Recording::Begin::Failed && !mayRunUnrecorded) {
                 state->active.store(false);
                 state->paused.store(false);
-                QMetaObject::invokeMethod(&state->relay, [self, batchId, plan]() {
+                QMetaObject::invokeMethod(&state->relay, [self, batchId, plan, why = recording.why()]() {
                     if (!self) return;
                     emit self->activeChanged();
                     emit self->pausedChanged();
-                    self->d->offerAgain(batchId, *plan);
+                    self->d->offerAgain(batchId, *plan, why);
                 }, Qt::QueuedConnection);
                 return;
             }
@@ -1956,9 +1958,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
             }
             const QString targetDir = QFileInfo(destPath).absolutePath();
-            if (!mutation_journal::mayNameFiles() && !sweptDirectories.contains(targetDir)) { // reconcile removes what recorded copies leave
+            if (!sweptDirectories.contains(targetDir)) { // what a record names stays; reconcile takes care of it
                 sweptDirectories.insert(targetDir);
-                copy_safety::removeStaleTemporaries(targetDir);
+                copy_safety::removeStaleTemporaries(targetDir, mutation_journal::unnamed);
             }
             if (!claim(transferKind)) return fail(notRecorded);
             const auto temporary = std::make_unique<copy_safety::TemporaryCopy>(destPath, entry ? entry->partial : QString());

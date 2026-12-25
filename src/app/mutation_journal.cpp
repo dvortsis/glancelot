@@ -1,4 +1,7 @@
 #include "mutation_journal.hpp"
+#include "operation_journal_internal.hpp"
+#include <QFileInfo>
+#include <QStorageInfo>
 
 namespace glancelot::mutation_journal {
 namespace {
@@ -15,8 +18,19 @@ private:
 };
 class RealJournal final : public Journal {
 public:
-    explicit RealJournal(std::shared_ptr<journal::OperationJournal> journal) : journal_(std::move(journal)) {}
-    bool readable() const override { return journal_ != nullptr; }
+    RealJournal(std::shared_ptr<journal::OperationJournal> journal, const QString& directory) : journal_(std::move(journal)), directory_(directory) {}
+    QString reason(const journal::Status& refusal) const override {
+        if (refusal.code == journal::Code::LimitExceeded)
+            return refusal.detail == QLatin1String(journal::detail::kTooLarge) ? QStringLiteral("too-large") : QStringLiteral("journal-full");
+        // A write that failed says little more than that. What room is left tells a full disk from a folder that can't be written.
+        const QStorageInfo volume(directory_);
+        return volume.isValid() && volume.isReady() && !volume.isReadOnly() && volume.bytesAvailable() < detail::leastRoom.load() ? QStringLiteral("disk-full") : QStringLiteral("folder");
+    }
+    QStringList unnamed(const QStringList& files) const override {
+        if (journal_) return journal::detail::unnamedFiles(directory_, files);
+        // A folder that is there and can't be opened may hold records. Without a folder there never were any.
+        return QFileInfo::exists(directory_) ? QStringList() : files;
+    }
     journal::Status probe() override { return journal_ ? journal_->probe() : unusable(); }
     std::unique_ptr<Record> begin(const journal::OperationHeader& header, journal::Status* status) override {
         if (!journal_) { if (status) *status = unusable(); return nullptr; }
@@ -27,7 +41,10 @@ public:
 private:
     static journal::Status unusable() { return {journal::Code::Unwritable, QStringLiteral("the journal folder can't be used")}; }
     std::shared_ptr<journal::OperationJournal> journal_;
+    QString directory_;
 };
 }
-std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal) { return std::make_shared<RealJournal>(std::move(journal)); }
+std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal, const QString& directory) {
+    return std::make_shared<RealJournal>(std::move(journal), directory);
+}
 }

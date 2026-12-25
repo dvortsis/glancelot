@@ -219,8 +219,8 @@ QString reasonName(PlanRejection reason) {
     default: return "inaccessible";
     }
 }
-struct ScopedPlan { DeletionPlan plan; QVariantMap companions; bool unrecorded{}; };
-struct Execution { std::vector<DeleteResult> results; bool notRecorded{}; }; // notRecorded: nothing ran, because it couldn't be recorded
+struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; };
+struct Execution { std::vector<DeleteResult> results; QString notRecorded{}; }; // notRecorded: nothing ran, for this Journal::reason
 journal::Outcome journalOutcome(DeleteOutcome outcome) {
     switch (outcome) {
     case DeleteOutcome::Trashed: return journal::Outcome::Done;
@@ -241,8 +241,8 @@ Execution execute(const DeletionPlan& plan, TrashBackend& backend, std::stop_tok
     header.origin = origin; header.scope = scope; header.itemCount = quint32(plan.targets.size());
     for (const MutationTarget& target : plan.targets) header.totalPathBytes += mutation_journal::pathBytes(displayPath(target.path));
     Recording recording;
-    if (recording.begin(header) == Recording::Begin::Failed && !mayRunUnrecorded) return {{}, true};
-    if (!recording.on()) return {executeDeletion(plan, backend, cancel, progress), false};
+    if (recording.begin(header) == Recording::Begin::Failed && !mayRunUnrecorded) return {{}, recording.why()};
+    if (!recording.on()) return {executeDeletion(plan, backend, cancel, progress), {}};
     Execution out;
     const std::size_t total = plan.targets.size();
     out.results.reserve(total);
@@ -377,7 +377,7 @@ quint64 FileOperationService::planScoped(const QStringList& paths, const QString
         d->ready = std::move(scoped.plan); d->readyId = id;
         QVariantMap summary = d->summary(id, origin, *d->ready);
         summary.insert(scoped.companions);
-        if (scoped.unrecorded) summary.insert(QStringLiteral("unrecorded"), true);
+        mutation_journal::markUnrecorded(summary, scoped.unrecorded);
         d->readySummary = summary;
         emit planReady(id, summary);
     });
@@ -419,10 +419,10 @@ bool FileOperationService::confirm(quint64 id) {
     connect(watcher, &QFutureWatcher<Execution>::finished, this, [this, watcher, id, plan, summary] {
         auto [results, notRecorded] = watcher->result(); watcher->deleteLater();
         const bool newer = d->planningId || d->readyId;
-        if (notRecorded && newer) { // something newer was asked for meanwhile, so this one is over
+        if (!notRecorded.isEmpty() && newer) { // something newer was asked for meanwhile, so this one is over
             const std::string why = mutation_journal::unrecordedNotice().toStdString();
             for (const auto& target : plan->targets) results.push_back({target.path, DeleteOutcome::Cancelled, why});
-        } else if (notRecorded) {
+        } else if (!notRecorded.isEmpty()) {
             // Nothing was touched. Back to the confirmation once, which now says that this can't be recorded.
             d->executingId = 0;
             d->setBusy(false);
@@ -430,7 +430,7 @@ bool FileOperationService::confirm(quint64 id) {
             d->readySummary = summary;
             d->readySummary.insert(QStringLiteral("id"), d->readyId);
             d->readySummary.insert(QStringLiteral("replaces"), id);
-            d->readySummary.insert(QStringLiteral("unrecorded"), true);
+            mutation_journal::markUnrecorded(d->readySummary, notRecorded);
             emit planReady(d->readyId, d->readySummary);
             return;
         }

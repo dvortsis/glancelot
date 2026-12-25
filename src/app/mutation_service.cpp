@@ -314,7 +314,7 @@ quint64 MutationService::planRename(const QString& sourcePath, const QString& ne
     });
     watcher->setFuture(QtConcurrent::run(d->pool, [sourcePath, newName, scope = assets::detail::scopeFromName(scope), cancel = d->planStop.get_token()] {
         RenamePlan plan = buildRenamePlan(sourcePath, newName, scope, cancel);
-        if (plan.executable && !plan.cancelled && mutation_journal::cannotRecord()) plan.summary.insert(QStringLiteral("unrecorded"), true);
+        if (plan.executable && !plan.cancelled) mutation_journal::markUnrecorded(plan.summary, mutation_journal::cannotRecord());
         return plan;
     }));
     return id;
@@ -340,7 +340,7 @@ bool MutationService::confirmRename(quint64 id) {
             d->readyId = ++d->nextId;
             d->ready->summary.insert(QStringLiteral("id"), d->readyId);
             d->ready->summary.insert(QStringLiteral("replaces"), id);
-            d->ready->summary.insert(QStringLiteral("unrecorded"), true);
+            mutation_journal::markUnrecorded(d->ready->summary, result.value(QStringLiteral("unrecordedReason")).toString());
             emit renamePlanReady(d->readyId, d->ready->summary);
             return;
         }
@@ -423,7 +423,7 @@ bool recordOne(mutation_journal::Recording& recording, journal::ItemIntent inten
     header.itemCount = 1;
     header.totalPathBytes = mutation_journal::pathBytes(intent.source.path) + mutation_journal::pathBytes(intent.target) + mutation_journal::pathBytes(intent.backupPath);
     if (recording.begin(header) == Recording::Begin::Failed && journaling == Journaling::Required) {
-        result[QStringLiteral("unrecorded")] = true;
+        mutation_journal::markUnrecorded(result, recording.why());
         result[QStringLiteral("error")] = mutation_journal::unrecordedNotice();
         return false;
     }
