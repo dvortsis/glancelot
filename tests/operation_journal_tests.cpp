@@ -1789,7 +1789,8 @@ void OperationJournalTests::stillHeldOnlyLooks() {
         const OperationId id = journal->list().at(0).id;
         if (damaged) {
             QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
-            lines[1][10] = 'X';                                                   // the intent itself
+            QVERIFY(lines[1].contains("\"kind\""));
+            lines[1].replace("\"kind\"", "\"kinX\"");                             // the intent itself; its paths can still be made out
             QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n')));
         }
         const QString held = rig.file(".~gb0000000b.tmp"), media = rig.media();
