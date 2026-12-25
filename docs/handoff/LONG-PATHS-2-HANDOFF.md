@@ -3,7 +3,7 @@
 - **Branch:** `claude/long-paths-2`
 - **PR:** [dvortsis/glancelot#114](https://github.com/dvortsis/glancelot/pull/114), stacked on [#110](https://github.com/dvortsis/glancelot/pull/110)
 - **Exact base:** `4b0cb2a5da302056197a6cacf1bfd6e58ad26141` (the tip of #110), with `main` at `c24483a630931fa382208c3512e7c1d1549b88a4` merged in
-- **Code tip:** `7883fc13fddde08772c636492bb97f1a469ebc73`; the commit after it changes this handoff only
+- **Code tip:** `7883fc13fddde08772c636492bb97f1a469ebc73`, where the tests ran; after it only this handoff and one comment in `system_path.hpp` changed
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022, long path setting of the system on (read, never changed)
 
 ## What changed

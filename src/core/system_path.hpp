@@ -71,7 +71,7 @@ inline bool entryNeedsOtherForm(const std::filesystem::path& path) {
 }
 // For the commands that change files, which don't take very long paths: such a path stays as it is, and isn't found.
 inline std::filesystem::path commandPath(const std::filesystem::path& path) { return ambiguousName(path) ? systemPath(path) : path; }
-// From this length on the shell may delete an item for good instead of moving it to the Recycle Bin.
+// From this length on the commands that change files refuse a path. Ordinary calls and the shell do not handle it reliably.
 inline bool tooLongForCommands(const std::filesystem::path& path) { return path.native().size() >= 260; }
 #else
 inline const std::filesystem::path& systemPath(const std::filesystem::path& path) { return path; }
