@@ -151,7 +151,7 @@ struct Transfer {
 // Leftovers in the target folder, a day old, and a sweep that stops right before it removes the first one until it is told to go on. The state is
 // shared with the sweep's thread, which can outlive this.
 struct Sweeping {
-    struct Gate { QSemaphore reached, go, copyReached, copyGo; std::atomic<bool> holdCopy{false}; };
+    struct Gate { QSemaphore reached, go, copyReached, copyGo; std::atomic<bool> holdCopy{false}, slow{false}; };
     std::shared_ptr<Gate> gate = std::make_shared<Gate>();
     QString to;
     QStringList leftovers;
@@ -163,7 +163,11 @@ struct Sweeping {
         }
         copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
         copy_safety::setFaultHookForTesting([gate = gate](FaultPoint point, const QString&, qint64) {
-            if (point == FaultPoint::RemoveLeftover) { gate->reached.release(); gate->go.tryAcquire(1, 60000); }
+            if (point == FaultPoint::RemoveLeftover) {
+                gate->reached.release();
+                gate->go.tryAcquire(1, 60000);
+                if (gate->slow) QThread::msleep(300); // sleep-ok: a slow drive, so that closing has something to wait for
+            }
             if (point == FaultPoint::AfterChunk && gate->holdCopy.exchange(false)) { gate->copyReached.release(); gate->copyGo.tryAcquire(1, 60000); }
             return false;
         });
@@ -1297,7 +1301,10 @@ private slots:
         t->service.enqueueTransfer({files.at(0)}, sweep.to, CopyMoveService::TransferMode::Copy, CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
         QVERIFY(sweep.reached());
-        if (answers) sweep.release();
+        if (answers) {
+            sweep.gate->slow = true;
+            sweep.release();
+        }
         t.reset();
         QCOMPARE(copy_safety::sweepsPendingForTesting.load(), answers ? 0 : 1);
         if (!answers) {
@@ -1387,9 +1394,9 @@ private slots:
             Transfer t(rig);
             QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
         }
-        QCOMPARE(partials(), 1);
         other.kill();
         QVERIFY(other.waitForFinished(20000));
+        QCOMPARE(partials(), 1);                     // looked at now, since Windows would keep a deleted file until its last user ends
         Transfer t(rig);
         QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
         QCOMPARE(partials(), 0);                     // now it is one
