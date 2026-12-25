@@ -103,7 +103,8 @@ void readXmp(const Bytes& packet, Found& found) {
     }
 }
 // One EXIF or TIFF block. `whole` is false if the read limit cut it, and then what is out of reach is unknown, not damaged.
-void readTiff(Bytes tiff, bool whole, Found& found) {
+// `picture`: the block is the file itself, so its size tags are the picture's. Inside another format they are often out of date.
+void readTiff(Bytes tiff, bool whole, bool picture, Found& found) {
     if (tiff.startsWith("II*\0", 4)) tiff.little = true;
     else if (!tiff.startsWith("MM\0*", 4)) return;
     const auto outOfReach = [&] { found.damaged = found.damaged || whole; };
@@ -131,8 +132,8 @@ void readTiff(Bytes tiff, bool whole, Found& found) {
             if (!tiff.has(entry, 12)) { outOfReach(); break; }
             const auto tag = tiff.u16(entry);
             if (!inExif) {
-                if (tag == 0x0100) found.width = number(entry);
-                else if (tag == 0x0101) found.height = number(entry);
+                if (picture && tag == 0x0100) found.width = number(entry);
+                else if (picture && tag == 0x0101) found.height = number(entry);
                 else if (tag == 0x0112) found.orientation = int(number(entry));
                 else if (tag == 0x02BC) readXmp(value(entry, 1), found);
                 else if (tag == 0x4746 && tiff.u16(entry + 2) == 3) found.exifRating = ratingFrom(std::int16_t(tiff.u16(entry + 8)));
@@ -164,7 +165,7 @@ void readJpeg(const Bytes& file, qint64 fileSize, Found& found) {
         if (length < 2 || length > fileSize - at - 2) { found.damaged = true; return; }
         const bool whole = file.has(at + 2, length);
         const Bytes payload = file.part(at + 4, whole ? length - 2 : file.size - at - 4);
-        if (marker == 0xE1 && payload.startsWith("Exif\0\0", 6)) readTiff(payload.part(6, payload.size - 6), whole, found);
+        if (marker == 0xE1 && payload.startsWith("Exif\0\0", 6)) readTiff(payload.part(6, payload.size - 6), whole, false, found);
         else if (marker == 0xE1 && payload.startsWith("http://ns.adobe.com/xap/1.0/\0", 29)) readXmp(payload.part(29, payload.size - 29), found);
         else if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC && payload.has(0, 5)) {
             found.height = payload.number(1, 2, false); found.width = payload.number(3, 2, false);
@@ -185,7 +186,7 @@ void readPng(const Bytes& file, qint64 fileSize, Found& found) {
         if (metadata && length > fileSize - at) { found.damaged = true; return; }
         const Bytes payload = file.part(at, whole ? length : file.size - at);
         if (type.startsWith("IHDR", 4)) { found.width = payload.number(0, 4, false); found.height = payload.number(4, 4, false); }
-        else if (type.startsWith("eXIf", 4)) readTiff(payload, whole, found);
+        else if (type.startsWith("eXIf", 4)) readTiff(payload, whole, false, found);
         else if (type.startsWith("iTXt", 4) && payload.startsWith("XML:com.adobe.xmp\0\0", 19)) readXmp(payload, found); // uncompressed
         else if (type.startsWith("IEND", 4)) return;
         at += length + 4;
@@ -204,7 +205,7 @@ void readWebp(const Bytes& file, qint64 fileSize, Found& found) {
         else if (type.startsWith("VP8L", 4) && payload.has(0, 5) && !found.width) {
             const quint32 bits = payload.number(1, 4, true);
             found.width = (bits & 0x3FFF) + 1; found.height = ((bits >> 14) & 0x3FFF) + 1;
-        } else if (type.startsWith("EXIF", 4)) readTiff(payload.startsWith("Exif\0\0", 6) ? payload.part(6, payload.size - 6) : payload, whole, found);
+        } else if (type.startsWith("EXIF", 4)) readTiff(payload.startsWith("Exif\0\0", 6) ? payload.part(6, payload.size - 6) : payload, whole, false, found);
         else if (type.startsWith("XMP ", 4)) readXmp(payload, found);
         at += length + length % 2;
     }
@@ -217,7 +218,7 @@ MetaKeys parseHeader(const QByteArray& header, qint64 fileSize, bool raw) {
     else if (file.startsWith("\x89PNG\r\n\x1A\n", 8)) readPng(file, fileSize, found);
     else if (file.startsWith("RIFF", 4) && file.part(8, 4).startsWith("WEBP", 4)) readWebp(file, fileSize, found);
     else if (file.startsWith("II*\0", 4) || file.startsWith("MM\0*", 4)) {
-        readTiff(file, header.size() == fileSize, found);
+        readTiff(file, header.size() == fileSize, true, found);
         if (raw) { // the main directory of a RAW file often describes a small preview
             const QSize photo = detail::rawPhotoSize(header);
             found.width = photo.isValid() ? photo.width() : 0; found.height = photo.isValid() ? photo.height() : 0;

@@ -114,6 +114,15 @@ private slots:
         Exif png = dated; png.orientation = 6;
         row("PNG with eXIf and XMP", QByteArray("\x89PNG\r\n\x1A\n", 8) + chunk("IHDR", ihdr.out + QByteArray("\x08\2\0\0\0", 5)) + chunk("eXIf", tiffBlock(png))
             + chunk("iTXt", QByteArray("XML:com.adobe.xmp\0\0\0\0\0", 22) + "<x xmp:Rating=\"5\"/>"), ready, at, turned, 5);
+        // An editor resized these and left the camera's numbers in EXIF.
+        const QByteArray old = tiffBlock(dated, QSize(6000, 4000));
+        row("PNG with an old size in EXIF", QByteArray("\x89PNG\r\n\x1A\n", 8) + chunk("IHDR", ihdr.out + QByteArray("\x08\2\0\0\0", 5)) + chunk("eXIf", old), ready, at, size);
+        const auto part = [](const QByteArray& type, const QByteArray& data) { Writer w; w.number(quint32(data.size()), 4); return type + w.out + data + QByteArray(data.size() % 2, '\0'); };
+        Writer canvas; canvas.number(8, 4); canvas.number(399, 3); canvas.number(299, 3);
+        const QByteArray webp = "WEBP" + part("VP8X", canvas.out) + part("EXIF", old);
+        Writer riff; riff.number(quint32(webp.size()), 4);
+        row("WebP with an old size in EXIF", "RIFF" + riff.out + webp, ready, at, size);
+        row("JPEG with an old size in EXIF, the frame past the limit", jpeg(size, segment(0xE1, QByteArray("Exif\0\0", 6) + old) + segment(0xE2, QByteArray(40 * 1024, 'x')) + segment(0xE2, QByteArray(40 * 1024, 'x'))), ready, at);
         // Damage: nothing from such a file is trusted.
         const QByteArray good = jpeg(size, exifSegment(dated));
         row("a truncated APP1", good.left(60), MetaState::Failed);
