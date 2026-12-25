@@ -101,3 +101,31 @@ Smallest fix, which also covers L1: a boolean `suite` input for `workflow_dispat
 
 - A real ready, Sunday or `hosted=true` run of the new workflows: no run was started for this review.
 - The minutes in the decision record. The run counts and averages do add up to its 91 %.
+
+## Round 2
+
+**Verdict: APPROVED** at `6590810123e6cc449038b5b84ebb906ae4e4040b`. Only `0f11a152..65908101` was reviewed. M2, L1, L2 and L3 are fixed, and `converted_to_draft` is in. The lead takes M1 in the next queue update, and the merge order is settled, because this lands inside PR 102's batch.
+
+The conditions, the job name, the concurrency group and the fuzz step were read from the new `build.yml` and evaluated or run for each event:
+
+| Event | `core` | `viewer`, `linux-viewer` | `fuzz-smoke` | Last job | Group |
+| --- | --- | --- | --- | --- | --- |
+| Push to `main` | runs | skipped | skipped | `ci-ok` | branch |
+| Sunday | runs | run | skipped | `ci-ok` | its own |
+| Draft, `converted_to_draft` included | runs | skipped | if the parser changed | `ci-ok` | PR number, cancels the running run |
+| Ready | runs | run | if the parser changed | `ci-ok` | PR number, cancels the running run |
+| Manual | skipped | skipped | runs (long) | `no-merge-check`, skipped | its own |
+| Manual, `suite=true` | runs | run | skipped | `no-merge-check`, skipped | its own |
+
+- **Manual run without `suite`:** the same as before, so the release step in `docs/RELEASING.md` still holds.
+- **`inputs.suite` on other events:** empty, so it changes nothing.
+- **Return to draft:** the new run cancels the long jobs, and `ci-ok` is red for a pull request with code. One with only documents stays green, as the decision record now says.
+- **Decide step:** unchanged, byte for byte. The round 1 cases and the 2,800-input sweep gave the same results: no draft with code is green.
+- **Texts:** the changed sentences in AGENTS.md and the decision record are true.
+
+Two notes, not blocking:
+
+- In AGENTS.md, the new sentence about a fresh result on `main` stands between "First rerun the failed jobs" and "If it stays red", so "it" can be read as `main`. Move it to the end of the paragraph.
+- A `suite=true` run started on a pull request's branch adds its own `linux-viewer` result to that head, and `scripts/lead-merge.ps1` reads the newest. The result is a true one for that head, and `ci-ok` is still needed, so nothing gets weaker. Start it on `main` only, as the documents say.
+
+**Not verified:** no real `suite=true` or `converted_to_draft` run was started. The head has no run of its own (`[skip ci]`), so the batch's run is the first real one.
