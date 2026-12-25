@@ -1,0 +1,142 @@
+********* Start testing of FormatGapsTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : FormatGapsTests::initTestCase()
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(1, MM, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(1, MM, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(1, II, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(1, II, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(2, MM, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(2, MM, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(2, II, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(2, II, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(3, MM, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(3, MM, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(3, II, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(3, II, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(4, MM, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(4, MM, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(4, II, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(4, II, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(5, MM, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(5, MM, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(5, II, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(5, II, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(6, MM, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(6, MM, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(6, II, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(6, II, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(7, MM, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(7, MM, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(7, II, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(7, II, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(8, MM, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(8, MM, in front of the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(8, II, behind the pixels)
+PASS   : FormatGapsTests::pngIsTurnedAsTheStandardSays(8, II, in front of the pixels)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(1) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(1)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(2) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(2)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(3) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(3)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(4) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(4)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(5) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(5)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(6) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(6)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(7) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(7)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(8) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(8)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(0) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(0)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(9) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(9)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(another type) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(another type)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(two values) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(two values)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(no entries) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(no entries)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(in the second directory) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(in the second directory)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(in both directories) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(in both directories)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(cut off in the entry) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(cut off in the entry)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(cut off behind the entry) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(cut off behind the entry)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(more entries than there are) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(more entries than there are)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(directory past the end) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(directory past the end)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(directory in the header) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(directory in the header)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(no header) qt.gui.imageio: libpng warning: eXIf: invalid
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(no header) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(no header)
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(empty) qt.gui.imageio: libpng warning: eXIf: too short
+QINFO  : FormatGapsTests::pngIsReadAsJpegIs(empty) qt.gui.imageio: libpng warning: eXIf: invalid
+PASS   : FormatGapsTests::pngIsReadAsJpegIs(empty)
+PASS   : FormatGapsTests::longPngIsTurned()
+QINFO  : FormatGapsTests::pngIsTurnedOnce() qt.gui.imageio: libpng warning: eXIf: duplicate
+PASS   : FormatGapsTests::pngIsTurnedOnce()
+PASS   : FormatGapsTests::infoSaysHowThePngIsTurned()
+PASS   : FormatGapsTests::everyKindOfPngIsTurned(black and white)
+PASS   : FormatGapsTests::everyKindOfPngIsTurned(palette)
+PASS   : FormatGapsTests::everyKindOfPngIsTurned(grey)
+PASS   : FormatGapsTests::everyKindOfPngIsTurned(grey, 16 bits)
+PASS   : FormatGapsTests::everyKindOfPngIsTurned(alpha)
+PASS   : FormatGapsTests::everyKindOfPngIsTurned(colour, 16 bits)
+PASS   : FormatGapsTests::turnedPngIsScaledFirst()
+PASS   : FormatGapsTests::topRowFirst(1 bit)
+PASS   : FormatGapsTests::topRowFirst(8 bits)
+PASS   : FormatGapsTests::topRowFirst(24 bits)
+PASS   : FormatGapsTests::topRowFirst(one row)
+PASS   : FormatGapsTests::topRowFirst(many rows)
+PASS   : FormatGapsTests::topRowFirstCutOff()
+PASS   : FormatGapsTests::heightsOutOfRange(lowest number)
+PASS   : FormatGapsTests::heightsOutOfRange(next number)
+PASS   : FormatGapsTests::heightsOutOfRange(too high)
+PASS   : FormatGapsTests::inkIsScaled()
+PASS   : FormatGapsTests::inkIsTurned()
+QWARN  : FormatGapsTests::inkWithAnotherProfile() qt.gui.icc: Failed ICC signature test
+PASS   : FormatGapsTests::inkWithAnotherProfile()
+PASS   : FormatGapsTests::inkOnALatePage()
+PASS   : FormatGapsTests::tiffRowsHoldEveryColour()
+PASS   : FormatGapsTests::sixteenBitColourIsRead(kind 2, II, TIFF)
+PASS   : FormatGapsTests::sixteenBitColourIsRead(kind 2, II, BigTIFF)
+PASS   : FormatGapsTests::sixteenBitColourIsRead(kind 2, MM, TIFF)
+PASS   : FormatGapsTests::sixteenBitColourIsRead(kind 2, MM, BigTIFF)
+QWARN  : FormatGapsTests::sixteenBitColourIsRead(kind 3, II, TIFF) qt.imageformats.tiff: "Sum of Photometric type-related color channels and ExtraSamples doesn't match SamplesPerPixel. Defining non-color channels as ExtraSamples."
+PASS   : FormatGapsTests::sixteenBitColourIsRead(kind 3, II, TIFF)
+QWARN  : FormatGapsTests::sixteenBitColourIsRead(kind 3, II, BigTIFF) qt.imageformats.tiff: "Sum of Photometric type-related color channels and ExtraSamples doesn't match SamplesPerPixel. Defining non-color channels as ExtraSamples."
+PASS   : FormatGapsTests::sixteenBitColourIsRead(kind 3, II, BigTIFF)
+QWARN  : FormatGapsTests::sixteenBitColourIsRead(kind 3, MM, TIFF) qt.imageformats.tiff: "Sum of Photometric type-related color channels and ExtraSamples doesn't match SamplesPerPixel. Defining non-color channels as ExtraSamples."
+PASS   : FormatGapsTests::sixteenBitColourIsRead(kind 3, MM, TIFF)
+QWARN  : FormatGapsTests::sixteenBitColourIsRead(kind 3, MM, BigTIFF) qt.imageformats.tiff: "Sum of Photometric type-related color channels and ExtraSamples doesn't match SamplesPerPixel. Defining non-color channels as ExtraSamples."
+PASS   : FormatGapsTests::sixteenBitColourIsRead(kind 3, MM, BigTIFF)
+PASS   : FormatGapsTests::adobeMarkerIsFound(nothing)
+QWARN  : FormatGapsTests::adobeMarkerIsFound(zero bytes) qt.gui.imageio.jpeg: Corrupt JPEG data: 3 extraneous bytes before marker 0xee
+QWARN  : FormatGapsTests::adobeMarkerIsFound(zero bytes) qt.gui.imageio.jpeg: Corrupt JPEG data: 3 extraneous bytes before marker 0xec
+PASS   : FormatGapsTests::adobeMarkerIsFound(zero bytes)
+PASS   : FormatGapsTests::adobeMarkerIsFound(FF bytes)
+QWARN  : FormatGapsTests::adobeMarkerIsFound(FF 00) qt.gui.imageio.jpeg: Corrupt JPEG data: 2 extraneous bytes before marker 0xee
+QWARN  : FormatGapsTests::adobeMarkerIsFound(FF 00) qt.gui.imageio.jpeg: Corrupt JPEG data: 2 extraneous bytes before marker 0xec
+PASS   : FormatGapsTests::adobeMarkerIsFound(FF 00)
+QWARN  : FormatGapsTests::adobeMarkerIsFound(many bytes) qt.gui.imageio.jpeg: Corrupt JPEG data: 3000 extraneous bytes before marker 0xee
+QWARN  : FormatGapsTests::adobeMarkerIsFound(many bytes) qt.gui.imageio.jpeg: Corrupt JPEG data: 3000 extraneous bytes before marker 0xec
+PASS   : FormatGapsTests::adobeMarkerIsFound(many bytes)
+QWARN  : FormatGapsTests::adobeMarkerIsFound(another segment) qt.gui.imageio.jpeg: Corrupt JPEG data: 2 extraneous bytes before marker 0xee
+QWARN  : FormatGapsTests::adobeMarkerIsFound(another segment) qt.gui.imageio.jpeg: Corrupt JPEG data: 2 extraneous bytes before marker 0xec
+PASS   : FormatGapsTests::adobeMarkerIsFound(another segment)
+PASS   : FormatGapsTests::adobeMarkerIsFound(a segment without a length)
+PASS   : FormatGapsTests::repeatedEntryGivesOnePicture()
+PASS   : FormatGapsTests::tilesStartEmpty()
+PASS   : FormatGapsTests::greyTilesStartEmpty()
+PASS   : FormatGapsTests::paletteIsScaledInColour()
+PASS   : FormatGapsTests::damagedFilesAreAnswered()
+PASS   : FormatGapsTests::cleanupTestCase()
+Totals: 100 passed, 0 failed, 0 skipped, 0 blacklisted, 767ms
+********* Finished testing of FormatGapsTests *********

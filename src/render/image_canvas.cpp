@@ -32,7 +32,11 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
     std::unique_ptr<QRhiGraphicsPipeline> pipeline;
     QRhi* device{};
-    QImage image;
+    // What is drawn. While a better tier of the same picture is there but the view has no use for its detail, the texture of
+    // the lower one stays: nothing on screen changes when the full photo arrives, and nothing large is uploaded for it.
+    glancelot::PhotoImage image;
+    glancelot::PhotoImage better;        // set: `image` gave up its pixels and only its texture is left
+    QSize source;                        // the photo's size, which every position is in
     QImage colorLut;
     bool colorUpload{true};
     qint64 imageKey{};
@@ -48,8 +52,50 @@ class ImageRenderer final : public QQuickRhiItemRenderer {
     int rotation{};
     QPointer<ImageCanvas> owner;
     QString error;
+    bool canDraw(const glancelot::PhotoImage& photo) const {
+        const int limit=rhi()->resourceLimit(QRhi::TextureSizeMax);
+        return photo.pixels.format()==QImage::Format_RGBA8888 && photo.sizeInBytes()<=textureBudget
+            && photo.pixels.width()<=limit && photo.pixels.height()<=limit;
+    }
     void releaseTexture() {
         texture.reset();if(admission&&reservedBytes)admission->release(reservedBytes);reservedBytes=0;
+    }
+    // Puts a texture for the better tier in place of the one on screen. Without room for it, the one on screen stays.
+    bool takeBetter() {
+        if (!admission) return false;
+        const qint64 bytes=better.sizeInBytes(), before=reservedBytes;
+        const auto admit=[&](qint64 wanted,qint64 instead) {   // together they may be too much, one after the other not
+            if (admission->reserve(wanted,aggregateBudget)) { admission->release(instead); return true; }
+            admission->release(instead);
+            return admission->reserve(wanted,aggregateBudget);
+        };
+        std::unique_ptr<QRhiTexture> next;
+        if (admit(bytes,before)) {
+            next.reset(rhi()->newTexture(QRhiTexture::RGBA8,better.pixels.size()));
+#ifdef GLANCELOT_CANVAS_TESTING
+            const bool refused=ImageCanvas::testRefuseTextures;
+#else
+            constexpr bool refused=false;
+#endif
+            if (!refused && next->create()) {
+                pipeline.reset(); bindings.reset(); texture=std::move(next); reservedBytes=bytes;
+                image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0;
+                return true;
+            }
+            admission->release(bytes);
+        }
+        if (!admission->reserve(before,aggregateBudget)) { reservedBytes=0; texture.reset(); }   // someone else was faster
+        return false;
+    }
+    void retryLater() {
+        const auto target=owner;
+        const auto token=admission;
+        if(target&&token&&retryCount++<10&&token->beginRetry())QMetaObject::invokeMethod(target,[target,token]{
+            if(!target){token->endRetry();return;}
+            // One bounded retry per admission owner. A blocked migration reports a recoverable
+            // error instead of scheduling a permanent 60 Hz polling loop.
+            QTimer::singleShot(100,target,[target,token]{token->endRetry();if(target)target->update();});
+        },Qt::QueuedConnection);
     }
     void fail(const QString& message) {
         if (error == message) return;
@@ -71,7 +117,12 @@ protected:
         if(admission && admission!=item->m_gpuAdmission)releaseTexture();
         admission=item->m_gpuAdmission;aggregateBudget=item->m_aggregateTextureBudget;
         owner=item;
-        if (image.cacheKey()!=item->m_image.cacheKey()) { image=item->m_image; upload=true; retryCount=0; }
+        const auto& next=item->m_photo;
+        if (next.cacheKey()!=(better.isNull()?image:better).cacheKey()) {
+            if (better.isNull() && texture && !upload && next.refines(image)) { better=next; image=glancelot::PhotoImage(); retryCount=0; }
+            else { image=next; better=glancelot::PhotoImage(); upload=true; retryCount=0; }
+        }
+        source=next.size();
         if (colorLut.cacheKey()!=item->m_outputColorLut.cacheKey()) {
             colorLut=item->m_outputColorLut; colorUpload=true;
             const QSize required=colorLut.isNull()?QSize(1,1):colorLut.size();
@@ -93,10 +144,15 @@ protected:
         // CPU command submission only: GPU completion/display presentation need platform qualification.
         glancelot::perf::ScopedSpan submission(glancelot::perf::Stage::Present,std::uint64_t(image.cacheKey()));
         QRhiResourceUpdateBatch* updates=rhi()->nextResourceUpdateBatch();
-        bool drawable=!image.isNull();
-        if (drawable && (image.format()!=QImage::Format_RGBA8888 || image.sizeInBytes()>textureBudget
-            || image.width()>rhi()->resourceLimit(QRhi::TextureSizeMax)
-            || image.height()>rhi()->resourceLimit(QRhi::TextureSizeMax))) {
+        if (!better.isNull()) {
+            // The view shows more pixels than the texture has, or the texture is gone: take the better tier, if it can be drawn.
+            const bool wanted=!texture || zoom*source.width()>texture->pixelSize().width()+.5 || zoom*source.height()>texture->pixelSize().height()+.5;
+            if (texture && wanted && canDraw(better) && !takeBetter()) retryLater();
+            if (!better.isNull() && !texture) { image=better; better=glancelot::PhotoImage(); upload=true; retryCount=0; }
+        }
+        const bool keepsTexture=!better.isNull();
+        bool drawable=keepsTexture || !image.isNull();
+        if (drawable && !keepsTexture && !canDraw(image)) {
             fail(QStringLiteral("Image exceeds this canvas's GPU limits or has an unsupported pixel format."));
             drawable=false;
         }
@@ -104,22 +160,15 @@ protected:
             // Do not retain a previous selection's VRAM when the selection is empty or rejected.
             pipeline.reset(); bindings.reset(); releaseTexture(); imageKey=0;
         }
-        if (drawable && (!texture || texture->pixelSize()!=image.size())) {
+        if (drawable && !keepsTexture && (!texture || texture->pixelSize()!=image.pixels.size())) {
             pipeline.reset(); bindings.reset(); releaseTexture();
             // Admission precedes allocation; at most one 256 MiB texture and its upload staging.
             if(!admission||!admission->reserve(image.sizeInBytes(),aggregateBudget)) {
                 drawable=false;
                 if(retryCount==10)fail(QStringLiteral("Waiting for the previous window to release image textures. Resize or recover the pane to retry."));
-                const auto target=owner;
-                const auto token=admission;
-                if(target&&token&&retryCount++<10&&token->beginRetry())QMetaObject::invokeMethod(target,[target,token]{
-                    if(!target){token->endRetry();return;}
-                    // One bounded retry per admission owner. A blocked migration reports a recoverable
-                    // error instead of scheduling a permanent 60 Hz polling loop.
-                    QTimer::singleShot(100,target,[target,token]{token->endRetry();if(target)target->update();});
-                },Qt::QueuedConnection);
+                retryLater();
             } else {
-                retryCount=0;reservedBytes=image.sizeInBytes();texture.reset(rhi()->newTexture(QRhiTexture::RGBA8,image.size()));
+                retryCount=0;reservedBytes=image.sizeInBytes();texture.reset(rhi()->newTexture(QRhiTexture::RGBA8,image.pixels.size()));
                 if (!texture->create()) { releaseTexture(); drawable=false; fail(QStringLiteral("GPU texture allocation failed.")); }
             }
             upload=true;
@@ -180,10 +229,10 @@ protected:
                 constexpr float data[]={-.5f,-.5f,0,0, .5f,-.5f,1,0, -.5f,.5f,0,1, .5f,.5f,1,1};
                 updates->uploadStaticBuffer(vertices.get(),data); vertexUpload=false;
             }
-            if (upload || imageKey!=image.cacheKey()) {
+            if (!keepsTexture && (upload || imageKey!=image.cacheKey())) {
                 glancelot::perf::ScopedSpan uploadTiming(glancelot::perf::Stage::Upload,std::uint64_t(image.cacheKey()));
                 uploadTiming.setBytes(std::uint64_t(image.sizeInBytes()));
-                updates->uploadTexture(texture.get(),image);
+                updates->uploadTexture(texture.get(),image.pixels);
                 upload=false; imageKey=image.cacheKey();
             }
             // Project in actual target pixels: fractional OS scale must not turn a
@@ -194,8 +243,8 @@ protected:
             qreal cx=target.width()/2.0+pan.x()*dpr;
             qreal cy=target.height()/2.0+pan.y()*dpr;
             if (std::abs(zoom-1.0)<1e-8) {
-                const qreal iw=rotation%180?image.height():image.width();
-                const qreal ih=rotation%180?image.width():image.height();
+                const qreal iw=rotation%180?source.height():source.width();
+                const qreal ih=rotation%180?source.width():source.height();
                 // Pixel-align odd-size images too; linear sampling at half-pixel
                 // edges would blur an otherwise correctly scaled inspection view.
                 cx=std::round(cx-iw/2)+iw/2;
@@ -204,7 +253,7 @@ protected:
             QMatrix4x4 model;
             model.translate(float(cx),float(cy));
             model.rotate(float(rotation),0,0,1);
-            model.scale(float(image.width()*zoom),float(image.height()*zoom));
+            model.scale(float(source.width()*zoom),float(source.height()*zoom));
             const auto matrix=rhi()->clipSpaceCorrMatrix()*projection*model;
             float data[24]{};
             std::memcpy(data,matrix.constData(),64);
@@ -243,6 +292,7 @@ ImageCanvas::ImageCanvas(QQuickItem* parent):QQuickRhiItem(parent) {
         watchVisibility(current);
     });
     connect(this,&QQuickRhiItem::effectiveColorBufferSizeChanged,this,[this] { refreshFit(); });
+    connect(this,&ImageCanvas::viewChanged,this,&ImageCanvas::askForDetail);
 }
 void ImageCanvas::setReleaseWhenHidden(bool value) {
     if (m_releaseWhenHidden==value) return;
@@ -272,12 +322,25 @@ void ImageCanvas::watchVisibility(QQuickWindow* current) {
 }
 QQuickRhiItemRenderer* ImageCanvas::createRenderer() { return new ImageRenderer; }
 qreal ImageCanvas::dpr() const { return window()?window()->effectiveDevicePixelRatio():1; }
-void ImageCanvas::setImage(const QImage& value) {
-    if (value.cacheKey()==m_image.cacheKey()) return;
+void ImageCanvas::setImageValue(const QVariant& value) {
+    if (value.metaType()==QMetaType::fromType<glancelot::PhotoImage>()) setPhoto(value.value<glancelot::PhotoImage>());
+    else setPhoto(value.value<QImage>());
+}
+void ImageCanvas::askForDetail() {
+    const auto ask=m_photo.moreDetail; // a copy: the answer may be another photo
+    if (ask && m_zoom*sourceSize().width()>m_photo.pixels.width()+.5) ask();
+}
+void ImageCanvas::setPhoto(const glancelot::PhotoImage& value) {
+    if (value.cacheKey()==m_photo.cacheKey()) return;
+    if (value.samePhoto(m_photo)) {
+        m_photo=value; reportRendererError({});
+        emit imageChanged(); update();
+        return;
+    }
     // F037 zoom lock: a manually zoomed view keeps its magnification on the next photo (centred, upright).
-    const bool keepZoom=m_zoomLock && !m_image.isNull() && !value.isNull() && m_fitMode.isEmpty() && !m_loupe;
+    const bool keepZoom=m_zoomLock && !m_photo.isNull() && !value.isNull() && m_fitMode.isEmpty() && !m_loupe;
     const qreal lockedZoom=m_zoom;
-    endLoupe(); m_image=value; m_rotation=0; m_pan={}; m_fitMode="shrink";
+    endLoupe(); m_photo=value; m_rotation=0; m_pan={}; m_fitMode="shrink";
     reportRendererError({}); refreshFit();
     if (keepZoom) { m_zoom=lockedZoom; m_fitMode.clear(); emit viewChanged(); }
     emit imageChanged(); update();
@@ -285,23 +348,23 @@ void ImageCanvas::setImage(const QImage& value) {
 void ImageCanvas::setZoomLock(bool value) { if (m_zoomLock==value) return; m_zoomLock=value; emit zoomLockChanged(); }
 // Preset magnification about the view centre; 1 is physical 1:1.
 void ImageCanvas::zoomTo(qreal scale) {
-    if (m_image.isNull() || !std::isfinite(scale) || scale<=0) return;
+    if (m_photo.isNull() || !std::isfinite(scale) || scale<=0) return;
     endLoupe(); zoomAt(scale/m_zoom,width()/2,height()/2);
 }
 // The part of the image the view shows, in source pixels (unrotated image space), clamped to the image.
 QRectF ImageCanvas::visibleImageRect() const {
-    if (m_image.isNull()) return {};
+    if (m_photo.isNull()) return {};
     const QPointF a=imagePointAt(0,0), b=imagePointAt(width(),0), c=imagePointAt(0,height()), d=imagePointAt(width(),height());
     const qreal left=std::min({a.x(),b.x(),c.x(),d.x()}), right=std::max({a.x(),b.x(),c.x(),d.x()});
     const qreal top=std::min({a.y(),b.y(),c.y(),d.y()}), bottom=std::max({a.y(),b.y(),c.y(),d.y()});
-    return QRectF(QPointF(left,top),QPointF(right,bottom)).intersected(QRectF(QPointF(0,0),QSizeF(m_image.size())));
+    return QRectF(QPointF(left,top),QPointF(right,bottom)).intersected(QRectF(QPointF(0,0),QSizeF(sourceSize())));
 }
 // Navigator: puts source point (x, y) at the view centre.
 void ImageCanvas::centerOn(qreal x,qreal y) {
-    if (m_image.isNull() || !std::isfinite(x) || !std::isfinite(y)) return;
+    if (m_photo.isNull() || !std::isfinite(x) || !std::isfinite(y)) return;
     endLoupe();
     const qreal radians=qDegreesToRadians(qreal(m_rotation));
-    const qreal dx=x-m_image.width()/2.0, dy=y-m_image.height()/2.0;
+    const qreal dx=x-sourceSize().width()/2.0, dy=y-sourceSize().height()/2.0;
     const qreal px=std::cos(radians)*dx-std::sin(radians)*dy, py=std::sin(radians)*dx+std::cos(radians)*dy;
     m_pan=QPointF(-px,-py)*(m_zoom/dpr()); m_fitMode.clear(); emit viewChanged(); update();
 }
@@ -330,10 +393,10 @@ void ImageCanvas::refreshFit() {
     const qreal currentDpr=dpr();
     if (m_fitMode.isEmpty() && currentDpr>0) m_pan*=m_lastDpr/currentDpr;
     m_lastDpr=currentDpr;
-    if (!m_image.isNull() && !m_fitMode.isEmpty() && width()>0 && height()>0) {
+    if (!m_photo.isNull() && !m_fitMode.isEmpty() && width()>0 && height()>0) {
         const bool quarter=m_rotation%180!=0;
-        const qreal iw=quarter?m_image.height():m_image.width();
-        const qreal ih=quarter?m_image.width():m_image.height();
+        const qreal iw=quarter?sourceSize().height():sourceSize().width();
+        const qreal ih=quarter?sourceSize().width():sourceSize().height();
         const qreal x=width()*dpr()/iw, y=height()*dpr()/ih;
         if (m_fitMode=="actual") m_zoom=1;
         else if (m_fitMode=="width") m_zoom=x;
@@ -351,7 +414,7 @@ void ImageCanvas::fit(const QString& mode) {
 }
 void ImageCanvas::actualSize() { endLoupe(); m_fitMode="actual"; refreshFit(); }
 void ImageCanvas::zoomAt(qreal factor,qreal x,qreal y) {
-    if (m_image.isNull() || !std::isfinite(factor) || factor<=0 || !std::isfinite(x) || !std::isfinite(y)) return;
+    if (m_photo.isNull() || !std::isfinite(factor) || factor<=0 || !std::isfinite(x) || !std::isfinite(y)) return;
     const qreal target=std::clamp(m_zoom*factor,qreal(.001),qreal(64));
     const qreal ratio=target/m_zoom;
     const QPointF anchor(x-width()/2,y-height()/2);
@@ -359,19 +422,19 @@ void ImageCanvas::zoomAt(qreal factor,qreal x,qreal y) {
     m_zoom=target; m_fitMode.clear(); emit viewChanged(); update();
 }
 QPointF ImageCanvas::imagePointAt(qreal x,qreal y) const {
-    if (m_image.isNull()) return {};
+    if (m_photo.isNull()) return {};
     const QPointF p=(QPointF(x-width()/2,y-height()/2)-m_pan)*(dpr()/m_zoom);
     const qreal radians=qDegreesToRadians(qreal(m_rotation));
-    return {std::cos(radians)*p.x()+std::sin(radians)*p.y()+m_image.width()/2.0,
-            -std::sin(radians)*p.x()+std::cos(radians)*p.y()+m_image.height()/2.0};
+    return {std::cos(radians)*p.x()+std::sin(radians)*p.y()+sourceSize().width()/2.0,
+            -std::sin(radians)*p.x()+std::cos(radians)*p.y()+sourceSize().height()/2.0};
 }
 void ImageCanvas::panBy(qreal dx,qreal dy) {
-    if (m_image.isNull() || !std::isfinite(dx) || !std::isfinite(dy)) return;
+    if (m_photo.isNull() || !std::isfinite(dx) || !std::isfinite(dy)) return;
     m_pan+=QPointF(dx,dy); m_fitMode.clear(); emit viewChanged(); update();
 }
 QVariantMap ImageCanvas::viewState() const {
     const auto center=imagePointAt(width()/2, height()/2);
-    return {{"fit",m_fitMode},{"zoom",m_zoom},{"centerX",center.x()},{"centerY",center.y()},{"sourceWidth",m_image.width()},{"sourceHeight",m_image.height()},{"rotation",m_rotation}};
+    return {{"fit",m_fitMode},{"zoom",m_zoom},{"centerX",center.x()},{"centerY",center.y()},{"sourceWidth",sourceSize().width()},{"sourceHeight",sourceSize().height()},{"rotation",m_rotation}};
 }
 void ImageCanvas::setViewState(const QVariantMap& state) {
     if(state.contains("rotation")) {
@@ -388,10 +451,10 @@ void ImageCanvas::setViewState(const QVariantMap& state) {
     const qreal z=state.value("zoom").toDouble(&okZ);
     qreal x=state.value("centerX").toDouble(&okX), y=state.value("centerY").toDouble(&okY);
     const int sourceWidth=state.value("sourceWidth").toInt(),sourceHeight=state.value("sourceHeight").toInt();
-    if(sourceWidth>0 && sourceHeight>0 && !m_image.isNull()) { x*=qreal(m_image.width())/sourceWidth; y*=qreal(m_image.height())/sourceHeight; }
+    if(sourceWidth>0 && sourceHeight>0 && !m_photo.isNull()) { x*=qreal(sourceSize().width())/sourceWidth; y*=qreal(sourceSize().height())/sourceHeight; }
     if (!okZ || !okX || !okY || !std::isfinite(z) || z<.001 || z>64 || !std::isfinite(x) || !std::isfinite(y) || std::abs(x)>1e9 || std::abs(y)>1e9) return;
     m_rotation=rotation;endLoupe(); m_zoom=z; m_fitMode.clear(); m_lastDpr=dpr();
-    const QPointF centered(x-m_image.width()/2.0,y-m_image.height()/2.0);
+    const QPointF centered(x-sourceSize().width()/2.0,y-sourceSize().height()/2.0);
     const qreal radians=qDegreesToRadians(qreal(m_rotation));
     m_pan=-QPointF(std::cos(radians)*centered.x()-std::sin(radians)*centered.y(),std::sin(radians)*centered.x()+std::cos(radians)*centered.y())*(z/dpr());
     emit viewChanged(); update();
@@ -406,7 +469,7 @@ void ImageCanvas::rotateClockwise() {
     if (!m_fitMode.isEmpty()) refreshFit(); else { emit viewChanged(); update(); }
 }
 void ImageCanvas::beginLoupe(qreal x,qreal y) {
-    if (m_loupe || m_image.isNull()) return;
+    if (m_loupe || m_photo.isNull()) return;
     m_savedZoom=m_zoom; m_savedPan=m_pan; m_savedFit=m_fitMode; m_loupe=true;
     zoomAt(std::max(qreal(1),m_zoom)/m_zoom,x,y);
     emit loupeChanged();
@@ -420,7 +483,7 @@ void ImageCanvas::endLoupe() {
 // INPUT-02 hold: exactly 1:1 around (x,y) until the key is released. The window filter sees the release wherever focus sits
 // (a shortcut consumes the press, never the release); a deactivated window restores too. Auto-repeat releases are ignored.
 void ImageCanvas::beginHold(qreal x,qreal y,const QString& sequence) {
-    if (m_loupe || m_image.isNull()) return;
+    if (m_loupe || m_photo.isNull()) return;
     const auto parsed=QKeySequence::fromString(sequence,QKeySequence::PortableText);
     m_savedZoom=m_zoom; m_savedPan=m_pan; m_savedFit=m_fitMode; m_loupe=true;
     zoomAt(1/m_zoom,x,y);

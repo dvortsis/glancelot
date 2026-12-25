@@ -1,0 +1,147 @@
+********* Start testing of B1FollowupOpenedUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : B1FollowupOpenedUiTests::initTestCase()
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) QFontDatabase: Cannot find font directory C:/actions-runner-glancelot/_work/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) No QRhi found for window 0x18e777a3d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) No QRhi found for window 0x18e777a3d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) No QRhi found for window 0x18e777a3d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) No QRhi found for window 0x18e777a3d60, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder) No QRhi found for window 0x18e777a3d60, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) No QRhi found for window 0x18e7ba6c290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) No QRhi found for window 0x18e7ba6c290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) No QRhi found for window 0x18e7ba6c290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) No QRhi found for window 0x18e7ba6c290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo) No QRhi found for window 0x18e7ba6c290, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same folder, from a photo)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo) No QRhi found for window 0x18e7ba6c190, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo) No QRhi found for window 0x18e7ba6c190, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo) No QRhi found for window 0x18e7ba6c190, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, same photo)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder) No QRhi found for window 0x18e7ba6c690, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder) No QRhi found for window 0x18e7ba6c690, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder) No QRhi found for window 0x18e7ba6c690, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder) No QRhi found for window 0x18e7ba6c690, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder) No QRhi found for window 0x18e7ba6c690, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone) No QRhi found for window 0x18e7ba6e290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone) No QRhi found for window 0x18e7ba6e290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone) No QRhi found for window 0x18e7ba6e290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone) No QRhi found for window 0x18e7ba6e290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone) No QRhi found for window 0x18e7ba6e290, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(tab, other folder, its photo gone)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab) No QRhi found for window 0x18e7ba6c890, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab) No QRhi found for window 0x18e7ba6c890, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab) No QRhi found for window 0x18e7ba6c890, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(new tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder) No QRhi found for window 0x18e7ba6d090, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder) No QRhi found for window 0x18e7ba6d090, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder) No QRhi found for window 0x18e7ba6d090, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder) No QRhi found for window 0x18e7ba6d090, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder) No QRhi found for window 0x18e7ba6d090, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same folder)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo) No QRhi found for window 0x18e7ba6b990, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo) No QRhi found for window 0x18e7ba6b990, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo) No QRhi found for window 0x18e7ba6b990, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo) No QRhi found for window 0x18e7ba6b990, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, same photo)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder) No QRhi found for window 0x18e7ba6e890, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder) No QRhi found for window 0x18e7ba6e890, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder) No QRhi found for window 0x18e7ba6e890, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder) No QRhi found for window 0x18e7ba6e890, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder) No QRhi found for window 0x18e7ba6e890, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close tab, other folder)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(close another tab)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow) No QRhi found for window 0x18e773eb1c0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow) No QRhi found for window 0x18e773eb1c0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow) No QRhi found for window 0x18e773eb1c0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow) No QRhi found for window 0x18e773eb1c0, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(slideshow)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next) No QRhi found for window 0x18e7ba6e390, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next) No QRhi found for window 0x18e7ba6e390, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next) No QRhi found for window 0x18e7ba6e390, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous) No QRhi found for window 0x18e7ba6b190, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous) No QRhi found for window 0x18e7ba6b190, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous) No QRhi found for window 0x18e7ba6b190, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(previous)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder) No QRhi found for window 0x18e7ba6dd90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder) No QRhi found for window 0x18e7ba6dd90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder) No QRhi found for window 0x18e7ba6dd90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder) No QRhi found for window 0x18e7ba6dd90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder) No QRhi found for window 0x18e7ba6dd90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder) No QRhi found for window 0x18e7ba6dd90, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(next folder)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview) No QRhi found for window 0x18e7ba6d390, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview) No QRhi found for window 0x18e7ba6d390, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview) No QRhi found for window 0x18e7ba6d390, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(wheel over the preview)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree) No QRhi found for window 0x18e7ba6e390, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree) No QRhi found for window 0x18e7ba6e390, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree) No QRhi found for window 0x18e7ba6e390, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(folder tree)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos) No QRhi found for window 0x18e7ba6cd90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos) No QRhi found for window 0x18e7ba6cd90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos) No QRhi found for window 0x18e7ba6cd90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos) No QRhi found for window 0x18e7ba6cd90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos) No QRhi found for window 0x18e7ba6cd90, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(path bar, folder without photos)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder) No QRhi found for window 0x18e7ba6bb90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder) No QRhi found for window 0x18e7ba6bb90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder) No QRhi found for window 0x18e7ba6bb90, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same folder)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo) No QRhi found for window 0x18e7ba6e190, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo) No QRhi found for window 0x18e7ba6e190, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo) No QRhi found for window 0x18e7ba6e190, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, same photo)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(drop, other folder)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder) No QRhi found for window 0x18e7ba6d890, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder) No QRhi found for window 0x18e7ba6d890, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder) No QRhi found for window 0x18e7ba6d890, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder) No QRhi found for window 0x18e7ba6d890, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, same folder)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(open, other folder)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change) No QRhi found for window 0x18e7ba6b590, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change) No QRhi found for window 0x18e7ba6b590, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change) No QRhi found for window 0x18e7ba6b590, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change) No QRhi found for window 0x18e7ba6b590, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload after a change)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown) No QRhi found for window 0x18e7ba6b290, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(reload of the photo shown)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk) No QRhi found for window 0x18e7ba6bc90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk) No QRhi found for window 0x18e7ba6bc90, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk) No QRhi found for window 0x18e7ba6bc90, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(gone from the disk)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo) No QRhi found for window 0x18e7ba6e690, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo) No QRhi found for window 0x18e7ba6e690, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere) No QRhi found for window 0x18e7ba6e490, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(rename of the open photo, cursor elsewhere)
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens) No QRhi found for window 0x18e7ba6c390, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens) No QRhi found for window 0x18e7ba6c390, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens) No QRhi found for window 0x18e7ba6c390, QQuickRhiItem will not be functional
+QWARN  : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens) No QRhi found for window 0x18e7ba6c390, QQuickRhiItem will not be functional
+PASS   : B1FollowupOpenedUiTests::theOpenedPhotoIsShownAndTakenFromTheGrid(delete, the next photo opens)
+PASS   : B1FollowupOpenedUiTests::cleanupTestCase()
+Totals: 31 passed, 0 failed, 0 skipped, 0 blacklisted, 56759ms
+********* Finished testing of B1FollowupOpenedUiTests *********

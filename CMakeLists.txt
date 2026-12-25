@@ -360,10 +360,12 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/SafetyTests.cmake) # SAFETY-01
   include(cmake/DiagnosticsFolderTests.cmake) # DIAG-OPEN-FOLDER
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
+  include(cmake/DecodeTierTests.cmake) # D1A
   include(cmake/BudgetSelfTest.cmake) # GATE-HERMETIC
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
   include(cmake/XmpTests.cmake) # C1A
   include(cmake/DiagnosticsTests.cmake) # DIAG
+  include(cmake/TabFileNameTests.cmake) # TAB-FILE-NAME
   include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX
   include(cmake/DockerStartTests.cmake) # DOCKER-START
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES

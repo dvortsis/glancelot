@@ -1,28 +1,48 @@
 #pragma once
+#include "glancelot/contracts.hpp"
 #include <QCache>
 #include <QImage>
+#include <QSize>
 #include <QString>
+#include <QVariantMap>
 
 namespace glancelot::detail {
+// One cached picture: which file, at which tier (docs/contracts/DECODE-TIER.md).
+struct DecodeCacheKey {
+    QString source;                 // fs_watch::key of the file
+    DecodeTier tier{DecodeTier::Full};
+    int sizeBucket{};               // Fit and a scaled Preview; 0: not scaled
+    // Full is the source verbatim. The other tiers add '\x1f' + tier name + ':' + bucket.
+    QString encoded() const;
+};
+// What the viewer needs beside the pixels to show a cached picture as it showed the decoded one.
+struct DecodeFacts {
+    QSize sourceSize;               // display-oriented size of the whole photo; empty when unknown
+    QVariantMap colour;             // ViewerController::imageColour
+};
 // EN-05: the controller's decoded-image cache. Entries are verified immutable
-// RGBA pixels keyed by fs_watch::key and bound to the worker's source token;
+// RGBA pixels keyed by fs_watch::key and tier, and bound to the worker's source token;
 // pixels are reused only when a fresh revision probe returns the same token.
 // GUI-thread only; it never touches the filesystem.
 class DecodeCache {
 public:
     static constexpr int capacityKiB=128*1024;
     static int costKiB(const QImage& pixels) { return int((pixels.sizeInBytes()+1023)/1024); }
-    bool contains(const QString& key) const { return cache.contains(key); }
-    // Pixels for key when sourceToken is non-empty and matches the stored token, else a null image.
-    QImage reuse(const QString& key,const QString& sourceToken) const;
-    // Stores pixels unless the token is empty or the image exceeds capacity; returns whether it stored.
-    bool insert(const QString& key,QImage pixels,const QString& sourceToken);
-    bool remove(const QString& key) { return cache.remove(key); }
+    // Dominance: a request is met by any whole-image tier at or above it (and in the same tier, by an equal or larger bucket or by the whole picture).
+    bool contains(const DecodeCacheKey& key) const;
+    // The highest tier that meets the request under the same non-empty token, else a null image. `hit` names its tier,
+    // bucket included.
+    QImage reuse(const DecodeCacheKey& key,const QString& sourceToken,DecodeCacheKey* hit=nullptr,DecodeFacts* facts=nullptr) const;
+    // Stores pixels and removes every other entry of the source: lower tiers, other Fit buckets, other tokens. False, and
+    // nothing stored, for an empty token, for pixels over the capacity (entries under another token still go), and while a
+    // higher tier with the same token is cached.
+    bool insert(const DecodeCacheKey& key,QImage pixels,const QString& sourceToken,DecodeFacts facts={});
+    int removeSource(const QString& source); // every tier of one file; returns how many entries went
     void clear() { cache.clear(); }
     qint64 bytes() const { return qint64(cache.totalCost())*1024; }
     int count() const { return int(cache.count()); }
 private:
-    struct CachedImage { QImage pixels; QString sourceToken; };
+    struct CachedImage { QImage pixels; QString sourceToken; DecodeFacts facts; };
     QCache<QString,CachedImage> cache{capacityKiB}; // KiB of verified immutable RGBA pixels.
 };
 }
