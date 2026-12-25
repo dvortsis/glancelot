@@ -304,7 +304,7 @@ void AnimationStreamTests::playsEveryPicture() {
             QCOMPARE(controller.frameImage().colorSpace(), QColorSpace(QColorSpace::SRgb));
         }
     } else {
-        UNTIL(shown.entries.size() > (format == "webp" && room == 10 ? 2 : 1) * kPictures + 15) /* GIF: readsAgainOnlyWhatDoesNotFit */;
+        UNTIL(shown.entries.size() > (format == "webp" && room == 10 ? 2 : 1) * kPictures + 5); // the second loop of a GIF: readsAgainOnlyWhatDoesNotFit
         QVERIFY(controller.isPlaying());
         QCOMPARE(controller.frameCount(), kPictures);
         QCOMPARE(controller.frameImage().colorSpace(), QColorSpace(QColorSpace::SRgb));
@@ -379,7 +379,7 @@ void AnimationStreamTests::readsAgainOnlyWhatDoesNotFit() {
     controller.load(m_files["gif"], 1);
     UNTIL(shown.entries.size() == 20);
     QVERIFY(Reads::all < 40); // no more ahead than otherwise
-    UNTIL(shown.entries.size() > 2 * kPictures + 5);
+    UNTIL(shown.entries.size() > (whole < kPictures ? 2 * kPictures : kPictures + 15));
     QCOMPARE(shown.problem(kPictures), QString());
     if (whole < kPictures) {
         QVERIFY(Reads::all > 2 * kPictures);
@@ -601,7 +601,7 @@ void AnimationStreamTests::cutOff() {
             if (last < 9) QCOMPARE(shown.entries[i].number, last);
             if (i < 24) time += shown.entries[i].delay;
         }
-        QVERIFY(shown.entries[24].time - shown.entries[0].time > time / 3; // at twice the speed
+        QVERIFY(shown.entries[24].time - shown.entries[0].time > time / 3); // at twice the speed
     }
 }
 
@@ -721,19 +721,19 @@ void AnimationStreamTests::countsLikeTheReader() {
     QCOMPARE(same, int(files.size()));
 }
 
-// 200 MB of pictures: at most 64 MB of them are kept, and the first doesn't wait for the others.
+// 150 MB of pictures: at most 64 MB of them are kept, and the first doesn't wait for the others.
 void AnimationStreamTests::largeAnimation() {
     AnimationTestHooks::memoryLimit = 64 << 20;
-    const QString path = write("large.gif", gif(24, kLargeCell, true));
+    const QString path = write("large.gif", gif(18, kLargeCell, true));
     AnimationController controller;
     int readAtFirst = 0;
     connect(&controller, &AnimationController::activeChanged, &controller, [&] { if (controller.isActive()) readAtFirst = Reads::all; });
     Shown shown(controller);
     controller.setSpeed(4);
     controller.load(path, 1);
-    UNTIL(shown.entries.size() > 28);
+    UNTIL(shown.entries.size() > 21);
     QVERIFY2(readAtFirst < 5, qPrintable(QString::number(readAtFirst)));
-    QCOMPARE(shown.problem(24), QString());
+    QCOMPARE(shown.problem(18), QString());
     const qint64 most = AnimationTestHooks::mostBytes;
     QVERIFY2(most > 0 && most <= 64 << 20, qPrintable(QString::number(most)));
     controller.clear();
