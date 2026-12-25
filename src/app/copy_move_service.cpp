@@ -1478,7 +1478,7 @@ struct CopyMoveService::Private {
     // per session. Never in the way of a copy: listing a folder with many files takes longer than copying one photo into it.
     QThreadPool* sweepPool = new QThreadPool; // abandoned like planPool
     std::stop_source sweepStop;
-    QSet<QString> sweptFolders; // only the batch's worker uses it
+    QSet<QString> sweptFolders; // under stateMutex
 
     explicit Private(CopyMoveService* parent) : q(parent), owner(parent) {
         planPool->setMaxThreadCount(1);
@@ -1495,8 +1495,11 @@ struct CopyMoveService::Private {
 
     void sweepLater(const QSet<QString>& folders) {
         for (const QString& folder : folders) {
-            if (sweptFolders.contains(folder) || sweepStop.stop_requested()) continue;
-            sweptFolders.insert(folder);
+            {
+                QMutexLocker locker(&stateMutex);
+                if (sweptFolders.contains(folder) || sweepStop.stop_requested()) continue;
+                sweptFolders.insert(folder);
+            }
             ++copy_safety::sweepsPendingForTesting;
             // What a record names stays; reconcile takes care of it. This owns all it uses, so it can outlive the service and the journal.
             sweepPool->start([folder, unnamed = mutation_journal::unnamedNow(), stop = sweepStop.get_token()] {

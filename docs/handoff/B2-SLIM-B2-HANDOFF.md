@@ -5,10 +5,11 @@ Part 2 of 3 of B2-SLIM-B. Trash, copy, move, rename and new folder now follow th
 | | |
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b2`, PR 106 |
-| Exact parent | `f8eb9f72`, the tip of `claude/b2-slim-b1` (PR 100), merged with `main` (`0b60bfa4`, batch 13) |
-| To see only this part | `git diff $(git merge-tree --write-tree f8eb9f72 0b60bfa4) HEAD` |
-| Code tip | `ba76fa29`; the commits after it change documents only |
-| Size | 1,044 lines added and 165 removed in code, 1,411 added and 17 removed in tests; documents not counted |
+| Exact base | `main` at `c24483a6` (batch 14, which has part one), merged in |
+| To see only this part | `git diff c24483a6 HEAD` |
+| Review round 1 | `docs/verification/B2-SLIM-B2-REVIEW.md` on `claude/review-b2-slim-b2` (`67affac7`), of `0b6372b4`. For the fixes: `git diff 0b6372b4 HEAD`, which also shows batch 14 |
+| Code tip | `10e53fb8`; the commits after it change documents only |
+| Size | 1,348 lines added and 200 removed in code, 1,950 added and 24 removed in tests; documents not counted |
 | Next | `claude/b2-slim-b3`: the notice, the kept-files view, and `install()` |
 
 ## What changed
@@ -20,8 +21,12 @@ Part 2 of 3 of B2-SLIM-B. Trash, copy, move, rename and new folder now follow th
 | `MutationService` | Rename, CreateFolder | A case-only rename records its middle name before the first step. New: `startCreateFolder` and `folderFinished`, because `createFolder` returns at once and so must not record |
 
 - **Copies go through a partial.** A new file never has its own name before it is complete, and it never replaces a file that took the name meanwhile. A move syncs the copy and its name before the original goes. If the original can't be found any more, the complete copy gets a name of its own instead of being cleaned up. If no name works either, the message says where the copy is, and the record stays, so the sweep leaves it alone. Without a record nothing protects it after 24 hours.
-- **The sweep of old temporaries** (lead decision, December 24) removes only files with our name pattern that are at least 24 hours old, judged by when the file itself was made or changed; the modified time isn't used, because a copy takes that over from its source. When it finds one it asks the journal. One that a record names stays, and all stay while a record has an unreadable part or the journal folder is there and can't be opened. Without a journal folder only the age counts. The rule is in the contract and in `docs/decisions/2026-12-21-b2-slim.md`.
-- **Replacing a file** with a backup name the caller chose leaves the old version there, on every system. `mutation_journal::replaceInPlace` does the replace and calls `Operation::removeBackup` only when it succeeded: after a failure, another program's file may have the name and the held file may be all that is left of the original (review of part one, round 2). `aFailedReplaceKeepsTheHeldOriginal` shows it. No service does an in-place write yet; C1B will be the first and must use this function.
+- **The copy gets its name through the handle it was written with** (Windows), so no other program can get in between and keep it from being renamed. A volume that can't rename an open file closes it first. Then another program, such as a virus scanner, may hold it: rename and removal are tried again for up to two seconds, on the worker, and cancelling stops that. After that the message says that another program is using the copy, and names the temporary file if one is left.
+- **A name that is taken at the last moment:** the record with the next name is durable before the old one closes, so for a moment two open records name the same copy. `aCopyThatNeedsAnotherNameSurvivesAnyCrash` ends the program at every step from there on, with the original gone and with it still there.
+- **A read-only photo:** a copy keeps the attribute, a move to another drive too, and the move removes its read-only original after the verified copy. When the original can't be removed, the message says so. `aCopyStaysReadOnlyAndAMoveRemovesTheReadOnlyOriginal` shows all three.
+- **The sweep of old temporaries** (lead decision, December 24) removes only files with our name pattern that are at least 24 hours old, found by their file name whatever their folder is called now, judged by when the file itself was made or changed; the modified time isn't used, because a copy takes that over from its source. When it finds one it asks the journal. One that a record names stays, and all stay while a record has an unreadable part or the journal folder is there and can't be opened. Without a journal folder only the age counts. A folder is looked through once per session, after the transfer that wrote into it and on a thread of its own with the lowest priority; neither a transfer nor closing waits for it (`aTransferDoesNotWaitForTheSweep`). Closing tells it to stop and waits for the one file it is at, for a second at most. If a drive doesn't answer, the thread is left behind: it owns copies of all it uses, looks at the stop flag before every file and every record, and the few shared objects it may touch are never destroyed (`closingInTheMiddleOfASweep`, `theProgramEndsInTheMiddleOfASweep`).
+- **A leftover is judged again at the moment it goes,** on the open file: the same file, unchanged, still a day old, not used by a transfer of this process, and not open for writing anywhere. On Linux, where an open file can be deleted, a running copy holds a lock on its temporary for this. Records are asked after the listing, and every window records a name before it creates the file, so a later record can't be about a file that was already a day old (`aLeftoverIsLookedAtAgainBeforeItGoes`, `aRunningCopyOfAnotherWindowIsNoLeftover`). The rule is in the contract and in `docs/decisions/2026-12-21-b2-slim.md`.
+- **Replacing a file** with a backup name the caller chose leaves the old version there, on every system. `mutation_journal::replaceInPlace` does the replace and calls `Operation::removeBackup` only when it succeeded: after a failure, another program's file may have the name and the held file may be all that is left of the original (review of part one, round 2). `aFailedReplaceKeepsTheHeldOriginal` shows it. No service does an in-place write yet; C1B will be the first and must use this function. A new sidecar, which has no old version, never replaces a file that appeared meanwhile (`aNewSidecarNeverReplacesOne`).
 - **Volumes without a file index:** size and modified time decide whether an item is still the confirmed one, but only when neither the plan nor the check has an index. An index that only one of them has counts as changed. Where a volume has one, nothing got weaker.
 
 ## When the journal can't record
@@ -53,10 +58,10 @@ The numbers are those of `docs/decisions/2026-12-21-b2-slim.md`. Unless another 
 | 18 Partial failure | `aMoveWithFailures`, `renameFailuresAreRecorded`, `aFailureIsRecordedBeforeTheNextItem` |
 | 19 Recorded capability | `aMoveWithFailures`, `foldersAreRecorded`, `renameIsRecorded`, `copiesGoThroughARecordedPartial`, `trashIsRecordedInBatches`. No service writes a sidecar yet |
 | 20 Cancelling | `trashCancelledBetweenBatches`, `cancelDuringACopy` |
-| 21 Sweep | `partialsOfAnotherWindow`, `aFullJournalKeepsThePartialsItNames`, and `copy_move_tests` |
+| 21 Sweep | `partialsOfAnotherWindow`, `aFullJournalKeepsThePartialsItNames`, `theLastCopyWithoutANameKeepsItsRecord`, `aTransferDoesNotWaitForTheSweep`, and `copy_move_tests` |
 | 22 Journal unavailable | `trashAsksOnceWhenItCannotBeRecorded`, `trashStopsWhenTheJournalDoes`, `copyingAsksOnceWhenItCannotBeRecorded` (each reason), `copyingStopsWhenTheJournalDoes`, `renameAsksOnceWhenItCannotBeRecorded`, `newFolderAsksOnceWhenItCannotBeRecorded`, `aNewerRequestIsNotReplaced` |
 | 23 The notice | The sentence and the plan's reason: `thePlanSaysThatNothingCanBeRecorded`. Showing it is part 3 |
-| 24 Copy through the partial | `copyKilledPartway`, `aNameTakenDuringTheCopyIsNotReplaced`, `withoutAConfirmedNameItTakesTheNextOne`, `theLastCopyNeverKeepsATemporaryName` |
+| 24 Copy through the partial | `copyKilledPartway`, `aNameTakenDuringTheCopyIsNotReplaced`, `withoutAConfirmedNameItTakesTheNextOne`, `theLastCopyNeverKeepsATemporaryName`, `aCopyThatNeedsAnotherNameSurvivesAnyCrash`, `aProgramThatHasTheCopyOpen` |
 | 25 Trash token | `file_operation_service_tests`, one generated file in the real trash. That test runs only where it is switched on; here it was skipped |
 | 26 Refusals stand | `overwriteIsStillRefused`, `renamingAnAssetIsStillRefused` |
 | 27 COPY-SAFETY-01 | `copy_safety` is unchanged. `copy_move` changed only by the sweep's 24 hours |
@@ -68,11 +73,13 @@ Three notes of part one's last review are taken in here: a sentence about coarse
 
 1. **The services see two small interfaces,** not the journal, so test programs that compile one service don't need the journal's sources. Alternative: link the journal everywhere.
 2. **An operation that couldn't write all its outcomes isn't marked finished.** The next start then looks at the disk.
-3. **A failed item is recorded at once,** a successful one with the next batch. After a crash a success can be proven from the disk, and a failure can't: a file another program put at the name could look like our result.
+3. **A failed copy, move or rename is recorded at once,** a successful one with the next batch. In the trash a failed item is recorded with its batch of at most 64. After a crash a success can be proven from the disk, and a failure can't: a file another program put at the name could look like our result.
 4. **An Overwrite is still not offered and not recorded.** `confirmTransfer(Overwrite)` keeps answering false; `enqueueTransfer` with Overwrite is used by tests only.
 5. **A move whose original stayed** is recorded as in use, denied or failed, not as done.
 6. **POSIX replace with a backup name** renames the old file away and then gives the new one the free name. For a moment nothing has the name; a crash there is put right at the next start. The alternatives are in the contract: a hard link loses an edit saved in between, and exchanging the names puts the original under a temporary name.
-7. **A read-only file moved to another drive** stays read-only and its original is removed.
+7. **A read-only file** (lead decision, December 25): a copy keeps the attribute, and a move to another drive removes the read-only original after a complete, verified copy, and says so when that fails.
+8. **The state of a plain copy is read through the handle it was written with,** not by opening the new file again, which can mean waiting for a virus scanner. A move still looks at the new name again before its original goes.
+9. **Plans are handed to the interface as copies.** A receiver that withdraws the plan would otherwise free what the next receiver reads (the crash of the first hosted Linux run).
 
 ## Open questions for the lead
 
@@ -82,6 +89,20 @@ None.
 
 - `ui/RenameFlow.qml` calls the two functions that answer at once and don't record. It has to change to `planRename`/`confirmRename` and `startCreateFolder` **before** `install()` is called. Otherwise renames go unrecorded.
 - The flows have to handle a second plan (`replaces`) and `unrecorded`, and the `NotRecorded:` message of a transfer needs its own text.
+
+## Speed
+
+Release build, 500 files of 60 KB in turn with `main`'s service (`0b60bfa4`), 24 rounds of copying and 8 of moving to another drive. Other builds ran on this PC, so the figures scatter; the last column is the median of the ratios within a round.
+
+| | `main`, ms per file | This part, no journal | This part, with a journal | Ratio without / with |
+| --- | --- | --- | --- | --- |
+| Copy | 1.29 | 1.53 | 2.06 | 1.22 / 1.56 |
+| Move to another drive | 3.25 | 5.48 | 5.26 | 1.69 / 1.64 |
+
+- **Copying without a journal** is within what the lead asked for (20 to 25 %). What is left is giving the copy its name.
+- **Copying with a journal** isn't within 30 %. The rest is making the records durable for each batch of 64 files, before the files are touched. A record is as long for a small file as for a large one, so it matters less for larger photos; I didn't measure those.
+- **Moving to another drive** flushes each copy's new name before its original goes. That is the protection of test 24, so it stays.
+- **One photo into a folder of 10,000:** 3.5 ms on `main` and 3.5 ms here, medians of three rounds while other builds ran. The sweep no longer lists the folder first. With a journal the same copy took 31 to 66 ms, because its record has to be on the disk before and after; this is on the worker, not on the interface thread.
 
 ## Fail-before evidence
 
@@ -100,7 +121,7 @@ One place changed at a time, rebuilt, the test program run, the source restored.
 | P9: A copy starts without its own record | `withoutAConfirmedNameItTakesTheNextOne` |
 | P10: The last copy is taken back | `aFailedCopyIsTakenBackOnlyWhileTheSourceIsThere` in `asset_group_tests` |
 | P11: The last copy keeps its temporary name | `theLastCopyNeverKeepsATemporaryName` |
-| P12: The read-only attribute is lost | `aReadOnlyFileGoesToAnotherDrive` |
+| P12: The read-only attribute is lost | `aCopyStaysReadOnlyAndAMoveRemovesTheReadOnlyOriginal` |
 | P13: A move whose original stayed counts as done | `aMoveWithFailures` |
 | P14: A copy runs without a record | `copyingAsksOnceWhenItCannotBeRecorded` |
 | P15: Copying goes on after the journal stopped | `copyingStopsWhenTheJournalDoes` |
@@ -122,44 +143,72 @@ One place changed at a time, rebuilt, the test program run, the source restored.
 | P31: A folder that stopped doesn't say why | `aFolderSaysWhyItStopped`, both rows |
 | P32: A last copy without a name of its own counts as failed | `theLastCopyWithoutANameKeepsItsRecord` |
 
+Review round 1. M1, M3 and M6 are the review's own numbers; its tests were missing and are here now.
+
+| Protection removed | Tests that failed |
+| --- | --- |
+| Q1: The sweep compares whole paths | `theLastCopyWithoutANameKeepsItsRecord` |
+| Q2: The old record closes before the new one is durable | `aCopyThatNeedsAnotherNameSurvivesAnyCrash` |
+| Q3: No waiting for another program | `aProgramThatHasTheCopyOpen` |
+| Q4: The message leaves out the temporary file | `aProgramThatHasTheCopyOpen` |
+| Q5: Other programs can refuse the rename | `aProgramThatHasTheCopyOpen` |
+| Q6: A new sidecar replaces what is there | `aNewSidecarNeverReplacesOne` |
+| Q7 to Q10: Transfer and rename plans go out by reference, the first time and again | `aWithdrawnPlanCanStillBeRead` |
+| Q11: The trash plan goes out by reference when it is offered again | None. Nothing resets that plan while it is announced, so the copy there is only a precaution |
+| Q12: An original that stayed is not mentioned | `aCopyStaysReadOnlyAndAMoveRemovesTheReadOnlyOriginal`, `aMoveWithFailures` |
+| M1: The new name is not flushed before the original goes | `anUnrecordedMoveToAnotherDriveIsVerifiedFirst` |
+| M3: A failure is recorded after its copy went | `aFailureIsRecordedBeforeItsCopyGoes`, `aProgramThatHasTheCopyOpen` |
+| M6: The operation goes on after outcomes were lost | `nothingRunsAfterOutcomesWereLost` |
+| R1: The transfer does the sweep itself | `aTransferDoesNotWaitForTheSweep` |
+| R2: Every transfer sweeps | `aTransferDoesNotWaitForTheSweep`, `partialsOfAnotherWindow` |
+| R3: A sweep goes on after closing | `aTransferDoesNotWaitForTheSweep`, `closingInTheMiddleOfASweep`, `theProgramEndsInTheMiddleOfASweep` |
+| R4: The sweep doesn't ask the records | `aCopyThatNeedsAnotherNameSurvivesAnyCrash`, `aFullJournalKeepsThePartialsItNames`, `theLastCopyWithoutANameKeepsItsRecord` |
+| R5: A copy whose state can't be read counts as good | `aCopyThatCannotBeConfirmedKeepsTheSource` in `asset_group_tests` |
+| R6: A leftover that changed meanwhile goes | `aLeftoverIsLookedAtAgainBeforeItGoes` |
+| R7: A file that another window writes goes | `aRunningCopyOfAnotherWindowIsNoLeftover` |
+| R8: Closing waits for the sweep without a limit | `aTransferDoesNotWaitForTheSweep` |
+| R9: Closing doesn't wait for the sweep at all | `closingInTheMiddleOfASweep` |
+
+R1, R8 and R9 ran only the named test, because every other test would wait too. R7 and R9 weren't caught at first; the tests were made stricter. Q1 and Q3 to Q12, M1, M3 and M6 ran on `4b8ed045`, before the sweep got its thread; Q2 and all of R ran on the services' code of this handoff.
+
 P9, P11, P16, P17, P20, P24, P25 and P26 weren't caught at first; tests were added for them. P2, P4, P14 and P24 end in a wait that times out. P16, P26, P31 and P32 ran on the final code of the services (`a9c3e662`). The others ran before two small fixes in `CopyMoveService` (P31, P32), part one's second round and the merge of `main`. While P9 ran, `companionSummaryIsBounded` in `asset_group_tests` failed once. It uses no journal and passes in the unchanged run, so I count it as load on this PC.
 
 ## Test output
 
 ```
 $ ctest -R '^(operation_journal|operation_journal_service|copy_move|copy_safety|file_operation_service|file_operations|asset_group|mutation)$'   (Windows, Release, offscreen)
-1/8 Test  #5: file_operations ..................   Passed    0.35 sec
-2/8 Test #15: file_operation_service ...........   Passed    1.45 sec
-3/8 Test #35: mutation .........................   Passed    0.28 sec
-4/8 Test #36: copy_move ........................   Passed    2.10 sec
-5/8 Test #37: copy_safety ......................   Passed    1.07 sec
-6/8 Test #38: operation_journal ................   Passed   41.96 sec
-7/8 Test #39: operation_journal_service ........   Passed    9.97 sec
-8/8 Test #58: asset_group ......................   Passed   21.22 sec
+1/8 Test  #5: file_operations ..................   Passed    0.40 sec
+2/8 Test #15: file_operation_service ...........   Passed    1.50 sec
+3/8 Test #35: mutation .........................   Passed    0.34 sec
+4/8 Test #36: copy_move ........................   Passed    3.20 sec
+5/8 Test #37: copy_safety ......................   Passed    1.20 sec
+6/8 Test #38: operation_journal ................   Passed   41.41 sec
+7/8 Test #39: operation_journal_service ........   Passed   42.43 sec
+8/8 Test #58: asset_group ......................   Passed   25.41 sec
 100% tests passed out of 8
 
-operation_journal_service: Totals: 52 passed, 0 failed, 1 skipped, 0 blacklisted, 9891ms
-operation_journal: Totals: 165 passed, 0 failed, 1 skipped, 0 blacklisted, 41883ms
-copy_move: Totals: 27 passed, 0 failed, 1 skipped, 0 blacklisted, 1927ms
-copy_safety: Totals: 11 passed, 0 failed, 1 skipped, 0 blacklisted, 950ms
-file_operation_service: Totals: 9 passed, 0 failed, 3 skipped, 0 blacklisted, 1350ms
-asset_group: Totals: 228 passed, 0 failed, 2 skipped, 0 blacklisted, 21142ms
-mutation: Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 142ms
+One earlier run at the merge of batch 14 had a failure in asset_group: aSourceThatCannotBeCheckedIsKept(drive removed, delete, folder) could not get
+a free drive letter (drive->isValid()). Other sessions were testing on this PC, and their tests take letters the same way. The next two runs passed.
 
-The app itself builds. UI programs that use these services, each run on its own or in small groups (final results):
-Test  #9: folder_tree ......................   Passed   10.33 sec
-Test #47: contract_headers .................   Passed    0.06 sec
-Test #50: translation_coverage_ui ..........   Passed   27.35 sec
-Test #53: command_handlers_ui ..............   Passed   79.78 sec
-Test #59: asset_group_ui ...................   Passed  132.12 sec
-Test #13: input_ui .........................   Passed   95.54 sec
-Test #84: failed_open_ui ...................   Passed  198.49 sec
-Test #60: b1_followup_ui ...................   Passed   56.81 sec
+operation_journal_service: Totals: 84 passed, 0 failed, 1 skipped, 0 blacklisted, 41780ms
+operation_journal: Totals: 165 passed, 0 failed, 1 skipped, 0 blacklisted, 41080ms
+copy_move: Totals: 27 passed, 0 failed, 1 skipped, 0 blacklisted, 2930ms
+copy_safety: Totals: 11 passed, 0 failed, 1 skipped, 0 blacklisted, 1089ms
+file_operation_service: Totals: 9 passed, 0 failed, 3 skipped, 0 blacklisted, 1356ms
+asset_group: Totals: 228 passed, 0 failed, 2 skipped, 0 blacklisted, 25338ms
+mutation: Totals: 11 passed, 0 failed, 0 skipped, 0 blacklisted, 169ms
+
+The app itself builds. UI programs that use these services, at the merge of batch 14:
+Test #50: translation_coverage_ui ..........   Passed   39.78 sec
+Test #53: command_handlers_ui ..............   Passed  111.82 sec
+Test #59: asset_group_ui ...................   Passed  245.14 sec
+Test #47: contract_headers .................   Passed    0.08 sec
+Test #60: b1_followup_ui ...................   Passed   90.13 sec
 ```
 
 ## Grant check
 
-The files of this part, without part one and batch 13:
+The files of this part, against `c24483a6`:
 
 ```
 cmake/OperationJournalTests.cmake
@@ -180,6 +229,7 @@ src/app/mutation_journal.cpp
 src/app/mutation_journal.hpp
 src/app/mutation_service.cpp
 src/app/operation_journal.cpp
+src/app/operation_journal_format.cpp
 src/app/operation_journal_internal.hpp
 src/app/operation_journal_reconcile.cpp
 src/core/file_operations.cpp
@@ -192,18 +242,22 @@ tests/file_operation_service_tests.cpp
 tests/file_operations_tests.cpp
 tests/operation_journal_service_tests.cpp
 translations/glancelot_en_XA.ts
+ui/TransferFlow.qml
 ```
 
-`tests/asset_group_tests.cpp` wasn't named in the grant. Three of its tests looked for an unfinished copy under the photo's own name. It has a temporary name now, so they look for that. Each still asks for the same message and the same bytes, and also that nothing unfinished has the photo's name. `src/app/operation_journal*` has the lookup by name for the sweep and the constant that tells `too-large` from `journal-full`.
+`tests/asset_group_tests.cpp` wasn't named in the grant. Three of its tests looked for an unfinished copy under the photo's own name. It has a temporary name now, so they look for that. Each still asks for the same message and the same bytes, and also that nothing unfinished has the photo's name. `src/app/operation_journal*` has the lookup by name for the sweep, a stop flag in it, a test hook that is never destroyed, and the constant that tells `too-large` from `journal-full`. `ui/TransferFlow.qml` wasn't named: review finding 3 asked for a true message when another program holds the new copy, and only `failureText` there turns the service's codes into sentences. `asset_group_ui` covers the three new texts.
 
-`tests/asset_group_ui_tests.cpp` and `tests/b1_followup_ui_tests.cpp` had the same assumption, in one test each: `anOriginalThatIsGoneIsNotSaidToBeWhereItWas` and `whatStoppingCouldNotCleanUpIsShownFirst`. They made the clean-up fail by looking for the unfinished copy under the photo's name, so the clean-up succeeded and both failed at this part's code. They now make the removal itself fail, still ask for the same message and that the window stays, and also that what is left never has the photo's name.
+`tests/asset_group_ui_tests.cpp` and `tests/b1_followup_ui_tests.cpp` had the same assumption, in one test each: `anOriginalThatIsGoneIsNotSaidToBeWhereItWas` and `whatStoppingCouldNotCleanUpIsShownFirst`. They made the clean-up fail by looking for the unfinished copy under the photo's name, so the clean-up succeeded and both failed at this part's code. The lead granted both files. They now make the removal itself fail, still ask for the same message and that the window stays, and also that what is left never has the photo's name.
 
-`tests/copy_move_tests.cpp`, `tests/file_operations_tests.cpp` and `tests/file_operation_service_tests.cpp` weren't named either; they have tests 21, 14 and 25, which need those programs' setup. Beyond the packet's own files, the lead granted: `include/glancelot/mutation_service.hpp` (exactly `startCreateFolder` and `folderFinished`), `src/core/file_operations.cpp` and `src/app/asset_group.cpp` with a separate commit, and `src/app/asset_group_internal.hpp` (a comment). `include/glancelot/file_operations.hpp` has the contract's frozen diff. `src/core/revalidation.hpp` is new and holds the rule that the two granted files share. `translations/glancelot_en_XA.ts` has the two new texts; `lupdate` isn't installed on this PC, so they were added by hand and filled in by `pseudolocalize.py`.
+`tests/copy_move_tests.cpp`, `tests/file_operations_tests.cpp` and `tests/file_operation_service_tests.cpp` weren't named either; they have tests 21, 14 and 25, which need those programs' setup. Beyond the packet's own files, the lead granted: `include/glancelot/mutation_service.hpp` (exactly `startCreateFolder` and `folderFinished`), `src/core/file_operations.cpp` and `src/app/asset_group.cpp` with a separate commit, and `src/app/asset_group_internal.hpp` (a comment). `include/glancelot/file_operations.hpp` has the contract's frozen diff. `src/core/revalidation.hpp` is new and holds the rule that the two granted files share. `translations/glancelot_en_XA.ts` has the new texts; `lupdate` isn't installed on this PC, so they were added by hand and filled in by `pseudolocalize.py`.
 
 ## Unverified
 
 - **Windows error 1177 from a real file system** (test 17). I tried a target held open with every sharing mode, folders and files with deny permissions, and a race of 6,000 replaces against a program that keeps opening the file. Windows answered 5, 32, 2 or 1175, and both files were intact each time. The state after 1177 is covered by a fault point that does the same renames.
-- Real power loss, network shares, and real volumes without a file index (a test switch stands in).
+- **Power loss.** A plain copy isn't flushed to the disk, so a photo that was just copied can be incomplete after a power cut. Making copies durable is a small packet of its own. A move to another drive flushes the copy and its name before the original goes.
+- **Linux file systems with neither a no-replace rename nor hard links:** the name is taken with an empty file first, so a crash at that moment leaves an empty file under the photo's name. The complete copy is still there then, under its temporary name, and a record names it if there is one.
+- **Moving a folder on the same drive** counts all files in it for the record's size limit, although it records one rename. So a very large folder can be called too large to record; the user is asked, and can go on without a record.
+- Real network shares, and real volumes without a file index (a test switch stands in).
 - The real Recycle Bin on this PC. The hosted Windows job checks the recorded token on a generated file.
-- Linux, for most of this part. An earlier hosted run (`231cb50c`) stopped at a test file that didn't compile there; that is fixed. The hosted run on this head is the first complete one. The full suite also runs only there; `folder_grid` (`grid_ui_tests`) wasn't run here because it needs the gate lock.
+- Linux, for most of this part. The hosted run of `0b6372b4` passed 96 of 97 there; the crash in `asset_group_ui` is finding 5 and fixed. The code of this round (the lock on a running copy, the removal of leftovers, the tests that end or outlive a sweep) hasn't been compiled or run on Linux yet: the hosted run on this head is the first. The full suite also runs only there; `folder_grid` (`grid_ui_tests`) wasn't run here because it needs the gate lock.
 

@@ -79,9 +79,9 @@ using Unnamed = std::function<QStringList(const QStringList& files, const std::s
 // be writing a younger one. The age is that of the file itself, by its creation and change times: its modified time is the
 // original's. One whose age can't be told stays. Never touches any other file. Returns how many it removed. `unnamed` is asked
 // only when there is something to remove, and answers which of these files may go: a record of the operation journal may name one.
-// What made it a leftover is
-// checked again on the open file right before it goes. `stop` is looked at before every file and every record. CopyMoveService asks for this once per folder and session, after a transfer and on a thread
-// of its own, since a folder with many files takes long to list.
+// What made it a leftover is checked again on the open file right before it goes. `stop` is looked at before every file and record.
+// CopyMoveService asks for this once per folder and session, after a transfer and on a thread of its own, since a folder with many
+// files takes long to list.
 int removeStaleTemporaries(const QString& directory, const Unnamed& unnamed = {}, std::stop_token stop = {});
 // Test-only: how many of those are still to be done.
 inline std::atomic<int> sweepsPendingForTesting{0};
