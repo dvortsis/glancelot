@@ -142,6 +142,8 @@ static const std::vector<Command> registry {
     {"paste-path","Go to the folder path on the clipboard","",false,"global"},
     // DIAG-OPEN-FOLDER (SYS-05)
     {"open-diagnostics-folder","Open diagnostics folder","",false,"global"},
+    // ABOUT-PAGE
+    {"about","About Glancelot","",false,"global"},
     {"quit","Quit","Ctrl+Q"}
 };
     return {registry.data(),registry.size()};

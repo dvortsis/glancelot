@@ -858,6 +858,7 @@ ApplicationWindow {
         else if (id === "fullscreen") visibility = visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
         else if (id === "palette") settingsDialog.openSection("controls", true)
         else if (id === "settings") settingsDialog.openSection(settingsDialog.section, false)
+        else if (id === "about") settingsDialog.openSection("about", false)
         else if (id === "shortcuts-help") shortcutsCheatSheet.open()
         else if (id === "fit") canvas.fit("shrink")
         else if (id === "actual") canvas.actualSize()

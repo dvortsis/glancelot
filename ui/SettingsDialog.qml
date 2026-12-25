@@ -140,7 +140,7 @@ UiDialog {
         }
         if (secId === "about") {
             return rowMatches("About", "Glancelot local-first photo viewer")
-                || rowMatches("Glancelot", "About version commit built build")
+                || aboutPage.anyMatch()
                 || rowMatches("Settings management", "Export import backup reset")
                 || rowMatches("Type", "Geist fonts")
         }
@@ -162,6 +162,7 @@ UiDialog {
     function run(id) {
         if (!commandRunnable(id)) return
         if (id === "palette") { openSection("controls", true); return }
+        if (id === "about") { openSection("about", false); return }
         close()
         host.invoke(id)
     }
@@ -923,22 +924,7 @@ UiDialog {
             }
 
             Page {
-                heading: qsTr("About")
-                Label {
-                    textFormat: Text.PlainText
-                    text: qsTr("Glancelot %1").arg(Qt.application.version)
-                    color: Theme.text
-                    font.pixelSize: Theme.textBody
-                    font.weight: Font.Medium
-                    visible: dialog.rowMatches("Glancelot", "About")
-                }
-                AboutBuildInfo { // REL-01: version, commit, build time and kind
-                    visible: info !== null && dialog.rowMatches("Glancelot", "About version commit built build")
-                }
-                Note {
-                    text: qsTr("A local-first photo viewer. Viewing never changes your photos.")
-                    visible: dialog.rowMatches("About", text)
-                }
+                AboutPage { id: aboutPage; settings: dialog } // its name and version are the heading
                 SectionLabel {
                     text: qsTr("Settings management")
                     visible: dialog.rowMatches("Settings management", "Export import backup restore reset")
