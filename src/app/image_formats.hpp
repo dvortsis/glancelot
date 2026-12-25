@@ -1,6 +1,7 @@
 #pragma once
 // The image formats Glancelot reads, for the decoder process and the viewer's own readers (metadata, animation frames).
 #include "glancelot/raw_preview.hpp"
+#include "icon_picture.hpp"
 #include <QBuffer>
 #include <QByteArray>
 #include <QColorSpace>
@@ -36,8 +37,8 @@ inline QList<QByteArray> formatsByFirstBytes(const QByteArray& first) {
     if (first.size() >= 6 && byte(0) == 0 && byte(1) == 0 && (byte(2) == 1 || byte(2) == 2) && byte(3) == 0 && (byte(4) || byte(5))) formats << "ico";
     // Uncompressed true colour, the one kind of TGA the reader supports, with its bits per pixel.
     if (first.size() >= 18 && byte(2) == 2 && (byte(16) == 16 || byte(16) == 24 || byte(16) == 32)) formats << "tga";
-    // Type 0 and a fixed header of 0, then the width.
-    if (first.size() >= 4 && byte(0) == 0 && byte(1) == 0 && byte(2) != 0) formats << "wbmp";
+    // Type 0 and a fixed header of 0, then the width. After a width of one byte comes the height, which is 0 in an icon.
+    if (first.size() >= 4 && byte(0) == 0 && byte(1) == 0 && byte(2) != 0 && (byte(2) >= 0x80 || byte(3) != 0)) formats << "wbmp";
     return formats;
 }
 
@@ -122,6 +123,18 @@ inline bool selectFormat(QImageReader& reader, QIODevice& source) {
     const auto formats = formatsByFirstBytes(first);
     reader.setAutoDetectImageFormat(false);
     for (const QByteArray& format : formats) {
+        if (format == "ico") { // the reader gets the largest picture only
+            if (const auto picture = largestIconPicture(source)) {
+                auto* buffer = new QBuffer(&source); // lives as long as the source
+                buffer->setData(picture->bytes);
+                buffer->open(QIODevice::ReadOnly);
+                reader.setDevice(buffer);
+                reader.setFormat(picture->format);
+                if (reader.canRead()) return true;
+            }
+            source.seek(0);
+            continue;
+        }
         if (format == "tga" && !tgaHasAlpha(source)) continue;
         const auto rows = format == "bmp" ? TopRowFirstBmp::height(first) : std::nullopt;
         reader.setDevice(rows ? new TopRowFirstBmp(source, *rows) : &source); // also forgets the format tried before

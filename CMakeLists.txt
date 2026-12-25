@@ -358,6 +358,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/ResourceLedgerTests.cmake) # E1
   include(cmake/ReaderLimitsTests.cmake) # READER-LIMITS
   include(cmake/SafetyTests.cmake) # SAFETY-01
+  include(cmake/DiagnosticsFolderTests.cmake) # DIAG-OPEN-FOLDER
   include(cmake/En12Tests.cmake) # EN-12 (lead grant)
   include(cmake/BudgetSelfTest.cmake) # GATE-HERMETIC
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
@@ -369,11 +370,17 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/FormatFixtureTests.cmake) # FMT-FIXTURES
   include(cmake/FormatGapsTests.cmake) # FORMAT-GAPS
   include(cmake/OpenFilterTests.cmake) # OPEN-FILTER-STRINGS
+  include(cmake/CommandListTests.cmake) # COMMAND-LIST-ENTER
+  include(cmake/ShortcutsHelpUiTests.cmake) # CHEATSHEET-LABELS
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images
     include(cmake/TiffPlugin.cmake)
   endif()
+  # BUILD-HARDENING: the binaries that ship, and our own libraries in them. Call it when everything is linked.
+  include(cmake/BuildHardening.cmake)
+  glancelot_harden(glancelot glancelot-decoder glancelot_qtiff)
+  include(cmake/BuildHardeningTests.cmake)
   if(WIN32)
     set(deploy_options DEPLOY_TOOL_OPTIONS --exclude-plugins qicns,qtiff) # qtiff is installed below, from this build
   endif()

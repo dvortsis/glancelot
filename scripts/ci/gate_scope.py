@@ -2,7 +2,7 @@
 """Decide whether a full gate needs its Docker part (docs/decisions/2026-12-22-docker-gate-scope.md).
 
 Docker runs for a release, and when the change touches Linux-specific code or what the image is built from. Every
-other change relies on the hosted linux-viewer job, which builds the app and runs the whole suite on each pull request.
+other change relies on the hosted linux-viewer job, which builds the app and runs the whole suite on each ready pull request.
 A condition that this script doesn't know counts as Linux code. Known limit: a test or CMake file that starts to read
 a file outside the folders the Dockerfile copies.
 
