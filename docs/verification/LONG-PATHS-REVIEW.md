@@ -1,6 +1,6 @@
-# LONG-PATHS part 1: review, round 1
+# LONG-PATHS part 1: review
 
-- **Verdict: CHANGES REQUIRED**
+- **Verdict: APPROVED** on `4b0cb2a5` in [round 2](#round-2). Round 1, which follows first, asked for changes.
 - **PR:** [dvortsis/glancelot#110](https://github.com/dvortsis/glancelot/pull/110)
 - **Reviewed:** `f3cfa41bea83636b264604a1813002d7654c436e..181965cc8a852dcaff11333aeebea0279c6cd2e2` (code tip `f666d46d`)
 - **Built and run:** `d1dfd268`, on Windows 11, Qt 6.8.3, MSVC 2022. The later part, `d1dfd268..181965cc`, was read but not built or run.
@@ -122,3 +122,92 @@ The snapshot was slower after the change in all three pairs, by 7 to 16 percent.
 - A network share, and a drive without file numbers.
 - A junction whose target has such a name: the attempt made a junction to the neighbour instead, so it proved nothing.
 - A real delete through the shell.
+
+## Round 2
+
+- **Verdict: APPROVED**, nothing blocking
+- **Reviewed:** `181965cc8a852dcaff11333aeebea0279c6cd2e2..4b0cb2a5da302056197a6cacf1bfd6e58ad26141`
+- **Built and run:** `4b0cb2a5`, on Windows 11, Qt 6.8.3, MSVC 2022, by the same reviewer
+- `05683dbf..4b0cb2a5` changes only `tests/handed_paths_tests.cpp` and the handoff.
+
+### The findings of round 1
+
+| Finding | Now |
+| --- | --- |
+| 1. Settings export | Refuses such a path with the usual text and writes nothing. Import and the settings backup ask too, for writing a backup and for reading one. Run, both endings |
+| 2. The shell's item | `isTarget` refuses an item whose found name has such an ending. The reviewer's four short-name cases all give false. Run |
+| 3. Very long paths | The handoff says what changed, and a test holds it. Read, and the test ran |
+| 4. Paths not in their simplest form | One function, `name_guard::absolutePath`, cleans the path for `open()` and `openFolder()`. Run |
+| 5 and 6. File numbers of 0, and the time between check and delete | The handoff describes both. Read |
+
+The functions that change the user's files ask about both paths, the source and the target. For an ordinary path no system call was added per file (read).
+
+### Test programs
+
+```
+distinct_names_tests   Totals: 64 passed, 0 failed, 1 skipped, 0 blacklisted, 4540ms
+path_writes_tests      Totals: 23 passed, 0 failed, 0 skipped, 0 blacklisted, 1181ms
+handed_paths_tests     Totals: 14 passed, 0 failed, 0 skipped, 0 blacklisted, 1617ms
+the reviewer's probe   Totals: 18 passed, 0 failed, 0 skipped, 0 blacklisted, 1859ms   (not committed)
+```
+
+The skipped row is for other systems.
+
+### Mutations
+
+One part switched off at a time, then built and run: `handed_paths_tests` for the settings, `open()`, `openFolder()` and Copy file, `distinct_names_tests` for the rest.
+
+| Switched off | Failing tests |
+| --- | --- |
+| Found name in `isTarget` | `shortNameOfSuchAFolder` |
+| Identity in `isTarget` | `shellItemIsTheTarget` |
+| Settings export, import | `settingsExport`, `settingsImport`, both endings |
+| Settings backup, writing and reading | `settingsBackup`, both endings, for each |
+| Own cleaning in `open()`, in `openFolder()` | `openingKeepsTheName`, for each |
+| Copy file | `refused`, both endings |
+| `planDeletion`, `executeDeletion` | `trash`, both endings, for each |
+| Transfer, the plan | `transfer`, 16 rows |
+| Transfer, each item | `transfer` and `folderInsideATransfer`, 17 failures |
+| Journal intents | `sidecarWriteAndUndo`, both endings |
+| Listing form | `reading` |
+| The rule for a space, for a dot | 16 and 31 failures |
+| Long paths get the form too | `verbatimForm` |
+| `moveBack` | none |
+| Form in the folder scan (`directory_scan.hpp`) | none |
+| Form in the companion lookup (`asset_group.cpp`) | none |
+| Form in `fs_watch`'s probe, and for a snapshot entry's own ending | none, for each |
+| Early return in `openSharedRead` | none |
+
+None of the six without a failing test blocks:
+
+- `moveBack`: the handoff says that no record of this version can reach the check.
+- The other five are about reading. Every command that changes files is still refused by its own check, and those checks are tested. The reviewer's probe confirms that a snapshot of such a folder has that folder's own files.
+
+### The scan for calls that don't ask
+
+A new call was added to the sources, one at a time, and `path_writes_tests` ran:
+
+| Added | Result |
+| --- | --- |
+| Nothing | passes |
+| `QFile::remove` in a new function | reported |
+| `QSaveFile` in a file that already has listed lines | reported |
+| `MoveFileExW` over two lines | reported |
+| `std::make_unique<QSaveFile>`, then opened | reported |
+| `QImageWriter` | not reported |
+| `IFileOperation::MoveItem` | not reported |
+| `_wremove` | not reported |
+| An indented function after one that asks | not reported |
+
+The reasons in the list were read and are right. The scan is a good reminder, not a proof.
+
+### Not blocking, for a follow-up
+
+1. Add `QImageWriter`, `_wremove` and the shell's move, copy and rename calls to the scan, and let it see where an indented function ends.
+2. Add rows for the folder scan, the companion lookup and the `fs_watch` snapshot of such a folder.
+
+### Not run
+
+- The timing of round 1 wasn't repeated: other builds held the machine. The handoff's own table shows no slowdown, also with other builds running.
+- `fs_watch_tests` and the older suites: the handoff has the author's results. The full gate covers them.
+- Linux, a network share, a drive without file numbers, and a real delete through the shell.
