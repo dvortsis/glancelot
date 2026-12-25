@@ -145,7 +145,9 @@ The process ended itself at every call of the copy and journal test hooks: 1,002
 | Sidecar replaced, not recorded | new sidecar, old one under its backup name | done |
 | Sidecar replace half done (1177, simulated) | old one under its backup name, new one as `.~gl*.tmp` | not started, old sidecar back |
 
-RAW + JPEG + sidecar groups and folders were killed at every step too, with the same results per file. Cancelling at each of 396 steps (copy, and moves of files, a group and a folder to another volume) was clean. So was an injected error at each of 569 steps (copy, both kinds of move, a group, a folder, rename, case-only rename, trash). At two steps in each, nothing had been touched and the service asked again, as designed; the move whose original disappears had none.
+RAW + JPEG + sidecar groups and folders were killed at every step too, with the same results per file. Cancelling at each of 396 steps (copy, and moves of files, a group and a folder to another volume) was clean. So was an injected error at each of 569 steps (copy, both kinds of move, a group, a folder, rename, case-only rename, trash). At two steps in each, nothing had been touched and the probe saw no end of the batch within 4 seconds. That fits the service asking again, which the author's `...AsksOnceWhenItCannotBeRecorded` tests check; the probe didn't check it. The move whose original disappears had no such step.
+
+Unfinished copies in the folder view, from reading: the name starts with a dot and `.tmp` isn't an image type, so one is never listed as a photo; with hidden files shown it is listed as a file. The watcher compares whole snapshots, so the finished name shows up as a new file.
 
 ## Tests
 
@@ -173,7 +175,7 @@ The changed tests in `asset_group_ui_tests` and `b1_followup_ui_tests`: the chan
 
 P6 and P30 make no test fail. The author's reasons are right by reading: `recordOutcomes` checks the displaced original itself, and `removeBackup` refuses unless the new content is at its name.
 
-M1, M3 and M6 need a test, or a reason why there is none.
+M1, M3 and M6 need a test, or a reason why there is none. They don't block by themselves, but round 2 needs an answer.
 
 ## Hosted run
 
@@ -185,4 +187,11 @@ Run 51777975439 on this head: `guard`, `fuzz-smoke` and both `core` jobs passed.
 - `ReplaceFile` error 1177 for real. By Microsoft's documentation the replacement then already has the target's attributes and streams; the simulation leaves that out. The handling of the names is right.
 - Anything on Linux beyond the hosted log.
 - `asset_group_ui` and `b1_followup_ui` as a whole on Windows. The 20 plain repeats of `asset_group_ui` were not run, because the sanitizer had found the fault.
+- A full disk: only injected write errors and journal append errors were tried.
+- Hard links and symbolic links: no probe of the reviewer's. A junction was tried only for finding 1.
+- Without a journal, the order of results, progress and messages were not compared with main one by one. The existing `copy_move_tests` and `asset_group_tests` pass.
 - Commits after `0b6372b4`.
+
+## For round 2
+
+Repeat the reproductions of findings 1, 2, 3, 5 and 6, all kill points of the moves whose target name is taken (with and without the original), and the timings. After the fix of finding 2, two open records name the same unfinished copy for a moment; reconcile must handle a crash there.
