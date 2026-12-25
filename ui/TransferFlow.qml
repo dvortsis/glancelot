@@ -143,6 +143,7 @@ Item {
                   sameFolder: qsTr("It's already in this folder."),
                   insideItself: qsTr("A folder can't be copied or moved into itself."),
                   unsupportedPath: qsTr("A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again."),
+                  copyOnly: qsTr("A name in its path ends in a dot or a space, so it can't be moved. Copy it instead."),
                   pathTooLong: qsTr("Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again."),
                   noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
     }

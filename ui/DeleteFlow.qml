@@ -69,6 +69,7 @@ Item {
                   unsupportedPath: "A name in its path ends in a dot or a space. Rename it with the app or system that made it, then try again.",
                   pathTooLong: "Its path is too long for the " + trashName + ". Shorten the name of a folder above it, then try again.",
                   pathInsideTooLong: "The path of “" + inside + "” in it is too long for the " + trashName + ". Shorten a folder name in that path, then try again.",
+                  notChecked: "Not everything in it could be checked, so it can't be moved. Make sure you can open every folder in it, then try again.",
                   special: "It's a device or system file." })[reason] || "It can't be moved."
     }
     function outcomeText(outcome, message) {

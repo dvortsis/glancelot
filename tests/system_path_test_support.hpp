@@ -59,6 +59,49 @@ public:
 private:
     QTemporaryDir dir_;
 };
+// A folder nobody may open or list, until this is gone.
+class Closed {
+public:
+    explicit Closed(const QString& folder) : path_(raw(folder)) {
+        ACL none{};
+        SECURITY_DESCRIPTOR rule{};
+        valid_ = InitializeAcl(&none, sizeof(none), ACL_REVISION) && InitializeSecurityDescriptor(&rule, SECURITY_DESCRIPTOR_REVISION)
+            && SetSecurityDescriptorDacl(&rule, TRUE, &none, FALSE) && SetFileSecurityW(path_.c_str(), DACL_SECURITY_INFORMATION, &rule);
+    }
+    ~Closed() {
+        SECURITY_DESCRIPTOR open{};
+        if (InitializeSecurityDescriptor(&open, SECURITY_DESCRIPTOR_REVISION) && SetSecurityDescriptorDacl(&open, TRUE, nullptr, FALSE))
+            SetFileSecurityW(path_.c_str(), DACL_SECURITY_INFORMATION, &open);
+    }
+    Closed(const Closed&) = delete;
+    Closed& operator=(const Closed&) = delete;
+    // Whether it really can't be listed; an account may be allowed everything.
+    bool valid() const {
+        WIN32_FIND_DATAW data{};
+        const HANDLE find = FindFirstFileW((path_ + L"\\*").c_str(), &data);
+        if (find != INVALID_HANDLE_VALUE) FindClose(find);
+        return valid_ && find == INVALID_HANDLE_VALUE;
+    }
+private:
+    std::wstring path_;
+    bool valid_{};
+};
+// The time a file was last changed; `set` gives it back after a change.
+inline std::optional<FILETIME> changedAt(const QString& path, const FILETIME* set = nullptr) {
+    const HANDLE file = CreateFileW(raw(path).c_str(), set ? FILE_WRITE_ATTRIBUTES : FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return std::nullopt;
+    FILETIME time = set ? *set : FILETIME{};
+    const bool ok = set ? SetFileTime(file, nullptr, nullptr, set) : GetFileTime(file, nullptr, nullptr, &time);
+    CloseHandle(file);
+    return ok ? std::optional(time) : std::nullopt;
+}
+// `path` with short 8.3 names. Empty where the drive makes none.
+inline QString shortName(const QString& path) {
+    std::wstring found(32768, L'\0');
+    found.resize(GetShortPathNameW(QDir::toNativeSeparators(path).toStdWString().c_str(), found.data(), DWORD(found.size())));
+    const QString made = QDir::fromNativeSeparators(QString::fromStdWString(found));
+    return made.size() < path.size() ? made : QString();
+}
 // A drive letter for `folder`, for this session only and without telling Explorer.
 class Letter {
 public:

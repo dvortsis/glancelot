@@ -35,7 +35,8 @@ struct MutationTarget {
 enum class PlanRejection {
     Missing, Root, Duplicate, Inaccessible, ReadOnlyVolume, Special,
     UnsupportedPath  // Windows: a name in the path ends in a dot or a space, so the shell may take a neighbour instead,
-                     // or the path (or one inside the folder) is too long for the Recycle Bin; nothing is done
+                     // or the path (or one inside the folder) is too long for the Recycle Bin, or not everything in the
+                     // folder could be checked for that; nothing is done
 };
 struct RejectedTarget { std::filesystem::path path; PlanRejection reason; std::string message; };
 struct DeletionPlan {
@@ -45,7 +46,7 @@ struct DeletionPlan {
 };
 // Snapshot `requested` paths. Filesystem roots (drive roots, UNC share roots, "/") are rejected. Paired/sidecar
 // files are never added implicitly: the plan contains exactly the requested items (explicit paired-file policy).
-// `contentLimit` bounds the per-plan folder-content walk (entries visited in total).
+// `contentLimit` bounds the count of each folder's contents. On Windows the look for paths that are too long goes on after it.
 DeletionPlan planDeletion(const std::vector<std::filesystem::path>& requested, std::stop_token cancel = {},
                           std::uint64_t contentLimit = 100000);
 

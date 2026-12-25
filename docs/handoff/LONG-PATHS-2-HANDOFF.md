@@ -14,13 +14,14 @@
 - **Photos in a folder whose name ends in a dot or a space open without a neighbour too.** The decoder's check for changes used Qt, which found no such file. `fileStamp()` in `shared_file_read.hpp` asks the opened file instead.
 - **Such folders, and paths of 260 characters or more, are watched by looking every two seconds.** Qt can't watch them. That isn't reported as a fault.
 - **Copying single files out of such a folder works.** The confirmed file is opened once and must have the volume, file number, size and time that the confirmation recorded; the copy reads from that open file. Otherwise it stops with "Changed: it isn't the file you confirmed."
-- **Commands that change files stay closed, by default.** Reading uses the wide probe (`detail::readTarget`), commands the narrow one (`snapshotTarget`). On top of that rename, move and delete refuse 260 characters or more, each with its reason.
-- **A folder that holds such a path isn't deleted** either. The message names the first one inside.
+- **Commands that change files stay closed, by default.** Reading uses the wide probe (`detail::readTarget`), commands the narrow one (`snapshotTarget`). On top of that rename, move and delete refuse 260 characters or more, each with its reason. Rename also refuses a new name that would make the path that long, in the dialog while typing and again when it is confirmed.
+- **A folder that holds such a path isn't deleted** either. The message names the first one inside. The look goes through the whole folder, whatever its size, and measures with the real name where a short 8.3 name was given. A folder that can't be read to the end is refused with "Not everything in it could be checked". Right before the delete, on the worker, the folder is looked through again.
+- **After the review of this part:** copying out of a folder ending in a dot works on a network share too. A locked file is reported as one that can't be opened, not as changed. A move out of such a folder is refused with the hint that copying works, when it does.
 - **After the review of part 1:** `path_writes_tests` knows `QImageWriter`, the shell's move, copy, rename and new-item calls and the C library's `_w` calls, and sees where an indented function ends. No place in the sources was new to it. New rows check the folder scan, the companion lookup, the watcher's snapshot and `openSharedRead` beside a neighbour.
 
 ## Lines in files of other tracks
 
-- `copy_move_service.cpp` (PR 106): two includes, `openPlanned()`, the guard in `buildTransferPlan`, one line in the statistics loop of `startBatch`, and `plannedFile`, `confirmed` and `proven` in `processItem`.
+- `copy_move_service.cpp` (PR 106): two includes, `isPlanned()`, one line in `winPath()`, the guard in `buildTransferPlan`, one line in the statistics loop of `startBatch`, and `plannedFile`, `confirmed` and `proven` in `processItem`.
 - `navigation.cpp` (PR 105): one line, `needsOtherForm` for `ambiguousName`.
 
 Trial merges of `69b9836c` with `claude/a2-background`, `claude/b2-slim-b2` and `lead/integrate-14` had no conflict.
@@ -28,7 +29,11 @@ Trial merges of `69b9836c` with `claude/a2-background`, `claude/b2-slim-b2` and 
 ## Decisions taken
 
 - **Refused at 260, not at the length where each call stops.** One limit can be explained and checked in one place.
-- **Copy out only when confirmed in the dialog, as a file, and not over an existing one.** Folders, links, files without a file number, and paste stay refused in dot and space folders.
+- **Copy out only when confirmed as a plan, as a file, and not over an existing one.** Paste in the app always makes such a plan, so it works. Folders, links, files without a file number, and a copy started without a plan stay refused in dot and space folders.
+- **Each chosen folder has its own count of up to 100,000 entries,** and only the count stops there. The look for long paths goes on to the end. It keeps one open listing per level, so its memory doesn't grow with the folder, and it can be cancelled at every entry. The alternative, refusing at the limit, would refuse large ordinary folders.
+- **No change to the contract for "can't be checked completely".** The reason stays `UnsupportedPath`; the message tells the cases apart. Only comments in `include/glancelot/file_operations.hpp` changed.
+- **If the real name of a folder can't be found out** and its path has a `~`, it is refused. Without a `~` there is no short name in it, and the path is used as given.
+- **On Linux** an unreadable subfolder still only makes the count incomplete, because no path is too long for the Trash there.
 - **No fallback** when the identity can't be proven: refused, nothing written.
 - **RAW previews in dot and space folders search only the first 128 MB.** Qt can't map a file that was opened through a handle.
 - **No `longPathAware` manifest,** as in part 1.
@@ -61,14 +66,17 @@ src/core/selection_export.cpp
 src/core/system_path.hpp
 src/worker/main.cpp
 tests/distinct_names_tests.cpp
+tests/file_operations_tests.cpp
 tests/long_paths_tests.cpp
+tests/long_paths_ui_tests.cpp
 tests/path_writes_tests.cpp
+tests/system_path_test_support.hpp
 translations/glancelot_en_XA.ts
 ui/DeleteFlow.qml
 ui/TransferFlow.qml
 ```
 
-`cmake/LongPathsTests.cmake`, the comment in `include/glancelot/file_operations.hpp` and the restore place in `viewer_controller.cpp` are granted by the lead. Not named in a grant, and for the lead to confirm: in `viewer_controller.cpp`, two lines in the decoder's `processError` (the text for the longest path, and ending the second try). `folder_tree_model.cpp`, `numbered_name.cpp`, `animation_controller.cpp`, `metadata_parser.cpp`, `fs_monitor.hpp` and `selection_export_service.cpp` each use the helper in calls that read; without that the photo or folder would open but not be listed, watched, animated or described.
+All of these are granted by the lead, the two lines in `processError` of `viewer_controller.cpp` and the six files that use the helper only to read among them.
 
 ## Fail-before evidence
 
@@ -109,23 +117,28 @@ $ ctest -R '^(late_baseline|fs_watch|recovery|tabs_recovery|format|reader_limits
 
 ## Failure and cancellation cases covered
 
-A file changed between the confirmation and the copy, before and while it is opened; the neighbour's file with the same name and size; a photo that is gone while its neighbour is there; each changing command at 260, 300 and 1,000 characters; a folder with a long path inside; a path too long for the decoder. The delete tests use a trash that only counts. No test puts a file into the Recycle Bin.
+A file changed between the confirmation and the copy, before and while it is opened; the neighbour's file with the same name and size; a photo that is gone while its neighbour is there; each changing command at 260, 300 and 1,000 characters; a folder with a long path inside, also beyond the counted entries, made after the confirmation, or behind a short name; a subfolder that can't be read; a locked file; a photo swapped for another of the same size and time; a path too long for the decoder. The delete tests use a trash that only counts. No test puts a file into the Recycle Bin.
 
 ## Unverified
 
 - Linux and the hosted Windows job: every commit has `[skip ci]`. The full suite, `folder_grid` and `fs_watch_budget` didn't run.
-- `command_handlers_ui`, `asset_group_ui` and `translation_coverage_ui`: a gate took the machine before their turn. The last one checks the three messages that are new here.
-- A real network share: only the text rules are tested.
+- A share on another machine. The test uses the administrative share of the same PC and is skipped where that can't be reached.
+- Copying a symbolic link out of a dot or space folder: this account may not make one, so that row of `copyingOutWhatIsRefused` had nothing to try. A file without a file number can't be made in a test either.
 - A PC whose long path setting is off.
-- The new texts in `DeleteFlow.qml` and `TransferFlow.qml` have no UI test. The reasons that select them are tested. The application-interface-design skill was read before they were written.
 
 ## Limits
 
 - Open in terminal, the export destination, paste and new folder at very long paths behave as before.
+- Renaming a folder can make the path of something inside it 260 characters or more. That isn't checked, because the rename runs on the interface's own thread, where a folder must not be searched.
+- A photo at 257 characters whose sidecar is at 261 is moved or deleted without the sidecar. The dialog reports the sidecar as refused.
+- Something made in a folder during the short time between the second look and the delete isn't seen.
 - A copy out of a dot or space folder isn't in the operation journal yet. See the next section.
 
 ## Open questions for the lead
 
-1. Are the two lines in `processError` of `viewer_controller.cpp` fine? They are outside the places granted so far.
+None.
 
-Agreed for later: whichever of PR 106 and this one lands second lets the journal record such a source for a copy only, with a test for a crash at each step. The list in `path_writes_tests.cpp` then also needs the lines that PR 106 adds.
+## For the next merges
+
+- **PR 106:** whichever of it and this one lands second lets the journal record a source in a dot or space folder for a copy only, with a test for a crash at each step. The list in `path_writes_tests.cpp` then also needs its lines. The journal uses the narrow `snapshotTarget`, so it would record files at 260 characters or more without an identity; that belongs to the same change.
+- **`claude/dialog-frame`** conflicts in `ui/DeleteFlow.qml`: keep the second argument of `rejectionText()` and the line `notChecked`.

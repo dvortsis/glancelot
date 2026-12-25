@@ -1,4 +1,5 @@
 #include "../core/perf_context.hpp"
+#include "../core/read_target.hpp"
 #include "name_guard.hpp"
 #include <QCoreApplication>
 #include "glancelot/file_operation_service.hpp"
@@ -215,7 +216,7 @@ QString reasonName(const RejectedTarget& rejected) {
     case PlanRejection::ReadOnlyVolume: return "readOnlyVolume";
     case PlanRejection::Special: return "special";
     case PlanRejection::UnsupportedPath: return glancelot::detail::ambiguousName(rejected.path) ? "unsupportedPath"
-        : glancelot::detail::tooLongForCommands(rejected.path) ? "pathTooLong" : "pathInsideTooLong";
+        : rejected.message == glancelot::detail::kPathTooLong ? "pathTooLong" : rejected.message == glancelot::detail::kNotChecked ? "notChecked" : "pathInsideTooLong";
     default: return "inaccessible";
     }
 }

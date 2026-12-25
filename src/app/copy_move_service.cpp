@@ -180,13 +180,14 @@ QString inFlightKey(const QString& path) {
 }
 
 #ifdef Q_OS_WIN
-// Absolute path with the \\?\ prefix (\\?\UNC\ for shares), so Win32 calls accept paths over MAX_PATH.
+// Absolute path with the \\?\ prefix (\\?\UNC\ for shares), so Win32 calls accept paths over MAX_PATH. By our own rule, because
+// Qt makes "trip" of "trip." on a share.
 std::wstring winPath(const QString& path) {
     QString native = QDir::toNativeSeparators(path);
     if (native.startsWith(QLatin1String("\\\\?\\")) || native.startsWith(QLatin1String("\\\\.\\"))) {
         return native.toStdWString();
     }
-    native = QDir::toNativeSeparators(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
+    native = QDir::toNativeSeparators(QDir::cleanPath(name_guard::absolutePath(path)));
     if (native.startsWith(QLatin1String("\\\\"))) {
         return (QLatin1String("\\\\?\\UNC\\") + native.mid(2)).toStdWString();
     }
@@ -924,16 +925,16 @@ void setFaultHookForTesting(FaultHook hook) {
 
 namespace {
 #ifdef Q_OS_WIN
-// Opens the planned file at `path`, in a folder whose name ends in a dot or a space, for a copy. False unless what was opened is the
-// very file the confirmation showed, unchanged, and is still the one `recorded` describes, so it can't be the neighbour's.
-bool openPlanned(QFile& file, const QString& path, const MutationTarget& target, const copy_safety::FileState& recorded) {
-    if (target.identity.file == 0 || !detail::openSharedRead(file, path)) return false;
+// For a copy out of a folder whose name ends in a dot or a space. False unless `file`, now open, is the very file the confirmation
+// showed, unchanged, and is still the one `recorded` describes, so it can't be the neighbour's.
+bool isPlanned(const QFile& file, const MutationTarget& target, const copy_safety::FileState& recorded) {
+    if (target.identity.file == 0) return false;
     const copy_safety::FileState opened = copy_safety::stateOf(reinterpret_cast<HANDLE>(_get_osfhandle(file.handle())));
     return opened.known && opened == recorded && opened.volume == target.identity.volume && opened.file == target.identity.file
         && opened.size == qint64(target.bytes) && opened.modified == qint64(target.modified);
 }
 #else
-bool openPlanned(QFile&, const QString&, const MutationTarget&, const copy_safety::FileState&) { return false; }
+bool isPlanned(const QFile&, const MutationTarget&, const copy_safety::FileState&) { return false; }
 #endif
 // Whether `id` is one of the folders already entered on the way here. A junction can lead back to a folder around it, and
 // following it would go through the same files again and again.
@@ -1038,7 +1039,7 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
         if (stopped()) return plan;
         const assets::Planned& planned = expansion.included[i];
         const bool move = mode == CopyMoveService::TransferMode::Move, oddSource = name_guard::ambiguous({displayPath(planned.member.path)});
-        if (name_guard::ambiguous({destinationDir, displayPath(planned.member.path.filename())}) || (move && oddSource)) { rejected.append(rejection(planned.member.path, QStringLiteral("unsupportedPath"))); continue; }
+        if (name_guard::ambiguous({destinationDir, displayPath(planned.member.path.filename())})) { rejected.append(rejection(planned.member.path, QStringLiteral("unsupportedPath"))); continue; }
         if (move && glancelot::detail::tooLongForCommands(planned.member.path)) { rejected.append(rejection(planned.member.path, QStringLiteral("pathTooLong"))); continue; }
         std::error_code error;
         const auto snapshot = glancelot::detail::readTarget(planned.member.path, error);
@@ -1048,8 +1049,9 @@ TransferPlan buildTransferPlan(const std::vector<std::filesystem::path>& request
             rejected.append(rejection(planned.member.path, gone ? QStringLiteral("missing") : QStringLiteral("inaccessible")));
             continue;
         }
-        // Out of such a folder only files are copied, each proven by its identity (openPlanned).
+        // Out of such a folder only files are copied, each proven by its identity (isPlanned).
         if (oddSource && (snapshot->kind == TargetKind::Folder || snapshot->link || snapshot->identity.file == 0)) { rejected.append(rejection(planned.member.path, QStringLiteral("unsupportedPath"))); continue; }
+        if (oddSource && move) { rejected.append(rejection(planned.member.path, QStringLiteral("copyOnly"))); continue; }
         const QString name = displayPath(planned.member.path.filename());
         const bool sameFolder = transferKey(displayPath(planned.member.path.parent_path())) == destinationKey;
         if (move && sameFolder) {
@@ -1447,7 +1449,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return false;
             };
             // A confirmed copy out of a folder whose name ends in a dot or a space. Qt would describe the neighbour's file, so
-            // `srcInfo` isn't asked about it: openPlanned proves the file instead.
+            // `srcInfo` isn't asked about it: isPlanned proves the file instead.
             const bool proven = mode == TransferMode::Copy && collision != CollisionPolicy::Overwrite && confirmed && name_guard::ambiguous({src}) && !name_guard::ambiguous({destPath});
             if (!proven && name_guard::ambiguous({src, destPath})) return fail(QStringLiteral("UnsupportedPath: ") + name_guard::text());
             const auto skip = [&] {
@@ -1668,8 +1670,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return now == copy_safety::Condition::Unchanged || now == copy_safety::Condition::Changed;
             };
             QFile srcFile(src);
-            if (proven && !openPlanned(srcFile, src, *confirmed, sourceState)) return fail(QStringLiteral("Changed: it isn't the file you confirmed."));
-            if (!proven && !srcFile.open(QIODevice::ReadOnly)) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
+            if (!(proven ? glancelot::detail::openSharedRead(srcFile, src) : srcFile.open(QIODevice::ReadOnly))) return fail(sourceIsThere() ? QStringLiteral("Cannot open source file.") : unreadable);
+
+            if (proven && !isPlanned(srcFile, *confirmed, sourceState)) return fail(QStringLiteral("Changed: it isn't the file you confirmed."));
 
             const QDateTime modified = srcFile.fileTime(QFileDevice::FileModificationTime);
 

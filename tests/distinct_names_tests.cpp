@@ -165,7 +165,7 @@ private slots:
             QVERIFY(n.untouched());
             return;
         }
-        QCOMPARE(plan["rejected"].toList().value(0).toMap()["reason"].toString(), QString("unsupportedPath"));
+        QCOMPARE(plan["rejected"].toList().value(0).toMap()["reason"].toString(), QString(move && !into ? "copyOnly" : "unsupportedPath"));
         QVERIFY(!service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth));
         QVERIFY(n.untouched());
     }

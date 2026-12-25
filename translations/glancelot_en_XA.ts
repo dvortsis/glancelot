@@ -1978,6 +1978,10 @@
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
     </message>
     <message>
+        <source>This name makes the path too long. Choose a shorter one.</source>
+        <translation>[Thîs ñàmé màkés thé pàth tõõ lõñg. Çhõõsé à shõrtér õñé.]</translation>
+    </message>
+    <message>
         <source>The path is too long to rename this here. Shorten the name of a folder above it, then try again.</source>
         <translation>[Thé pàth îs tõõ lõñg tõ réñàmé thîs héré. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
     </message>
@@ -3275,6 +3279,10 @@
     <message>
         <source>A name in its path or the destination ends in a dot or a space. Rename it with the app or system that made it, then try again.</source>
         <translation>[À ñàmé îñ îts pàth õr thé déstîñàtîõñ éñds îñ à dõt õr à spàçé. Réñàmé ît wîth thé àpp õr sýstém thàt màdé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>A name in its path ends in a dot or a space, so it can&apos;t be moved. Copy it instead.</source>
+        <translation>[À ñàmé îñ îts pàth éñds îñ à dõt õr à spàçé, sõ ît çàñ&apos;t bé mõvéd. Çõpý ît îñstéàd.]</translation>
     </message>
     <message>
         <source>Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again.</source>

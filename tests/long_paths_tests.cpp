@@ -7,16 +7,20 @@
 #include "glancelot/directory_listing.hpp"
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/file_operations.hpp"
+#include "glancelot/folder_tree_model.hpp"
 #include "glancelot/metadata_parser.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "glancelot/navigation.hpp"
 #include "glancelot/raw_preview.hpp"
+#include "glancelot/selection_export.hpp"
+#include "glancelot/settings_file.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
 #include "directory_scan.hpp"
 #include "fs_monitor.hpp"
 #include "numbered_name.hpp"
+#include "selection_export_service.hpp"
 #include "shared_file_read.hpp"
 #include "../src/core/read_target.hpp"
 #include "system_path_test_support.hpp"
@@ -73,6 +77,7 @@ QVariantMap transferPlan(CopyMoveService& service, const QStringList& from, cons
 }
 QString reasonOf(const QVariantMap& plan) { return plan["rejected"].toList().value(0).toMap()["reason"].toString(); }
 #endif
+enum Change { Rewritten, RewrittenLate, Swapped, EditedLate }; // what happens to a confirmed photo
 }
 
 class LongPathsTests final : public QObject {
@@ -107,8 +112,8 @@ private slots:
         std::error_code error;
         QVERIFY2(navigator.open(native(photo), error), error.message().c_str());
         QCOMPARE(navigator.snapshot().files.size(), std::size_t(1));
-        QCOMPARE(shown(navigator.snapshot().files[0]), photo);
-        QCOMPARE(shown(navigator.snapshot().directory), folder);
+        QVERIFY(navigator.snapshot().files[0].native() == native(photo).native()); // in the ordinary form, also inside
+        QVERIFY(navigator.snapshot().directory.native() == native(folder).native());
         const auto children = childFolders(native(folder));
         QVERIFY(children.accessible);
 
@@ -271,6 +276,80 @@ private slots:
         QVERIFY(seen.last().after->entries.contains(fs_watch::key(folder + "/new.png")));
         QVERIFY(seen.last().coverage);
     }
+    // A saved place in such a folder is found again, by its photo or else by its folder.
+    void goingBack_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<int>("length");
+        QTest::addColumn<bool>("gone"); // the saved photo
+        for (const bool gone : {false, true}) {
+            QTest::addRow("300%s", gone ? ", photo gone" : "") << QString("trip") << 300 << gone;
+            QTest::addRow("dot%s", gone ? ", photo gone" : "") << QString("trip.") << 0 << gone;
+        }
+    }
+    void goingBack() {
+        QFETCH(QString, name); QFETCH(int, length); QFETCH(bool, gone);
+        pathtest::Folder root; QVERIFY(root.valid() && pathtest::makeFolder(root.path(name)));
+        const QString folder = length ? deepen(root.path(name), length) : root.path(name), saved = folder + "/b.png";
+        QVERIFY(!folder.isEmpty() && pathtest::write(folder + "/a.png", png(30, 20)) && pathtest::write(root.path("c.png"), png(30, 20)));
+        if (!gone) QVERIFY(pathtest::write(saved, png(30, 20)));
+        QVERIFY(updateSettings([&](QJsonObject& s) { s["windows"] = QJsonObject{{"9", QJsonObject{{"folder", folder}, {"image", saved}}}}; }).ok());
+        ViewerController viewer;
+        viewer.setWindowSlot(9);
+        viewer.restoreWindow();
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer.imageReady() && viewer.filePath() == (gone ? folder + "/a.png" : saved), qPrintable(viewer.status().left(200)), 20000);
+        // The same for a tab that is chosen again.
+        QVERIFY(viewer.newTab());
+        viewer.open(root.path("c.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady() && viewer.filePath() == root.path("c.png"), 20000);
+        QVERIFY(viewer.activateTab(0));
+        QTRY_VERIFY2_WITH_TIMEOUT(viewer.imageReady() && viewer.filePath() == (gone ? folder + "/a.png" : saved), qPrintable(viewer.filePath().right(60)), 20000);
+    }
+    // The current folder shows in the tree even if its parent has too many folders to list them all.
+    void treeRowOfAnUnlistedFolder() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString parent = deepen(root.path(), 280), current = parent + "/hidden";
+        QVERIFY(!parent.isEmpty() && pathtest::makeFolder(current));
+        FolderTreeModel tree;
+        tree.setLister([](const fs::path& folder, std::stop_token) { FolderListing found; found.folders = {folder / "another"}; found.truncated = true; return found; });
+        NavigationSnapshot place;
+        place.root = native(parent); place.directory = native(current);
+        tree.sync(place);
+        QTRY_COMPARE_WITH_TIMEOUT(tree.count(), 3, 10000);
+        QCOMPARE(QDir::fromNativeSeparators(tree.rowInfo(2)["path"].toString()), current);
+    }
+    void companionsAndTakenNames() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString folder = deepen(root.path(), 300);
+        QVERIFY(!folder.isEmpty() && pathtest::write(folder + "/b.cr3", "3") && pathtest::write(folder + "/b.xmp", "4"));
+        const auto asset = assets::expand({native(folder + "/b.cr3")}, assets::Scope::Asset, assets::Operation::Copy, nullptr);
+        QStringList members;
+        for (const auto& planned : asset.included) members << shown(planned.member.path);
+        QCOMPARE(members, QStringList({folder + "/b.cr3", folder + "/b.xmp"}));
+        QVERIFY(assets::detail::occupiedOnDisk(folder + "/b.xmp"));
+        QVERIFY(!assets::detail::occupiedOnDisk(folder + "/c.xmp"));
+    }
+    void exportingAList() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString folder = deepen(root.path(), 230), photo = folder + '/' + QString(60, 'p') + ".png";
+        QVERIFY(!folder.isEmpty() && pathtest::write(photo, "mine"));
+        SelectionExportService service;
+        QSignalSpy prepared(&service, &SelectionExportService::prepared), finished(&service, &SelectionExportService::finished);
+        service.prepare({photo});
+        QTRY_COMPARE_WITH_TIMEOUT(prepared.count(), 1, 10000);
+        QCOMPARE(prepared[0][1].toMap()["files"].toInt(), 1);
+        QVERIFY(service.start({{"destination", root.path("list.csv")}, {"format", "paths"}}));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QCOMPARE(finished[0][1].toMap()["status"].toString(), QString("written"));
+        QCOMPARE(finished[0][1].toMap()["written"].toInt(), 1);
+        // The photo itself, chosen as the place for the list by a shorter way.
+        const pathtest::Letter letter(folder);
+        if (!letter.valid()) QSKIP("No drive letter is free.");
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 10000);
+        QVERIFY(service.start({{"destination", letter.path(QString(60, 'p') + ".png")}, {"format", "paths"}}));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 10000);
+        QCOMPARE(finished[1][1].toMap()["status"].toString(), QString("destinationIsItem"));
+        QCOMPARE(pathtest::read(photo), std::optional<QByteArray>("mine"));
+    }
     // Copying out of such a folder gives the very file, and nothing else in there changes.
     void copyingOut_data() {
         QTest::addColumn<QString>("name");
@@ -306,14 +385,58 @@ private slots:
         QVERIFY(fs_watch::probe(native(photo)) == before);
         if (neighbour) QCOMPARE(pathtest::read(root.path("trip/a.png")), std::optional<QByteArray>("a photo of the neighbour!"));
     }
-    // What changes between the confirmation and the copy is reported, and nothing is written.
-    void copyingOutAChangedFile_data() {
-        QTest::addColumn<bool>("inBetween"); // right before the file is opened, and not before the item starts
-        QTest::newRow("before it starts") << false;
-        QTest::newRow("before it is opened") << true;
+    // Qt takes the neighbour's folder "a.png" for the photo "a.png".
+    void copyingOutBesideAFolderOfThatName() {
+        pathtest::Folder root;
+        const QString photo = root.path("trip./a.png");
+        QVERIFY(root.valid() && pathtest::makeFolder(root.path("trip.")) && pathtest::makeFolder(root.path("trip")) && pathtest::makeFolder(root.path("trip/a.png"))
+                && pathtest::makeFolder(root.path("target")) && pathtest::write(photo, "mine") && pathtest::write(root.path("trip/a.png/other.png"), "other"));
+        CopyMoveService service;
+        QSignalSpy finished(&service, &CopyMoveService::batchFinished);
+        quint64 id = 0;
+        QCOMPARE(transferPlan(service, {photo}, root.path("target"), CopyMoveService::TransferMode::Copy, &id)["targets"].toList().size(), 1);
+        QVERIFY(service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QCOMPARE(pathtest::read(root.path("target/a.png")), std::optional<QByteArray>("mine"));
     }
-    void copyingOutAChangedFile() {
-        QFETCH(bool, inBetween);
+    // Only single files come out: no folder, no link, and nothing whose own name has such an ending.
+    void copyingOutWhatIsRefused() {
+        pathtest::Folder root; QVERIFY(root.valid() && pathtest::makeFolder(root.path("target")) && pathtest::makeFolder(root.path("trip.")));
+        const QString folder = root.path("trip./day"), odd = root.path("a.png."), oddInside = root.path("trip./a.png."), link = root.path("trip./link.png");
+        QVERIFY(pathtest::makeFolder(folder) && pathtest::write(odd, "1") && pathtest::write(oddInside, "2"));
+        QStringList refused{folder, odd, oddInside};
+        // Without the right to make links there is none to try.
+        if (CreateSymbolicLinkW(pathtest::raw(link).c_str(), pathtest::raw(odd).c_str(), SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) refused << link;
+        else qInfo("No link was tried.");
+        for (const QString& path : refused) {
+            CopyMoveService service;
+            const QVariantMap plan = transferPlan(service, {path}, root.path("target"), CopyMoveService::TransferMode::Copy);
+            QVERIFY2(reasonOf(plan) == "unsupportedPath" && plan["targets"].toList().isEmpty(), qPrintable(path));
+        }
+    }
+    // The administrative share of this PC stands for a server. Qt reads such a path differently on a share.
+    void copyingOutOfAShare_data() {
+        QTest::addColumn<bool>("neighbour");
+        QTest::newRow("alone") << false;
+        QTest::newRow("neighbour") << true;
+    }
+    void copyingOutOfAShare() {
+        QFETCH(bool, neighbour);
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString share = "//localhost/" + root.path().left(1) + "$" + root.path().mid(2);
+        if (GetFileAttributesW(native(share).c_str()) == INVALID_FILE_ATTRIBUTES) QSKIP("This account can't reach the PC's own administrative share.");
+        QVERIFY(pathtest::makeFolder(root.path("trip.")) && pathtest::makeFolder(root.path("target")) && pathtest::write(root.path("trip./a.png"), "mine"));
+        if (neighbour) QVERIFY(pathtest::makeFolder(root.path("trip")) && pathtest::write(root.path("trip/a.png"), "not!"));
+        CopyMoveService service;
+        QSignalSpy finished(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
+        quint64 id = 0;
+        QCOMPARE(transferPlan(service, {share + "/trip./a.png"}, root.path("target"), CopyMoveService::TransferMode::Copy, &id)["targets"].toList().size(), 1);
+        QVERIFY(service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY2(items.value(0).value(2).toBool(), qPrintable(items.value(0).value(3).toString()));
+        QCOMPARE(pathtest::read(root.path("target/a.png")), std::optional<QByteArray>("mine"));
+    }
+    void copyingOutALockedFile() {
         pathtest::Folder root;
         const QString photo = root.path("trip./a.png");
         QVERIFY(root.valid() && pathtest::makeFolder(root.path("trip.")) && pathtest::makeFolder(root.path("target")) && pathtest::write(photo, "one"));
@@ -321,16 +444,49 @@ private slots:
         QSignalSpy finished(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
         quint64 id = 0;
         QCOMPARE(transferPlan(service, {photo}, root.path("target"), CopyMoveService::TransferMode::Copy, &id)["targets"].toList().size(), 1);
-        const auto change = [&] { return pathtest::write(photo, "another one"); };
-        if (inBetween) copy_safety::setFaultHookForTesting([&](copy_safety::FaultPoint point, const QString& path, qint64) {
-            if (point == copy_safety::FaultPoint::ReadState && path == photo) change();
+        const HANDLE lock = CreateFileW(pathtest::raw(photo).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        const auto release = qScopeGuard([&] { CloseHandle(lock); });
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        QVERIFY(service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QCOMPARE(items.value(0).value(3).toString(), QString("Cannot open source file."));
+        QVERIFY(!pathtest::exists(root.path("target/a.png")));
+    }
+    // What changes between the confirmation and the copy is reported, and nothing is written.
+    void copyingOutAChangedFile_data() {
+        QTest::addColumn<int>("what");
+        QTest::newRow("before it starts") << int(Rewritten);
+        QTest::newRow("before it is opened") << int(RewrittenLate);
+        QTest::newRow("another file of the same size and time") << int(Swapped);
+        QTest::newRow("after the first look, with the same size and time") << int(EditedLate);
+    }
+    void copyingOutAChangedFile() {
+        QFETCH(int, what);
+        pathtest::Folder root;
+        const QString photo = root.path("trip./a.png");
+        QVERIFY(root.valid() && pathtest::makeFolder(root.path("trip.")) && pathtest::makeFolder(root.path("target")) && pathtest::write(photo, "one"));
+        CopyMoveService service;
+        QSignalSpy finished(&service, &CopyMoveService::batchFinished), items(&service, &CopyMoveService::itemFinished);
+        quint64 id = 0;
+        QCOMPARE(transferPlan(service, {photo}, root.path("target"), CopyMoveService::TransferMode::Copy, &id)["targets"].toList().size(), 1);
+        const auto time = pathtest::changedAt(photo);
+        QVERIFY(time);
+        std::atomic<bool> done = false;
+        const auto change = [&] {
+            if (what == Swapped && !MoveFileExW(pathtest::raw(photo).c_str(), pathtest::raw(root.path("was.png")).c_str(), 0)) return;
+            const bool sameLooks = what == Swapped || what == EditedLate;
+            done = pathtest::write(photo, sameLooks ? "two" : "another one") && (!sameLooks || pathtest::changedAt(photo, &*time));
+        };
+        if (what == RewrittenLate || what == EditedLate) copy_safety::setFaultHookForTesting([&](copy_safety::FaultPoint point, const QString& path, qint64) {
+            // The file's state is read first, then its folder's.
+            if (!done && point == copy_safety::FaultPoint::ReadState && path == (what == EditedLate ? root.path("trip.") : photo)) change();
             return false;
         });
-        else QVERIFY(change());
+        else change();
         QVERIFY(service.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth));
         const bool ended = QTest::qWaitFor([&] { return finished.count() == 1; }, 10000);
         copy_safety::setFaultHookForTesting({});
-        QVERIFY(ended);
+        QVERIFY(ended && done);
         QVERIFY(!items.value(0).value(2).toBool());
         QVERIFY2(items[0][3].toString().startsWith("Changed: "), qPrintable(items[0][3].toString()));
         QVERIFY(!pathtest::exists(root.path("target/a.png")));
@@ -369,10 +525,34 @@ private slots:
         names.planRename(photo, "new.png", "file");
         QTRY_COMPARE_WITH_TIMEOUT(renamed.count(), 1, 10000);
         QVERIFY(!renamed[0][1].toMap()["valid"].toBool());
-        QVERIFY(renamed[0][1].toMap()["error"].toString().startsWith("The path is too long"));
+        const QString why = renamed[0][1].toMap()["error"].toString();
+        QVERIFY(why.startsWith("The path is too long"));
+        QSignalSpy done(&names, &MutationService::pathRenamed);
+        QCOMPARE(names.renamePath(photo, "new.png")["error"].toString(), why); // what the dialog calls
+        for (const QString& name : {QString("new.png"), photo.mid(folder.size() + 1)}) {
+            QCOMPARE(names.validateTargetName(folder, name, photo)["error"].toString(), why);
+            QVERIFY(!names.validateTargetName(folder, name, photo)["valid"].toBool());
+        }
+        QVERIFY(names.validateTargetName(QFileInfo(folder).path(), "new", folder)["error"].toString() == (length - 20 < 260 ? QString() : why));
+        QCOMPARE(done.count(), 0);
 
         QCOMPARE(calls, 0);
         QCOMPARE(pathtest::read(photo), std::optional<QByteArray>("mine"));
+    }
+    // Nor may a new name make a path that long.
+    void renamingToALongPath() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString folder = deepen(root.path(), 200), photo = folder + "/a.png";
+        QVERIFY(!folder.isEmpty() && pathtest::write(photo, "mine"));
+        MutationService names;
+        const QString tooLong = named(folder, 260).mid(folder.size() + 1), fits = named(folder, 259).mid(folder.size() + 1);
+        const QString why = names.validateTargetName(folder, tooLong, photo)["error"].toString();
+        QVERIFY2(why.startsWith("This name makes the path too long"), qPrintable(why));
+        QCOMPARE(names.renamePath(photo, tooLong)["error"].toString(), why);
+        QCOMPARE(pathtest::read(photo), std::optional<QByteArray>("mine"));
+        QVERIFY(names.validateTargetName(folder, fits, photo)["valid"].toBool());
+        QVERIFY(names.renamePath(photo, fits)["success"].toBool());
+        QCOMPARE(pathtest::read(folder + '/' + fits), std::optional<QByteArray>("mine"));
     }
     // The Recycle Bin is asked for a whole folder at once, so a long path anywhere inside counts.
     void folderWithALongPathInside() {
@@ -397,6 +577,86 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
         QCOMPARE(reasonOf(ready[0][1].toMap()), QString("pathInsideTooLong"));
         QCOMPARE(QDir::fromNativeSeparators(ready[0][1].toMap()["rejected"].toList()[0].toMap()["message"].toString()), named(deep, 260).mid(album.size() + 1));
+    }
+    // The count for the confirmation has a limit. The look for such a path hasn't.
+    void folderWithMoreThanIsCounted() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString first = root.path("first"), album = root.path("album");
+        QVERIFY(pathtest::makeFolder(first) && pathtest::makeFolder(album));
+        for (int i = 0; i < 5; ++i) QVERIFY(pathtest::write(QString("%1/%2").arg(first).arg(i), "1") && pathtest::write(QString("%1/%2").arg(album).arg(i), "1"));
+        DeletionPlan plan = planDeletion({native(first), native(album)}, {}, 2);
+        QCOMPARE(plan.targets.size(), std::size_t(2)); // an ordinary large folder isn't refused for its size
+        QCOMPARE(plan.targets[1].contentFiles, std::uint64_t(2));
+        QVERIFY(!plan.targets[1].contentCountComplete);
+        const QString deep = deepen(album, 230);
+        QVERIFY(!deep.isEmpty() && pathtest::write(named(deep, 300), "too long"));
+        plan = planDeletion({native(first), native(album)}, {}, 2);
+        QCOMPARE(plan.targets.size(), std::size_t(1));
+        QCOMPARE(int(plan.rejected.at(0).reason), int(PlanRejection::UnsupportedPath));
+        QCOMPARE(shown(fs::path(std::u8string(plan.rejected[0].message.begin(), plan.rejected[0].message.end()))), named(deep, 300).mid(album.size() + 1));
+    }
+    void folderThatCantBeRead() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString album = root.path("album"), deep = album + "/closed";
+        QVERIFY(pathtest::makeFolder(album) && pathtest::makeFolder(deep) && pathtest::write(album + "/a.png", "1"));
+        const DeletionPlan before = planDeletion({native(album)});
+        QCOMPARE(before.targets.size(), std::size_t(1));
+        const pathtest::Closed closed(deep);
+        if (!closed.valid()) QSKIP("This account may read everything.");
+        int calls = 0;
+        CountingTrash backend(&calls);
+        QCOMPARE(int(executeDeletion(before, backend).at(0).outcome), int(DeleteOutcome::Failed)); // closed after the confirmation
+        FileOperationService trash(std::make_unique<CountingTrash>(&calls));
+        QSignalSpy ready(&trash, &FileOperationService::planReady);
+        const quint64 id = trash.plan({album}, "folders");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
+        QCOMPARE(reasonOf(ready[0][1].toMap()), QString("notChecked"));
+        QVERIFY(!trash.confirm(id));
+        QCOMPARE(calls, 0);
+    }
+    void longPathMadeAfterTheConfirmation() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString album = root.path("album"), other = root.path("other");
+        QVERIFY(pathtest::makeFolder(album) && pathtest::makeFolder(other) && pathtest::write(album + "/a.png", "1"));
+        int calls = 0;
+        FileOperationService trash(std::make_unique<CountingTrash>(&calls));
+        QSignalSpy ready(&trash, &FileOperationService::planReady), finished(&trash, &FileOperationService::finished);
+        const quint64 id = trash.plan({album, other}, "folders");
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
+        const QString deep = deepen(album, 230);
+        QVERIFY(!deep.isEmpty() && pathtest::write(named(deep, 300), "too long"));
+        QVERIFY(trash.confirm(id));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QCOMPARE(finished[0][1].toList().at(0).toMap()["outcome"].toString(), QString("failed"));
+        QCOMPARE(finished[0][1].toList().at(1).toMap()["outcome"].toString(), QString("trashed")); // by the stand-in, which only counts
+        QCOMPARE(calls, 1);
+    }
+    // A short 8.3 name hides how long the path really is.
+    void shortNameOfALongFolder() {
+        pathtest::Folder root; QVERIFY(root.valid());
+        const QString album = root.path(QString(120, 'n')), photo = named(album, 270);
+        QVERIFY(pathtest::makeFolder(album) && pathtest::write(photo, "too long"));
+        const QString alias = pathtest::shortName(album);
+        if (alias.isEmpty()) QSKIP("This drive makes no short names.");
+        QVERIFY(photo.size() - album.size() + alias.size() < 260);
+        const QString file = alias + photo.mid(album.size());
+        int calls = 0;
+        FileOperationService trash(std::make_unique<CountingTrash>(&calls));
+        QSignalSpy ready(&trash, &FileOperationService::planReady);
+        for (const auto& [path, reason] : {std::pair(alias, QString("pathInsideTooLong")), std::pair(file, QString("pathTooLong"))}) {
+            ready.clear();
+            trash.plan({path}, "folders");
+            QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
+            QCOMPARE(reasonOf(ready[0][1].toMap()), reason);
+            DeletionPlan plan;
+            std::error_code error;
+            const auto target = snapshotTarget(native(path), error);
+            QVERIFY(target);
+            plan.targets.push_back(*target);
+            CountingTrash backend(&calls);
+            QCOMPARE(int(executeDeletion(plan, backend).at(0).outcome), int(DeleteOutcome::Failed));
+        }
+        QCOMPARE(calls, 0);
     }
     // A short path on a drive letter can stand for a long one, and then it needs nothing special.
     void driveLetterForALongFolder() {

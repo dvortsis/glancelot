@@ -45,6 +45,12 @@ bool isWindowsReservedStem(const QString& stem) {
     return reserved.contains(stem.toUpper());
 }
 
+// Why the item at this path isn't renamed, whatever the new name is. Empty when nothing speaks against it.
+QString renameRefusal(const QString& path) {
+    if (const QString why = name_guard::refusal({path}); !why.isEmpty()) return why;
+    return glancelot::detail::tooLongForCommands(assets::detail::nativePath(path))
+        ? QCoreApplication::translate("Rename", "The path is too long to rename this here. Shorten the name of a folder above it, then try again.") : QString();
+}
 QVariantMap validateName(const QString& parentDirectory, const QString& newName, const QString& currentPath);
 QVariantMap performRename(const QString& sourcePath, const QString& newName);
 
@@ -84,8 +90,7 @@ RenamePlan buildRenamePlan(const QString& sourcePath, const QString& newName, as
     std::error_code probeError;
     plan.snapshot = snapshotTarget(source, probeError);
     QString error;
-    if (error = name_guard::refusal({plan.source}); !error.isEmpty()) {}
-    else if (glancelot::detail::tooLongForCommands(source)) error = QCoreApplication::translate("Rename", "The path is too long to rename this here. Shorten the name of a folder above it, then try again.");
+    if (error = renameRefusal(plan.source); !error.isEmpty()) {}
     else if (probeError || !plan.snapshot) error = QStringLiteral("Source item does not exist.");
 
     QVariantList renames, collisions;
@@ -232,6 +237,15 @@ QVariantMap validateName(const QString& parentDirectory, const QString& newName,
 
     if (!currentPath.isEmpty()) {
         const QString cleanCurrent = clean(currentPath);
+        if (const QString why = renameRefusal(cleanCurrent); !why.isEmpty()) {
+            result[QStringLiteral("error")] = why;
+            result[QStringLiteral("isFolder")] = QFileInfo(cleanCurrent).isDir(); // the dialog still says what it is
+            return result;
+        }
+        if (glancelot::detail::tooLongForCommands(assets::detail::nativePath(targetPath))) {
+            result[QStringLiteral("error")] = QCoreApplication::translate("Rename", "This name makes the path too long. Choose a shorter one.");
+            return result;
+        }
         if (cleanCurrent == targetPath) {
             // Name is unchanged - valid
             result[QStringLiteral("valid")] = true;
@@ -395,7 +409,7 @@ QVariantMap performRename(const QString& sourcePath, const QString& newName) {
     result[QStringLiteral("error")] = QString();
 
     const QString cleanSource = clean(sourcePath);
-    const QString unsupported = name_guard::refusal({cleanSource});
+    const QString unsupported = renameRefusal(cleanSource);
     QFileInfo srcInfo(cleanSource);
     if (!unsupported.isEmpty() || !srcInfo.exists()) {
         result[QStringLiteral("error")] = !unsupported.isEmpty() ? unsupported : QStringLiteral("Source item does not exist.");

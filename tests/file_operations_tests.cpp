@@ -178,6 +178,12 @@ int main() {
         check(plan.targets[0].contentFiles + plan.targets[0].contentFolders == 10, "bounded count stops at the limit");
         const auto full = planDeletion({big});
         check(full.targets[0].contentCountComplete && full.targets[0].contentFiles == 50 && full.targets[0].contentFolders == 2, "unbounded count complete");
+        // A large folder leaves the count of the next one alone.
+        const auto few = fx.dir("bounded/few");
+        write(few / "one"); write(few / "two");
+        const auto both = planDeletion({big, few}, {}, 10);
+        check(both.targets.size() == 2 && !both.targets[0].contentCountComplete && both.targets[1].contentCountComplete && both.targets[1].contentFiles == 2,
+              "each folder is counted with its own limit");
         std::cout << "bounded count ok\n";
     }
     {   // Revalidation: replaced, touched and removed files are reported and never handed to the backend.
