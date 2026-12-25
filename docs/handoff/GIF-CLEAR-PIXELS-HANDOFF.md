@@ -63,10 +63,10 @@ gif_clear_pixels   Totals: 91 passed, 0 failed, 0 skipped, 0 blacklisted, 26912m
 animation ........ Passed    1.00 sec
 reader_limits .... Passed    5.94 sec
 format_gaps ...... Passed    1.68 sec
-format ........... Passed   28.05 sec
+format ........... Passed   21.24 sec
 ```
 
-`format` ran before the last small change to `FilledCanvasGif::readData`, and wasn't run again. After the final run only the time limit of the new test was raised, from 120 to 240 seconds.
+After the run of the new test only its time limit was raised, from 120 to 240 seconds.
 
 ### Without the change
 
