@@ -1036,8 +1036,8 @@ private slots:
         }
     }
 
-    // The replace fails with the original set aside, and another program saves a file under its name at once. The held original has
-    // exactly the sealed content, so only the failed replace tells that it must stay (review of part one, round 2).
+    // The replace fails with the original set aside, and another program saves a file under its name at once. The held original
+    // has exactly the sealed content, and must stay all the same (review of part one, round 2).
     void aFailedReplaceKeepsTheHeldOriginal() {
         Rig rig;
         rig.install();

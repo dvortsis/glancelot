@@ -29,6 +29,7 @@ enum class Point {
     OutcomeDurable,  // reconcile has recorded outcomes and has not removed the preimages it no longer needs
     MakeRoom,        // the whole journal is about to be measured
     Scan,            // a record is about to be read from start to end
+    Compare,         // part of a held file was read, to compare it before it is removed
 };
 using Hook = std::function<bool(Point point, const QString& path)>;
 void setHookForTesting(Hook hook);
@@ -175,7 +176,7 @@ struct HeldNames {
 HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {});
 BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away);
 // Files under a name that only Glancelot gives, in the folders the record can still name, that no other record mentions.
-std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max);
+std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::stop_token cancel = {});
 // Of these files, the ones that no record in this journal folder mentions. None at all when any record can't be read whole, because
 // it might mention one of them. Reads every record, so it is for the rare case that there is something to ask about.
 QStringList unnamedFiles(const QString& journalDirectory, const QStringList& files);

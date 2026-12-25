@@ -372,6 +372,12 @@ private slots:
     void lastPartialIsNotDiscarded();
     void acceptUnreadableLooksOnceMore();
     void lookingForHeldFilesCanBeCancelled();
+    void damagedNameIsNoKeptFile_data();
+    void damagedNameIsNoKeptFile();
+    void folderThatCannotBeListedCountsAsAway();
+    void heldFileStaysUnlessOurContentHasTheName_data();
+    void heldFileStaysUnlessOurContentHasTheName();
+    void pruningNeverTrustsTheIndex();
     void anotherProgramsEditSurvivesTheReplace_data();
     void anotherProgramsEditSurvivesTheReplace();
     void discardRemovesWhatNothingElseCan_data();
@@ -1739,8 +1745,18 @@ void OperationJournalTests::resolvedOperationsArePruned() {
     detail::limits() = {};
     QVERIFY(complete(*journal) && lists(*journal, resolved));                     // it counts as history now, and history is kept
     detail::limits().retained = 0;
+    // Files are deleted without journal.lock, which other windows wait for. The record is read once more right before that.
+    int reads = 0, locked = 0;
+    const QString name = detail::hex(resolved), lock = rig.journalDir() + "/journal.lock";
+    detail::setHookForTesting([&](Point p, const QString& path) {
+        if (p == Point::Scan && path.contains(name)) { ++reads; if (!FileLock(lock).acquire(0)) ++locked; }
+        return false;
+    });
     QVERIFY(complete(*journal) && complete(*journal));
+    detail::setHookForTesting({});
     QVERIFY(!lists(*journal, resolved));
+    QVERIFY(reads > 0);
+    QCOMPARE(locked, 0);
 }
 
 void OperationJournalTests::damagedRecordNamesTheHeldFile() {
@@ -2177,6 +2193,31 @@ void OperationJournalTests::acceptUnreadableLooksOnceMore() {
     QVERIFY(found.empty());
     QVERIFY(lists(*journal, other->id().value) && QFile::exists(lost));
 
+    Rig elsewhere;                                                                // only the header still names the folder
+    const QString into = elsewhere.temp.filePath("into");
+    QVERIFY(QDir().mkpath(into) && writeBytes(into + "/.~gb00c0ffee.tmp", "x"));
+    const auto third = elsewhere.open();
+    OperationHeader header;
+    header.kind = Kind::Move; header.destination = into; header.itemCount = 1;
+    auto moving = third->begin(header, nullptr);
+    const OperationId movingId = moving->id();
+    QCOMPARE(moving->recordIntents({plan("trash", elsewhere.media(), *moving)}).code, Code::Ok);
+    moving.reset();
+    lines = bytesOf(elsewhere.onlyRecord()).split('\n');
+    lines[1] = "nothing that can be read";
+    QVERIFY(writeBytes(elsewhere.onlyRecord(), lines.join('\n')));
+    std::stop_source stop;
+    stop.request_stop();
+    QCOMPARE(third->discard(movingId, OperationJournal::DiscardConsent::Safe, &found, stop.get_token()).code, Code::Cancelled);
+    std::stop_source midway;                                                      // while the folders are searched
+    detail::setHookForTesting([&](Point p, const QString& path) { if (p == Point::Look && path == into) midway.request_stop(); return false; });
+    QCOMPARE(third->discard(movingId, accept, &found, midway.get_token()).code, Code::Cancelled);
+    detail::setHookForTesting({});
+    QVERIFY(midway.stop_requested());
+    QVERIFY(lists(*third, movingId.value));
+    QCOMPARE(third->discard(movingId, accept, &found).code, Code::Conflict);
+    QCOMPARE(found.size(), 1u);
+
     Rig newer;                                                                    // a newer version's record, damaged or not
     const auto later = newer.open();
     const OperationId its{brokenWrite(*later, newer, false)};
@@ -2218,10 +2259,122 @@ void OperationJournalTests::lookingForHeldFilesCanBeCancelled() {
     QVERIFY2(looks <= 4, qPrintable(QString::number(looks)));                     // the item it was at
 }
 
+// A damaged byte that ends the held name's path early makes it name the photo folder. That is no kept file, but the real one still counts.
+void OperationJournalTests::damagedNameIsNoKeptFile_data() {
+    QTest::addColumn<bool>("kept");
+    QTest::newRow("the held file is gone") << false;
+    QTest::newRow("the held file is there") << true;
+}
+void OperationJournalTests::damagedNameIsNoKeptFile() {
+    QFETCH(bool, kept);
+    Rig rig;
+    QVERIFY(rig.crash("sidecar", "away"));
+    const QString held = rig.file(".~gb0000000b.tmp");
+    QByteArray record = bytesOf(rig.onlyRecord());
+    const qsizetype cut = record.indexOf("/.~gb0000000b.tmp", record.indexOf("\"backup\":"));
+    QVERIFY(cut > 0);
+    record[cut] = '"';
+    QVERIFY(writeBytes(rig.onlyRecord(), record));
+    QVERIFY(QFile::remove(rig.file(".~gl0000000b.tmp")));
+    if (!kept) QVERIFY(QFile::rename(held, rig.file("a.xmp")));
+    const auto journal = rig.open();
+    const auto report = journal->reconcile();
+    for (const auto& finding : report.backups) QVERIFY(finding.backupPath != rig.media());
+    const OperationId id = journal->list().at(0).id;
+    std::vector<BackupFinding> found;
+    QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::Safe, &found).code, Code::Corrupt);
+    QVERIFY(found.empty());
+    QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable, &found).code, kept ? Code::Conflict : Code::Ok);
+    QCOMPARE(found.size(), kept ? 1u : 0u);
+    if (!kept) return;
+    QCOMPARE(found[0].backupPath, held);
+    QCOMPARE(bytesOf(held), kOld);
+    QVERIFY(lists(*journal, id.value));
+}
+
+// It can't be searched, like a folder on a drive that is away. The user is asked, and may accept that.
+void OperationJournalTests::folderThatCannotBeListedCountsAsAway() {
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, false)};
+    QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
+    lines[2][10] = 'X';
+    QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n')));
+    const QString lost = rig.file(".~gb00c0ffee.tmp");
+    QVERIFY(writeBytes(lost, "x"));
+#ifdef Q_OS_WIN
+    const auto access = [&rig](const QStringList& how) { return QProcess::execute("icacls", QStringList{QDir::toNativeSeparators(rig.media())} + how) == 0; };
+    const auto restore = [&] { return access({"/remove:d", "*S-1-1-0"}); };
+    QVERIFY(access({"/deny", "*S-1-1-0:(RD)"}));
+#else
+    const auto restore = [&rig] { return QFile::setPermissions(rig.media(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner); };
+    QVERIFY(QFile::setPermissions(rig.media(), QFile::WriteOwner | QFile::ExeOwner));
+#endif
+    auto undo = qScopeGuard([&] { restore(); });
+    if (!entriesIn(rig.media()).isEmpty()) QSKIP("This user can list every folder.");
+    QCOMPARE(journal->discard(id).code, Code::Corrupt);
+    QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable).code, Code::Ok);
+    undo.dismiss();
+    QVERIFY(restore());
+    QCOMPARE(bytesOf(lost), QByteArray("x"));
+}
+
+// R2-2: the held file goes only while the new content has the target's name.
+void OperationJournalTests::heldFileStaysUnlessOurContentHasTheName_data() {
+    QTest::addColumn<bool>("replaced");
+    QTest::newRow("the replace failed half way, and another program made a file") << false;
+    QTest::newRow("edited after the replace") << true;
+}
+void OperationJournalTests::heldFileStaysUnlessOurContentHasTheName() {
+    QFETCH(bool, replaced);
+    Rig rig;
+    const auto journal = rig.open();
+    auto operation = beginOne(*journal, Kind::SidecarWrite);
+    const quint64 id = operation->id().value;
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QVERIFY(writeBytes(intent.partialPath, kNew));
+    QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+    QVERIFY(QFile::rename(intent.target, intent.backupPath));
+    if (replaced) QVERIFY(QFile::rename(intent.partialPath, intent.target));
+    QVERIFY(writeBytes(intent.target, "rating=5 of another editor"));
+    QCOMPARE(operation->removeBackup(0).code, Code::Conflict);
+    QCOMPARE(bytesOf(intent.backupPath), kOld);
+    QCOMPARE(operation->recordOutcomes({{0, replaced ? Outcome::Done : Outcome::Failed, {}, {}, {}, 0, {}}}).code, Code::Ok);
+    QCOMPARE(operation->setState(replaced ? State::Completed : State::Failed).code, Code::Ok);
+    operation.reset();
+    journal->reconcile();
+    QVERIFY(prunedPast(*journal, id));
+    QCOMPARE(bytesOf(intent.backupPath), kOld);
+    QCOMPARE(bytesOf(intent.preimagePath), kOld);
+    QCOMPARE(bytesOf(intent.target), QByteArray("rating=5 of another editor"));
+}
+
+// The index says that a record is finished, and the record itself says that it holds an original. Only the record counts.
+void OperationJournalTests::pruningNeverTrustsTheIndex() {
+    Rig rig;
+    const quint64 id = brokenWrite(*rig.open(), rig, true);
+    QVERIFY(id);
+    const QFileInfo record(rig.onlyRecord());
+    const QJsonObject header = detail::headerJson(OperationHeader{});
+    const QByteArray forged = detail::sealLine({{"v", kSchemaVersion}, {"operations", QJsonArray{QJsonObject{{"id", detail::hex(id)}, {"header", header},
+        {"state", int(State::Completed)}, {"reconciled", true}, {"done", 1}, {"created", 1}, {"updated", 1}, {"bytes", record.size()},
+        {"stamp", record.lastModified().toMSecsSinceEpoch()}}}}});
+    QVERIFY(writeBytes(rig.journalDir() + "/index.json", forged));
+    const auto journal = rig.open();
+    const auto listed = journal->list();
+    QCOMPARE(listed.size(), 1u);
+    QVERIFY(listed[0].state == State::Completed && !listed[0].needsAttention);    // the index was believed so far
+    detail::limits().retained = 0;
+    QVERIFY(complete(*journal) && complete(*journal));
+    QVERIFY(QFile::exists(record.filePath()));
+    QCOMPARE(entriesIn(rig.journalDir()).filter("pre-").size(), 1);
+}
+
 // B3: between the seal and the replace another program saves the file. Its version is what the replace moves to the held name.
 void OperationJournalTests::anotherProgramsEditSurvivesTheReplace_data() {
     QTest::addColumn<QString>("how");
-    for (const char* how : {"nobody", "written in place", "replaced", "still open", "still open, delete shared", "nothing at the name"}) QTest::newRow(how) << QString(how);
+    for (const char* how : {"nobody", "written in place", "replaced", "still open", "still open, delete shared", "nothing at the name", "while it is compared"}) QTest::newRow(how) << QString(how);
 }
 void OperationJournalTests::anotherProgramsEditSurvivesTheReplace() {
     QFETCH(QString, how);
@@ -2255,8 +2408,26 @@ void OperationJournalTests::anotherProgramsEditSurvivesTheReplace() {
         }
 #endif
     }
-    const bool removed = how == "nobody";
-    QCOMPARE(operation->removeBackup(0).code, removed ? Code::Ok : open ? Code::Busy : Code::Conflict);
+    bool during = false;
+    if (how == "while it is compared") {                                          // after the only part of it was read
+        QFile old(intent.backupPath);                                             // so that the edit has another time on every file system
+        QVERIFY(old.open(QIODevice::ReadWrite) && old.setFileTime(QDateTime::currentDateTime().addSecs(-60), QFileDevice::FileModificationTime));
+        old.close();
+        detail::setHookForTesting([&](Point p, const QString& path) {
+            QFile other(path);
+            if (p == Point::Compare && !during) during = other.open(QIODevice::ReadWrite) && other.write(edit) == edit.size();
+            return false;
+        });
+    }
+    const Code answer = operation->removeBackup(0).code;
+    detail::setHookForTesting({});
+#ifdef Q_OS_WIN
+    QVERIFY(!during);                                                             // Windows lets nobody write meanwhile
+#else
+    QCOMPARE(during, how == "while it is compared");
+#endif
+    const bool removed = how == "nobody" || (how == "while it is compared" && !during);
+    QCOMPARE(answer, removed ? Code::Ok : open ? Code::Busy : Code::Conflict);
     QCOMPARE(QFile::exists(intent.backupPath), !removed);
     if (removed) QCOMPARE(operation->removeBackup(0).code, Code::Ok);             // there is nothing left to do
     if (how == "nothing at the name") { QCOMPARE(bytesOf(intent.backupPath), kOld); return; }
