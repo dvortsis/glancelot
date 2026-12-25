@@ -214,14 +214,14 @@ private slots:
         QVERIFY(shown(h, "aboutDetailsCopied"));
         const auto& build = glancelot::build::current();
         const QString copied = QGuiApplication::clipboard()->text();
-        QCOMPARE(copied.split('\n'), (QStringList{"Glancelot " + build.version, "Commit: " + build.sha, "Build: " + build.kind + ", " + build.builtAt,
-            "Qt: " + QString::fromLatin1(qVersion()), "System: " + QSysInfo::prettyProductName() + " (" + QSysInfo::currentCpuArchitecture() + ")", ""}));
         QStringList secrets{QSysInfo::machineHostName(), QDir::homePath(), QDir::toNativeSeparators(QDir::homePath()), QDir::home().dirName(),
             QCoreApplication::applicationDirPath(), qEnvironmentVariable("USERNAME"), qEnvironmentVariable("USER")};
         secrets.removeIf([](const QString& s) { return s.size() < 3; });
         QVERIFY(!secrets.isEmpty());
         for (const QString& secret : secrets) QVERIFY(!copied.contains(secret, Qt::CaseInsensitive));
         QVERIFY(!copied.contains('\\'));
+        QCOMPARE(copied.split('\n'), (QStringList{"Glancelot " + build.version, "Commit: " + build.sha, "Build: " + build.kind + ", " + build.builtAt,
+            "Qt: " + QString::fromLatin1(qVersion()), "System: " + QSysInfo::prettyProductName() + " (" + QSysInfo::currentCpuArchitecture() + ")", ""}));
     }
     void theLicensesAreCompleteAndReadable() {
         Harness h; QVERIFY(h.window); h.window->resize(540, 360); QVERIFY(activate(h));
