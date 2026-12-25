@@ -93,8 +93,9 @@ private slots:
         h.viewer.setSortKey("captured");
         QCoreApplication::processEvents(); QVERIFY(!notice->isVisible()); // not at once, so that a short one never flashes
         QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), 15000); QCOMPARE(notice->property("text").toString(), QString("Sorting by date taken…"));
-        gate.allow(120); // the partial order; the photos on screen take some
-        QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.sortPartial() && !h.fileGrid.sortPending() && !h.fileGrid.loading(), 15000);
+        // The partial order. A few at a time, because the photos on screen take some of them.
+        const auto partial = [&] { return h.fileGrid.sortPartial() && !h.fileGrid.sortPending() && !h.fileGrid.loading(); };
+        QTRY_VERIFY_WITH_TIMEOUT(partial() || (gate.allow(10), false), 15000);
         // The user looks at a row far down, with the cursor out of sight.
         const qreal cell = grid->property("cellHeight").toReal();
         grid->setProperty("contentY", grid->property("originY").toReal() + 12 * cell); QCoreApplication::processEvents();
