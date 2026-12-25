@@ -235,6 +235,7 @@ struct DirectoryEntryModel::Private {
         emit q->countChanged();
         emit q->filterChanged();
         emit q->selectionChanged();
+        if (!definitive) requestWindow(); // other photos may be on screen now, though the view hasn't moved
     }
     static bool hasMetadata(const Row& row) { return row.kind == glancelot::EntryKind::Image && row.size >= 0; }
     static std::optional<glancelot::MetaKeys> metadataOf(const Row& row) {
@@ -261,8 +262,8 @@ struct DirectoryEntryModel::Private {
     void requestWindow() {
         if (!active || !metaWindow) return;
         auto [first, last] = *metaWindow;
+        first = std::max(first, 0); last = std::min(last, int(rows.size()) - 1); // before the middle is taken, which could overflow
         if (last - first >= kMaxMetadataWindow) { first += (last - first + 1 - kMaxMetadataWindow) / 2; last = first + kMaxMetadataWindow - 1; }
-        first = std::max(first, 0); last = std::min(last, int(rows.size()) - 1);
         const auto before = std::exchange(metaPending, {});
         std::vector<glancelot::MetaFile> files;
         std::vector<int> changed;
