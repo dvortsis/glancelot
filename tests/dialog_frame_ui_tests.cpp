@@ -698,7 +698,7 @@ private slots:
         QCOMPARE(state(), before);
         now += 5'000; tap(second, touch); // a press of its own is an answer
         QTRY_VERIFY_WITH_TIMEOUT(!dialogOf(row), kWait);
-        if (opener.isEmpty()) QTRY_VERIFY_WITH_TIMEOUT(state() != before, kWait);
+        if (opener.isEmpty()) { QTRY_VERIFY_WITH_TIMEOUT(isOpen(object("deleteResults")), kWait); QVERIFY(state() != before); }
         if (name == "reset everything") QVERIFY(page->property("settingsFeedback").toString().startsWith("All settings"));
     }
 

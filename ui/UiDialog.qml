@@ -62,7 +62,7 @@ Dialog {
         parent: dialog.hasActions && dialog.parent ? dialog.parent.parent : null
         anchors.fill: parent
         z: 2000000 // the overlay with the popups has 1000001
-        TapHandler {
+        PointHandler { // it only looks on; a TapHandler here would keep the release from the button below
             acceptedButtons: Qt.AllButtons
             onGrabChanged: (transition, point) => { if (transition === PointerDevice.GrabPassive) dialog.lastPressAt = point.timestamp }
         }
@@ -112,6 +112,7 @@ Dialog {
         function revealAgain() { if (focused && focusTop >= 0 && focusTop + focused.height <= flick.height) flick.contentY = 0; revealFocus() }
         onFocusTopChanged: revealAgain()
         onHeightChanged: revealAgain()
+        Connections { target: view.flick; function onContentHeightChanged() { view.revealFocus() } } // there was no room to scroll before
         spacing: Theme.gapMd
         contentWidth: availableWidth
         Component.onCompleted: contentItem.clip = true // not the view itself: the bar stands beside the content, in the dialog's padding
