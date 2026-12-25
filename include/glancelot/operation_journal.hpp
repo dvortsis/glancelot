@@ -56,7 +56,8 @@ struct ItemIntent {
     Kind kind{Kind::Trash};
     TargetSnapshot source;
     QString target;                 // destination path; empty for Trash
-    QString partialPath;            // temporary copy being written (".~gl<8 hex>.tmp" beside the target); never holds an original
+    QString partialPath;            // temporary copy being written (".~gl<8 hex>.tmp" beside the target); never holds an original.
+                                    // Required for SidecarWrite and LosslessTransform: sealPreimage reads the new content there
     // Where the original sits while an item replaces or renames it, durable before the step starts, so reconcile can find it.
     // Overwrite: the existing target is `overwritten` and this is ".~gb<8 hex>.tmp" beside it. Case-only rename: `source` is the
     // original and this is the intermediate ".tmp_rename_<id>". Empty when the item makes no such file.
@@ -95,6 +96,8 @@ struct OperationSummary {
     std::uint32_t undoAvailable{};  // None if any Done item has none; otherwise the union over Done items
     quint64 revision{};             // increments on every durable change; UI drops older revisions
     qint64 createdMs{}, updatedMs{};
+    bool damaged{};                 // the record is damaged, or its end is lost: `unknown` counts what it can't answer for
+    bool needsAttention{};          // no window runs it and pruning never removes it: something in it is unknown, held or damaged
 };
 enum class Code : std::uint8_t { Ok, Busy, Unwritable, Corrupt, LimitExceeded, Conflict, Cancelled };
 struct Status { Code code{Code::Corrupt}; QString detail; };
@@ -106,7 +109,8 @@ enum class BackupState : std::uint8_t {
     TargetOccupied,  // the target name holds a different file: the backup is an extra copy of the old original
     IdentityMismatch,// the file at backupPath is not the recorded original: never moved automatically
     RestoreFailed,   // the target name is free and the identity matched, but the move back failed; message says why
-    TrashFailed      // an Overwrite's replaced original couldn't reach the trash; it stays where the finding says
+    TrashFailed,     // an Overwrite's replaced original couldn't reach the trash; it stays where the finding says
+    RecordDamaged    // something is at a held name that a damaged record mentions. Never moved or trashed from here, and never recorded
 };
 struct BackupFinding {
     OperationId operation; quint32 index{};
@@ -126,6 +130,7 @@ public:
     Status probe();
     // Durable header (fsync) before any intent. Null with Status on failure; the caller applies requiresJournal().
     std::unique_ptr<Operation> begin(const OperationHeader& header, Status* status);
+    // Newest first. `max` bounds the finished history only: operations that need attention are always listed.
     std::vector<OperationSummary> list(std::size_t max = kMaxRetainedOperations) const;
     struct ItemRecord { ItemIntent intent; std::optional<ItemOutcome> outcome; };
     // One page, at most min(max, kMaxIntentBatch) records from `first`; empty past the end. Conflict for an unknown id. A Corrupt
@@ -137,17 +142,30 @@ public:
     struct Reconciled {
         OperationId id;
         quint32 resolvedDone{}, notStarted{}, partialsRemoved{}, backupsRestored{}, stillUnknown{};
+        quint32 unreachable{};                // of stillUnknown and the held files: can't be read now, for example on a drive that is away
     };
+    // What is unreachable is reported once, and again only when that changes. It is looked at again at every start.
     struct ReconcileReport {
         std::vector<Reconciled> operations;
         std::vector<BackupFinding> backups;   // at most kMaxBackupFindings
         quint32 backupsNotListed{};
+        std::vector<OperationId> damaged;     // records that are damaged or cut short; nothing they mention was touched
     };
     ReconcileReport reconcile(std::stop_token cancel = {});
     // Explicit user actions on a finding. Restore never replaces an existing file, and moves only the recorded original: Conflict,
     // with nothing changed, for a taken name or any other file. Trash goes through TrashBackend.
     Status restoreBackup(OperationId operation, quint32 index);
     Status trashBackup(OperationId operation, quint32 index);
+    // The copies of earlier content that the journal keeps for an operation. `original` is empty when the record no longer names it.
+    struct KeptCopy { quint32 index{}; QString original; qint64 bytes{}; };
+    std::vector<KeptCopy> keptCopies(OperationId operation, std::size_t max = kMaxBackupFindings) const;
+    // Writes a kept copy to `path`, a new file; Conflict when the name is taken. Works for damaged records too. Ok with a detail when
+    // the copy is saved but could not be checked against its recorded checksum.
+    Status saveCopy(OperationId operation, quint32 index, const QString& path) const;
+    // After an explicit confirmation: removes a record that nothing else can remove, with the copies it keeps. This is permanent. It
+    // touches nothing outside the journal. Busy while a window runs it; Conflict for a newer version's record, or while a file is
+    // still at a held name, because the record is the only pointer to it.
+    Status discard(OperationId operation);
     Status dismiss(OperationId operation);    // terminal or reconciled only; Conflict while a backup is held or an Unknown item has a preimage; pruning also skips any Unknown item
 private:
     OperationJournal();
@@ -163,10 +181,14 @@ public:
     // Append up to kMaxIntentBatch intents and fsync. Mutate only items whose intent returned Ok.
     Status recordIntents(const std::vector<ItemIntent>& intents);
     QString preimagePathFor(quint32 index) const;
-    // After recordIntents, before the item touches its original: copies the source to the intent's preimagePath, syncs it and
-    // records its checksum. LimitExceeded when it can't fit after pruning; the item then must not run.
+    // For every SidecarWrite and LosslessTransform, new sidecars too: after recordIntents, when the new content is complete and synced
+    // at partialPath, and before the item touches its original. Copies the source, if there is one, to the intent's preimagePath, syncs
+    // it, and records its checksum and that of the new content. Only content with that checksum is ever taken for this item's result.
+    // LimitExceeded when the copy can't fit after pruning; without Ok the item must not run.
     Status sealPreimage(quint32 index);
-    // Append outcomes; fsync at the end of each batch and on state changes.
+    // Append outcomes; fsync at the end of each batch and on state changes. A failed replace is recorded before its partial is removed.
+    // Looks at the item's held names: a file left there is recorded as held, and as OriginalDisplaced when its own name is empty and
+    // the item isn't Done.
     Status recordOutcomes(const std::vector<ItemOutcome>& outcomes);
     Status setState(State state);   // Paused, Running, Cancelled, Completed or Failed; terminal states are final
 private:

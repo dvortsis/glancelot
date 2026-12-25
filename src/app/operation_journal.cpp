@@ -5,13 +5,17 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QRandomGenerator>
 #include <QSaveFile>
+#include <QSet>
+#include <QThread>
 #include <algorithm>
 #include <atomic>
 #include <tuple>
+#include <utility>
 
 namespace glancelot::journal {
 using namespace detail;
@@ -31,9 +35,9 @@ QString nameOf(const QString& path) { return QFileInfo(path).fileName(); }
 bool quiet(const OperationSummary& s, quint32 unresolved) {
     return (terminal(s.state) || s.reconciled) && (unresolved == 0 || s.reconciled) && s.heldBackups == 0 && s.displaced == 0;
 }
-// Finished, with a known result for every item, so its preimages are only undo history. An Unknown item's preimage may be the
-// last copy of a file, and its record the only pointer to a held file or a partial.
-bool prunable(const OperationSummary& s, quint32 unresolved) { return terminal(s.state) && unresolved == 0 && quiet(s, unresolved); }
+// Finished, or interrupted and resolved, with a known result for every item: its preimages are only undo history. An Unknown item's
+// preimage may be the last copy of a file, and its record the only pointer to a held file or a partial.
+bool prunable(const OperationSummary& s, quint32 unresolved) { return unresolved == 0 && quiet(s, unresolved); }
 struct ByIndex {
     bool operator()(const ItemState& item, qint64 index) const { return item.index < index; }
     bool operator()(qint64 index, const ItemState& item) const { return index < item.index; }
@@ -63,33 +67,43 @@ bool Core::lockJournal(FileLock& lock, int timeoutMs, Status* status) const {
     return false;
 }
 bool Core::ownerGone(quint64 id) const { FileLock probe(lockPath(id)); return probe.acquire(0); }
+std::unique_ptr<FileLock> Core::own(quint64 id, Status* status) const {
+    FileLock journalLock(dir + QStringLiteral("/journal.lock"));
+    if (!lockJournal(journalLock, kLockTimeoutMs, status)) return nullptr;
+    auto owner = std::make_unique<FileLock>(lockPath(id));
+    if (owner->acquire(0)) return owner;
+    give(status, {Code::Busy, QStringLiteral("the operation is still running")});
+    return nullptr;
+}
 
-std::vector<qint64> Core::preimagesOf(quint64 id) const {
-    std::vector<qint64> found;
-    const QString prefix = QStringLiteral("pre-%1-").arg(hex(id));
-    QDirIterator it(dir, {prefix + QStringLiteral("*.bin")}, QDir::Files | QDir::Hidden);
+Core::Preimages Core::preimages(std::optional<quint64> only) const {
+    Preimages found;
+    QDirIterator it(dir, {only ? QStringLiteral("pre-%1-*.bin").arg(hex(*only)) : QStringLiteral("pre-*.bin")}, QDir::Files | QDir::Hidden);
     while (it.hasNext()) {
+        it.next();
+        const QFileInfo info = it.fileInfo();       // the size comes with the listing; asking for each file takes seconds
+        const QString name = info.completeBaseName();
         bool ok = false;
-        const qint64 index = QFileInfo(it.next()).completeBaseName().mid(prefix.size()).toUInt(&ok);
-        found.push_back(ok ? index : -1);
+        const qint64 index = name.mid(21).toUInt(&ok);          // pre-<16 hex>-<index>
+        found[name.mid(4, 16).toULongLong(nullptr, 16)].push_back({ok ? index : -1, info.size()});
     }
     return found;
 }
-bool Core::cutShort(quint64 id, const Scan& scan) const {
-    const auto kept = preimagesOf(id);
-    return std::any_of(kept.begin(), kept.end(), [&](qint64 index) { return !std::binary_search(scan.items.begin(), scan.items.end(), index, ByIndex{}); });
+bool Core::cutShort(const Scan& scan, const std::vector<Preimage>& kept) {
+    return std::any_of(kept.begin(), kept.end(), [&](const Preimage& p) { return !std::binary_search(scan.items.begin(), scan.items.end(), p.index, ByIndex{}); });
 }
 bool Core::mayRemove(quint64 id, const Scan& scan, Why why) const {
+    if (why == Why::Discard) return scan.health != Health::Future && scan.health != Health::Missing;
     if (scan.health != Health::Good && scan.health != Health::Empty) return false;
     if (scan.health == Health::Good) {
         const OperationSummary s = summarize(id, scan);
         if (why == Why::Prune ? !prunable(s, scan.unresolved()) : !quiet(s, scan.unresolved())) return false;
     }
     // Asked of the disk, not of the record: the end of a record can be lost, and then it doesn't mention what it kept.
-    const auto kept = preimagesOf(id);
-    return std::all_of(kept.begin(), kept.end(), [&](qint64 index) {
-        const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), index, ByIndex{});
-        return item != scan.items.end() && item->index == index && item->outcome != Outcome::Unknown;
+    const auto kept = preimages(id).value(id);
+    return std::all_of(kept.begin(), kept.end(), [&](const Preimage& p) {
+        const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), p.index, ByIndex{});
+        return item != scan.items.end() && item->index == p.index && item->outcome != Outcome::Unknown;
     });
 }
 
@@ -117,19 +131,31 @@ OperationSummary Core::summarize(quint64 id, const Scan& scan) {
     }
     if (!undoable) s.undoAvailable = 0;
     s.notStarted = scan.header.itemCount - std::min(scan.header.itemCount, s.done + s.failed + s.unknown + s.displaced);
+    if (scan.health == Health::Corrupt) { s.damaged = true; s.unknown += std::exchange(s.notStarted, 0); }    // the lost part may be about any of them
     return s;
 }
 Core::Entry Core::entry(quint64 id) {
-    if (!indexLoaded) loadIndex();
     const QFileInfo info(operationPath(id));
     const qint64 size = info.size(), stamp = info.lastModified().toMSecsSinceEpoch();
-    if (const auto known = index.constFind(id); known != index.constEnd() && known->fileBytes == size && known->stamp == stamp) return *known;
-    Scan scan = scanFile(operationPath(id));
-    if (scan.health == Health::Empty && !preimagesOf(id).empty()) scan.health = Health::Corrupt;
-    Entry e{summarize(id, scan), scan.health, scan.unresolved(), size, stamp, scan.reserve};
-    index.remove(id);
+    std::shared_ptr<const Scan> before;
+    {
+        const std::lock_guard guard(mutex);
+        if (!indexLoaded) loadIndex();
+        if (const auto known = index.constFind(id); known != index.constEnd()) {
+            if (known->fileBytes == size && known->stamp == stamp) return *known;
+            before = known->scan;
+        }
+    }
+    Scan scan = scanFile(operationPath(id), before.get());
     // Records only grow, so an unchanged size means an unchanged record. Without this, every measurement reads all interrupted ones.
-    if (scan.health == Health::Good) { index.insert(id, e); indexStale += quiet(e.summary, e.unresolved); }
+    const bool keep = scan.fileBytes == size && (scan.health == Health::Good || scan.health == Health::Corrupt || scan.health == Health::Future);
+    if (scan.health == Health::Empty && !preimages(id).isEmpty()) scan.health = Health::Corrupt;
+    Entry e{summarize(id, scan), scan.health, scan.unresolved(), size, stamp, scan.reserve, {}};
+    const bool settled = quiet(e.summary, e.unresolved);
+    if (scan.health == Health::Good && !settled) e.scan = std::make_shared<const Scan>(std::move(scan));
+    const std::lock_guard guard(mutex);
+    index.remove(id);
+    if (keep) { index.insert(id, e); indexStale += e.health == Health::Good && settled; }
     return e;
 }
 void Core::loadIndex() {
@@ -156,82 +182,97 @@ void Core::loadIndex() {
 }
 void Core::saveIndex() {
     QJsonArray rows;
-    for (auto it = index.cbegin(); it != index.cend(); ++it) {
-        const OperationSummary& s = it->summary;
-        if (!quiet(s, it->unresolved)) continue;        // its held files and grants are not in the rows
-        rows.append(QJsonObject{{"id", hex(it.key())}, {"header", headerJson(s.header)}, {"state", int(s.state)}, {"reconciled", s.reconciled},
-            {"done", qint64(s.done)}, {"failed", qint64(s.failed)}, {"unknown", qint64(s.unknown)}, {"notStarted", qint64(s.notStarted)},
-            {"undo", qint64(s.undoAvailable)}, {"revision", qint64(s.revision)}, {"created", s.createdMs}, {"updated", s.updatedMs},
-            {"bytes", it->fileBytes}, {"stamp", it->stamp}});
+    {
+        const std::lock_guard guard(mutex);
+        for (auto it = index.cbegin(); it != index.cend(); ++it) {
+            const OperationSummary& s = it->summary;
+            if (it->health != Health::Good || !quiet(s, it->unresolved)) continue;      // its held files and grants are not in the rows
+            rows.append(QJsonObject{{"id", hex(it.key())}, {"header", headerJson(s.header)}, {"state", int(s.state)}, {"reconciled", s.reconciled},
+                {"done", qint64(s.done)}, {"failed", qint64(s.failed)}, {"unknown", qint64(s.unknown)}, {"notStarted", qint64(s.notStarted)},
+                {"undo", qint64(s.undoAvailable)}, {"revision", qint64(s.revision)}, {"created", s.createdMs}, {"updated", s.updatedMs},
+                {"bytes", it->fileBytes}, {"stamp", it->stamp}});
+        }
+        indexStale = 0;
     }
     QSaveFile file(dir + QStringLiteral("/index.json"));
-    if (file.open(QIODevice::WriteOnly) && file.write(sealLine({{"v", kSchemaVersion}, {"operations", rows}})) > 0 && file.commit()) indexStale = 0;
+    if (file.open(QIODevice::WriteOnly) && file.write(sealLine({{"v", kSchemaVersion}, {"operations", rows}})) > 0) file.commit();
 }
-bool Core::remove(quint64 id, Why why) {
-    {
-        FileLock owner(lockPath(id));
-        if (!owner.acquire(0)) return false;
-        if (!mayRemove(id, scanFile(operationPath(id)), why)) return false;      // never decided from the index
-    }
+bool Core::remove(quint64 id, std::unique_ptr<FileLock> owner, Why why) {
+    if (!mayRemove(id, scanFile(operationPath(id)), why)) return false;         // never decided from the index
     // Preimages first: a crash in between leaves a record without them, never a file that no record names.
     QDirIterator it(dir, {QStringLiteral("pre-%1-*.bin").arg(hex(id))}, QDir::Files | QDir::Hidden);
     while (it.hasNext()) if (!QFile::remove(it.next())) return false;      // open elsewhere: the record stays, for another try
     if (!QFile::remove(operationPath(id))) return false;
+    owner.reset();
     QFile::remove(lockPath(id));
+    const std::lock_guard guard(mutex);
     index.remove(id);
     return true;
 }
-bool Core::makeRoom(qint64 need, qint64* spare) {
-    hook(Point::MakeRoom, dir);
-    qint64 total = 0;
+Status Core::withRoom(qint64 need, int timeoutMs, const std::function<Status(qint64 spare)>& commit) {
     struct Completed { qint64 createdMs; quint64 id; };
-    std::vector<Completed> completed;
-    QHash<quint64, qint64> bytes;
-    QDirIterator preimages(dir, {QStringLiteral("pre-*.bin")}, QDir::Files | QDir::Hidden);
-    while (preimages.hasNext()) {
-        preimages.next();
-        const QFileInfo info = preimages.fileInfo();        // the size comes with the listing; asking for each file takes seconds
-        bytes[QStringView(info.fileName()).sliced(4).first(std::min<qsizetype>(16, info.fileName().size() - 4)).toULongLong(nullptr, 16)] += info.size();
-    }
-    for (const qint64 size : std::as_const(bytes)) total += size;
-    for (const quint64 id : ids()) {
-        const Entry e = entry(id);
-        if (e.health == Health::Empty) { remove(id, Why::Prune); continue; }
-        qint64 charge = e.fileBytes;
-        if (e.health == Health::Good && terminal(e.summary.state)) {
-            if (prunable(e.summary, e.unresolved)) completed.push_back({e.summary.createdMs, id});
-        } else if (!e.summary.reconciled && !ownerGone(id)) {
-            // Still growing: what it may yet use counts as used.
-            charge = std::max(charge, estimate(e.summary.header)) + std::max<qint64>(0, e.reserve - bytes.value(id));
+    QSet<quint64> stuck;            // can't be deleted now
+    QElapsedTimer waited;
+    waited.start();
+    for (;;) {
+        hook(Point::MakeRoom, dir);
+        for (const quint64 id : ids()) entry(id);       // the slow part. Under the lock, only what changed since is read
+        FileLock journalLock(dir + QStringLiteral("/journal.lock"));
+        Status status;
+        if (!lockJournal(journalLock, timeoutMs, &status)) return status;
+        qint64 total = 0, freeable = 0;
+        QHash<quint64, qint64> bytes;
+        const Preimages kept = preimages();
+        for (auto it = kept.cbegin(); it != kept.cend(); ++it) for (const Preimage& p : it.value()) { bytes[it.key()] += p.bytes; total += p.bytes; }
+        std::vector<Completed> completed, victims;
+        for (const quint64 id : ids()) {
+            const Entry e = entry(id);
+            if (e.health == Health::Empty) { if (!stuck.contains(id)) victims.push_back({0, id}); continue; }    // begin() never returned
+            qint64 charge = e.fileBytes;
+            if (e.health == Health::Good && prunable(e.summary, e.unresolved)) {
+                if (!stuck.contains(id)) completed.push_back({e.summary.createdMs, id});
+            } else if (e.health != Health::Corrupt && !terminal(e.summary.state) && !e.summary.reconciled && !ownerGone(id)) {
+                // Still growing: what it may yet use counts as used.
+                charge = std::max(charge, estimate(e.summary.header)) + std::max<qint64>(0, e.reserve - bytes.value(id));
+            }
+            bytes[id] += charge;
+            total += charge;
         }
-        bytes[id] += charge;
-        total += charge;
+        std::sort(completed.begin(), completed.end(), [](const Completed& a, const Completed& b) { return std::tie(a.createdMs, a.id) < std::tie(b.createdMs, b.id); });
+        for (const Completed& c : completed) freeable += bytes.value(c.id);
+        const bool possible = total - freeable + need <= limits().journalBytes;     // otherwise the history isn't dropped for nothing
+        std::size_t left = completed.size();
+        qint64 after = total;
+        for (const Completed& oldest : completed) {
+            if (left <= std::size_t(limits().retained) && (!possible || after + need <= limits().journalBytes)) break;
+            victims.push_back(oldest);
+            --left;
+            after -= bytes.value(oldest.id);
+        }
+        if (victims.empty()) {
+            bool stale = false;
+            { const std::lock_guard guard(mutex); stale = indexStale >= 8; }
+            if (stale) saveIndex();
+            if (total + need <= limits().journalBytes) return commit(limits().journalBytes - total - need);
+            // Another window may be deleting right now what made it too large.
+            if (stuck.isEmpty() || waited.hasExpired(500)) return {Code::LimitExceeded, kJournalFull};
+            stuck.clear();
+            journalLock.release();
+            QThread::msleep(20);
+            continue;
+        }
+        std::vector<std::unique_ptr<FileLock>> owners;
+        for (const Completed& v : victims) { owners.push_back(std::make_unique<FileLock>(lockPath(v.id))); if (!owners.back()->acquire(0)) owners.back().reset(); }
+        journalLock.release();
+        for (std::size_t i = 0; i < victims.size(); ++i)
+            if (!owners[i] || !remove(victims[i].id, std::move(owners[i]), Why::Prune)) stuck.insert(victims[i].id);
     }
-    std::sort(completed.begin(), completed.end(), [](const Completed& a, const Completed& b) { return std::tie(a.createdMs, a.id) < std::tie(b.createdMs, b.id); });
-    std::size_t kept = completed.size();
-    qint64 freeable = 0;
-    for (const Completed& c : completed) freeable += bytes.value(c.id);
-    const bool possible = total - freeable + need <= limits().journalBytes;     // otherwise the history isn't dropped for nothing
-    for (const Completed& oldest : completed) {
-        if (kept <= std::size_t(limits().retained) && (!possible || total + need <= limits().journalBytes)) break;
-        if (!remove(oldest.id, Why::Prune)) continue;
-        --kept;
-        total -= bytes.value(oldest.id);
-    }
-    if (indexStale >= 8) saveIndex();
-    if (spare) *spare = limits().journalBytes - total - need;
-    return total + need <= limits().journalBytes;
 }
 std::unique_ptr<Claim> claim(const Core& core, quint64 id) {
     auto c = std::make_unique<Claim>();
     const auto refuse = [&c](Code code, const char* detail) { c->status = {code, QString::fromLatin1(detail)}; c->lock.reset(); return std::move(c); };
     if (!QFileInfo::exists(core.operationPath(id))) return refuse(Code::Conflict, "no such operation");
-    {
-        FileLock journalLock(core.dir + QStringLiteral("/journal.lock"));
-        if (!core.lockJournal(journalLock, kLockTimeoutMs, &c->status)) return c;
-        c->lock = std::make_unique<FileLock>(core.lockPath(id));
-        if (!c->lock->acquire(0)) return refuse(Code::Busy, "the operation is still running");
-    }
+    if (!(c->lock = core.own(id, &c->status))) return c;
     // Read only now: another process may have finished or resolved it while this one waited.
     c->scan = scanFile(core.operationPath(id));
     switch (c->scan.health) {
@@ -240,7 +281,7 @@ std::unique_ptr<Claim> claim(const Core& core, quint64 id) {
     case Health::Future: return refuse(Code::Conflict, "a newer version wrote this record");
     default: return refuse(Code::Conflict, "no such operation");
     }
-    if (core.cutShort(id, c->scan)) return refuse(Code::Corrupt, "the end of the operation's record is lost");
+    if (Core::cutShort(c->scan, core.preimages(id).value(id))) return refuse(Code::Corrupt, "the end of the operation's record is lost");
     if (!c->log.open(core.operationPath(id), c->scan.goodBytes)) return refuse(Code::Unwritable, "the operation's record can't be written");
     c->status = okStatus();
     return c;
@@ -288,8 +329,10 @@ struct Operation::Private {
     std::vector<ItemIntent> batch;      // the last recorded one: the only items that may run now
     qint64 reserved{};                  // what the journal's size limit counts for this file
     qint64 outstanding{};               // items with an intent and no outcome
+    QHash<quint32, ItemIntent> holding; // undecided items that may leave a file at a held name
     qint64 preimages{}, granted{};      // bytes of preimages, and how many the journal's size limit already counts for them
     Status reserve(qint64 bytes);
+    std::optional<BackupState> leftBehind(ItemOutcome& outcome) const;
 };
 
 std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header, Status* status) {
@@ -298,30 +341,28 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
     const qint64 estimate = Core::estimate(header);
     if (header.itemCount > kMaxItemsPerOperation || estimate > limits().operationBytes)
         return refuse({Code::LimitExceeded, QStringLiteral("the operation is too large to record")});
-    const std::lock_guard guard(core.mutex);
-    FileLock journalLock(core.dir + QStringLiteral("/journal.lock"));
-    Status why;
-    if (!core.lockJournal(journalLock, kLockTimeoutMs, &why)) return refuse(why);
-    if (!core.makeRoom(estimate)) return refuse({Code::LimitExceeded, kJournalFull});
     static std::atomic<quint32> counter{1};
     std::unique_ptr<Operation> operation(new Operation);
-    auto& p = *operation->d;
-    do p.id = (quint64(QRandomGenerator::system()->generate()) << 32) | counter++;
-    while (p.id >> 32 == 0 || QFileInfo::exists(core.operationPath(p.id)));
-    p.core = d->core; p.header = header; p.reserved = estimate;
-    p.items.assign(header.itemCount, Operation::Private::NoIntent);
-    p.lock = std::make_unique<FileLock>(core.lockPath(p.id));
-    // The lock comes first, so no other process ever sees an operation file without an owner.
-    const bool owned = p.lock->acquire(0);
-    const bool created = owned && p.log.create(core.operationPath(p.id));
-    why = created ? p.log.append(headerLine(p.id, header, now())) : Status{Code::Unwritable, QStringLiteral("the operation's record can't be created")};
-    if (why.code != Code::Ok) {
-        const QString path = core.operationPath(p.id), lockPath = core.lockPath(p.id);
-        operation.reset();
-        if (created) QFile::remove(path);
-        if (owned) QFile::remove(lockPath);
-        return refuse(why);
-    }
+    const Status made = core.withRoom(estimate, kLockTimeoutMs, [&](qint64) -> Status {
+        auto& p = *operation->d;
+        do p.id = (quint64(QRandomGenerator::system()->generate()) << 32) | counter++;
+        while (p.id >> 32 == 0 || QFileInfo::exists(core.operationPath(p.id)));
+        p.core = d->core; p.header = header; p.reserved = estimate;
+        p.items.assign(header.itemCount, Operation::Private::NoIntent);
+        p.lock = std::make_unique<FileLock>(core.lockPath(p.id));
+        // The lock comes first, so no other process ever sees an operation file without an owner.
+        const bool owned = p.lock->acquire(0);
+        const bool created = owned && p.log.create(core.operationPath(p.id));
+        const Status why = created ? p.log.append(headerLine(p.id, header, now())) : Status{Code::Unwritable, QStringLiteral("the operation's record can't be created")};
+        if (why.code != Code::Ok) {
+            const QString path = core.operationPath(p.id), lockPath = core.lockPath(p.id);
+            operation.reset();
+            if (created) QFile::remove(path);
+            if (owned) QFile::remove(lockPath);
+        }
+        return why;
+    });
+    if (made.code != Code::Ok) return refuse(made);
     syncFolder(core.dir);
     give(status, okStatus());
     return operation;
@@ -329,48 +370,63 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
 
 std::vector<OperationSummary> OperationJournal::list(std::size_t max) const {
     Core& core = *d->core;
-    const std::lock_guard guard(core.mutex);
-    std::vector<OperationSummary> all;
-    FileLock journalLock(core.dir + QStringLiteral("/journal.lock"));
-    for (const quint64 id : core.ids()) {
-        Core::Entry e = core.entry(id);
-        const auto open = [&e] { return e.health != Health::Corrupt && !terminal(e.summary.state); };
-        if (open() && !e.summary.reconciled) {
-            // The lock is only free for good while journal.lock is held; the record may have been finished since it was read.
-            const bool gone = core.lockJournal(journalLock, kLockTimeoutMs, nullptr) && core.ownerGone(id);
-            journalLock.release();
-            if (gone) e = core.entry(id);
-            if (open() && !gone) { e.summary.notStarted += e.summary.unknown; e.summary.unknown = 0; }
-            else if (open()) {
-                e.summary.state = State::Interrupted;
-                // The lost part of the record may have been about any of them.
-                if (core.cutShort(id, scanFile(core.operationPath(id)))) { e.summary.unknown += e.summary.notStarted; e.summary.notStarted = 0; }
-            }
-        } else if (open()) {
-            e.summary.state = State::Interrupted;
-        }
-        if (e.health != Health::Empty && e.health != Health::Missing) all.push_back(std::move(e.summary));
+    const Core::Preimages kept = core.preimages();      // before the records: an intent comes before its preimage
+    struct Row { Core::Entry entry; bool running{}; };
+    std::vector<Row> all;
+    for (const quint64 id : core.ids()) all.push_back({core.entry(id)});
+    const auto undecided = [](const Core::Entry& e) { return e.health != Health::Corrupt && !terminal(e.summary.state) && !e.summary.reconciled; };
+    if (std::any_of(all.begin(), all.end(), [&](const Row& row) { return undecided(row.entry); })) {
+        // The lock is only free for good while journal.lock is held; the record may have been finished since it was read.
+        FileLock journalLock(core.dir + QStringLiteral("/journal.lock"));
+        const bool locked = core.lockJournal(journalLock, kLockTimeoutMs, nullptr);
+        for (Row& row : all) if (undecided(row.entry)) row.running = !locked || !core.ownerGone(row.entry.summary.id.value);
     }
-    if (core.indexStale > 0 && core.lockJournal(journalLock, 0, nullptr)) core.saveIndex();
-    std::sort(all.begin(), all.end(), [](const OperationSummary& a, const OperationSummary& b) {
+    std::vector<OperationSummary> shown;
+    std::size_t history = 0;
+    for (Row& row : all) {
+        Core::Entry& e = row.entry;
+        if (undecided(e) && !row.running) e = core.entry(e.summary.id.value);
+        if (e.health == Health::Empty || e.health == Health::Missing) continue;
+        OperationSummary& s = e.summary;
+        if (undecided(e) && row.running) {
+            s.notStarted += s.unknown;
+            s.unknown = 0;
+        } else if (e.health != Health::Corrupt && !terminal(s.state)) {
+            s.state = State::Interrupted;
+            if (e.scan && !s.reconciled && Core::cutShort(*e.scan, kept.value(s.id.value))) { s.damaged = true; s.unknown += std::exchange(s.notStarted, 0); }
+        }
+        s.needsAttention = !(undecided(e) && row.running) && e.health != Health::Future && (s.damaged || !prunable(s, e.unresolved));
+        shown.push_back(std::move(s));
+    }
+    bool stale = false;
+    { const std::lock_guard guard(core.mutex); stale = core.indexStale > 0; }
+    if (FileLock journalLock(core.dir + QStringLiteral("/journal.lock")); stale && core.lockJournal(journalLock, 0, nullptr)) core.saveIndex();
+    std::sort(shown.begin(), shown.end(), [](const OperationSummary& a, const OperationSummary& b) {
         return std::tie(a.createdMs, a.id.value) > std::tie(b.createdMs, b.id.value);
     });
-    if (all.size() > max) all.resize(max);
-    return all;
+    const std::size_t attention = std::size_t(std::count_if(shown.begin(), shown.end(), [](const OperationSummary& s) { return s.needsAttention; }));
+    std::erase_if(shown, [&](const OperationSummary& s) { return !s.needsAttention && ++history > max - std::min(max, attention); });
+    return shown;
 }
 
 std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId operation, quint32 first, std::size_t max, Status* status) const {
     Core& core = *d->core;
-    const std::lock_guard guard(core.mutex);
     QFile file(core.operationPath(operation.value));
     const QFileInfo info(file.fileName());
     const qint64 stamp = info.lastModified().toMSecsSinceEpoch();
-    auto& last = core.lastScan;
-    if (last.id != operation.value || last.stamp != stamp || last.scan.fileBytes != info.size() || !info.exists()) {
-        last.scan = scanFile(file.fileName());
-        last.id = operation.value; last.stamp = stamp;
+    std::shared_ptr<const Scan> known;
+    bool current = false;
+    {
+        const std::lock_guard guard(core.mutex);
+        if (core.lastScan.id == operation.value) known = core.lastScan.scan;
+        current = known && info.exists() && core.lastScan.stamp == stamp && known->fileBytes == info.size();
     }
-    const Scan& scan = last.scan;
+    if (!current) {
+        known = std::make_shared<const Scan>(scanFile(file.fileName(), info.exists() ? known.get() : nullptr));
+        const std::lock_guard guard(core.mutex);
+        core.lastScan = {operation.value, stamp, known};
+    }
+    const Scan& scan = *known;
     std::vector<ItemRecord> page;
     if (scan.health == Health::Missing || scan.health == Health::Empty) { give(status, conflict("no such operation")); return page; }
     bool damaged = scan.health == Health::Corrupt;
@@ -391,15 +447,48 @@ std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId op
 
 Status OperationJournal::dismiss(OperationId operation) {
     Core& core = *d->core;
-    const std::lock_guard guard(core.mutex);
-    FileLock journalLock(core.dir + QStringLiteral("/journal.lock"));
+    if (!QFileInfo::exists(core.operationPath(operation.value))) return conflict("no such operation");
     Status status;
-    if (!core.lockJournal(journalLock, kLockTimeoutMs, &status)) return status;
+    auto owner = core.own(operation.value, &status);
     const Scan scan = scanFile(core.operationPath(operation.value));
     if (scan.health == Health::Corrupt) return {Code::Corrupt, QStringLiteral("the operation's record is damaged")};
     if (scan.health != Health::Good) return conflict("no such operation, or a newer version wrote it");
-    if (!core.mayRemove(operation.value, scan, Core::Why::Dismiss)) return conflict("the operation is unfinished, or it still keeps a file or its earlier content");
-    return core.remove(operation.value, Core::Why::Dismiss) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
+    if (!owner && status.code != Code::Busy) return status;
+    if (!owner || !core.mayRemove(operation.value, scan, Core::Why::Dismiss)) return conflict("the operation is unfinished, or it still keeps a file or its earlier content");
+    return core.remove(operation.value, std::move(owner), Core::Why::Dismiss) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
+}
+Status OperationJournal::discard(OperationId operation) {
+    Core& core = *d->core;
+    const quint64 id = operation.value;
+    if (!QFileInfo::exists(core.operationPath(id))) return conflict("no such operation");
+    Status status;
+    auto owner = core.own(id, &status);
+    if (!owner) return status;
+    const Scan scan = scanFile(core.operationPath(id));
+    if (!core.mayRemove(id, scan, Core::Why::Discard)) return conflict("a newer version wrote this record");
+    if (const auto held = heldNames(core, id, scan, 1); !held.empty())
+        return {Code::Conflict, QStringLiteral("a file is still kept as ") + QDir::toNativeSeparators(held.front().path)};
+    return core.remove(id, std::move(owner), Core::Why::Discard) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
+}
+std::vector<OperationJournal::KeptCopy> OperationJournal::keptCopies(OperationId operation, std::size_t max) const {
+    const Core& core = *d->core;
+    auto files = core.preimages(operation.value).value(operation.value);
+    std::sort(files.begin(), files.end(), [](const Core::Preimage& a, const Core::Preimage& b) { return a.index < b.index; });
+    const Scan scan = files.empty() ? Scan{} : scanFile(core.operationPath(operation.value));
+    QFile file(core.operationPath(operation.value));
+    const bool readable = file.open(QIODevice::ReadOnly);
+    std::vector<KeptCopy> kept;
+    for (const Core::Preimage& p : files) {
+        if (p.index < 0) continue;
+        if (kept.size() >= max) break;
+        KeptCopy copy{quint32(p.index), {}, p.bytes};
+        QJsonObject o;
+        ItemIntent intent;
+        const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), p.index, ByIndex{});
+        if (readable && item != scan.items.end() && item->index == p.index && readRecordAt(file, item->intentAt, &o) && readIntent(o, &intent)) copy.original = intent.source.path;
+        kept.push_back(std::move(copy));
+    }
+    return kept;
 }
 
 Operation::Operation() : d(std::make_unique<Private>()) {}
@@ -427,6 +516,7 @@ const char* intentProblem(const ItemIntent& intent, const QString& preimagePath)
         if (intent.source.path != intent.target) return "an in-place write has one path";
         const bool exists = intent.source.identity.file != 0 || intent.source.bytes != 0 || intent.source.modified != 0;
         if (exists ? intent.preimagePath != preimagePath : !intent.preimagePath.isEmpty()) return "the preimage path doesn't fit the source";
+        if (intent.partialPath.isEmpty()) return "an in-place write needs a temporary copy to check its result against";
     } else if (!intent.preimagePath.isEmpty()) {
         return "only in-place writes have a preimage";
     }
@@ -454,15 +544,13 @@ Status Operation::recordIntents(const std::vector<ItemIntent>& intents) {
     if (wanted > limits().operationBytes) return {Code::LimitExceeded, QStringLiteral("the operation is too large to record")};
     if (wanted > d->reserved) {         // the plan's paths were longer than the header said
         const qint64 reserve = wanted + (1 << 20);
-        const std::lock_guard guard(d->core->mutex);
-        FileLock journalLock(d->core->dir + QStringLiteral("/journal.lock"));
-        Status status;
-        if (!d->core->lockJournal(journalLock, kLockTimeoutMs, &status)) return status;
-        if (!d->core->makeRoom(reserve - std::max(d->log.size(), Core::estimate(d->header)))) return {Code::LimitExceeded, kJournalFull};
+        const qint64 more = reserve - std::max(d->log.size(), Core::estimate(d->header));
+        if (const Status status = d->core->withRoom(more, kLockTimeoutMs, [](qint64) { return okStatus(); }); status.code != Code::Ok) return status;
         d->reserved = reserve;
     }
     if (const Status status = d->log.append(lines); status.code != Code::Ok) return status;
     for (const quint32 index : seen) d->items[index] = Private::Intended;
+    for (const ItemIntent& intent : intents) if (!intent.backupPath.isEmpty() || !intent.replacedPath.isEmpty()) d->holding.insert(intent.index, intent);
     d->outstanding += qint64(intents.size());
     d->batch = intents;
     hook(Point::IntentsDurable, d->core->operationPath(d->id));
@@ -476,26 +564,33 @@ Status Operation::Private::reserve(qint64 bytes) {
     if (preimages + bytes <= granted) return okStatus();
     qint64 rest = 0;
     for (const ItemIntent& intent : batch) if (!intent.preimagePath.isEmpty() && items[intent.index] == Intended) rest += intent.source.bytes;
-    const std::lock_guard guard(core->mutex);
-    FileLock journalLock(core->dir + QStringLiteral("/journal.lock"));
-    Status status;
-    if (!core->lockJournal(journalLock, kLockTimeoutMs, &status)) return status;
-    qint64 wanted = preimages + std::max(rest, bytes) - granted, spare = 0;
-    if (!core->makeRoom(wanted, &spare)) {
+    qint64 wanted = preimages + std::max(rest, bytes) - granted;
+    const auto grant = [&](qint64 spare) {          // the extra never prunes history for what may not be needed
+        const qint64 total = granted + wanted + std::min(spare / 2, std::max<qint64>(preimages, 1 << 20));
+        const Status status = log.append(reserveLine(total, now()));
+        if (status.code == Code::Ok) granted = total;
+        return status;
+    };
+    Status status = core->withRoom(wanted, kLockTimeoutMs, grant);
+    if (status.code == Code::LimitExceeded && rest > bytes) {
         wanted = preimages + bytes - granted;
-        if (!core->makeRoom(wanted, &spare)) return {Code::LimitExceeded, QStringLiteral("the journal has no room for a copy of the file")};
+        status = core->withRoom(wanted, kLockTimeoutMs, grant);
     }
-    wanted += std::min(spare / 2, std::max<qint64>(preimages, 1 << 20));     // never prunes history for what may not be needed
-    status = log.append(reserveLine(granted + wanted, now()));
-    if (status.code == Code::Ok) granted += wanted;
-    return status;
+    return status.code == Code::LimitExceeded ? Status{status.code, QStringLiteral("the journal has no room for a copy of the file")} : status;
 }
 
 Status Operation::sealPreimage(quint32 index) {
     const auto intent = std::find_if(d->batch.begin(), d->batch.end(), [index](const ItemIntent& i) { return i.index == index; });
-    if (terminal(d->state) || intent == d->batch.end() || intent->preimagePath.isEmpty() || d->items[index] != Private::Intended)
-        return conflict("the item has no preimage to seal now");
+    if (terminal(d->state) || intent == d->batch.end() || !inPlace(intent->kind) || d->items[index] != Private::Intended)
+        return conflict("the item has nothing to seal now");
     const TargetSnapshot& source = intent->source;
+    const auto result = look(intent->partialPath).seen == Seen::Present ? hashFile(intent->partialPath, {}) : std::nullopt;
+    if (!result) return conflict("the new content is not at its temporary name");
+    if (intent->preimagePath.isEmpty()) {
+        if (look(source.path).seen != Seen::Absent) return conflict("the file changed after it was planned");
+        // Not synced: if a power cut loses this line, the item is reported as unknown. Nothing of the user's depends on it.
+        return d->log.append(preimageLine(index, {}, 0, *result), false);
+    }
     const auto unchanged = [&source] {
         const Look at = look(source.path, source.identity.volume);
         return at.seen == Seen::Present && matches(source, at.now) && qint64(at.now.bytes) == source.bytes && at.now.modified == source.modified;
@@ -522,15 +617,33 @@ Status Operation::sealPreimage(quint32 index) {
     hook(Point::PreimageCopied, to.fileName());
     d->preimages += copied;
     // The record is synced too, before the caller may touch the original (R3-N7): a preimage without it can't be told from half a copy.
-    if (const Status status = d->log.append(preimageLine(index, hash.result().toHex(), copied)); status.code != Code::Ok) return status;
+    if (const Status status = d->log.append(preimageLine(index, hash.result().toHex(), copied, *result)); status.code != Code::Ok) return status;
     hook(Point::PreimageDurable, to.fileName());
     return okStatus();
+}
+
+// A finished operation is never searched for held files, which would wake every drive it touched at each start. So a file that the
+// item left at a held name is noticed here, while its folder is in use.
+std::optional<BackupState> Operation::Private::leftBehind(ItemOutcome& outcome) const {
+    const auto intent = holding.constFind(outcome.index);
+    if (intent == holding.constEnd() || outcome.outcome == Outcome::Unknown || outcome.outcome == Outcome::OriginalDisplaced) return std::nullopt;
+    const TargetSnapshot& original = intent->overwritten ? *intent->overwritten : intent->source;
+    for (const QString& path : {intent->backupPath, intent->replacedPath}) {
+        if (path.isEmpty() || look(path, original.identity.volume).seen == Seen::Absent) continue;      // unreachable: the next start looks
+        if (outcome.outcome != Outcome::Done && look(original.path, original.identity.volume).seen == Seen::Absent) {
+            outcome.outcome = Outcome::OriginalDisplaced;       // the next start puts it back
+            return std::nullopt;
+        }
+        return BackupState::TargetOccupied;
+    }
+    return std::nullopt;
 }
 
 Status Operation::recordOutcomes(const std::vector<ItemOutcome>& outcomes) {
     QByteArray lines;
     std::vector<quint32> seen;
     seen.reserve(outcomes.size());
+    std::vector<Outcome> seenAs;        // as recorded
     for (ItemOutcome outcome : outcomes) {
         // Pending would claim that an item that may have run never did; only reconcile can establish that.
         if (outcome.index >= d->items.size() || d->items[outcome.index] == Private::NoIntent || d->items[outcome.index] == Private::Decided
@@ -538,17 +651,21 @@ Status Operation::recordOutcomes(const std::vector<ItemOutcome>& outcomes) {
         seen.push_back(outcome.index);
         if (outcome.outcome != Outcome::Done) outcome.undo = 0;
         outcome.message.truncate(kMaxMessage);
+        const auto held = d->leftBehind(outcome);
         for (QString* token : {&outcome.trashToken, &outcome.overwrittenTrashToken}) if (token->size() > kMaxToken) token->clear();
-        lines += outcomeLine(outcome, std::nullopt, now());
+        lines += outcomeLine(outcome, held, now());
+        seenAs.push_back(outcome.outcome);
     }
     std::sort(seen.begin(), seen.end());
     if (std::adjacent_find(seen.begin(), seen.end()) != seen.end()) return conflict("an item has two outcomes");
     if (seen.empty()) return okStatus();
     if (const Status status = d->log.append(lines); status.code != Code::Ok) return status;
-    for (const ItemOutcome& outcome : outcomes) {
-        auto& progress = d->items[outcome.index];
+    for (std::size_t i = 0; i < outcomes.size(); ++i) {
+        const quint32 index = outcomes[i].index;
+        auto& progress = d->items[index];
         if (progress == Private::Intended) --d->outstanding;
-        progress = outcome.outcome == Outcome::Unknown || outcome.outcome == Outcome::OriginalDisplaced ? Private::Undecided : Private::Decided;
+        progress = seenAs[i] == Outcome::Unknown || seenAs[i] == Outcome::OriginalDisplaced ? Private::Undecided : Private::Decided;
+        if (progress == Private::Decided) d->holding.remove(index);
     }
     return okStatus();
 }
@@ -558,11 +675,8 @@ Status Operation::setState(State state) {
     if (state == State::Open || state == State::Interrupted) return conflict("a service can't set this state");
     if (const Status status = d->log.append(stateLine(state, false, now())); status.code != Code::Ok) return status;
     d->state = state;
-    if (terminal(state)) {      // keep the history bounded; if another window has the journal, the next begin() does it
-        const std::lock_guard guard(d->core->mutex);
-        FileLock journalLock(d->core->dir + QStringLiteral("/journal.lock"));
-        if (d->core->lockJournal(journalLock, 200, nullptr)) d->core->makeRoom(0);
-    }
+    // Keep the history bounded; if another window has the journal, the next begin() does it.
+    if (terminal(state)) d->core->withRoom(0, 200, [](qint64) { return okStatus(); });
     return okStatus();
 }
 }

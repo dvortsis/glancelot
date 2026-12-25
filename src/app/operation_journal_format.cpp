@@ -98,8 +98,8 @@ QByteArray intentLine(const ItemIntent& intent, quint64 folderVolume) {
     if (folderVolume) o["folderVol"] = hex(folderVolume);
     return sealLine(o);
 }
-QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes) {
-    return sealLine({{"type", "preimage"}, {"i", qint64(index)}, {"sha256", QString::fromLatin1(sha256)}, {"bytes", bytes}});
+QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes, const QByteArray& result) {
+    return sealLine({{"type", "preimage"}, {"i", qint64(index)}, {"sha256", QString::fromLatin1(sha256)}, {"bytes", bytes}, {"result", QString::fromLatin1(result)}});
 }
 QByteArray outcomeLine(const ItemOutcome& outcome, std::optional<BackupState> held, qint64 now, bool final) {
     QJsonObject o{{"type", "outcome"}, {"i", qint64(outcome.index)}, {"outcome", int(outcome.outcome)}, {"undo", qint64(outcome.undo)},
@@ -109,10 +109,11 @@ QByteArray outcomeLine(const ItemOutcome& outcome, std::optional<BackupState> he
     if (final) o["final"] = true;
     return sealLine(o);
 }
-QByteArray stateLine(std::optional<State> state, bool reconciled, qint64 now) {
+QByteArray stateLine(std::optional<State> state, bool reconciled, qint64 now, const std::optional<QString>& waiting) {
     QJsonObject o{{"type", "state"}, {"t", now}};
     if (state) o["state"] = int(*state);
     if (reconciled) o["reconciled"] = true;
+    if (waiting) o["waiting"] = *waiting;
     return sealLine(o);
 }
 QByteArray reserveLine(qint64 bytes, qint64 now) { return sealLine({{"type", "state"}, {"t", now}, {"reserve", bytes}}); }
@@ -155,6 +156,7 @@ bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, 
     if (type == QLatin1String("state")) {
         if (record.contains("state") && !readEnum(record, "state", State::Failed, &scan.state)) return false;
         scan.reconciled |= record.value("reconciled").toBool();
+        if (record.contains("waiting")) scan.waiting = text(record, "waiting");
         scan.reserve = std::max(scan.reserve, record.value("reserve").toInteger());
     } else {
         quint32 index{};
@@ -187,7 +189,7 @@ bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, 
 
 // Reads what was in the file when it was opened. A process that is appending right now can show a half-written last line; it is
 // ignored here and only cut off by whoever holds the operation's lock.
-Scan scanFile(const QString& path) {
+Scan scanFile(const QString& path, const Scan* known) {
     Scan scan;
     QFile file(path);
     hook(Point::Scan, path);
@@ -198,6 +200,16 @@ Scan scanFile(const QString& path) {
     if (scan.fileBytes > 2 * limits().operationBytes) return scan;
     std::vector<quint32> slotOf;
     bool first = true;
+    if (known && known->health == Health::Good && known->goodBytes > 0 && known->goodBytes <= scan.fileBytes && file.seek(known->goodBytes)) {
+        const qint64 size = scan.fileBytes;
+        scan = *known;
+        scan.fileBytes = size;
+        slotOf.assign(scan.header.itemCount, kNoSlot);
+        for (std::size_t i = 0; i < scan.items.size(); ++i) slotOf[scan.items[i].index] = quint32(i);
+        first = false;
+    } else {
+        known = nullptr;
+    }
     while (scan.goodBytes < scan.fileBytes) {
         const qint64 at = scan.goodBytes;
         QByteArray line = file.readLine(kMaxLineBytes + 1);
@@ -229,6 +241,7 @@ Scan scanFile(const QString& path) {
         scan.goodBytes = at + line.size() + 1;
         ++scan.revision;
     }
+    if (known && scan.health != Health::Good) return scanFile(path);      // damage is never concluded from a shortcut
     if (scan.fileBytes == 0) scan.health = Health::Empty;
     std::sort(scan.items.begin(), scan.items.end(), [](const ItemState& a, const ItemState& b) { return a.index < b.index; });
     return scan;
@@ -271,7 +284,7 @@ bool Log::open(const QString& path, qint64 goodBytes) {
     size_ = goodBytes;
     return !broken_;
 }
-Status Log::append(const QByteArray& lines) {
+Status Log::append(const QByteArray& lines, bool sync) {
     if (broken_) return {Code::Unwritable, QStringLiteral("the operation's record can't be written any more")};
     const bool fail = hook(Point::Append, file_.fileName());
     const qint64 wanted = fail ? lines.size() / 2 : lines.size();
@@ -280,7 +293,7 @@ Status Log::append(const QByteArray& lines) {
         broken_ = !file_.resize(size_);
         return {Code::Unwritable, reason};
     }
-    if (!syncFile(file_)) {
+    if (sync && !syncFile(file_)) {
         // The bytes may or may not be on the device, and a later sync could wrongly report success.
         broken_ = true;
         return {Code::Unwritable, QStringLiteral("the operation's record can't be synced to the disk")};

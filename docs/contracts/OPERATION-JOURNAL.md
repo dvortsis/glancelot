@@ -14,6 +14,8 @@ A durable record of every user-initiated mutation. For each operation it records
 
 The header is frozen as committed: the `k*` bounds, `Kind`, `requiresJournal`, `Outcome`, `UndoCapability`, `State`, `OperationId`, `TargetSnapshot`, `ItemIntent`, `ItemOutcome`, `OperationHeader`, `OperationSummary`, `Code`, `Status`, `BackupState`, `BackupFinding`, `OperationJournal` (including `probe` and `items`) and `Operation` (including `preimagePathFor` and `sealPreimage`).
 
+**Extended by B2-SLIM-B1 (December 2026), before any service used it:** `discard`, `keptCopies`, `saveCopy`, `BackupState::RecordDamaged`, `OperationSummary::damaged` and `needsAttention`, `Reconciled::unreachable`, `ReconcileReport::damaged`. `sealPreimage` now also records the checksum of the new content, so it is called for new sidecars too, and every in-place write needs a `partialPath`.
+
 **Applied by B2 (B2's brief grants these exact diffs).**
 
 `include/glancelot/file_operations.hpp`, so a backend can hand back its trash location and say before confirmation whether a trash exists. Positional `DeleteResult{path, outcome, message}` stays valid:
@@ -62,13 +64,15 @@ The tests move and none is weakened: every existing assertion on target bytes, a
 ## Durable format
 
 - **Location:** `<settings directory>/journal/`, beside `settings.json` and `sessions.json`. The directory comes from an explicit context, like `recovery::Context` (`settings_recovery.hpp:40`), so redirected environment variables are never re-read.
-- **One file per operation:** `op-<16 hex id>.gjl`, JSON Lines, append-only. Line 1 is the header record `{"v":1,"type":"header",...}`. Later lines are `intent`, `preimage`, `outcome` and `state` records. Each line ends with `"crc":"<first 16 hex of SHA-256 of the line without crc>"`, using `QCryptographicHash::Sha256`.
+- **One file per operation:** `op-<16 hex id>.gjl`, JSON Lines, append-only. Line 1 is the header record `{"v":1,"type":"header",...}`. Later lines are `intent`, `preimage`, `outcome` and `state` records. Beyond the header's fields, `intent` carries `folderVol`, `preimage` carries `result` (the checksum of the new content), `outcome` carries `held` and `final`, and `state` carries `reserve` and `waiting`. Each line ends with `"crc":"<first 16 hex of SHA-256 of the line without crc>"`, using `QCryptographicHash::Sha256`.
 - **Atomicity:** each append is a single `write` of a full line followed by flush and fsync (`FlushFileBuffers` / `fsync`) at batch boundaries. On POSIX the directory is also fsynced after an `op-*.gjl` is created and after a backup hard link is made, so power loss can't lose the only pointer to a backup. A torn or failed-checksum **last** line is ignored and the file is truncated back to the last good line on the next open. A bad checksum anywhere else marks the operation `Corrupt`: it is shown, never acted on.
 - **Index:** `journal/index.json` is a cache only, rewritten with `QSaveFile` (the `settings_file.cpp:61` pattern). It is rebuilt from the `.gjl` files when it is missing or mismatched.
-- **Locks:** `journal/journal.lock` (`FileLock`, `src/app/file_lock.hpp`) serializes create, prune and index writes across processes. Each running operation holds `op-<id>.lock` for its lifetime. The OS releases it on crash, so "lock free and state not terminal" reliably means **interrupted**. There is no pid guessing.
+- **Locks:** `journal/journal.lock` (`FileLock`, `src/app/file_lock.hpp`) serializes create, prune and index writes across processes. It is held for a folder listing and small writes only: records are read, and files deleted, without it, so a large journal doesn't hold up `list()` or another window. Each running operation holds `op-<id>.lock` for its lifetime. The OS releases it on crash, so "lock free and state not terminal" reliably means **interrupted**. There is no pid guessing.
 - **IDs:** 64-bit, random high 32 bits plus a monotonic counter. They are never reused while a file with that id exists.
 - **Bounds:** the `k*` constants. `begin` estimates the file from `itemCount` and `totalPathBytes`, and refuses before any mutation (`LimitExceeded`) when it can't fit. `kMaxJournalBytes` includes preimages. A preimage that does not fit after pruning refuses that item through `sealPreimage`. At 1 GiB, D7 can hold about 100 rotations of 10 MB JPEGs in one operation before it refuses; D7's brief carries the wording.
-- **What may be deleted (lead decision, December 22, 2026).** A preimage or backup is deleted only when the journal can prove that its content exists elsewhere, or that the user no longer needs it because the operation finished or was undone. So pruning takes only finished operations in which every item has a known result and no file is held. `dismiss` returns `Conflict` while an Unknown item has a preimage. When nothing may be pruned and the size limit is reached, the new operation is refused with the reason.
+- **What may be deleted (lead decision, December 22, 2026).** A preimage or backup is deleted only when the journal can prove that its content exists elsewhere, or that the user no longer needs it because the operation finished or was undone. So pruning takes only operations that are finished, or interrupted and reconciled, in which every item has a known result and no file is held. `dismiss` returns `Conflict` while an Unknown item has a preimage. When nothing may be pruned and the size limit is reached, the new operation is refused with the reason.
+- **Discard.** Records that are damaged, cut short, or have an item whose result stays unknown are never pruned, and `dismiss` refuses most of them. A full journal would then refuse sidecar writes for good. `discard` removes such a record and its copies, permanently and only after an explicit confirmation that names what is lost. `keptCopies` lists the copies and `saveCopy` writes one to a new file first. `discard` changes nothing outside the journal. It refuses a running operation (`Busy`), a newer version's record, and a record whose file is still at a held name (`Conflict`): put the file back or move it to the trash first; for a damaged record, move it by hand. A drive that can't be read doesn't block it, so the confirmation names the held path.
+- **Listing.** `list(max)` always returns every operation that needs attention; `max` bounds the rest.
 - **Reading:** `list` gives summaries; `items` pages an operation's intents and outcomes. Undo, **Retry remaining**, B4's restart recovery and the operation center's detail view all read through `items`. Nothing outside the class parses a `.gjl` file.
 - **Privacy:** paths stay local in the user's profile and are never exported. The F058 diagnostics export (E2) redacts them.
 
@@ -76,10 +80,12 @@ The tests move and none is weakened: every existing assertion on target bytes, a
 
 1. Plan (existing snapshot step, ASSET-GROUP expansion), including `probe()` and, for an Overwrite, the trash probe below. The plan's summary decides what the confirmation says.
 2. `begin(header)`. If it fails after the confirmation, nothing has mutated: return to the prompt once, with the journal notice, and go on only if the kind allows it.
-3. For each batch of up to `kMaxIntentBatch` (64) items: `recordIntents`, then `sealPreimage` for items that have one, then mutate exactly those items, then `recordOutcomes`. The batch size is fixed; a storage-aware size would need measurements and the lead.
+3. For each batch of up to `kMaxIntentBatch` (64) items: `recordIntents`, then mutate exactly those items, then `recordOutcomes`. An in-place write (SidecarWrite, LosslessTransform) goes: write and sync the new content at `partialPath`, `sealPreimage`, then replace. The batch size is fixed; a storage-aware size would need measurements and the lead.
 4. Copies and sidecar or transform writes go to `partialPath`, the existing COPY-SAFETY-01 temporary `.~gl<8 hex>.tmp` beside the target (`copy_safety::temporaryPathFor`). A verified copy is then renamed or replaced into place. B2 moves non-Overwrite copies onto this path too, replacing the direct write at `copy_move_service.cpp:928` and the `QFile::remove(destPath)` at `:1014`. **Reconcile deletes only three things, and only after the operation's lock is free:** a partial; a preimage, where the in-place table says so; and an extra hard link to a file that stays in place, with the proof the backup table requires.
 5. An item that holds an original under another name records that name in `backupPath` **before the step starts**: the Overwrite backup, and the `.tmp_rename_<id>` intermediate of a case-only rename (`mutation_service.cpp:182`). An item with a `backupPath` must not put an original in `partialPath`.
-6. `setState(Completed | Cancelled | Failed)`.
+6. **When an item fails, its outcome is recorded before its partial is removed**, and a replace that left the original away is recorded as `OriginalDisplaced`. A partial is evidence that the new content never took the name.
+7. **An item removes its own held file before its outcome is recorded.** `recordOutcomes` looks at the held names: a file that is still there is recorded as held, or as `OriginalDisplaced` when its own name is empty and the item isn't Done. Finished operations are not searched later, because that would wake every drive they touched.
+8. `setState(Completed | Cancelled | Failed)`.
 
 **The directory sweep.** `copy_safety::removeStaleTemporaries` spares only the current process's in-flight names (`copy_move_service.cpp:515`), so one window could remove another window's partial once every copy uses `.~gl`. With the journal available, reconcile owns partials and B2 stops calling the sweep at `:922`. With the journal unavailable, the sweep stays and removes only names older than 24 hours. B2's brief grants the matching change to the COPY-SAFETY-01 test.
 
@@ -144,6 +150,10 @@ When the journal cannot be opened or written (read-only profile, full disk, cont
 
 Runs on a worker after window claim, never blocking the UI, once per process start. It takes each operation that is interrupted (lock free, state not terminal) and not yet reconciled, and each operation with `displaced` or `heldBackups` items. A pass appends its outcomes and a `{"type":"state","reconciled":true}` record, which sets `OperationSummary::reconciled`, so the next start or another process finds nothing left to resolve. A `Restored` report is therefore made once. Operations that still hold a backup are revisited each start, only to report it.
 
+**Out of reach.** An item whose drive, folder or file can't be read stays undecided, its operation isn't marked `reconciled`, and it is looked at again at every start. It is reported once, and again only when what is out of reach changes (`waiting`). This also goes for a held file while its drive is away.
+
+**Damaged and cut records.** A record is damaged when a line before the last one is bad, and cut short when a kept copy belongs to no item it names. Reconcile acts on neither, not even on their intact items, because a later line may have said something else. It lists them in `damaged` at every start, counts the items they can't answer for as unknown, and reports each file that is at a held name they mention as `RecordDamaged`. Put back and Move to Trash return `Corrupt`; the user moves the file by hand, then `discard` removes the record.
+
 **Identity.** Throughout this contract, an identity with no file index is no identity: `FileIdentity` is the raw volume and file index (`src/core/file_operations.cpp:106`), some redirectors report no index (`copy_move_service.cpp:388`), and two different files on such a volume would compare equal. It never counts as a match. A row that needs a match then uses size and modified where it says so, and otherwise falls through. The same rule applies to the revalidation at execution and at undo.
 
 **Unknown items**, by kind, with exact stats only, except that the in-place table also reads checksums. The first matching row wins.
@@ -162,7 +172,8 @@ Runs on a worker after window claim, never blocking the UI, once per process sta
 | Evidence | Result |
 | --- | --- |
 | `overwritten` set, and the target still has its identity | Not started. A same-size target that was never replaced is not "done". A partial is removed |
-| Partial present, target not holding the new file | The partial is removed; not started |
+| Partial present, target not holding the new file, and the source unchanged by identity, size and modified | The partial is removed; not started |
+| Partial present, and the source gone, replaced or edited | Unknown, and the partial stays: it may be all that is left of the file |
 | Source intact and no target | Not started |
 | Target present with the snapshot size, and for a move or rename the source gone | Done. Its result identity is recorded |
 | Anything else | Unknown, with evidence in `message` |
@@ -174,16 +185,18 @@ Runs on a worker after window claim, never blocking the UI, once per process sta
 | Folder absent | Not started |
 | Folder present | Done, undo `None`; a folder's identity can't prove who made it |
 
-*SidecarWrite, LosslessTransform (`source == target`).* This is decided by content, because the seal records a checksum and a same-size write is ordinary here: a rating going from 3 to 4 keeps its size. Sealed means a `preimage` record exists and the file's checksum matches it. A partial is removed when the result is not started. A write that is known not to have landed (`OriginalDisplaced`, or an original that was just moved back) is never Done: content that differs is Unknown, and the preimage stays.
+*SidecarWrite, LosslessTransform (`source == target`).* This is decided by content, because the seal records a checksum and a same-size write is ordinary here: a rating going from 3 to 4 keeps its size. Sealed means a `preimage` record exists and the file's checksum matches it. The record also holds the checksum of the new content. **Done needs that content at the name**; anything else there is another program's work, and the preimage may be the last copy of the original. A partial is removed when the result is not started. A write that is known not to have landed (`OriginalDisplaced`, or an original that was just moved back) is never Done: content that differs is Unknown, and the preimage stays.
 
 | Evidence | Result |
 | --- | --- |
 | Preimage sealed, and the target's checksum equals it | Not started; the preimage is removed |
 | Target present and differs, and the partial is still there: something else wrote it before the replace landed | Unknown; the partial and the preimage stay |
-| Preimage sealed, and the target differs | Done, undo `RestorePreimage` |
+| Preimage sealed, and the target has the sealed new content | Done, undo `RestorePreimage` |
+| Preimage sealed, and the target has any other content | Unknown; the preimage stays |
 | Preimage path recorded but not sealed, and the target matches `source` on size and modified, and on identity where the volume has one | Not started, since the protocol seals before it mutates; the unsealed file is removed |
 | No preimage recorded (a new sidecar), target absent | Not started |
-| No preimage recorded (a new sidecar), target present | Done, undo `TrashCopy` |
+| No preimage recorded (a new sidecar), the target has the sealed new content | Done, undo `TrashCopy` |
+| No preimage recorded (a new sidecar), the target has any other content, or nothing was sealed | Unknown |
 | Preimage missing or bad, or unsealed with a target that differs | Unknown, with evidence |
 
 Reconcile never retries. The operation center shows something like "Interrupted: 37 done, 61 not started, 2 unknown", with **Retry remaining** (a new operation over the not-started items, read through `items`, re-planned and re-confirmed, so a Done transform is never applied twice) and **Dismiss**.
@@ -218,7 +231,7 @@ The operation center lists each non-restored finding with **Show in folder**, **
 | Another process still running the operation | Its lock is held, so it is not reconciled |
 | Two processes reconcile at once | `journal.lock` lets one win; the other finds the `reconciled` record and nothing left |
 | Volume with no file index | Identities never match. A held backup is reported, not removed, and an in-place write is decided by checksum |
-| Corrupt operation file | Marked `Corrupt`, shown, never acted on. `items` returns the good prefix, so its backups can be named in the report |
+| Corrupt operation file, or one that is cut short | Listed as `damaged`, never acted on. `items` returns the good prefix, and held files it names are reported |
 | Unknown future `v` | Read-only |
 | Limits exceeded | `LimitExceeded` before any mutation, then the failure policy above |
 | Reconcile cancelled at shutdown | Unprocessed operations stay Interrupted and are reconciled next start |
@@ -279,7 +292,7 @@ The operation center lists each non-restored finding with **Show in folder**, **
 - **Asset Overwrite:** an asset Copy onto a folder where two members collide asks once, and an injected replace fault on one member keeps that member's target byte-identical while the report names it.
 - **Cancellation:** cancel between batches, so no intent is recorded beyond the batch; cancel during a copy, so the partial is removed and the original target is untouched.
 - **Sweep:** with the journal available, a second process's partial survives; with it unavailable, only names older than 24 hours go.
-- **Bounds and pruning:** the 201st completed operation prunes the oldest; Interrupted operations and those holding a backup are never pruned; the `kMaxJournalBytes` cap holds, including preimages.
+- **Bounds and pruning:** the 201st completed operation prunes the oldest; operations with an unknown item and those holding a backup are never pruned; the `kMaxJournalBytes` cap holds, including preimages.
 - **Journal unavailable:** a read-only journal directory, a full-disk simulation and a `LimitExceeded`. `probe()` makes the notice appear in the confirmation; trash, copy, move, single-file rename and create folder run with the notice and no undo; sidecar write, lossless transform, batch rename and asset rename are refused with the reason and attempt no mutation. A write failure mid-operation stops before the next batch mutates. A `begin` failure after the confirmation returns to the prompt once.
 - **COPY-SAFETY-01 regression:** every `copy_safety` and `copy_move` test passes, changed only by the sweep and the granted test migration, with every assertion on target bytes, attributes and permissions kept. `.~gb` files are still never swept by `removeStaleTemporaries`.
 
