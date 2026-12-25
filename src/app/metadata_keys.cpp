@@ -391,7 +391,7 @@ bool unchanged(const fs::path& path, const FileMeta& listed) {
     if (error) return false;
     if (size == listed.size && modified == listed.modified) return true;
 #ifdef Q_OS_WIN
-    // A folder's list can have other values than the file itself, for example a rounded or an older time on a network share, and
+    // A safeguard without a test, because NTFS can't show it: a folder's list may differ from the file itself, for example in a rounded or an older time on a network share, and
     // the listing came from there. Without this such a photo would be read at every listing and never be known.
     WIN32_FIND_DATAW data{};
     const HANDLE find = FindFirstFileExW(path.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
