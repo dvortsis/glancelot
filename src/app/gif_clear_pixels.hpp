@@ -62,17 +62,22 @@ public:
 protected:
     qint64 readData(char* data, qint64 most) override {
         const qint64 end = m_front.at + m_front.bytes.size();
-        qint64 count = 0;
-        if (m_position >= m_front.at && m_position < end) {
-            count = (std::min)(most, end - m_position);
-            std::memcpy(data, m_front.bytes.constData() + (m_position - m_front.at), size_t(count));
-        } else {
-            const bool before = m_position < m_front.at;
-            if (!m_source.seek(before ? m_position : m_position - m_front.bytes.size())) return -1;
-            count = m_source.read(data, before ? (std::min)(most, m_front.at - m_position) : most);
+        qint64 done = 0;
+        while (done < most) { // a short answer would mean the end of the file
+            qint64 count = most - done;
+            if (m_position >= m_front.at && m_position < end) {
+                count = (std::min)(count, end - m_position);
+                std::memcpy(data + done, m_front.bytes.constData() + (m_position - m_front.at), size_t(count));
+            } else {
+                const bool before = m_position < m_front.at;
+                if (before) count = (std::min)(count, m_front.at - m_position);
+                count = m_source.seek(before ? m_position : m_position - m_front.bytes.size()) ? m_source.read(data + done, count) : -1;
+            }
+            if (count <= 0) return done > 0 ? done : count;
+            m_position += count;
+            done += count;
         }
-        if (count > 0) m_position += count;
-        return count;
+        return done;
     }
     qint64 writeData(const char*, qint64) override { return -1; }
 
@@ -80,7 +85,7 @@ private:
     static std::optional<Front> search(QIODevice& source) {
         // A part of the file, empty if the file ends before it does.
         const auto part = [&source](qint64 at, qint64 count) {
-            const QByteArray bytes = source.seek(at) ? source.read(count) : QByteArray();
+            const QByteArray bytes = at + count <= source.size() && source.seek(at) ? source.read(count) : QByteArray();
             return bytes.size() == count ? bytes : QByteArray();
         };
         const auto number = [](const QByteArray& bytes, qsizetype at) { return uchar(bytes[at]) | uchar(bytes[at + 1]) << 8; };

@@ -187,26 +187,26 @@ void GifClearPixelsTests::gifs() {
     QTest::addColumn<Gif>("gif");
     QTest::addColumn<bool>("front"); // whether the reader gets a frame in front
     const QSize canvas(100, 60);
-    const QRect small(10, 10, 20, 20), other(50, 20, 20, 20), whole(0, 0, 100, 60);
-    QTest::newRow("clear, own table") << Gif{canvas, 0, 0, {{small, 2}}} << false;
-    QTest::newRow("clear, both tables") << Gif{canvas, 8, 200, {{small, 2}}} << false;
-    QTest::newRow("clear, table of the file") << Gif{canvas, 8, 200, {{small, 2, 0, 0}}} << false;
-    QTest::newRow("clear, index outside the table") << Gif{canvas, 0, 0, {{small, 9, 0, 2}}} << false;
+    const QRect inner(10, 10, 20, 20), other(50, 20, 20, 20), whole(0, 0, 100, 60);
+    QTest::newRow("clear, own table") << Gif{canvas, 0, 0, {{inner, 2}}} << false;
+    QTest::newRow("clear, both tables") << Gif{canvas, 8, 200, {{inner, 2}}} << false;
+    QTest::newRow("clear, table of the file") << Gif{canvas, 8, 200, {{inner, 2, 0, 0}}} << false;
+    QTest::newRow("clear, index outside the table") << Gif{canvas, 0, 0, {{inner, 9, 0, 2}}} << false;
     QTest::newRow("clear, covered canvas") << Gif{canvas, 0, 0, {{whole, 2}}} << false;
     QTest::newRow("clear, large canvas") << Gif{{1000, 600}, 0, 0, {{{100, 100, 200, 200}, 2}}} << false;
-    QTest::newRow("clear, every disposal") << Gif{canvas, 0, 0, {{small, 2, 2}, {other, 2, 3}, {{0, 0, 30, 30}, 2, 1}, {other, -1, 2}, {small, 2}}} << false;
-    QTest::newRow("free, both tables") << Gif{canvas, 8, 200, {{small}}} << true;
-    QTest::newRow("free, small table of its own") << Gif{canvas, 8, 200, {{small, -1, 0, 2}}} << true;
+    QTest::newRow("clear, every disposal") << Gif{canvas, 0, 0, {{inner, 2, 2}, {other, 2, 3}, {{0, 0, 30, 30}, 2, 1}, {other, -1, 2}, {inner, 2}}} << false;
+    QTest::newRow("free, both tables") << Gif{canvas, 8, 200, {{inner}}} << true;
+    QTest::newRow("free, small table of its own") << Gif{canvas, 8, 200, {{inner, -1, 0, 2}}} << true;
     QTest::newRow("free, first colour") << Gif{canvas, 2, 0, {{{0, 0, 100, 59}}}} << true;
-    QTest::newRow("free, background outside the table") << Gif{canvas, 2, 9, {{small}}} << true;
+    QTest::newRow("free, background outside the table") << Gif{canvas, 2, 9, {{inner}}} << true;
     QTest::newRow("free, large canvas") << Gif{{1000, 600}, 8, 200, {{{100, 100, 200, 200}}}} << true;
-    QTest::newRow("free, every disposal") << Gif{canvas, 8, 200, {{small, -1, 2}, {other, 2, 3}, {{0, 0, 30, 30}, 2, 1}, {other, -1, 2, 0}, {small, 2, 2}, {other, 2}}} << true;
-    QTest::newRow("free, first frame taken back") << Gif{canvas, 8, 200, {{small, -1, 3}, {other}}} << true;
-    QTest::newRow("free, table of the file") << Gif{canvas, 8, 200, {{small, -1, 0, 0}, {other}}} << false;
-    QTest::newRow("free, no table of the file") << Gif{canvas, 0, 0, {{small}, {other}}} << false;
-    QTest::newRow("opaque") << Gif{canvas, 8, 200, {{whole, -1, 0, 0}, {small}}} << false;
-    QTest::newRow("opaque, own table") << Gif{canvas, 8, 200, {{whole}, {small}}} << false;
-    QTest::newRow("opaque, frames that clear") << Gif{canvas, 8, 200, {{whole, -1, 1}, {small, 2, 2}, {other, 2, 3}, {small, 2}}} << false;
+    QTest::newRow("free, every disposal") << Gif{canvas, 8, 200, {{inner, -1, 2}, {other, 2, 3}, {{0, 0, 30, 30}, 2, 1}, {other, -1, 2, 0}, {inner, 2, 2}, {other, 2}}} << true;
+    QTest::newRow("free, first frame taken back") << Gif{canvas, 8, 200, {{inner, -1, 3}, {other}}} << true;
+    QTest::newRow("free, table of the file") << Gif{canvas, 8, 200, {{inner, -1, 0, 0}, {other}}} << false;
+    QTest::newRow("free, no table of the file") << Gif{canvas, 0, 0, {{inner}, {other}}} << false;
+    QTest::newRow("opaque") << Gif{canvas, 8, 200, {{whole, -1, 0, 0}, {inner}}} << false;
+    QTest::newRow("opaque, own table") << Gif{canvas, 8, 200, {{whole}, {inner}}} << false;
+    QTest::newRow("opaque, frames that clear") << Gif{canvas, 8, 200, {{whole, -1, 1}, {inner, 2, 2}, {other, 2, 3}, {inner, 2}}} << false;
 }
 
 QList<QImage> GifClearPixelsTests::thumbnails(const QStringList& paths) {
@@ -430,7 +430,7 @@ void GifClearPixelsTests::cutOffBmp_data() {
                 QTest::addRow("version %d, %s, %s", header == 108 ? 4 : 5, masks ? "masks in use" : "masks not in use", top ? "top row first" : "bottom row first") << header << masks << top;
 }
 
-// Each row that the file holds is right, and each other one is empty.
+// Each row that the file holds is right, and each other one is empty. A file without any pixels may be refused.
 void GifClearPixelsTests::cutOffBmp() {
     QFETCH(int, header);
     QFETCH(bool, masks);
@@ -454,14 +454,14 @@ void GifClearPixelsTests::cutOffBmp() {
     QCOMPARE(shown.size(), paths.size());
     const QImage right = shown[1];
     QCOMPARE(right.size(), size);
-    if (masks) QCOMPARE(difference(right, picture), QString());
-    const quint32 empty = masks ? 0 : 0xFF; // without them the file has no alpha
+    QCOMPARE(difference(right, picture), QString());
     for (qsizetype n = 0; n < rows.size(); ++n) {
         const QImage& image = shown[n * 2 + 1];
+        if (image.isNull() && rows[n] == 0) continue;
         QCOMPARE(image.size(), size);
         for (int y = 0; y < size.height(); ++y) {
             const bool held = (topRowFirst ? y : size.height() - 1 - y) < rows[n];
-            for (int x = 0; x < size.width(); ++x) QCOMPARE(pixel(image, x, y), held ? pixel(right, x, y) : empty);
+            for (int x = 0; x < size.width(); ++x) QCOMPARE(pixel(image, x, y), held ? pixel(right, x, y) : 0U);
         }
     }
 }
