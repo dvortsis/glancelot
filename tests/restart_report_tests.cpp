@@ -251,7 +251,7 @@ private slots:
         Report r(rig);
         QVERIFY(r.check());
         QCOMPARE(r.announced.size(), 1);
-        QCOMPARE(r.announced.at(0).at(0).toMap()["operations"].toList().size(), finished ? 0 : 1);
+        QCOMPARE(r.announced.at(0).at(0).toMap()["operations"].toList().size(), 1);
         const QVariantList restored = r.announced.at(0).at(0).toMap()["restored"].toList();
         QCOMPARE(restored.size(), 1);
         QCOMPARE(restored.at(0).toMap()["path"].toString(), QDir::toNativeSeparators(rig.file("a.jpg")));
@@ -372,6 +372,16 @@ private slots:
         QVERIFY(r.check());
         QCOMPARE(r.announced.size(), 1);
         QCOMPARE(r.only()["type"].toString(), "file");
+        r.service.announcementShown();
+        QVERIFY(r.idle());
+        // Once it was seen, unplugging the drive and plugging it in again says nothing new.
+        for (const bool away : {true, false}) {
+            if (away) unplug(); else journal::detail::setHookForTesting({});
+            Report next(rig);
+            QVERIFY(next.check());
+            QCOMPARE(next.announced.size(), 0);
+            QCOMPARE(next.only()["type"].toString(), away ? "record" : "file");
+        }
     }
     // Safe mode doesn't check by itself. The list still shows a damaged record, changes nothing, and new operations are recorded.
     void aDamagedJournalWithoutTheCheck() {
@@ -433,6 +443,48 @@ private slots:
         QCOMPARE(service.suggestedCopy({}, "%1 (kept copy)", "Kept").toLocalFile(), QDir::home().filePath("Kept"));
         QCOMPARE(service.folderUrl(QDir::toNativeSeparators(folder + "/a.jpg")).toLocalFile(), folder);
         QVERIFY(service.folderUrl({}).isEmpty());
+    }
+    // The photo couldn't be moved back, and then somebody moved it by hand. The record still says which photo it was and what it was called.
+    void aHeldFileThatWasMovedByHand() {
+        Rig rig;
+        writeBytes(rig.file("a.jpg"), "the photo");
+        ItemIntent i = rig.intent(Kind::Rename, "a.jpg", "A.jpg");
+        i.backupPath = rig.file(".tmp_rename_0a");
+        rig.interrupt(i, [&](Operation&, const ItemIntent& intent) { QVERIFY(QFile::rename(rig.file("a.jpg"), intent.backupPath)); });
+        Report r(rig);
+        journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::MoveBack; });
+        QVERIFY(r.check());
+        journal::detail::setHookForTesting({});
+        QCOMPARE(r.only()["state"].toString(), "free");
+        const QVariantList operations = r.announced.at(0).at(0).toMap()["operations"].toList();
+        QCOMPARE(operations.size(), 1);
+        QCOMPARE(operations.at(0).toMap()["unknown"].toInt(), 1);
+        QCOMPARE(operations.at(0).toMap()["unknownPaths"].toStringList(), QStringList{QDir::toNativeSeparators(rig.file("a.jpg"))});
+        QVERIFY(QFile::rename(i.backupPath, rig.file("found.jpg")));
+        QVERIFY(r.refresh());
+        QVERIFY(r.service.kept().isEmpty());
+        QCOMPARE(r.service.unclear().size(), 1);
+        const QVariantMap open = r.service.unclear().at(0).toMap();
+        QCOMPARE(open["name"].toString(), "a.jpg");
+        QCOMPARE(open["path"].toString(), QDir::toNativeSeparators(i.backupPath));
+    }
+    // The rename was done and left an extra file, which is gone now. Nothing about it is unclear.
+    void aLeftoverThatIsGoneIsNotUnclear() {
+        Rig rig;
+        writeBytes(rig.file("a.jpg"), "the photo");
+        ItemIntent i = rig.intent(Kind::Rename, "a.jpg", "A.jpg");
+        i.backupPath = rig.file(".tmp_rename_0a");
+        rig.interrupt(i, [&](Operation& operation, const ItemIntent& intent) {
+            writeBytes(intent.backupPath, "an extra file");
+            QCOMPARE(operation.recordOutcomes({ItemOutcome{0, Outcome::Done}}).code, Code::Ok);
+        });
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.service.kept().size(), 1);
+        QVERIFY(QFile::remove(i.backupPath));
+        QVERIFY(r.refresh());
+        QVERIFY(r.service.kept().isEmpty());
+        QVERIFY(r.service.unclear().isEmpty());
     }
     void aRecordThatWasNotCheckedIsNotUnclear() {
         Rig rig;

@@ -101,6 +101,10 @@ QVariantMap fileRow(const BackupFinding& f, bool damaged, int copies) {
     r["canTrash"] = f.state != BackupState::RecordDamaged;      // only an item of a healthy record can be acted on
     return r;
 }
+// Without a result, or away from its own name when somebody last looked.
+bool isOpen(const OperationJournal::ItemRecord& item) {
+    return !item.outcome || item.outcome->outcome == journal::Outcome::Unknown || item.outcome->outcome == journal::Outcome::OriginalDisplaced;
+}
 // A record that names no file that is there now, but leaves a result open.
 QVariantMap unclearRow(const OperationJournal& journal, const journal::OperationSummary& s) {
     QVariantMap r = row(s.id, "unclear", "", 0, {}, {}, 0);
@@ -109,7 +113,7 @@ QVariantMap unclearRow(const OperationJournal& journal, const journal::Operation
         const auto page = journal.items(s.id, first, journal::kMaxIntentBatch, nullptr);
         if (page.empty()) break;
         for (const auto& item : page) {
-            if (item.outcome && item.outcome->outcome != journal::Outcome::Unknown) continue;
+            if (!isOpen(item)) continue;
             const QString hidden = !item.intent.backupPath.isEmpty() ? item.intent.backupPath : item.intent.partialPath;
             if (r["original"].toString().isEmpty() || !hidden.isEmpty()) {
                 r["index"] = int(item.intent.index);
@@ -149,7 +153,7 @@ Kept look(OperationJournal& journal, std::stop_token cancel) {
         }
         if (held.away) add(row(s.id, "record", "away", held.away->index, held.away->targetPath, held.away->backupPath, count));
         else if (damaged && held.files.empty() && !count) add(row(s.id, "record", "damaged", 0, {}, {}, count));
-        else if (!damaged && s.reconciled && held.files.empty() && !count) {
+        else if (!damaged && s.reconciled && (s.unknown || s.displaced) && held.files.empty() && !count) {
             if (kept.unclear.size() >= RestartReport::kMaxRows) kept.more = true; else kept.unclear.append(unclearRow(journal, s));
         }
     }
@@ -204,7 +208,7 @@ Checked describe(OperationJournal& journal, const OperationJournal::ReconcileRep
         }
         known.insert(s.id.value, std::move(s));
     }
-    if (interrupted.empty() && restored.isEmpty() && before.contains(checked.announced)) return {};
+    if (interrupted.empty() && before.contains(checked.announced)) return {};    // a file that was put back comes with its operation
     for (const auto& r : interrupted) {
         if (operations.size() >= RestartReport::kMaxOperations) break;
         const auto s = known.constFind(r.id.value);
@@ -216,8 +220,7 @@ Checked describe(OperationJournal& journal, const OperationJournal::ReconcileRep
             if (page.empty()) break;
             for (const auto& item : page) {
                 if (folder.isEmpty()) folder = QFileInfo(item.intent.source.path).path();
-                const bool unclear = !item.outcome || item.outcome->outcome == journal::Outcome::Unknown;
-                if (unclear && paths.size() < kMaxPaths) paths << QDir::toNativeSeparators(item.intent.source.path);
+                if (isOpen(item) && paths.size() < kMaxPaths) paths << QDir::toNativeSeparators(item.intent.source.path);
             }
             if (r.stillUnknown == 0 || paths.size() >= kMaxPaths) break;        // then only the folder was wanted
             first = page.back().intent.index + 1;
