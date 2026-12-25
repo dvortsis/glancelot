@@ -28,6 +28,14 @@ qint64 wall(const char* text) { return QDateTime::fromString(QString(text), "yyy
 QByteArray day(int number) { return QString("2026:03:%1 10:00:00").arg(number, 2, 10, QChar('0')).toLatin1(); }
 QStringList namesOf(const std::vector<fs::path>& files) { QStringList names; for (const auto& file : files) names << directory_scan::displayPath(file.filename()); return names; }
 QStringList namesOf(const DirectoryEntryModel& model) { QStringList names; for (int i = 0; i < model.count(); ++i) if (model.kindAt(i) == "image") names << model.pathAt(i).section('/', -1); return names; }
+// A little-endian TIFF with one directory of LONG values. The value of an XMP entry (0x02BC) is an offset from the packet, which is there twice.
+QByteArray directory(const QList<QPair<quint16, quint32>>& entries, const QByteArray& packet) {
+    Writer w{true, "II"}; w.number(42, 2); w.number(8, 4); w.number(quint32(entries.size()), 2);
+    const quint32 data = 8 + 2 + quint32(entries.size()) * 12 + 4;
+    for (const auto& [tag, value] : entries) { w.number(tag, 2); w.number(tag == 0x02BC ? 1 : 4, 2); w.number(tag == 0x02BC ? quint32(packet.size()) : 1, 4); w.number(tag == 0x02BC ? data + value : value, 4); }
+    w.number(0, 4);
+    return w.out + packet + QByteArray(64, ' ') + packet;
+}
 // Photos whose capture order is the reverse of their names, except for p5, which has no date.
 struct Folder {
     QTemporaryDir dir;
@@ -129,13 +137,6 @@ private slots:
         Writer longer; longer.number(quint32(padded.size()), 4);
         row("WebP with a chunk of odd length", "RIFF" + longer.out + padded, ready, at, size);
         // Each block has one XMP packet, and a directory some dozens of entries. Only the first packet and the first 1,024 entries count.
-        const auto directory = [](const QList<QPair<quint16, quint32>>& entries, const QByteArray& packet) {
-            Writer w{true, "II"}; w.number(42, 2); w.number(8, 4); w.number(quint32(entries.size()), 2);
-            const quint32 data = 8 + 2 + quint32(entries.size()) * 12 + 4;
-            for (const auto& [tag, value] : entries) { w.number(tag, 2); w.number(tag == 0x02BC ? 1 : 4, 2); w.number(tag == 0x02BC ? quint32(packet.size()) : 1, 4); w.number(tag == 0x02BC ? data + value : value, 4); }
-            w.number(0, 4);
-            return w.out + packet + QByteArray(64, ' ') + packet;
-        };
         const QByteArray rated = "<x xmp:Rating=\"5\"/>", plain = QByteArray("<x a=\"1\"/>").leftJustified(rated.size());
         row("two XMP packets, the rating in the first", directory({{0x0100, 400}, {0x0101, 300}, {0x02BC, 0}, {0x02BC, 1}}, rated), ready, -1, size, 5);
         row("two XMP packets, the rating in the second", directory({{0x0100, 400}, {0x0101, 300}, {0x02BC, 0}, {0x02BC, quint32(plain.size())}}, plain).replace(QByteArray(64, ' ') + plain, rated), ready, -1, size);
@@ -189,6 +190,18 @@ private slots:
             // Up to the end of the frame the file is damaged; before the second byte it is nothing.
             if (size < whole.size() - 12) QVERIFY2(keys.state == (size < 2 ? MetaState::Unavailable : MetaState::Failed) && !keys.captureTime && !keys.pixelWidth, qPrintable(QString::number(size)));
         }
+    }
+    void aStoppedReadKeepsAnOrdinaryHeader() {
+        const Folder folder(1);
+        const QList<QPair<quint16, quint32>> many(1000, {0x0100, 400});
+        QVERIFY(writeFile(folder.dir.filePath("many.tif"), directory(many, {})));
+        ReadGate gate;
+        for (const auto& [name, state] : {std::pair("p1.jpg", MetaState::Ready), std::pair("many.tif", MetaState::Unrequested)}) {
+            std::stop_source stop;
+            gate.onRead([&](const QString&) { stop.request_stop(); }); // the file is being opened
+            QCOMPARE(int(readMetaKeys(folder.dir.filePath(name), stop.get_token()).state), int(state));
+        }
+        gate.onRead({});
     }
     void aMissingFileFails() { QCOMPARE(int(readMetaKeys("/no/such/photo.jpg", {}).state), int(MetaState::Failed)); }
 
