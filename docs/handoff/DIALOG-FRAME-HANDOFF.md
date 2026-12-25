@@ -19,7 +19,7 @@
 | The footer stays in the window (N-2) | The buttons are the frame's own footer. What is above them scrolls |
 | A name for a screen reader (N-6) | The title is the accessible name, and `message` the description |
 
-**For a new dialog** (B2-SLIM-B3's restart report): put the text or the form in `contentItem: UiDialog.Body { ... }`, or use a `ListView` as `contentItem`. Put the buttons in `actions: [ ... ]`, the safe one first, and name it in `initialFocus`. Set `message` to the sentence a screen reader should hear. The frame does placement, scrolling, focus and Escape.
+**For a new dialog** (B2-SLIM-B3's restart report): put the text or the form in `contentItem: UiDialog.Body { ... }`, or use a `ListView` as `contentItem`. Put the buttons in `actions: [ ... ]`, the safe one first, and name it in `initialFocus`. If a field comes first, select its text in `onInitialFocusGiven`. Set `message` to the sentence a screen reader should hear. The frame does placement, scrolling, focus and Escape.
 
 These use it: delete confirmation and results, rename, new folder, export with its Replace question, paste confirmation, "Stop and close Glancelot?", transfer results, all resets, favourite alias, and the diagnostics message in Help.
 
@@ -73,11 +73,50 @@ Rows that also pass on the base, because no finding names them: placement of ren
 
 Where the base can't show the fault, one line of the final code was taken out:
 
-(pending: the checks run after the gate on batch 12)
+```
+Replace without the time stamps       double-click, triple click, touch double tap: Actual (phase()): "running"  Expected "replace"
+Keep the file without ignoreKeyRepeat held Enter (both rows): Actual (phase()): "ready"  Expected "replace"
+focusWithRing without focusReason     placedAndFocused, 13 rows: no ring
+UiDialog without keepFocus            placedAndFocused, 7 rows: focus is on ImageCanvas 'canvas'
+UiDialog without the accessible title aScreenReaderHearsTheTitle, all 18 rows: Actual ""
+UiDialog without escapeAction()       escapeCancelsFromEveryControl(replace an export): Actual "replace"  Expected "ready"
+Body without revealFocus              aControlThatGetsTheFocusIsScrolledIntoView: exportFormulas 279..519 in 71..284
+                                      buttonsStayInTheSmallestWindow(export, large targets): field 32,248 328x44 in 32,72 476x200
+Body without onFocusTopChanged        aControlThatGetsTheFocusIsScrolledIntoView: exportFormulas 115..355 in 71..284
+Footer without its keys               theKeysScrollALongText: contentY > 0 returned FALSE
+Result list without its reset         buttonsStayInTheSmallestWindow(delete results, large targets): it opens scrolled
+Alias dialog without its own parent   aDetachedTree...: Actual "viewerWindow"  Expected "detached-tree"
+```
+
+The runs also found three faults in this packet, all fixed. `b1_followup_targets_ui` failed in 6 rows, because a pane that was still due to take the focus took it from the rename dialog. That is what `keepFocus` prevents. And the scroll check let a tall switch pass although only its end was in sight. And with large targets and 200 % text, the layout moved the export field after it had been scrolled into view, so `Body` now follows the position of the focused control (`focusTop`).
 
 ## Results
 
-(pending)
+Local, Windows, Release, off screen, software renderer. The code is that of this commit, before `main` is merged in:
+
+```
+dialog_frame_ui   Totals: 117 passed, 0 failed, 0 skipped, 0 blacklisted, 30296ms
+
+1/6 Test #22: ui_settings ......................   Passed    2.34 sec
+2/6 Test #29: shortcuts_help ...................   Passed    5.92 sec
+3/6 Test #66: export_ui ........................   Passed  131.76 sec
+4/6 Test #68: high_contrast_ui .................   Passed   10.77 sec
+5/6 Test #78: literal_text_ui ..................   Passed   16.18 sec
+6/6 Test #79: diagnostics_folder_ui ............   Passed   37.27 sec
+100% tests passed out of 6
+1/3 Test #48: monitor_customization_ui .........   Passed   56.32 sec
+2/3 Test #59: b1_followup_ui ...................   Passed   92.07 sec
+3/3 Test #60: b1_followup_targets_ui ...........   Passed  162.82 sec
+100% tests passed out of 3
+1/3 Test #49: translation_coverage_ui ..........   Passed   44.51 sec
+2/3 Test #50: layout_presets_ui ................   Passed   89.30 sec
+3/3 Test #58: asset_group_ui ...................   Passed  274.89 sec
+100% tests passed out of 3
+```
+
+On the commit before the last change to `UiDialog.Body`, these passed too: `b1_followup_opened_ui`, `b1_followup_grid_1` and `_2`, `b1_followup_preview_1` and `_2`. `grid_ui` and `input_ui` run only on the hosted job, which has not run yet.
+
+Pictures of every dialog, in `docs/verification/dialog-frame/`: `1280x800.png`, `540x360.png`, `540x360-200.png` (200 % text) and `540x360-200-large-targets.png`. In the last two, the drop-down arrows of the export form show above the dialog once the form is scrolled. The probable cause is Qt's software renderer, which the tests use: it seems not to clip a `Shape` that is entirely outside its view. `UiIcon` already uses the renderer that clips on the GPU. Not checked on a GPU.
 
 ## Decisions taken
 
@@ -98,11 +137,11 @@ UI skills used: application-interface-design, layout-spacing, component-geometry
 1. The command `layout-reset` in the command list resets the layout without asking. The handler isn't in this packet's files.
 2. "Reset viewing" also resets what happens at the end of a folder, but that setting is shown on the Browsing page. The question says so.
 3. `modalOpen` in `ui/Main.qml` doesn't count the alias dialog.
-4. When a dialog opens in the same event turn in which another one closed, `Main.qml` gives the focus back to the photo afterwards. A user can't do this, but a restart report that follows another dialog could. Open it with `Qt.callLater`.
 
 ## Not verified
 
 - V2-15 and V2-25 with a real keyboard. The tests send key events through Qt.
 - A real screen reader. The test reads the name, role and description from Qt's accessibility tree.
 - A real touch screen. The double tap uses touch events with their own time stamps.
+- The scrolled export form on a GPU: the stray arrows in the 200 % pictures should not be there (see Results).
 - Linux on a real desktop. The hosted job covers offscreen.

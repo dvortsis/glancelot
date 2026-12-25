@@ -70,15 +70,20 @@ Dialog {
         default property alias contents: column.data
         readonly property Flickable flick: contentItem
         function scrollBy(step) { flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + step)) }
+        readonly property Item focused: Window.activeFocusItem
+        readonly property real focusTop: { // where the focused control is in the content, or -1; it follows every move of the layout
+            let top = 0
+            for (let at = focused; at !== column; at = at.parent) { if (!at) return -1; top += at.y }
+            return top
+        }
         function revealFocus() {
-            const item = Window.activeFocusItem
-            for (let at = item; at !== column; at = at.parent) if (!at) return
-            const top = item.mapToItem(column, 0, 0).y, bottom = top + Math.min(item.height, flick.height) // of a taller one, its beginning
-            if (top < flick.contentY) scrollBy(top - flick.contentY)
+            if (!focused || focusTop < 0) return
+            const bottom = focusTop + Math.min(focused.height, flick.height) // of a taller one, its beginning
+            if (focusTop < flick.contentY) scrollBy(focusTop - flick.contentY)
             else if (bottom > flick.contentY + flick.height) scrollBy(bottom - flick.contentY - flick.height)
         }
-        readonly property Item focused: Window.activeFocusItem
         onFocusedChanged: revealFocus()
+        onFocusTopChanged: revealFocus()
         onHeightChanged: revealFocus()
         spacing: Theme.gapMd
         contentWidth: availableWidth
