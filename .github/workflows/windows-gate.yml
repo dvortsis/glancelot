@@ -13,6 +13,10 @@ on:
         type: choice
         options: [auto, always, never]
         default: auto
+      hosted:
+        description: Also run the advisory gate on a GitHub-hosted Windows machine (about an hour)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -23,6 +27,7 @@ jobs:
   # shared 4-vCPU timing and possibly no full desktop, so it never replaces the authoritative gate below.
   hosted:
     name: hosted-windows (advisory)
+    if: ${{ inputs.hosted == true }} # off by default: the pull request's own viewer job covers the same head
     runs-on: windows-2022
     timeout-minutes: 150
     defaults:

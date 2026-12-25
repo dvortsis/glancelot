@@ -150,7 +150,7 @@ UiDialog {
     function openSection(id, focusSearch) {
         if (sections.findIndex(item => item.id === id) >= 0) section = id
         if (!opened) open()
-        if (focusSearch) { commandSearch.text = ""; Qt.callLater(() => commandSearch.forceActiveFocus(Qt.ShortcutFocusReason)) }
+        if (focusSearch) { resetCommandList(); Qt.callLater(() => commandSearch.forceActiveFocus(Qt.ShortcutFocusReason)) }
         else Qt.callLater(focusSection)
     }
     function focusSection() { const button = nav.itemAtIndex(sectionIndex); if (button) button.forceActiveFocus(Qt.TabFocusReason) }
@@ -165,11 +165,80 @@ UiDialog {
         close()
         host.invoke(id)
     }
-    function runFirstMatch() {
-        for (const command of viewer.commands)
-            if (host.fuzzyMatch(command.label, commandSearch.text) && commandRunnable(command.id)) { run(command.id); return }
+    // ---- The command list. One command is highlighted, and it is the one Enter runs. Everything is computed from the
+    // current text at once, so Enter right after a quick query never runs a match of the older text.
+    readonly property var commandMatches: rankedCommands(commandSearch.text)
+    property int commandHighlight: 0
+    readonly property var highlightedCommand: commandMatches[commandHighlight] || null
+    // Whether a word of the text begins with the part: the character before it is no letter (letters have two cases) or digit.
+    function startsWord(text, part) {
+        for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) {
+            const before = text.charAt(at - 1)
+            if (before.toLowerCase() === before.toUpperCase() && !(before >= "0" && before <= "9")) return true
+        }
+        return false
     }
-    onClosed: { settingsSearch.text = ""; commandSearch.text = ""; bindingMessage = ""; settingsFeedback = ""; presetSaveRefusal = ""; presetApplyRefusal = "" }
+    // How well a label answers a query; smaller is better, -1 is no match.
+    function matchTier(label, query) {
+        if (!query.length) return 0
+        const text = label.toLowerCase()
+        if (text === query) return 0
+        if (text.startsWith(query)) return 1
+        if (startsWord(text, query)) return 2
+        if (text.indexOf(query) >= 0) return 3
+        if (query.split(" ").every(word => startsWord(text, word))) return 4 // the words in another order
+        return host.fuzzyMatch(label, query) ? 5 : -1
+    }
+    // The commands that match, best first; equal matches keep the registry's order. Availability does not change the
+    // order: a better match that cannot run now still shows its reason instead of giving way to another command.
+    function rankedCommands(text) {
+        const query = text.trim().replace(/\s+/g, " ").toLowerCase(), tiers = [[], [], [], [], [], []]
+        for (const command of viewer.commands) {
+            const tier = matchTier(command.label, query)
+            if (tier >= 0) tiers[tier].push(command)
+        }
+        return [].concat(...tiers)
+    }
+    function resetCommandList() {
+        commandSearch.text = ""
+        commandHighlight = 0
+        commandPage.contentItem.contentY = 0
+        Qt.callLater(revealHighlight)
+    }
+    function revealHighlight() {
+        commandRows.forceLayout() // the rows a new query shows or hides take their places before the scroll is worked out
+        const row = commandRepeater.itemAt(commandHighlight)
+        if (row) revealItem(row)
+    }
+    // Focus stays in the field, so a screen reader is told which row is highlighted and how many there are.
+    function moveHighlight(step) {
+        const next = Math.max(0, Math.min(commandMatches.length - 1, commandHighlight + step))
+        if (next !== commandHighlight) { commandHighlight = next; announceTimer.restart() }
+        revealHighlight()
+    }
+    function focusHighlighted() {
+        const row = highlightedCommand ? commandRepeater.itemAt(commandHighlight) : null
+        if (row) row.runButton.forceActiveFocus(Qt.TabFocusReason)
+        return row !== null
+    }
+    function highlightAnnouncement() {
+        if (!highlightedCommand) return qsTr("No command matches “%1”.").arg(commandSearch.text)
+        const reason = unavailableReason(highlightedCommand.id)
+        const place = qsTr("%1 of %2").arg(commandHighlight + 1).arg(commandMatches.length)
+        return [highlightedCommand.label, reason, place].filter(part => part.length).join(", ")
+    }
+    function runHighlighted() {
+        if (!highlightedCommand) return
+        if (commandRunnable(highlightedCommand.id)) { run(highlightedCommand.id); return }
+        revealHighlight() // the row says why it cannot run
+        announceTimer.restart()
+    }
+    Timer { // one announcement when typing or a held arrow key pauses, not one per step
+        id: announceTimer
+        interval: 250
+        onTriggered: if (commandSearch.activeFocus) commandSearch.Accessible.announce(dialog.highlightAnnouncement())
+    }
+    onClosed: { settingsSearch.text = ""; resetCommandList(); bindingMessage = ""; settingsFeedback = ""; presetSaveRefusal = ""; presetApplyRefusal = "" }
 
     component SectionLabel: Label {
         textFormat: Text.PlainText
@@ -188,6 +257,16 @@ UiDialog {
         lineHeight: 1.4
         Layout.fillWidth: true
     }
+    component PageHeading: Label {
+        textFormat: Text.PlainText
+        visible: dialog.wide && text.length > 0 // the narrow section strip already names the page
+        color: Theme.text
+        font.pixelSize: Theme.textHeading
+        font.weight: Font.DemiBold
+        font.letterSpacing: -0.2
+        Layout.bottomMargin: Theme.gapXs
+        Accessible.role: Accessible.Heading
+    }
     component Page: ScrollView {
         id: page
         property string heading
@@ -200,17 +279,7 @@ UiDialog {
             id: column
             width: page.availableWidth - Theme.gapMd // keeps rows clear of the scroll bar
             spacing: Theme.gapSm
-            Label { // the narrow section strip already names the page
-                textFormat: Text.PlainText
-                visible: dialog.wide
-                text: page.heading
-                color: Theme.text
-                font.pixelSize: Theme.textHeading
-                font.weight: Font.DemiBold
-                font.letterSpacing: -0.2
-                Layout.bottomMargin: Theme.gapXs
-                Accessible.role: Accessible.Heading
-            }
+            PageHeading { text: page.heading }
         }
     }
 
@@ -702,99 +771,156 @@ UiDialog {
                 }
             }
 
-            Page {
-                heading: qsTr("Controls")
+            // The heading and the search field stay above the scrolling part, so the field that has the focus never scrolls
+            // out of sight while the highlight moves down a long list.
+            ColumnLayout {
+                spacing: Theme.gapSm
+                PageHeading { text: qsTr("Controls") }
                 UiTextField {
                     id: commandSearch
                     objectName: "commandSearch"
                     Layout.fillWidth: true
+                    Layout.rightMargin: Theme.gapMd // lines up with the rows
                     searchIcon: true
                     placeholderText: qsTr("Find a command")
                     Accessible.name: qsTr("Find a command")
-                    Accessible.description: qsTr("Enter runs the first match. Down moves to the list.")
-                    onAccepted: dialog.runFirstMatch()
-                    Keys.onDownPressed: { const first = commandRows.firstVisible(); if (first) first.forceActiveFocus(Qt.TabFocusReason) }
+                    Accessible.description: qsTr("Up and Down choose a command. Enter runs it. Tab moves to it.")
+                    onTextChanged: { dialog.commandHighlight = 0; Qt.callLater(dialog.revealHighlight); if (activeFocus) announceTimer.restart() } // later: the rows follow the text first
+                    onAccepted: dialog.runHighlighted()
+                    // A held Enter runs one command, not the first row of the list that "Find a command" reopens.
+                    Keys.onReturnPressed: event => { event.accepted = event.isAutoRepeat }
+                    Keys.onEnterPressed: event => { event.accepted = event.isAutoRepeat }
+                    Keys.onUpPressed: dialog.moveHighlight(-1)
+                    Keys.onDownPressed: dialog.moveHighlight(1)
+                    Keys.onTabPressed: event => { event.accepted = dialog.focusHighlighted() }
                 }
-                Note { text: qsTr("Select a command to run it. To change a shortcut, activate its box and press the new keys (two presses make a chord such as Ctrl+K, Ctrl+C). Escape cancels; Backspace clears it.") }
-                Note {
-                    visible: dialog.host.gridMode
-                    text: qsTr("Commands that act on the open photo are dimmed while the grid view is showing. Their shortcuts can still be changed.")
-                }
-                Note {
-                    visible: dialog.bindingMessage.length > 0
-                    text: dialog.bindingMessage
-                    color: dialog.bindingFailed ? Theme.danger : Theme.text
-                }
-                ColumnLayout {
-                    id: commandRows
+                Page {
+                    id: commandPage
                     Layout.fillWidth: true
-                    spacing: Theme.gapXxs
-                    function firstVisible() {
-                        for (let i = 0; i < children.length; ++i) if (children[i].visible && children[i].runButton) return children[i].runButton
-                        return null
+                    Layout.fillHeight: true
+                    onAvailableHeightChanged: if (commandSearch.activeFocus) dialog.revealHighlight()
+                    Note { text: qsTr("Select a command to run it. To change a shortcut, activate its box and press the new keys (two presses make a chord such as Ctrl+K, Ctrl+C). Escape cancels; Backspace clears it.") }
+                    Note {
+                        visible: dialog.host.gridMode
+                        text: qsTr("Commands that act on the open photo are dimmed while the grid view is showing. Their shortcuts can still be changed.")
                     }
-                    Repeater {
-                        model: viewer.commands
-                        delegate: RowLayout {
-                            id: commandRow
-                            required property var modelData
-                            readonly property string reason: dialog.unavailableReason(modelData.id)
-                            readonly property var settings: dialog // for handlers of nested components, which cannot see this id
-                            property alias runButton: runButton
-                            Layout.fillWidth: true
-                            spacing: Theme.gapSm
-                            visible: dialog.host.fuzzyMatch(modelData.label, commandSearch.text)
-                            // Unavailable rows stay focusable so keyboard and screen-reader users reach the reason;
-                            // run() refuses them.
-                            UiButton {
-                                id: runButton
-                                Layout.fillWidth: true
-                                alignment: Qt.AlignLeft
-                                text: commandRow.modelData.label
-                                foreground: commandRow.reason.length ? Theme.muted : Theme.text // muted, not opacity: keeps 4.5:1
-                                Accessible.name: commandRow.reason.length ? commandRow.modelData.label : qsTr("Run %1").arg(commandRow.modelData.label)
-                                Accessible.description: commandRow.reason
-                                onClicked: dialog.run(commandRow.modelData.id)
-                            }
-                            Label {
-                                textFormat: Text.PlainText
-                                visible: commandRow.reason.length > 0
-                                text: commandRow.reason
-                                color: Theme.muted
-                                font.pixelSize: Theme.textSmall
-                                Accessible.ignored: true // already the button's description
-                            }
-                            // F051: press the keys to record; a refused shortcut explains why and nothing is saved.
-                            ShortcutRecorder {
-                                objectName: "shortcutRecorder-" + commandRow.modelData.id
-                                Layout.preferredWidth: 168
-                                commandId: commandRow.modelData.id
-                                commandLabel: commandRow.modelData.label
-                                binding: commandRow.modelData.binding
-                                // Saved after this handler returns: a saved binding rebuilds the command list, which destroys this
-                                // very row, and that must not happen in the middle of its own signal.
-                                onCommitted: sequence => {
-                                    const id = commandRow.modelData.id, label = commandRow.modelData.label, owner = commandRow.settings
-                                    Qt.callLater(() => {
-                                        const ok = viewer.setBinding(id, sequence)
-                                        owner.bindingMessage = ok ? (sequence.length ? qsTr("Shortcut for “%1” is now %2.").arg(label).arg(sequence) : qsTr("Shortcut for “%1” cleared.").arg(label)) : viewer.status
-                                        owner.bindingFailed = !ok
-                                    })
+                    Note {
+                        visible: dialog.bindingMessage.length > 0
+                        text: dialog.bindingMessage
+                        color: dialog.bindingFailed ? Theme.danger : Theme.text
+                    }
+                    Column {
+                        id: commandRows
+                        Layout.fillWidth: true
+                        spacing: Theme.gapXxs
+                        Accessible.role: Accessible.List
+                        Accessible.name: qsTr("Commands")
+                        // One row per place in the list, not per command: a new query changes what the rows show and creates
+                        // nothing, and the Tab order is the order on screen.
+                        Repeater {
+                            id: commandRepeater
+                            model: viewer.commands.length
+                            delegate: RowLayout {
+                                id: commandRow
+                                required property int index
+                                readonly property var command: dialog.commandMatches[index] || null
+                                readonly property string commandId: command ? command.id : ""
+                                readonly property string label: command ? command.label : ""
+                                readonly property string reason: command ? dialog.unavailableReason(command.id) : ""
+                                readonly property bool highlighted: command !== null && dialog.commandHighlight === index
+                                readonly property var settings: dialog // for handlers of nested components, which cannot see this id
+                                property alias runButton: runButton
+                                function follow() { if (command) dialog.commandHighlight = index } // the marked row is the one the keyboard is on
+                                // Up and Down go on working after Tab; Up from the first row returns to the field.
+                                function step(by) {
+                                    if (by < 0 && index === 0) { commandSearch.forceActiveFocus(Qt.BacktabFocusReason); return }
+                                    dialog.moveHighlight(by)
+                                    dialog.focusHighlighted()
                                 }
-                                onRefused: reason => { commandRow.settings.bindingMessage = reason; commandRow.settings.bindingFailed = true }
+                                width: commandRows.width
+                                spacing: Theme.gapSm
+                                visible: command !== null
+                                // Unavailable rows stay focusable so keyboard and screen-reader users reach the reason;
+                                // run() refuses them.
+                                UiButton {
+                                    id: runButton
+                                    Layout.fillWidth: true
+                                    alignment: Qt.AlignLeft
+                                    text: commandRow.label
+                                    selected: commandRow.highlighted
+                                    foreground: commandRow.reason.length ? Theme.muted : Theme.text // muted, not opacity: keeps 4.5:1
+                                    Accessible.role: Accessible.ListItem // a button has no selected state for a screen reader
+                                    Accessible.name: commandRow.reason.length ? commandRow.label : qsTr("Run %1").arg(commandRow.label)
+                                    Accessible.description: commandRow.reason
+                                    Accessible.selectable: true
+                                    Accessible.selected: selected
+                                    Accessible.onPressAction: clicked()
+                                    onActiveFocusChanged: if (activeFocus) commandRow.follow()
+                                    onClicked: dialog.run(commandRow.commandId)
+                                    Keys.onUpPressed: commandRow.step(-1)
+                                    Keys.onDownPressed: commandRow.step(1)
+                                    // The name wraps, and the reason goes under it where both do not fit side by side: a
+                                    // narrow window or large text must not hide which command is marked.
+                                    implicitHeight: Math.max(Theme.controlHeight, implicitContentHeight + 2 * Theme.gapXs)
+                                    contentItem: GridLayout {
+                                        columns: nameLabel.implicitWidth + reasonLabel.implicitWidth + columnSpacing <= runButton.availableWidth ? 2 : 1
+                                        columnSpacing: Theme.gapSm
+                                        rowSpacing: 0
+                                        Label {
+                                            id: nameLabel
+                                            textFormat: Text.PlainText
+                                            text: runButton.text
+                                            font: runButton.font
+                                            color: runButton.foreground
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                            Accessible.ignored: true // the row's own name
+                                        }
+                                        Label {
+                                            id: reasonLabel
+                                            textFormat: Text.PlainText
+                                            visible: text.length > 0
+                                            text: commandRow.reason
+                                            color: Theme.muted
+                                            font.pixelSize: Theme.textSmall
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: parent.columns === 1
+                                            Accessible.ignored: true // already the row's description
+                                        }
+                                    }
+                                }
+                                // F051: press the keys to record; a refused shortcut explains why and nothing is saved.
+                                ShortcutRecorder {
+                                    objectName: "shortcutRecorder-" + commandRow.commandId
+                                    Layout.preferredWidth: 168
+                                    commandId: commandRow.commandId
+                                    commandLabel: commandRow.label
+                                    binding: commandRow.command ? commandRow.command.binding : ""
+                                    onActiveFocusChanged: if (activeFocus) commandRow.follow()
+                                    // Saved after this handler returns, because saving changes the command list this row reads.
+                                    onCommitted: sequence => {
+                                        const id = commandRow.commandId, label = commandRow.label, owner = commandRow.settings
+                                        Qt.callLater(() => {
+                                            const ok = viewer.setBinding(id, sequence)
+                                            owner.bindingMessage = ok ? (sequence.length ? qsTr("Shortcut for “%1” is now %2.").arg(label).arg(sequence) : qsTr("Shortcut for “%1” cleared.").arg(label)) : viewer.status
+                                            owner.bindingFailed = !ok
+                                        })
+                                    }
+                                    onRefused: reason => { commandRow.settings.bindingMessage = reason; commandRow.settings.bindingFailed = true }
+                                }
                             }
                         }
                     }
-                }
-                Note {
-                    visible: commandSearch.text.length > 0 && !commandRows.firstVisible()
-                    text: qsTr("No command matches “%1”.").arg(commandSearch.text)
-                }
-                UiButton {
-                    text: qsTr("Restore default shortcuts")
-                    variant: "outline"
-                    Layout.topMargin: Theme.gapSm
-                    onClicked: { viewer.resetBindings(); dialog.bindingMessage = qsTr("Default shortcuts restored."); dialog.bindingFailed = false }
+                    Note {
+                        visible: dialog.commandMatches.length === 0
+                        text: qsTr("No command matches “%1”.").arg(commandSearch.text)
+                    }
+                    UiButton {
+                        text: qsTr("Restore default shortcuts")
+                        variant: "outline"
+                        Layout.topMargin: Theme.gapSm
+                        onClicked: { viewer.resetBindings(); dialog.bindingMessage = qsTr("Default shortcuts restored."); dialog.bindingFailed = false }
+                    }
                 }
             }
 
