@@ -104,3 +104,109 @@ A header cut at every length, a cyclic directory, a directory or date outside it
 - Real network shares and hard disks: simulated with the scheduler's path override.
 - Timing at 100,000 photos: needs the gate lock. Next/previous waits while the first pass over a folder runs, as the contract says; on an SSD only the limit of 20,000 files bounds that wait.
 - AgentMemory was unavailable in this session.
+
+# Part 2: the roles, the visible window, the key pass and the interface (`claude/a2-ui`)
+
+- **Branch:** `claude/a2-ui`, PR 104, stacked on PR 101
+- **Code tip:** `f119f247`. Commits after it change only this file.
+- **Exact base:** `7889637f`, the tip of `claude/a2`, on `main` at `a3df49fc`. The branch was cut at `3012c0f2`; the later commit of part 1 only changes this file and is merged in.
+
+## What a user gets
+
+- Settings, File order: "Date taken" and "Dimensions". The order button in the top bar shows the same names. The `sort` command still cycles through the four old orders, as the contract says.
+- The grid reads date taken, dimensions and rating of the photos on screen in the background. Nothing shows them yet: that is for C2 (ratings), A3, A4 and A6.
+
+## How it works
+
+- `PhotoGrid.qml` asks for the rows on screen at most ten times a second while the view moves, and once more where it stops. No delegate asks for anything.
+- `requestMetadata` replaces the window before it: at most 512 rows, and only one job, which takes the newest window. Its reads go before a pass over a folder.
+- `requestAllMetadata` runs over the whole folder, also over rows that a filter hides, within the folder budget. Called while a folder is still arriving, it starts with the definitive rows.
+- The values stay in `MetadataKeyCache`, keyed by path and revision. `data()` looks them up there, without I/O. So a row that moves keeps its values, a changed file loses them, and a folder that was sorted by date taken has its roles ready without any request.
+- `setRatingOverlay` (for C1) is asked on the display path and in the key pass, never by a sort. Until an installed overlay has been asked, the rating is undefined and the state isn't `ready`. After writing a sidecar, C1 calls `MetadataKeyCache::invalidate` and requests the row again.
+
+## Files, and the grant check
+
+`git diff --name-only 7889637f..claude/a2-ui`:
+
+| Files | Why |
+| --- | --- |
+| `include/glancelot/directory_entry_model.hpp` | The rest of the contract's diff, **granted by the lead in writing** |
+| `src/app/directory_entry_model.cpp`, `directory_scan.hpp`, `metadata_keys.cpp`, `.hpp` | The roles, the row's revision, the display path |
+| `ui/PhotoGrid.qml` | The window request |
+| `ui/SettingsDialog.qml`, `ui/Main.qml` | The two names, granted by the contract's migration table |
+| `translations/glancelot_en_XA.ts` | Six messages |
+| `docs/SUPPORTED-CAPABILITIES.md` | The file order row said that these sorts are not delivered |
+| `cmake/MetaRolesTests.cmake`, `tests/meta_roles_tests.cpp`, `tests/meta_roles_ui_tests.cpp` | Tests |
+| `docs/handoff/A2-HANDOFF.md` | This file |
+
+The ui-design-skills application-interface-design, layout-spacing and typography-ui were read before the QML edits.
+
+## Tests
+
+```
+directory_model ........... Passed   38 s
+grid_search ............... Passed   under 1 s
+grid_density .............. Passed   under 1 s
+translation_coverage_ui ... Passed   32 s
+perf_enum ................. Passed   73 s
+perf_enum_ui .............. Passed  395.04 sec
+meta_roles ................ Passed   17.83 sec
+meta_roles_ui ............. Passed   15.18 sec
+100% tests passed out of 8
+```
+
+### Fail-before evidence
+
+`meta_roles_ui_tests` against the base's QML, one piece at a time: without the grid's request, without the button's names and without the entries in Settings, `theGridReadsWhatItShows` fails. The model tests can't compile against the base, so the code was broken instead:
+
+| Change | Fails |
+| --- | --- |
+| A window isn't limited to 512 rows; a signal isn't limited to 64 | `theWindowIsBoundedAndCentred` (each) |
+| An old window is read to its end | `theWindowIsBoundedAndCentred` |
+| The window isn't requested again after a new listing | `aRowThatMovesKeepsItsOwn` |
+| All folders share one job | `aHungReadDoesNotFollowTheGrid` |
+| Leaving the folder or hiding the grid drops nothing | `leavingTheFolderDropsTheWindow` (both) |
+| The window waits like a pass over a folder | `theWindowGoesBeforeAPassOverTheFolder` |
+| Other files are read too | `theRolesSayWhatIsKnown` |
+| A second key pass in one listing | `theKeyPassFillsTheFolderAndKeepsTheOrder` |
+| No budget; a pass asked for before the rows is lost | `aKeyPassHasABudgetAndTheNextListingGoesOn` (each) |
+| The pass skips filtered rows | `aKeyPassIncludesFilteredRows` |
+| The rating is shown before the overlay was asked; the overlay isn't asked | `theOverlayDecidesTheRating` (each) |
+| Waiting rows don't say `pending` | `aRefusedReadStaysPending`, `theWindowIsBoundedAndCentred` |
+| The grid asks for everything; the grid doesn't ask when it scrolls | `theGridReadsWhatItShows` (each) |
+
+## Measurements
+
+- 10,000 rows, `requestMetadata` and the ticks after it: the longest work on the GUI thread was 0.66 ms (best of three: 0.66, 0.83, 0.66), measured in a build slot. The test's limit is 8 ms.
+- Stepping through 100,000 photos beside `main`, and files that were never opened: measured with part 3 (`claude/a2-background`), whose behaviour is the final one.
+
+## Decisions taken
+
+- **The grid asks although nothing shows the values yet.** The lead's brief wants the visible window read now, and it makes a later sort by date taken faster. The cost is one 64 KiB read per photo on screen, behind refused thumbnails. If you'd rather have no reads without a consumer, C2 can switch on the one timer in `PhotoGrid.qml`.
+- **Values stay in the cache instead of a second copy in the model.** The contract speaks of role storage in the model. One copy can't disagree with itself, and `data()` still reads no file.
+- **A new sort doesn't stop the window's reads.** The contract stops them at `setSort` and `setIncludeHidden`. Results are applied by path and revision, so an old one can't land on a wrong row, and the photos on screen would otherwise stay blank while the folder is read for its new order. Leaving the folder, hiding the grid and a newer window do stop them.
+- **A read that had already started when its window was replaced is kept** in the cache, so its row may become `ready` outside the last window.
+- **"Date taken"** instead of "captured": it is what file managers and photo programs call it.
+- **The catalog was edited by hand** with the project's own `pseudo()` function, because `lupdate` isn't installed here and nothing may be downloaded.
+
+- **A read that hangs on a dead share** keeps one of the two threads and its lease. The next folder gets its own job and doesn't wait for it. With two hung reads, the grid's metadata waits until one returns.
+- **Three fixed waits** in the model tests, some of them from part 1, carry `sleep-ok` with their reason. They are marked in this part, so that part 1's head stays where its review is pinned.
+
+## Open questions for the lead
+
+**Three places differ from the frozen contract. Please confirm them or send them back:**
+
+- The role values live only in the bounded cache, not in the model. If the cache is cleared or evicts a row, that row is `unrequested` again without a `dataChanged`, and `requestAllMetadata` does nothing more for that listing. A3 and A4 need to know this, and so does whoever adds "clear caches" (E2): it should refresh the grid.
+- `setSort` and `setIncludeHidden` don't stop the window's reads (see "Decisions taken").
+- A refused read tries again every 15 ms on its worker instead of on `admissionAvailable`, which is delivered through the GUI thread. This is part 1's code.
+
+Other questions:
+
+1. The details list still shows the modified time under the order by date taken. A6 owns the columns; until then a user can't see the value that the list is sorted by.
+2. The interface doesn't say yet that an order is partial (`sortPartial`), or that it is on its way (`sortPending`). Which packet should show it? I'd put one line where the 100,000-item notice is.
+
+## Unverified
+
+- Linux, and the full suite: only through the PR's hosted jobs. A stacked PR may not run all of them until its base is `main`.
+- `folder_grid` was not run on this PC; the hosted `viewer` job and the gate cover it.
+- Acceptance "a chip filter and a rating group settle once the pass ends": those features don't exist yet (A3, A4). The tests cover what they will use, `metadataPending` and the rows' state.
