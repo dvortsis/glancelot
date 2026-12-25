@@ -526,12 +526,15 @@ private slots:
         const Folder folder; const QString p6 = folder.dir.filePath("p6.jpg");
         Grid grid(folder.path, "name"); QVERIFY(grid.settle());
         const QString thumbnail = grid.model.thumbnailSource(5, 256);
+        const auto listed = [&] { return QString("%1 bytes, %2").arg(grid.model.data(grid.model.index(5), DirectoryEntryModel::SizeRole).toLongLong()).arg(grid.model.data(grid.model.index(5), DirectoryEntryModel::ModifiedRole).toString()); };
+        const QString before = listed();
         QSignalSpy changes(&grid.model, &QAbstractItemModel::dataChanged), resets(&grid.model, &QAbstractItemModel::modelReset), removed(&grid.model, &QAbstractItemModel::rowsRemoved);
         for (const bool remote : {true, false}) {
             QVERIFY(setRemote(p6, remote)); grid.model.refresh(); QVERIFY(grid.settle());
             QTRY_COMPARE_WITH_TIMEOUT(state(grid.model, 5), QString(remote ? "unavailable" : "unrequested"), kWait);
         }
         QCOMPARE(resets.count() + removed.count(), 0); QCOMPARE(grid.model.thumbnailSource(5, 256), thumbnail);
+        QCOMPARE(listed(), before); // if this fails, the listing had another size or time for the file
         QCOMPARE(changes.count(), 2);
         for (const auto& change : changes) { const auto roles = change[2].value<QList<int>>(); QVERIFY(roles.contains(DirectoryEntryModel::MetaStateRole) && !roles.contains(DirectoryEntryModel::ModifiedRole)); }
     }
