@@ -67,3 +67,46 @@ The edit exists nowhere any more, and the item says Done. The seal's own checks 
 - **`backupsNotListed` counts too low** when one damaged record names more than 256 held files (by reading).
 - **Seals of new sidecars are not synced** (by reading). After a power cut, a lost page in the middle of several such lines makes the whole record damaged, not only the item unknown as decision 2 says. B1 makes that case worse; its fix is enough.
 
+## What holds
+
+- **Done by content.** `sealPreimage` hashes the finished partial before it copies the original, and Done needs exactly that content at the name. An edit after the replace becomes Unknown and the copy stays. `foreignFileAfterAFailedReplaceIsNotOurs` closes seed 7237 of round 3.
+- **Order on the disk** (by reading). The kept copy is synced, then its folder on POSIX, then its record, and only then may the original be touched. Reconcile records a result before it removes the copy.
+- **Locks.** Reading and deleting happen without `journal.lock`. No file is read while the mutex is held. In a probe, six windows of one process began, finished, listed, discarded and pruned 360 operations at once: none refused, no deadlock, and the needed record, its copy and the held file were still there.
+- **Hard names.** A held file with a path of 330 and of 411 characters, with non-ASCII folders, read-only, and in other letter case still makes `discard` refuse.
+- **Format.** Version 1 with extra keys only. Unknown keys are ignored, an unknown record type or value makes the record damaged, and `RecordDamaged` is never written.
+- **Nobody has a journal.** The app target doesn't list `GLANCELOT_JOURNAL_SOURCES`; only the test target does. There is no tag and no release.
+- **Grant.** Nine files, all granted. In the queue only the packet's own row changed. No fixed sleep was added.
+- **Open question of the handoff.** I agree: offer Save a copy and Discard again when the journal is full. Without that, `discard` can't be reached when it is needed.
+
+**"Deleting without `journal.lock` has no test of its own":** acceptable. What keeps this safe is the operation's own lock, not the missing journal lock. A test is cheap, though: `remove` reads the record, so the `Scan` hook can already check there that `journal.lock` is free.
+
+## Mutations
+
+One protection removed at a time, rebuilt, source restored. The control run has 130 passed, 0 failed, 1 skipped.
+
+| Protection removed | Tests that failed |
+| --- | --- |
+| A1 (author): any other content counts as the result | `editAfterACutReconcileIsNotOurs`, `foreignFileAfterAFailedReplaceIsNotOurs` |
+| B2 (author): an away original is only a leftover | `leftoverBackupIsNoticed`, `originalOnAPulledCardIsPutBack` |
+| F2 (author): `discard` ignores a held file | `damagedRecordNamesTheHeldFile`, `discardRemovesWhatNothingElseCan` |
+| H1 (author): records read under the lock | `measuringBlocksNobody` |
+| J4 (author): a cancelled start counts as reported | `heldFileOnAnAbsentDriveIsReportedOnce` |
+| M11 (author): an original put back in this pass counts as proof | `originalEditedWhileHeldKeepsItsPreimage`, `restoredFileThatCannotBeReadIsNotDoneLater` |
+
+All six agree with the handoff. Its M11 row names one test, because it ran on the base's engine. The protections of my own choice are waiting for a full gate on this machine and will be added here. They can't change the verdict.
+
+## Tests
+
+```text
+operation_journal: 100% tests passed out of 1, 41.17 sec
+Totals: 130 passed, 0 failed, 1 skipped, 0 blacklisted, 32337ms
+```
+
+I did not run `copy_safety` and `contract_headers`.
+
+## Unverified
+
+- Linux and macOS. The hosted `linux-viewer` job had not finished for this head, and I have no local run. All POSIX statements are by reading.
+- Real power loss, network shares, and volumes without a file index.
+- Several processes at once in my probe: the windows were threads of one process.
+- The full Windows gate, which is the tester's.
