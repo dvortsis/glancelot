@@ -83,7 +83,7 @@ The repository is public, so these steps are done by hand.
 
    Without `-Priority 5`, Task Scheduler starts the runner with low CPU, disk and memory priority, and stops it after three days. The gate job sets its own priority back to normal, but it can't lift the three-day limit, which can stop a gate partway. `-Force` replaces an older task: run these lines again when no gate is running.
 
-4. **Keep Docker Desktop running.** A gate that needs the Linux Docker build fails without it.
+4. **Keep Docker Desktop running.** A gate that needs the Linux Docker build fails without it, unless a Linux machine takes that part ([setup](CI-GATE-LINUX-VM.md)).
 5. **Smoke test:**
 
    ```powershell

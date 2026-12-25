@@ -17,6 +17,10 @@ on:
         description: Also run the advisory gate on a GitHub-hosted Windows machine (about an hour)
         type: boolean
         default: false
+      linux_vm:
+        description: Run the Docker part on the Linux gate runner (docs/CI-GATE-LINUX-VM.md)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -96,6 +100,8 @@ jobs:
       GATE_SHA: ${{ github.sha }}
       GATE_REF: ${{ github.ref_name }}
       DOCKER_MODE: ${{ inputs.docker || 'auto' }}
+      # 'true': the linux-gate job below runs the Docker part on its own machine at the same time.
+      LINUX_VM: ${{ vars.GLANCELOT_LINUX_GATE == 'true' || inputs.linux_vm == true }}
       # Required opt-in tests (docs/CI-GATE-RUNNER.md). The hosted viewer job in build.yml always runs them. Here the
       # cross-volume move test runs only if the repository variable names a writable folder on a second local volume; if
       # it is set and the test still skips, the gate fails. The Recycle Bin tests stay off: the bin is the owner's.
@@ -156,8 +162,10 @@ jobs:
               $reasons = @(python scripts/ci/gate_scope.py --base origin/main --head $env:GATE_SHA)
               $run = $LASTEXITCODE -ne 0 -or $reasons.Count -eq 0 -or $reasons[0] -ne 'docker=false'
           }
-          "RUN_DOCKER=$(if ($run) {'true'} else {'false'})" >> $env:GITHUB_ENV
-          $lines = @("## Docker part: $(if ($run) {'runs'} else {'not run'})", '') + $reasons
+          $elsewhere = $run -and $env:LINUX_VM -eq 'true'
+          "RUN_DOCKER=$(if ($run -and -not $elsewhere) {'true'} else {'false'})" >> $env:GITHUB_ENV
+          "DOCKER_ELSEWHERE=$(if ($elsewhere) {'true'} else {'false'})" >> $env:GITHUB_ENV
+          $lines = @("## Docker part: $(if ($elsewhere) {'runs in the linux-gate job'} elseif ($run) {'runs'} else {'not run'})", '') + $reasons
           $lines | Write-Output
           $lines -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           exit 0
@@ -202,6 +210,7 @@ jobs:
           $summary = @("## Gate for ``$env:GATE_REF`` at ``$env:GATE_SHA``", '',
               "- Windows ``scripts/build.ps1 -Test``: $(if ($result.windows) {'PASS'} else {'FAIL'}) ($($result.windowsSeconds)s)")
           if ($env:RUN_DOCKER -eq 'true') { $summary += "- Docker build gate: $(if ($null -eq $result.docker) {'not run'} elseif ($result.docker) {'PASS'} else {'FAIL'}) ($($result.dockerSeconds)s)" }
+          elseif ($env:DOCKER_ELSEWHERE -eq 'true') { $summary += '- Docker build gate: see the linux-gate job of this run' }
           else { $summary += '- Docker build gate: not run (see the Docker part above); the head needs a green linux-viewer' }
           $summary += '', '```'
           $summary += Select-String -Path (Join-Path $logs 'windows-gate.log') -Pattern 'tests passed|tests failed|\*\*\*Failed|\*\*\*Timeout|Test +#\d+: .*(Failed|Timeout)' | ForEach-Object { $_.Line.Trim() }
@@ -215,5 +224,53 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gate-logs-${{ github.run_id }}
+          path: ${{ env.GATE_LOGS }}
+          if-no-files-found: ignore
+
+  # The Docker part on a Linux machine of its own, beside the Windows part. The same rules decide whether it runs.
+  # A failure here fails the run. Setup: docs/CI-GATE-LINUX-VM.md.
+  linux-gate:
+    name: lead-linux-gate (authoritative)
+    if: ${{ vars.GLANCELOT_LINUX_GATE == 'true' || inputs.linux_vm == true }}
+    runs-on: [self-hosted, linux, glancelot-gate-linux]
+    timeout-minutes: 180
+    env:
+      GATE_SHA: ${{ github.sha }}
+      DOCKER_MODE: ${{ inputs.docker || 'auto' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          clean: true
+      # As in the gate job: a script that fails to answer means Docker runs.
+      - name: Does this gate need Docker?
+        run: |
+          run=true; reasons="docker input: $DOCKER_MODE"
+          if [ "$DOCKER_MODE" = never ]; then run=false; fi
+          if [ "$DOCKER_MODE" = auto ]; then
+            if reasons="$(python3 scripts/ci/gate_scope.py --base origin/main --head "$GATE_SHA")" \
+              && [ "$(printf '%s\n' "$reasons" | head -n 1 | tr -d '\r')" = docker=false ]; then run=false; fi
+          fi
+          echo "RUN_DOCKER=$run" >> "$GITHUB_ENV"
+          printf '## Docker part: %s\n\n%s\n' "$([ "$run" = true ] && echo runs || echo 'not run')" "$reasons" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Docker build gate
+        if: env.RUN_DOCKER == 'true'
+        run: |
+          logs="$RUNNER_TEMP/gate-logs"; rm -rf -- "$logs"; mkdir -p "$logs"; echo "GATE_LOGS=$logs" >> "$GITHUB_ENV"
+          image="glancelot-browser:ci-$GITHUB_RUN_ID"; start=$SECONDS; result=PASS
+          docker build --progress=plain -t "$image" . 2>&1 | tee "$logs/docker-gate.log" || result=FAIL
+          echo "- Docker build gate at \`$GATE_SHA\`: $result ($((SECONDS - start))s)" >> "$GITHUB_STEP_SUMMARY"
+          docker image rm --force "$image" > /dev/null 2>&1 || true
+          # This machine belongs to the gate alone, so its build cache is the gate's to trim.
+          docker builder prune --force --keep-storage 40GB > /dev/null 2>&1 || true
+          [ "$result" = PASS ]
+      - name: Upload gate logs
+        if: always() && env.GATE_LOGS != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gate-logs-linux-${{ github.run_id }}
           path: ${{ env.GATE_LOGS }}
           if-no-files-found: ignore
