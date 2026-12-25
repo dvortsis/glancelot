@@ -556,8 +556,8 @@ private slots:
         QSignalSpy changes(&grid.model, &QAbstractItemModel::dataChanged);
         grid.model.requestMetadata(700, 5000); // nothing of this folder
         QCOMPARE(states(grid.model).count("pending"), 0);
-        const int far = std::numeric_limits<int>::max();
-        for (const auto& [first, last] : {std::pair(0, 599), std::pair(-10, 5000), std::pair(-far, far)}) {
+        const int huge = std::numeric_limits<int>::max();
+        for (const auto& [first, last] : {std::pair(0, 599), std::pair(-10, 5000), std::pair(-huge, huge)}) {
             grid.model.requestMetadata(700, 5000); grid.model.requestMetadata(first, last);
             QCOMPARE(states(grid.model).count("pending"), DirectoryEntryModel::kMaxMetadataWindow);
             QCOMPARE(state(grid.model, 43), QString("unrequested")); QCOMPARE(state(grid.model, 44), QString("pending")); QCOMPARE(state(grid.model, 555), QString("pending")); QCOMPARE(state(grid.model, 556), QString("unrequested"));
