@@ -301,6 +301,45 @@ private slots:
     void cleanup() { if (h && h->window) { closeAll(); scaleText(1); } }
     void cleanupTestCase() { h.reset(); }
 
+    // These two come first, because no dialog has been open yet.
+    void everyDialogHasAWindowFromTheStart() {
+        QStringList without; int dialogs = 0;
+        for (auto* dialog : h->window->findChildren<QObject*>()) {
+            if (!dialog->inherits("QQuickDialog")) continue;
+            ++dialogs;
+            const auto* parent = dialog->property("parent").value<QQuickItem*>();
+            if (!parent || parent->window() != h->window) without << dialog->objectName() + " '" + dialog->property("title").toString() + "'";
+        }
+        QVERIFY2(dialogs >= 10, qPrintable(QString::number(dialogs)));
+        // One without a window doesn't open when a command asks for it, and opens by itself when it gets a window later.
+        QVERIFY2(without.isEmpty(), qPrintable(without.join(", ")));
+    }
+    void theLayoutCommandAsksFirst() {
+        resize(kLarge);
+        QVERIFY(h->layout.resize("tree", 333));
+        const auto size = [&] { return h->layout.pane("tree")["extent"].toInt(); };
+        const Row& row = named("reset layout");
+        const auto back = qScopeGuard([&] { h->viewer.resetBindings(); });
+        QVERIFY(h->viewer.setBinding("layout-reset", "Ctrl+Alt+F9"));
+        for (const bool confirm : {false, true}) {
+            QMetaObject::invokeMethod(h->window, "focusContent");
+            QTest::keyClick(h->window, Qt::Key_F9, Qt::ControlModifier | Qt::AltModifier);
+            QTRY_VERIFY_WITH_TIMEOUT(isOpen(dialogOf(row)), kWait);
+            QVERIFY(!isOpen(object("settingsDialog")));
+            QCOMPARE(size(), 333);
+            QVERIFY(h->window->property("modalOpen").toBool());
+            QTRY_VERIFY_WITH_TIMEOUT(button(frameOf(dialogOf(row)), row.safe)->hasActiveFocus(), kWait);
+            press(button(frameOf(dialogOf(row)), confirm ? row.action : row.safe));
+            QTRY_VERIFY_WITH_TIMEOUT(!h->window->property("modalOpen").toBool(), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT((size() != 333) == confirm, kWait);
+        }
+        // An answered question doesn't come back when Settings opens for the first time.
+        invoke(object("settingsDialog"), "openSection", "browsing", false);
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen(object("settingsDialog")), kWait);
+        QCoreApplication::processEvents();
+        QVERIFY(!object("resetConfirmation")->property("visible").toBool());
+    }
+
     void placedAndFocused_data() { forEachRow(); }
     void placedAndFocused() {
         QFETCH(int, at);
@@ -635,7 +674,7 @@ private slots:
         if (keys) for (int i = 0; i < 10; ++i) sendKey(h->window, Qt::Key_Return, true);
         else {
             now += 150; tap(where); // begun after the question was shown, and still the second half of a double-click
-            if (with == "triple click") { now += 350; tap(where); }
+            if (with == "triple click") { now += 150; tap(where); }
         }
         QCOMPARE(phase(), QString("replace"));
         QTRY_VERIFY_WITH_TIMEOUT(button(frame, "Keep the file")->hasActiveFocus() || !keys, kWait);
@@ -662,24 +701,23 @@ private slots:
     // The question can open under the pointer. The second press of a double-click must not confirm it, whatever took the first one.
     void aDoubleClickNeverConfirms_data() {
         QTest::addColumn<QString>("name"); QTest::addColumn<QString>("opener"); QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale");
-        QTest::addColumn<bool>("overlap"); QTest::addColumn<QString>("with");
-        const auto row = [](const char* name, const char* opener, QSize size, qreal scale, bool overlap, const char* with = "double-click") {
-            QTest::addRow("%s, %s", name, with) << name << opener << size << scale << overlap << with; };
-        row("reset everything", "reset-all", kLarge, 1.5, true);
-        row("reset everything", "reset-all", kLarge, 1.5, true, "triple click");
-        row("reset everything", "reset-all", kLarge, 1.5, true, "touch double tap");
-        row("reset layout", "layoutReset", {800, 600}, 2, true);
-        row("reset viewing", "reset-viewing", kSmall, 2, true);
-        row("reset monitors", "monitorReset", kSmall, 1.5, true);
-        // The two buttons never meet at the sizes tried, so the second press goes to where the danger button is.
-        row("reset appearance", "reset-appearance", kLarge, 1, false);
-        row("reset browsing", "reset-browsing", kLarge, 1, false);
-        row("restore shortcuts", "reset-shortcuts", kLarge, 1, false);
-        row("delete", "", kLarge, 1, false); // from the context menu, which is no button of ours
-        row("delete", "", kLarge, 1, false, "touch double tap");
+        QTest::addColumn<QString>("with");
+        const auto row = [](const char* name, const char* opener, QSize size, qreal scale, const char* with = "double-click") {
+            QTest::addRow("%s, %s", name, with) << name << opener << size << scale << with; };
+        row("reset everything", "reset-all", kLarge, 1.5);
+        row("reset everything", "reset-all", kLarge, 1.5, "triple click");
+        row("reset everything", "reset-all", kLarge, 1.5, "touch double tap");
+        row("reset layout", "layoutReset", {800, 600}, 2);
+        row("reset viewing", "reset-viewing", kSmall, 2);
+        row("reset monitors", "monitorReset", kSmall, 1.5);
+        row("reset appearance", "reset-appearance", kLarge, 1);
+        row("reset browsing", "reset-browsing", kLarge, 1);
+        row("restore shortcuts", "reset-shortcuts", kLarge, 1);
+        row("delete", "", kLarge, 1); // from the context menu, which is no button of ours
+        row("delete", "", kLarge, 1, "touch double tap");
     }
     void aDoubleClickNeverConfirms() {
-        QFETCH(QString, name); QFETCH(QString, opener); QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(bool, overlap); QFETCH(QString, with);
+        QFETCH(QString, name); QFETCH(QString, opener); QFETCH(QSize, size); QFETCH(qreal, scale); QFETCH(QString, with);
         const Row& row = named(name.toUtf8());
         const bool touch = with.startsWith("touch");
         now += 60'000;
@@ -715,15 +753,16 @@ private slots:
             while (flick && !flick->inherits("QQuickFlickable")) flick = flick->parentItem();
             QVERIFY(flick);
             const qreal most = qMax<qreal>(0, flick->property("contentHeight").toReal() - flick->height());
-            QRectF common;
-            for (qreal y = 0; y <= most + 9 && common.isEmpty(); y += 10) {
+            // Where the two buttons can meet, both presses go to one point. Whether they can depends on the fonts of the system.
+            // Where they can't, the second press goes to the danger button all the same: the rule is about time, not place.
+            qreal best = 0, height = 0;
+            for (qreal y = 0; y <= most + 9; y += 10) {
                 flick->setProperty("contentY", qMin(y, most));
-                const QRectF seen = sceneRect(control) & sceneRect(flick);
-                common = seen & danger;
-                if (common.width() < 8 || common.height() < 8) common = {};
-                if (!overlap && seen.height() >= control->height() - 0.5) { first = seen.center().toPoint(); break; }
+                const QRectF seen = sceneRect(control) & sceneRect(flick), common = seen & danger;
+                if (common.width() >= 8 && common.height() >= 8) { first = second = common.center().toPoint(); best = qMin(y, most); break; }
+                if (seen.height() > height) { height = seen.height(); best = qMin(y, most); first = seen.center().toPoint(); }
             }
-            if (overlap) { QVERIFY2(!common.isEmpty(), "the buttons don't meet, so this shows nothing"); first = second = common.center().toPoint(); }
+            flick->setProperty("contentY", best);
             QVERIFY(!first.isNull());
         }
         const auto before = state();
@@ -734,7 +773,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(button(frameOf(dialogOf(row)), row.action)->isEnabled(), kWait);
         QVERIFY(sceneRect(button(frameOf(dialogOf(row)), row.action)).contains(second));
         now += 150; tap(second, touch);
-        if (with == "triple click") { now += 350; tap(second, touch); }
+        if (with == "triple click") { now += 150; tap(second, touch); }
         QCoreApplication::processEvents();
         QVERIFY2(isOpen(dialogOf(row)), "the second press confirmed the question");
         QCOMPARE(state(), before);
@@ -742,6 +781,26 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!dialogOf(row), kWait);
         if (opener.isEmpty()) { QTRY_VERIFY_WITH_TIMEOUT(isOpen(object("deleteResults")), kWait); QVERIFY(state() != before); }
         if (name == "reset everything") QVERIFY(page->property("settingsFeedback").toString().startsWith("All settings"));
+    }
+
+    // An ignored press doesn't start the wait again: with a long double-click time, steady clicking still gets through.
+    void steadyClickingGetsThrough() {
+        QStyleHints* hints = QGuiApplication::styleHints();
+        const auto back = qScopeGuard([hints, usual = hints->mouseDoubleClickInterval()] { hints->setMouseDoubleClickInterval(usual); });
+        hints->setMouseDoubleClickInterval(900);
+        resize(kLarge);
+        now += 60'000;
+        tap({kLarge.width() / 2, kLarge.height() / 2}); // the press after which the question opens
+        const Row& row = named("reset appearance");
+        openRow(row);
+        if (QTest::currentTestFailed()) return;
+        (void)h->window->grabWindow();
+        const QPoint where = sceneCenter(button(frameOf(dialogOf(row)), row.action));
+        now += 500; tap(where);
+        QCoreApplication::processEvents();
+        QVERIFY(isOpen(dialogOf(row)));
+        now += 500; tap(where);
+        QTRY_VERIFY_WITH_TIMEOUT(!dialogOf(row), kWait);
     }
 
     // A key that is still held from whatever opened the dialog answers nothing, and neither does letting go of it.
@@ -787,24 +846,6 @@ private slots:
         QVERIFY(isOpen(dialog));
         sendKey(h->window, Qt::Key_Return, false);
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen(dialog), kWait);
-    }
-
-    void theLayoutCommandAsksFirst() {
-        resize(kLarge);
-        QVERIFY(h->layout.resize("tree", 333));
-        const auto size = [&] { return h->layout.pane("tree")["extent"].toInt(); };
-        const Row& row = named("reset layout");
-        for (const bool confirm : {false, true}) {
-            h->viewer.trigger("layout-reset");
-            QTRY_VERIFY_WITH_TIMEOUT(isOpen(dialogOf(row)), kWait);
-            QVERIFY(!isOpen(object("settingsDialog")));
-            QCOMPARE(size(), 333);
-            QVERIFY(h->window->property("modalOpen").toBool());
-            QTRY_VERIFY_WITH_TIMEOUT(button(frameOf(dialogOf(row)), row.safe)->hasActiveFocus(), kWait);
-            press(button(frameOf(dialogOf(row)), confirm ? row.action : row.safe));
-            QTRY_VERIFY_WITH_TIMEOUT(!h->window->property("modalOpen").toBool(), kWait);
-            QTRY_VERIFY_WITH_TIMEOUT((size() != 333) == confirm, kWait);
-        }
     }
 
     void aViewerKeyDoesNothingBehindTheAliasDialog() {

@@ -68,12 +68,11 @@ Dialog {
         }
     }
     function noteNewButtons() { buttonsAfter = lastPressAt }
-    // True for a press that belongs to the click before the buttons changed. The next one of such a row belongs to it too.
+    // True for a press that belongs to the click before the buttons changed. The time counts from that one press, and an ignored
+    // press doesn't start it again, so steady clicking gets through.
     function belongsToClickBefore() {
         const since = lastPressAt - buttonsAfter
-        if (!(since > 0 && since < Application.styleHints.mouseDoubleClickInterval)) return false
-        buttonsAfter = lastPressAt
-        return true
+        return since > 0 && since < Application.styleHints.mouseDoubleClickInterval
     }
 
     readonly property Shortcut escapeShortcut: Shortcut {

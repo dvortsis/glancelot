@@ -1018,6 +1018,7 @@ UiDialog {
     UiDialog { // every reset asks here first
         id: resetConfirm
         objectName: "resetConfirmation"
+        parent: dialog.Overlay.overlay // the command asks before Settings was ever open, and until then what is inside it has no window
         property string what: ""
         readonly property var question: ({
             appearance: { title: qsTr("Reset appearance?"), message: qsTr("Mode, palette, contrast, text size, target size and motion go back to their defaults."), action: qsTr("Reset appearance") },

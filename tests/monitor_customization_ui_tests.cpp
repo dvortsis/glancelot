@@ -130,7 +130,7 @@ private slots:
         QVERIFY(h.monitor.detachPane("grid",display));QTRY_VERIFY(panel->window()!=h.window);QTRY_VERIFY(view->hasActiveFocus());QTRY_VERIFY(std::abs(view->property("contentY").toDouble()-scroll)<1.);
         QVERIFY(h.monitor.redockPane("grid"));QTRY_COMPARE(panel->window(),h.window);QTRY_VERIFY(view->hasActiveFocus());QTRY_VERIFY(std::abs(view->property("contentY").toDouble()-scroll)<1.);QCOMPARE(panel->property("bucketIndex").toInt(),1);QCOMPARE(h.grid.selectedPaths(),selected);
         QVERIFY(h.monitor.setPaneFrozen("grid",true));QVERIFY(QMetaObject::invokeMethod(h.window,"invoke",Q_ARG(QVariant,"layout-reset")));
-        auto* confirm=h.window->findChild<QObject*>("resetConfirm");QVERIFY(confirm);QVERIFY(h.monitor.paneRoutes()["grid"].toMap()["frozen"].toBool());QVERIFY(QMetaObject::invokeMethod(confirm,"clicked")); // it asks first
+        auto* confirm=h.window->findChild<QObject*>("resetConfirm");QVERIFY(confirm);QTRY_VERIFY(h.window->findChild<QObject*>("resetConfirmation")->property("opened").toBool());QVERIFY(h.monitor.paneRoutes()["grid"].toMap()["frozen"].toBool());QVERIFY(QMetaObject::invokeMethod(confirm,"clicked")); // it asks first
         QVERIFY(!h.monitor.paneRoutes()["grid"].toMap()["frozen"].toBool());
     }
     void busyDragFailureRestoresTheSavedHostGeometry() {

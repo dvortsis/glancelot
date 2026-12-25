@@ -214,6 +214,7 @@ UiDialog {
     UiDialog {
         id: resetConfirm
         objectName: "monitorResetConfirmation"
+        parent: dialog.Overlay.overlay // what is inside a dialog has no window until that dialog was open once
         title: qsTr("Reset monitor preferences?")
         message: qsTr("This removes this slot’s monitor presets, re-docks panes and clears their layout locks. Original images and other slots are unchanged.")
         preferredWidth: 440
