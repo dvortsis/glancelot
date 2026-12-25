@@ -84,7 +84,11 @@ struct Row {
     bool link{}, hidden{};
     qint64 size{-1}, modified{-1};
     qint64 stamp{}; // the modified time as listed, in file clock ticks: with the size, the revision that META-ROLES reads by
-    bool operator==(const Row&) const = default;
+    // `modified` is `stamp` for people, so `stamp` decides.
+    bool operator==(const Row& other) const {
+        return path == other.path && name == other.name && key == other.key && kind == other.kind && link == other.link && hidden == other.hidden
+            && size == other.size && stamp == other.stamp;
+    }
 };
 inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) {
     Row row;
