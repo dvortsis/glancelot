@@ -367,6 +367,36 @@ private slots:
         QCOMPARE(folder.sorted(kCaptured), (QStringList{"p1.jpg", "p7.jpg", "p6.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p5.jpg"}));
         QCOMPARE(gate.reads(), 8);
     }
+    void photosAreReadInNameOrder_data() { QTest::addColumn<int>("by"); QTest::newRow("grid") << 0; QTest::newRow("listing") << 1; QTest::newRow("traversal") << 2; }
+    void photosAreReadInNameOrder() { // so that a partial order doesn't depend on the file system or on who lists first
+        QFETCH(int, by);
+        const Folder folder(0);
+        folder.add("p1.jpg", day(20)); folder.add("p2.jpg", day(19)); folder.add("p10.jpg", day(1));
+        const SeamScope source(nullptr);
+        directory_scan::testSeam.tuning.patienceMs = 600000;
+        directory_scan::testSeam.enumerator = [](const fs::path& directory, bool hidden, std::stop_token cancel, std::size_t limit, const directory_scan::Sink& sink) {
+            std::vector<DirectoryEntry> found;
+            const auto outcome = directory_scan::enumerate(directory, hidden, cancel, limit, [&](DirectoryEntry&& entry) { found.push_back(std::move(entry)); return true; });
+            std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return naturalLess(b.path, a.path); }); // the worst order
+            for (auto& entry : found) if (!sink(std::move(entry))) break;
+            return outcome;
+        };
+        ReadGate gate(false, 2); gate.allow(2);
+        QStringList order;
+        std::optional<Grid> grid;
+        if (by == 0) { grid.emplace(folder.path); QVERIFY(grid->settle()); order = namesOf(grid->model); }
+        else if (by == 1) { for (const auto& entry : listDirectory(native(folder.path), kCaptured).entries) order << directory_scan::displayPath(entry.path.filename()); }
+        else order = folder.sorted(kCaptured);
+        QCOMPARE(order, (QStringList{"p2.jpg", "p1.jpg", "p10.jpg"}));
+        QCOMPARE(gate.paths().first(2), (QStringList{folder.dir.filePath("p1.jpg"), folder.dir.filePath("p2.jpg")}));
+    }
+    void oneFileTimeIsOneTime() {
+        const auto second = std::chrono::floor<std::chrono::seconds>(fs::file_time_type::clock::now().time_since_epoch());
+        const auto ticks = std::int64_t(std::chrono::duration_cast<fs::file_time_type::duration>(second).count());
+        const std::int64_t offsets[]{-1, 0, 1}; // around a millisecond's end, where a conversion that wavers shows
+        for (const auto offset : offsets) for (int i = 0; i < 2000; ++i)
+            QCOMPARE(directory_scan::modifiedMs({ticks + offset, 1, true}) % 1000, offset < 0 ? 999 : 0);
+    }
     void theGridAndTraversalShareAPass() {
         const Folder folder;
         ReadGate gate(false, 3);
