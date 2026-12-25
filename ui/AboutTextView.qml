@@ -21,10 +21,11 @@ UiDialog {
         open()
         if (links) links.loadText(id)
     }
-    // The GPL is set for a typewriter, with centered lines. Where its lines don't fit in that font, the narrower one keeps them whole.
+    // The GPL is set for a typewriter, with centered lines. A text whose lines don't all fit in that font gets the usual one:
+    // the GPL in a small window, and the notices, which have whole paragraphs on one line.
     property int longestLine: 0
     readonly property TextMetrics typewriter: TextMetrics { font.family: Theme.monoFamily; font.pixelSize: Theme.textSmall; text: "0".repeat(view.longestLine) }
-    readonly property bool monospaced: textId === "license" && typewriter.advanceWidth <= content.width
+    readonly property bool monospaced: typewriter.advanceWidth <= content.width
     onOpened: content.forceActiveFocus(Qt.TabFocusReason)
     onClosed: content.text = ""
 

@@ -69,6 +69,12 @@ QStringList cutOff(Harness& h) {
         if (label && at->property("truncated").toBool()) problems << "elided: " + text;
         if (at->property("contentWidth").toReal() > at->width() + 1) problems << "wider than its place: " + text;
         if (at->property("contentHeight").toReal() > at->height() + 1) problems << "higher than its place: " + text;
+        for (auto* row = at->parentItem(); row && row != page; row = row->parentItem()) { // a row of the list: higher for its texts, no text broken
+            if (!row->objectName().startsWith("about") || !row->property("detail").isValid()) continue;
+            const QRectF own = at->mapRectToItem(row, QRectF(0, 0, at->width(), at->height()));
+            if (own.top() < 0 || own.bottom() > row->height()) problems << "out of its row: " + text;
+            if (at->property("lineCount").toInt() != 1) problems << "broken: " + text;
+        }
         if (box.left() < -0.5 || box.right() > page->width() + 0.5) problems << "past the edge: " + text;
     }
     return problems;
@@ -233,6 +239,7 @@ private slots:
             QCOMPARE(text->property("textFormat").toInt(), int(Qt::PlainText));
             QVERIFY(text->property("readOnly").toBool()); QVERIFY(text->property("selectByMouse").toBool());
             QVERIFY(text->hasActiveFocus());
+            QVERIFY(spoken(text));
             QCOMPARE(spoken(text)->text(QAccessible::Name), QString(title));
             QVERIFY(text->property("contentWidth").toReal() <= text->width() + 1);
             // The keys scroll it, to its very end and back.
