@@ -1661,7 +1661,7 @@ tasks:
     title: DECODE-TIER part a (tiers, labels, cache key, no stale replacement)
     requirements: [PERF-04, PERF-06, SYS-02]
     owner: lead
-    state: "implementing"
+    state: "integration"
     state_note: "Planned until EN-12 merges; the lead may start it earlier, stacked on EN-12's approved head, by naming the exact parent commit (AGENTS.md, exact base). The worker wire format (probe and decoded fields) waits for COLOUR-SPACE-DECISION. Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): sRGB for 1.0; the wire format keeps its present pixel format. Lead, December 23: the photo on screen decodes in full beside the first step, 150 ms after it is shown; copying the image waits for full detail; RAW previews are included, PNG is not; a pinned photo is refined before any prefetch. image_canvas.cpp order: D1A, VIEW-05-07, D3, D4, C3. Lead, December 23: PR 67 and PR 69 land together. The first step stays although full detail of a 24 MP JPEG arrives a little later than with one decode, because the photo is seen sooner; measured again on a quiet PC. Lead, December 23: a pinned photo whose full detail doesn't fit in the image budget keeps its first step and gets sharp when there is room. PR 69 contains PR 67 and goes into the batch in its place."
     depends: [EN-05, PHASE2-CONTRACTS, EN-12, COLOUR-SPACE-DECISION]
     wave: 3
@@ -1669,8 +1669,8 @@ tasks:
     outcome: "docs/contracts/DECODE-TIER.md, first of two stacked PRs: fit-sized tier then full detail with identical orientation and colour; tier labels; tier in the decode-cache key; no stale or lower-tier replacement; measured launch, probe, decode and copy; the persistent-worker experiment behind a switch. From audit F-130: the first commit makes DecodeClient::start safe when a session is live; probe carries a protocol version; the brief cites symbols, not the contract's line numbers at b1d57cd."
     acceptance: "The contract's 'Acceptance tests D1 must pass' groups Identity across tiers, Fencing, Refresh (EN-11), Colour, Phase 1 state, Cancellation, Cache and Sequential memory, and the Failure cases for a wrong echoed tier, an oversized Fit result and source dimensions that differ, in tests/decode_tier_tests.cpp and tests/cache_tests.cpp; a test that starts a decode from inside the decoded handler and leaves no worker process after 100 rounds; a viewer paired with a worker of another protocol version reports that, not 'Expected one image path.' Fresh review and a full gate; docs/handoff/D1A-HANDOFF.md"
     granted_files: [src/worker/*, src/app/decode_cache.*, src/app/decode_client.hpp, src/app/decode_client.cpp, "src/app/viewer_controller.{cpp,hpp} (decode request and result region)", "include/glancelot/* (the frozen DECODE-TIER diffs only)", cmake/DecodeTierTests.cmake, "CMakeLists.txt (one include line)", tests/*]
-    pr: 67
-    stacked: "PR 69 on claude/d1a-fit-first; both land together"
+    pr: 69
+    stacked: "PR 67 (claude/d1a-decode-tier) is contained in PR 69 and lands with it"
   - id: NO-NEEDLESS-RESTART
     title: "The folder watcher doesn't restart the decode of an unchanged file"
     state: "planned"
