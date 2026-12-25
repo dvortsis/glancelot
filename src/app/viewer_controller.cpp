@@ -616,6 +616,8 @@ struct ViewerController::Private {
             else if (key=="modified") sortSpec.key=glancelot::SortKey::Modified;
             else if (key=="size") sortSpec.key=glancelot::SortKey::Size;
             else if (key=="shuffle") sortSpec.key=glancelot::SortKey::Shuffle;
+            else if (key=="captured") sortSpec.key=glancelot::SortKey::Captured;
+            else if (key=="dimensions") sortSpec.key=glancelot::SortKey::Dimensions;
             else sortSpec.key=glancelot::SortKey::Name;
             if (savedSort.value("descending").isBool()) sortSpec.descending=savedSort.value("descending").toBool();
             else sortSpec.descending=false;
@@ -2017,6 +2019,8 @@ void ViewerController::setSortKey(const QString& key){
     if(key=="name")next.key=glancelot::SortKey::Name;
     else if(key=="modified")next.key=glancelot::SortKey::Modified;
     else if(key=="size")next.key=glancelot::SortKey::Size;
+    else if(key=="captured")next.key=glancelot::SortKey::Captured;
+    else if(key=="dimensions")next.key=glancelot::SortKey::Dimensions;
     else if(key=="shuffle"){if(next.key==glancelot::SortKey::Shuffle)return;next.key=glancelot::SortKey::Shuffle;next.seed=quint64(QDateTime::currentMSecsSinceEpoch())|1;}
     else return;
     d->changeSort(next);

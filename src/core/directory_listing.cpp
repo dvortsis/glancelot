@@ -1,5 +1,6 @@
 #include "glancelot/directory_listing.hpp"
 #include "link_policy.hpp"
+#include "sort_keys.hpp"
 #include "glancelot/perf_trace.hpp"
 #include <optional>
 #include <algorithm>
@@ -119,6 +120,13 @@ DirectoryListing listDirectory(const fs::path& directory, const SortSpec& sort, 
     }
 #endif
     timing->setBytes(entries.size()); timing.reset();
+    if (detail::needsSortKeys(sort.key)) {
+        std::vector<fs::path> images; std::vector<FileMeta> meta; std::vector<std::size_t> at;
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            if (entries[i].kind == EntryKind::Image) { images.push_back(entries[i].path); meta.push_back(entries[i].meta); at.push_back(i); }
+        result.sortPartial = !detail::readSortKeys(images, meta, cancel);
+        for (std::size_t i = 0; i < at.size(); ++i) entries[at[i]].meta = meta[i];
+    }
     if (!finish(entries, sort, cancel)) return cancelled();
     return result;
 }

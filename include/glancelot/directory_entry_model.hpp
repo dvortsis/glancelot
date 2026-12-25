@@ -21,6 +21,8 @@ class DirectoryEntryModel : public QAbstractListModel {
     Q_PROPERTY(bool truncated READ truncated NOTIFY directoryChanged)
     // True during a folder's first listing until its definitive order is published; rows may reorder once when it clears.
     Q_PROPERTY(bool arriving READ arriving NOTIFY arrivingChanged)
+    Q_PROPERTY(bool sortPending READ sortPending NOTIFY sortStateChanged)   // keys still being read; old order shown
+    Q_PROPERTY(bool sortPartial READ sortPartial NOTIFY sortStateChanged)   // budget ended; unread files are last
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
     Q_PROPERTY(qint64 selectedBytes READ selectedBytes NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedBytesFormatted READ selectedBytesFormatted NOTIFY selectionChanged)
@@ -50,10 +52,11 @@ public:
     Q_INVOKABLE void refresh();
     // Inactive: cancel work and release the listing (grid hidden). Reactivating relists.
     Q_INVOKABLE void setActive(bool active);
-    // "name" | "modified" | "size" | "shuffle"; folders stay first in natural order regardless. `seed` is the
+    // "name" | "modified" | "size" | "shuffle" | "captured" | "dimensions"; folders stay first in natural order regardless. `seed` is the
     // controller's shuffle seed (ViewerController::sortSeed) so the grid's shuffle matches traversal.
     Q_INVOKABLE void setSort(const QString& key, bool descending, quint64 seed = 1);
     Q_INVOKABLE void setIncludeHidden(bool include);
+    bool sortPending() const; bool sortPartial() const;
 
     // Selection by row (rows are only addresses for the current listing).
     Q_INVOKABLE void select(int row, SelectMode mode = Replace);
@@ -93,6 +96,7 @@ public:
     Q_INVOKABLE QString thumbnailSource(int row, int edge) const;
 signals:
     void directoryChanged(); void countChanged(); void loadingChanged(); void selectionChanged(); void arrivingChanged();
+    void sortStateChanged();
     void currentImageChanged(); void epochChanged(); void filterChanged();
     // Listing failed or the folder became inaccessible; message is user-facing.
     void listingFailed(const QString& message);

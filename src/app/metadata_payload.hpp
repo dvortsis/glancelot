@@ -1,6 +1,7 @@
 #pragma once
 #include "glancelot/metadata_model.hpp"
 #include <QByteArray>
+#include <QSize>
 
 namespace glancelot::detail {
 
@@ -22,5 +23,7 @@ inline constexpr int kMaxXmpElementNamespaces = 128;
 inline constexpr int kMaxXmpNamespaces = 1024;
 inline constexpr int kMaxXmpNamespaceLookups = 1 << 22; // names, each times the declarations before it
 void parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record);
+// The stored size of the photo in a TIFF-based RAW file, from its leading bytes; invalid if they don't give it.
+QSize rawPhotoSize(const QByteArray& header);
 
 } // namespace glancelot::detail

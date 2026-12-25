@@ -3,7 +3,9 @@
 #include "../core/perf_context.hpp"
 #include "glancelot/directory_entry_model.hpp"
 #include "glancelot/filter_state.hpp"
+#include "glancelot/io_scheduler.hpp"
 #include "directory_scan.hpp"
+#include "metadata_keys.hpp"
 #include "thumbnail_id.hpp"
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -33,7 +35,8 @@ constexpr int kFolderSegment = 1 << 30;
 glancelot::SortSpec sortSpec(const QString& key, bool descending) {
     glancelot::SortSpec spec;
     spec.key = key == "modified" ? glancelot::SortKey::Modified : key == "size" ? glancelot::SortKey::Size
-             : key == "shuffle" ? glancelot::SortKey::Shuffle : glancelot::SortKey::Name;
+             : key == "shuffle" ? glancelot::SortKey::Shuffle : key == "captured" ? glancelot::SortKey::Captured
+             : key == "dimensions" ? glancelot::SortKey::Dimensions : glancelot::SortKey::Name;
     spec.descending = descending;
     return spec;
 }
@@ -61,6 +64,7 @@ struct DirectoryEntryModel::Private {
     QString anchorKey, cursorKey;
     glancelot::SortSpec sort;
     bool includeHidden{}, active{}, loading{}, accessible{true}, truncated{}, wanted{};
+    bool sortPending{}, sortPartial{};
     quint64 epoch{1}, generation{};
     int inFlight{};
     std::stop_source stop;
@@ -83,6 +87,7 @@ struct DirectoryEntryModel::Private {
 
     explicit Private(DirectoryEntryModel* owner) : q(owner) {
         pool->setMaxThreadCount(kMaxConcurrentListings);
+        glancelot::IoScheduler::instance(); // made here, so that it belongs to the GUI thread and not to a listing's
 #ifdef GLANCELOT_PERF_ENUM_TESTING
         tuning = directory_scan::testSeam.tuning; enumerator = directory_scan::testSeam.enumerator; beforeProbes = directory_scan::testSeam.beforeProbes;
         beforeDryCheck = directory_scan::testSeam.beforeDryCheck;
@@ -152,6 +157,11 @@ struct DirectoryEntryModel::Private {
         return (!filter.isActive() || filter.matches(row.name)) && (kindWanted < 0 || int(row.kind) == kindWanted);
     }
     void setLoading(bool value) { if (loading != value) { loading = value; emit q->loadingChanged(); } }
+    void setSortState(bool pending, bool partial) {
+        if (sortPending == pending && sortPartial == partial) return;
+        sortPending = pending; sortPartial = partial;
+        emit q->sortStateChanged();
+    }
     void setArriving(bool value) { if (arriving != value) { arriving = value; emit q->arrivingChanged(); } }
     // The rows stay provisional, and rowOfKey reads `index` by segment, until the row signals that replace them: a
     // reader woken by an about-to signal (the view saving what it shows) still finds the rows it is about to lose.
@@ -204,6 +214,7 @@ struct DirectoryEntryModel::Private {
             setArriving(true);
         }
         setLoading(true);
+        setSortState(glancelot::detail::needsSortKeys(sort.key), sortPartial);
         pump();
     }
     void abandonScan() {
@@ -246,6 +257,7 @@ struct DirectoryEntryModel::Private {
     }
     // One tick's delta: at most one insert for folders and one for files. Returns true when the queue ran dry.
     bool publishBatches() {
+        if (arrivals->held()) return false;
         auto batch = arrivals->take();
         if (!batch) return true;
         QElapsedTimer budget; budget.start();
@@ -311,9 +323,11 @@ struct DirectoryEntryModel::Private {
         drainTimer.stop(); // the queue is finished; the scan's end wakes drain() itself
         const bool wasAccessible = accessible, wasTruncated = truncated;
         accessible = true; truncated = listing.truncated;
+        const bool partial = listing.sortPartial;
         publishRows(std::move(listing));
         if (!cursorKey.isEmpty()) emit q->selectionChanged(); // the cursor's row moved with the order
         setArriving(false);
+        setSortState(false, partial);
         if (wasAccessible != accessible || wasTruncated != truncated) emit q->directoryChanged();
 #ifdef GLANCELOT_FS_WATCH_TESTING
         definitiveStats.ms=publicationClock.elapsed();
@@ -377,7 +391,7 @@ struct DirectoryEntryModel::Private {
 #endif
         const bool wasAccessible = accessible, wasTruncated = truncated;
         accessible = listing.accessible; truncated = listing.truncated;
-        const bool rowsWerePublished = listing.rowsPublished;
+        const bool rowsWerePublished = listing.rowsPublished, partial = rowsWerePublished ? sortPartial : listing.sortPartial;
         const QSet<QString> selectedBefore = rowsWerePublished ? selected : QSet<QString>{};
         const QString cursorBefore = cursorKey;
         // Identity matching was bounded and performed on the listing worker. Keep
@@ -422,6 +436,7 @@ struct DirectoryEntryModel::Private {
             changedRows({cursorBefore, cursorKey}, {CursorRole});
         }
         setArriving(false);
+        setSortState(false, partial);
         setLoading(false);
         if (wasAccessible != accessible || wasTruncated != truncated) emit q->directoryChanged();
         emit q->selectionChanged();
@@ -604,6 +619,8 @@ bool DirectoryEntryModel::loading() const { return d->loading; }
 bool DirectoryEntryModel::accessible() const { return d->accessible; }
 bool DirectoryEntryModel::truncated() const { return d->truncated; }
 bool DirectoryEntryModel::arriving() const { return d->arriving; }
+bool DirectoryEntryModel::sortPending() const { return d->sortPending; }
+bool DirectoryEntryModel::sortPartial() const { return d->sortPartial; }
 
 void DirectoryEntryModel::setDirectory(const QString& directory) {
     const QString key = keyFor(directory);
@@ -617,6 +634,9 @@ void DirectoryEntryModel::setDirectory(const QString& directory) {
         emit filterChanged();
     }
     d->abandonScan();
+    d->setSortState(false, false);
+    // Coming back is a new visit, whose first listing goes on with the sort keys that a folder budget left unread.
+    glancelot::resumeSortKeys(d->directory);
     d->directory = directory; d->directoryKey = key;
     d->accessible = true; d->truncated = false;
     d->release();
@@ -635,6 +655,7 @@ void DirectoryEntryModel::setActive(bool active) {
     d->active = active;
     if (active) { d->request(); return; }
     d->abandonScan();
+    d->setSortState(false, false);
     d->setLoading(false);
     d->release(); // keys (selection/cursor) are kept and re-filtered against the next listing
 }
@@ -642,6 +663,7 @@ void DirectoryEntryModel::setSort(const QString& key, bool descending, quint64 s
     auto next = sortSpec(key, descending);
     next.seed = seed;
     if (next == d->sort) return;
+    if (next.key != d->sort.key) glancelot::resumeSortKeys(d->directory); // asked for anew
     d->sort = next;
     d->request();
 }

@@ -16,8 +16,8 @@ std::vector<std::filesystem::path> imageFiles(const std::filesystem::path& direc
 // Ties break by natural name; entries whose metadata cannot be read sort last in both directions. Shuffle is a
 // deterministic permutation of (file name, seed): it does not change when files are added or removed elsewhere.
 // META-ROLES (docs/contracts/META-ROLES.md). Captured: EXIF capture time as a wall-clock value, ignoring any offset. Dimensions:
-// display-oriented pixel area, then width. Missing values are last in both directions and ties break by natural name. Until
-// packet A2 supplies keys every value is missing, so both give natural order. Append only.
+// display-oriented pixel area, then width. Missing values are last in both directions and ties break by natural name. Without
+// a reader (setDefaultSortKeyReader) every value is missing, so both give natural order. Append only.
 enum class SortKey { Name, Modified, Size, Shuffle, Captured, Dimensions };
 struct SortSpec {
     SortKey key{SortKey::Name};
@@ -36,15 +36,19 @@ struct FileMeta {
 // META-ROLES order path. Fills the extended keys for `files` (same length as `meta`) on the calling worker thread. It honours
 // `cancel`, reads a bounded header per file under IoScheduler Metadata admission, and leaves a *Known flag false for any file
 // it could not or would not read. Returns false when the folder budget ended the pass early (the result is then partial).
-// Packet A2 adds the process-wide install point; core stays Qt-free because the app installs the reader.
 using SortKeyReader = std::function<bool(const std::vector<std::filesystem::path>& files,
                                          std::vector<FileMeta>& meta, std::stop_token cancel)>;
+// Process-wide, installed once by the app before the first worker runs (core stays Qt-free). Every Navigator, sortedImageFiles and
+// listDirectory reads it, so no construction site can miss it. Empty: Captured/Dimensions treat every key as missing, which gives
+// natural-name order, deterministic and identical across traversal, filmstrip and grid. Thread-safe to read.
+void setDefaultSortKeyReader(SortKeyReader reader);
 // The file order itself (exposed so ordering properties, e.g. unreadable metadata last, are testable).
 bool fileSortBefore(const SortSpec& sort, const std::filesystem::path& a, const FileMeta& metaA,
                     const std::filesystem::path& b, const FileMeta& metaB);
-// `meta`, when given, receives one entry per returned file (same order); only Modified/Size read real metadata.
+// `meta`, when given, receives one entry per returned file (same order); Name and Shuffle read no real metadata.
+// `partial`, when given, is true if the reader's folder budget ended first: the files it did not read are then last.
 std::vector<std::filesystem::path> sortedImageFiles(const std::filesystem::path& directory, const SortSpec& sort,
-    std::stop_token cancel = {}, std::vector<FileMeta>* meta = nullptr);
+    std::stop_token cancel = {}, std::vector<FileMeta>* meta = nullptr, bool* partial = nullptr);
 // Immediate child directories for the folder tree, in the same natural order and with the same link/volume
 // policy as traversal. `accessible` is false when the directory cannot be listed (denied, missing, or reached
 // through a link); `cancelled` results carry no folders. Only one directory level is read.
@@ -73,6 +77,7 @@ public:
     // Re-lists the current folder in the new order; the current image stays current.
     void setSort(const SortSpec& sort);
     const SortSpec& sort() const { return sort_; }
+    bool sortPartial() const { return sortPartial_; }
     void setCancellation(std::stop_token cancel) { cancel_ = cancel; }
     std::optional<std::filesystem::path> step(int direction);
     // Explicit folder jump: lands on the natural first/last image of the target folder (NAV-02).
@@ -87,5 +92,6 @@ private:
     std::vector<FileMeta> meta_;   // parallel to state_.files
     FileMeta anchor_;              // sort key of `current`, kept so a deleted current still has an order position
     std::stop_token cancel_;
+    bool sortPartial_{};
 };
 }

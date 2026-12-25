@@ -1,0 +1,482 @@
+#include "glancelot/directory_entry_model.hpp"
+#include "glancelot/directory_listing.hpp"
+#include "glancelot/io_scheduler.hpp"
+#include "glancelot/settings_file.hpp"
+#include "glancelot/viewer_controller.hpp"
+#include "meta_roles_test_support.hpp"
+#include "perf_enum_test_support.hpp"
+#include <QBuffer>
+#include <QGuiApplication>
+#include <QImage>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtConcurrent/QtConcurrentRun>
+#include <QtTest>
+#include <chrono>
+
+// A2, docs/contracts/META-ROLES.md: the header reader, its cache, and the two sorts in every place that lists a folder.
+using namespace glancelot;
+namespace {
+namespace fs = std::filesystem;
+constexpr int kWait = 15000;
+fs::path native(const QString& path) { return directory_scan::nativePath(path); }
+qint64 wall(const char* text) { return QDateTime::fromString(QString(text), "yyyy-MM-dd HH:mm:ss.zzz").toUTC().isValid() ? QDateTime(QDate::fromString(QString(text).left(10), "yyyy-MM-dd"), QTime::fromString(QString(text).mid(11), "HH:mm:ss.zzz"), QTimeZone::UTC).toMSecsSinceEpoch() : -1; }
+QByteArray day(int number) { return QString("2026:03:%1 10:00:00").arg(number, 2, 10, QChar('0')).toLatin1(); }
+QStringList namesOf(const std::vector<fs::path>& files) { QStringList names; for (const auto& file : files) names << directory_scan::displayPath(file.filename()); return names; }
+QStringList namesOf(const DirectoryEntryModel& model) { QStringList names; for (int i = 0; i < model.count(); ++i) if (model.kindAt(i) == "image") names << model.pathAt(i).section('/', -1); return names; }
+// Photos whose capture order is the reverse of their names, except for p5, which has no date.
+struct Folder {
+    QTemporaryDir dir;
+    QString path;
+    explicit Folder(int photos = 6) : path(dir.path()) {
+        for (int i = 1; i <= photos; ++i) add(QString("p%1.jpg").arg(i), i == 5 ? QByteArray() : day(20 - i), QSize(100 * i, 100));
+    }
+    void add(const QString& name, const QByteArray& date, QSize size = QSize(100, 100)) const {
+        Exif exif; exif.date = date;
+        if (!writeFile(dir.filePath(name), jpeg(size, exifSegment(exif)))) qFatal("could not write a test photo");
+    }
+    QStringList sorted(const SortSpec& sort, bool* partial = nullptr) const { return namesOf(sortedImageFiles(native(path), sort, {}, nullptr, partial)); }
+};
+const SortSpec kCaptured{SortKey::Captured}, kDimensions{SortKey::Dimensions};
+const QStringList kByDate{"p6.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg"}, kByName{"p1.jpg", "p2.jpg", "p3.jpg", "p4.jpg", "p5.jpg", "p6.jpg"};
+struct Grid {
+    DirectoryEntryModel model;
+    explicit Grid(const QString& folder, const QString& key = "captured", bool descending = false) {
+        model.setSort(key, descending); model.setActive(true); model.setDirectory(folder);
+    }
+    bool settled() const { return !model.loading() && !model.arriving() && !model.sortPending(); }
+    bool settle() { return QTest::qWaitFor([&] { return settled(); }, kWait); }
+};
+// Background slots in use by something else.
+struct BusySlots {
+    QList<quint64> ids;
+    explicit BusySlots(const QString& path) { for (auto id = allocateIoJobId(); IoScheduler::instance().tryAdmit(id, JobPriority::Prefetch, 1, path); id = allocateIoJobId()) ids << id; }
+    ~BusySlots() { release(); }
+    void release() { for (const auto id : std::exchange(ids, {})) IoScheduler::instance().release(id); }
+};
+}
+
+class MetaRolesTests : public QObject {
+    Q_OBJECT
+private slots:
+    void init() {
+        IoScheduler::instance().reset();
+        installSortKeyReader(); MetadataKeyCache::instance().clear(); detail::forgetSortKeys(); detail::setMetaReadSeam({});
+    }
+
+    // ---- The reader
+    void readsTheHeader_data() {
+        QTest::addColumn<QByteArray>("bytes"); QTest::addColumn<int>("state"); QTest::addColumn<qint64>("captured"); // -1: none
+        QTest::addColumn<int>("offset"); QTest::addColumn<QSize>("size"); QTest::addColumn<int>("rating");           // -100: none
+        const auto row = [](const char* name, const QByteArray& bytes, MetaState state, qint64 captured = -1, QSize size = QSize(0, 0), int rating = -100, int offset = -100) {
+            QTest::newRow(name) << bytes << int(state) << captured << offset << size << rating;
+        };
+        const auto ready = MetaState::Ready;
+        const QSize size(400, 300), turned(300, 400);
+        const QByteArray date = "2026:03:29 02:30:05"; // in the hour that summer time skips in Europe
+        const auto at = wall("2026-03-29 02:30:05.000");
+        Exif dated; dated.date = date;
+        Exif all = dated; all.subsecond = "25"; all.offset = "-03:30";
+        row("a date with fraction and offset", jpeg(size, exifSegment(all)), ready, at + 250, size, -100, -210);
+        Exif big = all; big.little = false;
+        row("big-endian", jpeg(size, exifSegment(big)), ready, at + 250, size, -100, -210);
+        row("no metadata", jpeg(size), ready, -1, size);
+        for (int orientation : {1, 3, 6, 8, 5}) {
+            Exif e; e.orientation = orientation;
+            row(qPrintable(QString("orientation %1").arg(orientation)), jpeg(size, exifSegment(e)), ready, -1, orientation < 5 ? size : turned);
+        }
+        for (const char* bad : {"0000:00:00 00:00:00", "    :  :     :  :  ", "2026:02:30 10:00:00", "2026:03:01 24:00:00", "2026:03"}) {
+            Exif e; e.date = bad;
+            row(qPrintable(QString("no date: '%1'").arg(bad)), jpeg(size, exifSegment(e)), ready, -1, size);
+        }
+        for (int rating : {-1, 0, 3, 5}) {
+            Exif e; e.rating = rating;
+            row(qPrintable(QString("EXIF rating %1").arg(rating)), jpeg(size, exifSegment(e)), ready, -1, size, rating);
+        }
+        Exif outOfRange; outOfRange.rating = 99;
+        row("EXIF rating 99", jpeg(size, exifSegment(outOfRange)), ready, -1, size);
+        Exif two; two.rating = 2;
+        row("XMP rating as an attribute", jpeg(size, xmpSegment("<rdf:Description xmp:RatingX=\"1\" xmp:Rating = '4'/>")), ready, -1, size, 4);
+        row("XMP rating as an element, before EXIF's", jpeg(size, exifSegment(two) + xmpSegment("<xmp:Rating>-1</xmp:Rating>")), ready, -1, size, -1);
+        row("XMP rating that is no number", jpeg(size, exifSegment(two) + xmpSegment("<xmp:Rating></xmp:Rating> xmp:Rating")), ready, -1, size, 2);
+        QImage picture(size, QImage::Format_RGB32); picture.fill(Qt::darkCyan);
+        for (const char* format : {"png", "tiff", "webp", "bmp"}) {
+            QByteArray bytes; QBuffer buffer(&bytes); buffer.open(QIODevice::WriteOnly);
+            // A small one: libtiff writes the directory after the pixels, and only the first 64 KiB are read.
+            if (picture.scaled(40, 30).save(&buffer, format)) row(format, bytes, ready, -1, QSize(40, 30));
+        }
+        row("TIFF with a date", tiffBlock(all, size), ready, at + 250, size, -100, -210);
+        row("GIF", QByteArray("GIF89a\x90\1\x2C\1\0\0\0", 13), ready, -1, size);
+        const auto chunk = [](const QByteArray& type, const QByteArray& data) { Writer w{false, {}}; w.number(quint32(data.size()), 4); return w.out + type + data + QByteArray(4, '\0'); };
+        Writer ihdr{false, {}}; ihdr.number(400, 4); ihdr.number(300, 4);
+        Exif png = dated; png.orientation = 6;
+        row("PNG with eXIf and XMP", QByteArray("\x89PNG\r\n\x1A\n", 8) + chunk("IHDR", ihdr.out + QByteArray("\x08\2\0\0\0", 5)) + chunk("eXIf", tiffBlock(png))
+            + chunk("iTXt", QByteArray("XML:com.adobe.xmp\0\0\0\0\0", 22) + "<x xmp:Rating=\"5\"/>"), ready, at, turned, 5);
+        // Damage: nothing from such a file is trusted.
+        const QByteArray good = jpeg(size, exifSegment(dated));
+        row("a truncated APP1", good.left(60), MetaState::Failed);
+        Exif cyclic = dated; cyclic.fault = Exif::ExifIsMain;
+        row("a cyclic directory", jpeg(size, exifSegment(cyclic)), MetaState::Failed);
+        Exif outside = dated; outside.fault = Exif::MainOutside;
+        row("a directory outside the block", jpeg(size, exifSegment(outside)), MetaState::Failed);
+        outside.fault = Exif::DateOutside;
+        row("a date outside the block", jpeg(size, exifSegment(outside)), MetaState::Failed);
+        row("a JPEG without a frame", QByteArray("\xFF\xD8\xFF\xD9", 4), MetaState::Failed);
+        row("no picture", "hello, world", MetaState::Unavailable);
+        row("an empty file", "", MetaState::Unavailable);
+        // The read limit: what is behind it doesn't count, whatever it says, and is no damage.
+        const QByteArray filler = segment(0xE2, QByteArray(50 * 1024, 'x'));
+        row("metadata of 100 KiB before the date", jpeg(size, filler + filler + exifSegment(dated)), MetaState::Unavailable);
+        Exif sized = dated; sized.size = size; sized.orientation = 6;
+        row("the frame past the limit, with the camera's numbers", jpeg(QSize(9, 9), exifSegment(sized) + filler + filler), ready, at, turned);
+        row("an EXIF block across the limit", jpeg(size, filler + segment(0xE1, QByteArray("Exif\0\0", 6) + tiffBlock(dated) + QByteArray(30 * 1024, ' '))), ready, at);
+    }
+    void readsTheHeader() {
+        QFETCH(QByteArray, bytes); QFETCH(int, state); QFETCH(qint64, captured); QFETCH(int, offset); QFETCH(QSize, size); QFETCH(int, rating);
+        QTemporaryDir dir;
+        const QString path = dir.filePath("photo.jpg"); // the bytes decide, not the name
+        QVERIFY(writeFile(path, bytes));
+        const auto keys = readMetaKeys(path, {});
+        QCOMPARE(int(keys.state), state);
+        QCOMPARE(keys.captureTime.value_or(-1), captured);
+        QCOMPARE(int(keys.captureOffsetMinutes.value_or(-100)), offset);
+        QCOMPARE(QSize(int(keys.pixelWidth), int(keys.pixelHeight)), size);
+        QCOMPARE(int(keys.rating.value_or(-100)), rating);
+        // A byte past the limit never changes the answer.
+        QVERIFY(writeFile(path, bytes.leftJustified(MetaKeys::kMaxReadBytes, '\0') + "a"));
+        const auto one = readMetaKeys(path, {});
+        QVERIFY(writeFile(path, bytes.leftJustified(MetaKeys::kMaxReadBytes, '\0') + jpeg(QSize(7, 7), exifSegment({.date = "2001:01:01 00:00:00"}))));
+        QVERIFY(bytes.size() > MetaKeys::kMaxReadBytes || readMetaKeys(path, {}) == one);
+    }
+    void everyCutOfAHeaderIsSafe() {
+        Exif exif; exif.date = "2026:03:01 10:00:00"; exif.offset = "+01:00"; exif.subsecond = "123"; exif.rating = 3; exif.orientation = 6;
+        const QByteArray whole = jpeg(QSize(40, 30), exifSegment(exif) + xmpSegment("<x xmp:Rating=\"5\"/>"));
+        QTemporaryDir dir;
+        const QString path = dir.filePath("cut.jpg");
+        for (int size = 0; size < whole.size() - 2; ++size) {
+            QVERIFY(writeFile(path, whole.left(size)));
+            const auto keys = readMetaKeys(path, {});
+            // Up to the end of the frame the file is damaged; before the second byte it is nothing.
+            if (size < whole.size() - 12) QVERIFY2(keys.state == (size < 2 ? MetaState::Unavailable : MetaState::Failed) && !keys.captureTime && !keys.pixelWidth, qPrintable(QString::number(size)));
+        }
+    }
+    void aMissingFileFails() { QCOMPARE(int(readMetaKeys("/no/such/photo.jpg", {}).state), int(MetaState::Failed)); }
+
+    // ---- The cache
+    void theCacheIsBoundedAndKnowsItsRevision() {
+        auto& cache = MetadataKeyCache::instance();
+        MetaKeys keys; keys.state = MetaState::Ready; keys.pixelWidth = keys.pixelHeight = 5;
+        cache.store("a", 10, 20, keys);
+        QCOMPARE(cache.find("a", 10, 20), std::optional(keys));
+        QVERIFY(!cache.find("a", 11, 20) && !cache.find("a", 10, 21) && !cache.find("b", 10, 20));
+        cache.invalidate("a");
+        QVERIFY(!cache.find("a", 10, 20));
+        cache.store("oldest", 1, 1, keys); cache.store("used", 1, 1, keys);
+        for (std::size_t i = 0; i < MetadataKeyCache::kMaxEntries - 1; ++i) { if (i == 5) QVERIFY(cache.find("used", 1, 1)); cache.store(QString::number(i), 1, 1, keys); }
+        QCOMPARE(cache.size(), MetadataKeyCache::kMaxEntries);
+        QVERIFY(cache.find("used", 1, 1)); QVERIFY(!cache.find("oldest", 1, 1));
+    }
+
+    // ---- The order
+    void theOrderItself() {
+        const auto meta = [](std::optional<int> captured, quint32 w = 0, quint32 h = 0) {
+            FileMeta m; m.known = true; m.capturedKnown = captured.has_value(); m.captured = captured.value_or(0); m.pixelWidth = w; m.pixelHeight = h; m.dimensionsKnown = w > 0; return m;
+        };
+        for (const bool descending : {false, true}) {
+            const SortSpec captured{SortKey::Captured, descending}, dimensions{SortKey::Dimensions, descending};
+            const auto before = [](const SortSpec& sort, const char* a, const FileMeta& ma, const char* b, const FileMeta& mb) {
+                const bool forward = fileSortBefore(sort, a, ma, b, mb), back = fileSortBefore(sort, b, mb, a, ma);
+                return forward && !back;
+            };
+            QVERIFY(before(captured, descending ? "a" : "b", meta(descending ? 2 : 1), descending ? "b" : "a", meta(descending ? 1 : 2)));
+            QVERIFY(before(captured, "z", meta(1), "a", meta({})));                 // missing is last both ways
+            QVERIFY(before(captured, "p2", meta(1), "p10", meta(1)));               // a tie is by natural name both ways
+            QVERIFY(before(captured, "p2", meta({}), "p10", meta({})));
+            const auto little = meta({}, 30, 10), large = meta({}, 20, 20), wide = meta({}, 60, 10), tall = meta({}, 10, 60);
+            QVERIFY(before(dimensions, "a", descending ? large : little, "b", descending ? little : large)); // by area
+            QVERIFY(before(dimensions, "b", descending ? wide : tall, "a", descending ? tall : wide));     // then by width
+            QVERIFY(before(dimensions, "z", little, "a", meta({}))); QVERIFY(before(dimensions, "p2", little, "p10", little));
+            const auto huge = meta({}, 100000, 100000), other = meta({}, 100001, 50000); // 10^10 needs 64 bits
+            QVERIFY(before(dimensions, "a", descending ? huge : other, "b", descending ? other : huge));
+        }
+    }
+    void withoutAReaderTheOrderIsNatural() {
+        const Folder folder;
+        setDefaultSortKeyReader({});
+        bool partial = true;
+        for (const auto key : {SortKey::Captured, SortKey::Dimensions}) for (const bool descending : {false, true}) QCOMPARE(folder.sorted({key, descending}, &partial), kByName);
+        QVERIFY(!partial);
+    }
+    void everyListingHasTheSameOrder_data() {
+        QTest::addColumn<QString>("key"); QTest::addColumn<bool>("descending"); QTest::addColumn<QStringList>("expected");
+        QTest::newRow("captured") << "captured" << false << kByDate;
+        QTest::newRow("captured, reversed") << "captured" << true << QStringList{"p1.jpg", "p2.jpg", "p3.jpg", "p4.jpg", "p6.jpg", "p5.jpg"};
+        QTest::newRow("dimensions") << "dimensions" << false << kByName;
+        QTest::newRow("dimensions, reversed") << "dimensions" << true << QStringList{"p6.jpg", "p5.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg"};
+    }
+    void everyListingHasTheSameOrder() {
+        QFETCH(QString, key); QFETCH(bool, descending); QFETCH(QStringList, expected);
+        const Folder folder;
+        QVERIFY(QDir(folder.path).mkdir("a folder")); QVERIFY(writeFile(folder.dir.filePath("z.txt"), "x"));
+        const SortSpec sort{key == "captured" ? SortKey::Captured : SortKey::Dimensions, descending};
+        QCOMPARE(folder.sorted(sort), expected);
+        const auto listing = listDirectory(native(folder.path), sort);
+        std::vector<fs::path> images;
+        for (const auto& entry : listing.entries) if (entry.kind == EntryKind::Image) images.push_back(entry.path);
+        QCOMPARE(namesOf(images), expected); QVERIFY(!listing.sortPartial);
+        Grid grid(folder.path, key, descending);
+        QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), expected); QVERIFY(!grid.model.sortPartial());
+        QCOMPARE(grid.model.kindAt(0), QString("folder")); QCOMPARE(grid.model.pathAt(grid.model.count() - 1).section('/', -1), QString("z.txt")); // no key: last
+        Navigator navigator; std::error_code error;
+        navigator.setSort(sort);
+        QVERIFY(navigator.open(native(folder.dir.filePath(expected.first())), error));
+        QStringList stepped{expected.first()};
+        while (const auto next = navigator.step(1)) stepped << directory_scan::displayPath(next->filename());
+        QCOMPARE(stepped, expected);
+    }
+    void aStepIntoAnotherFolderKeepsTheOrder() {
+        QTemporaryDir root;
+        for (const char* name : {"a", "b"}) {
+            QVERIFY(QDir(root.path()).mkdir(name));
+            for (int i = 1; i <= 3; ++i) { Exif e; e.date = day(20 - i); QVERIFY(writeFile(root.filePath(QString("%1/p%2.jpg").arg(name).arg(i)), jpeg(QSize(9, 9), exifSegment(e)))); }
+        }
+        std::error_code error;
+        Navigator navigator; navigator.setSort(kCaptured); navigator.setBoundary(BoundaryMode::ContinueTree);
+        QVERIFY(navigator.open(native(root.filePath("a/p1.jpg")), error)); QVERIFY(navigator.setRoot(native(root.path())));
+        Navigator ahead = navigator, jump = navigator; // as lookahead and a folder jump copy it
+        for (auto* each : {&navigator, &ahead}) {
+            const auto next = each->step(1);
+            QVERIFY(next); QCOMPARE(*next, native(root.filePath("b/p3.jpg"))); QCOMPARE(namesOf(each->snapshot().files), (QStringList{"p3.jpg", "p2.jpg", "p1.jpg"}));
+        }
+        QVERIFY(jump.folder(1)); QCOMPARE(jump.snapshot().current, native(root.filePath("b/p1.jpg"))); // a jump lands on the natural first photo (NAV-02)
+        QCOMPARE(namesOf(jump.snapshot().files), (QStringList{"p3.jpg", "p2.jpg", "p1.jpg"}));
+    }
+    void aDeletedPhotoKeepsItsPlace() {
+        const Folder folder;
+        Navigator navigator; std::error_code error; navigator.setSort(kCaptured);
+        QVERIFY(navigator.open(native(folder.dir.filePath("p3.jpg")), error)); QVERIFY(QFile::remove(folder.dir.filePath("p3.jpg")));
+        const auto next = navigator.step(1);
+        QVERIFY(next); QCOMPARE(directory_scan::displayPath(next->filename()), QString("p2.jpg"));
+    }
+
+    // ---- One pass per folder
+    void laterListingsReadNothing() {
+        const Folder folder;
+        ReadGate gate;
+        QCOMPARE(folder.sorted(kCaptured), kByDate); QCOMPARE(gate.reads(), 6);
+        Navigator navigator; std::error_code error; navigator.setSort(kDimensions);
+        QVERIFY(navigator.open(native(folder.dir.filePath("p1.jpg")), error)); while (navigator.step(1)) {}
+        Grid grid(folder.path); QVERIFY(grid.settle());
+        QCOMPARE(gate.reads(), 6);
+        MetadataKeyCache::instance().clear(); // the pass has its own record
+        QCOMPARE(folder.sorted(kCaptured), kByDate); QCOMPARE(gate.reads(), 6);
+        folder.add("p1.jpg", day(1)); folder.add("p7.jpg", day(2), QSize(1000, 2));
+        QCOMPARE(folder.sorted(kCaptured), (QStringList{"p1.jpg", "p7.jpg", "p6.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p5.jpg"}));
+        QCOMPARE(gate.reads(), 8);
+    }
+    void theGridAndTraversalShareAPass() {
+        const Folder folder;
+        ReadGate gate(false, 3);
+        Grid grid(folder.path);
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        bool partial = false;
+        auto traversal = QtConcurrent::run([&] { return folder.sorted(kCaptured, &partial); });
+        gate.open();
+        QTRY_VERIFY_WITH_TIMEOUT(traversal.isFinished(), kWait); QVERIFY(grid.settle());
+        QCOMPARE(gate.reads(), 3);
+        const QStringList expected{"p3.jpg", "p2.jpg", "p1.jpg", "p4.jpg", "p5.jpg", "p6.jpg"}; // p4 to p6 were not read
+        QCOMPARE(traversal.result(), expected); QCOMPARE(namesOf(grid.model), expected);
+        QVERIFY(partial && grid.model.sortPartial());
+    }
+    void aPartialPassHoldsUntilTheUserComesBack() {
+        const Folder folder, elsewhere(1);
+        ReadGate gate(true, 2);
+        Grid grid(folder.path); QVERIFY(grid.settle());
+        const QStringList partial{"p2.jpg", "p1.jpg", "p3.jpg", "p4.jpg", "p5.jpg", "p6.jpg"};
+        QCOMPARE(namesOf(grid.model), partial); QCOMPARE(gate.reads(), 2);
+        // Something else learns the date of p6. Steps and refreshes still agree with the grid, and read nothing.
+        const auto listed = listDirectory(native(folder.path), {});
+        MetaKeys keys = readMetaKeys(folder.dir.filePath("p6.jpg"), {});
+        for (const auto& entry : listed.entries) if (entry.path.filename() == "p6.jpg") MetadataKeyCache::instance().store(directory_scan::keyFor(folder.dir.filePath("p6.jpg")), entry.meta.size, entry.meta.modified, keys);
+        gate.forget();
+        Navigator navigator; std::error_code error; navigator.setSort(kCaptured);
+        QVERIFY(navigator.open(native(folder.dir.filePath("p2.jpg")), error)); while (navigator.step(1)) {}
+        QCOMPARE(namesOf(navigator.snapshot().files), partial); QVERIFY(navigator.sortPartial());
+        grid.model.refresh(); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), partial); QCOMPARE(gate.reads(), 0);
+        // Leaving and coming back goes on: p6 from the cache, two more reads.
+        grid.model.setDirectory(elsewhere.path); QVERIFY(grid.settle()); gate.forget();
+        grid.model.setDirectory(folder.path); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), (QStringList{"p6.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg"})); QCOMPARE(gate.reads(), 2);
+        QVERIFY(grid.model.sortPartial()); // p5 has not been read
+        // So does choosing the order anew.
+        grid.model.setSort("name", false); QVERIFY(grid.settle()); QVERIFY(!grid.model.sortPartial());
+        grid.model.setSort("dimensions", false); QVERIFY(grid.settle());
+        QCOMPARE(gate.reads(), 3); QCOMPARE(namesOf(grid.model), kByName); QVERIFY(!grid.model.sortPartial());
+    }
+    void slowStorageHasATimeBudgetThatWaitingUses() {
+        const Folder folder;
+        IoScheduler::instance().setPathOverride(folder.path, StorageDeviceType::Network);
+        ReadGate gate(true, kFolderKeyFiles, 150);
+        {
+            const BusySlots busy(folder.path);
+            QVERIFY(!busy.ids.isEmpty());
+            bool partial = false;
+            QCOMPARE(folder.sorted(kCaptured, &partial), kByName); QVERIFY(partial); QCOMPARE(gate.reads(), 0);
+        }
+        IoScheduler::instance().setPathOverride(folder.path, StorageDeviceType::Ssd); // no time budget: the pass waits
+        resumeSortKeys(folder.path);
+        BusySlots busy(folder.path);
+        QElapsedTimer clock; clock.start();
+        auto pass = QtConcurrent::run([&] { return folder.sorted(kCaptured); });
+        QSignalSpy refused(&IoScheduler::instance(), &IoScheduler::admissionThrottled);
+        QTRY_VERIFY_WITH_TIMEOUT(refused.count() > 0 && clock.elapsed() > 300, kWait);
+        QVERIFY(!pass.isFinished()); QCOMPARE(gate.reads(), 0);
+        busy.release();
+        QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait); QCOMPARE(pass.result(), kByDate);
+        QCOMPARE(IoScheduler::instance().activeJobCount(), 0);
+    }
+    void oneReadAtATimeLeavesASlotForThumbnails() {
+        const Folder folder, other;
+        IoScheduler::instance().setPathOverride(folder.path, StorageDeviceType::Ssd); IoScheduler::instance().setPathOverride(other.path, StorageDeviceType::Ssd);
+        ReadGate gate(false);
+        auto first = QtConcurrent::run([&] { return folder.sorted(kCaptured); }), second = QtConcurrent::run([&] { return other.sorted(kCaptured); });
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        const auto id = allocateIoJobId();
+        QVERIFY(IoScheduler::instance().tryAdmit(id, JobPriority::Thumbnail, 1, folder.path)); IoScheduler::instance().release(id);
+        QCOMPARE(gate.reads(), 1); QCOMPARE(IoScheduler::instance().activeJobCount(), 1);
+        gate.open();
+        QTRY_VERIFY_WITH_TIMEOUT(first.isFinished() && second.isFinished(), kWait);
+        QCOMPARE(first.result(), kByDate); QCOMPARE(second.result(), kByDate);
+    }
+    void aHungReadHoldsUpItsOwnFolderOnly() {
+        const Folder hung, folder;
+        ReadGate gate(false, kFolderKeyFiles, kSlowFolderKeyMs, 50);
+        for (const auto& each : {hung.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Ssd);
+        auto stuck = QtConcurrent::run([&] { return hung.sorted(kCaptured); });
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        auto pass = QtConcurrent::run([&] { return folder.sorted(kCaptured); });
+        for (int read = 2; read <= 7; ++read) {
+            QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), read, kWait);
+            gate.allow(folder.path);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait); QCOMPARE(pass.result(), kByDate); QVERIFY(!stuck.isFinished());
+        gate.open(); QTRY_VERIFY_WITH_TIMEOUT(stuck.isFinished(), kWait); QCOMPARE(stuck.result(), kByDate);
+    }
+    void aCancelledPassHandsOver() {
+        const Folder folder;
+        ReadGate gate(false);
+        std::stop_source stop, waiting;
+        auto owner = QtConcurrent::run([&] { return sortedImageFiles(native(folder.path), kCaptured, stop.get_token()); });
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        auto impatient = QtConcurrent::run([&] { return sortedImageFiles(native(folder.path), kCaptured, waiting.get_token()); });
+        auto follower = QtConcurrent::run([&] { return folder.sorted(kCaptured); });
+        waiting.request_stop(); // a waiting listing can be cancelled while the other still reads
+        QTRY_VERIFY_WITH_TIMEOUT(impatient.isFinished(), kWait); QVERIFY(impatient.result().empty()); QVERIFY(!owner.isFinished());
+        gate.allow(2); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
+        stop.request_stop(); gate.open();
+        QTRY_VERIFY_WITH_TIMEOUT(owner.isFinished() && follower.isFinished(), kWait);
+        QVERIFY(owner.result().empty()); QCOMPARE(follower.result(), kByDate);
+        QCOMPARE(gate.reads(), 7); // p3 was being read when the owner stopped, so it is read twice
+    }
+    void aFileThatChangesDuringThePassIsNotUsed() {
+        const Folder folder;
+        ReadGate gate;
+        gate.onRead([&](const QString& path) { if (path.endsWith("p6.jpg") && gate.pathsUnlocked() == 6) folder.add("p6.jpg", day(28), QSize(12345, 1)); });
+        QCOMPARE(folder.sorted(kCaptured), (QStringList{"p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg", "p6.jpg"}));
+        QCOMPARE(folder.sorted(kCaptured), (QStringList{"p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p6.jpg", "p5.jpg"})); // the new listing reads it
+        QCOMPARE(gate.reads(), 7);
+    }
+#ifdef Q_OS_WIN
+    void anotherSpellingOfTheFolderIsTheSamePass() {
+        const Folder folder;
+        QVERIFY(QDir(folder.path).mkdir("a long folder name"));
+        const QString longPath = folder.path + "/a long folder name";
+        Exif e; e.date = day(3); QVERIFY(writeFile(longPath + "/p1.jpg", jpeg(QSize(9, 9), exifSegment(e))));
+        wchar_t shortName[MAX_PATH]{};
+        const auto length = GetShortPathNameW(native(longPath).c_str(), shortName, MAX_PATH);
+        if (!length || !QString::fromWCharArray(shortName).contains('~')) QSKIP("This drive has no short names.");
+        const QString shortPath = QDir::fromNativeSeparators(QString::fromWCharArray(shortName));
+        ReadGate gate;
+        std::error_code error; Navigator navigator; navigator.setSort(kCaptured);
+        QVERIFY(navigator.open(native(shortPath + "/p1.jpg"), error));
+        Grid grid(shortPath); QVERIFY(grid.settle());
+        QCOMPARE(gate.reads(), 1);
+    }
+#endif
+
+    // ---- The grid while the keys are read
+    void theOldOrderStaysUntilTheKeysAreIn() {
+        const Folder folder;
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle()); QVERIFY(!grid.model.sortPending());
+        ReadGate gate(false);
+        QSignalSpy resets(&grid.model, &QAbstractItemModel::modelReset), layouts(&grid.model, &QAbstractItemModel::layoutChanged);
+        grid.model.setSort("captured", false);
+        QVERIFY(grid.model.sortPending());
+        gate.allow(3); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 4, kWait);
+        QCOMPARE(namesOf(grid.model), kByName); QVERIFY(grid.model.sortPending()); QCOMPARE(resets.count() + layouts.count(), 0);
+        gate.open(); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), kByDate); QCOMPARE(resets.count() + layouts.count(), 1); // the order changed once
+    }
+    void aNewerOrderDropsThePass() {
+        const Folder folder;
+        Grid grid(folder.path, "name"); QVERIFY(grid.settle());
+        ReadGate gate(false);
+        grid.model.setSort("captured", false); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        grid.model.setSort("name", true); QVERIFY(!grid.model.sortPending());
+        QVERIFY(grid.settle()); // while the old pass is still held
+        const QStringList reversed{"p6.jpg", "p5.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg"};
+        QCOMPARE(namesOf(grid.model), reversed);
+        gate.open(); QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
+        QCoreApplication::processEvents();
+        QCOMPARE(namesOf(grid.model), reversed); QCOMPARE(gate.reads(), 1);
+        grid.model.setSort("captured", false); grid.model.setActive(false);
+        QVERIFY(!grid.model.sortPending()); QCOMPARE(grid.model.count(), 0);
+    }
+    void rowsShowWhileTheFirstKeysAreRead() { // R3-N9
+        const Folder folder;
+        const SeamScope tuning(nullptr); // no patience
+        directory_scan::testSeam.tuning.minArrivalRows = 100000; directory_scan::testSeam.tuning.patienceMs = 1; directory_scan::testSeam.tuning.slowFloorMs = 600000; // so the listing itself shows nothing
+        ReadGate gate(false);
+        Grid grid(folder.path);
+        QTRY_COMPARE_WITH_TIMEOUT(grid.model.count(), 6, kWait);
+        QVERIFY(grid.model.arriving() && grid.model.sortPending()); QCOMPARE(namesOf(grid.model), kByName); QCOMPARE(gate.reads(), 1);
+        gate.open(); QVERIFY(grid.settle()); QCOMPARE(namesOf(grid.model), kByDate);
+    }
+    void aQuickFolderShowsOneOrderOnly() {
+        const Folder folder;
+        const SeamScope tuning(nullptr);
+        directory_scan::testSeam.tuning.minArrivalRows = 100000; directory_scan::testSeam.tuning.patienceMs = 600000; directory_scan::testSeam.tuning.slowFloorMs = 600000;
+        Grid grid(folder.path);
+        QStringList seen;
+        QTimer frame; frame.setInterval(0); connect(&frame, &QTimer::timeout, this, [&] { const auto names = namesOf(grid.model).join(' '); if (!names.isEmpty() && !seen.contains(names)) seen << names; });
+        frame.start(); QVERIFY(grid.settle()); QCoreApplication::processEvents();
+        QCOMPARE(seen, QStringList{kByDate.join(' ')});
+    }
+
+    // ---- Settings
+    void theNewOrdersSurviveARestart_data() { QTest::addColumn<QString>("key"); QTest::newRow("captured") << "captured"; QTest::newRow("dimensions") << "dimensions"; }
+    void theNewOrdersSurviveARestart() {
+        QFETCH(QString, key);
+        QTemporaryDir config;
+        const auto before = qgetenv("GLANCELOT_CONFIG_DIR");
+        qputenv("GLANCELOT_CONFIG_DIR", config.path().toUtf8());
+        const auto restore = qScopeGuard([&] { if (before.isNull()) qunsetenv("GLANCELOT_CONFIG_DIR"); else qputenv("GLANCELOT_CONFIG_DIR", before); });
+        {
+            ViewerController viewer; viewer.setSortKey(key); QCOMPARE(viewer.sortKey(), key);
+            const auto saved = [] { QJsonObject o; return readSettings(o).ok() ? o.value("sort").toObject().value("key").toString() : QString(); };
+            QTRY_COMPARE_WITH_TIMEOUT(saved(), key, kWait);
+        }
+        { ViewerController viewer; QCOMPARE(viewer.sortKey(), key); viewer.setSortKey("made up"); QCOMPARE(viewer.sortKey(), key); }
+        QCOMPARE(updateSettings([](QJsonObject& o) { o["sort"] = QJsonObject{{"key", "made up"}}; }).ok(), true);
+        ViewerController viewer; QCOMPARE(viewer.sortKey(), QString("name")); // what an older build does with a key it doesn't know
+    }
+};
+int main(int argc, char** argv) {
+    QGuiApplication app(argc, argv);
+    MetaRolesTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+#include "meta_roles_tests.moc"

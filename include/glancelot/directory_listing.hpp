@@ -18,6 +18,7 @@ struct DirectoryEntry {
 struct DirectoryListing {
     std::vector<DirectoryEntry> entries;
     bool accessible{true}, cancelled{false}, truncated{false};
+    bool sortPartial{false}; // META-ROLES: the folder budget ended first; files whose sort key was not read are last
 };
 DirectoryListing listDirectory(const std::filesystem::path& directory, const SortSpec& sort,
                                bool includeHidden = false, std::stop_token cancel = {}, std::size_t limit = 100000);

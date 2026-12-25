@@ -8,6 +8,7 @@
 #include "glancelot/directory_listing.hpp"
 #include "glancelot/perf_trace.hpp"
 #include "../core/link_policy.hpp"
+#include "../core/sort_keys.hpp"
 #include "fs_revision.hpp"
 #include <QDir>
 #include <QFile>
@@ -93,7 +94,7 @@ inline Row makeRow(const glancelot::DirectoryEntry& entry, const QString& base) 
 struct Listing {
     std::vector<Row> rows;
     QHash<QString, int> index;
-    bool accessible{true}, cancelled{}, truncated{};
+    bool accessible{true}, cancelled{}, truncated{}, sortPartial{};
     bool rowsPublished{};   // the rows already went out as the definitive batch; this result carries only identities
     qsizetype rowCount{};
     fs_watch::Snapshot identities;
@@ -116,8 +117,16 @@ public:
         std::unique_lock lock(mutex_);
         if (!changed_.wait(lock, stop, [&] { return queue_.empty() || queuedRows_ + rows <= capacity_; })) return false;
         queuedRows_ += rows;
+        hasDefinitive_ = hasDefinitive_ || batch.definitive.has_value();
         queue_.push_back(std::move(batch));
         return true;
+    }
+    // META-ROLES, R3-N9: rows queued before the sort keys are read. The model shows them from `until`, or not at all if the
+    // definitive order is there first, so a small folder doesn't appear in one order and then in another.
+    void holdUntil(std::chrono::steady_clock::time_point until) { std::scoped_lock lock(mutex_); heldUntil_ = until; }
+    bool held() {
+        std::scoped_lock lock(mutex_);
+        return !hasDefinitive_ && heldUntil_ && std::chrono::steady_clock::now() < *heldUntil_;
     }
     std::optional<Batch> take() {
         std::optional<Batch> batch;
@@ -136,6 +145,8 @@ private:
     std::condition_variable_any changed_;
     std::deque<Batch> queue_;
     std::size_t queuedRows_{}, capacity_;
+    std::optional<std::chrono::steady_clock::time_point> heldUntil_;
+    bool hasDefinitive_{};
 };
 
 // A key whose unit-by-unit order equals glancelot::naturalLess on file names, up to its raw-name tie break: ASCII
@@ -200,6 +211,10 @@ public:
                 if (order != 0) return sort_.descending ? order > 0 : order < 0;
             }
             return naturalBefore(a, b);
+        }
+        case SortKey::Captured: case SortKey::Dimensions: {
+            const auto before = glancelot::detail::sortKeyBefore(sort_, ea.meta, eb.meta);
+            return before ? *before : naturalBefore(a, b);
         }
         default: return glancelot::fileSortBefore(sort_, ea.path, ea.meta, eb.path, eb.meta);
         }
@@ -396,7 +411,17 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
     result.accessible = outcome.accessible; result.truncated = outcome.truncated;
     if (!outcome.accessible) { result.identities.directory = request.directory; return result; }
     if (open) flush(); // every row is on the queue before the definitive order is computed
-    if (stopped) return cancelledResult();
+    if (glancelot::detail::needsSortKeys(request.sort.key)) {
+        // The keys can take seconds, so a folder that has shown nothing yet shows its rows once the patience is over.
+        if (arrivals && !open) { arrivals->holdUntil(started + std::chrono::milliseconds(request.tuning.patienceMs)); flush(); }
+        std::vector<fs::path> images; std::vector<glancelot::FileMeta> meta; std::vector<std::size_t> at;
+        // By the spelling that was asked for, as traversal has it: the resolved folder would be another one to the reader.
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            if (entries[i].kind == glancelot::EntryKind::Image) { images.push_back(nativePath(rows[i].path)); meta.push_back(entries[i].meta); at.push_back(i); }
+        if (!stopped) result.sortPartial = !glancelot::detail::readSortKeys(images, meta, cancel);
+        for (std::size_t i = 0; i < at.size(); ++i) entries[at[i]].meta = meta[i];
+    }
+    if (stopped || cancel.stop_requested()) return cancelledResult();
 
     std::vector<std::uint32_t> sorted(entries.size());
     std::iota(sorted.begin(), sorted.end(), 0U);
@@ -427,7 +452,7 @@ inline Listing scan(const Request& request, const std::shared_ptr<Arrivals>& arr
     std::vector<Row> probing; // what the probes below still need after the rows have been handed over
     if (arrivals) {
         Listing definitive;
-        definitive.truncated = result.truncated; definitive.rowCount = result.rowCount;
+        definitive.truncated = result.truncated; definitive.rowCount = result.rowCount; definitive.sortPartial = result.sortPartial;
         if (result.identities.complete) probing = result.rows;
         definitive.rows = std::move(result.rows); definitive.index = std::move(result.index);
         result.rows = {}; result.index = {};
