@@ -45,6 +45,15 @@ struct Folder {
     QString path;
     explicit Folder(int photos = 6) : path(dir.path()) {
         for (int i = 1; i <= photos; ++i) add(QString("p%1.jpg").arg(i), i == 5 ? QByteArray() : day(20 - i), QSize(100 * i, 100));
+        for (int i = 1; i <= photos; ++i) settle(QString("p%1.jpg").arg(i));
+    }
+    // Windows brings a folder's own copy of a new file's size and time up to date later, and that would look like an edit. A fixed
+    // time and one read do it now.
+    void settle(const QString& name) const {
+        std::error_code error;
+        fs::last_write_time(native(dir.filePath(name)), fs::file_time_type::clock::now() - std::chrono::hours(1), error);
+        QFile file(dir.filePath(name));
+        if (error || !file.open(QIODevice::ReadOnly) || file.readAll().isEmpty()) qFatal("could not settle a test photo");
     }
     void add(const QString& name, const QByteArray& date, QSize size = QSize(100, 100)) const {
         Exif exif; exif.date = date;
@@ -606,14 +615,16 @@ private slots:
     }
     void theStatusSaysWhenTheOrderIsWhole() {
         const Folder folder;
+        QImage picture(32, 24, QImage::Format_RGB32); picture.fill(Qt::darkCyan); // one that opens: the viewer tries a damaged one again, and says so
+        QVERIFY(picture.save(folder.dir.filePath("p1.jpg"), "JPEG")); folder.settle("p1.jpg");
         const QTemporaryDir config; const ConfigDir scope(config.path());
         ReadGate gate(false, 2, 600000);
         ViewerController viewer; viewer.open(folder.dir.filePath("p1.jpg"));
-        QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && !viewer.loading() && viewer.snapshot().files.size() == 6, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.imageReady() && viewer.snapshot().files.size() == 6, kWait);
         viewer.setSortKey("captured"); gate.allow(2);
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.front().filename() == "p2.jpg", kWait);
         QVERIFY2(viewer.status().startsWith("Sorting by date taken"), qPrintable(viewer.status()));
-        gate.open(); QTRY_VERIFY_WITH_TIMEOUT(viewer.status().startsWith("Sorted by date taken"), kWait);
+        gate.open(); QTRY_VERIFY2_WITH_TIMEOUT(viewer.status().startsWith("Sorted by date taken"), qPrintable(viewer.status()), kWait);
     }
     void aKeyEndsTheWaitForAnotherFolder_data() { QTest::addColumn<bool>("step"); QTest::newRow("a key press") << false; QTest::newRow("next") << true; }
     void aKeyEndsTheWaitForAnotherFolder() {
