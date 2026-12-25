@@ -345,6 +345,10 @@ private slots:
     void foreignFileAfterAFailedReplaceIsNotOurs();
     void editAfterACutReconcileIsNotOurs();
     void leftoverBackupIsNoticed();
+    void originalOnAPulledCardIsPutBack();
+    void leftoverOfAFailedReplaceIsDescribed();
+    void readingOnlyTheNewPartChangesNothing();
+    void sidecarThatAppearedIsNotSealed();
     void strandedOriginalIsNamed();
     void readOnlyPartialIsRemoved();
     void resolvedOperationsArePruned();
@@ -1596,6 +1600,86 @@ void OperationJournalTests::leftoverBackupIsNoticed() {
     }
 }
 
+// The card is pulled in the middle of the replace. The service can only say that it failed; the original comes back with the card.
+void OperationJournalTests::originalOnAPulledCardIsPutBack() {
+    Rig rig;
+    const auto journal = rig.open();
+    auto operation = beginOne(*journal, Kind::SidecarWrite);
+    const OperationId id = operation->id();
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QVERIFY(operation->recordIntents({intent}).code == Code::Ok && writeBytes(intent.partialPath, kNew) && operation->sealPreimage(0).code == Code::Ok);
+    QVERIFY(QFile::rename(intent.target, intent.backupPath));
+    const QString media = rig.media();
+    detail::setHookForTesting([media](Point p, const QString& path) { return p == Point::Look && path.startsWith(media); });
+    QCOMPARE(operation->recordOutcomes({{0, Outcome::Failed, {}, {}, {}, 0, "the drive is gone"}}).code, Code::Ok);
+    QCOMPARE(operation->setState(State::Failed).code, Code::Ok);
+    operation.reset();
+    detail::setHookForTesting({});
+    QCOMPARE(resultIn(*journal, id).outcome, Outcome::OriginalDisplaced);
+    const auto report = rig.open()->reconcile();
+    QCOMPARE(report.backups.size(), 1u);
+    QCOMPARE(report.backups[0].state, BackupState::Restored);
+    QCOMPARE(bytesOf(intent.target), kOld);
+    QCOMPARE(entriesIn(rig.media()), (QStringList{"a.jpg", "a.xmp"}));
+}
+
+// The failure and the leftover are two things to say. The finding is about the file.
+void OperationJournalTests::leftoverOfAFailedReplaceIsDescribed() {
+    Rig rig;
+    const auto journal = rig.open();
+    auto operation = beginOne(*journal, Kind::SidecarWrite);
+    const OperationId id = operation->id();
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QVERIFY(operation->recordIntents({intent}).code == Code::Ok && writeBytes(intent.partialPath, kNew) && operation->sealPreimage(0).code == Code::Ok);
+    QVERIFY(writeBytes(intent.backupPath, kOld));
+    QCOMPARE(operation->recordOutcomes({{0, Outcome::Failed, {}, {}, {}, 0, "Windows error 1175"}}).code, Code::Ok);
+    QCOMPARE(operation->setState(State::Failed).code, Code::Ok);
+    operation.reset();
+    const auto report = rig.open()->reconcile();
+    QCOMPARE(report.backups.size(), 1u);
+    QCOMPARE(report.backups[0].state, BackupState::TargetOccupied);
+    QVERIFY2(report.backups[0].message.contains(".~gb0000000b.tmp"), qPrintable(report.backups[0].message));
+    QCOMPARE(resultIn(*journal, id).message, QString("Windows error 1175"));
+}
+
+// A journal that has seen a record before reads only what was added. It must say the same as one that reads all of it.
+void OperationJournalTests::readingOnlyTheNewPartChangesNothing() {
+    Rig rig;
+    const auto writer = rig.open(), reader = rig.open();
+    OperationHeader header;
+    header.itemCount = 4;
+    auto operation = writer->begin(header, nullptr);
+    const OperationId id = operation->id();
+    const auto same = [&](std::size_t recorded) {
+        const auto fresh = rig.open();
+        Status a, b;
+        const auto seen = reader->items(id, 0, 10, &a), all = fresh->items(id, 0, 10, &b);
+        const auto one = reader->list(), other = fresh->list();
+        if (a.code != b.code || seen.size() != recorded || all.size() != recorded || one.size() != 1 || other.size() != 1 || counts(one[0]) != counts(other[0])
+            || one[0].revision != other[0].revision || one[0].updatedMs != other[0].updatedMs || one[0].damaged != other[0].damaged) return false;
+        for (std::size_t i = 0; i < recorded; ++i)
+            if (seen[i].intent.index != all[i].intent.index || seen[i].outcome.has_value() != all[i].outcome.has_value()
+                || (seen[i].outcome && seen[i].outcome->message != all[i].outcome->message)) return false;
+        return true;
+    };
+    const auto intent = [&](quint32 index) { ItemIntent i = plan("trash", rig.media(), *operation); i.index = index; return i; };
+    QVERIFY(same(0));
+    QCOMPARE(operation->recordIntents({intent(3), intent(1)}).code, Code::Ok);    // not in the order of their numbers
+    QVERIFY(same(2));
+    QCOMPARE(operation->recordOutcomes({{1, Outcome::Failed, {}, {}, {}, 0, "one"}}).code, Code::Ok);
+    QVERIFY(same(2));
+    QCOMPARE(operation->recordIntents({intent(0)}).code, Code::Ok);
+    QCOMPARE(operation->recordOutcomes({{3, Outcome::Missing, {}, {}, {}, 0, "three"}}).code, Code::Ok);
+    QVERIFY(same(3));
+    operation.reset();
+    const QByteArray good = bytesOf(rig.onlyRecord());
+    QVERIFY(writeBytes(rig.onlyRecord(), good + "{\"type\":\"outc"));             // a torn last line
+    QVERIFY(same(3));
+    QVERIFY(writeBytes(rig.onlyRecord(), good + "{\"type\":\"outc\n{}\n"));      // damage in the added part
+    QVERIFY(same(3));
+    QVERIFY(reader->list().at(0).damaged);
+}
+
 // The folder was renamed while the photo was at its hidden name, so nothing finds it. The report has to say what to look for.
 void OperationJournalTests::strandedOriginalIsNamed() {
     Rig rig;
@@ -1801,6 +1885,19 @@ void OperationJournalTests::measuringBlocksNobody() {
     QVERIFY(!underLock);
 }
 
+// Another program made the sidecar after it was planned as a new one.
+void OperationJournalTests::sidecarThatAppearedIsNotSealed() {
+    Rig rig;
+    const auto journal = rig.open();
+    auto operation = beginOne(*journal, Kind::SidecarWrite);
+    const ItemIntent intent = plan("new-sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QVERIFY(writeBytes(intent.partialPath, kNew) && writeBytes(intent.target, "someone else's"));
+    QCOMPARE(operation->sealPreimage(0).code, Code::Conflict);
+    QVERIFY(QFile::remove(intent.target));
+    QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+}
+
 void OperationJournalTests::sealingDoesNotSlowDown() {
     Rig rig;
     QVERIFY(rig.crash("trash", "intent"));                                        // interrupted ones stay, so there may be many
@@ -1872,7 +1969,13 @@ void OperationJournalTests::pruningKeepsWhatIsNeeded() {
     QVERIFY(!ids().contains(oldest));
     for (const auto& s : interrupted) QVERIFY(ids().contains(s.id.value));
     QCOMPARE(journal->list(10).size(), 10u);                                      // the newest, and always what needs attention
-    for (const auto& s : interrupted) QVERIFY(std::ranges::any_of(journal->list(1), [&](const auto& other) { return other.id == s.id && other.needsAttention; }));
+    const auto few = journal->list(1);
+    for (const auto& s : interrupted) QVERIFY(std::ranges::any_of(few, [&](const auto& other) { return other.id == s.id && other.needsAttention; }));
+    // A damaged one too, however old: it was finished, and nothing in it is held.
+    const QString record = rig.journalDir() + "/op-" + detail::hex(ids().at(100)) + ".gjl";
+    const quint64 damaged = ids().at(100);
+    QVERIFY(writeBytes(record, bytesOf(record) + "damaged\nmore\n"));
+    QVERIFY(std::ranges::any_of(rig.open()->list(1), [&](const auto& other) { return other.id.value == damaged && other.damaged; }));
     QVERIFY(journal->list().front().createdMs >= journal->list().back().createdMs);
 }
 

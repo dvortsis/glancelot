@@ -241,7 +241,7 @@ Scan scanFile(const QString& path, const Scan* known) {
         scan.goodBytes = at + line.size() + 1;
         ++scan.revision;
     }
-    if (known && scan.health != Health::Good) return scanFile(path);      // damage is never concluded from a shortcut
+    if (known && (scan.health != Health::Good || scan.goodBytes != scan.fileBytes)) return scanFile(path);     // damage is never concluded from a shortcut
     if (scan.fileBytes == 0) scan.health = Health::Empty;
     std::sort(scan.items.begin(), scan.items.end(), [](const ItemState& a, const ItemState& b) { return a.index < b.index; });
     return scan;

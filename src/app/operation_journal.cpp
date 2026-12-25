@@ -629,9 +629,9 @@ std::optional<BackupState> Operation::Private::leftBehind(ItemOutcome& outcome) 
     if (intent == holding.constEnd() || outcome.outcome == Outcome::Unknown || outcome.outcome == Outcome::OriginalDisplaced) return std::nullopt;
     const TargetSnapshot& original = intent->overwritten ? *intent->overwritten : intent->source;
     for (const QString& path : {intent->backupPath, intent->replacedPath}) {
-        if (path.isEmpty() || look(path, original.identity.volume).seen == Seen::Absent) continue;      // unreachable: the next start looks
-        if (outcome.outcome != Outcome::Done && look(original.path, original.identity.volume).seen == Seen::Absent) {
-            outcome.outcome = Outcome::OriginalDisplaced;       // the next start puts it back
+        if (path.isEmpty() || look(path, original.identity.volume).seen == Seen::Absent) continue;
+        if (outcome.outcome != Outcome::Done && look(original.path, original.identity.volume).seen != Seen::Present) {
+            outcome.outcome = Outcome::OriginalDisplaced;       // the next start looks again, and puts it back if it is away
             return std::nullopt;
         }
         return BackupState::TargetOccupied;

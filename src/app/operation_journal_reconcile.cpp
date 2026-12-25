@@ -210,7 +210,8 @@ private:
         const TargetSnapshot& original = intent.overwritten ? *intent.overwritten : intent.source;
 
         Held held = lookForHeld(intent, original, before);
-        if (before && held.what == Held::Kept && held.state == *before && !outcome.message.isEmpty()) held.message = outcome.message;
+        // Why the move back failed is known only from the start that tried it. Any other recorded message is about the item, not the file.
+        if (before == BackupState::RestoreFailed && held.what == Held::Kept && held.state == *before && !outcome.message.isEmpty()) held.message = outcome.message;
         if (held.what == Held::Unreachable) {
             later(item);
             if (before) away_.push_back(finding(intent, original, {Held::Kept, *before, held.path, QStringLiteral("Its folder can't be read right now.")}));
