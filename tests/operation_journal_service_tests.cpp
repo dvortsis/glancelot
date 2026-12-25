@@ -122,6 +122,11 @@ struct Rig {
 #endif
     }
 };
+// A finished copy that was kept under its temporary name is read-only, which alone saves it from every sweep. Without that, only its
+// record does.
+bool isMarked(const QString& path) { return !(QFile::permissions(path) & QFile::WriteOwner); }
+bool clearMark(const QString& path) { return QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner); }
+
 QVariantMap planned(QSignalSpy& spy) { return spy.isEmpty() ? QVariantMap{} : spy.takeFirst().at(1).toMap(); }
 
 // Plans, confirms and waits, and keeps what was reported by file name.
@@ -1012,6 +1017,7 @@ private slots:
             }
             journal::detail::limits().retained = 0;
             copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+            for (const QString& name : entriesIn(to)) if (copy_safety::isTemporaryName(name)) QVERIFY(clearMark(to + "/" + name)); // only the record counts here
             for (int i = 0; i < 2; ++i) {
                 Transfer later(rig); // a folder is swept once per service
                 QVERIFY(later.run({rig.file("other.jpg")}, CopyMoveService::TransferMode::Copy));
@@ -1054,6 +1060,7 @@ private slots:
         QVERIFY(copy_safety::isTemporaryName(name));
         rig.install();
         rig.journal->reconcile();
+        QVERIFY(clearMark(to + "/" + name)); // only the record counts here
         if (folder == "renamed") QVERIFY(QDir().rename(to, rig.temp.filePath("2026")));
         const QString alias = rig.temp.filePath("alias");
         if (folder == "another path") QVERIFY(cstest::makeFolderAlias(to, alias));
@@ -1067,6 +1074,154 @@ private slots:
             QVERIFY(later.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
         }
         QCOMPARE(bytesOf(kept), bytes);
+    }
+    // The same copy, and a later transfer that asks another journal, which knows nothing of it. The file itself says that it is to be kept.
+    void aKeptCopyIsNoLeftoverForAnyJournal_data() {
+        QTest::addColumn<CopyMoveService::TransferMode>("mode");
+        QTest::addColumn<bool>("replacing");
+        QTest::newRow("move") << CopyMoveService::TransferMode::Move << false;
+        QTest::newRow("copy") << CopyMoveService::TransferMode::Copy << false;
+        QTest::newRow("copy that replaces") << CopyMoveService::TransferMode::Copy << true;
+    }
+    void aKeptCopyIsNoLeftoverForAnyJournal() {
+        QFETCH(CopyMoveService::TransferMode, mode);
+        QFETCH(bool, replacing);
+        Rig rig;
+        rig.install();
+        const QStringList files = rig.photos(2);
+        const QByteArray bytes = bytesOf(files.at(0));
+        const QString to = QDir::cleanPath(rig.temp.filePath("to"));
+        {
+            Transfer t(rig);
+            copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+                const bool naming = point == FaultPoint::Place || point == FaultPoint::Replace;
+                if (naming) QFile::remove(files.at(0));
+                return naming || point == FaultPoint::BeforeRename;
+            });
+            if (replacing) {
+                writeBytes(to + "/p000.jpg", kSomebodyElses);
+                QSignalSpy done(&t.service, &CopyMoveService::batchFinished);
+                t.service.enqueueTransfer({files.at(0)}, to, mode, CopyMoveService::CollisionPolicy::Overwrite);
+                QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+                QCOMPARE(done.at(0).at(2).toInt(), 1);
+            } else {
+                QVERIFY(t.run({files.at(0)}, mode));
+                QCOMPARE(t.failed, 1);
+            }
+            copy_safety::setFaultHookForTesting({});
+        }
+        QStringList kept = entriesIn(to);
+        kept.removeAll("p000.jpg");
+        QCOMPARE(kept.size(), 1);
+        QVERIFY(copy_safety::isTemporaryName(kept.at(0)));
+        QVERIFY(!QFile::exists(files.at(0)));
+        const QString path = to + "/" + kept.at(0), leftover = to + "/.~gl0123abcd.tmp";
+        QVERIFY(isMarked(path));
+        writeBytes(leftover, "nobody's");
+        // Another journal: another account, another computer, or a copy of the app with its own settings.
+        const auto other = OperationJournal::open(rig.temp.filePath("other/journal"), nullptr);
+        mutation_journal::install(mutation_journal::adapt(other, rig.temp.filePath("other/journal")));
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        Transfer later(rig);
+        QVERIFY(later.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
+        QVERIFY(!QFile::exists(leftover)); // it did look
+        QCOMPARE(bytesOf(path), bytes);
+        // The person renames it, and may do with it what they like.
+        QVERIFY(copy_safety::renameNoReplace(path, to + "/found.jpg"));
+        QCOMPARE(bytesOf(to + "/found.jpg"), bytes);
+        QVERIFY(clearMark(to + "/found.jpg"));
+        QVERIFY(QFile::remove(to + "/found.jpg"));
+    }
+    // A leftover goes only when both of its own times are a day old. The clock isn't moved for these, the times are.
+    void aLeftoverIsADayOld_data() {
+        QTest::addColumn<int>("created"); // minutes ago
+        QTest::addColumn<int>("changed");
+        QTest::addColumn<bool>("goes");
+        constexpr int day = 24 * 60;
+        QTest::newRow("both older") << day + 10 << day + 10 << true;
+        QTest::newRow("made just now") << 0 << 3 * day << false;
+        QTest::newRow("made almost a day ago") << day - 10 << 3 * day << false;
+        QTest::newRow("changed just now") << 3 * day << 0 << false;
+        QTest::newRow("changed almost a day ago") << 3 * day << day - 10 << false;
+    }
+    void aLeftoverIsADayOld() {
+#ifndef Q_OS_WIN
+        QSKIP("only Windows lets a program set these times; almostADay covers the limit here");
+#else
+        QFETCH(int, created);
+        QFETCH(int, changed);
+        QFETCH(bool, goes);
+        QTemporaryDir temp;
+        const QString path = temp.filePath("sub/.~gl0123abcd.tmp");
+        QVERIFY(QDir().mkpath(temp.filePath("sub")));
+        writeBytes(path, "nobody's");
+        const auto ago = [](int minutes) { // in Windows' unit, 100 ns since 1601
+            LARGE_INTEGER time;
+            time.QuadPart = (QDateTime::currentMSecsSinceEpoch() - minutes * 60000LL + 11644473600000) * 10000;
+            return time;
+        };
+        FILE_BASIC_INFO wanted{}, now{};
+        wanted.CreationTime = ago(created);
+        wanted.ChangeTime = ago(changed);
+        wanted.LastAccessTime = wanted.LastWriteTime = ago(10 * 24 * 60);
+        const HANDLE file = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+                                        FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(file != INVALID_HANDLE_VALUE);
+        const bool set = SetFileInformationByHandle(file, FileBasicInfo, &wanted, sizeof wanted);
+        CloseHandle(file);
+        QVERIFY(set);
+        const HANDLE again = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()), FILE_READ_ATTRIBUTES,
+                                         FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        const bool read = again != INVALID_HANDLE_VALUE && GetFileInformationByHandleEx(again, FileBasicInfo, &now, sizeof now);
+        if (again != INVALID_HANDLE_VALUE) CloseHandle(again);
+        QVERIFY(read);
+        QCOMPARE(now.CreationTime.QuadPart, wanted.CreationTime.QuadPart);
+        QCOMPARE(now.ChangeTime.QuadPart, wanted.ChangeTime.QuadPart);
+        QCOMPARE(copy_safety::removeStaleTemporaries(temp.filePath("sub")), int(goes));
+        QCOMPARE(QFile::exists(path), !goes);
+#endif
+    }
+    void almostADay_data() {
+        QTest::addColumn<int>("minutes");
+        QTest::addColumn<bool>("goes");
+        QTest::newRow("ten minutes short") << 24 * 60 - 10 << false;
+        QTest::newRow("ten minutes over") << 24 * 60 + 10 << true;
+    }
+    void almostADay() {
+        QFETCH(int, minutes);
+        QFETCH(bool, goes);
+        Rig rig;
+        const QString path = rig.file(".~gl0123abcd.tmp");
+        writeBytes(path, "nobody's");
+        copy_safety::sweepClockAheadForTesting = minutes * 60000LL;
+        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        QCOMPARE(copy_safety::removeStaleTemporaries(rig.media()), int(goes));
+        QCOMPARE(QFile::exists(path), !goes);
+    }
+    // "trip." can reach the folder "trip". Nothing is named, replaced or cleaned up through such a path, whoever asks.
+    void aNameThatEndsInADotIsLeftAlone() {
+#ifndef Q_OS_WIN
+        QSKIP("such a name is an ordinary one here");
+#else
+        Rig rig;
+        QVERIFY(QDir().mkpath(rig.file("trip")));
+        const QString leftover = rig.file("trip/.~gl0123abcd.tmp"), partial = rig.file(".~gl4567abcd.tmp");
+        writeBytes(leftover, "nobody's");
+        writeBytes(partial, "new");
+        writeBytes(rig.file("trip/a.xmp"), "old");
+        copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+        const auto back = qScopeGuard([] { copy_safety::sweepClockAheadForTesting = 0; });
+        QCOMPARE(copy_safety::removeStaleTemporaries(rig.file("trip.")), 0);
+        QVERIFY(QFile::exists(leftover));
+        QString error;
+        QVERIFY(!copy_safety::placeNewFile(partial, rig.file("trip./b.xmp"), &error));
+        QVERIFY2(error.contains("ends in a dot or a space"), qPrintable(error));
+        QVERIFY(!copy_safety::replaceFileAtomically(partial, rig.file("trip/a.xmp"), &error, nullptr, rig.file("trip./.~gb0123abcd.tmp")));
+        QVERIFY(QFile::exists(partial));
+        QCOMPARE(entriesIn(rig.file("trip")).size(), 2);
+        QCOMPARE(bytesOf(rig.file("trip/a.xmp")), QByteArray("old"));
+#endif
     }
     // Nobody can keep a copy that is still open from getting its name. On a volume that can't rename an open file it is closed first, and then
     // another program, such as a virus scanner, may have it open and not let it be renamed or removed.
@@ -1575,6 +1730,11 @@ private slots:
         QCOMPARE(entriesIn(t.to), (QStringList{"p000 (2).jpg", "p000.jpg"}));
         QCOMPARE(bytesOf(t.to + "/p000 (2).jpg"), bytes);
         QCOMPARE(bytesOf(t.to + "/p000.jpg"), QByteArray("somebody else's"));
+        // Its record says where it is now.
+        bool named = false;
+        for (const Recorded& r : read(*rig.journal))
+            for (const auto& item : r.items) named = named || item.intent.target == t.to + "/p000 (2).jpg";
+        QVERIFY(named);
     }
     void overwriteIsStillRefused() {
         Rig rig;

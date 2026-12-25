@@ -149,7 +149,7 @@ Item {
         const folder = folderOf(destination || "")
         // An unfinished copy has a temporary name, which nobody would look for in the folder.
         const unfinished = error.match(/\.~gl[0-9a-f]{8}\.tmp/)
-        const place = unfinished ? folder + (folder.includes("\\") ? "\\" : "/") + unfinished[0] : folder
+        const place = unfinished ? folder + (/[\\/]$/.test(folder) ? "" : folder.includes("\\") ? "\\" : "/") + unfinished[0] : folder
         if (error.startsWith("SourceUnknown"))
             return qsTr("The original couldn't be checked after copying. The copy is in “%1”. Check the original before you delete anything.").arg(folder)
         if (error.startsWith("CopyUnconfirmed") && unfinished)

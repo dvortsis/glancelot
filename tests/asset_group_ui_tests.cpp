@@ -650,6 +650,21 @@ private slots:
         QVERIFY2(shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text), qPrintable(shown));
         QCOMPARE(shown.contains("still where they were"), whereTheyWere);
     }
+    // The folder of a file in the root of a drive ends in a separator already.
+    void theRootOfADriveHasOneSeparator() {
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+#ifdef Q_OS_WIN
+        const QString target = "Q:/a.jpg", shown = "“Q:\\.~gl0123abcd.tmp”";
+#else
+        const QString target = "/a.jpg", shown = "“/.~gl0123abcd.tmp”";
+#endif
+        QVariant text;
+        QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, text),
+                                          Q_ARG(QVariant, "CopyLeft: x It is .~gl0123abcd.tmp."), Q_ARG(QVariant, target)));
+        QVERIFY2(text.toString().contains(shown), qPrintable(text.toString()));
+    }
     // Items that Cancel left unstarted count as not copied, in the title as in the line below it.
     void aCancelCountsWhatNeverStarted_data() {
         QTest::addColumn<bool>("warningOnly");

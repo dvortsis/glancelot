@@ -367,7 +367,11 @@ private:
                 const bool placed = target.seen == Seen::Present && extraName(intent.partialPath, partial, intent.target, target);
                 if (!placed && source.seen == Seen::Unreachable) return tryLater();
                 // Without its source a partial copy may be all that is left of the file, so it stays.
-                if (!placed && !untouched(intent.source, source)) return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
+                // Marked, so that a sweep that asks another journal leaves it alone too.
+                if (!placed && !untouched(intent.source, source)) {
+                    if (partial.now.kind == TargetKind::File && !partial.now.link) copy_safety::makeReadOnly(intent.partialPath);
+                    return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
+                }
                 if (!removePartial(intent, partial)) return tryLater();
                 if (!placed) return notStarted();
             }

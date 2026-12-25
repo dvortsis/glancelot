@@ -67,6 +67,10 @@ bool renameNoReplace(const QString& from, const QString& to, int* osError = null
 // Gives the finished file `partial` the name `target`, durably, and never replaces what has that name: false then, and `partial` stays.
 bool placeNewFile(const QString& partial, const QString& target, QString* error = nullptr);
 
+// Makes a file read-only. Best effort. A copy takes this over from its original. On a file with a temporary name it means that this is a
+// copy to be kept: it may be all that is left of a file, and no sweep removes it.
+void makeReadOnly(const QString& path);
+
 // How long a finished copy waits for a program, such as a virus scanner, that has it open and doesn't let it be renamed or removed.
 // Worker threads only. Tests shorten it.
 inline std::atomic<int> patienceMs{2000};
@@ -77,7 +81,7 @@ bool createNewFolder(const QString& path);
 using Unnamed = std::function<QStringList(const QStringList& files, const std::stop_token& stop)>;
 // Removes leftover temporaries (isTemporaryName) in `directory` that are older than 24 hours, e.g. after a crash. Another window may
 // be writing a younger one. The age is that of the file itself, by its creation and change times: its modified time is the
-// original's. One whose age can't be told stays. Never touches any other file. Returns how many it removed. `unnamed` is asked
+// original's. One whose age can't be told stays, and so does a read-only one (makeReadOnly). Never touches any other file. Returns how many it removed. `unnamed` is asked
 // only when there is something to remove, and answers which of these files may go: a record of the operation journal may name one.
 // What made it a leftover is checked again on the open file right before it goes. `stop` is looked at before every file and record.
 // CopyMoveService asks for this once per folder and session, after a transfer and on a thread of its own, since a folder with many

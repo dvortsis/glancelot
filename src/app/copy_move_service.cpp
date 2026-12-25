@@ -439,6 +439,12 @@ public:
     QFile& file() { return file_; }
     const QString& path() const { return path_; }
     void release() { released_ = true; }
+    // The finished copy got no name of its own, and it may be the only one left. It keeps this one, marked so that no sweep takes it for a
+    // leftover, whichever journal that sweep asks. Not before the last try to name it: a read-only file can't be flushed after that.
+    void keepUnnamed() {
+        makeReadOnly(path_);
+        release();
+    }
     // Gives the finished copy its name, as placeNew does. While it is open, nobody else can keep it from being renamed.
     bool place(const QString& target, bool durable, const std::atomic<bool>* cancelled = nullptr);
     // What the copy was right after it got its name, if it was still open then.
@@ -816,8 +822,10 @@ bool isTaken(const QString& path) {
 #endif
 }
 
-// Makes the copy of a read-only file read-only too. Best effort.
+} // namespace
+
 void makeReadOnly(const QString& copy) {
+    if (name_guard::ambiguous({copy})) return;
 #ifdef Q_OS_WIN
     const std::wstring to = winPath(copy);
     const DWORD now = GetFileAttributesW(to.c_str());
@@ -828,6 +836,8 @@ void makeReadOnly(const QString& copy) {
     if (::stat(to.constData(), &now) == 0) ::chmod(to.constData(), now.st_mode & 07777 & ~mode_t(S_IWUSR | S_IWGRP | S_IWOTH));
 #endif
 }
+
+namespace {
 
 #ifdef Q_OS_WIN
 // Makes a file's new name safe on the device. The flush of its contents came before it had that name.
@@ -843,6 +853,7 @@ void syncName(const QString& path) {
 // Gives a finished copy its name, and never replaces anything that has it. `durable` makes the new name safe on the device, before a
 // move removes the original. False when the name is taken, and on any other error; the copy still has its temporary name then.
 bool giveName(const QString& partial, const QString& target, bool durable, const std::atomic<bool>* cancelled) {
+    if (name_guard::ambiguous({partial, target})) return false;
 #ifdef Q_OS_WIN
     const std::wstring from = winPath(partial), to = winPath(target);
     if (!patiently([&] { return MoveFileExW(from.c_str(), to.c_str(), durable ? MOVEFILE_WRITE_THROUGH : 0) ? ERROR_SUCCESS : GetLastError(); }, cancelled)) return false;
@@ -921,6 +932,10 @@ FileIdentityMatch compareFileIdentity(const QString& pathA, const QString& pathB
 Presence presenceOf(const QString& path) { return presenceIn(path, {}); }
 
 bool placeNewFile(const QString& partial, const QString& target, QString* error) {
+    if (const QString why = name_guard::refusal({partial, target}); !why.isEmpty()) {
+        if (error) *error = why;
+        return false;
+    }
     if (!injectFault(FaultPoint::Replace, target, 0) && placeNew(partial, target, true)) {
         syncFolder(QFileInfo(target).absolutePath());
         return true;
@@ -1010,7 +1025,7 @@ HoldResult holdAndReplace(const QString& replacement, const QString& target, con
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error,
                            bool* originalDisplaced, const QString& chosenBackup) {
     if (originalDisplaced) *originalDisplaced = false;
-    if (const QString why = name_guard::refusal({replacementPath, targetPath}); !why.isEmpty()) { if (error) *error = why; return false; }
+    if (const QString why = name_guard::refusal({replacementPath, targetPath, chosenBackup}); !why.isEmpty()) { if (error) *error = why; return false; }
     if (injectFault(FaultPoint::Replace, targetPath, 0)) {
         if (error) *error = QStringLiteral("injected replace failure");
         return false;
@@ -1196,7 +1211,8 @@ std::optional<FileState> oldTemporary(const QString& path) {
     const bool old = isOld(state);
     if (file >= 0) ::close(file);
 #endif
-    return old ? std::optional(state) : std::nullopt;
+    // A read-only one is a finished copy that is being kept, see TemporaryCopy::keepUnnamed.
+    return old && !state.readOnly ? std::optional(state) : std::nullopt;
 }
 // Removes a leftover only while everything that made it one is still true: `path` is the very file that was looked at, unchanged and as
 // old, no transfer of this process uses it, and no other window has it open for writing. When in doubt it stays.
@@ -1229,6 +1245,7 @@ bool removeLeftover(const QString& path, const FileState& seen) {
 
 int removeStaleTemporaries(const QString& directory, const Unnamed& unnamed, std::stop_token stop) {
     QStringList old;
+    if (name_guard::ambiguous({directory})) return 0;
     QHash<QString, FileState> seen;
     for (QDirIterator files(directory, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot); !stop.stop_requested() && files.hasNext();) {
         const QFileInfo entry = files.nextFileInfo();
@@ -2261,8 +2278,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                             if (!placed) destPath = first;
                         }
                     }
-                    temporary->release();
-                    if (!placed) {
+                    if (placed) temporary->release();
+                    else {
+                        temporary->keepUnnamed();
                         const QString message = QStringLiteral("CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed. The copy is %1.").arg(QDir::toNativeSeparators(temporary->path()));
                         settle(journal::Outcome::Unknown, message); // keeps the record, and with it the name: the sweep leaves a recorded file alone
                         return fail(message);
@@ -2314,7 +2332,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         QString failure;
                         keptAs = resolveCollision(destPath, CollisionPolicy::RenameBoth, failure);
                         if (keptAs.isEmpty() || !copy_safety::renameNoReplace(writePath, keptAs)) keptAs = writePath;
-                        temporary->release();
+                        if (keptAs == writePath) temporary->keepUnnamed();
+                        else temporary->release();
                     }
                     temporary->discard();
                     ++failedCount;
