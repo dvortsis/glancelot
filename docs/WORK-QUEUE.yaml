@@ -1275,13 +1275,13 @@ tasks:
   - id: A2
     title: META-ROLES core (F042 core)
     owner: lead
-    state: "implementing"
+    state: "done"
     depends: ["A1", "PHASE2-CONTRACTS"]
     brief_notes: "See R3-N9 in docs/verification/PHASE2-CONTRACTS-REVIEW-R3.md."
     requirements: ["NAV-06"]
     outcome: "docs/contracts/META-ROLES.md: lazy metadata fill for the visible window; captured and dimensions sorts shared by next and previous, filmstrip and grid; no per-delegate reads."
     acceptance: "The contract's 'Acceptance tests A2 must pass' in tests/meta_roles_tests.cpp and tests/meta_roles_ui_tests.cpp, and R3-N9; fresh review and a full gate"
-    state_note: "A1 is on main since December 23, 2026. Starts after A1-FOLLOWUP and B1-FOLLOWUP, which edit ui/PhotoGrid.qml, where it needs that file. Decisions of December 24 and 25: docs/decisions/2026-12-25-lead-build-decisions.md."
+    state_note: "Landed with integration batch 15 (PR 117). Reviews: docs/verification/A2-REVIEW-R2.md and A2-REVIEW-R3.md. The follow-ups go into a row of their own."
     branch: "claude/a2"
     pr: 105
     stacked: "PRs 101 (claude/a2), 104 (claude/a2-ui) and 105 (claude/a2-background) land together"
