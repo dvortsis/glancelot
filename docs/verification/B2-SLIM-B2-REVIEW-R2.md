@@ -43,7 +43,7 @@ Each line is one leftover-like item and one sweep. Tried, on NTFS:
 By reading:
 
 - **Windows:** the file, its times and its attributes are compared on the handle that also removes it. That handle doesn't share writing, so a running copy of any process refuses it, also over a share that enforces sharing modes, and also from an older version, which had its file open for writing too.
-- **Linux:** the comparison is on the descriptor, with `O_NOFOLLOW` and an exclusive `flock`. The name is looked at again right before `unlink`. The moment between the two can't be closed on POSIX; the name is random, so another file getting it there isn't realistic. On a share where `flock` isn't passed on, a copy that was paused for a day could lose its unfinished file. It then fails, and its original stays.
+- **Linux:** the comparison is on the descriptor, with `O_NOFOLLOW` and an exclusive `flock`. The name is looked at again right before `unlink`. The moment between the two can't be closed on POSIX; the name is random, so another file getting it there isn't realistic. An older version takes no `flock`, and some shares may not pass it on. There, a copy that was paused for a day could lose its unfinished file. It then fails, and its original stays.
 - **Records** are read after the listing, and an intent is durable before its file exists. So a later record can't be about a file that was already a day old.
 
 ## The thread
@@ -66,7 +66,15 @@ xmove-gonenoname 65, rename 15, case 21, folder 12, trash 14, sidecar 35, sideca
 The same with the copy closed before its rename (RenameOpen fails): xmove-gone 98, xmove-taken 98, copy 54:  250, with problems=0
 ```
 
-Round 1 had six problems in `xmove-gone`; there are none now. With two open records for one copy, reconcile answers "unknown" and keeps the copy when the original is gone, and removes the unfinished copy when the original is there. Nothing was called done that wasn't.
+Round 1 had six problems in `xmove-gone`; there are none now. With two open records for one copy, reconcile answers "unknown" and keeps the copy when the original is gone, and removes the unfinished copy when the original is there.
+
+For the moves to another volume, the copy, the group, the folder and the same-volume move, the probe ran again with a stricter check, and with a foreign file exactly as long as the photo whose name it takes: every file recorded as done must have the photo's own content under its recorded name, and a move's original must be gone.
+
+```
+TOTAL kills=222 with problems=0, Done items checked=198
+TOTAL kills=412 with problems=0, Done items checked=311
+TOTAL kills=196 with problems=0, Done items checked=146    (closed before the rename)
+```
 
 ## Speed
 
@@ -111,6 +119,7 @@ Mutations of the sweep and what is near it, besides those in the first table (`o
 | N6: links and folders are not told apart | none; the listing leaves folders out. A link to a file would go itself, not its target |
 | N7, N8: only the creation time, or only the change time, counts | **none** |
 | N9: one hour is enough | **none** |
+| F3b: the open copy isn't renamed through its handle, but closed first | none. The copy is still opened with the right to delete, which is what keeps other programs out in the row "never"; the handoff's Q5 takes that away too |
 | N10: no stop right before the removal | `closingInTheMiddleOfASweep` and 2 more |
 | N11: backups count as temporaries | `testOverwriteTemporaryNaming` and 5 more |
 | N12: the last copy gets a free name without a record | **none** |
@@ -119,12 +128,20 @@ Mutations of the sweep and what is near it, besides those in the first table (`o
 | N16: cancelling doesn't end the waiting | none |
 | N17: a stopped look at the records answers with what it has | none; the stop is looked at again before each removal |
 
+Round 1 asked for tests, or reasons, for three mutations that survived. All three are caught now:
+
+| Mutation | Tests that failed |
+|---|---|
+| M1: the new name is not flushed before the original goes | `anUnrecordedMoveToAnotherDriveIsVerifiedFirst` |
+| M3: a failure is recorded after its copy went | `aFailureIsRecordedBeforeItsCopyGoes`, `aProgramThatHasTheCopyOpen` |
+| M6: the operation goes on after outcomes were lost | `nothingRunsAfterOutcomesWereLost` |
+
 No fixed sleeps without a reason in the new tests. They clean up after themselves.
 
 ## Not blocking
 
-1. **For the lead, before part 3:** the sweep asks the journal of its own account on its own computer. A folder can be shared with another computer or account, whose journal isn't asked. The contract and the handoff should say so. One cheap way to mark a kept copy for everyone: make it read-only when it can't get a name. The sweep already leaves read-only files alone on Windows; Linux would need the check.
-2. **Tests for the age limit:** N7, N8 and N9 survive, because every test jumps 25 hours. The behaviour is right (table above). A test with 23 hours, and one with an old creation time and a fresh change time, belong in part 3 or earlier. The same goes for N12.
+1. **For the lead, before part 3 calls `install()`:** the sweep asks only the journal of its own account on its own computer. Tried: a kept copy without a name of its own, recorded in another journal, was removed after 24 hours, as one without any record is. The rule of December 24 says "only when it is sure that nothing points to it", so this needs a decision, or a sentence in the contract and the handoff. It doesn't block this part: no journal is installed yet, and age alone deciding without one was accepted. One cheap way to mark a kept copy for everyone: make it read-only when it can't get a name. The sweep already leaves read-only files alone on Windows; Linux would need the check.
+2. **Tests for the age limit:** N7, N8 and N9 survive, because every test jumps 25 hours. The contract's test list has "a temporary younger than 24 hours survives", so near the edge that line has no test. The behaviour is right (table above). A test with 23 hours, and one with an old creation time and a fresh change time, belong in part 3 or earlier. The same goes for N12.
 3. When the last copy gets a free name after the original is gone, its new intent has no size or identity. A crash right after that is reported as unknown, although the copy is complete. That errs on the safe side.
 4. In the root of a drive, the message shows two separators before the temporary name (`folderOf` already ends in one there). By reading.
 
