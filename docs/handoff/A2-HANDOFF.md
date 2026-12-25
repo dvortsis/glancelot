@@ -258,7 +258,7 @@ The details list still shows the modified time under the order by date taken. A6
 # Part 3: a partial order is finished in the background (`claude/a2-background`)
 
 - **Branch:** `claude/a2-background`, PR 105 with base `main`, so its hosted jobs run the whole stack
-- **Code tip:** `5146883118ea249023b77e8701c5c17aba2eea5d`. The commit after it changes only this file.
+- **Code tip:** `58c35b71300a207c0ec024a1b86b332d77235519`. The commit after it changes only this file.
 - **Exact base:** `b51a5091290447752887a964dad81836304382ae`, the tip of `claude/a2-ui` (part 2), with batches 13 and 14
 
 ### With the PRs that land first
@@ -318,6 +318,7 @@ These merges were only computed, not built or tested.
 | `docs/contracts/META-ROLES.md` | Told to by the lead |
 | `docs/SUPPORTED-CAPABILITIES.md`, `translations/glancelot_en_XA.ts` | One sentence; four messages |
 | `tests/meta_roles_tests.cpp`, `tests/meta_roles_ui_tests.cpp`, `tests/meta_roles_test_support.hpp` | Tests |
+| `tests/failed_open_ui_tests.cpp` | One limit in one test, granted by the lead (see "The hosted runs") |
 | `docs/handoff/A2-HANDOFF.md` | This file |
 
 Shared header: `include/glancelot/navigation.hpp` gains `bool remote{}`, last in `FileMeta`, granted by the lead. No place in the app compares whole `FileMeta` values. `Row`, which has it too, leaves it out of its comparison. The UI skills named in part 2 apply here too.
@@ -466,6 +467,12 @@ Before the last change to the header and its test:
 Only the whole stack was built and tested after `main` with batch 14 was merged, not parts 1 and 2 by themselves.
 
 Two of the new tests were too weak at first, which the mutations showed: the header test had lost its selection, and no listing was waiting when the lock test pressed a key. The table is from the corrected tests. The header test also covers 660 pixels, where the label "Move to Recycle Bin" didn't fit. It does not cover an open filter field, which takes about 230 pixels more: a narrow header can then be too wide, as before.
+
+### The hosted runs
+
+On `cc969991` the full Windows suite passed (102 of 102). On Linux 100 of 101 passed: `failed_open_ui` failed twice in `aChangeThatStaysUnreadableKeepsThePicture`, with "told after 2898 ms" and "2899 ms", where the test wanted 2900.
+
+The app waits 3 s with a coarse `QTimer`, which Qt may end 5 % (150 ms) early, and the re-read takes about 50 ms. This stack changes nothing between the two moments that the test measures, so `main` can fail in the same way. That is read from the code and the two numbers, not reproduced. The limit is now 2500 ms. `failed_open_ui` passes on Windows with it (290.23 s), and the test still fails without the waiting time (108 ms) and with 2 s of it (2076 ms).
 
 ## Measurements
 
