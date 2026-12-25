@@ -1865,8 +1865,8 @@ void OperationJournalTests::stillHeldIsBounded() {
         for (quint32 i = from; i < (std::min)(header.itemCount, from + quint32(kMaxIntentBatch)); ++i) {
             ItemIntent intent;
             intent.index = i; intent.kind = Kind::Copy; intent.source = source;
-            intent.target = rig.file(QStringLiteral("copy%1.jpg").arg(i));
-            intent.partialPath = rig.file(QStringLiteral(".~gl%1.tmp").arg(i, 8, 16, QLatin1Char('0')));
+            intent.target = rig.media() + QStringLiteral("/copy%1.jpg").arg(i);
+            intent.partialPath = rig.media() + QStringLiteral("/.~gl%1.tmp").arg(i, 8, 16, QLatin1Char('0'));
             QVERIFY(writeBytes(intent.partialPath, "part"));
             batch.push_back(intent);
         }
