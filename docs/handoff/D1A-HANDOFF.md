@@ -742,7 +742,28 @@ new tests and rows    Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 142
 ```
 
 - **The other programs were not run again on this PC with the code as it is.** All seven hosted jobs passed on `46439b03`, the last commit with code, `viewer` and `linux-viewer` with the full suite among them. The run itself is listed as cancelled, because it was cancelled when its jobs were done.
-- **Batch 12 is not merged.** It will conflict in `src/worker/main.cpp`: this branch's structure stays, and the message about supported formats gets batch 12's text with ICO.
+
+### After batch 13
+
+Batch 13 at `3b15f713` is merged (`d3cef4eb`). The one conflict was in `src/worker/main.cpp`: this branch's structure stays, and the message about supported formats is batch 13's, with ICO.
+
+**Icons and cursors** (`.ico`, `.cur`) needed nothing else. Both steps choose the picture through `selectFormat()`, which gives the reader the largest one only, and the limits are those of every format that the decoder doesn't scale by itself. New tests in `decode_tier_tests`, each for an icon and a cursor with a large picture between two small ones: two rows in `tiersShowTheSamePicture`, and `aSmallIconIsTheSameInBothSteps` for the usual size, pixel by pixel. All four cases fail if the decoder takes the first picture instead of the largest.
+
+Test output on the merged code (Windows, offscreen, whole programs, performance cores, per-test home):
+
+```
+decode_tier_tests     Totals: 168 passed, 0 failed, 0 skipped, 0 blacklisted, 218980ms
+failed_open_ui_tests  Totals: 94 passed, 0 failed, 0 skipped, 0 blacklisted, 269258ms
+format_tests          Totals: 169 passed, 0 failed, 0 skipped, 0 blacklisted, 25323ms   (with the ICO tests)
+format_fixture_tests  Totals: 192 passed, 0 failed, 0 skipped, 0 blacklisted, 32388ms
+format_gaps_tests     Totals: 100 passed, 0 failed, 0 skipped, 0 blacklisted, 1928ms
+reader_limits_tests   Totals: 72 passed, 0 failed, 0 skipped, 0 blacklisted, 8342ms
+decode_client_tests   Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 17982ms
+fs_watch_tests        Totals: 90 passed, 0 failed, 0 skipped, 0 blacklisted, 128302ms
+cache_tests           Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 10302ms
+```
+
+The hosted jobs have not run on this merge; they run once, on batch 14's head.
 
 ### Failure and cancellation cases covered
 
