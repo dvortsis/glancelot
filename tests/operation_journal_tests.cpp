@@ -883,11 +883,16 @@ void OperationJournalTests::heldFileOnAnAbsentDriveIsReportedOnce() {
     for (int round = 0; round < 2; ++round) {
         detail::setHookForTesting({});
         for (int start = 0; start < 2; ++start) QCOMPARE(rig.open()->reconcile().backups.size(), 1u);
+        const QByteArray before = bytesOf(rig.onlyRecord());
+        std::stop_source stop;
+        detail::setHookForTesting([&](Point p, const QString& path) { if (!away(p, path)) return false; stop.request_stop(); return true; });
+        rig.open()->reconcile(stop.get_token());                                  // cut short, so it can't say it was reported
+        QCOMPARE(bytesOf(rig.onlyRecord()), before);
         detail::setHookForTesting(away);
         const auto gone = rig.open()->reconcile();
         QCOMPARE(gone.backups.size(), 1u);
         QVERIFY(gone.backups[0].message.contains("can't be read"));
-        QCOMPARE(gone.operations.at(0).unreachable, 1u);
+        QVERIFY(gone.operations.empty());                                         // its result is known; only the file is away
         const QByteArray record = bytesOf(rig.onlyRecord());
         const auto still = rig.open()->reconcile();
         QVERIFY(still.backups.empty() && still.operations.empty());
@@ -1835,6 +1840,7 @@ void OperationJournalTests::sealingDoesNotSlowDown() {
     QCOMPARE(journal->dismiss(journal->list().at(0).id).code, Code::Ok);
     detail::limits().journalBytes = 420 * 1024;
     header.itemCount = 4;
+    header.totalPathBytes = 4 * quint64(rig.media().size() + 8);
     operation = journal->begin(header, nullptr);
     QVERIFY(operation && record(0, 4));
     QCOMPARE(operation->sealPreimage(0).code, Code::Ok);                          // the batch needs 256 KiB, the disk has 64 KiB of it
@@ -1894,6 +1900,7 @@ void OperationJournalTests::sizeLimitHolds() {
     const ItemIntent intent = plan("sidecar", rig.media(), *operation);
     QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
     const std::size_t history = journal->list().size();
+    QVERIFY(writeBytes(intent.partialPath, kNew));
     QCOMPARE(operation->sealPreimage(0).code, Code::LimitExceeded);
     QCOMPARE(journal->list().size(), history);                                    // and no history was dropped for it
     QVERIFY(!QFile::exists(intent.preimagePath));
