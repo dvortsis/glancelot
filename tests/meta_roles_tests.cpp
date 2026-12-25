@@ -136,7 +136,7 @@ private slots:
             w.number(0, 4);
             return w.out + packet + QByteArray(64, ' ') + packet;
         };
-        const QByteArray plain = "<x a=\"1\"  />", rated = "<x xmp:Rating=\"5\"/>";
+        const QByteArray rated = "<x xmp:Rating=\"5\"/>", plain = QByteArray("<x a=\"1\"/>").leftJustified(rated.size());
         row("two XMP packets, the rating in the first", directory({{0x0100, 400}, {0x0101, 300}, {0x02BC, 0}, {0x02BC, 1}}, rated), ready, -1, size, 5);
         row("two XMP packets, the rating in the second", directory({{0x0100, 400}, {0x0101, 300}, {0x02BC, 0}, {0x02BC, quint32(plain.size())}}, plain).replace(QByteArray(64, ' ') + plain, rated), ready, -1, size);
         QList<QPair<quint16, quint32>> many(1022, {0x9999, 0});
