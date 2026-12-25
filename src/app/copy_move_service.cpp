@@ -406,7 +406,7 @@ public:
     // Removes the file now. False when it is still there.
     bool discard() {
         file_.close();
-        if (!released_) released_ = QFile::remove(path_) || presenceOf(path_) == Presence::Gone;
+        if (!released_) released_ = !injectFault(FaultPoint::RemovePartial, path_, 0) && (QFile::remove(path_) || presenceOf(path_) == Presence::Gone);
         return released_;
     }
 

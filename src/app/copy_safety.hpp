@@ -86,6 +86,7 @@ enum class FaultPoint {
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
     BeforeOpen,  // before a new (non-Overwrite) copy is started; returning true is ignored (use it to take the name)
     Place,       // before a finished copy takes its (non-Overwrite) name; true makes that fail (use it to take the name)
+    RemovePartial, // before an unfinished copy is removed; true makes that fail (path = the partial's own name)
     BeforeRename, // inside renameNoReplace, right before the system call; true makes the rename fail (use it to take the name,
                   // or to send a same-volume move through the file-by-file copy that another volume needs)
     NoReplaceUnsupported, // Linux only, inside renameNoReplace: true makes the filesystem have no no-replace rename

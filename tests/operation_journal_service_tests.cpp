@@ -693,7 +693,7 @@ private slots:
         Transfer t(rig);
         const QStringList files = rig.photos(70);
         copy_safety::setFaultHookForTesting([](FaultPoint point, const QString& path, qint64) {
-            if (point == FaultPoint::Place && path.endsWith("p063.jpg")) journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
+            if (point == FaultPoint::BeforeRename && path.endsWith("p063.jpg")) journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
             return false;
         });
         QVERIFY(t.run(files, CopyMoveService::TransferMode::Move));
@@ -766,7 +766,8 @@ private slots:
         };
         const auto kinds = [&] {
             QStringList out;
-            for (const auto& item : read(*rig.journal).at(0).items)
+            const auto all = read(*rig.journal);
+            for (const auto& item : all.at(0).items)
                 out << QStringLiteral("%1 %2 %3").arg(int(item.intent.kind)).arg(item.intent.target.mid(t.to.size() + 1)).arg(int(item.outcome->outcome));
             return out;
         };
@@ -811,7 +812,7 @@ private slots:
         Transfer t(rig);
         const QStringList files = rig.photos(5);
         const QString named = t.to + "/.~gl0123abcd.tmp", unnamed = t.to + "/.~gl4567abcd.tmp";
-        const auto both = [&] { return QPair(QFile::exists(named), QFile::exists(unnamed)); };
+        const auto both = [&] { return std::pair(QFile::exists(named), QFile::exists(unnamed)); };
         writeBytes(named, "all that is left of a photo");
         writeBytes(unnamed, "nobody's");
         rig.install();
@@ -841,7 +842,7 @@ private slots:
         QVERIFY(t.service.confirmTransfer(again.value("id").toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth, false));
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
         QVERIFY(QFile::exists(t.to + "/p000.jpg"));
-        QCOMPARE(both(), QPair(true, false));
+        QCOMPARE(both(), std::pair(true, false));
         // A record with an unreadable part might name any of them.
         writeBytes(unnamed, "nobody's");
         const QDir records(rig.journalDir(), "op-*.gjl");
@@ -857,10 +858,10 @@ private slots:
         // So might the records in a folder that can't be opened. Where there never was a folder, only the age counts.
         mutation_journal::install(mutation_journal::adapt(nullptr, rig.journalDir()));
         QVERIFY(t.run({files.at(1)}, CopyMoveService::TransferMode::Copy));
-        QCOMPARE(both(), QPair(true, true));
+        QCOMPARE(both(), std::pair(true, true));
         mutation_journal::install(mutation_journal::adapt(nullptr, rig.temp.filePath("no journal here")));
         QVERIFY(t.run({files.at(3)}, CopyMoveService::TransferMode::Copy));
-        QCOMPARE(both(), QPair(false, false));
+        QCOMPARE(both(), std::pair(false, false));
     }
     // Recorded or not, the original goes only after its copy is complete and on the disk.
     void anUnrecordedMoveToAnotherDriveIsVerifiedFirst() {
@@ -995,6 +996,7 @@ private slots:
         QFETCH(bool, edited);
         QFETCH(bool, simpleVolume);
         Rig rig;
+        rig.install();
         const QString sidecar = rig.file("a.xmp");
         writeBytes(sidecar, "rating=3");
         OperationHeader header;
@@ -1019,9 +1021,8 @@ private slots:
         });
         const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
         QString error;
-        QVERIFY2(copy_safety::replaceFileAtomically(intent.partialPath, sidecar, &error, nullptr, intent.backupPath), qPrintable(error));
-        QCOMPARE(bytesOf(intent.backupPath), QByteArray(edited ? "rating=5" : "rating=3"));
-        QCOMPARE(operation->removeBackup(0).code, edited ? Code::Conflict : Code::Ok);
+        QVERIFY2(mutation_journal::replaceInPlace(*operation, intent, &error), qPrintable(error));
+        QCOMPARE(QFile::exists(intent.backupPath), edited);
         QCOMPARE(operation->recordOutcomes({{0, Outcome::Done, {}, {}, {}, 0, {}}}).code, Code::Ok);
         QCOMPARE(operation->setState(State::Completed).code, Code::Ok);
         operation.reset();
@@ -1033,6 +1034,48 @@ private slots:
             QCOMPARE(bytesOf(intent.backupPath), QByteArray("rating=5"));
             QCOMPARE(report.backups[0].backupPath, intent.backupPath);
         }
+    }
+
+    // The replace fails with the original set aside, and another program saves a file under its name at once. The held original has
+    // exactly the sealed content, so only the failed replace tells that it must stay (review of part one, round 2).
+    void aFailedReplaceKeepsTheHeldOriginal() {
+        Rig rig;
+        rig.install();
+        const QString sidecar = rig.file("a.xmp");
+        writeBytes(sidecar, "rating=3");
+        OperationHeader header;
+        header.kind = Kind::SidecarWrite; header.itemCount = 1; header.totalPathBytes = 2000;
+        auto operation = rig.journal->begin(header, nullptr);
+        QVERIFY(operation);
+        std::error_code failure;
+        ItemIntent intent;
+        intent.kind = Kind::SidecarWrite;
+        intent.source = mutation_journal::snapshotOf(*snapshotTarget(assets::detail::nativePath(sidecar), failure));
+        intent.target = sidecar;
+        intent.partialPath = copy_safety::temporaryPathFor(sidecar);
+        intent.backupPath = copy_safety::backupPathFor(sidecar);
+        intent.preimagePath = operation->preimagePathFor(0);
+        QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+        QVERIFY(writeBytes(intent.partialPath, "rating=4"));
+        QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::RestoreBackup) writeBytes(sidecar, "theirs");
+            return point == FaultPoint::ReplacePartial || point == FaultPoint::RestoreBackup;
+        });
+        const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        bool displaced = false;
+        QString error;
+        QVERIFY(!mutation_journal::replaceInPlace(*operation, intent, &error, &displaced));
+        QVERIFY(displaced);
+        QCOMPARE(bytesOf(intent.backupPath), QByteArray("rating=3"));
+        QCOMPARE(operation->recordOutcomes({{0, Outcome::OriginalDisplaced, {}, {}, {}, 0, error}}).code, Code::Ok);
+        QCOMPARE(operation->setState(State::Failed).code, Code::Ok);
+        operation.reset();
+        const auto report = rig.journal->reconcile();
+        QCOMPARE(bytesOf(sidecar), QByteArray("theirs"));
+        QCOMPARE(bytesOf(intent.backupPath), QByteArray("rating=3"));
+        QCOMPARE(report.backups.size(), 1u);
+        QCOMPARE(report.backups[0].backupPath, intent.backupPath);
     }
 
     // ---- volumes without a file index (test 14) ----

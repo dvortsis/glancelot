@@ -1,4 +1,5 @@
 #include "mutation_journal.hpp"
+#include "copy_safety.hpp"
 #include "operation_journal_internal.hpp"
 #include <QFileInfo>
 #include <QStorageInfo>
@@ -43,6 +44,11 @@ private:
     std::shared_ptr<journal::OperationJournal> journal_;
     QString directory_;
 };
+}
+bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error, bool* originalDisplaced) {
+    if (!copy_safety::replaceFileAtomically(intent.partialPath, intent.target, error, originalDisplaced, intent.backupPath)) return false;
+    (void)operation.removeBackup(intent.index); // a file it leaves is another program's version, which recordOutcomes records as held
+    return true;
 }
 std::shared_ptr<Journal> adapt(std::shared_ptr<journal::OperationJournal> journal, const QString& directory) {
     return std::make_shared<RealJournal>(std::move(journal), directory);

@@ -87,6 +87,11 @@ inline journal::TargetSnapshot snapshotOf(const MutationTarget& target) {
     return {assets::detail::displayPath(target.path), target.kind, target.link, target.identity, qint64(target.bytes), target.modified};
 }
 
+// The replace step of an in-place write, after sealPreimage (contract, protocol step 7). What the replace moved aside goes only after
+// the replace succeeded: after a failure, the held file may be the only copy of the original, whatever has its name by then.
+// Record the item's outcome next, whatever this returns.
+bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error = nullptr, bool* originalDisplaced = nullptr);
+
 // One operation as a service records it. Worker thread only. The order is the contract's: intents are durable before their items
 // run, and outcomes follow, at the latest with the next batch.
 class Recording {
