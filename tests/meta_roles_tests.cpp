@@ -419,6 +419,8 @@ private slots:
         }
         QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
         stuck << QtConcurrent::run([&] { return third.sorted(kCaptured); });
+        Grid grid(third.path, "name"); QVERIFY(grid.settle());
+        grid.model.requestMetadata(0, 5); // photos on screen go first, but not when their drive is dead
         for (int i = 0; i < 6; ++i) gate.allow(elsewhere.path);
         auto good = QtConcurrent::run([&] { return elsewhere.sorted(kCaptured); });
         QTRY_VERIFY_WITH_TIMEOUT(good.isFinished(), kWait); QCOMPARE(good.result(), kByDate);

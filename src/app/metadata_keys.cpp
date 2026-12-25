@@ -320,8 +320,9 @@ public:
         const QString drive = driveOf(path);
         std::unique_lock lock(shared.mutex);
         bool yield = thumbnailRefused.exchange(false);
-        if (window_) ++shared.windows;
-        const auto leave = qScopeGuard([&] { if (window_) --shared.windows; }); // still under the lock
+        bool counted = false; // among the windows that go first. Not while its own drive is dead: that would hold up every other.
+        const auto count = [&](bool now) { if (counted != now) { shared.windows += now ? 1 : -1; counted = now; } };
+        const auto leave = qScopeGuard([&] { count(false); }); // still under the lock
         for (;;) {
             if (stop.stop_requested() || (deadline && Clock::now() >= *deadline)) return false;
             if (std::shared_ptr<detail::IoJobLease> slot; takeOverdue(shared, slot)) {
@@ -331,6 +332,7 @@ public:
                 continue;
             }
             const bool usable = std::count(shared.hung.cbegin(), shared.hung.cend(), drive) < kHungPerDrive;
+            count(window_ && usable);
             if (!yield && (window_ || !shared.windows) && !shared.holder && usable) {
                 if (auto slot = detail::admitIoJob(JobPriority::Metadata, MetaKeys::kMaxReadBytes, path)) {
                     shared.lease = std::move(slot); shared.drive = drive;
