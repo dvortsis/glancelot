@@ -96,6 +96,7 @@ private slots:
         // The partial order. A few at a time, because the photos on screen take some of them.
         const auto partial = [&] { return h.fileGrid.sortPartial() && !h.fileGrid.sortPending() && !h.fileGrid.loading(); };
         QTRY_VERIFY_WITH_TIMEOUT(partial() || (gate.allow(10), false), 15000);
+        QCoreApplication::processEvents(); QVERIFY(notice->isVisible()); // the rest is still being read
         // The user looks at a row far down, with the cursor out of sight.
         const qreal cell = grid->property("cellHeight").toReal();
         grid->setProperty("contentY", grid->property("originY").toReal() + 12 * cell); QCoreApplication::processEvents();

@@ -484,9 +484,13 @@ private slots:
         QCOMPARE(state(grid.model, 5), QString("unavailable")); QCOMPARE(gate.reads(), 5);
         bool partial = true;
         QCOMPARE(folder.sorted(kCaptured, &partial), without); QVERIFY(!partial);
-        std::vector<QString> listed;
-        for (const auto& entry : listDirectory(native(folder.path), kCaptured).entries) listed.push_back(directory_scan::displayPath(entry.path.filename()));
-        QCOMPARE(QStringList(listed.begin(), listed.end()), without);
+        std::vector<FileMeta> meta;
+        sortedImageFiles(native(folder.path), kCaptured, {}, &meta);
+        QCOMPARE(meta.size(), std::size_t(6)); QVERIFY(meta.back().remote && !meta.front().remote);
+        const auto entries = listDirectory(native(folder.path), kCaptured).entries;
+        std::vector<fs::path> listed;
+        for (const auto& entry : entries) listed.push_back(entry.path);
+        QCOMPARE(namesOf(listed), without); QVERIFY(entries.back().meta.remote && !entries.front().meta.remote);
         // Its content comes to this computer, and the next listing has it read.
         QVERIFY(setRemote(p6, false));
         grid.model.refresh(); QTRY_COMPARE_WITH_TIMEOUT(namesOf(grid.model), kByDate, kWait);
@@ -538,6 +542,17 @@ private slots:
         QVERIFY(grid.model.sortPartial());
         IoScheduler::instance().release(photo);
         QTRY_VERIFY_WITH_TIMEOUT(!grid.model.sortPartial() && grid.settled(), kWait); QCOMPARE(namesOf(grid.model), kByDate);
+    }
+    void aStepReadsNothing() {
+        const Folder folder;
+        ReadGate gate;
+        QCOMPARE(folder.sorted(kCaptured), kByDate); QCOMPARE(gate.reads(), 6);
+        folder.add("p7.jpg", day(1));
+        {
+            const SortKeyScope step(folder.path);
+            QCOMPARE(folder.sorted(kCaptured), QStringList(kByDate) << "p7.jpg"); QCOMPARE(gate.reads(), 6); // no place yet
+        }
+        QCOMPARE(folder.sorted(kCaptured), QStringList("p7.jpg") + kByDate); QCOMPARE(gate.reads(), 7);
     }
     void aFileThatComesLaterGetsItsPlace() {
         const Folder folder;
