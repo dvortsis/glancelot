@@ -484,7 +484,7 @@ Rectangle {
         function onModelAboutToBeReset() { grid.forceLayout(); panel.rememberViewport() }
         function onModelReset() {
             panel.arrivalAnchor = null
-            panel.viewportAfterReset = { saved: panel.resetViewport, arriving: fileGrid.arriving }
+            panel.viewportAfterReset = { saved: panel.resetViewport, arriving: fileGrid.arriving || fileGrid.sortPartial }
             Qt.callLater(panel.restoreAfterReset) // in case the view did not take the reset
         }
         // The definitive order of a listing that arrived: same rows, same delegates, same visible item.
@@ -575,6 +575,26 @@ Rectangle {
                         Keys.onLeftPressed: event => { const other = kindRepeater.itemAt(index - 1); if (other) other.forceActiveFocus(Qt.TabFocusReason); event.accepted = true }
                         Keys.onRightPressed: event => { const other = kindRepeater.itemAt(index + 1); if (other) other.forceActiveFocus(Qt.TabFocusReason); event.accepted = true }
                     }
+                }
+            }
+            // META-ROLES: an order that needs every photo's header. Shown and spoken once, and only when it takes a while.
+            Label {
+                id: sortNotice
+                textFormat: Text.PlainText
+                objectName: "gridSorting"
+                readonly property bool sorting: fileGrid.sortPending || fileGrid.sortPartial
+                property bool slow: false
+                onSortingChanged: if (!sorting) slow = false
+                visible: slow && panel.width >= 480
+                text: viewer.sortKey === "dimensions" ? qsTr("Sorting by dimensions…") : qsTr("Sorting by date taken…")
+                color: Theme.muted
+                font.pixelSize: Theme.textSmall
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+                Timer {
+                    interval: 500
+                    running: sortNotice.sorting && !sortNotice.slow
+                    onTriggered: { sortNotice.slow = true; if (panel.visible) sortNotice.Accessible.announce(sortNotice.text) }
                 }
             }
             Label {

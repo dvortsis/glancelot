@@ -71,6 +71,41 @@ private slots:
             QCOMPARE(h.viewer.sortKey(), key); QVERIFY(!button->property("text").toString().isEmpty());
         }
     }
+    void aLongSortSaysSoAndKeepsThePlace() {
+        QTemporaryDir dir;
+        for (int i = 0; i < kPhotos; ++i) {
+            Exif exif; exif.date = QString("2026:03:01 %1:%2:00").arg(23 - i / 60, 2, 10, QChar('0')).arg(59 - i % 60, 2, 10, QChar('0')).toLatin1();
+            QVERIFY(writeFile(photo(dir, i), jpeg(QSize(40, 30), exifSegment(exif))));
+        }
+        ReadGate gate(true, 100, 600000);
+        Harness h; QVERIFY(h.window);
+        h.window->resize(1200, 800); h.window->show();
+        h.viewer.navigateDirectory(dir.path()); h.viewer.trigger("grid");
+        QQuickItem* grid = nullptr; QTRY_VERIFY_WITH_TIMEOUT((grid = named(h.window, "photoGridView")), 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(grid->property("count").toInt(), kPhotos, 15000); QTRY_VERIFY_WITH_TIMEOUT(!h.fileGrid.loading() && !h.viewer.navigating(), 15000);
+        auto* notice = named(h.window, "gridSorting"); QVERIFY(notice); QVERIFY(!notice->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.cursorRow() >= 0, 15000);
+        gate.close();
+        QSignalSpy shown(notice, &QQuickItem::visibleChanged);
+        h.viewer.setSortKey("captured");
+        QCoreApplication::processEvents(); QVERIFY(!notice->isVisible()); // not at once, so that a short one never flashes
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), 15000); QCOMPARE(notice->property("text").toString(), QString("Sorting by date taken…"));
+        gate.allow(120); // the partial order; the photos on screen take some
+        QTRY_VERIFY_WITH_TIMEOUT(h.fileGrid.sortPartial() && !h.fileGrid.sortPending() && !h.fileGrid.loading(), 15000);
+        // The user looks at a row far down, with the cursor out of sight.
+        const qreal cell = grid->property("cellHeight").toReal();
+        grid->setProperty("contentY", grid->property("originY").toReal() + 12 * cell); QCoreApplication::processEvents();
+        const auto columns = qRound(grid->width() / grid->property("cellWidth").toReal());
+        const auto top = [&] { return h.fileGrid.pathAt(qRound((grid->property("contentY").toReal() - grid->property("originY").toReal()) / cell) * columns); };
+        const auto line = [&](const QString& path) { return h.fileGrid.rowOf(path) / columns; };
+        const QString seen = top(), cursor = h.fileGrid.pathAt(h.fileGrid.cursorRow()), open = h.viewer.filePath();
+        QSignalSpy resets(&h.fileGrid, &QAbstractItemModel::modelReset);
+        gate.open();
+        QTRY_VERIFY_WITH_TIMEOUT(!h.fileGrid.sortPartial() && !h.fileGrid.loading(), 15000);
+        QCOMPARE(h.fileGrid.pathAt(0), photo(dir, kPhotos - 1)); QCOMPARE(resets.count(), 0);
+        QCOMPARE(line(top()), line(seen)); QCOMPARE(h.fileGrid.pathAt(h.fileGrid.cursorRow()), cursor); QCOMPARE(h.viewer.filePath(), open);
+        QVERIFY(!notice->isVisible()); QCOMPARE(shown.count(), 2); // shown once
+    }
 };
 
 QTEST_MAIN(MetaRolesUiTests)

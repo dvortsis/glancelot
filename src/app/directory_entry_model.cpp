@@ -77,6 +77,7 @@ struct DirectoryEntryModel::Private {
     glancelot::SortSpec sort;
     bool includeHidden{}, active{}, loading{}, accessible{true}, truncated{}, wanted{};
     bool sortPending{}, sortPartial{};
+    std::unique_ptr<glancelot::SortKeyLease> sortKeys; // while the folder shows in an order that needs them
     quint64 epoch{1}, generation{};
     int inFlight{};
     std::stop_source stop;
@@ -186,6 +187,12 @@ struct DirectoryEntryModel::Private {
         return (!filter.isActive() || filter.matches(row.name)) && (kindWanted < 0 || int(row.kind) == kindWanted);
     }
     void setLoading(bool value) { if (loading != value) { loading = value; emit q->loadingChanged(); } }
+    void holdSortKeys() {
+        const bool wants = active && !directory.isEmpty() && glancelot::detail::needsSortKeys(sort.key);
+        if (wants ? sortKeys && sortKeys->folder() == directoryKey : !sortKeys) return;
+        const auto before = std::move(sortKeys); // until the next one is held
+        if (wants) sortKeys = std::make_unique<glancelot::SortKeyLease>(directory, [this] { refresh(); });
+    }
     void setSortState(bool pending, bool partial) {
         if (sortPending == pending && sortPartial == partial) return;
         sortPending = pending; sortPartial = partial;
@@ -613,6 +620,8 @@ struct DirectoryEntryModel::Private {
         }
         // The definitive order of rows already showing: same rows, so views keep their delegates and position.
         if (arrived && rows.size() == incoming.size()) { reorder(std::move(listing)); return; }
+        // So is the whole order after a partial one, unless files came or went as well.
+        const bool completes = sortPartial && !listing.sortPartial && glancelot::detail::needsSortKeys(sort.key);
         std::vector<int> survivors;
         survivors.reserve(incoming.size());
         for (int i = 0; i < int(rows.size()); ++i) if (listing.index.contains(rows[std::size_t(i)].key)) survivors.push_back(i);
@@ -624,7 +633,9 @@ struct DirectoryEntryModel::Private {
 #ifdef GLANCELOT_FS_WATCH_TESTING
                 publicationStats.mergeScanMs=scanClock.elapsed();
 #endif
-                reset(std::move(listing)); return;
+                if (completes && survivors.size() == rows.size() && rows.size() == incoming.size()) reorder(std::move(listing));
+                else reset(std::move(listing));
+                return;
             }
             last = at;
         }
@@ -795,9 +806,8 @@ void DirectoryEntryModel::setDirectory(const QString& directory) {
     d->abandonScan();
     d->setSortState(false, false);
     d->dropMetadata(); d->setPassState(PassState::None);
-    // Coming back is a new visit, whose first listing goes on with the sort keys that a folder budget left unread.
-    glancelot::resumeSortKeys(d->directory);
     d->directory = directory; d->directoryKey = key;
+    d->holdSortKeys();
     d->accessible = true; d->truncated = false;
     d->release();
     d->selected.clear(); d->anchorKey.clear(); d->cursorKey.clear();
@@ -813,6 +823,7 @@ void DirectoryEntryModel::refresh() { d->refresh(); }
 void DirectoryEntryModel::setActive(bool active) {
     if (active == d->active) return;
     d->active = active;
+    d->holdSortKeys();
     if (active) { d->request(); return; }
     d->abandonScan();
     d->setSortState(false, false);
@@ -824,8 +835,8 @@ void DirectoryEntryModel::setSort(const QString& key, bool descending, quint64 s
     auto next = sortSpec(key, descending);
     next.seed = seed;
     if (next == d->sort) return;
-    if (next.key != d->sort.key) glancelot::resumeSortKeys(d->directory); // asked for anew
     d->sort = next;
+    d->holdSortKeys();
     d->request();
 }
 void DirectoryEntryModel::requestMetadata(int firstRow, int lastRow) {

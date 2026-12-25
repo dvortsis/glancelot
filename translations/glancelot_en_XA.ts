@@ -1953,6 +1953,14 @@
         <source>Glancelot opens %1 files.</source>
         <translation>[Glàñçélõt õpéñs %1 fîlés.]</translation>
     </message>
+    <message>
+        <source>Sorting by dimensions…</source>
+        <translation>[Sõrtîñg bý dîméñsîõñs…]</translation>
+    </message>
+    <message>
+        <source>Sorting by date taken…</source>
+        <translation>[Sõrtîñg bý dàté tàkéñ…]</translation>
+    </message>
 </context>
 <context>
     <name>Rename</name>
@@ -2902,6 +2910,14 @@
     <message>
         <source>%1 and %2</source>
         <translation>[%1 àñd %2]</translation>
+    </message>
+    <message>
+        <source>date taken</source>
+        <translation>[dàté tàkéñ]</translation>
+    </message>
+    <message>
+        <source>dimensions</source>
+        <translation>[dîméñsîõñs]</translation>
     </message>
 </context>
 <context>

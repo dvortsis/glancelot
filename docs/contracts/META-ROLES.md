@@ -1,6 +1,6 @@
 # META-ROLES contract
 
-Status: **frozen** by PHASE2-CONTRACTS. Code references are at `b1d57cd`. Owner: Track A. Implementing packet: A2 (F042 core). Decisions and their alternatives: [2026-11-05-phase2-contracts.md](../decisions/2026-11-05-phase2-contracts.md). Plan: [LEAD-PLAN-2026-10-22.md](../handoff/LEAD-PLAN-2026-10-22.md) section 6.
+Status: **frozen** by PHASE2-CONTRACTS, amended by A2 on lead decisions of 2026-12-24 (see [Amendments](#amendments-2026-12-24)). Code references are at `b1d57cd`. Owner: Track A. Implementing packet: A2 (F042 core). Decisions and their alternatives: [2026-11-05-phase2-contracts.md](../decisions/2026-11-05-phase2-contracts.md). Plan: [LEAD-PLAN-2026-10-22.md](../handoff/LEAD-PLAN-2026-10-22.md) section 6.
 
 ## Purpose
 
@@ -12,7 +12,7 @@ Give the grid, the filmstrip and traversal one source of capture time, oriented 
 | --- | --- |
 | A2 (F042 core) | Implements both paths below. Owns `MetadataKeyCache` and the reader. |
 | A3 (F013 group headers) | Date and rating roles; `metaState` gives the "unknown" group. Calls `requestAllMetadata` while grouping by those values. |
-| A4 (F042 chips, F014 badges) | Rating and dimensions roles, counts over `metaState == "ready"`. Calls `requestAllMetadata` while a chip is on; `metadataPartial` says the counts are incomplete. |
+| A4 (F042 chips, F014 badges) | Rating and dimensions roles, counts over `metaState == "ready"`. Calls `requestAllMetadata` while a chip is on; `metadataPending` says the counts are still growing, `metadataPartial` that some photos could not be read. |
 | A6 (F009 columns), A7 (F008 jump to date) | Roles and sort keys. A7 calls `requestAllMetadata` for a date jump. |
 | C1, C2 (F025) | C2 reads the rating role. C1 installs the sidecar rating overlay and invalidates rows after a write. |
 | C5 (F028 bursts) | `captureTime` role and the captured order. Calls `requestAllMetadata` while bursts are on. |
@@ -20,9 +20,9 @@ Give the grid, the filmstrip and traversal one source of capture time, oriented 
 ## Three paths, deliberately separate
 
 1. **Display path (visible window).** `requestMetadata(firstRow, lastRow)` fills roles for the rows on screen. It is bounded by the window, fenced by generation and never changes order.
-2. **Order path (whole folder).** `captured` and `dimensions` need a key for every image, because next/previous crosses the whole listing. The worker that already lists the folder reads the keys: the grid listing worker and the navigation worker. It is cancellable, admitted at `JobPriority::Metadata` and bounded per file and per folder. The order is published once when the keys are in, as A1 requires. Until then the previous order stays and `sortPending` is true. If the folder budget runs out, the unread files count as missing and go last, and `sortPartial` is true.
+2. **Order path (whole folder).** `captured` and `dimensions` need a key for every image, because next/previous crosses the whole listing. One reader per folder reads the keys on its own thread, and the workers that list the folder, the grid's and navigation's, wait for it. It is cancellable, admitted at `JobPriority::Metadata` and bounded per file; the wait is bounded per folder. The order is published once when the keys are in, as A1 requires. Until then the previous order stays and `sortPending` is true. If the folder budget runs out first, the unread files count as missing and go last, and `sortPartial` is true. The reader then goes on in the background through the whole folder, and the final order is published exactly once, when it is complete.
 
-3. **Key pass (whole folder, no reorder).** `requestAllMetadata()` runs the order path's worker, budget, cancellation and fencing, for features that need every row's value under any sort. Rows become `ready` through the display path's `dataChanged` batching, and the order never changes. A feature calls it only while it is on.
+3. **Key pass (whole folder, no reorder).** `requestAllMetadata()` reads the whole folder in the background, by the background part's rules and with no time or file limit, for features that need every row's value under any sort. `metadataPending` stays true until it is through. Rows become `ready` through the display path's `dataChanged` batching, and the order never changes. A feature calls it only while it is on.
 
 All three share one bounded `MetadataKeyCache`. Rows read for the order arrive with their roles already `ready`, and rows read for display speed up a later sort.
 
@@ -63,7 +63,7 @@ Until A2 lands both keys are unreachable, and they give natural order: `sortKeyN
 +                // META-ROLES (appended; existing values unchanged). Undefined QVariant while unknown.
 +                CaptureTimeRole, PixelWidthRole, PixelHeightRole, RatingRole, MetaStateRole };
 +    Q_PROPERTY(bool sortPending READ sortPending NOTIFY sortStateChanged)   // keys still being read; old order shown
-+    Q_PROPERTY(bool sortPartial READ sortPartial NOTIFY sortStateChanged)   // budget ended; unread files are last
++    Q_PROPERTY(bool sortPartial READ sortPartial NOTIFY sortStateChanged)   // budget ended; unread files are last until the rest is read
 @@
 -    // "name" | "modified" | "size" | "shuffle"; folders stay first ...
 +    // "name" | "modified" | "size" | "shuffle" | "captured" | "dimensions"; folders stay first ...
@@ -139,15 +139,19 @@ MetaKeys readMetaKeys(const QString& path, std::stop_token cancel);
 - `Dimensions`: `dimensionsKnown` first in both directions, then `pixelWidth*pixelHeight` (64-bit), then `pixelWidth`, then natural name.
 - An empty or failing reader makes every key missing, so the result equals ascending natural order in both directions. Shuffle, Name, Modified and Size are unchanged byte for byte.
 - `needMeta` in `sortedImageFiles` (`navigation.cpp:241`) becomes `Modified || Size || Captured || Dimensions`, so the reader receives each file's stat data (size and modified), which it needs as the cache revision. The reader is then called once over the listed files before sorting. Name and Shuffle still skip stat.
-- **One pass per folder and revision.** The grid and navigation workers share a pass: the first spends the budget and records the pass in `MetadataKeyCache` (A2 adds that call), and the other reads the cache only. A new listing's key pass resumes from the cache, so a large folder on slow storage fills in across visits. So their unread sets, and `sortPartial`, agree, and traversal matches the grid even when partial.
+- **One pass per folder and revision.** The grid and navigation workers wait for the same reader and take the same record, so their unread sets, and `sortPartial`, agree, and traversal matches the grid even when partial. The record is separate from `MetadataKeyCache`, which can learn a key in between.
+- **The background part.** It runs while the grid or the controller shows the folder in such an order (`SortKeyLease`). It goes behind everything else: a photo being opened, refused thumbnails, the rows on screen and any folder that somebody waits for. It stops when nobody shows the folder; what was read stays in the cache, and the next visit gets a first order again, made of all that is known by then.
+- **The final order** replaces the partial one in place. The current photo, the selection and the scroll position stay where they are for the user.
+- **Files that come or change meanwhile.** A listing waits up to 50 ms for them. After that a new file is last and a changed one keeps its place, until the background part is through.
+- **A step in the folder that is shown never waits.** It takes the order that is published at that moment, also while a newly chosen order is being read: then that is still the old one.
 - **Arrival (A1).** While a captured or dimensions sort reads its keys, rows stay in the order they arrived. `arriving` (PR 7) and `sortPending` stay true until the keys are in, and the definitive order is published once.
-- **Crossing a folder under these sorts.** There is no previous order to keep, so the landing waits for the pass or its budget, cancellable, with `navigating` showing (PR 3).
+- **Crossing a folder under these sorts.** There is no previous order to keep, so the landing waits for the pass or its budget, at most 4 s, with `navigating` showing (PR 3). Any key press, Next and Previous end the wait: the folder then shows the partial order, and the background part goes on.
 - Capture time orders by the wall-clock value the camera recorded. The offset is shown, never used for ordering.
 
 ## Threading, fencing and bounds
 
 - **GUI thread:** `DirectoryEntryModel` and its role storage. `data()` never reads a file. It returns what is stored for the row, or undefined plus `metaState`.
-- **Workers:** the display path uses a second `QThreadPool` in the model, separate from the listing pool (`kMaxConcurrentListings`, `directory_entry_model.cpp:27`), with at most `IoScheduler::maxConcurrentBackgroundWorkers(directory)` threads and never more than 2. The order path runs inside the existing listing or navigation job. Each file read is admitted through `glancelot::detail::admitIoJob(JobPriority::Metadata, kMaxReadBytes, path)` (`src/app/io_job_lease.hpp`). `tryAdmit` refuses non-foreground work while the background slots are busy, so a worker pass waits for admission with cancellation, and that wait counts against the folder budget. While the grid is visible on storage with two background slots, one stays free for thumbnails.
+- **Workers:** the display path uses a second `QThreadPool` in the model, separate from the listing pool (`kMaxConcurrentListings`, `directory_entry_model.cpp:27`), with at most `IoScheduler::maxConcurrentBackgroundWorkers(directory)` threads and never more than 2. The order path's readers have a pool of their own. A choice of a new order waits for them away from the navigation worker. Each file read is admitted through `glancelot::detail::admitIoJob(JobPriority::Metadata, kMaxReadBytes, path)` (`src/app/io_job_lease.hpp`). `tryAdmit` refuses non-foreground work while the background slots are busy, so a worker pass waits for admission with cancellation, and that wait counts against the folder budget. One header is read at a time in the whole process, so on storage with two background slots one stays free for thumbnails.
 - **Fencing:**
   - each `requestMetadata` call increments `metaGeneration`;
   - `setDirectory`, `setActive(false)`, `setSort`, `setIncludeHidden` and a listing apply all increment it and request a stop;
@@ -156,7 +160,7 @@ MetaKeys readMetaKeys(const QString& path, std::stop_token cancel);
 - **Bounds:**
   - display queue: at most `kMaxMetadataWindow` pending rows, with at most 64 rows per `dataChanged` emission, coalesced on a 16 ms timer so GUI work per tick stays bounded;
   - per-file read: `kMaxReadBytes`;
-  - folder budget for the order path and the key pass: 20,000 image files, or 4 s of read time on any storage that isn't known to be an SSD (network, rotational or unknown), both named constants that only the lead may change;
+  - folder budget for the first order: 20,000 image files or 4 s, waiting included, on every kind of storage, both named constants that only the lead may change. The background part and the key pass have none; they are bounded by the listing cap and the cache;
   - cache: `kMaxEntries`.
 - **Truncated listings:** sorting covers only the listed subset; `truncated` already says so.
 - **Parser trust:** the reader parses untrusted headers in-process on a worker thread, as `MetadataParser::parse` does. F4 must include it as a fuzz target.
@@ -165,10 +169,11 @@ MetaKeys readMetaKeys(const QString& path, std::stop_token cancel);
 
 | Case | Result |
 | --- | --- |
-| Admission refused | The row stays `pending` and is retried on `IoScheduler::admissionAvailable` |
+| Admission refused | The row stays `pending` and is retried by the waiting worker every few milliseconds |
 | Read error, unsupported format, truncated or cyclic metadata | `metaState` is `failed` or `unavailable`; the `*Known` flag stays false; the file sorts last; nothing throws across the worker boundary |
 | Cancel during the order pass | Cooperative through `std::stop_token` between files (a blocked OS read cannot be interrupted, the same limit as listing). No order is published and the old order stays |
-| Folder budget exhausted | Order path: publish with unread files last and `sortPartial = true`. Key pass: unread rows stay unknown and `metadataPartial = true` |
+| Folder budget exhausted | Publish with unread files last and `sortPartial = true`, read the rest in the background, publish once more |
+| Key pass: a file can't be read, or the cache's bound was reached | The row stays unknown or `failed`, and `metadataPartial = true` |
 | File changed during a read | The stale key is discarded |
 | Listing replaced mid-pass | The stale result is dropped by generation |
 | Reader absent (tests, or a core-only build) | Every key is missing, so natural order |
@@ -204,7 +209,9 @@ Generated media only. New `tests/meta_roles_tests.cpp` (core, no display) and `t
 - **Parity across construction sites:** under `captured`, a step that crosses a folder boundary, a lookahead and a folder jump all use the installed reader, with no site falling back to natural order.
 - **Order path:**
   - cancel mid-pass (no publication, old order kept);
-  - folder budget exhausted (`sortPartial`, unread files last);
+  - folder budget exhausted on every kind of storage (`sortPartial`, unread files last), then the final order, published once;
+  - steps go on while a new order is read, and a key press ends the wait for another folder;
+  - the background part yields to a photo being opened and to a folder somebody waits for, and stops when the folder is left;
   - a file changed during the pass (stale key discarded);
   - a listing replaced mid-pass by a newer generation (stale result dropped);
   - admission held busy, then released: the pass waits, then continues, and the wait counts against the budget;
@@ -212,10 +219,9 @@ Generated media only. New `tests/meta_roles_tests.cpp` (core, no display) and `t
 - **Key pass:**
   - `requestAllMetadata` leaves the order unchanged under every sort and fills off-screen rows;
   - scrolling during the pass discards nothing;
-  - a new listing resumes from the cache after a partial pass;
   - a second call in one listing generation starts nothing;
   - `setDirectory` and `setActive(false)` cancel it;
-  - the budget reports `metadataPartial`, and unread rows stay unknown;
+  - it reads past the first order's budget, and a file that can't be read reports `metadataPartial`;
   - a chip filter and a rating group settle once the pass ends.
 - **Display path:**
   - window clamped to 512 rows;
@@ -228,6 +234,16 @@ Generated media only. New `tests/meta_roles_tests.cpp` (core, no display) and `t
   - no `data()` call performs I/O (hook counter stays 0 while delegates scroll).
 - **Overlay:** an installed overlay overrides an embedded rating; a cleared overlay value keeps it; `invalidate` makes the next read see a new sidecar value; a `captured` sort pass doesn't call it, and a display read afterwards shows the sidecar's rating, not the embedded one.
 - **Budget:** 10k generated rows, with `requestMetadata` GUI work per tick under 8 ms (label `budget`).
+
+## Amendments (2026-12-24)
+
+Decided by the lead after a measurement: on an SSD, files that were never opened took about 11 ms each, because the virus scanner looks at them first. 3,000 photos fresh from a card would have taken over half a minute.
+
+1. The 4 s limit holds on every kind of storage, SSDs included.
+2. A partial order is completed in the background and published exactly once more. The 20,000-file limit counts for the first order only.
+3. A step inside a folder never waits. Only landing in another folder may, at most 4 s, and a key press ends it.
+4. `requestAllMetadata` reads the whole folder in the background. `metadataPartial` is left for files that can't be read and for the cache's bound.
+5. The grid says "Sorting by date taken…" when that takes longer than half a second, once.
 
 ## Not covered
 

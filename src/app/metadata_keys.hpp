@@ -5,6 +5,7 @@
 #include <QString>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <stop_token>
 
@@ -58,33 +59,59 @@ struct MetaFile { QString path, key; std::uintmax_t size{}; std::int64_t modifie
 // What is known without I/O: capture date and size, and the rating too if hasRating() says so. Any thread.
 std::optional<MetaKeys> knownMetaKeys(const QString& key, std::uintmax_t size, std::int64_t modified);
 bool hasRating(const MetaKeys& keys); // false: an installed overlay has not been asked for this file yet
-enum class MetaPass { Window, Folder }; // the rows on screen, ahead of everything else, or a whole folder within its budget
+enum class MetaPass { Window, Folder }; // the rows on screen, ahead of everything else, or a whole folder, behind everything else
 // Worker thread. Makes each file known in turn and calls `done` with its key, also for a file that has changed meanwhile and so
-// stays unknown. False if the folder budget ended first.
+// stays unknown. For a folder, false if a file could not be read or its keys have left the bounded cache again.
 bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_token cancel, const std::function<void(const QString& key)>& done);
 
-// The order path. The files of one folder, for the grid's listing worker and the navigation worker alike: the first to ask
-// reads the folder within its budget, the other waits and gets the same answer, also when that is partial.
-// Only the lead may change the two budgets.
-inline constexpr int kFolderKeyFiles = 20000;     // headers read in one pass
-inline constexpr int kSlowFolderKeyMs = 4000;     // one pass on storage that isn't known to be an SSD, waiting included
+// The order path. The files of one folder, for the grid's listing worker and the navigation worker alike. One reader per folder
+// reads them on its own thread; whoever lists waits until the keys are in or the budget ends, and all get the same answer, also
+// when that is partial. Then unread files stay last until the whole folder is read: the order changes once more, never in between.
+// Only the lead may change the budget.
+inline constexpr int kFolderKeyFiles = 20000;     // headers read before the first order shows
+inline constexpr int kFolderKeyMs = 4000;         // and the time that takes at most, waiting included, on any storage
+inline constexpr int kNewFileKeyMs = 50;          // what a listing waits for a file that joins a folder whose order shows already
 bool readSortKeys(const std::vector<std::filesystem::path>& files, std::vector<FileMeta>& meta, std::stop_token cancel);
-// What a pass left unread stays last, in every listing, until this says that the user came back to the folder or asked for
-// the order again. Then the next listing goes on from there with a new budget. A step to the next photo never does.
-void resumeSortKeys(const QString& folder);
-// Installs readSortKeys. Call it on the GUI thread, which IoScheduler needs to belong to, before the first worker runs.
+// GUI thread. Whoever shows a folder in such an order holds one. While there is one, what a partial order left out is read in the
+// background, behind everything else; `complete` is called once, when the whole order is in. Without one the reading stops.
+class SortKeyLease {
+public:
+    SortKeyLease(const QString& folder, std::function<void()> complete);
+    ~SortKeyLease();
+    SortKeyLease(const SortKeyLease&) = delete;
+    SortKeyLease& operator=(const SortKeyLease&) = delete;
+    const QString& folder() const { return folder_; } // its path key
+private:
+    friend struct SortKeyLeases;
+    QString folder_;
+    std::function<void()> complete_;
+    std::shared_ptr<struct FolderPass> pass_;
+};
+// On the navigation worker, around one job. A listing of `stepIn` neither waits nor reads: it takes the order that shows. Landing
+// in any other folder may wait for its budget, and endSortKeyWait() ends that wait with what is known by then.
+class SortKeyScope {
+public:
+    explicit SortKeyScope(const QString& stepIn = {});
+    ~SortKeyScope();
+    SortKeyScope(const SortKeyScope&) = delete;
+    SortKeyScope& operator=(const SortKeyScope&) = delete;
+};
+void endSortKeyWait();                         // any thread; a key was pressed, or the user wants to move on
+bool sortKeysShown(const QString& folder);     // whether listing the folder can take the order that shows
+// Installs readSortKeys, and lets any key press end a wait for a landing. Call it on the GUI thread, which IoScheduler needs to
+// belong to, before the first worker runs.
 void installSortKeyReader();
 
 namespace detail {
 // For tests. Set it only while no worker reads.
 struct MetaReadSeam {
     std::function<void(const QString& path)> beforeRead; // on the worker, before a file is opened
-    int folderFiles{kFolderKeyFiles}, slowFolderMs{kSlowFolderKeyMs};
+    int folderFiles{kFolderKeyFiles}, folderMs{kFolderKeyMs};
     int overdueMs{2000}; // a read that takes this long doesn't hold up the others
 };
 void setMetaReadSeam(MetaReadSeam seam);
 void forgetSortKeys(); // every folder's record
 int windowsWaiting();  // windows that wait for their turn to read
-int listingsWaiting(); // listings that wait for another one's pass
+int listingsWaiting(); // listings that wait for a folder's reader
 }
 }

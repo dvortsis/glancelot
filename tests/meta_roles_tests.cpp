@@ -52,6 +52,11 @@ struct Grid {
     bool settled() const { return !model.loading() && !model.arriving() && !model.sortPending(); }
     bool settle() { return QTest::qWaitFor([&] { return settled(); }, kWait); }
 };
+struct ConfigDir {
+    QByteArray before = qgetenv("GLANCELOT_CONFIG_DIR"); bool had = qEnvironmentVariableIsSet("GLANCELOT_CONFIG_DIR");
+    explicit ConfigDir(const QString& path) { qputenv("GLANCELOT_CONFIG_DIR", path.toUtf8()); }
+    ~ConfigDir() { if (had) qputenv("GLANCELOT_CONFIG_DIR", before); else qunsetenv("GLANCELOT_CONFIG_DIR"); }
+};
 // Background slots in use by something else.
 struct BusySlots {
     QList<quint64> ids;
@@ -287,61 +292,151 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
         bool partial = false;
         auto traversal = QtConcurrent::run([&] { return folder.sorted(kCaptured, &partial); });
-        QTRY_COMPARE_WITH_TIMEOUT(detail::listingsWaiting(), 1, kWait);
-        gate.open();
+        QTRY_COMPARE_WITH_TIMEOUT(detail::listingsWaiting(), 2, kWait);
+        gate.allow(3);
         QTRY_VERIFY_WITH_TIMEOUT(traversal.isFinished(), kWait); QVERIFY(grid.settle());
-        QCOMPARE(gate.reads(), 3);
         const QStringList expected{"p3.jpg", "p2.jpg", "p1.jpg", "p4.jpg", "p5.jpg", "p6.jpg"}; // p4 to p6 were not read
         QCOMPARE(traversal.result(), expected); QCOMPARE(namesOf(grid.model), expected);
         QVERIFY(partial && grid.model.sortPartial());
     }
-    void aPartialPassHoldsUntilTheUserComesBack() {
-        const Folder folder, elsewhere(1);
-        ReadGate gate(true, 2);
+    void aPartialOrderChangesOnceMore() {
+        const Folder folder;
+        ReadGate gate(false, 2);
+        gate.allow(2);
         Grid grid(folder.path); QVERIFY(grid.settle());
         const QStringList partial{"p2.jpg", "p1.jpg", "p3.jpg", "p4.jpg", "p5.jpg", "p6.jpg"};
-        QCOMPARE(namesOf(grid.model), partial); QCOMPARE(gate.reads(), 2);
-        // Something else learns the date of p6. Steps and refreshes still agree with the grid, and read nothing.
+        QCOMPARE(namesOf(grid.model), partial); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait); // p3, in the background
+        // Two more are read, and something else learns the date of p6. Steps and refreshes still agree with the grid.
+        gate.allow(2); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 5, kWait);
         const auto listed = listDirectory(native(folder.path), {});
-        MetaKeys keys = readMetaKeys(folder.dir.filePath("p6.jpg"), {});
+        MetaKeys keys; keys.captureTime = 1; keys.state = MetaState::Ready;
         for (const auto& entry : listed.entries) if (entry.path.filename() == "p6.jpg") MetadataKeyCache::instance().store(directory_scan::keyFor(folder.dir.filePath("p6.jpg")), entry.meta.size, entry.meta.modified, keys);
-        gate.forget();
         Navigator navigator; std::error_code error; navigator.setSort(kCaptured);
         QVERIFY(navigator.open(native(folder.dir.filePath("p2.jpg")), error)); while (navigator.step(1)) {}
         QCOMPARE(namesOf(navigator.snapshot().files), partial); QVERIFY(navigator.sortPartial());
         grid.model.refresh(); QVERIFY(grid.settle());
-        QCOMPARE(namesOf(grid.model), partial); QCOMPARE(gate.reads(), 0);
-        // Leaving and coming back goes on: p6 from the cache, two more reads.
-        grid.model.setDirectory(elsewhere.path); QVERIFY(grid.settle()); gate.forget();
-        grid.model.setDirectory(folder.path); QVERIFY(grid.settle());
-        QCOMPARE(namesOf(grid.model), (QStringList{"p6.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg"})); QCOMPARE(gate.reads(), 2);
-        QVERIFY(grid.model.sortPartial()); // p5 has not been read
-        // So does choosing the order anew.
-        grid.model.setSort("name", false); QVERIFY(grid.settle()); QVERIFY(!grid.model.sortPartial());
-        grid.model.setSort("dimensions", false); QVERIFY(grid.settle());
-        QCOMPARE(gate.reads(), 3); QCOMPARE(namesOf(grid.model), kByName); QVERIFY(!grid.model.sortPartial());
+        QCOMPARE(namesOf(grid.model), partial); QVERIFY(grid.model.sortPartial());
+        grid.model.select(2);
+        QSignalSpy resets(&grid.model, &QAbstractItemModel::modelReset), layouts(&grid.model, &QAbstractItemModel::layoutChanged);
+        gate.open();
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.model.sortPartial() && grid.settled(), kWait);
+        QCOMPARE(namesOf(grid.model), kByDate); QCOMPARE(resets.count(), 0); QCOMPARE(layouts.count(), 1); QCOMPARE(gate.reads(), 5);
+        QCOMPARE(grid.model.pathAt(grid.model.cursorRow()).section('/', -1), QString("p3.jpg")); QCOMPARE(grid.model.selectedCount(), 1);
+        QVERIFY(navigator.step(1)); QCOMPARE(directory_scan::displayPath(navigator.snapshot().current.filename()), QString("p4.jpg")); QCOMPARE(namesOf(navigator.snapshot().files), kByDate); QVERIFY(!navigator.sortPartial());
     }
-    void slowStorageHasATimeBudgetThatWaitingUses() {
+    void theBackgroundStopsWhenNobodyShowsTheFolder() {
+        const Folder folder, elsewhere(1);
+        ReadGate gate(false, 2);
+        gate.allow(2);
+        Grid grid(folder.path); QVERIFY(grid.settle()); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
+        grid.model.setDirectory(elsewhere.path);
+        gate.open(); QVERIFY(grid.settle());
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
+        QCOMPARE(gate.reads(), 4); // p3, which was being read, and the photo elsewhere
+        gate.close(); gate.allow(2); gate.forget();
+        grid.model.setDirectory(folder.path); QVERIFY(grid.settle()); // a first order again, made of the three known and two more
+        QCOMPARE(namesOf(grid.model), (QStringList{"p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg", "p6.jpg"})); QVERIFY(grid.model.sortPartial());
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
+        grid.model.setSort("name", false); QVERIFY(grid.settle()); QVERIFY(!grid.model.sortPartial());
+        gate.open(); QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
+        grid.model.setSort("dimensions", false); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), kByName); QCOMPARE(gate.reads(), 3); QVERIFY(!grid.model.sortPartial());
+    }
+    void theBackgroundMakesWay() {
+        const Folder folder, other;
+        ReadGate gate(false, 2);
+        gate.allow(2);
+        Grid grid(folder.path); QVERIFY(grid.settle()); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
+        const auto photo = allocateIoJobId();
+        QVERIFY(IoScheduler::instance().tryAdmit(photo, JobPriority::Foreground, 1, folder.path)); // a photo is being opened
+        gate.open();
+        QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 1, kWait);
+        gate.forget();
+        QCOMPARE(other.sorted(kCaptured).size(), 6); // somebody waits for this one, so it goes on
+        for (const auto& path : gate.paths()) QVERIFY2(path.startsWith(other.path), qPrintable(path));
+        QVERIFY(grid.model.sortPartial());
+        IoScheduler::instance().release(photo);
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.model.sortPartial() && grid.settled(), kWait); QCOMPARE(namesOf(grid.model), kByDate);
+    }
+    void aFileThatComesLaterGetsItsPlace() {
         const Folder folder;
-        IoScheduler::instance().setPathOverride(folder.path, StorageDeviceType::Network);
+        ReadGate gate(false, 2);
+        gate.allow(2);
+        Grid grid(folder.path); QVERIFY(grid.settle()); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
+        folder.add("p0.jpg", day(1)); folder.add("p1.jpg", day(28)); // new, and changed: p1 keeps the place it had
+        grid.model.refresh(); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), (QStringList{"p2.jpg", "p1.jpg", "p0.jpg", "p3.jpg", "p4.jpg", "p5.jpg", "p6.jpg"}));
+        gate.open(); QTRY_VERIFY_WITH_TIMEOUT(!grid.model.sortPartial() && grid.settled(), kWait);
+        QCOMPARE(namesOf(grid.model), (QStringList{"p0.jpg", "p6.jpg", "p4.jpg", "p3.jpg", "p2.jpg", "p1.jpg", "p5.jpg"}));
+        folder.add("p7.jpg", day(2)); grid.model.refresh(); QVERIFY(grid.settle()); // the whole order shows: read at once
+        QCOMPARE(grid.model.pathAt(1).section('/', -1), QString("p7.jpg")); QVERIFY(!grid.model.sortPartial());
+    }
+    void theBudgetHoldsOnEveryStorage_data() {
+        QTest::addColumn<int>("type");
+        QTest::newRow("SSD") << int(StorageDeviceType::Ssd); QTest::newRow("hard disk") << int(StorageDeviceType::Rotational); QTest::newRow("network") << int(StorageDeviceType::Network);
+    }
+    void theBudgetHoldsOnEveryStorage() {
+        QFETCH(int, type);
+        const Folder folder;
+        IoScheduler::instance().setPathOverride(folder.path, StorageDeviceType(type));
         ReadGate gate(true, kFolderKeyFiles, 150);
-        {
-            const BusySlots busy(folder.path);
-            QVERIFY(!busy.ids.isEmpty());
-            bool partial = false;
-            QCOMPARE(folder.sorted(kCaptured, &partial), kByName); QVERIFY(partial); QCOMPARE(gate.reads(), 0);
-        }
-        IoScheduler::instance().setPathOverride(folder.path, StorageDeviceType::Ssd); // no time budget: the pass waits
-        resumeSortKeys(folder.path);
-        BusySlots busy(folder.path);
-        QElapsedTimer clock; clock.start();
-        auto pass = QtConcurrent::run([&] { return folder.sorted(kCaptured); });
-        QSignalSpy refused(&IoScheduler::instance(), &IoScheduler::admissionThrottled);
-        QTRY_VERIFY_WITH_TIMEOUT(refused.count() > 0 && clock.elapsed() > 300, kWait); // sleep-ok: past the 150 ms that slow storage gets, to show that this storage has no such limit
-        QVERIFY(!pass.isFinished()); QCOMPARE(gate.reads(), 0);
+        BusySlots busy(folder.path); // waiting for a slot uses the time
+        QVERIFY(!busy.ids.isEmpty());
+        Grid grid(folder.path); QVERIFY(grid.settle());
+        QCOMPARE(namesOf(grid.model), kByName); QVERIFY(grid.model.sortPartial()); QCOMPARE(gate.reads(), 0);
         busy.release();
-        QTRY_VERIFY_WITH_TIMEOUT(pass.isFinished(), kWait); QCOMPARE(pass.result(), kByDate);
-        QCOMPARE(IoScheduler::instance().activeJobCount(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.model.sortPartial() && grid.settled(), kWait); QCOMPARE(namesOf(grid.model), kByDate);
+        QCOMPARE(gate.reads(), 6); QTRY_COMPARE_WITH_TIMEOUT(IoScheduler::instance().activeJobCount(), 0, kWait);
+    }
+
+    // ---- Next and previous
+    void stepsGoOnWhileANewOrderIsRead() {
+        const Folder folder;
+        const QTemporaryDir config; const ConfigDir scope(config.path());
+        ReadGate gate(false, 2, 600000);
+        ViewerController viewer; viewer.open(folder.dir.filePath("p1.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.size() == 6, kWait);
+        viewer.setSortKey("captured"); QVERIFY(viewer.status().contains("date taken"));
+        for (int i = 2; i <= 4; ++i) { viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.filePath().endsWith(QString("p%1.jpg").arg(i)), kWait); }
+        QCOMPARE(namesOf(viewer.snapshot().files), kByName); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        gate.allow(2); // the first order: p2, p1, then what is unread
+        const QStringList partial{"p2.jpg", "p1.jpg", "p3.jpg", "p4.jpg", "p5.jpg", "p6.jpg"};
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), partial, kWait); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
+        viewer.next(); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.filePath().endsWith("p5.jpg"), kWait);
+        QCOMPARE(namesOf(viewer.snapshot().files), partial);
+        gate.open(); // and the whole one, with nothing asked for
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), kByDate, kWait);
+        QVERIFY(viewer.filePath().endsWith("p5.jpg")); QCOMPARE(gate.reads(), 6);
+    }
+    void theStatusSaysWhenTheOrderIsWhole() {
+        const Folder folder;
+        const QTemporaryDir config; const ConfigDir scope(config.path());
+        ReadGate gate(false, 2, 600000);
+        ViewerController viewer; viewer.open(folder.dir.filePath("p1.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && !viewer.loading() && viewer.snapshot().files.size() == 6, kWait);
+        viewer.setSortKey("captured"); gate.allow(2);
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.front().filename() == "p2.jpg", kWait);
+        QVERIFY2(viewer.status().startsWith("Sorting by date taken"), qPrintable(viewer.status()));
+        gate.open(); QTRY_VERIFY_WITH_TIMEOUT(viewer.status().startsWith("Sorted by date taken"), kWait);
+    }
+    void aKeyEndsTheWaitForAnotherFolder_data() { QTest::addColumn<bool>("step"); QTest::newRow("a key press") << false; QTest::newRow("next") << true; }
+    void aKeyEndsTheWaitForAnotherFolder() {
+        QFETCH(bool, step);
+        const Folder first(1), folder;
+        const QTemporaryDir config; const ConfigDir scope(config.path());
+        ReadGate gate(true, kFolderKeyFiles, 600000);
+        ViewerController viewer; viewer.setSortKey("captured"); viewer.open(first.dir.filePath("p1.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.size() == 1, kWait);
+        gate.close(); gate.forget();
+        viewer.open(folder.dir.filePath("p1.jpg")); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
+        gate.allow(2); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
+        QVERIFY(viewer.navigating());
+        QKeyEvent key(QEvent::ShortcutOverride, Qt::Key_Escape, Qt::NoModifier);
+        if (step) viewer.next(); else QCoreApplication::sendEvent(&viewer, &key);
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating(), kWait);
+        QCOMPARE(namesOf(viewer.snapshot().files), (QStringList{"p2.jpg", "p1.jpg", "p3.jpg", "p4.jpg", "p5.jpg", "p6.jpg"}));
+        QVERIFY(viewer.filePath().endsWith(step ? "p3.jpg" : "p1.jpg")); QCOMPARE(gate.reads(), 3);
+        gate.open(); QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), kByDate, kWait);
     }
     void oneReadAtATimeLeavesASlotForThumbnails() {
         const Folder folder, other;
@@ -358,7 +453,7 @@ private slots:
     }
     void aHungReadHoldsUpItsOwnFolderOnly() {
         const Folder hung, folder;
-        ReadGate gate(false, kFolderKeyFiles, kSlowFolderKeyMs, 50);
+        ReadGate gate(false, kFolderKeyFiles, kFolderKeyMs, 50);
         for (const auto& each : {hung.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Ssd);
         auto stuck = QtConcurrent::run([&] { return hung.sorted(kCaptured); });
         QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
@@ -372,7 +467,7 @@ private slots:
     }
     void aHungReadDoesNotFollowTheGrid() {
         const Folder hung, folder;
-        ReadGate gate(false, kFolderKeyFiles, kSlowFolderKeyMs, 50);
+        ReadGate gate(false, kFolderKeyFiles, kFolderKeyMs, 50);
         for (const auto& each : {hung.path, folder.path}) IoScheduler::instance().setPathOverride(each, StorageDeviceType::Ssd);
         Grid grid(hung.path, "name"); QVERIFY(grid.settle());
         grid.model.requestMetadata(0, 5); QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait);
@@ -396,7 +491,7 @@ private slots:
         stop.request_stop(); gate.open();
         QTRY_VERIFY_WITH_TIMEOUT(owner.isFinished() && follower.isFinished(), kWait);
         QVERIFY(owner.result().empty()); QCOMPARE(follower.result(), kByDate);
-        QCOMPARE(gate.reads(), 7); // p3 was being read when the owner stopped, so it is read twice
+        QCOMPARE(gate.reads(), 6);
     }
     void aFileThatChangesDuringThePassIsNotUsed() {
         const Folder folder;
@@ -603,17 +698,17 @@ private slots:
         grid.model.requestAllMetadata(); // the second one in a listing
         QVERIFY(!grid.model.metadataPending()); QCOMPARE(gate.reads(), 6);
     }
-    void aKeyPassHasABudgetAndTheNextListingGoesOn() {
+    void aKeyPassReadsTheWholeFolder() {
         const Folder folder;
-        ReadGate gate(true, 4);
+        ReadGate gate(true, 4, 0); // the first order's budget is not the pass's
         Grid grid(folder.path, "name");
         grid.model.requestAllMetadata(); QVERIFY(grid.model.metadataPending()); // before the rows are there
         QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait);
-        QVERIFY(grid.model.metadataPartial()); QCOMPARE(gate.reads(), 4);
-        QCOMPARE(states(grid.model).count("ready"), 4); QCOMPARE(states(grid.model).count("unrequested"), 2);
-        QVERIFY(grid.settle()); grid.model.refresh(); QVERIFY(grid.settle()); QVERIFY(!grid.model.metadataPartial());
-        grid.model.requestAllMetadata(); QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait);
-        QVERIFY(!grid.model.metadataPartial()); QCOMPARE(states(grid.model).count("ready"), 6); QCOMPARE(gate.reads(), 6);
+        QVERIFY(!grid.model.metadataPartial()); QCOMPARE(gate.reads(), 6); QCOMPARE(states(grid.model).count("ready"), 6);
+        // What can't be read is what makes it partial.
+        QVERIFY(grid.settle()); QVERIFY(writeFile(folder.dir.filePath("p7.jpg"), "\xFF\xD8 no photo"));
+        grid.model.refresh(); QVERIFY(grid.settle()); grid.model.requestAllMetadata();
+        QTRY_VERIFY_WITH_TIMEOUT(!grid.model.metadataPending(), kWait); QVERIFY(grid.model.metadataPartial());
     }
     void aKeyPassIncludesFilteredRows() {
         const Folder folder;
