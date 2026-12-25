@@ -617,7 +617,7 @@ private slots:
         QElapsedTimer total; total.start();
         for (int i = 0; i < 100 && total.elapsed() < 40000; ++i) {
             QElapsedTimer clock; clock.start();
-            viewer.next();
+            if (i / 40 % 2) viewer.previous(); else viewer.next(); // to and fro, so that a small folder never ends
             while (viewer.navigating()) {
                 QElapsedTimer turn; turn.start();
                 QCoreApplication::processEvents(QEventLoop::AllEvents);
