@@ -56,6 +56,10 @@ inline std::wstring verbatimForm(const std::wstring& p) {
 inline std::filesystem::path systemPath(const std::filesystem::path& path) { return verbatimForm(path.native()); }
 // Whether an ordinary call, Qt or the shell may reach another file than the one `path` names.
 inline bool ambiguousName(const std::filesystem::path& path) { return hasAmbiguousPart(path.native()); }
+// The same without a copy of an ordinary path: `path` itself, or the other form in `made`.
+inline const std::filesystem::path& systemPath(const std::filesystem::path& path, std::filesystem::path& made) {
+    return ambiguousName(path) ? made = systemPath(path) : path;
+}
 // Only the last name, for the entries of a folder whose own path was looked at already.
 inline bool ambiguousEnd(const std::filesystem::path& path) {
     const auto& text = path.native();
@@ -63,6 +67,7 @@ inline bool ambiguousEnd(const std::filesystem::path& path) {
 }
 #else
 inline const std::filesystem::path& systemPath(const std::filesystem::path& path) { return path; }
+inline const std::filesystem::path& systemPath(const std::filesystem::path& path, std::filesystem::path&) { return path; }
 inline bool ambiguousName(const std::filesystem::path&) { return false; }
 inline bool ambiguousEnd(const std::filesystem::path&) { return false; }
 #endif

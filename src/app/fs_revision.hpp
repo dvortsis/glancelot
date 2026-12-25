@@ -104,7 +104,7 @@ inline Revision probeAsGiven(const std::filesystem::path& path) {
     return result;
 }
 inline Revision probe(const std::filesystem::path& path) {
-    return glancelot::detail::ambiguousName(path)?probeAsGiven(glancelot::detail::systemPath(path)):probeAsGiven(path);
+    std::filesystem::path made;return probeAsGiven(glancelot::detail::systemPath(path,made));
 }
 // Scope membership belongs to the resolved directory, while callers retain the
 // requested alias spelling. Ordinary entries still use the no-follow probe.
