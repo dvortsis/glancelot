@@ -404,13 +404,16 @@ private slots:
     }
     void onlyTheRefreshCommandReadsAgain() {
         const Folder folder;
+        QImage picture(32, 24, QImage::Format_RGB32); picture.fill(Qt::darkCyan); // one that opens
+        QVERIFY(picture.save(folder.dir.filePath("p2.jpg"), "JPEG"));
         const QTemporaryDir config; const ConfigDir scope(config.path());
         ReadGate gate;
         ViewerController viewer; viewer.setSortKey("captured"); viewer.open(folder.dir.filePath("p2.jpg"));
-        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), kByDate, kWait); QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating(), kWait);
+        const QStringList order{"p6.jpg", "p4.jpg", "p3.jpg", "p1.jpg", "p2.jpg", "p5.jpg"};
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), order, kWait); QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady(), kWait);
         gate.forget();
         folder.add("p7.jpg", day(2)); // the watcher sees this one
-        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files).value(0), QString("p7.jpg"), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(namesOf(viewer.snapshot().files), QStringList("p7.jpg") + order, kWait);
         for (const auto& path : gate.paths()) QVERIFY2(path.endsWith("p7.jpg"), qPrintable(path));
         gate.forget();
         viewer.trigger("refresh");
