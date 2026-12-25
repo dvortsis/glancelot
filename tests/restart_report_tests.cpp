@@ -320,6 +320,106 @@ private slots:
         QVERIFY(r.service.unclear().isEmpty());
         QCOMPARE(bytesOf(now), QByteArray("a photo"));
     }
+    void aHeldFileThatWasChangedIsNotPutBack() {
+        Rig rig;
+        const QString held = rig.held("a.jpg");
+        QVERIFY(QFile::remove(rig.file("a.jpg")));
+        Report r(rig);
+        QVERIFY(QFile::remove(held));
+        writeBytes(held, "another file with that name, and longer");
+        QVERIFY(r.check());
+        QCOMPARE(r.only()["state"].toString(), "changed");
+        QCOMPARE(r.only()["canPutBack"].toBool(), false);
+        QCOMPARE(r.answer(r.service.putBack(r.only()["operation"].toString(), 0))["ok"].toBool(), false);
+        QVERIFY(!QFile::exists(rig.file("a.jpg")));
+    }
+    // The photo is on a drive that isn't plugged in now. It stays in the list, nothing removes its record by accident, and it is announced as
+    // soon as the drive is back.
+    void aKeptFileOnADriveThatIsAway() {
+        Rig rig;
+        const QString held = rig.held("a.jpg"), media = QDir::cleanPath(rig.temp.filePath("photos"));
+        const auto unplug = [media] { journal::detail::setHookForTesting([media](Point p, const QString& path) { return p == Point::Look && path.startsWith(media); }); };
+        unplug();
+        {
+            Report r(rig);
+            QVERIFY(r.check());
+            QCOMPARE(r.only()["type"].toString(), "record");
+            QCOMPARE(r.only()["state"].toString(), "away");
+            QCOMPARE(r.only()["path"].toString(), QDir::toNativeSeparators(held));
+            QCOMPARE(r.only()["canTrash"].toBool(), false);
+            const QVariantMap result = r.answer(r.service.discard(r.only()["operation"].toString(), false));
+            QCOMPARE(result["refused"].toString(), "away");
+            QCOMPARE(r.service.kept().size(), 1);
+            r.service.announcementShown();
+            QVERIFY(r.idle());
+        }
+        journal::detail::setHookForTesting({});
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.announced.size(), 1);
+        QCOMPARE(r.only()["type"].toString(), "file");
+    }
+    // Safe mode doesn't check by itself. The list still shows a damaged record, changes nothing, and new operations are recorded.
+    void aDamagedJournalWithoutTheCheck() {
+        Rig rig;
+        writeBytes(rig.file("a.jpg"), "a photo");
+        rig.interrupt(rig.intent(Kind::Move, "a.jpg", "b.jpg"));
+        rig.damage();
+        const QStringList before = entriesIn(rig.journalDir());
+        Report r(rig);
+        QVERIFY(r.refresh());
+        QCOMPARE(r.service.state(), "unchecked");
+        QCOMPARE(r.only()["state"].toString(), "damaged");
+        QCOMPARE(r.announced.size(), 0);
+        QCOMPARE(entriesIn(rig.journalDir()), before);
+        QString why = "not asked";
+        std::thread([&] { why = mutation_journal::cannotRecord(); }).join();
+        QCOMPARE(why, QString());
+    }
+    void aLongListIsCut() {
+        constexpr int kItems = RestartReport::kMaxRows + 5;
+        Rig rig;
+        {
+            const auto journal = OperationJournal::open(rig.journalDir(), nullptr);
+            QVERIFY(journal);
+            OperationHeader header;
+            header.kind = Kind::BatchRename; header.itemCount = kItems; header.totalPathBytes = kItems * 2000;
+            const auto operation = journal->begin(header, nullptr);
+            QVERIFY(operation);
+            std::vector<ItemIntent> batch;
+            for (int n = 0; n < kItems; ++n) {
+                const QString name = QStringLiteral("%1.jpg").arg(n);
+                writeBytes(rig.file(name), "photo " + QByteArray::number(n));
+                ItemIntent i = rig.intent(Kind::BatchRename, name, "new " + name);
+                i.index = quint32(n);
+                i.backupPath = rig.file(QStringLiteral(".tmp_rename_%1").arg(n, 4, 16, QLatin1Char('0')));
+                batch.push_back(i);
+                if (batch.size() < kMaxIntentBatch && n + 1 < kItems) continue;
+                QCOMPARE(operation->recordIntents(batch).code, Code::Ok);
+                for (const ItemIntent& each : batch) {
+                    QVERIFY(QFile::rename(each.source.path, each.backupPath));
+                    writeBytes(each.source.path, "somebody else's");
+                }
+                batch.clear();
+            }
+        }
+        Report r(rig);
+        QVERIFY(r.check());
+        QVERIFY(r.service.kept().size() <= RestartReport::kMaxRows && r.service.kept().size() >= 100);
+        QVERIFY(r.service.more());
+        QCOMPARE(r.announced.size(), 1);
+        for (int n = 0; n < kItems; ++n) QCOMPARE(bytesOf(rig.file(QStringLiteral(".tmp_rename_%1").arg(n, 4, 16, QLatin1Char('0')))), "photo " + QByteArray::number(n));
+    }
+    void namesAndFoldersForTheWindow() {
+        const RestartReport service;
+        const QString folder = QDir::cleanPath(QDir::homePath() + "/photos");
+        QCOMPARE(service.suggestedCopy(QDir::toNativeSeparators(folder + "/a.b.jpg"), "%1 (kept copy)", "Kept").toLocalFile(), folder + "/a.b (kept copy).jpg");
+        QCOMPARE(service.suggestedCopy(folder + "/a", "%1 (kept copy)", "Kept").toLocalFile(), folder + "/a (kept copy)");
+        QCOMPARE(service.suggestedCopy(folder + "/50%2.jpg", "%1 (kept copy)", "Kept").toLocalFile(), folder + "/50%2 (kept copy).jpg");
+        QCOMPARE(service.suggestedCopy({}, "%1 (kept copy)", "Kept").toLocalFile(), QDir::home().filePath("Kept"));
+        QCOMPARE(service.folderUrl(QDir::toNativeSeparators(folder + "/a.jpg")).toLocalFile(), folder);
+        QVERIFY(service.folderUrl({}).isEmpty());
+    }
     void aRecordThatWasNotCheckedIsNotUnclear() {
         Rig rig;
         writeBytes(rig.file("a.jpg"), "a photo");
@@ -347,6 +447,13 @@ private slots:
         QCOMPARE(result["verified"].toBool(), true);
         QCOMPARE(bytesOf(beside.toLocalFile()), QByteArray("rating=3"));
         QCOMPARE(r.service.kept().size(), 1);                               // saving it is no reason to let go of it
+        const QDir folder(rig.journalDir());                                // the kept copy itself was damaged on the disk
+        for (const QString& name : folder.entryList(QDir::Files)) if (bytesOf(folder.filePath(name)) == "rating=3") { QVERIFY(QFile::remove(folder.filePath(name))); writeBytes(folder.filePath(name), "rating=9"); }
+        const QUrl second = QUrl::fromLocalFile(rig.file("second.xmp"));
+        result = r.answer(r.service.saveCopy(operation, 0, second));
+        QCOMPARE(result["ok"].toBool(), true);
+        QCOMPARE(result["verified"].toBool(), false);
+        QCOMPARE(bytesOf(second.toLocalFile()), QByteArray("rating=9"));
         QCOMPARE(r.service.saveCopy(operation, 0, QUrl("https://example.org/a.xmp")), quint64(0));
         result = r.answer(r.service.discard(operation, false));
         QCOMPARE(result["ok"].toBool(), true);
