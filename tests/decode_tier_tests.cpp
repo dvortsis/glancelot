@@ -276,13 +276,24 @@ private slots:
         QTest::newRow("JPEG, size not a multiple of 8")<<QByteArray("jpeg")<<QSize(3997,2999)<<false;
         QTest::newRow("PNG, untagged")<<QByteArray("png")<<QSize(4000,3000)<<false;
         QTest::newRow("PNG, orientation 6, Display P3")<<QByteArray("png")<<QSize(4000,3000)<<true;
+        QTest::newRow("CMYK JPEG")<<QByteArray("cmyk")<<QSize(4000,3000)<<false;
+        QTest::newRow("CMYK JPEG without Adobe's marker")<<QByteArray("cmyk, no marker")<<QSize(3997,2999)<<false;
+        QTest::newRow("grey JPEG")<<QByteArray("grey")<<QSize(3997,2999)<<false;
     }
     void tiersShowTheSamePicture() {
         QFETCH(QByteArray,format);QFETCH(QSize,size);QFETCH(bool,turnedAndTagged);
         QTemporaryDir dir;const auto path=dir.filePath("photo."+QString::fromLatin1(format));
         QImage picture=photo(size);
         if(turnedAndTagged)picture.setColorSpace(QColorSpace::DisplayP3);
+        if(format.startsWith("cmyk"))picture=picture.convertToFormat(QImage::Format_CMYK8888);
+        if(format=="grey")picture=picture.convertToFormat(QImage::Format_Grayscale8);
         QVERIFY(format=="png"?(turnedAndTagged?saveTurnedPng(path,picture):picture.save(path,"PNG",70)):saveTurned(path,picture,turnedAndTagged?QImageIOHandler::TransformationRotate90:QImageIOHandler::TransformationNone));
+
+        if(format=="cmyk, no marker") {
+            QFile file(path);QVERIFY(file.open(QIODevice::ReadOnly));auto bytes=file.readAll();file.close();
+            const auto marker=bytes.indexOf(QByteArray("\xFF\xEE\x00\x0E""Adobe",9));QVERIFY(marker>0);
+            QVERIFY(write(path,bytes.remove(marker,16)));
+        }
 
         const auto full=decodeWith({path}),fit=decodeWith({"--tier","fit","--edge","1024",path});
         QVERIFY2(!full.pixels.isNull(),qPrintable(full.last.value("error").toString()));
@@ -294,12 +305,12 @@ private slots:
         for(const auto& message:{full.probe,full.last,fit.probe,fit.last})
             QCOMPARE(QSize(message["sourceWidth"].toInt(),message["sourceHeight"].toInt()),shown);
         QCOMPARE(QSize(fit.probe["width"].toInt(),fit.probe["height"].toInt()),fit.pixels.size());
-        QCOMPARE(fit.probe.value("scales").toBool(),format=="jpeg");
+        QCOMPARE(fit.probe.value("scales").toBool(),format!="png");
         QCOMPARE(std::max(fit.pixels.width(),fit.pixels.height()),1024); // every pixel that a view of this size shows
         QCOMPARE(fit.pixels.width()<fit.pixels.height(),turnedAndTagged);
         QCOMPARE(fit.last.value("tagged").toBool(),turnedAndTagged);QCOMPARE(fit.last.value("color"),full.last.value("color"));
 
-        for(const auto& pixels:{full.pixels,fit.pixels}) { // the red patch is the first one, and turned clockwise it is on the right
+        if(format!="grey"&&format!="cmyk, no marker")for(const auto& pixels:{full.pixels,fit.pixels}) { // the red patch is the first one, and turned clockwise it is on the right
             const QColor first=pixels.pixelColor(turnedAndTagged?pixels.width()*5/6:pixels.width()/8,turnedAndTagged?pixels.height()/8:pixels.height()/6);
             QVERIFY2(first.red()>200&&first.green()<60&&first.blue()<60,qPrintable(first.name()));
         }
@@ -863,6 +874,130 @@ private slots:
         end();
         QTRY_VERIFY2_WITH_TIMEOUT(bench.done("b.jpg"),qPrintable(bench.viewer->status()),kDeadline);
         QCOMPARE(told,QStringList());QCOMPARE(bench.viewer->photo().pixels.size(),QSize(8192,8192));
+    }
+    void theFullNeverGoesBeforeItsFirstStep_data() {
+        QTest::addColumn<bool>("pinned");
+        QTest::newRow("refused beside a stopped decoder")<<false;QTest::newRow("refused beside a pinned photo")<<true;
+    }
+    // The first step is refused after it has announced its size, and starts again when there is room. By then the full decode of
+    // the first try may be due. If that got the memory, the step would be refused for good. The second step answers late, so that
+    // the order doesn't depend on the PC.
+    void theFullNeverGoesBeforeItsFirstStep() {
+        QFETCH(bool,pinned);
+        Bench bench;auto& ladder=DecodeLadder::instance();ladder.beside=true;ladder.viewEdge=3840;ladder.memoryRetryMs=50;ladder.memoryLimit=40*quint64(DecodeClient::kMaxPixelBytes);
+        const qint64 whole=qint64(9504)*6336*4;                              // no room for this and its first step
+        qsizetype count=-1;QPointer<QProcess> slow;
+        bench.hooks.workerStarted=[&,note=bench.hooks.workerStarted](QProcess* process,const QString& purpose,const QString& file) {
+            note(process,purpose,file);
+            if(count>=0&&purpose=="decode"&&bench.workers.size()==count+2&&!slow){slow=process;process->blockSignals(true);}
+        };
+        const QJsonObject held{{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",bench.control.filePath("never")}}}}}};
+        QJsonObject files{{"a.jpg",held}};if(pinned)files["b.jpg"]=QJsonObject{{"width",800},{"height",600},{"scales",false}};
+        QVERIFY(bench.start(Bench::large({{"width",9504},{"height",6336},{"files",files}})));
+        QStringList told;
+        connect(bench.viewer.get(),&ViewerController::viewCommand,this,[&](const QString& id){if(id.endsWith("-failed"))told<<id+": "+bench.viewer->status();});
+        auto* limit=bench.viewer->findChild<QTimer*>("endingWait");QVERIFY(limit);
+        auto* early=bench.viewer->findChild<QTimer*>("earlyFull");QVERIFY(early);
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.viewer->fileCount()==3&&IoScheduler::instance().admittedBytes()==whole,kDeadline);
+        const QPointer<QProcess> before=bench.workers.last();
+        const auto end=[&]{if(before&&before->signalsBlocked()){before->blockSignals(false);emit before->finished(9,QProcess::CrashExit);}};
+        const auto restore=qScopeGuard(end);
+        ImageCanvas canvas;canvas.setSize({600,400});
+        if(pinned) {
+            QVERIFY(bench.viewer->pinReference());bench.viewer->next();
+            QTRY_VERIFY_WITH_TIMEOUT(bench.shows("b.jpg")&&bench.viewer->imageFinal()&&bench.heldRunning()&&IoScheduler::instance().admittedBytes()==whole,kDeadline);
+            canvas.setPhoto(bench.reference());canvas.actualSize();         // so that a step doesn't stop it
+        } else before->blockSignals(true);
+        ladder.settleMs=600000;                                             // the first try leaves its timer running
+        count=bench.workers.size();
+        bench.viewer->next();
+        if(!pinned) {
+            QTRY_VERIFY_WITH_TIMEOUT(limit->isActive(),kDeadline);QVERIFY(before);
+            end();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(slow,kDeadline);
+        if(early->isActive()) {                                             // now it is due
+            early->setInterval(0);
+            QTRY_VERIFY_WITH_TIMEOUT(bench.workers.size()==count+3&&IoScheduler::instance().admittedBytes()>=whole,kDeadline);
+        }
+        ladder.settleMs=0;
+        slow->blockSignals(false);QMetaObject::invokeMethod(slow,"readyReadStandardOutput");
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->imageReady()||!told.isEmpty(),kDeadline);
+        QCOMPARE(told,QStringList());
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.shows(pinned?"c.jpg":"b.jpg")&&bench.viewer->imageFinal(),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(told,QStringList());QCOMPARE(bench.viewer->photo().pixels.size(),QSize(9504,6336));
+    }
+    // The first step fails, so the whole photo is decoded in its place, and that has to wait: only that, not the step that failed.
+    void aFullInsteadOfAFailedStepWaits() {
+        Bench bench;DecodeLadder::instance().memoryLimit=40*quint64(DecodeClient::kMaxPixelBytes);
+        const auto tier=[](const char* name,const QJsonObject& settings){return QJsonObject{{"tiers",QJsonObject{{name,settings}}}};};
+        QVERIFY(bench.start(Bench::large({{"width",8000},{"height",6000},{"files",QJsonObject{
+            {"a.jpg",tier("full",{{"holdMarker",bench.control.filePath("never")}})},{"b.jpg",tier("fit",{{"dieAt","attached"}})}}}})));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.viewer->fileCount()==3&&IoScheduler::instance().admittedBytes()==qint64(8000)*6000*4,kDeadline);
+        const QPointer<QProcess> before=bench.workers.last();before->blockSignals(true);
+        const auto end=[&]{if(before&&before->signalsBlocked()){before->blockSignals(false);emit before->finished(9,QProcess::CrashExit);}};
+        const auto restore=qScopeGuard(end);
+        auto* limit=bench.viewer->findChild<QTimer*>("endingWait");QVERIFY(limit);
+        const auto count=bench.workers.size();
+        bench.viewer->next();
+        QTRY_VERIFY_WITH_TIMEOUT(limit->isActive(),kDeadline);
+        QCOMPARE(bench.workers.size(),count+2);QVERIFY(before);
+        end();
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.done("b.jpg"),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(bench.workers.size(),count+3);QVERIFY(!bench.arguments.last().contains("--tier"));
+    }
+    // The photo on screen waits for a stopped decoder: first its full detail, then the quiet check that the watcher's late first
+    // look asks for. A pinned photo, and other jobs that end, start nothing in between.
+    void nothingStartsBesideAPhotoThatWaits() {
+        Bench bench;DecodeLadder::instance().memoryLimit=40*quint64(DecodeClient::kMaxPixelBytes);
+        auto& scheduler=IoScheduler::instance();const qint64 whole=qint64(8000)*6000*4;
+        QVERIFY(QDir(bench.media.path()).mkdir("other"));
+        const auto folder=bench.path("other"),photo=folder+"/x.jpg";QVERIFY(write(photo,"generated x"));
+        const auto gate=std::make_shared<Gate>();holdFirstScan(bench.hooks,gate,folder);
+        const auto release=qScopeGuard([&]{gate->release=true;});
+        const QJsonObject held{{"tiers",QJsonObject{{"full",QJsonObject{{"holdMarker",bench.control.filePath("never")}}}}}};
+        QVERIFY(bench.start(Bench::large({{"width",8000},{"height",6000},{"files",QJsonObject{{"a.jpg",held}}}})));
+        QStringList told;
+        connect(bench.viewer.get(),&ViewerController::viewCommand,this,[&](const QString& id){if(id.endsWith("-failed"))told<<id;});
+        const auto turns=[&]{ // everything that is due has run
+            for(int i=0;i<5;++i){bool reached=false;QTimer::singleShot(0,this,[&]{reached=true;});QTRY_VERIFY_WITH_TIMEOUT(reached,kDeadline);}
+        };
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("a.jpg")&&bench.viewer->fileCount()==3&&scheduler.admittedBytes()==whole,kDeadline);
+        QVERIFY(bench.viewer->pinReference());
+        const QPointer<QProcess> before=bench.workers.last();before->blockSignals(true);
+        const auto end=[&]{if(before&&before->signalsBlocked()){before->blockSignals(false);emit before->finished(9,QProcess::CrashExit);}};
+        const auto restore=qScopeGuard(end);
+        auto* limit=bench.viewer->findChild<QTimer*>("endingWait");QVERIFY(limit);
+        const auto count=bench.workers.size();QSignalSpy refused(&scheduler,&IoScheduler::admissionThrottled);
+
+        bench.viewer->open(photo);
+        QTRY_VERIFY_WITH_TIMEOUT(bench.shows("x.jpg")&&refused.count()==1&&!bench.decodeRunning(),kDeadline);
+        QCOMPARE(bench.workers.size(),count+2);QVERIFY(!limit->isActive());
+        emit bench.viewer->displayManager()->referenceChanged();            // the turn of the pinned photo may have come
+        turns();
+        QCOMPARE(bench.held.size(),0);
+
+        QVERIFY(bench.script(Bench::large({{"width",8000},{"height",6000},{"color","lime"},{"files",QJsonObject{{"x.jpg",QJsonObject{{"scales",false}}}}}})));
+        QTRY_VERIFY_WITH_TIMEOUT(gate->entered,kDeadline);gate->release=true;
+        QTRY_VERIFY_WITH_TIMEOUT(limit->isActive()&&!bench.decodeRunning(),kDeadline);
+        QVERIFY(bench.shows("x.jpg")&&!bench.viewer->loading());
+        const auto waiting=bench.workers.size();
+        QSignalSpy room(&scheduler,&IoScheduler::admissionAvailable);
+        const auto other=glancelot::allocateIoJobId();QVERIFY(scheduler.tryAdmit(other,JobPriority::Thumbnail,1<<20,photo));scheduler.release(other);
+        QTRY_VERIFY_WITH_TIMEOUT(room.count()>0,kDeadline);
+        turns();
+        QVERIFY(limit->isActive());QCOMPARE(bench.workers.size(),waiting);
+        ImageCanvas canvas;canvas.setSize({600,400});canvas.setPhoto(bench.reference());canvas.actualSize(); // the user zooms the pinned photo
+        turns();
+        QVERIFY(limit->isActive());QCOMPARE(bench.held.size(),0);
+
+        QVERIFY(before);end();
+        QTRY_VERIFY2_WITH_TIMEOUT(bench.shows("x.jpg")&&bench.viewer->imageFinal(),qPrintable(bench.viewer->status()),kDeadline);
+        QCOMPARE(bench.workers.size(),waiting+1);QCOMPARE(bench.viewer->photo().pixels.size(),QSize(8000,6000));
+        QCOMPARE(centre(*bench.viewer),QColor(Qt::green));QCOMPARE(told,QStringList());
     }
     // The watcher's first look comes while the photo waits, and it is read again, by now a small one that has room. The decoder
     // it waited for ends after that. The old wait must be over, or it would start a second decoder over the running one.

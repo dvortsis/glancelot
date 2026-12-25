@@ -177,6 +177,8 @@ struct ViewerController::Private {
     struct EarlyFull { quint64 generation; glancelot::detail::DecodeClient::Result result; };
     std::optional<EarlyFull> earlyFull;                               // decoded beside its Fit, waiting for its turn
     std::optional<quint64> earlyWanted;                               // the Fit of this generation runs, and its Full may too
+    QTimer earlyTimer{q};                                             // starts that Full
+    void forgetEarly() { earlyTimer.stop();earlyWanted.reset(); }
     QElapsedTimer currentSince;                                       // since the first tier of this generation was asked for
     std::optional<Step> earlyStep;                                    // the turn has come, and it is still being decoded
     bool detailRefused{};                 // the photo on screen is scaled because memory was short, not because it can't be read
@@ -458,6 +460,8 @@ struct ViewerController::Private {
             decodeAwaitingBaseline=false;decodeStartedWithoutBaseline=true;decode(path,generation);
         });
         reloadSettle.setSingleShot(true);
+        earlyTimer.setObjectName("earlyFull");earlyTimer.setSingleShot(true);earlyTimer.setTimerType(Qt::PreciseTimer);
+        QObject::connect(&earlyTimer,&QTimer::timeout,q,[this]{startEarlyFull(path,generation);});
         endingWait.setObjectName("endingWait");endingWait.setSingleShot(true);endingWait.setInterval(kEndingWaitMs);
         QObject::connect(&endingWait,&QTimer::timeout,q,[this]{fail(memoryReason(),false,true,true);});
         QObject::connect(&reloadSettle,&QTimer::timeout,q,[this]{rereadShown();});
@@ -790,7 +794,7 @@ struct ViewerController::Private {
         stopWaiting();
         quietDecode=rereading=false;refinementPending=false;detailRefused=detailRetrying=false;detailRetry.stop();
         if(copyRequest==CopyRequest::Waiting)copyRequest=CopyRequest::Dropped; // moved on: the next status says so
-        earlyFull.reset();earlyStep.reset();earlyWanted.reset();
+        earlyFull.reset();earlyStep.reset();forgetEarly();
         if(fullClient.active())retire(fullClient);
         heldBackoff=heldSaidMemory=false;
         // The next photo goes first. But somebody who compares many photos with a pinned one steps all the time, so a decode
@@ -1399,8 +1403,9 @@ struct ViewerController::Private {
         cancelLookahead();
         if(step!=Step::First) {
             if(takeEarlyFull(file,token,step))return;
-            earlyWanted.reset();
         } else if(shownGeneration!=token||image.isNull())currentSince.start();
+        // What a try before this one left behind would start the whole photo before this Fit has its memory. The probe sets it again.
+        forgetEarly();
         if(step==Step::Refine&&unsettledMs()>0) { // the Fit is on screen; wait to see whether the user stays
             QTimer::singleShot(unsettledMs(),q,[this,file,token]{
                 if(token==generation&&refinementPending&&!decoding())decode(file,token,true,Step::Refine);
@@ -1431,13 +1436,13 @@ struct ViewerController::Private {
         request.tier=key.tier;request.edge=key.sizeBucket;
         const bool scaled=key.sizeBucket>0&&!revisionOnly;
         glancelot::detail::DecodeClient::Handlers handlers;
-        if(scaled)handlers.raiseToFull=[this,file,token](const glancelot::detail::DecodeClient::Probe& photo) {
+        if(scaled)handlers.raiseToFull=[this,token](const glancelot::detail::DecodeClient::Probe& photo) {
             using glancelot::detail::DecodeLadder;
             // A photo that has to be decoded only once is, unless there is memory for the scaled one and none for the whole.
             if(!DecodeLadder::pays(photo))return !photo.scales||photo.size==photo.sourceSize||wholeFits(photo.sourceSize,openAllowance());
             if(DecodeLadder::instance().beside) { // later in any case: the Fit gets its memory and its answer first
                 earlyWanted=token;
-                QTimer::singleShot(unsettledMs(),q,[this,file,token]{startEarlyFull(file,token);});
+                earlyTimer.start(unsettledMs());
             }
             return false;
         };
