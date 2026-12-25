@@ -24,7 +24,7 @@ Windows drops a dot or a space at the end of a name in an ordinary path, so "tri
 | Journal: put back, save a copy, move a held file to the trash | `moveBack`, `saveCopy`, the shell backend | |
 | Show in Explorer, open a terminal | nothing is opened, and the status says why | |
 | Copy file to the clipboard | nothing is put there, even if only one of several paths has such a name | |
-| Export and import of the settings, backup of the settings from the command line | the chosen path | |
+| Export and import of the settings; backup, diff and restore of the settings from the command line | the chosen path | |
 | Screenshot and report options of the command line | the start, with "Invalid output path" | |
 | Browse… in the export dialog | the file dialog starts in its own folder, not in the neighbour | |
 

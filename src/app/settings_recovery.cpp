@@ -200,6 +200,7 @@ ReadResult read(const QString& directory,Options options) {
     auto failed=[&](Code code,QString detail={}){return ReadResult{status(code,options,std::move(detail)),std::nullopt};};
     if(options.cancellation.stop_requested())return failed(Code::Cancelled);
     if(directory.isEmpty()||directory.contains(QChar(0))||!QDir::isAbsolutePath(directory))return failed(Code::Unreadable);
+    if(name_guard::ambiguous({directory}))return failed(Code::Unreadable,name_guard::text());
     std::error_code error;const auto root=native(directory);
     if(fs::symlink_status(root,error).type()!=fs::file_type::directory||error)return failed(Code::Corrupt);
     QSet<QString> names;

@@ -91,6 +91,12 @@ private slots:
         QVERIFY(!(backup.status.code == recovery::Code::Ok));
         QCOMPARE(backup.status.detail, name_guard::text());
         QVERIFY(!pathtest::exists(odd + "/backup") && !pathtest::exists(plain + "/backup"));
+        // Comparing with a backup and restoring one read it through the same step, here with a good one in the neighbour.
+        QCOMPARE(int(recovery::captureBackup({settingsDirectory()}, plain + "/backup").status.code), int(recovery::Code::Ok));
+        QCOMPARE(int(recovery::preview({settingsDirectory()}, plain + "/backup").status.code), int(recovery::Code::Ok));
+        const auto preview = recovery::preview({settingsDirectory()}, odd + "/backup");
+        QCOMPARE(int(preview.status.code), int(recovery::Code::Unreadable));
+        QCOMPARE(preview.status.detail, name_guard::text());
     }
     void commandLine_data() { refused_data(); }
     void commandLine() {
