@@ -8,7 +8,7 @@
 
 ## Notes (not blocking)
 
-1. **Low: a call through a damaged function pointer no longer leaves a crash file.** Control Flow Guard ends the process at once with `0xC0000409`, before the crash handler runs. Before this change it was an access violation, which is recorded. The shipped programs lose the file and the log line for this one kind of crash. That comes with the protection. The `diagnostics` test doesn't show it, because its own program is built without the protections. `docs/DIAGNOSTICS.md`, "When there is none", covers it only as "some faults, such as a damaged heap". Suggestion: name it there. The handoff doesn't mention it.
+1. **Low: a call through a damaged function pointer no longer leaves a crash file.** Control Flow Guard ends the process at once with `0xC0000409`, before the crash handler runs. Before this change, a call to a null pointer or to an address in data was an access violation, which is recorded. The shipped programs lose the file and the log line for this one kind of crash. That comes with the protection. The `diagnostics` test doesn't show it, because its own program is built without the protections. `docs/DIAGNOSTICS.md`, "When there is none", covers it only as "some faults, such as a damaged heap". Suggestion: name it there. The handoff doesn't mention it.
 2. **Low: the file check alone can miss one unprotected library.** With `glancelot_platform` (13 files) built without `/GS` and `/guard:cf`, the check of the files passes. Only `--compile-commands` reports it. So the hosted Windows job (Visual Studio generator) and `--folder` can't see this; the Ninja builds, the full gate included, can. The handoff says that the hosted job checks the files only, but not what that misses.
 3. **Low: small margin in the guarded-call limit.** Without `/guard:cf` in the compiler, the decoder has 5 guarded calls and the plugin 7; the limit is 8. A new runtime version could push the plugin over it, and the file check would then pass. The compile-option check still catches it.
 4. **Low, from reading only: Clang on Linux.** The stack clash check looks for `orq $0,(%rsp)`, which is GCC's form. A Clang release build may fail the check although it is protected. The CI uses Clang only for the fuzz build, which is not checked.
@@ -26,7 +26,7 @@ LINK_FLAGS of the three files: /INCREMENTAL:NO /DYNAMICBASE /HIGHENTROPYVA /NXCO
 ```
 
 - The resource compiler doesn't get the options. Imported targets (Qt, zlib) are skipped. The repository has no `INTERFACE` library of its own, which the function would not look through.
-- The generator expressions are quoted as a whole, so their lists stay intact. No flag contradicts another. The build path of the compiler has spaces and the check reads it correctly.
+- The generator expressions are quoted as a whole, so their lists stay intact. In Release no flag contradicts another; `/INCREMENTAL:NO` appears twice, which is harmless. RelWithDebInfo has CMake's `/INCREMENTAL` before the function's `/INCREMENTAL:NO`; the last one counts, as the handoff intends. The build path of the compiler has spaces and the check reads it correctly.
 - Debug, sanitizer and fuzz builds return before any target is changed. I read this in the code and did not repeat the author's configurations.
 - `check_pie_supported()` works from inside the function: its results are cache variables.
 
@@ -42,7 +42,7 @@ JIT for every function: CFG 0x1, shadow stack 0x105, generated code up to 115097
 no JIT:                 CFG 0x1, shadow stack 0x105, generated code up to 69632 bytes, exit 0x0, crash files []
 ```
 
-**A small program of mine**, built with the same options. Its results are the same as without the options:
+**A small program of mine**, built with the same options. This is the run with the JIT for every function (`QV4_JIT_CALL_THRESHOLD=0`). The default and the interpreter-only runs passed too, and the results are the same as without the options:
 
 ```
 shadow stack 0x105 enabled=1  cfg 0x1 enabled=1
@@ -68,7 +68,7 @@ FAIL!  : anAddressMadeOfTextIsLeftOut(jump-address)   [finished 1 crashed 1 code
 Totals: 124 passed, 1 failed, 0 skipped
 ```
 
-The failure is note 1 and appears only with this temporary change. My program shows the same for a null pointer, an address in data and one inside a function: `0xC0000409`, handler not called.
+The failure is note 1 and appears only with this temporary change. My program shows the same for a null pointer, an address in data and one inside a function: `0xC0000409`, handler not called. Without the protections the handler ran for the first two, but not for the third.
 
 ## The check script
 
@@ -91,7 +91,7 @@ Switched off by me, with the decoder and the plugin rebuilt each time:
 
 The options were restored afterwards.
 
-- **Hosted jobs.** Run 51536145752 on `03b036d`: `viewer` 92 of 92 and `linux-viewer` 91 of 91, both new tests and `recovery_process` included. The packet's CMake and script files are the same in `03b036d` and `fb8945bf`.
+- **Hosted jobs.** Run 51536145752 on `03b036d`: `viewer` 92 of 92 and `linux-viewer` 91 of 91, both new tests and `recovery_process` included. The packet's four new files are the same in `03b036d` and `fb8945bf`.
 - **Docker.** The Dockerfile runs `ctest` in the build stage and copies `tools`, so the check runs there. I read this and did not build it.
 - **Packaging.** The package scripts don't call `--folder`. They package the build that `ctest` has checked.
 - **`scripts/ci/ctest_report.py`.** Only `build_hardening` and `build_hardening_tool` were added; `docker_start` is kept. `test_ctest_report.py`: 44 tests, OK, 2 skipped.
