@@ -2,6 +2,7 @@
 #include "asset_group_internal.hpp"
 #include "numbered_name.hpp"
 #include "copy_safety.hpp"
+#include "mutation_journal.hpp"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -366,12 +367,13 @@ void syncFolder(const QString& folder) {
 #endif
 }
 
-// A temporary file being written for one Overwrite item. Removes the file on destruction unless released.
+// The temporary file one item is copied into. Removes the file on destruction unless released. `chosen` is a name the operation
+// journal knows already; without one, the first free name is taken.
 class TemporaryCopy {
 public:
-    explicit TemporaryCopy(const QString& targetPath) {
-        for (int attempt = 0; attempt < 8 && path_.isEmpty(); ++attempt) {
-            const QString candidate = temporaryPathFor(targetPath);
+    explicit TemporaryCopy(const QString& targetPath, const QString& chosen = {}) {
+        for (int attempt = 0; attempt < (chosen.isEmpty() ? 8 : 1) && path_.isEmpty(); ++attempt) {
+            const QString candidate = chosen.isEmpty() ? temporaryPathFor(targetPath) : chosen;
             file_.setFileName(candidate);
             // NewOnly: never open (and so never truncate) an existing file, including another copy's temporary.
             if (file_.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
@@ -387,8 +389,7 @@ public:
     }
     ~TemporaryCopy() {
         if (path_.isEmpty()) return;
-        file_.close();
-        if (!released_) QFile::remove(path_);
+        discard();
         QMutexLocker locker(&safetyMutex());
         inFlightTemporaries().remove(inFlightKey(path_));
     }
@@ -399,6 +400,12 @@ public:
     QFile& file() { return file_; }
     const QString& path() const { return path_; }
     void release() { released_ = true; }
+    // Removes the file now. False when it is still there.
+    bool discard() {
+        file_.close();
+        if (!released_) released_ = QFile::remove(path_) || presenceOf(path_) == Presence::Gone;
+        return released_;
+    }
 
 private:
     QFile file_;
@@ -624,7 +631,8 @@ Removal removeIfUnchanged(const QString& source, const Recorded& before) {
         const bool same = stateOf(handle) == copied;
         // POSIX semantics free the name at once, as DeleteFileW does, even while an indexer or a virus scanner still has the
         // file open; otherwise its folder couldn't be removed. A volume without them gets the older form.
-        FILE_DISPOSITION_INFO_EX atOnce{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS};
+        // A read-only file goes too, as in a rename: the user asked to move it, and its copy is read-only again.
+        FILE_DISPOSITION_INFO_EX atOnce{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
         FILE_DISPOSITION_INFO onClose{TRUE};
         const bool removed = !link && same && copied.known
             && (SetFileInformationByHandle(handle, FileDispositionInfoEx, &atOnce, sizeof(atOnce))
@@ -647,6 +655,23 @@ Removal removeIfUnchanged(const QString& source, const Recorded& before) {
     case Condition::Unknown: break;
     }
     return Removal::Unknown;
+}
+
+// Why `path` couldn't be read, or removed, in the operation journal's words. Asked after it failed.
+journal::Outcome whyNot(const QString& path, bool remove) {
+#ifdef Q_OS_WIN
+    const std::wstring native = winPath(path);
+    const HANDLE handle = CreateFileW(native.c_str(), remove ? DELETE : GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    const DWORD code = handle == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+    if (code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION) return journal::Outcome::InUse;
+    if (code == ERROR_ACCESS_DENIED || code == ERROR_WRITE_PROTECT) return journal::Outcome::Denied;
+#else
+    const QString asked = remove ? QFileInfo(path).absolutePath() : path;
+    if (::access(QFile::encodeName(asked).constData(), remove ? W_OK : R_OK) != 0) return journal::Outcome::Denied;
+#endif
+    return journal::Outcome::Failed;
 }
 
 // Where an existing path really is, with links, junctions and subst drives resolved. Empty when the system can't say.
@@ -715,6 +740,63 @@ private:
 };
 
 } // namespace
+
+namespace {
+// Makes the copy of a read-only file read-only. Best effort.
+void keepReadOnly(const QFileInfo& source, const QString& copy) {
+#ifdef Q_OS_WIN
+    const std::wstring to = winPath(copy);
+    const DWORD from = GetFileAttributesW(winPath(source.absoluteFilePath()).c_str()), now = GetFileAttributesW(to.c_str());
+    if (from == INVALID_FILE_ATTRIBUTES || now == INVALID_FILE_ATTRIBUTES || !(from & FILE_ATTRIBUTE_READONLY)) return;
+    SetFileAttributesW(to.c_str(), (now & ~FILE_ATTRIBUTE_NORMAL) | FILE_ATTRIBUTE_READONLY);
+#else
+    struct stat from {}, now {};
+    const QByteArray to = QFile::encodeName(copy);
+    if (::stat(QFile::encodeName(source.absoluteFilePath()).constData(), &from) != 0 || (from.st_mode & S_IWUSR) || ::stat(to.constData(), &now) != 0) return;
+    ::chmod(to.constData(), now.st_mode & 07777 & ~mode_t(S_IWUSR | S_IWGRP | S_IWOTH));
+#endif
+}
+
+// Gives a finished copy its name, and never replaces anything that has it. `durable` makes the new name safe on the device, before a
+// move removes the original. False when the name is taken, and on any other error; the copy still has its temporary name then.
+bool placeNew(const QString& partial, const QString& target, bool durable) {
+    if (injectFault(FaultPoint::Place, target, 0)) return false;
+#ifdef Q_OS_WIN
+    if (!MoveFileExW(winPath(partial).c_str(), winPath(target).c_str(), durable ? MOVEFILE_WRITE_THROUGH : 0)) return false;
+    if (durable) {
+        // The file's own flush came before its new name. This one covers the name.
+        const HANDLE file = CreateFileW(winPath(target).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            FlushFileBuffers(file);
+            CloseHandle(file);
+        }
+    }
+    return true;
+#else
+    Q_UNUSED(durable) // the caller syncs the folder
+    const QByteArray from = QFile::encodeName(partial), to = QFile::encodeName(target);
+#if defined(Q_OS_LINUX) && defined(SYS_renameat2)
+    if (!injectFault(FaultPoint::NoReplaceUnsupported, target, 0)) {
+        if (::syscall(SYS_renameat2, AT_FDCWD, from.constData(), AT_FDCWD, to.constData(), 1u) == 0) return true; // RENAME_NOREPLACE
+        if (errno != EINVAL && errno != ENOSYS && errno != EOPNOTSUPP) return false;
+    }
+#endif
+    // The filesystem has no such rename. A second name for the copy fails when the name is taken.
+    if (::link(from.constData(), to.constData()) == 0) {
+        ::unlink(from.constData());
+        return true;
+    }
+    if (errno == EEXIST) return false;
+    // It has no hard links either: take the name with an empty file of our own, and rename over that.
+    const int placeholder = ::open(to.constData(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+    if (placeholder < 0) return false;
+    ::close(placeholder);
+    if (::rename(from.constData(), to.constData()) == 0) return true;
+    ::unlink(to.constData());
+    return false;
+#endif
+}
+}
 
 FileIdentityMatch compareFileIdentity(const QString& pathA, const QString& pathB) {
     return compareIdentities(identify(pathA), identify(pathB));
@@ -896,7 +978,29 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
 #endif
 }
 
+namespace {
+// How long ago the file itself was made or changed, whatever modified time it was given. Nothing when that can't be told.
+std::optional<qint64> ageInMs(const QString& path) {
+    qint64 since = 0; // milliseconds since 1970
+#ifdef Q_OS_WIN
+    const HANDLE handle = openForIdentity(path);
+    if (handle == INVALID_HANDLE_VALUE) return std::nullopt;
+    FILE_BASIC_INFO times{};
+    const bool read = GetFileInformationByHandleEx(handle, FileBasicInfo, &times, sizeof(times));
+    CloseHandle(handle);
+    const qint64 newest = (std::max)(times.ChangeTime.QuadPart, times.CreationTime.QuadPart);
+    if (!read || newest <= 0) return std::nullopt;
+    since = newest / 10000 - 11644473600000;
+#else
+    since = stateOf(path).changed / 1000000;
+    if (since <= 0) return std::nullopt;
+#endif
+    return QDateTime::currentMSecsSinceEpoch() + sweepClockAheadForTesting.load() - since;
+}
+}
+
 int removeStaleTemporaries(const QString& directory) {
+    constexpr qint64 kDayMs = 24LL * 60 * 60 * 1000;
     const QFileInfoList entries = QDir(directory).entryInfoList(QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
     int removed = 0;
     for (const QFileInfo& entry : entries) {
@@ -906,6 +1010,7 @@ int removeStaleTemporaries(const QString& directory) {
             QMutexLocker locker(&safetyMutex());
             if (inFlightTemporaries().contains(inFlightKey(path))) continue;
         }
+        if (const auto age = ageInMs(path); !age || *age < kDayMs) continue;
         if (QFile::remove(path)) ++removed;
     }
     return removed;
@@ -927,11 +1032,12 @@ bool alreadyEntered(const std::vector<copy_safety::FileIdentity>& entered, const
     });
 }
 
-void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCount, std::vector<copy_safety::FileIdentity>& entered, const std::atomic<bool>& cancelled) {
+void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCount, quint64& pathBytes, std::vector<copy_safety::FileIdentity>& entered, const std::atomic<bool>& cancelled) {
     QFileInfo info(path);
     if (cancelled.load() || (!info.exists() && !copy_safety::isShortcut(info)) || entered.size() > std::size_t(kMaxFolderDepth)) return;
 
     ++itemCount;
+    pathBytes += mutation_journal::pathBytes(path);
     if (move && copy_safety::isFolderLink(info)) return; // moved as a link or left where it is, never entered
     if (!copy_safety::entersFolder(info)) {
         byteCount += copy_safety::sizeOf(info);
@@ -941,7 +1047,7 @@ void collectStats(const QString& path, bool move, int& itemCount, qint64& byteCo
     if (alreadyEntered(entered, id)) return;
     entered.push_back(id);
     std::error_code error; // a folder that can't be listed is reported when its turn comes
-    for (const QString& entry : copy_safety::listFolder(path, error).value_or(QStringList())) collectStats(entry, move, itemCount, byteCount, entered, cancelled);
+    for (const QString& entry : copy_safety::listFolder(path, error).value_or(QStringList())) collectStats(entry, move, itemCount, byteCount, pathBytes, entered, cancelled);
     entered.pop_back();
 }
 } // namespace
@@ -1142,7 +1248,11 @@ struct CopyMoveService::Private {
         if (planPool->waitForDone(5000)) delete planPool;
     }
 
-    quint64 startBatch(const QList<BatchItem>& items, const QString& destinationDirectory, TransferMode mode, CollisionPolicy collision);
+    // `plan`: the confirmed one, which is offered again when it can't be recorded. Without one, or once its confirmation has said that
+    // it can't be, the batch runs either way.
+    quint64 startBatch(const QList<BatchItem>& items, const QString& destinationDirectory, TransferMode mode, CollisionPolicy collision,
+                       std::shared_ptr<const TransferPlan> plan = nullptr);
+    void offerAgain(quint64 batchId, const TransferPlan& plan);
 
     void resetProgress(int items, qint64 bytes) {
         totalItems = items;
@@ -1335,15 +1445,16 @@ quint64 CopyMoveService::planTransfer(const QStringList& sourcePaths, const QStr
         if (id != d->planningId) return; // superseded: nothing stale reaches the confirmation
         d->planningId = 0;
         if (plan.cancelled) return;
-        QVariantMap summary = plan.summary;
-        summary.insert(QStringLiteral("id"), id);
+        plan.summary.insert(QStringLiteral("id"), id);
         d->ready = std::move(plan);
         d->readyId = id;
-        emit transferPlanReady(id, summary);
+        emit transferPlanReady(id, d->ready->summary);
     });
     watcher->setFuture(QtConcurrent::run(d->planPool, [requested = std::move(requested), destinationDirectory, mode,
                                                        scope = assets::detail::scopeFromName(scope), cancel = d->planStop.get_token()] {
-        return buildTransferPlan(requested, destinationDirectory, mode, scope, cancel);
+        TransferPlan plan = buildTransferPlan(requested, destinationDirectory, mode, scope, cancel);
+        if (!plan.cancelled && !plan.items.empty() && mutation_journal::cannotRecord()) plan.summary.insert(QStringLiteral("unrecorded"), true);
+        return plan;
     }));
     return id;
 }
@@ -1360,13 +1471,32 @@ bool CopyMoveService::confirmTransfer(quint64 id, CollisionPolicy collision, boo
         if (collision == CollisionPolicy::Skip && planned.skippedBySkip) continue;
         items.append(planned.item);
     }
+    auto plan = std::make_shared<const TransferPlan>(std::move(*d->ready));
     d->ready.reset();
     d->readyId = 0; // one confirmation per plan
-    d->startBatch(items, destination, mode, collision);
+    d->startBatch(items, destination, mode, collision, std::move(plan));
     return true;
 }
 
-quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, const QString& destinationDirectory, TransferMode mode, CollisionPolicy collision) {
+// Nothing was touched. Back to the confirmation once, which now says that this can't be recorded.
+void CopyMoveService::Private::offerAgain(quint64 batchId, const TransferPlan& plan) {
+    if (planningId || readyId) { // something newer was asked for meanwhile, so this one is over
+        const QString why = QStringLiteral("NotRecorded: ") + mutation_journal::unrecordedNotice();
+        for (const PlannedItem& planned : plan.items) emit q->itemFinished(planned.item.source, QString(), false, why);
+        emit q->batchFinished(batchId, 0, int(plan.items.size()));
+        return;
+    }
+    const quint64 before = plan.summary.value(QStringLiteral("id")).toULongLong();
+    ready = plan;
+    readyId = ++nextPlanId;
+    ready->summary.insert(QStringLiteral("id"), readyId);
+    ready->summary.insert(QStringLiteral("replaces"), before);
+    ready->summary.insert(QStringLiteral("unrecorded"), true);
+    emit q->transferPlanReady(readyId, ready->summary);
+}
+
+quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, const QString& destinationDirectory, TransferMode mode, CollisionPolicy collision,
+                                             std::shared_ptr<const TransferPlan> plan) {
     const quint64 batchId = nextBatchId++;
     active.store(true);
     paused.store(false);
@@ -1374,19 +1504,97 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
     emit q->activeChanged();
     emit q->pausedChanged();
 
-    batchPool->start([state = this, self = owner, batchId, items, destinationDirectory, mode, collision]() {
+    batchPool->start([state = this, self = owner, batchId, items, destinationDirectory, mode, collision, plan = std::move(plan)]() {
         // 1. Collect statistics (items and total bytes)
         int totalItemsCount = 0;
         qint64 totalBytesCount = 0;
+        quint64 sourcePathBytes = 0;
         for (const auto& item : items) {
             std::vector<copy_safety::FileIdentity> entered;
-            collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, entered, state->cancelled);
+            collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, sourcePathBytes, entered, state->cancelled);
         }
 
         state->resetProgress(totalItemsCount, totalBytesCount);
         QMetaObject::invokeMethod(&state->relay, [self]() {
             if (self) emit self->progressChanged();
         }, Qt::QueuedConnection);
+
+        // Every copy, move and new folder is recorded in the operation journal before it starts. An Overwrite, which no confirmation
+        // offers yet, isn't.
+        using mutation_journal::Recording;
+        Recording recording;
+        if (collision != CollisionPolicy::Overwrite) {
+            journal::OperationHeader header;
+            header.kind = mode == TransferMode::Move ? journal::Kind::Move : journal::Kind::Copy;
+            header.destination = clean(destinationDirectory);
+            if (plan) header.scope = plan->summary.value(QStringLiteral("scope")).toString();
+            header.itemCount = quint32((std::max)(totalItemsCount, 1));
+            // Each item names its source, its target and a temporary beside the target.
+            header.totalPathBytes = 2 * sourcePathBytes + quint64(header.itemCount) * (2 * mutation_journal::pathBytes(destinationDirectory) + 32);
+            const bool mayRunUnrecorded = !plan || plan->summary.value(QStringLiteral("unrecorded")).toBool();
+            if (recording.begin(header) == Recording::Begin::Failed && !mayRunUnrecorded) {
+                state->active.store(false);
+                state->paused.store(false);
+                QMetaObject::invokeMethod(&state->relay, [self, batchId, plan]() {
+                    if (!self) return;
+                    emit self->activeChanged();
+                    emit self->pausedChanged();
+                    self->d->offerAgain(batchId, *plan);
+                }, Qt::QueuedConnection);
+                return;
+            }
+        }
+        struct Entry { Recording::Item item; QString target, partial; };
+        QHash<QString, Entry> ahead;  // recorded and not started yet, by source
+        bool stopped = false;         // an item couldn't be recorded, so nothing more runs
+        const QString notRecorded = QStringLiteral("NotRecorded: ") + mutation_journal::stoppedText();
+        const auto intentFor = [&](const QString& source, const QString& target, journal::Kind kind, const QString& partial) {
+            journal::ItemIntent intent;
+            intent.kind = kind;
+            intent.target = target;
+            intent.partialPath = partial;
+            if (kind == journal::Kind::CreateFolder) {
+                intent.source.path = target;
+                intent.source.kind = TargetKind::Folder;
+                return intent;
+            }
+            std::error_code error;
+            if (const auto now = snapshotTarget(assets::detail::nativePath(source), error)) intent.source = mutation_journal::snapshotOf(*now);
+            intent.source.path = source;
+            return intent;
+        };
+        const auto recordItems = [&](const QStringList& sources, std::vector<journal::ItemIntent> intents) {
+            std::vector<Recording::Item> recorded;
+            if (!recording.plan(intents, recorded)) { stopped = true; return false; }
+            for (qsizetype i = 0; i < sources.size(); ++i) ahead.insert(sources[i], {recorded[std::size_t(i)], intents[std::size_t(i)].target, intents[std::size_t(i)].partialPath});
+            return true;
+        };
+        // Records the files from `from` on together, up to the next folder, whose contents are recorded when its turn comes. Returns
+        // the first index it didn't look at. What it leaves out, because it isn't a file or its name is taken, is recorded by
+        // itself if it does run.
+        const auto recordAhead = [&](qsizetype from, qsizetype count, const std::function<std::pair<QString, QString>(qsizetype)>& at) {
+            if (!recording.on() || stopped || state->cancelled.load()) return from + 1;
+            QStringList sources;
+            std::vector<journal::ItemIntent> intents;
+            qsizetype index = from;
+            for (; index < count && index - from < qsizetype(journal::kMaxIntentBatch); ++index) {
+                const auto [source, target] = at(index);
+                const QFileInfo info(source);
+                if (copy_safety::entersFolder(info)) { if (index == from) ++index; break; }
+                if ((!info.isFile() && !copy_safety::isShortcut(info)) || ahead.contains(source) || sources.contains(source)
+                    || copy_safety::presenceOf(target) != copy_safety::Presence::Gone) continue;
+                sources << source;
+                intents.push_back(intentFor(source, target, mode == TransferMode::Move ? journal::Kind::Move : journal::Kind::Copy, copy_safety::temporaryPathFor(target)));
+            }
+            if (!intents.empty()) recordItems(sources, std::move(intents));
+            return index;
+        };
+
+        const auto identityAt = [](const QString& path) {
+            std::error_code error;
+            const auto now = snapshotTarget(assets::detail::nativePath(path), error);
+            return now ? now->identity : FileIdentity{};
+        };
 
         int successfulCount = 0;
         int failedCount = 0;
@@ -1403,7 +1611,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         // Helper: recursive copy/move
         std::function<bool(const QString&, const QString&)> processItem;
         processItem = [&](const QString& src, const QString& dstDir) -> bool {
-            if (state->cancelled.load()) return false;
+            if (state->cancelled.load() || stopped) return false;
 
             while (state->paused.load() && !state->cancelled.load()) {
                 QThread::msleep(50);
@@ -1415,7 +1623,31 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const bool planned = !plannedName.isEmpty();
             const QString targetName = planned ? std::exchange(plannedName, QString()) : srcInfo.fileName();
             QString destPath = clean(QDir(dstDir).filePath(targetName));
+            // This item in the operation journal. Its outcome is recorded before anything it left behind is cleaned up.
+            std::optional<Entry> entry;
+            if (ahead.contains(src)) entry = ahead.take(src);
+            const auto settle = [&](journal::Outcome outcome, const QString& message = {}, const FileIdentity& result = {}, journal::UndoCapability undo = journal::UndoCapability::None) {
+                if (!entry) return;
+                recording.outcome(entry->item, {0, outcome, result, {}, {}, std::uint32_t(undo), message});
+                entry.reset();
+            };
+            // Records that it is about to go to destPath, unless that is recorded already. False: it must not run.
+            const auto claim = [&](journal::Kind kind, const QString& partial = {}) {
+                if (!recording.on() || (entry && entry->target == destPath)) return true;
+                settle(journal::Outcome::Collision, QStringLiteral("it goes on under another name"));
+                if (!recordItems({src}, {intentFor(src, destPath, kind, kind == journal::Kind::CreateFolder || !partial.isEmpty() ? partial : copy_safety::temporaryPathFor(destPath))})) return false;
+                entry = ahead.take(src);
+                return true;
+            };
+            const journal::Kind transferKind = mode == TransferMode::Move ? journal::Kind::Move : journal::Kind::Copy;
+            const auto outcomeOf = [&](const QString& message) {
+                const auto is = [&](const char* code) { return message.startsWith(QLatin1String(code)); };
+                return is("Cancelled") || is("NotRecorded") ? journal::Outcome::Cancelled : is("Changed") ? journal::Outcome::Changed
+                    : is("DestinationChanged") ? journal::Outcome::Collision : is("Missing") ? journal::Outcome::Missing
+                    : is("Cannot open source") ? copy_safety::whyNot(src, false) : journal::Outcome::Failed;
+            };
             const auto fail = [&](const QString& message) {
+                if (entry) settle(outcomeOf(message), message);
                 ++failedCount;
                 QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message]() {
                     if (self) emit self->itemFinished(src, destPath, false, message);
@@ -1423,6 +1655,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return false;
             };
             const auto skip = [&] {
+                settle(journal::Outcome::Skipped);
                 state->completedItems.fetch_add(1);
                 QMetaObject::invokeMethod(&state->relay, [self]() { if (self) emit self->progressChanged(); }, Qt::QueuedConnection);
                 return true;
@@ -1497,7 +1730,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 const bool sameVol = isSameVolume(src, dstDir);
                 if (mode == TransferMode::Move && sameVol && nameIsFree) {
                     // Fast atomic directory rename on same volume
+                    if (!claim(journal::Kind::Move)) return fail(notRecorded);
                     if (copy_safety::renameNoReplace(src, destPath)) {
+                        settle(journal::Outcome::Done, {}, identityAt(destPath), journal::UndoCapability::ReverseMove);
                         state->completedItems.fetch_add(1);
                         mutatedSources.append(src);
                         mutatedDestinations.append(destPath);
@@ -1507,6 +1742,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         }, Qt::QueuedConnection);
                         return true;
                     }
+                    settle(journal::Outcome::Skipped, QStringLiteral("its files are moved one by one"));
                 }
 
                 if (mode == TransferMode::Move && copy_safety::isFolderLink(srcInfo)) return keepLink();
@@ -1530,6 +1766,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (entered.empty() && !planned) QDir().mkpath(dstDir);
                 bool folderReady = false;
                 for (int attempt = 0; attempt < 3; ++attempt) {
+                    if (!claim(journal::Kind::CreateFolder)) return fail(notRecorded);
                     folderReady = copy_safety::createNewFolder(destPath);
                     if (folderReady || copy_safety::presenceOf(destPath) != copy_safety::Presence::Present) break;
                     if (planned) return fail(destinationChanged);
@@ -1541,14 +1778,17 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     destPath = next;
                 }
                 if (!folderReady) return fail(QStringLiteral("Could not create destination folder."));
+                settle(journal::Outcome::Done, {}, identityAt(destPath));
                 if (entered.empty()) createdRoot = copy_safety::identify(destPath);
                 // Files are removed from the source once they are safe in here, so the folder itself must be safe first.
                 if (mode == TransferMode::Move) copy_safety::syncFolder(QFileInfo(destPath).absolutePath());
 
                 bool allChildrenOk = true;
                 entered.push_back(sourceId);
-                for (const QString& entry : *entries) {
-                    if (!processItem(entry, destPath)) {
+                const auto child = [&](qsizetype i) { return std::pair(entries->at(i), clean(QDir(destPath).filePath(QFileInfo(entries->at(i)).fileName()))); };
+                for (qsizetype i = 0, recordedTo = 0; i < entries->size(); ++i) {
+                    if (i >= recordedTo) recordedTo = recordAhead(i, entries->size(), child);
+                    if (!processItem(entries->at(i), destPath)) {
                         allChildrenOk = false;
                     }
                 }
@@ -1596,11 +1836,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const bool sameVol = isSameVolume(src, dstDir);
             if (mode == TransferMode::Move && sameVol && (replaceTarget || targetPresence(destPath) == copy_safety::Presence::Gone)) {
                 // Fast atomic rename on same volume (under Overwrite it replaces the target in one step)
+                if (!claim(transferKind)) return fail(notRecorded);
                 QString replaceError;
                 bool originalDisplaced = false;
                 const bool renamed = replaceTarget
                     ? copy_safety::replaceFileAtomically(src, destPath, &replaceError, &originalDisplaced)
-                    : copy_safety::renameNoReplace(src, destPath); // on failure, the NewOnly copy below decides
+                    : copy_safety::renameNoReplace(src, destPath); // on failure, the copy below decides
                 if (originalDisplaced) {
                     // Windows left the original under its backup name and could not move it back: stop here
                     // rather than write a new file at the target's name.
@@ -1612,6 +1853,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     return false;
                 }
                 if (renamed) {
+                    settle(journal::Outcome::Done, {}, identityAt(destPath), journal::UndoCapability::ReverseMove);
                     state->completedItems.fetch_add(1);
                     state->transferredBytes.fetch_add(copy_safety::sizeOf(srcInfo));
                     mutatedSources.append(src);
@@ -1644,42 +1886,40 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
 
             const QDateTime modified = srcFile.fileTime(QFileDevice::FileModificationTime);
 
-            std::unique_ptr<copy_safety::TemporaryCopy> temporary;
-            QFile directFile;
-            QFile* destFile = nullptr;
-            if (replaceTarget) {
-                const QString targetDir = QFileInfo(destPath).absolutePath();
-                if (!sweptDirectories.contains(targetDir)) {
-                    sweptDirectories.insert(targetDir);
-                    copy_safety::removeStaleTemporaries(targetDir);
-                }
-                temporary = std::make_unique<copy_safety::TemporaryCopy>(destPath);
-                if (temporary->isOpen()) destFile = &temporary->file();
-            } else {
-                // NewOnly creates the file or fails: a name taken since the check above (a file, a folder, a link whether
-                // or not it resolves) is never truncated or written through (F-007). An unplanned item looks for the next
-                // free name; a planned one ran under its confirmed name or not at all.
+            // Copied into a temporary beside the target, so that nothing unfinished ever has the target's name, not even after a
+            // crash. A name taken since the check above (a file, a folder, a link whether or not it resolves) is never written
+            // to (F-007): an unplanned item looks for the next free name; a planned one runs under its confirmed name or not at
+            // all. Looked at now, so that a long copy isn't made for nothing, and again when the finished copy takes the name.
+            enum class NextName { Found, Skip, Failed };
+            QString nameFailure;
+            const auto nextName = [&] {
+                nameFailure.clear();
+                if (planned) { nameFailure = destinationChanged; return NextName::Failed; }
+                const QString next = resolveCollision(destPath, collision, nameFailure);
+                if (!nameFailure.isEmpty()) return NextName::Failed;
+                if (next.isEmpty()) return NextName::Skip;
+                destPath = next;
+                return NextName::Found;
+            };
+            if (!replaceTarget) {
                 for (int attempt = 0; attempt < 3; ++attempt) {
                     copy_safety::injectFault(copy_safety::FaultPoint::BeforeOpen, destPath, 0);
-                    directFile.setFileName(destPath);
-                    if (directFile.open(QIODevice::WriteOnly | QIODevice::NewOnly)) { destFile = &directFile; break; }
-                    if (copy_safety::presenceOf(destPath) != copy_safety::Presence::Present) break; // an open error, not a name taken
-                    if (planned) return fail(destinationChanged);
-                    QString failure;
-                    const QString next = resolveCollision(destPath, collision, failure);
-                    if (!failure.isEmpty()) return fail(failure);
-                    if (next.isEmpty()) return skip();
-                    destPath = next;
+                    if (copy_safety::presenceOf(destPath) != copy_safety::Presence::Present) break;
+                    const NextName next = nextName();
+                    if (next == NextName::Failed) return fail(nameFailure);
+                    if (next == NextName::Skip) return skip();
                 }
             }
-            if (!destFile) {
-                ++failedCount;
-                QMetaObject::invokeMethod(&state->relay, [self, src, destPath]() {
-                    if (self) emit self->itemFinished(src, destPath, false, kCannotWrite);
-                }, Qt::QueuedConnection);
-                return false;
+            const QString targetDir = QFileInfo(destPath).absolutePath();
+            if (!recording.on() && !sweptDirectories.contains(targetDir)) { // reconcile removes what recorded copies leave
+                sweptDirectories.insert(targetDir);
+                copy_safety::removeStaleTemporaries(targetDir);
             }
-            const QString writePath = destFile->fileName();
+            if (!claim(transferKind)) return fail(notRecorded);
+            const auto temporary = std::make_unique<copy_safety::TemporaryCopy>(destPath, entry ? entry->partial : QString());
+            if (!temporary->isOpen()) return fail(kCannotWrite);
+            QFile* const destFile = &temporary->file();
+            const QString writePath = replaceTarget ? destFile->fileName() : destPath; // as faults are injected
 
             bool copyFailed = false;
             qint64 bytesCopied = 0;
@@ -1727,12 +1967,29 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             // Every byte was read and written, so this may be the only copy left if the original can't be found again.
             const bool complete = flushed && bytesCopied == sourceState.size;
             copy_safety::FileState copyState; // our copy, once it is closed
+            bool placed = false; // under its own name, no longer the temporary's
+            // A complete copy that may be all that is left never stays under a temporary's name, which a later sweep would remove.
+            const auto keepCopy = [&] {
+                if (!placed) {
+                    placed = copy_safety::placeNew(temporary->path(), destPath, true);
+                    QString failure;
+                    if (!placed) {
+                        const QString free = resolveCollision(destPath, CollisionPolicy::RenameBoth, failure);
+                        if (!free.isEmpty() && copy_safety::placeNew(temporary->path(), free, true)) { destPath = free; placed = true; }
+                    }
+                    temporary->release();
+                    if (!placed) return fail(QStringLiteral("CopyUnconfirmed: the copy could not be confirmed. Source and copy were not removed. The copy is %1.").arg(QDir::toNativeSeparators(temporary->path())));
+                    copy_safety::syncFolder(targetDir);
+                }
+                return fail(copyUnconfirmed);
+            };
             // Reports `why`, and takes our own copy back. A complete one goes only while the original is proven to be there.
             const auto takeBack = [&](const QString& why) {
                 const auto now = copy_safety::conditionOf(src, before);
                 const bool gone = now == copy_safety::Condition::Gone, there = !gone && now != copy_safety::Condition::Unknown;
-                if (!there && complete) return fail(copyUnconfirmed);
-                if (copy_safety::removeIfUnchanged(destPath, {copyState, {}, false}) != copy_safety::Removal::Removed) {
+                if (!there && complete) return keepCopy();
+                if (entry) settle(outcomeOf(why), why); // before the copy goes: while it is there, it shows that this item didn't finish
+                if (placed ? copy_safety::removeIfUnchanged(destPath, {copyState, {}, false}) != copy_safety::Removal::Removed : !temporary->discard()) {
                     return fail(there && why == sourceChanged ? changedCopyLeft
                               : there ? QStringLiteral("CopyLeft: an unfinished copy could not be removed. Source not removed.")
                               : gone  ? QStringLiteral("PartialLeftSourceGone: an unfinished copy could not be removed, and the source was not found.")
@@ -1767,7 +2024,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         if (keptAs.isEmpty() || !copy_safety::renameNoReplace(writePath, keptAs)) keptAs = writePath;
                         temporary->release();
                     }
-                    temporary.reset();
+                    temporary->discard();
                     ++failedCount;
                     const QString message = !keptAs.isEmpty() ? QStringLiteral("Could not replace the destination file, and the source could not be checked. The copy is kept as %1.%2")
                               .arg(QDir::toNativeSeparators(keptAs), originalDisplaced ? QStringLiteral(" (%1)").arg(replaceError) : QString())
@@ -1784,7 +2041,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     return false;
                 }
                 temporary->release();
-                temporary.reset();
+                placed = true;
                 copyState = copy_safety::stateOf(destPath);
             } else {
                 // A move deletes its source next, so its copy must be on the device first, not only in the system's cache. A
@@ -1794,15 +2051,29 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 destFile->close();
                 srcFile.close();
 
-                // Verification (META-07)
-                copyState = copy_safety::stateOf(destPath);
-                if (!synced || state->cancelled.load() || !complete || copyState.size != sourceState.size) {
-                    if (synced && complete && !copyState.known) return fail(copyUnconfirmed); // unreadable isn't a mismatch
-                    // Verification failed or cancelled: clean up the new destination file, keep source untouched
+                // Verification (META-07). Whatever fails before the copy has its name leaves nothing in the destination.
+                const QString mismatch = QStringLiteral("Copy verification failed. Source preserved.");
+                if (!synced || state->cancelled.load() || !complete) {
                     return takeBack(state->cancelled.load() ? QStringLiteral("Cancelled: stopped before it finished. Source preserved.")
-                                  : flushed && !synced        ? QStringLiteral("Could not save the copy to disk. Source preserved.")
-                                                              : QStringLiteral("Copy verification failed. Source preserved."));
+                                  : flushed && !synced        ? QStringLiteral("Could not save the copy to disk. Source preserved.") : mismatch);
                 }
+                for (int attempt = 0; attempt < 3 && !placed; ++attempt) {
+                    placed = copy_safety::placeNew(temporary->path(), destPath, mode == TransferMode::Move);
+                    if (placed || copy_safety::presenceOf(destPath) != copy_safety::Presence::Present) break;
+                    const NextName next = nextName();
+                    const bool recorded = next != NextName::Found || claim(transferKind, temporary->path());
+                    if (next == NextName::Found && recorded) continue;
+                    if (!sourceIsThere()) return keepCopy();
+                    if (!recorded) return fail(notRecorded);
+                    if (next == NextName::Skip) return skip();
+                    return fail(nameFailure);
+                }
+                if (!placed) return sourceIsThere() ? fail(kCannotWrite) : keepCopy();
+                temporary->release();
+                copy_safety::keepReadOnly(srcInfo, destPath);
+                copyState = copy_safety::stateOf(destPath);
+                if (!copyState.known) return fail(copyUnconfirmed); // unreadable isn't a mismatch
+                if (copyState.size != sourceState.size) return takeBack(mismatch);
             }
 
             // Cross-volume Move: source deletion ONLY AFTER verified copy (META-07)
@@ -1814,13 +2085,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (!replaceTarget && match == copy_safety::FileIdentityMatch::Different) {
                     copy_safety::syncFolder(QFileInfo(destPath).absolutePath()); // an Overwrite's replace has done this
                 }
-                if (match == copy_safety::FileIdentityMatch::Same) {
-                    ++failedCount;
-                    QMetaObject::invokeMethod(&state->relay, [self, src, destPath]() {
-                        if (self) emit self->itemFinished(src, destPath, false, QStringLiteral("Source and destination are the same file. Source kept."));
-                    }, Qt::QueuedConnection);
-                    return false;
-                }
+                if (match == copy_safety::FileIdentityMatch::Same) return fail(QStringLiteral("Source and destination are the same file. Source kept."));
                 const bool refused = copy_safety::injectFault(copy_safety::FaultPoint::RemoveSource, src, bytesCopied);
                 // The source goes only while the copy that replaces it was just seen, whole.
                 if (copyState.size != sourceState.size || !copy_safety::stateOf(destPath).sameContents(copyState)) return fail(copyUnconfirmed);
@@ -1845,6 +2110,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
             }
 
+            // A move whose original stayed has a copy, but isn't done.
+            if (!warning.isEmpty()) settle(copy_safety::whyNot(src, true), warning);
+            settle(journal::Outcome::Done, {}, {copyState.volume, copyState.file}, mode == TransferMode::Move ? journal::UndoCapability::ReverseMove : journal::UndoCapability::TrashCopy);
             state->completedItems.fetch_add(1);
             mutatedSources.append(src);
             mutatedDestinations.append(destPath);
@@ -1858,17 +2126,24 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         std::optional<copy_safety::EnclosingFolders> enclosing; // read once, for the first folder
         QString skippedWhy;
         int skippedAsset = -1; // an asset whose destination changed after the plan: none of it runs
-        for (qsizetype index = 0; index < items.size(); ++index) {
+        const auto topLevel = [&](qsizetype i) {
+            const QString name = items[i].targetName.isEmpty() ? QFileInfo(items[i].source).fileName() : items[i].targetName;
+            return std::pair(items[i].source, clean(QDir(destinationDirectory).filePath(name)));
+        };
+        for (qsizetype index = 0, recordedTo = 0; index < items.size(); ++index) {
             const BatchItem& item = items[index];
             if (state->cancelled.load()) break;
-            const auto report = [&](const QString& why) {
-                const QString dest = clean(QDir(destinationDirectory).filePath(item.targetName.isEmpty() ? QFileInfo(item.source).fileName() : item.targetName));
+            if (index >= recordedTo) recordedTo = recordAhead(index, items.size(), topLevel);
+            const auto report = [&](const QString& why, journal::Outcome outcome = journal::Outcome::Failed) {
+                const QString dest = topLevel(index).second;
+                if (ahead.contains(item.source)) recording.outcome(ahead.take(item.source).item, {0, outcome, {}, {}, {}, 0, why});
                 ++failedCount;
                 state->completedItems.fetch_add(1);
                 QMetaObject::invokeMethod(&state->relay, [self, source = item.source, dest, why]() {
                     if (self) emit self->itemFinished(source, dest, false, why);
                 }, Qt::QueuedConnection);
             };
+            if (stopped) { report(notRecorded, journal::Outcome::Cancelled); continue; }
             // Before an asset's first member: every member's confirmed name must still be free, or the whole asset stays
             // where it is. A name that appeared after the plan never splits an asset (contract, November 12).
             const bool firstOfAsset = item.asset >= 0 && (index == 0 || items[index - 1].asset != item.asset);
@@ -1882,7 +2157,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 skippedAsset = skippedWhy.isEmpty() ? -1 : item.asset;
             }
             if (item.asset >= 0 && item.asset == skippedAsset) {
-                report(skippedWhy);
+                report(skippedWhy, journal::Outcome::Collision);
                 continue;
             }
             if (item.snapshot) {
@@ -1891,7 +2166,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (state != assets::detail::SnapshotState::Same) {
                     report(state == assets::detail::SnapshotState::Missing ? QStringLiteral("Missing: it no longer exists.")
                         : state == assets::detail::SnapshotState::Unknown ? QStringLiteral("Unreadable: it couldn't be checked.")
-                        : QStringLiteral("Changed: it changed after you confirmed, so it was left in place."));
+                        : QStringLiteral("Changed: it changed after you confirmed, so it was left in place."),
+                        state == assets::detail::SnapshotState::Missing ? journal::Outcome::Missing
+                        : state == assets::detail::SnapshotState::Unknown ? journal::Outcome::Failed : journal::Outcome::Changed);
                     continue;
                 }
             }
@@ -1904,6 +2181,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             plannedName.clear();
         }
 
+        recording.finish(state->cancelled.load() ? journal::State::Cancelled : journal::State::Completed);
         state->active.store(false);
         state->paused.store(false);
         QMetaObject::invokeMethod(&state->relay, [self, batchId, successfulCount, failedCount, mutatedSources, mutatedDestinations, mode]() {

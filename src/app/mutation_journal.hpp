@@ -89,9 +89,9 @@ public:
         if (!on() || broken_) return false;
         if (!flush()) { broken_ = true; return false; }
         for (std::size_t from = 0; from < batch.size();) {
-            if (records_.back().next >= records_.back().capacity && !open(quint32(std::max(batch.size() - from, journal::kMaxIntentBatch)))) { broken_ = true; return false; }
+            if (records_.back().next >= records_.back().capacity && !open(quint32((std::max)(batch.size() - from, journal::kMaxIntentBatch)))) { broken_ = true; return false; }
             Open& record = records_.back();
-            const std::size_t count = std::min({batch.size() - from, std::size_t(record.capacity - record.next), journal::kMaxIntentBatch});
+            const std::size_t count = (std::min)({batch.size() - from, std::size_t(record.capacity - record.next), journal::kMaxIntentBatch});
             std::vector<journal::ItemIntent> part(batch.begin() + std::ptrdiff_t(from), batch.begin() + std::ptrdiff_t(from + count));
             for (journal::ItemIntent& intent : part) intent.index = record.next++;
             if (record.record->intents(part).code != journal::Code::Ok) { broken_ = true; return false; }

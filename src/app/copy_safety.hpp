@@ -64,9 +64,13 @@ bool renameNoReplace(const QString& from, const QString& to, int* osError = null
 // Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
 bool createNewFolder(const QString& path);
 
-// Removes leftover temporaries (isTemporaryName) in `directory` that no copy in this process is writing,
-// e.g. after a crash. Never touches any other file. Returns how many it removed.
+// Removes leftover temporaries (isTemporaryName) in `directory` that are older than 24 hours, e.g. after a crash. Another window may
+// be writing a younger one. The age is that of the file itself, by its creation and change times: its modified time is the
+// original's. One whose age can't be told stays. Never touches any other file. Returns how many it removed. For copies that
+// the operation journal doesn't record; it takes care of the others itself.
 int removeStaleTemporaries(const QString& directory);
+// Test-only: how much later than now the sweep believes it is, in milliseconds.
+inline std::atomic<qint64> sweepClockAheadForTesting{0};
 
 // Test-only fault injection. A hook returning true makes the copy fail at that point as if the operating
 // system had reported an error. Called on the copy worker thread; set it before enqueueing and clear it
@@ -78,7 +82,8 @@ enum class FaultPoint {
     Sync,        // flush/fsync of an Overwrite's temporary, or of a move's new file (simulates a full volume at flush)
     SyncFolder,  // the sync of a folder's entries, before a move removes its source; returning true is ignored
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
-    BeforeOpen,  // before a new (non-Overwrite) target is created; returning true is ignored (use it to take the name)
+    BeforeOpen,  // before a new (non-Overwrite) copy is started; returning true is ignored (use it to take the name)
+    Place,       // before a finished copy takes its (non-Overwrite) name; true makes that fail (use it to take the name)
     BeforeRename, // inside renameNoReplace, right before the system call; true makes the rename fail (use it to take the name,
                   // or to send a same-volume move through the file-by-file copy that another volume needs)
     NoReplaceUnsupported, // Linux only, inside renameNoReplace: true makes the filesystem have no no-replace rename
