@@ -497,19 +497,19 @@ private slots:
         Rig rig;
         rig.install();
         QStringList photos;
-        for (int i = 0; i < 70; ++i) photos << rig.photo(QStringLiteral("p%1.CR2").arg(i, 3, 10, QLatin1Char('0')));
+        for (int i = 0; i < 140; ++i) photos << rig.photo(QStringLiteral("p%1.CR2").arg(i, 3, 10, QLatin1Char('0')));
         std::atomic_int replaced{0}, appends{0};
         copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::Replace) ++replaced; return false; });
-        // After the first batch of 64: its outcomes, and then the intents of the second.
+        // After the first batch of 64: its outcomes, and then the intents of the second. The third could be recorded again.
         journal::detail::setHookForTesting([&](Point point, const QString&) { return point == Point::Append && replaced == 64 && ++appends == 2; });
         Client client;
         const WriteResult result = client.write(photos, stars(2));
         QCOMPARE(result.written, 64);
-        QCOMPARE(result.failed, 6);
+        QCOMPARE(result.failed, 76);
         QVERIFY(!result.why.isEmpty());
-        QCOMPARE(result.photos.at(69).code, SidecarCode::Unrecorded);
+        QCOMPARE(result.photos.at(139).code, SidecarCode::Unrecorded);
         QCOMPARE(entriesIn(rig.media()).filter(".xmp").size(), 64);
-        QCOMPARE(entriesIn(rig.media()).size(), 134);
+        QCOMPARE(entriesIn(rig.media()).size(), 204);
         QCOMPARE(recordsOf(*rig.journal).at(0).summary.done, 64u);
     }
     void aLostOutcomeIsFoundAtTheNextStart() {
@@ -517,12 +517,13 @@ private slots:
         rig.install();
         const QString photo = rig.photo("IMG.CR2");
         std::atomic_bool replaced{false};
+        std::atomic_int appends{0};
         copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::Replace) replaced = true; return false; });
-        journal::detail::setHookForTesting([&](Point point, const QString&) { return point == Point::Append && replaced; });
+        journal::detail::setHookForTesting([&](Point point, const QString&) { return point == Point::Append && replaced && ++appends == 1; });
         Client client;
         QCOMPARE(client.write({photo}, stars(2)).written, 1);
         journal::detail::setHookForTesting({});
-        QVERIFY(recordsOf(*rig.journal).at(0).summary.state != State::Completed);
+        QCOMPARE(recordsOf(*rig.journal).at(0).summary.state, State::Interrupted);  // not finished without the outcome
         const auto report = rig.journal->reconcile();
         QCOMPARE(report.operations.size(), 1u);
         QCOMPARE(report.operations[0].resolvedDone, 1u);
@@ -552,7 +553,7 @@ private slots:
         journal::detail::limits().retained = 2;
         QVERIFY(finished(Kind::SidecarWrite) != 0);
         QVERIFY(has(deletion));
-        QCOMPARE(ratings(), 2 * journal::detail::kSidecarWritesPerOther + 1);   // it prunes before it adds one
+        QCOMPARE(ratings(), 2 * journal::detail::kSidecarWritesPerOther);
         // When the space runs out, the oldest rating goes and not the older deletion.
         journal::detail::limits().retained = kMaxRetainedOperations;
         qint64 used = 0;
@@ -561,7 +562,7 @@ private slots:
         journal::detail::limits().journalBytes = used + 4096 + 900 - 1;         // one byte less than a record for one item asks for
         QVERIFY(finished(Kind::SidecarWrite) != 0);
         QVERIFY(has(deletion));
-        QCOMPARE(ratings(), 2 * journal::detail::kSidecarWritesPerOther + 1);
+        QCOMPARE(ratings(), 2 * journal::detail::kSidecarWritesPerOther);       // one went, and one was added
     }
 
     // ---- save conflicts ----
