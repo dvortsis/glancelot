@@ -5,10 +5,20 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `c870711e`, the tip of PR 128 |
-| To see only this part | `git diff c870711e HEAD` |
-| State | **Never compiled or run on any system.** Local builds had stopped before it was written; see "Unverified" |
+| Exact base | `7d8e4691`, the tip of PR 128, merged in |
+| To see only this part | `git diff 7d8e4691 HEAD` |
+| State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
+
+## Where this stands: paused on December 26, 2026
+
+- **Built and tested on Linux at `211414ac`:** 28 of 28 programs passed. **After that, and not built yet:**
+  - the last round of PR 126, merged forward (built and tested on its own branch);
+  - `b7e0686e`: a restart asks for the name of everything that it finds finished, not only of a copy with two names, and looks again at the next start when the drive reports an error (`operation_journal_reconcile.cpp`, note 4 of the second review of PR 126). New test: `whatIsFoundFinishedIsSettledOnceItIsSaved`, six rows.
+- **Never built or run on Windows. Never reviewed.**
+- **Open runs:** none is waiting. The Windows run of the stack at `bbdf2112` had not happened yet.
+- **Known fault, not fixed yet:** in the list, the icon of a row that is only partly in view is drawn outside of the list, over the dialog's edge and beside its Close button. It shows in the pictures at 540 x 360. Icons drawn with the curve renderer ignore a list's clipping in Qt 6.8.3.
+- **Next steps, in this order:** (1) fix the icons, with a test; (2) build this head on Linux and run the 28 programs; (3) the changes under "Fail-before evidence" and one for each place in `b7e0686e`; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review. This lands last, after PR 126, 125 and 128, because it switches recording on.
 
 ## What changed
 
@@ -18,6 +28,12 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 - **`app/main.cpp`** installs the journal before the first file service, checks once after the first picture (or when it is clear that there is none), and looks again after each change. In safe mode it checks only when the person asks.
 - **`RestartReport`**: `empty`, `journalFull()`, and a check that doesn't make the `journal` folder (it is made when a change to files is prepared). Without the last one, the first start of somebody who only views photos would have changed the settings folder, and `scripts/verify-recovery.py` checks that it doesn't.
 - The notice for a full journal names the command now.
+
+The first Linux runs found three faults in the window, all fixed:
+
+- "Waiting for an answer" stayed on after an action had ended (`itCanBeClosedWhileADriveHangs`).
+- Home did nothing, and Page Up near the top neither, because the first line is a heading and can't be chosen (`everyRowOfALongListIsInReach`).
+- After a jump to the top, the heading above the first row stayed out of sight (the same test).
 
 ## Tests
 
@@ -57,7 +73,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 ## Grant check
 
-`git diff --name-only c870711e HEAD`:
+`git diff --name-only 7d8e4691 HEAD`:
 
 ```
 CMakeLists.txt
@@ -117,13 +133,41 @@ Granted for this step by the lead:
 | Z18: `check()` opens the journal in any case | `aQuietStartSaysNothing`, `recovery_process` |
 | Z19: The record of a rename is written after its first step | `theReportNamesARenameThatWasKilled(between its steps)` |
 
+## Test output
+
+Linux test machine (Ubuntu 24.04, GCC, Release, off screen), `211414ac`:
+
+```text
+restart_report_ui 4.70 s, b1_followup_opened_ui 73.31 s, b1_followup_targets_ui 41.06 s, command_list_ui 39.77 s,
+b1_followup_ui 31.05 s, folder_grid 207.11 s, dialog_frame_ui 29.97 s, export_ui 23.30 s, input_ui 69.03 s,
+command_handlers_ui 33.04 s, asset_group_ui 67.90 s, recovery_process 26.07 s, operation_journal_service 30.25 s,
+operation_journal_ui 18.27 s, operation_journal 19.15 s, meta_roles 16.33 s, restart_report 17.05 s,
+literal_text_ui 7.29 s, asset_group 11.76 s, shortcuts_help 2.36 s, file_operation_service 0.97 s, copy_move 1.18 s,
+recovery_startup 0.21 s, copy_safety 0.22 s, mutation 0.06 s, path_writes 0.08 s, distinct_names 0.01 s,
+translation_coverage_ui 20.97 s
+100% tests passed, 0 tests failed out of 28
+```
+
+Red runs on the way, and why:
+
+| Run | Cause | To do differently |
+| --- | --- | --- |
+| `2733158b` | Files with the same time, a damaged folder name in a test, "Waiting" that stayed on, and a method named like a file operation | Decide with file times only when they can show a change |
+| `e3449b41` (PR 126) | A lambda with a state of its own was used as a constant one | Compile before merging forward |
+| `f27cf334` (PR 126) | A test hook counted in a copy of itself | Keep a hook's counter outside of the hook |
+| `476fb9ad` | A patch for measuring, not the branch | None |
+| `ea1b22a7`, `6d4cc5b7` | Home and Page Up at a heading; the test looked before the window had its new size | Test the first and the last row with every key; wait for the size |
+
 ## Unverified
 
-- **Everything.** To run on Linux: a build of the app, then `restart_report_ui`, `restart_report`, `operation_journal_ui`, `operation_journal_service`, `recovery_process`, `recovery_startup`, `translation_coverage_ui`, `literal_text_ui`, `command_handlers_ui`, `command_list`, `shortcuts_help`, `dialog_frame_ui`, `input_ui`, `grid_ui`, `export_ui`. Then the changes above. How long `restart_report_ui` takes isn't known; the limit for a new program is about 200 seconds.
-- **On Windows, when its machine is ready:** the same list, and by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
-- **Speed on a normal PC:** the first check under 2 seconds for one move of 20,000 files and for 500 unclear operations, and scrolling through 10,000 rows.
+- **On Windows, when its machine is ready:** the programs above. `restart_report_ui` and `operation_journal_ui` skip nothing on Linux, but they have never been compiled with MSVC. `recovery_process` starts the app itself, so it shows whether the app starts with recording switched on. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
+- **Speed on a normal PC:** the first check under 2 seconds for one move of 20,000 files and for 500 unclear operations, and how smoothly 10,000 rows scroll on a screen. On the Linux test machine, off screen, the window opens with 10,000 rows in 0.19 s, and 30 rows down with the arrow key take 0.3 s.
 - **The catalog was written by hand** in the style of the others. `lupdate` should find nothing new in the contexts "RestartReport", "Main" and "Journal".
-- **Nobody has looked at the window yet.** The rules of the ui-design skills were applied while writing; the check of the finished pictures (design-review) needs a build. A real screen reader wasn't used.
+- **The design review isn't finished.** Pictures from a Linux run at `211414ac`, looked at so far: the report at 1280 x 800 and at 540 x 360 with 100 % and 200 % text, and the question before Discard.
+  - *Important:* the icons outside of the list, see "Where this stands".
+  - *Polish:* with 200 % text, the lines of a sentence in a row stand further apart than those of its title.
+  - *Good:* the title and Close stay in view in the smallest window, the opened row shows its actions, and the focus of Discard is on Cancel.
+  - A real screen reader wasn't used.
 - **The program under test writes to its settings folder now** once it changes a file. The tests that start it have a folder of their own; `acceptance_tests` and the window slot tests, which were still to check, don't start it.
 
 ## Open questions for the lead
