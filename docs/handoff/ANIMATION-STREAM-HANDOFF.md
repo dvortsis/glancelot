@@ -30,6 +30,17 @@ The review is `docs/verification/ANIMATION-STREAM-REVIEW.md` on `claude/review-a
 6. **Fewer very large pictures are kept,** see "The most memory" below.
 7. **Linux:** the limit of a container counts, from `memory.max` or, in the older version, `memory.limit_in_bytes`.
 
+### After the second review
+
+The review is `docs/verification/ANIMATION-STREAM-REVIEW-R2.md` on `claude/review-animation-stream-r2`. Its fix diff is `19346a6d` to the code tip. **These changes haven't been compiled or run yet.** Building on the Windows PC has stopped, so the first run will be on the Linux test machine. All results further down are from before them.
+
+1. **A read error while the pictures are counted no longer ends the count.** The counter goes back to where it was before the error, and counting goes on from there once the file can be read again.
+2. **The tests no longer depend on the speed of the PC** in the places that the review names. Only the tests of stuck reads give up on a read early; the others wait up to 20 seconds. The test of the remaining time adds up all the time that the animation was seen, which a busy PC can only make longer.
+3. **`loaded` also comes if the animation was hidden while its last picture was read.** It comes when the animation is seen again.
+4. **Bound left-behind readers.**
+
+New tests: `errorWhileCounting`, `playsOnAfterAnError`, `hiddenDuringTheLastPicture`, `heldByAReader`, and three more rows in `stalledReadsHaveALimit`. The evidence that each fails without its fix is still missing, except that the reviewer's own tests showed the errors of points 1 and 3.
+
 ## Changed outside the first grant
 
 - **`include/glancelot/animation_controller.hpp`, the lead's file:** one property, `visible`, with its getter, setter and signal. The binding needs something to write to. It is true at first, so a controller without the interface works as before.
@@ -215,6 +226,7 @@ The number of late pictures is smaller than one loop, which fits the first pass,
 - **A stuck read gets one second,** as in the other services, counted from the first closed file. Further files don't put it off.
 - **Longer animations are decoded again on every loop.** A dense one of 1920 x 1080 plays only as fast as Qt decodes it, 34 to 39 pictures per second here, less while other programs keep the PC busy.
 - **The number of pictures is empty until it is known,** then it appears once. A number that grows would flicker.
+- **On Windows, a folder can't be renamed or moved while one of its files is being read.** The file itself can be renamed and deleted. An animation that doesn't fit into memory is read nearly all the time while it plays, so its folder can't be renamed for that long.
 - **The file is closed whenever nothing is read.** An open file can be deleted or renamed, but other programs can't replace it. It is opened again by name and must have the same size and time. So a long animation pauses at its last kept picture if its file is renamed or deleted from outside.
 - **A damaged picture in a WebP file is passed over.** The counter doesn't name it. A damaged picture in a GIF ends the animation there, because Qt's reader stops too.
 - **Steps count from the picture that is waited for,** so repeated keys aren't lost. A step back in a long GIF beyond the kept pictures reads from the start and then keeps more of the earlier ones.
@@ -227,7 +239,8 @@ None.
 
 ## Not verified
 
-- Linux: not compiled here. The lead's build of `852f55a3` with GCC stopped at two semaphores in the test, which have their count since. The size of the memory and the limit of a container are only read there; a test covers reading such a file. A limit set for a group inside the container or by a service isn't looked for. Every commit skips CI.
+- Everything under "After the second review": neither compiled nor run, on any system.
+- Linux: not compiled by me. The lead's run of `4b329256` passed all 101 test programs, both new ones included. The size of the memory and the limit of a container are only read there; a test covers reading such a file. A limit set for a group inside the container or by a service isn't looked for. Every commit skips CI.
 - The full suite, playback on a real screen, and minimising a real window. The test does that offscreen.
 - A suspended app. Windows and Linux desktops hardly ever report that, and no test covers this part of the binding.
 - A real network share. The tests hold the read in a hook.
