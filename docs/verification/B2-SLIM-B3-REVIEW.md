@@ -29,7 +29,7 @@ Tried: one operation with 300 sidecar writes. The last one was interrupted and i
 | `copies` | 256 |
 | After Discard | all 300 copies removed, the only copy of the lost file included |
 
-The row can't be reached in another way either: Save a copy removes nothing from the list, so no later row moves up. The same happens at the 500-row limit with several operations.
+The row can't be reached in another way either: Save a copy removes nothing from the list, so no later row moves up. At the 500-row limit `more` is set, but the rows beyond it are just as hard to reach.
 
 No service writes sidecars yet, so nobody can lose a file this way today. The interface and its confirmation are being fixed now, though.
 
@@ -59,7 +59,7 @@ Needed: a row for such an operation, and the announcement repeated until it was 
 
 ### 3. A kept file disappears from the list while another window looks at it
 
-`restart_report.cpp:144` leaves out every row that answers Busy, as "a window runs it". A running operation has already been skipped at line 138. What arrives here is a held file whose record another window's check has locked, or whose `journal.lock` is taken.
+`restart_report.cpp:144` leaves out every row that answers Busy, as "a window runs it". A running operation has usually been skipped at line 138 already. What arrives here is mostly a held file whose record another window's check has locked, or whose `journal.lock` is taken.
 
 Tried: with the lock of the record held elsewhere, a second window's check gives `state` "ready", nothing kept, `more` false. Pressing Move to Trash meanwhile answers "busy", and the row disappears with the answer. With a drive that hangs in the first window this lasts as long as the hang. The header already has a "busy" state for this.
 
@@ -77,6 +77,8 @@ The header promises it. Tried: `putBack()` and then `refresh()` before the answe
 
 "conflict" is the answer to a taken name, a name that Windows can't keep apart, a target in the journal's folder, and a kept copy that is gone. Only `detail` tells them apart, and it is for the log and not translated. The person needs a different sentence for each.
 
+Move to Trash has the same gap: every failure is "unwritable", also on a drive that has no trash (by reading). There the person needs to hear that the file stays where it is and why.
+
 The announcement also has no number of failed items. Of four renames, two done and two failed, it says `done` 2 and 0 for the rest. An operation whose items were all done and that only missed its last line is announced too, as `done` 4 and nothing else. The window can recognise that, but the header should say so.
 
 ### 7. An action takes only the operation and the index, not what the person saw
@@ -92,7 +94,7 @@ Passing the `path` and `state` of the row, and answering "conflict" when they no
 
 ### 9. After a large interrupted operation every action takes many seconds
 
-`unclearRow` (from line 109) reads every item of the record until it finds an open one with a hidden name. A plain move or rename may have none, so it reads all of them. This happens at every look, and so after every action. `describe` does the same at the check.
+The times are measured; the cause is by reading, so profile before choosing a fix. `unclearRow` (from line 109) reads every item of the record until it finds an open one with a hidden name. A plain move or rename may have none, so it reads all of them. This happens at every look, and so after every action. `describe` does the same at the check.
 
 Measured on this PC, Release, with other work running, so take the size and not the digits:
 
@@ -158,4 +160,7 @@ Closing while the check hangs on a drive took 1013 ms, with 1002 jobs waiting; a
 - Linux: nothing was compiled or run.
 - A real drive that is unplugged or hangs: simulated with the test hook.
 - The real Recycle Bin.
+- Records made up by somebody else: only damaged ones were tried, not ones with valid checksums.
+- Several windows: tried with the lock of a record and with `journal.lock` held elsewhere. Not tried: two windows that write `announced.txt` at the same time, by reading the last one wins.
+- Safe mode: only that `refresh()` without a check changes nothing, through the packet's own tests.
 - Timings on a quiet machine, and on a slow disk.
