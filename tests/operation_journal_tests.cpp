@@ -2299,7 +2299,7 @@ void OperationJournalTests::aRecordIsOnTheDiskBeforeAnythingStarts() {
     QCOMPARE(operation->sealPreimage(0).code, Code::Ok);                          // it can be tried again
     QCOMPARE(bytesOf(intent.preimagePath), kOld);
 }
-// The operation made the folders below its destination itself. A link in place of one leads to somebody else's files.
+// The operation made the folders below its destination itself, as folders. A record is checked against that.
 void OperationJournalTests::aLinkedFolderIsNotFollowed_data() {
     QTest::addColumn<bool>("above");
     QTest::newRow("the folder it made") << false;
