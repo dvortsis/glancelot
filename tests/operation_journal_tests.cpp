@@ -2532,6 +2532,16 @@ void OperationJournalTests::acceptUnreadableLooksOnceMore() {
     QVERIFY(lists(*third, movingId.value));
     QCOMPARE(third->discard(movingId, accept, &found).code, Code::Conflict);
     QCOMPARE(found.size(), 1u);
+    QVERIFY(QFile::remove(into + "/.~gb00c0ffee.tmp"));
+    detail::setHookForTesting([&](Point p, const QString& path) { return p == Point::Look && path == into; });    // its drive is away
+    QCOMPARE(third->discard(movingId, accept, &found).code, Code::Unwritable);
+    QCOMPARE(found.size(), 1u);
+    QCOMPARE(found[0].backupPath, into);
+    QVERIFY(lists(*third, movingId.value));
+    detail::setHookForTesting({});
+    QVERIFY(QDir().rmdir(into));                                                  // deleted, and the drive is there: that is no reason to wait
+    QCOMPARE(third->discard(movingId, accept, &found).code, Code::Ok);
+    QVERIFY(found.empty());
 
     Rig newer;                                                                    // a newer version's record, damaged or not
     const auto later = newer.open();

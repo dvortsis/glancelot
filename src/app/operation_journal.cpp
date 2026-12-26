@@ -496,21 +496,25 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
         if (found) for (const HeldName& name : names) if (found->size() < std::size_t(kMaxBackupFindings)) found->push_back(damagedFinding(id, name, false));
         return Status{Code::Conflict, QStringLiteral("a file is still kept as ") + QDir::toNativeSeparators(names.front().path)};
     };
+    // No consent helps: nobody can know what is there, and the drive may come back.
+    const auto away = [&](const HeldName& name) {
+        if (found) found->push_back(damagedFinding(id, name, true));
+        return Status{Code::Unwritable, QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(name.path)};
+    };
     // Whatever stays unclear refuses: once the record is gone, nothing names the file any more.
     const HeldNames held = heldNames(core, id, scan, cancel);
     if (cancel.stop_requested()) return {Code::Cancelled, {}};
     if (held.unreadable) return {Code::Busy, kNotNow};
     if (!held.found.empty()) return refuse(held.found);
-    if (held.away) {            // no consent helps: nobody can know what is there, and the drive may come back
-        if (found) found->push_back(damagedFinding(id, *held.away, true));
-        return {Code::Unwritable, QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(held.away->path)};
-    }
+    if (held.away) return away(*held.away);
     if (held.lost) {
         if (consent != DiscardConsent::AcceptUnreadable)
             return {Code::Corrupt, QStringLiteral("part of the record can't be read, so it may have named a file that is kept under another name")};
-        const auto others = unclaimedFiles(core, id, scan, held.harmless, std::size_t(kMaxBackupFindings), cancel);
+        std::optional<HeldName> unsearched;
+        const auto others = unclaimedFiles(core, id, scan, held.harmless, std::size_t(kMaxBackupFindings), &unsearched, cancel);
         if (cancel.stop_requested()) return {Code::Cancelled, {}};
         if (!others.empty()) return refuse(others);
+        if (unsearched) return away(*unsearched);
     }
     return core.remove(id, std::move(owner), Core::Why::Discard) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }

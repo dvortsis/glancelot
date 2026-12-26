@@ -661,18 +661,41 @@ HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_to
     if (!names.away) names.away = std::move(own);       // a hidden name says more
     return names;
 }
-std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::stop_token cancel) {
-    QSet<QString> folders, claimed;
-    const auto add = [&folders](const QString& path) { if (!path.isEmpty()) folders.insert(folderOf(path)); };
-    if (QDir::isAbsolutePath(scan.header.destination)) folders.insert(QDir::cleanPath(scan.header.destination));
-    readPastDamage(core.operationPath(id), 0, [&](const ItemIntent& i, quint64, bool) {
-        for (const QString& path : {i.source.path, i.target, i.partialPath, i.backupPath, i.replacedPath}) add(path);
-        if (i.overwritten) add(i.overwritten->path);
+namespace {
+// Absent only when the folder is gone and its drive is there. Without the volume's number, any folder above it stands for the drive.
+Seen folderNow(const QString& folder, quint64 volume) {
+    if (hook(Point::Look, folder)) return Seen::Unreachable;
+    for (QString at = folder;;) {
+        quint64 actual{};
+        const Seen seen = folderVolume(at, &actual);
+        if (seen == Seen::Present) return volume && actual != volume ? Seen::Unreachable : at == folder ? Seen::Present : Seen::Absent;
+        const QString up = folderOf(at);
+        if (seen == Seen::Unreachable || up == at) return Seen::Unreachable;
+        at = up;
+    }
+}
+}
+std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::optional<HeldName>* away, std::stop_token cancel) {
+    QHash<QString, quint64> folders;        // with the volume's number, or 0
+    QSet<QString> claimed;
+    const auto add = [&folders](const QString& path, quint64 volume) {
+        if (!QDir::isAbsolutePath(path)) return;
+        quint64& known = folders[folderOf(path)];
+        if (volume) known = volume;
+    };
+    if (QDir::isAbsolutePath(scan.header.destination)) folders.insert(QDir::cleanPath(scan.header.destination), 0);
+    readPastDamage(core.operationPath(id), 0, [&](const ItemIntent& i, quint64 folder, bool) {
+        for (const QString& path : {i.target, i.partialPath}) add(path, folder);
+        const TargetSnapshot& original = i.overwritten ? *i.overwritten : i.source;
+        for (const QString& path : {original.path, i.backupPath, i.replacedPath}) add(path, original.identity.volume);
+        add(i.source.path, i.source.identity.volume);
     });
     std::vector<HeldName> found;
-    for (const QString& folder : std::as_const(folders)) {
-        quint64 volume{};
-        if (hook(Point::Look, folder) || folderVolume(folder, &volume) != Seen::Present) continue;
+    for (auto each = folders.cbegin(); each != folders.cend() && !cancel.stop_requested(); ++each) {
+        const QString& folder = each.key();
+        const Seen seen = folderNow(folder, each.value());
+        if (seen == Seen::Unreachable && !*away) *away = HeldName{0, {}, folder, false};
+        if (seen != Seen::Present) continue;
         QDirIterator it(folder, {QStringLiteral(".~g*.tmp"), QStringLiteral(".tmp_rename_*")}, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
         while (!cancel.stop_requested() && it.hasNext()) {
             const QString path = it.next(), name = it.fileName();

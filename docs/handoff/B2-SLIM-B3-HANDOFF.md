@@ -141,6 +141,8 @@ Two tests found faults in the first version of this part, and failed until they 
 | X11: An action looks at everything again | `anActionLooksOnlyAtItsOwnOperation` |
 | X12: `openOnly` is ignored, or only filters the first page | `onlyOpenItemsCanBeAskedFor` |
 | X13: Discard uses the last listing | none by itself: what decides is the held file, which it always looks for. `aSharedListingIsOnlyForLooking` covers the result |
+| X15: The second search passes over a folder that is away | `acceptUnreadableLooksOnceMore` |
+| X16: A deleted folder counts as away | `acceptUnreadableLooksOnceMore` |
 | X14: A failed trash says "unwritable" | `aDriveWithoutATrash` |
 
 ## Grant check
@@ -193,7 +195,7 @@ Totals: 29 passed, 0 failed, 0 skipped, 0 blacklisted, 5975ms
 ## Unverified
 
 - **The whole second round:** not compiled, not run, on any system.
-- **Needed on Linux:** `restart_report`, `operation_journal`, `operation_journal_service`, `copy_move`, `mutation`, `path_writes`, then the changes X1 to X14.
+- **Needed on Linux:** `restart_report`, `operation_journal`, `operation_journal_service`, `copy_move`, `mutation`, `path_writes`, then the changes X1 to X16.
 - **Needed on Windows,** when its test machine is ready: the same tests. `folderThatCannotBeListedCountsAsAway` and the read-only marks behave differently there.
 - **Speed.** Target on a normal PC: the first check under 2 seconds, for one move of 20,000 files and for 500 unclear operations. Not measured. Before this round every operation read the whole journal folder twice and its record up to three times; now a look reads the folder once and each record once.
 - **A real drive that is unplugged or hangs:** the tests simulate both.
@@ -205,4 +207,4 @@ Totals: 29 passed, 0 failed, 0 skipped, 0 blacklisted, 5975ms
 
 ## Open questions for the lead
 
-What to do when the journal is full of records whose drive never comes back. Sent by message.
+What to do when the journal is full of records whose drive never comes back. It also concerns a record without the drive's number whose folder was deleted: that looks like a drive that is away, and Discard refuses it.
