@@ -8,7 +8,7 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | Base | `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15). `main` at `e252d4f1` is merged in; it has the same code. |
 | Diff without the merge | `git diff e252d4f1 claude/step-without-listing` |
 | Reviewed | `b0658cd1`, CHANGES REQUIRED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW.md` on `claude/review-step-without-listing`) |
-| Code tip | The commit that adds this line. It holds the fixes for the review (`git diff b0658cd1 claude/step-without-listing`). **They have been neither compiled nor run:** the user has ended builds and tests on the Windows PC. All results and times below are from before them. |
+| Code tip | `caf7a25f`; later commits change only this document. It holds the fixes for the review (`git diff b0658cd1 caf7a25f`). **They passed a targeted run on the Linux test machine, 9 of 9 programs. On Windows they are unverified until the gate:** the user has ended builds and tests on the Windows PC. |
 
 ## What the person notices
 
@@ -29,7 +29,7 @@ The base also read the folder and its parent for the watcher about once per step
 
 ## Fixes for the review
 
-Written by reading only. "Still to run" lists what has to show that they work.
+Written by reading only, then passed in the targeted run on the Linux test machine (see "Tests"). "Still to run" lists what is open, above all Windows.
 
 | Finding | Fix | Test |
 | --- | --- | --- |
@@ -102,7 +102,15 @@ Root `CMakeLists.txt`, after `include(cmake/MetaRolesTests.cmake)`:
 
 ## Tests
 
-**None of these results includes the fixes for the review.**
+**Targeted run on the Linux test machine,** by the lead at `caf7a25f`, with the fixes for the review: 9 of 9 programs passed. The lead gave the times of three:
+
+```text
+step_without_listing    66 s
+fs_watch                76 s
+b1_followup_opened_ui   70 s
+```
+
+**The results from here on are older and don't include the fixes for the review.**
 
 **Windows,** all with the product code of `269f7c87`. The PC was in use, so the times say little.
 
@@ -162,7 +170,7 @@ Each was switched on by itself in a copy of the code; without one, all 50 tests 
 | Lists are copied; a shared one is changed; an equal one resets the filmstrip or replaces the known one; a large one is freed on the GUI thread | `theNavigatorHandsOutOneList`; `copiesShareOneList` (2); `olderResultsReplaceNothing`; `aLargeListIsFreedElsewhere` |
 | The filmstrip's row is wrong; it isn't told where the photo is after a reset | `whatTheWatcherReportsJoinsTheOrder`; `copiesShareOneList` |
 
-**A repaired test, not run yet.** `aPartialOrderIsCompletedForWhoeverComesLater` covers the `SortKeyLease` repair (note 1 of A2-REVIEW-R3). It passed in every full run here and in the lead's Linux run. With the repair taken out it failed too, but at an earlier line, before there is a lease, so **that failure proves nothing about the repair.** The cause is in the test: it gave the listing 100 ms, and if the third photo's read hadn't begun by then, nobody read it and the test waited in vain. On a busy machine that could also fail without a mutation. The test now waits until that read has begun, and then ends the listing's wait as a key press does. The app isn't affected: a lease that comes later finds the photo still in the queue and has it read. Builds on the PC had ended by then, so the new version has not been compiled or run here; the lead has queued a Linux run of `b0658cd1`, which holds it.
+**A repaired test.** `aPartialOrderIsCompletedForWhoeverComesLater` covers the `SortKeyLease` repair (note 1 of A2-REVIEW-R3). It passed in every full run here and in the lead's Linux run. With the repair taken out it failed too, but at an earlier line, before there is a lease, so **that failure proves nothing about the repair.** The cause is in the test: it gave the listing 100 ms, and if the third photo's read hadn't begun by then, nobody read it and the test waited in vain. On a busy machine that could also fail without a mutation. The test now waits until that read has begun, and then ends the listing's wait as a key press does. The app isn't affected: a lease that comes later finds the photo still in the queue and has it read. Builds on the PC had ended by then, so the new version has not run on Windows. It passed in the targeted run on the Linux test machine, without a mutation. That it fails without the repair is still to be shown.
 
 **Not caught:**
 
@@ -176,7 +184,7 @@ Left out: a lost watcher event was tried only as "the event and the folder's tim
 
 The user has ended builds and tests on the Windows PC (December 25), so these wait for the test machines:
 
-- **Linux:** the full suite at the tip. The fixes change `navigation.cpp`, `viewer_controller.cpp`, `fs_monitor.hpp` and `contracts.hpp`, so all programs that use them are affected. The most telling are `step_without_listing`, `fs_watch`, `b1_followup_opened_ui`, `meta_roles`, `thumbnail` and `navigation`. A test elsewhere that counts listings could notice the extra one after 3.2 s.
+- **Linux:** the full suite; the targeted run at `caf7a25f` covered 9 programs. The fixes change `navigation.cpp`, `viewer_controller.cpp`, `fs_monitor.hpp` and `contracts.hpp`, so all programs that use them are affected. The most telling are `step_without_listing`, `fs_watch`, `b1_followup_opened_ui`, `meta_roles`, `thumbnail` and `navigation`. A test elsewhere that counts listings could notice the extra one after 3.2 s.
 - **Linux, against `b0658cd1`, to show that the new tests can fail.** Put the tip's test file on it, without `orderSettleMs`, which isn't there yet. By reading, these fail: `aListingThatBreaksOffIsDoneAgain`, `aFolderThatCantBeReadIsNotListedAtEveryStep`, `aChangeWithinOneTimeStepIsNotLost`, `aFolderThatHasJustChangedIsListedOnceMore`, `aFolderThatIsBeingFilledIsListedWithPauses`, `aListingThatFailedIsTriedAgain`, `aSharedListIsNotCopiedForReading`. So does `aChangeDuringAListingNeedsNoFurtherStep`; it covers the call of `noteStep()` in `checkOrder()`, but not the one in `takeFreshOrder()`, for a listing that ends during the step itself. `aFolderThatCanBeReadAgainIsNotLeftTooEarly` guards the fix itself: at the tip, it fails without the last `list()` in `stepKnown()`. The other three probes are expected to pass there too.
 - **Linux, to show that three earlier tests can fail:**
   - `aPartialOrderIsCompletedForWhoeverComesLater`, also some 20 times in a row without a change. Then in `SortKeyLease::SortKeyLease` (`src/app/metadata_keys.cpp`), `if (pass_->queued || pass_->read)` becomes `if (pass_->queued)`; the test has to fail at `complete`.
@@ -187,7 +195,7 @@ The user has ended builds and tests on the Windows PC (December 25), so these wa
 
 ## Unverified and known limits
 
-- The fixes for the review: nothing of them has been compiled or run.
+- The fixes for the review on Windows: neither compiled nor run there until the gate. That includes `aNameThatChangesOnlyItsCaseKeepsItsPlace`, which only runs on Windows.
 - A new photo that sorts right behind the current one is passed over by the first step if nobody has reported it yet. A step only looks at the neighbour it knows. The listing that follows puts the photo behind the person; Previous reaches it. This follows from what the packet is for.
 - Real network drives, FAT and exFAT cards, and a Linux machine at its watch limit. The tests simulate a watcher that sees nothing, one that can't compare the folder, and listings that hang.
 - The filmstrip's picture after the list changes: only the model's signal is tested.
