@@ -459,13 +459,24 @@ private slots:
     }
 
     // ---- copying and moving ----
-    void aCopyOnlySaysSo_data() { aheadOrNot(); }
+    void aCopyOnlySaysSo_data() {
+        QTest::addColumn<bool>("ahead"); QTest::addColumn<bool>("slow");
+        QTest::newRow("known before the question") << true << false;
+        QTest::newRow("only when it starts") << false << false;
+        QTest::newRow("after a slow check") << true << true;
+    }
     void aCopyOnlySaysSo() {
-        QFETCH(bool, ahead);
+        QFETCH(bool, ahead); QFETCH(bool, slow);
         fake->refuse("disk-full", ahead);
+        const auto back = qScopeGuard([this] { transfers()->setProperty("progressDelay", 3600000); });
+        if (slow) { fake->probing.closed = true; transfers()->setProperty("progressDelay", 1); }
         paste(make("a.jpg"), false);
+        if (slow) {                                     // the dialog with "Checking" is open, and closes without having said it
+            QTRY_VERIFY_WITH_TIMEOUT(isOpen("transferConfirmation") && fake->probing.inside == 1, kWait);
+            fake->probing.open();
+        }
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(work + "/to/a.jpg") && idle(), kWait);
-        QVERIFY(!h->window->property("modalOpen").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!h->window->property("modalOpen").toBool(), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(notice(), mutation_journal::unrecordedText("disk-full"), kWait);
         QCOMPARE(fake->recorded.load(), 0);
         QVERIFY(QFile::exists(file("a.jpg")));

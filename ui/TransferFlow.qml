@@ -109,13 +109,13 @@ Item {
         replanning = true
         plan()
     }
-    function confirmPlan() {
+    function confirmPlan(unasked) { // true when nobody pressed the button: then the notice is still to be shown
         if (!canConfirm || summary.id !== planId) return
         const wasMove = isMove
         const pasted = request.paths
         const id = planId
         const reason = summary.unrecorded ? summary.unrecordedReason : ""
-        const unseen = reason.length > 0 && !confirmDialog.visible ? summary.unrecordedText : ""
+        const unseen = reason.length > 0 && unasked === true ? summary.unrecordedText : ""
         // Collision policies: 0 skip, 2 keep both. Overwrite arrives with the operation journal.
         if (!service.confirmTransfer(planId, keepBoth ? 2 : 0)) {
             noticeRequested(service.active ? qsTr("Wait for the current copy or move to finish.") : qsTr("That list is out of date. Paste again."))
@@ -157,7 +157,7 @@ Item {
         phase = "confirm"
         if (closePhase === "stopping") { discardPlan(); return } // the window closes next
         workChanged() // takes away the question whether to stop, if it was on screen
-        if (!needsAgreement) confirmPlan()
+        if (!needsAgreement) confirmPlan(true)
         else if (!closeDialog.visible) confirmDialog.open()
     }
     function discardPlan() {
@@ -308,7 +308,7 @@ Item {
             }
             if (first && (flow.nothingToDecide(plan) || flow.onlyDuplicatesHere(plan))) {
                 flow.keepBoth = true
-                if (!flow.needsAgreement) { flow.confirmPlan(); return }
+                if (!flow.needsAgreement) { flow.confirmPlan(true); return }
             }
             if (!confirmDialog.visible) { confirmDialog.open(); return }
             // Not destructive, so the action holds the focus once it can act; a scope change leaves focus on the choice.
