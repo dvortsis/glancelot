@@ -1,0 +1,191 @@
+#pragma once
+// C1B: the decoder's sidecar mode (sidecar_protocol.hpp has the messages). Included by main.cpp only. Untrusted XMP is parsed here and
+// nowhere in the viewer. This side reads folders, never a file, and writes nothing.
+#include "sidecar_protocol.hpp"
+#include "../app/asset_group_internal.hpp"
+#include "../core/system_path.hpp"
+#include <QHash>
+#include <QJsonArray>
+#include <QStringList>
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <system_error>
+#include <utility>
+#include <vector>
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+namespace glancelot::sidecar_server {
+namespace fs = std::filesystem;
+namespace protocol = glancelot::detail::sidecar_protocol;
+inline constexpr std::size_t kMaxListed = 1000000; // names in one folder
+
+// The names in one folder, found by their stems.
+struct Listing {
+    struct Entry { fs::path name; QString text, folded; };
+    QString folder;
+    bool caseSensitive{};
+    std::vector<Entry> entries;
+    QHash<QString, std::vector<std::size_t>> byStem;
+};
+inline QString stemOf(const QString& name) { return assets::detail::splitAssetName(name, assets::SidecarStyle::None).stem; }
+
+// Null, or why the folder can't be listed.
+inline const char* list(const QString& folder, const QString& sample, Listing& listing) {
+    listing = {};
+    const fs::path path = assets::detail::nativePath(folder);
+    std::error_code error;
+    fs::directory_iterator it(glancelot::detail::systemPath(path), error);
+    if (error) return "folder";
+    for (const fs::directory_iterator end; it != end;) {
+        if (listing.entries.size() >= kMaxListed) return "folder-too-large";
+        Listing::Entry entry;
+        entry.name = it->path().filename();
+        entry.text = assets::detail::displayPath(entry.name);
+        entry.folded = entry.text.toCaseFolded();
+        listing.byStem[stemOf(entry.folded)].push_back(listing.entries.size());
+        listing.entries.push_back(std::move(entry));
+        it.increment(error);
+        if (error) return "folder";
+    }
+    listing.folder = folder;
+    listing.caseSensitive = assets::detail::activeLookupBackend().caseSensitive(path, assets::detail::nativePath(sample));
+    return nullptr;
+}
+
+// The role by the name alone. A grouping leaves out a photo without companions, so it gets one here that nothing on the disk has.
+inline assets::Role roleOf(const fs::path& photo, bool caseSensitive) {
+    fs::path own = photo;
+    own += ".xmp";
+    const auto pair = assets::groupListing(photo.parent_path(), std::vector<assets::ListingInput>{{photo, true}, {own, true}}, caseSensitive, 0);
+    for (const assets::Group& group : pair.groups)
+        for (const assets::Member& member : group.members)
+            if (member.role != assets::Role::Sidecar) return member.role;
+    return assets::Role::Other;
+}
+
+inline QJsonObject resolve(const Listing& listing, const QString& photo) {
+    const fs::path folder = assets::detail::nativePath(listing.folder), path = folder / assets::detail::nativePath(photo);
+    const QString name = photo.toCaseFolded(), stem = stemOf(name);
+    // What can matter: the files that share the photo's stem, a sidecar with the photo's whole name, and a file whose name is the stem,
+    // which owns the sidecar that would otherwise look like this photo's.
+    std::vector<std::size_t> related = listing.byStem.value(stem);
+    for (const std::size_t i : listing.byStem.value(name)) related.push_back(i);
+    for (const std::size_t i : listing.byStem.value(stemOf(stem))) if (listing.entries[i].folded == stem) related.push_back(i);
+    std::sort(related.begin(), related.end());
+    related.erase(std::unique(related.begin(), related.end()), related.end());
+
+    const auto onDisk = [&](const QString& wanted) -> const Listing::Entry* {
+        const QString folded = wanted.toCaseFolded();
+        for (const std::size_t i : related) {
+            const Listing::Entry& entry = listing.entries[i];
+            if (listing.caseSensitive ? entry.text == wanted : entry.folded == folded) return &entry;
+        }
+        return nullptr;
+    };
+    std::error_code unread;
+    if (!onDisk(photo) || !fs::is_regular_file(fs::status(glancelot::detail::systemPath(path), unread))) return {{"missing", true}}; // a folder, too
+    std::vector<assets::ListingInput> files;
+    files.reserve(related.size());
+    for (const std::size_t i : related) {
+        const fs::path file = folder / listing.entries[i].name;
+        std::error_code error;
+        const auto status = fs::symlink_status(glancelot::detail::systemPath(file), error);
+        files.push_back({file, !error && fs::is_regular_file(status)});
+    }
+    assets::Member member;
+    member.path = path;
+    member.role = roleOf(path, listing.caseSensitive);
+    auto choice = xmp::sidecarsOf(member, assets::groupListing(folder, files, listing.caseSensitive, 0), false);
+    // `incomplete` says that the grouping can't know, for example about a GIF or a full group. The listing does.
+    QStringList existing;
+    for (const fs::path& sidecar : choice.existing) existing << assets::detail::displayPath(sidecar.filename());
+    if (const auto* own = onDisk(photo + QStringLiteral(".xmp")); own && !existing.contains(own->text)) existing.prepend(own->text);
+    QString create;
+    if (existing.isEmpty()) {
+        create = assets::detail::displayPath(choice.create.filename());
+        if (const auto* taken = onDisk(create)) { existing << taken->text; create.clear(); }
+    }
+    if (existing.size() > protocol::kMaxSidecars) return {{"error", "too-many-sidecars"}};
+    return {{"existing", QJsonArray::fromStringList(existing)}, {"create", create}, {"ambiguous", choice.ambiguous}};
+}
+
+inline QJsonObject resolveAll(const QJsonObject& request, Listing& listing) {
+    const auto folder = protocol::text(request.value("folder"), protocol::kMaxFolderLength);
+    const QJsonArray names = request.value("photos").toArray();
+    if (!folder || folder->isEmpty() || names.isEmpty() || names.size() > protocol::kMaxPhotos) return {{"error", "request"}};
+    QStringList photos;
+    for (const QJsonValue& value : names) {
+        const auto name = protocol::text(value, protocol::kMaxNameLength);
+        if (!name || name->isEmpty()) return {{"error", "request"}};
+        photos << *name;
+    }
+    if (!request.value("again").toBool() || listing.folder != *folder) {
+        if (const char* why = list(*folder, photos.first(), listing)) { listing = {}; return {{"error", why}}; }
+    }
+    QJsonArray found;
+    for (const QString& photo : photos) found.append(resolve(listing, photo));
+    return {{"photos", found}, {"caseSensitive", listing.caseSensitive}};
+}
+
+inline bool readLine(QByteArray& line) {
+    line.clear();
+    for (int c = 0; (c = std::getc(stdin)) != EOF;) {
+        line += char(c);
+        if (c == '\n') return true;
+        if (line.size() >= protocol::kMaxLineBytes) return false;
+    }
+    return false;
+}
+inline bool answer(const QJsonObject& message, qint64 id, const QByteArray& body = {}) {
+    const QByteArray line = protocol::toLine(message, id);
+    return std::fwrite(line.constData(), 1, std::size_t(line.size()), stdout) == std::size_t(line.size())
+        && std::fwrite(body.constData(), 1, std::size_t(body.size()), stdout) == std::size_t(body.size()) && std::fflush(stdout) == 0;
+}
+
+// Ends with the viewer, which closes the pipe, and at the first request that makes no sense: what follows it can't be trusted.
+inline int run() {
+#ifdef Q_OS_WIN
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    Listing listing;
+    for (QByteArray line; readLine(line);) {
+        const QJsonObject request = QJsonDocument::fromJson(line).object();
+        const auto id = protocol::whole(request.value("id"), 1, qint64(1) << 52);
+        if (!id) return 2;
+        if (request.value("protocol").toInt() != protocol::kVersion) { answer({{"error", "protocol"}}, *id); return 2; }
+        const auto bytes = protocol::bodyBytes(request);
+        if (!bytes) { answer({{"error", "request"}}, *id); return 2; }
+        QByteArray document(qsizetype(*bytes), Qt::Uninitialized);
+        if (*bytes > 0 && std::fread(document.data(), 1, std::size_t(*bytes), stdin) != std::size_t(*bytes)) return 2;
+
+        const QString op = request.value("op").toString();
+        if (op == QLatin1String("resolve")) {
+            if (!answer(resolveAll(request, listing), *id)) return 1;
+        } else if (op == QLatin1String("read")) {
+            const xmp::ReadResult read = xmp::read(document);
+            if (!answer({{"refusal", xmp::refusalName(read.refusal)}, {"marks", protocol::fromMarks(read.marks)}, {"hasStars", read.hasStars},
+                       {"hasFlag", read.hasFlag}, {"hasLabel", read.hasLabel}}, *id)) return 1;
+        } else if (op == QLatin1String("rewrite")) {
+            auto edit = protocol::toEdit(request);
+            if (!edit) { answer({{"error", "request"}}, *id); return 2; }
+            // Otherwise the end of the rejection would write 0 stars, which hides the ones inside the photo.
+            const auto photoStars = protocol::whole(request.value("photoStars"), 1, 5);
+            if (photoStars && edit->flag == xmp::Flag::Reject && !edit->stars && !xmp::read(document).hasStars) edit->stars = int(*photoStars);
+            const xmp::RewriteResult result = xmp::rewrite(document, *edit);
+            const QByteArray body = result.refusal == xmp::Refusal::None && result.changed ? result.bytes : QByteArray();
+            if (body.size() > protocol::kMaxBodyBytes) return 2;
+            if (!answer({{"refusal", xmp::refusalName(result.refusal)}, {"changed", result.changed}, {"marks", protocol::fromMarks(result.after)},
+                       {"bytes", qint64(body.size())}}, *id, body)) return 1;
+        } else {
+            answer({{"error", "request"}}, *id);
+            return 2;
+        }
+    }
+    return 0;
+}
+}

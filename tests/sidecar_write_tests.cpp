@@ -1,0 +1,934 @@
+// C1B: ratings into sidecars through the worker process and the journal (docs/contracts/OPERATION-JOURNAL.md, Preimages). A real
+// journal and the real decoder, on generated files inside a QTemporaryDir. This program starts itself again in two roles: as a viewer
+// that is killed in the middle of a write (--serve), and as a decoder that misbehaves (--sidecar-server).
+#include <QtTest>
+#include <QJsonArray>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <atomic>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include "operation_journal_internal.hpp"   // first: it sets NOMINMAX before windows.h
+#include "../src/worker/sidecar_protocol.hpp"
+#include "copy_safety.hpp"
+#include "copy_safety_test_support.hpp"
+#include "directory_scan.hpp"
+#include "meta_roles_test_support.hpp"
+#include "mutation_journal.hpp"
+#include "sidecar_service.hpp"
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+using namespace glancelot;
+using namespace glancelot::journal;
+using copy_safety::FaultPoint;
+using cstest::entriesIn;
+using cstest::writeBytes;
+using glancelot::sidecar::PhotoMarks;
+using glancelot::sidecar::WriteResult;
+using journal::detail::Point;
+using SidecarCode = glancelot::sidecar::Code;
+namespace protocol = glancelot::detail::sidecar_protocol;
+
+// This program doesn't link the engine. If anything on the viewer's side calls it, the linker takes these, and they count.
+static std::atomic_int parses{0};
+namespace glancelot::xmp {
+ReadResult read(const QByteArray&, std::stop_token) { ++parses; return {}; }
+RewriteResult rewrite(const QByteArray&, const Edit&, std::stop_token) { ++parses; return {}; }
+}
+
+namespace {
+constexpr int kLong = 60000;                         // no wait here is meant to end by its deadline
+constexpr int kKilled = 97;
+[[noreturn]] void die() {
+#ifdef Q_OS_WIN
+    TerminateProcess(GetCurrentProcess(), kKilled);
+#else
+    ::kill(::getpid(), SIGKILL);
+#endif
+    std::abort();
+}
+QByteArray contentOf(const QString& path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); }
+QByteArray sample(const char* name) { return contentOf(QStringLiteral(GLANCELOT_XMP_SAMPLES "/%1-handwritten.xmp").arg(QLatin1String(name))); }
+xmp::Edit stars(int value) { xmp::Edit edit; edit.stars = value; return edit; }
+xmp::Edit flag(xmp::Flag value) { xmp::Edit edit; edit.flag = value; return edit; }
+xmp::Edit label(const QString& value) { xmp::Edit edit; edit.label = value; return edit; }
+bool same(const xmp::Edit& a, const xmp::Edit& b) { return a.stars == b.stars && a.flag == b.flag && a.label == b.label; }
+
+struct Recorded { OperationSummary summary; std::vector<OperationJournal::ItemRecord> items; };
+std::vector<Recorded> recordsOf(const OperationJournal& journal) {   // newest first
+    std::vector<Recorded> all;
+    for (const OperationSummary& s : journal.list(1000)) {
+        Recorded r{s, {}};
+        for (quint32 first = 0;;) {
+            auto page = journal.items(s.id, first, kMaxIntentBatch, nullptr);
+            if (page.empty()) break;
+            first = page.back().intent.index + 1;
+            for (auto& item : page) r.items.push_back(std::move(item));
+        }
+        all.push_back(std::move(r));
+    }
+    return all;
+}
+
+// The service as the viewer has it, and a call that waits for the result.
+struct Client {
+    SidecarService service;
+    std::vector<WriteResult> results;
+    explicit Client(const QString& program = QStringLiteral(GLANCELOT_DECODER_PATH), int settleMs = 0, int deadlineMs = kLong)
+        : service(nullptr, sidecar::Options{program, deadlineMs, kLong, settleMs, 30000, kLong}) {
+        QObject::connect(&service, &SidecarService::finished, &service, [this](const WriteResult& result) { results.push_back(result); });
+    }
+    WriteResult write(const QStringList& photos, const xmp::Edit& edit) {
+        const std::size_t before = results.size();
+        if (service.write(photos, edit) == 0) return {};
+        const bool came = QTest::qWaitFor([&] { return results.size() > before; }, 60000);
+        return came ? results.back() : WriteResult{};
+    }
+    PhotoMarks read(const QString& photo) const {
+        const auto marks = service.reader()({photo}, {});
+        return marks.size() == 1 ? marks.front() : PhotoMarks{};
+    }
+};
+
+// Photos in one folder and a journal beside it.
+struct Rig {
+    QTemporaryDir temp;
+    std::shared_ptr<OperationJournal> journal;
+    std::map<QString, QByteArray> photos;            // what may never change
+    QString journalDir() const { return temp.filePath("profile/journal"); }
+    QString media() const { return temp.filePath("photos"); }
+    QString file(const QString& name) const { return media() + "/" + name; }
+    Rig() { QDir().mkpath(media()); }
+    ~Rig() {
+        mutation_journal::install(nullptr);
+        journal::detail::setHookForTesting({});
+        copy_safety::setFaultHookForTesting({});
+        journal::detail::limits() = {};
+        setRatingOverlay({});
+        qunsetenv("GLANCELOT_FAKE_WORKER");
+        qunsetenv("GLANCELOT_FAKE_LOG");
+    }
+    void install() {
+        journal = OperationJournal::open(journalDir(), nullptr);
+        mutation_journal::install(mutation_journal::adapt(journal, journalDir()));
+    }
+    QString photo(const QString& name, const QByteArray& bytes = "not really a photo") {
+        photos[name] = bytes;
+        writeBytes(file(name), bytes);
+        return file(name);
+    }
+    bool photosAreUntouched() const {
+        return std::all_of(photos.begin(), photos.end(), [&](const auto& p) { return contentOf(file(p.first)) == p.second; });
+    }
+    bool killed(const QStringList& args) const {
+        QProcess p;
+        p.start(QCoreApplication::applicationFilePath(), QStringList{"--serve", journalDir(), media()} + args);
+        if (!p.waitForFinished(kLong)) { p.kill(); p.waitForFinished(kLong); return false; }
+#ifdef Q_OS_WIN
+        return p.exitCode() == kKilled;
+#else
+        return p.exitStatus() == QProcess::CrashExit;
+#endif
+    }
+};
+
+// Talks to the decoder without the service.
+struct Decoder {
+    QProcess process;
+    qint64 id{};
+    Decoder() { process.start(QStringLiteral(GLANCELOT_DECODER_PATH), {QString::fromLatin1(protocol::kArgument)}); }
+    ~Decoder() { process.closeWriteChannel(); if (process.state() != QProcess::NotRunning && !process.waitForFinished(kLong)) process.kill(); }
+    std::optional<QJsonObject> answer(QByteArray* body = nullptr) {
+        while (!process.canReadLine()) if (!process.waitForReadyRead(kLong)) return std::nullopt;
+        const QJsonObject said = QJsonDocument::fromJson(process.readLine()).object();
+        const qint64 bytes = said.value("bytes").toInteger();
+        while (process.bytesAvailable() < bytes) if (!process.waitForReadyRead(kLong)) return std::nullopt;
+        if (body) *body = process.read(bytes);
+        return said;
+    }
+    std::optional<QJsonObject> ask(QJsonObject request, const QByteArray& document, QByteArray* body = nullptr) {
+        request["bytes"] = document.size();
+        process.write(protocol::toLine(request, ++id) + document);
+        return answer(body);
+    }
+    // The document after an edit; the same one when there was nothing to change.
+    std::optional<QByteArray> edited(const QByteArray& document, const xmp::Edit& edit, xmp::Marks* marks) {
+        QJsonObject request{{"op", "rewrite"}};
+        protocol::putEdit(request, edit);
+        QByteArray body;
+        const auto said = ask(request, document, &body);
+        if (!said || said->value("refusal").toString() != "none") return std::nullopt;
+        const auto now = protocol::toMarks(said->value("marks"));
+        if (!now) return std::nullopt;
+        *marks = *now;
+        return said->value("changed").toBool() ? body : document;
+    }
+};
+
+// ---- the child roles ----
+int viewerThatIsKilled(const QStringList& args) {
+    if (args.size() < 5) return 6;
+    static std::atomic_bool replacing{false};
+    const QString when = args.at(4), photo = args.at(3) + "/IMG.CR2";
+    journal::detail::setHookForTesting([when](Point point, const QString&) {
+        if (when == "after the intent" && point == Point::IntentsDurable) die();
+        if (when == "after the replace" && point == Point::Append && replacing) die();
+        return false;
+    });
+    copy_safety::setFaultHookForTesting([when](FaultPoint point, const QString&, qint64) {
+        if (point != FaultPoint::Replace) return false;
+        if (when == "after the seal") die();
+        replacing = true;
+        return false;
+    });
+    mutation_journal::install(mutation_journal::adapt(OperationJournal::open(args.at(2), nullptr), args.at(2)));
+    Client client;
+    client.write({photo}, stars(5));
+    return 4;
+}
+// Answers `resolve` as the decoder does, and then does what GLANCELOT_FAKE_WORKER says.
+int fakeWorker() {
+#ifdef Q_OS_WIN
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    const QByteArray mode = qgetenv("GLANCELOT_FAKE_WORKER");
+    if (QFile log(qEnvironmentVariable("GLANCELOT_FAKE_LOG")); log.open(QIODevice::WriteOnly | QIODevice::Append)) log.write("x");
+    const auto send = [](const QByteArray& bytes) { std::fwrite(bytes.constData(), 1, std::size_t(bytes.size()), stdout); std::fflush(stdout); };
+    for (;;) {
+        QByteArray line;
+        for (int c = 0; !line.endsWith('\n'); line += char(c)) if ((c = std::getc(stdin)) == EOF) return 0;
+        const QJsonObject request = QJsonDocument::fromJson(line).object();
+        const qint64 id = request.value("id").toInteger();
+        for (qint64 rest = request.value("bytes").toInteger(); rest > 0; --rest) if (std::getc(stdin) == EOF) return 0;
+        if (request.value("op").toString() == "resolve") {
+            QJsonArray photos;
+            for (const QJsonValue& name : request.value("photos").toArray()) {
+                const QString own = QFileInfo(name.toString()).completeBaseName() + ".xmp";
+                const QString said = mode == "another file" ? QStringLiteral("other.xmp") : mode == "a photo" ? name.toString()
+                    : mode == "another folder" ? "../photos/" + own : own;
+                photos.append(QJsonObject{{"existing", QJsonArray{said}}, {"create", ""}});
+            }
+            send(protocol::toLine({{"photos", photos}, {"caseSensitive", true}}, id));
+            continue;
+        }
+        const QByteArray body = "<a new document/>";
+        QJsonObject answer{{"refusal", "none"}, {"changed", true}, {"marks", protocol::fromMarks({})}, {"bytes", body.size()}};
+        if (mode == "hangs") { while (std::getc(stdin) != EOF) {} return 0; }
+        if (mode == "ends") return 3;
+        if (mode == "ends halfway") { answer["bytes"] = 1000; send(protocol::toLine(answer, id) + body); return 3; }
+        if (mode == "another request") { send(protocol::toLine(answer, id + 1) + body); continue; }
+        if (mode == "too long") { answer["bytes"] = qint64(protocol::kMaxBodyBytes) + 1; send(protocol::toLine(answer, id) + body); continue; }
+        if (mode == "nothing new") { answer["bytes"] = 0; send(protocol::toLine(answer, id)); continue; }
+        if (mode == "no JSON") { send("hello\n"); continue; }
+        if (mode == "another version") {
+            QJsonObject other = QJsonDocument::fromJson(protocol::toLine(answer, id)).object();
+            other["protocol"] = protocol::kVersion + 1;
+            send(QJsonDocument(other).toJson(QJsonDocument::Compact) + '\n' + body);
+            continue;
+        }
+        send(protocol::toLine(answer, id) + body);
+    }
+}
+}
+
+class SidecarWriteTests final : public QObject {
+    Q_OBJECT
+private slots:
+    void init() { parses = 0; }
+    void cleanup() { QCOMPARE(parses.load(), 0); }   // no test makes the viewer parse XMP
+
+    // ---- the record that seals ----
+    void aRecordRefusesWhatIsNotSealed() {
+        struct Plain final : mutation_journal::Record {
+            Status intents(const std::vector<ItemIntent>&) override { return {Code::Ok, {}}; }
+            Status outcomes(const std::vector<ItemOutcome>&) override { return {Code::Ok, {}}; }
+            Status finish(State) override { return {Code::Ok, {}}; }
+        } plain;
+        QString error;
+        bool displaced = true;
+        QVERIFY(plain.preimagePathFor(0).isEmpty());
+        QVERIFY(plain.seal(0).code != Code::Ok);
+        QVERIFY(!plain.replaceInPlace({}, &error, &displaced));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!displaced);
+        QVERIFY(!plain.replaceInPlace({}, nullptr, nullptr));
+
+        Rig rig;
+        rig.install();
+        const QString sidecar = rig.file("a.xmp");
+        writeBytes(sidecar, "rating=3");
+        OperationHeader header;
+        header.kind = Kind::SidecarWrite; header.itemCount = 1; header.totalPathBytes = 2000;
+        const auto record = mutation_journal::installed()->begin(header, nullptr);
+        QVERIFY(record);
+        std::error_code failure;
+        ItemIntent intent;
+        intent.kind = Kind::SidecarWrite;
+        intent.source = mutation_journal::snapshotOf(*snapshotTarget(assets::detail::nativePath(sidecar), failure));
+        intent.target = intent.source.path;
+        intent.partialPath = copy_safety::temporaryPathFor(intent.target);
+        intent.backupPath = copy_safety::backupPathFor(intent.target);
+        intent.preimagePath = record->preimagePathFor(0);
+        QCOMPARE(record->intents({intent}).code, Code::Ok);
+        QVERIFY(writeBytes(intent.partialPath, "rating=4"));
+        QVERIFY(!record->replaceInPlace(intent, &error, &displaced));          // not sealed yet
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(contentOf(sidecar), QByteArray("rating=3"));
+        QCOMPARE(record->seal(0).code, Code::Ok);
+        ItemIntent other = intent;
+        other.target = other.source.path = rig.file("b.xmp");
+        QVERIFY(!record->replaceInPlace(other, &error, &displaced));           // another file than the recorded one
+        QVERIFY(!QFile::exists(rig.file("b.xmp")));
+        QVERIFY2(record->replaceInPlace(intent, &error, &displaced), qPrintable(error));
+        QCOMPARE(contentOf(sidecar), QByteArray("rating=4"));
+        QVERIFY(writeBytes(intent.partialPath, "rating=5"));
+        QVERIFY(!record->replaceInPlace(intent, &error, &displaced));          // one seal, one replace
+        QCOMPARE(contentOf(sidecar), QByteArray("rating=4"));
+        QVERIFY(QFile::remove(intent.partialPath));
+        QCOMPARE(record->outcomes({{0, Outcome::Done, {}, {}, {}, 0, {}}}).code, Code::Ok);
+        QCOMPARE(record->finish(State::Completed).code, Code::Ok);
+    }
+    void aJournalThatCantSealWritesNothing() {
+        struct Plain final : mutation_journal::Record {
+            Status intents(const std::vector<ItemIntent>&) override { return {Code::Ok, {}}; }
+            Status outcomes(const std::vector<ItemOutcome>&) override { return {Code::Ok, {}}; }
+            Status finish(State) override { return {Code::Ok, {}}; }
+        };
+        struct Fake final : mutation_journal::Journal {
+            Status probe() override { return {Code::Ok, {}}; }
+            std::unique_ptr<mutation_journal::Record> begin(const OperationHeader&, Status*) override { return std::make_unique<Plain>(); }
+            QString reason(const Status&) const override { return "folder"; }
+            copy_safety::Unnamed unnamedNow() const override { return {}; }
+        };
+        Rig rig;
+        mutation_journal::install(std::make_shared<Fake>());
+        const QString photo = rig.photo("IMG.CR2");
+        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
+        Client client;
+        const WriteResult result = client.write({photo, rig.photo("NEW.CR2")}, stars(2));
+        QCOMPARE(result.failed, 2);
+        QCOMPARE(contentOf(rig.file("IMG.xmp")), sample("lightroom-attributes"));
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"IMG.CR2", "IMG.xmp", "NEW.CR2"}));
+    }
+
+    // ---- one write ----
+    void aWriteIsRecordedWithTheEarlierContent() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        const QByteArray before = sample("lightroom-attributes");
+        QVERIFY(before.contains("xmp:Rating=\"4\""));
+        writeBytes(sidecar, before);
+        Client client;
+        const WriteResult result = client.write({photo}, stars(2));
+        QCOMPARE(result.photos.size(), 1u);
+        QVERIFY2(result.photos[0].code == SidecarCode::Written, qPrintable(result.photos[0].detail));
+        QCOMPARE(result.photos[0].sidecars, QStringList{sidecar});
+        QVERIFY(result.photos[0].marks.has_value());
+        QCOMPARE(result.photos[0].marks->stars, 2);
+        QCOMPARE(result.written, 1);
+        QByteArray after = before;                                              // everything else is kept, byte for byte
+        after.replace("xmp:Rating=\"4\"", "xmp:Rating=\"2\"");
+        QCOMPARE(contentOf(sidecar), after);
+        const auto records = recordsOf(*rig.journal);
+        QCOMPARE(records.size(), 1u);
+        QCOMPARE(records[0].summary.header.kind, Kind::SidecarWrite);
+        QCOMPARE(records[0].summary.state, State::Completed);
+        QCOMPARE(records[0].items.size(), 1u);
+        const auto& item = records[0].items[0];
+        QVERIFY(item.outcome.has_value());
+        QCOMPARE(item.outcome->outcome, Outcome::Done);
+        QCOMPARE(item.outcome->undo, std::uint32_t(UndoCapability::RestorePreimage));
+        QCOMPARE(contentOf(item.intent.preimagePath), before);
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"IMG.CR2", "IMG.xmp"}));
+        QVERIFY(rig.photosAreUntouched());
+    }
+    void aNewSidecar() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        Client client;
+        QCOMPARE(client.write({photo}, stars(3)).written, 1);
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"IMG.CR2", "IMG.xmp"}));
+        QCOMPARE(client.read(photo).rating(), std::optional<std::int8_t>(3));
+        const auto records = recordsOf(*rig.journal);
+        QCOMPARE(records.size(), 1u);
+        QVERIFY(records[0].items.at(0).intent.preimagePath.isEmpty());
+        QCOMPARE(records[0].items.at(0).outcome->undo, std::uint32_t(UndoCapability::TrashCopy));
+    }
+    void nothingToChangeNeedsNoRecord() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
+        Client client;
+        const WriteResult result = client.write({photo}, stars(4));
+        QCOMPARE(result.unchanged, 1);
+        QCOMPARE(result.photos.at(0).marks->stars, 4);
+        QCOMPARE(contentOf(rig.file("IMG.xmp")), sample("lightroom-attributes"));
+        QVERIFY(recordsOf(*rig.journal).empty());
+    }
+    void aSidecarThatCantBeEditedStays() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        writeBytes(rig.file("IMG.xmp"), "<x:xmpmeta><cut off");
+        Client client;
+        const WriteResult result = client.write({photo}, stars(4));
+        QCOMPARE(result.photos.at(0).code, SidecarCode::Refused);
+        QVERIFY(!result.photos.at(0).detail.isEmpty());
+        QCOMPARE(contentOf(rig.file("IMG.xmp")), QByteArray("<x:xmpmeta><cut off"));
+        QVERIFY(recordsOf(*rig.journal).empty());
+        QVERIFY(!client.read(photo).known);
+    }
+
+    void whatIsNoOrdinaryFileStays() {
+        Rig rig;
+        rig.install();
+        const QString folder = rig.photo("a.CR2"), locked = rig.photo("b.CR2");
+        QVERIFY(QDir().mkpath(rig.file("a.xmp")));
+        writeBytes(rig.file("b.xmp"), sample("lightroom-attributes"));
+        QVERIFY(QFile::setPermissions(rig.file("b.xmp"), QFile::ReadOwner | QFile::ReadUser));
+        const bool writable = QFileInfo(rig.file("b.xmp")).isWritable(); // for an administrator on Linux
+        Client client;
+        const WriteResult result = client.write({folder, locked}, stars(2));
+        QVERIFY(QFile::setPermissions(rig.file("b.xmp"), QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+        QCOMPARE(result.photos.at(0).code, SidecarCode::NotAFile);
+        QVERIFY(QFileInfo(rig.file("a.xmp")).isDir());
+        if (writable) QSKIP("this account can write a read-only file");
+        QCOMPARE(result.photos.at(1).code, SidecarCode::ReadOnly);
+        QCOMPARE(contentOf(rig.file("b.xmp")), sample("lightroom-attributes"));
+    }
+#ifndef Q_OS_WIN
+    void aLinkedSidecarIsNotFollowed() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("a.CR2");
+        writeBytes(rig.file("elsewhere"), sample("lightroom-attributes"));
+        QVERIFY(QFile::link(rig.file("elsewhere"), rig.file("a.xmp")));
+        Client client;
+        QCOMPARE(client.write({photo}, stars(2)).photos.at(0).code, SidecarCode::NotAFile);
+        QVERIFY(QFileInfo(rig.file("a.xmp")).isSymLink());
+        QCOMPARE(contentOf(rig.file("elsewhere")), sample("lightroom-attributes"));
+    }
+#endif
+
+    // ---- the contract's three kill points ----
+    void killed_data() {
+        QTest::addColumn<QString>("when");
+        QTest::addColumn<bool>("exists");
+        for (const char* when : {"after the intent", "after the seal", "after the replace"})
+            for (const bool exists : {true, false}) QTest::addRow("%s, %s sidecar", when, exists ? "existing" : "new") << QString(when) << exists;
+    }
+    void killed() {
+        QFETCH(QString, when);
+        QFETCH(bool, exists);
+        Rig rig;
+        rig.photo("IMG.CR2");
+        const QString sidecar = rig.file("IMG.xmp");
+        const QByteArray before = exists ? sample("lightroom-attributes") : QByteArray("<missing>");
+        if (exists) writeBytes(sidecar, before);
+        QVERIFY(rig.killed({when}));
+        const bool done = when == "after the replace";
+        rig.install();
+        const auto report = rig.journal->reconcile();
+        QCOMPARE(report.operations.size(), 1u);
+        QCOMPARE(report.operations[0].resolvedDone, done ? 1u : 0u);
+        QCOMPARE(report.operations[0].notStarted, done ? 0u : 1u);
+        QCOMPARE(report.operations[0].stillUnknown, 0u);
+        QCOMPARE(contentOf(sidecar) == before, !done);
+        QStringList left{"IMG.CR2"};
+        if (exists || done) left << "IMG.xmp";
+        QCOMPARE(entriesIn(rig.media()), left);
+        const auto records = recordsOf(*rig.journal);
+        QCOMPARE(records.size(), 1u);
+        const auto& item = records[0].items.at(0);
+        if (done) {
+            QCOMPARE(item.outcome->outcome, Outcome::Done);
+            QCOMPARE(item.outcome->undo, std::uint32_t(exists ? UndoCapability::RestorePreimage : UndoCapability::TrashCopy));
+        }
+        if (exists) QCOMPARE(QFile::exists(item.intent.preimagePath), done);
+        if (exists && done) QCOMPARE(contentOf(item.intent.preimagePath), before);
+        QVERIFY(rig.photosAreUntouched());
+    }
+
+    // ---- no journal, no write ----
+    void withoutAJournalNothingIsWritten_data() {
+        QTest::addColumn<QString>("what");
+        for (const char* what : {"none installed", "no folder", "full before the intent"}) QTest::newRow(what) << QString(what);
+    }
+    void withoutAJournalNothingIsWritten() {
+        QFETCH(QString, what);
+        Rig rig;
+        const QString photo = rig.photo("IMG.CR2"), other = rig.photo("NEW.CR2");
+        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
+        if (what == "no folder") {                   // a file where the folder should be; permissions wouldn't stop an administrator
+            QVERIFY(QDir().mkpath(QFileInfo(rig.journalDir()).path()));
+            writeBytes(rig.journalDir(), "in the way");
+        }
+        if (what != "none installed") rig.install();
+        std::atomic_int appends{0};
+        if (what == "full before the intent")
+            journal::detail::setHookForTesting([&](Point point, const QString&) { return point == Point::Append && ++appends == 2; }); // the first is the header
+        Client client;
+        const WriteResult result = client.write({photo, other}, stars(2));
+        QCOMPARE(result.failed, 2);
+        for (const auto& p : result.photos) QCOMPARE(p.code, SidecarCode::Unrecorded);
+        QVERIFY(!result.why.isEmpty());
+        QCOMPARE(contentOf(rig.file("IMG.xmp")), sample("lightroom-attributes"));
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"IMG.CR2", "IMG.xmp", "NEW.CR2"}));
+    }
+    void aJournalThatStopsPartwayStopsTheWrites() {
+        Rig rig;
+        rig.install();
+        QStringList photos;
+        for (int i = 0; i < 70; ++i) photos << rig.photo(QStringLiteral("p%1.CR2").arg(i, 3, 10, QLatin1Char('0')));
+        std::atomic_int replaced{0}, appends{0};
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::Replace) ++replaced; return false; });
+        // After the first batch of 64: its outcomes, and then the intents of the second.
+        journal::detail::setHookForTesting([&](Point point, const QString&) { return point == Point::Append && replaced == 64 && ++appends == 2; });
+        Client client;
+        const WriteResult result = client.write(photos, stars(2));
+        QCOMPARE(result.written, 64);
+        QCOMPARE(result.failed, 6);
+        QVERIFY(!result.why.isEmpty());
+        QCOMPARE(result.photos.at(69).code, SidecarCode::Unrecorded);
+        QCOMPARE(entriesIn(rig.media()).filter(".xmp").size(), 64);
+        QCOMPARE(entriesIn(rig.media()).size(), 134);
+        QCOMPARE(recordsOf(*rig.journal).at(0).summary.done, 64u);
+    }
+    void aLostOutcomeIsFoundAtTheNextStart() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        std::atomic_bool replaced{false};
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::Replace) replaced = true; return false; });
+        journal::detail::setHookForTesting([&](Point point, const QString&) { return point == Point::Append && replaced; });
+        Client client;
+        QCOMPARE(client.write({photo}, stars(2)).written, 1);
+        journal::detail::setHookForTesting({});
+        QVERIFY(recordsOf(*rig.journal).at(0).summary.state != State::Completed);
+        const auto report = rig.journal->reconcile();
+        QCOMPARE(report.operations.size(), 1u);
+        QCOMPARE(report.operations[0].resolvedDone, 1u);
+    }
+
+    // ---- save conflicts ----
+    void aChangedSidecarIsNotOverwritten_data() {
+        QTest::addColumn<QString>("change");
+        for (const char* change : {"another size", "same size", "same size and time", "removed", "appeared", "appeared at the last moment"})
+            QTest::newRow(change) << QString(change);
+    }
+    void aChangedSidecarIsNotOverwritten() {
+        QFETCH(QString, change);
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        const bool existed = !change.startsWith("appeared");
+        const QByteArray before = sample("lightroom-attributes");
+        const QDateTime then = QDateTime::fromSecsSinceEpoch(1700000000);     // whole seconds, so that it can be set again exactly
+        const auto setTime = [&] { QFile f(sidecar); return f.open(QIODevice::ReadWrite) && f.setFileTime(then, QFileDevice::FileModificationTime); };
+        if (existed) { writeBytes(sidecar, before); QVERIFY(setTime()); }
+        QByteArray theirs = before;
+        theirs.replace("xmp:Rating=\"4\"", "xmp:Rating=\"1\"");
+        if (change == "another size") theirs += "\n";
+        if (change == "removed") theirs = "<missing>";
+        std::atomic_bool right{true};
+        const auto theyChangeIt = [&] {
+            if (change == "removed") right = QFile::remove(sidecar);
+            else right = writeBytes(sidecar, theirs) && (change != "same size and time" || setTime());
+        };
+        const bool late = change == "appeared at the last moment";
+        // By then the worker has the old content and has answered.
+        journal::detail::setHookForTesting([&](Point point, const QString&) { if (point == Point::IntentsDurable && !late) theyChangeIt(); return false; });
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::Replace && late) theyChangeIt(); return false; });
+        Client client;
+        const WriteResult result = client.write({photo}, stars(2));
+        QVERIFY(right);
+        QCOMPARE(result.photos.at(0).code, SidecarCode::Changed);
+        QCOMPARE(result.failed, 1);
+        QCOMPARE(contentOf(sidecar), theirs);
+        QCOMPARE(entriesIn(rig.media()), change == "removed" ? QStringList{"IMG.CR2"} : (QStringList{"IMG.CR2", "IMG.xmp"}));
+        QCOMPARE(recordsOf(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::Changed);
+    }
+    void aSaveInTheLastMomentIsKept() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
+        writeBytes(sidecar, sample("lightroom-attributes"));
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::Replace) writeBytes(sidecar, "theirs"); return false; });
+        Client client;
+        const WriteResult result = client.write({photo}, stars(2));
+        QCOMPARE(result.photos.at(0).code, SidecarCode::WrittenOverEdit);
+        QCOMPARE(contentOf(result.photos.at(0).detail), QByteArray("theirs"));
+        QVERIFY(contentOf(sidecar).contains("xmp:Rating=\"2\""));
+        QCOMPARE(recordsOf(*rig.journal).at(0).summary.heldBackups, 1u);
+    }
+    void aFailedReplaceLeavesTheSidecar() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
+        copy_safety::setFaultHookForTesting([](FaultPoint point, const QString&, qint64) { return point == FaultPoint::Replace; });
+        Client client;
+        const WriteResult result = client.write({photo, rig.photo("NEW.CR2")}, stars(2));
+        for (const auto& p : result.photos) QCOMPARE(p.code, SidecarCode::Failed);
+        QCOMPARE(contentOf(rig.file("IMG.xmp")), sample("lightroom-attributes"));
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"IMG.CR2", "IMG.xmp", "NEW.CR2"}));
+    }
+    void aDriveThatCantSaveIsNotDone() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        std::atomic_bool replacing{false};
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::Replace) replacing = true;
+            return replacing && (point == FaultPoint::SyncName || point == FaultPoint::SyncFolder);
+        });
+        Client client;
+        const WriteResult result = client.write({photo}, stars(2));
+        QCOMPARE(result.photos.at(0).code, SidecarCode::Unconfirmed);
+        QCOMPARE(result.failed, 1);
+        QCOMPARE(recordsOf(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::Failed);
+    }
+
+    // ---- a worker that can't be trusted ----
+    void aBadWorkerLeavesTheSidecar_data() {
+        QTest::addColumn<QString>("mode");
+        for (const char* mode : {"hangs", "ends", "ends halfway", "another request", "another version", "too long", "nothing new", "no JSON",
+                                 "another file", "a photo", "another folder", "isn't there"}) QTest::newRow(mode) << QString(mode);
+    }
+    void aBadWorkerLeavesTheSidecar() {
+        QFETCH(QString, mode);
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
+        writeBytes(rig.file("other.xmp"), "somebody else's");
+        qputenv("GLANCELOT_FAKE_WORKER", mode.toUtf8());
+        const bool absent = mode == "isn't there";
+        Client client(absent ? rig.temp.filePath("no-such-program") : QCoreApplication::applicationFilePath(), 0, mode == "hangs" ? 3000 : kLong);
+        const WriteResult result = client.write({photo}, stars(2));
+        QCOMPARE(result.photos.size(), 1u);
+        QCOMPARE(result.photos[0].code, SidecarCode::WorkerFailed);
+        QCOMPARE(contentOf(rig.file("IMG.xmp")), sample("lightroom-attributes"));
+        QCOMPARE(contentOf(rig.file("other.xmp")), QByteArray("somebody else's"));
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"IMG.CR2", "IMG.xmp", "other.xmp"}));
+        QVERIFY(rig.photosAreUntouched());
+        QVERIFY(recordsOf(*rig.journal).empty());
+    }
+    void theFakeWorkerIsGoodOtherwise() {            // so the failures above have the reason they name
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        writeBytes(rig.file("IMG.xmp"), "old");
+        qputenv("GLANCELOT_FAKE_WORKER", "good");
+        Client client(QCoreApplication::applicationFilePath());
+        QCOMPARE(client.write({photo}, stars(2)).written, 1);
+        QCOMPARE(contentOf(rig.file("IMG.xmp")), QByteArray("<a new document/>"));
+    }
+    void aHangingWorkerIsNotAskedForEveryPhoto() {
+        Rig rig;
+        rig.install();
+        QStringList photos;
+        for (int i = 0; i < 8; ++i) {
+            photos << rig.photo(QStringLiteral("p%1.CR2").arg(i));
+            writeBytes(rig.file(QStringLiteral("p%1.xmp").arg(i)), "old");
+        }
+        const QString log = rig.temp.filePath("starts");
+        qputenv("GLANCELOT_FAKE_WORKER", "hangs");
+        qputenv("GLANCELOT_FAKE_LOG", log.toUtf8());
+        Client client(QCoreApplication::applicationFilePath(), 0, 3000);
+        QCOMPARE(client.write(photos, stars(2)).failed, 8);
+        QCOMPARE(contentOf(log).size(), 3);
+    }
+    void theDecoderChecksItsRequests_data() {
+        QTest::addColumn<QByteArray>("request");
+        QTest::addColumn<QString>("error");
+        const auto line = [](QJsonObject o, int version) {
+            o["protocol"] = version;
+            o["id"] = 1;
+            return QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
+        };
+        QTest::newRow("another version") << line({{"op", "read"}, {"bytes", 0}}, protocol::kVersion + 1) << "protocol";
+        QTest::newRow("a body that is too long") << line({{"op", "read"}, {"bytes", qint64(protocol::kMaxBodyBytes) + 1}}, protocol::kVersion) << "request";
+        QTest::newRow("a negative length") << line({{"op", "read"}, {"bytes", -1}}, protocol::kVersion) << "request";
+        QTest::newRow("no such operation") << line({{"op", "write"}, {"bytes", 0}}, protocol::kVersion) << "request";
+        QTest::newRow("six stars") << line({{"op", "rewrite"}, {"bytes", 0}, {"stars", 6}}, protocol::kVersion) << "request";
+        QTest::newRow("no JSON") << QByteArray("hello\n") << "";
+    }
+    void theDecoderChecksItsRequests() {
+        QFETCH(QByteArray, request);
+        QFETCH(QString, error);
+        Decoder decoder;
+        QVERIFY(decoder.process.waitForStarted(kLong));
+        decoder.process.write(request);
+        const auto said = decoder.answer();
+        QCOMPARE(said.has_value(), !error.isEmpty());
+        if (said) QCOMPARE(said->value("error").toString(), error);
+        QVERIFY(decoder.process.state() == QProcess::NotRunning || decoder.process.waitForFinished(kLong));
+        QCOMPARE(decoder.process.exitCode(), 2);
+    }
+
+    // ---- which sidecar ----
+    void whichSidecar_data() {
+        QTest::addColumn<QStringList>("files");      // besides the photo
+        QTest::addColumn<QString>("photo");
+        QTest::addColumn<QStringList>("written");
+        QTest::newRow("a RAW") << QStringList{} << "IMG.CR2" << QStringList{"IMG.xmp"};
+        QTest::newRow("a JPEG beside its RAW") << QStringList{"IMG.CR2"} << "IMG.jpg" << QStringList{"IMG.xmp"};
+        QTest::newRow("the shared one") << QStringList{"IMG.jpg", "IMG.xmp"} << "IMG.CR2" << QStringList{"IMG.xmp"};
+        QTest::newRow("the RAW's own") << QStringList{"IMG.CR2.xmp"} << "IMG.CR2" << QStringList{"IMG.CR2.xmp"};
+        QTest::newRow("both") << QStringList{"IMG.CR2.xmp", "IMG.xmp"} << "IMG.CR2" << QStringList{"IMG.CR2.xmp", "IMG.xmp"};
+        QTest::newRow("a JPEG whose RAW has its own") << QStringList{"IMG.CR2", "IMG.CR2.xmp"} << "IMG.jpg" << QStringList{"IMG.xmp"};
+        QTest::newRow("a TIFF beside a RAW") << QStringList{"IMG.CR2", "IMG.xmp"} << "IMG.tif" << QStringList{"IMG.tif.xmp"};
+        QTest::newRow("two RAWs and one that may be either's") << QStringList{"IMG.NEF", "IMG.xmp"} << "IMG.CR2" << QStringList{"IMG.CR2.xmp"};
+        QTest::newRow("a GIF") << QStringList{} << "a.gif" << QStringList{"a.gif.xmp"};
+        QTest::newRow("a GIF that has one") << QStringList{"a.gif.xmp"} << "a.gif" << QStringList{"a.gif.xmp"};
+    }
+    void whichSidecar() {
+        QFETCH(QStringList, files);
+        QFETCH(QString, photo);
+        QFETCH(QStringList, written);
+        Rig rig;
+        rig.install();
+        QStringList all = files;
+        rig.photo(photo);
+        for (const QString& name : files) {
+            if (name.endsWith(".xmp")) writeBytes(rig.file(name), sample("lightroom-attributes"));
+            else rig.photo(name);
+        }
+        Client client;
+        const WriteResult result = client.write({rig.file(photo)}, stars(1));
+        QCOMPARE(result.written, 1);
+        QStringList expected;
+        for (const QString& name : written) expected << rig.file(name);
+        QCOMPARE(result.photos.at(0).sidecars, expected);
+        QCOMPARE(client.read(rig.file(photo)).rating(), std::optional<std::int8_t>(1));
+        for (const QString& name : files) if (name.endsWith(".xmp") && !written.contains(name)) QCOMPARE(contentOf(rig.file(name)), sample("lightroom-attributes"));
+        all << photo;
+        for (const QString& name : written) if (!all.contains(name)) all << name;
+        all.sort();
+        QCOMPARE(entriesIn(rig.media()), all);
+        QVERIFY(rig.photosAreUntouched());
+    }
+    void noSidecarForWhatIsNoPhoto() {
+        Rig rig;
+        rig.install();
+        QVERIFY(QDir().mkpath(rig.file("album")));
+        writeBytes(rig.file("a.xmp"), sample("lightroom-attributes"));
+        Client client;
+        const WriteResult result = client.write({rig.file("album"), rig.file("gone.CR2"), rig.file("a.xmp"), "relative.CR2"}, stars(1));
+        QCOMPARE(result.photos.at(0).code, SidecarCode::Missing);
+        QCOMPARE(result.photos.at(1).code, SidecarCode::Missing);
+        QCOMPARE(result.photos.at(2).code, SidecarCode::BadPath);
+        QCOMPARE(result.photos.at(3).code, SidecarCode::BadPath);
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"a.xmp", "album"}));
+    }
+
+    // ---- many photos, many keys ----
+    void manyPhotosAreOneOperation() {
+        Rig rig;
+        rig.install();
+        QStringList photos;
+        for (int i = 0; i < 150; ++i) photos << rig.photo(QStringLiteral("p%1.CR2").arg(i, 3, 10, QLatin1Char('0')));
+        writeBytes(rig.file("p003.xmp"), "<broken");
+        QVERIFY(QFile::remove(photos.at(5)));
+        rig.photos.erase("p005.CR2");
+        photos << rig.photo("p007.jpg");             // shares p007.xmp
+        Client client;
+        const WriteResult result = client.write(photos, stars(3));
+        QCOMPARE(client.results.size(), 1u);
+        QCOMPARE(result.photos.size(), 151u);
+        QCOMPARE(result.written, 149);
+        QCOMPARE(result.failed, 2);
+        QCOMPARE(result.photos.at(3).code, SidecarCode::Refused);
+        QCOMPARE(result.photos.at(5).code, SidecarCode::Missing);
+        QCOMPARE(result.photos.at(7).sidecars, result.photos.at(150).sidecars);
+        QCOMPARE(contentOf(rig.file("p003.xmp")), QByteArray("<broken"));
+        QVERIFY(contentOf(rig.file("p149.xmp")).contains("Rating"));
+        const auto records = recordsOf(*rig.journal);
+        QCOMPARE(records.size(), 1u);
+        QCOMPARE(records[0].items.size(), 148u);
+        QCOMPARE(records[0].summary.done, 148u);
+        QCOMPARE(records[0].summary.state, State::Completed);
+        QVERIFY(rig.photosAreUntouched());
+    }
+    void quickKeysBecomeOneWrite() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        Client client(QStringLiteral(GLANCELOT_DECODER_PATH), kLong);            // it waits for the next key until the queue is finished
+        QSignalSpy changed(&client.service, &SidecarService::pendingChanged);
+        const quint64 id = client.service.write({photo}, stars(3));
+        QVERIFY(id != 0);
+        QCOMPARE(changed.size(), 1);                                            // at once, before anything is written
+        QVERIFY(same(*client.service.pendingEdit(photo), stars(3)));
+        QCOMPARE(client.service.write({photo}, stars(4)), id);
+        QCOMPARE(client.service.write({photo}, label("Red")), id);
+        QCOMPARE(client.service.write({photo}, stars(5)), id);
+        QCOMPARE(sidecar::preview({}, *client.service.pendingEdit(photo)).stars, 5);
+        QVERIFY(!QFile::exists(rig.file("IMG.xmp")));
+        client.service.finishQueue();
+        QTRY_COMPARE_WITH_TIMEOUT(client.results.size(), 1u, 60000);
+        QCOMPARE(client.results[0].id, id);
+        QCOMPARE(client.results[0].photos.at(0).marks->stars, 5);
+        QCOMPARE(client.results[0].photos.at(0).marks->label, xmp::Label::Red);
+        QVERIFY(!client.service.pendingEdit(photo).has_value());
+        QCOMPARE(recordsOf(*rig.journal).size(), 1u);
+        QCOMPARE(client.service.write({photo}, stars(1)), 0u);                  // closed
+    }
+    void anotherPhotoInBetweenKeepsTheOrder() {
+        Rig rig;
+        rig.install();
+        const QString raw = rig.photo("IMG.CR2"), jpeg = rig.photo("IMG.jpg");
+        Client client(QStringLiteral(GLANCELOT_DECODER_PATH), kLong);
+        const quint64 first = client.service.write({raw}, stars(1)), second = client.service.write({jpeg}, stars(2)), third = client.service.write({raw}, stars(3));
+        QVERIFY(first != second && second != third && first != third);
+        QVERIFY(same(*client.service.pendingEdit(raw), stars(3)));
+        client.service.finishQueue();
+        QTRY_COMPARE_WITH_TIMEOUT(client.results.size(), 3u, 60000);
+        QVERIFY(contentOf(rig.file("IMG.xmp")).contains("Rating=\"3\""));
+        QCOMPARE(client.results[2].photos.at(0).marks->stars, 3);
+        QCOMPARE(recordsOf(*rig.journal).size(), 3u);
+    }
+    void closingWritesWhatIsQueued() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2");
+        SidecarService::Reader reader;
+        {
+            Client client(QStringLiteral(GLANCELOT_DECODER_PATH), kLong);
+            QVERIFY(client.service.write({photo}, stars(3)) != 0);
+            reader = client.service.reader();
+        }
+        QVERIFY(QFile::exists(rig.file("IMG.xmp")));
+        QCOMPARE(recordsOf(*rig.journal).at(0).summary.state, State::Completed);
+        QVERIFY(reader({photo}, {}).empty());        // it outlives the service and finds nothing
+    }
+    void senselessEditsAreNotQueued() {
+        Client client;
+        QCOMPARE(client.service.write({}, stars(3)), 0u);
+        QCOMPARE(client.service.write({"/a.CR2"}, {}), 0u);
+        QCOMPARE(client.service.write({"/a.CR2"}, stars(6)), 0u);
+        QCOMPARE(client.service.write({"/a.CR2"}, stars(-1)), 0u);
+        QCOMPARE(client.service.write({"/a.CR2"}, label(QString(300, 'x'))), 0u);
+        QVERIFY(!client.service.pendingEdit("/a.CR2").has_value());
+    }
+    // What the user sees at once is what the file says later, and joined key presses say what single ones would have.
+    void previewAndJoinedEditsMatchTheEngine() {
+        xmp::Edit rejectWithStars = flag(xmp::Flag::Reject);
+        rejectWithStars.stars = 2;
+        const std::vector<xmp::Edit> edits{stars(0), stars(3), flag(xmp::Flag::None), flag(xmp::Flag::Pick), flag(xmp::Flag::Reject), rejectWithStars, label("Red"), label("mine"), label("")};
+        Decoder decoder;
+        QByteArray lightroomReject = sample("lightroom-attributes");            // rejected, and the stars still show
+        lightroomReject.replace("xmpDM:pick=\"1\"", "xmpDM:pick=\"-1\"").replace("xmpDM:good=\"true\"", "xmpDM:good=\"false\"");
+        for (const QByteArray& start : {QByteArray(), sample("lightroom-attributes"), sample("darktable-list"), lightroomReject}) {
+            const auto read = decoder.ask({{"op", "read"}}, start);
+            QVERIFY(read && read->value("refusal").toString() == "none");
+            const auto shown = protocol::toMarks(read->value("marks"));
+            QVERIFY(shown.has_value());
+            for (std::size_t a = 0; a < edits.size(); ++a) for (std::size_t b = 0; b < edits.size(); ++b) {
+                const QByteArray where = QByteArray::number(int(a)) + " then " + QByteArray::number(int(b)) + " on " + start.left(80);
+                xmp::Marks one, two, joined;
+                const auto first = decoder.edited(start, edits[a], &one);
+                QVERIFY2(first, where.constData());
+                QVERIFY2(one == sidecar::preview(*shown, edits[a]), where.constData());
+                QVERIFY2(decoder.edited(*first, edits[b], &two), where.constData());
+                const xmp::Edit both = sidecar::combined(edits[a], edits[b]);
+                QVERIFY2(decoder.edited(start, both, &joined), where.constData());
+                QVERIFY2(joined == two, where.constData());
+                QVERIFY2(sidecar::preview(*shown, both) == two, where.constData());
+            }
+        }
+    }
+    void aRejectionKeepsTheStarsInsideThePhoto() {
+        Rig rig;
+        rig.install();
+        Exif exif;
+        exif.rating = 4;
+        const QString photo = rig.photo("IMG.jpg", jpeg(QSize(9, 9), exifSegment(exif)));
+        Client client;
+        QCOMPARE(client.write({photo}, flag(xmp::Flag::Reject)).photos.at(0).marks->starsBeforeReject, 4);
+        QCOMPARE(client.read(photo).rating(), std::optional<std::int8_t>(-1));
+        QCOMPARE(client.write({photo}, flag(xmp::Flag::None)).photos.at(0).marks->stars, 4);
+        QCOMPARE(client.write({photo}, stars(2)).written, 1);                   // from now on the sidecar has stars, and they count
+        QCOMPARE(client.write({photo}, flag(xmp::Flag::Reject)).photos.at(0).marks->starsBeforeReject, 2);
+        QVERIFY(rig.photosAreUntouched());
+    }
+
+    // ---- what the grid shows ----
+    void whatSidecarsSay() {
+        Rig rig;
+        const QStringList photos{rig.photo("none.CR2"), rig.photo("four.CR2"), rig.photo("nine.CR2"), rig.photo("rejected.CR2")};
+        writeBytes(rig.file("four.xmp"), sample("lightroom-attributes"));
+        writeBytes(rig.file("nine.xmp"), sample("lightroom-attributes").replace("xmp:Rating=\"4\"", "xmp:Rating=\"9\""));
+        writeBytes(rig.file("rejected.xmp"), sample("darktable-list"));
+        Client client;
+        std::vector<PhotoMarks> said;
+        connect(&client.service, &SidecarService::marksRead, &client.service, [&](quint64, const std::vector<PhotoMarks>& marks) { said = marks; });
+        QVERIFY(client.service.read(photos) != 0);
+        QTRY_COMPARE_WITH_TIMEOUT(said.size(), 4u, 60000);
+        QVERIFY(std::all_of(said.begin(), said.end(), [](const PhotoMarks& m) { return m.known; }));
+        QVERIFY(!said[0].rating().has_value() && said[0].sidecars.isEmpty());
+        QCOMPARE(said[1].rating(), std::optional<std::int8_t>(4));
+        QCOMPARE(said[1].marks.label, xmp::Label::Red);
+        QVERIFY(!said[2].rating().has_value());      // no program means nine stars
+        QCOMPARE(said[3].rating(), std::optional<std::int8_t>(-1));
+    }
+    void aRatingOutOfRangeCountsAsNone_data() {
+        QTest::addColumn<int>("overlay");
+        QTest::addColumn<int>("shown");
+        for (const int good : {-1, 0, 5}) QTest::addRow("%d", good) << good << good;
+        for (const int bad : {-2, 6, 100, -128}) QTest::addRow("%d", bad) << bad << 2;
+    }
+    void aRatingOutOfRangeCountsAsNone() {
+        QFETCH(int, overlay);
+        QFETCH(int, shown);
+        Rig rig;
+        Exif exif;
+        exif.rating = 2;
+        const QString photo = rig.photo("IMG.jpg", jpeg(QSize(9, 9), exifSegment(exif))), key = directory_scan::keyFor(photo);
+        std::error_code error;
+        const auto now = snapshotTarget(assets::detail::nativePath(photo), error);
+        QVERIFY(now.has_value());
+        setRatingOverlay([overlay](const QString&) { return std::optional(std::int8_t(overlay)); });
+        QVERIFY(loadMetaKeys({{photo, key, now->bytes, now->modified}}, MetaPass::Window, {}, [](const QString&) {}));
+        const auto keys = knownMetaKeys(key, now->bytes, now->modified);
+        QVERIFY(keys.has_value());
+        QCOMPARE(keys->rating, std::optional(std::int8_t(shown)));
+    }
+    void aWriteMakesTheRowReadAgain() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.CR2"), key = directory_scan::keyFor(photo);
+        MetaKeys old;
+        old.state = MetaState::Ready;
+        MetadataKeyCache::instance().store(key, 1, 1, old);
+        QVERIFY(MetadataKeyCache::instance().find(key, 1, 1).has_value());
+        Client client;
+        QCOMPARE(client.write({photo}, stars(3)).written, 1);
+        QVERIFY(!MetadataKeyCache::instance().find(key, 1, 1).has_value());
+    }
+};
+
+int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
+    QCoreApplication app(argc, argv);
+    if (argc == 2 && QByteArray(argv[1]) == protocol::kArgument) return fakeWorker();
+    if (argc > 1 && QByteArray(argv[1]) == "--serve") return viewerThatIsKilled(app.arguments());
+    SidecarWriteTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+#include "sidecar_write_tests.moc"
