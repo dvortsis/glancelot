@@ -49,7 +49,7 @@ protected:
     qint64 readData(char* data, qint64 most) override {
         qint64 count = -1;
         if ((m_file.isOpen() || openFile()) && m_file.seek(m_position)) count = m_file.read(data, most);
-        if (count < 0 || (count == 0 && most > 0 && m_position < size())) {
+        if (count < 0 || (count < most && m_position + count < size())) { // also a part, if the file has become shorter
             m_failed = true;
             return -1;
         }
