@@ -8,7 +8,8 @@
 // number before they use it. A worker that can't read a request ends; a viewer that gets anything unexpected ends the worker.
 //
 //   resolve  {folder, photos:[name], again}   -> {photos:[{missing} | {existing:[name], create:name, ambiguous}], caseSensitive}
-//            `again`: the same folder as in the last request, listed a moment ago for the same operation; its listing still counts
+//            `again`: the folder's last listing still counts, if this process has it: made for the same operation, or a moment ago for
+//            another read, whose answer the viewer then checks. A write always starts with a new listing
 //   read     {bytes} + document               -> {refusal, marks, hasStars, hasFlag, hasLabel}
 //   rewrite  {bytes, stars, flag, label, photoStars} + document
 //                                             -> {refusal, changed, marks, bytes} + the new document if it changed

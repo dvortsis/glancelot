@@ -200,7 +200,8 @@ int fakeWorker() {
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     const QByteArray mode = qgetenv("GLANCELOT_FAKE_WORKER");
-    if (QFile log(qEnvironmentVariable("GLANCELOT_FAKE_LOG")); log.open(QIODevice::WriteOnly | QIODevice::Append)) log.write("x");
+    const auto note = [](const char* what) { if (QFile log(qEnvironmentVariable("GLANCELOT_FAKE_LOG")); log.open(QIODevice::WriteOnly | QIODevice::Append)) log.write(what); };
+    note("start\n");
     const auto send = [](const QByteArray& bytes) { std::fwrite(bytes.constData(), 1, std::size_t(bytes.size()), stdout); std::fflush(stdout); };
     for (;;) {
         QByteArray line;
@@ -209,6 +210,7 @@ int fakeWorker() {
         const qint64 id = request.value("id").toInteger();
         for (qint64 rest = request.value("bytes").toInteger(); rest > 0; --rest) if (std::getc(stdin) == EOF) return 0;
         if (request.value("op").toString() == "resolve") {
+            if (!request.value("again").toBool()) note("list\n");
             QJsonArray photos;
             for (const QJsonValue& name : request.value("photos").toArray()) {
                 const QString own = QFileInfo(name.toString()).completeBaseName() + ".xmp";
@@ -217,6 +219,10 @@ int fakeWorker() {
                 photos.append(QJsonObject{{"existing", QJsonArray{said}}, {"create", ""}});
             }
             send(protocol::toLine({{"photos", photos}, {"caseSensitive", true}}, id));
+            continue;
+        }
+        if (request.value("op").toString() == "read") {
+            send(protocol::toLine({{"refusal", "none"}, {"marks", protocol::fromMarks({})}, {"hasStars", true}, {"hasFlag", false}, {"hasLabel", false}}, id));
             continue;
         }
         const QByteArray body = "<a new document/>";
@@ -648,7 +654,7 @@ private slots:
         qputenv("GLANCELOT_FAKE_LOG", log.toUtf8());
         Client client(QCoreApplication::applicationFilePath(), 0, 3000);
         QCOMPARE(client.write(photos, stars(2)).failed, 8);
-        QCOMPARE(contentOf(log).size(), 3);
+        QCOMPARE(contentOf(log).count("start"), 3);
     }
     void theDecoderChecksItsRequests_data() {
         QTest::addColumn<QByteArray>("request");
@@ -883,6 +889,40 @@ private slots:
         QCOMPARE(said[1].marks.label, xmp::Label::Red);
         QVERIFY(!said[2].rating().has_value());      // no program means nine stars
         QCOMPARE(said[3].rating(), std::optional<std::int8_t>(-1));
+    }
+    // As a RatingOverlay asks: photo by photo, on another thread's behalf.
+    void singleReadsShareAListing() {
+        Rig rig;
+        rig.install();
+        QStringList photos;
+        for (int i = 0; i < 40; ++i) {
+            photos << rig.photo(QStringLiteral("p%1.CR2").arg(i, 3, 10, QLatin1Char('0')));
+            writeBytes(rig.file(QStringLiteral("p%1.xmp").arg(i, 3, 10, QLatin1Char('0'))), "old");
+        }
+        const QString log = rig.temp.filePath("starts");
+        qputenv("GLANCELOT_FAKE_WORKER", "good");
+        qputenv("GLANCELOT_FAKE_LOG", log.toUtf8());
+        Client client(QCoreApplication::applicationFilePath());
+        for (const QString& photo : photos) QVERIFY(client.read(photo).rating().has_value());
+        const auto before = contentOf(log).count("list");
+        QVERIFY2(before <= 10, qPrintable(QString::number(before)));            // one, and another for every two seconds
+        QVERIFY(client.read(photos[0]).known);
+        QCOMPARE(client.write({photos[0]}, stars(2)).written, 1);               // lists the folder itself
+        QVERIFY(client.read(photos[0]).known);
+        QVERIFY(contentOf(log).count("list") >= before + 2);                    // and the next read does, too
+    }
+    void aNewSidecarIsSeenAtOnce() {
+        Rig rig;
+        const QString first = rig.photo("a.CR2"), second = rig.photo("b.CR2");
+        writeBytes(rig.file("a.xmp"), sample("lightroom-attributes"));
+        Client client;
+        QCOMPARE(client.read(first).rating(), std::optional<std::int8_t>(4));   // the folder is listed now
+        writeBytes(rig.file("b.xmp"), sample("lightroom-attributes"));
+        QCOMPARE(client.read(second).rating(), std::optional<std::int8_t>(4));
+        writeBytes(rig.file("b.CR2.xmp"), sample("darktable-list"));            // the photo's own comes first
+        QCOMPARE(client.read(second).rating(), std::optional<std::int8_t>(-1));
+        QVERIFY(QFile::remove(rig.file("b.CR2.xmp")));
+        QCOMPARE(client.read(second).rating(), std::optional<std::int8_t>(4));
     }
     void aRatingOutOfRangeCountsAsNone_data() {
         QTest::addColumn<int>("overlay");
