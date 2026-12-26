@@ -152,3 +152,40 @@ caught   exit code 0
 caught   earlier attempts skipped
 caught   expected before unclear dropped
 ```
+
+## Confirmation of `9939bee6`
+
+**Verdict: CHANGES REQUIRED**, for one line. Reviewed: `git diff 1b27025d 9939bee6`, by the same reviewer. The four blocking findings above are fixed. The new reading of cancelled jobs opens one gap.
+
+### Blocking: a failed run without a reason can now be settled silently
+
+`scripts/ci/red_runs.py:211`. `red_jobs()` now also returns cancelled jobs that ran for more than 5 minutes. If such a job has no failure in its log, `read_attempt()` leaves it out. But `if not jobs and attempt["conclusion"] in (...)` still sees a job, so the run doesn't get its "unexplained" line either.
+
+A run that failed with only `ci-ok` red beside such a job was NEW at `1b27025d`. Now nothing is shown and the run is remembered as sorted. A `fuzz-smoke` job that runs out of its 20 minutes would look like this if GitHub reports it as cancelled. None of the runs from December 22 to 26 has this shape.
+
+Fix: `if not found and attempt["conclusion"] in (...)`. With it the run is NEW again, an ordinary cancelled run stays quiet, and the 21 self-tests pass. Add this case as a test. The fix is mechanical, so I can confirm it.
+
+Made-up runs, with the job's minutes as the last number:
+
+```text
+at 9939bee6
+failure [('ci-ok', 'failure', 1), ('fuzz-smoke', 'cancelled', 4)] -> [('NEW', 'unexplained log: no failure found, read it')] settled []
+failure [('ci-ok', 'failure', 1), ('fuzz-smoke', 'cancelled', 20)] -> [] settled ['1:1']
+with the fix
+failure [('ci-ok', 'failure', 1), ('fuzz-smoke', 'cancelled', 20)] -> [('NEW', 'unexplained log: no failure found, read it')] settled []
+cancelled [('ci-ok', 'failure', 1), ('viewer', 'cancelled', 20)] -> [] settled ['1:1']
+```
+
+### What holds
+
+- **Overwritten crash and digits:** both are right and tested, in either order of the two attempts.
+- **Cancelled jobs, on real runs:** 324 cancelled jobs ran or waited for more than 5 minutes. Reading them adds failures in 8 runs, 2 of which showed nothing before. All are failed tests or build errors. None comes from the cancellation itself.
+- **Missing logs:** GitHub has no log for 176 of those jobs. 164 never got a machine, and 12 had started. So it is right not to call such a log unexplained.
+- **Entries:** the three corrected entries, `watcher-found-the-file-first` (`936459d2` holds the listing back), `order-of-the-file-system`, `machine-stopped` and the guard lesson are true. `focus-taken-back-from-a-dialog` agrees with the log (eight rows, all at the check of the rename dialog's field), with `e1457fb5`, which comes after the failed head, and with `docs/handoff/DIALOG-FRAME-HANDOFF.md:96`.
+- **Self-tests:** 21 pass, and they now notice the three faults of note 1 that I ran again. The digits have a test of their own.
+- **Private details:** none in the added lines.
+
+### Notes that don't block
+
+1. `click-area-left-the-view`: "the four failures of December 22" is unclear, because the other runs were on the evening of that day in local time. Name run 51072669356 instead.
+2. AGENTS.md: "private finding, ask me" helps only if the lead can ask. The same file says that cloud sessions can't be messaged back. Say that the user passes the question on, or how else the lead reaches it.
