@@ -2,7 +2,7 @@
 
 **Paused on December 26, 2026, at the user's request. The packet isn't finished.** The code of all three parts is written. Still to do, in this order:
 
-1. The rest of what "Results on Linux" leaves open.
+1. Correct three tests in `tests/decode_tier_tests.cpp` that should take a photo from the cache and don't (see run 2 in "Results on Linux"). One of them is red.
 2. Measure the memory of the largest scaled JPEG photos, and lower the two limits if the estimate was wrong (see "Decisions taken").
 3. Try the changes that must make each test fail (see the tables). None has been tried.
 4. Merge `claude/animation-stream` again. It gets the same one-line fix as `017ae123`, in `src/app/animation_stream.hpp`; here that code is in `src/worker/animation_reader.hpp`.
@@ -174,7 +174,41 @@ Totals: 110 passed, 1 failed, 0 skipped, 0 blacklisted, 70154ms
 - **Lesson:** a read that gives less than it should, in front of the expected end of the file, is an error and not the end.
 - `largestPictures` passed. The whole program took 70 of its 240 seconds; the log has no time for this test alone.
 
-**Run 2: `017ae123` (all three parts).** Waiting for the test machine.
+**Run 2: `017ae123` (all three parts).** It compiled. 19 of 20 passed.
+
+```text
+ 1/20 Test  #8: thumbnails .......................   Passed    4.60 sec
+ 2/20 Test #23: fs_watch .........................   Passed   72.81 sec
+ 3/20 Test #31: cache ............................   Passed    2.32 sec
+ 4/20 Test #32: io_scheduler .....................   Passed    0.11 sec
+ 5/20 Test #33: metadata .........................   Passed    0.03 sec
+ 6/20 Test #34: animation ........................   Passed    3.00 sec
+ 7/20 Test #39: format ...........................   Passed    2.78 sec
+ 8/20 Test #49: translation_coverage_ui ..........   Passed   22.06 sec
+ 9/20 Test #51: command_routing ..................   Passed    6.86 sec
+10/20 Test #74: reader_limits ....................   Passed    1.52 sec
+11/20 Test #75: metadata_safety ..................   Passed    0.17 sec
+12/20 Test #77: literal_text_ui ..................   Passed    7.07 sec
+13/20 Test #79: decode_client ....................   Passed    7.12 sec
+14/20 Test #80: decode_tier ......................***Failed  141.71 sec
+15/20 Test #84: failed_open_ui ...................   Passed  190.84 sec
+16/20 Test #90: format_fixtures ..................   Passed    2.86 sec
+17/20 Test #91: format_gaps ......................   Passed    0.37 sec
+18/20 Test #94: gif_clear_pixels .................   Passed    2.31 sec
+19/20 Test #95: animation_stream .................   Passed   71.87 sec
+20/20 Test #96: animation_visibility_ui ..........   Passed    5.49 sec
+
+FAIL!  : DecodeTierTests::theInformationPanelNeedsNoDecoder() Compared lists differ at index 2.
+   Actual   (bench.purposes): "decode"
+   Expected ((QStringList{"decode","decode","revision","revision"})): "revision"
+   Loc: [/src/tests/decode_tier_tests.cpp(983)]
+Totals: 202 passed, 1 failed, 0 skipped, 0 blacklisted, 141680ms
+```
+
+- **Cause, from reading the code:** a mistake in the new test. It opens the photos again with `open()`, which always decodes anew. Only `next()` and `previous()` take a photo from the cache. The format, orientation and sizes in the panel were right on all four visits, but none of them came from the cache.
+- **Not fixed,** because of the pause. The second visit has to use `previous()` and `next()`. So the facts of a photo from the cache are untested.
+- **The same mistake makes two other new tests weaker than their comments say:** `aPhotoTooLargeForFullDetailStaysScaled` and `onlySeveralPicturesOpenAnAnimation`. They pass, but their second visit isn't from the cache either.
+- **Lesson:** a test that is meant to use the cache steps with `next()` or `previous()`, and checks that no second decode was started.
 
 No program here can skip all of its tests: each `QSKIP` is in a single test function.
 
