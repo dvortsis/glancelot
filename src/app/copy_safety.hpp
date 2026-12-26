@@ -43,13 +43,14 @@ Presence presenceOf(const QString& path);
 //   hidden, system and not-indexed attributes; that fallback refuses a target with explicit or protected
 //   permissions rather than loosen them, and loses streams, creation time, short name and object ID.
 // - POSIX: the replacement takes the target's permission bits (rwx only, never set-id or sticky), then
-//   rename(2) and a best-effort fsync of the directory. With a chosen backup name the target is renamed to
+//   rename(2) and an fsync of the directory. With a chosen backup name the target is renamed to
 //   that first, so its name is free for a moment.
 // Paths longer than MAX_PATH are passed to Windows with the \\?\ prefix.
 // `backupPath`, when given, is that backup's name, chosen and journaled by the caller before the replace starts: a name from
 // backupPathFor that nothing has. Whatever has the target's name at the moment of the replace is then kept there, on every
 // system, and it is the caller's to remove: another program may have saved the file after the caller last looked at it.
-// On failure the target is unchanged and `error` says why. `originalDisplaced` is set only if Windows left the
+// True with a text in `error`: the new file is in place, but the drive reported an error when it was told to save it, so the caller must
+// not report it as done. On failure the target is unchanged and `error` says why. `originalDisplaced` is set only if Windows left the
 // original under the backup name and it could not be moved back (with `backupPath`, POSIX too); `error` then names that file.
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error = nullptr,
                            bool* originalDisplaced = nullptr, const QString& backupPath = {});
@@ -65,6 +66,7 @@ QString backupPathFor(const QString& targetPath);
 bool renameNoReplace(const QString& from, const QString& to, int* osError = nullptr);
 
 // Gives the finished file `partial` the name `target`, durably, and never replaces what has that name: false then, and `partial` stays.
+// True with a text in `error` means the same as in replaceFileAtomically.
 bool placeNewFile(const QString& partial, const QString& target, QString* error = nullptr);
 
 // Makes a file read-only. Best effort. A copy takes this over from its original. On a file with a temporary name it means that this is a
@@ -75,8 +77,27 @@ void makeReadOnly(const QString& path);
 // Worker threads only. Tests shorten it.
 inline std::atomic<int> patienceMs{2000};
 
+// How much a transfer writes before its first flush. Tests change it before a transfer starts.
+inline std::atomic<qint64> firstFlushBytes{1 << 20};
+// How much to write before the next flush, when writing and flushing the last `written` bytes took `ms` and `last` was the step. Cancel
+// and closing wait for a flush that is running, so this is what the drive takes in within about a tenth of a second, and at least 1 MB. A
+// stick whose fast part is full can be many times slower from one flush to the next. It only grows after a whole step, and at most to
+// twice that. The end of a file is less than a step: it can show that the drive is slower, but when it is short, most of the time is what
+// any flush takes, and it says nothing.
+inline qint64 nextFlushBytes(qint64 written, qint64 ms, qint64 last) {
+    constexpr qint64 least = 1 << 20, most = 32 << 20;
+    const bool wholeStep = written >= last;
+    if (!wholeStep && written < least && ms < 500) return last;
+    const qint64 worth = written * 100 / (ms > 0 ? ms : 1), limit = wholeStep ? 2 * last : last;
+    const qint64 wanted = worth < limit ? worth : limit;
+    return wanted < least ? least : wanted > most ? most : wanted;
+}
+
 // Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
 bool createNewFolder(const QString& path);
+// Saves the names in `folder`, after something was created there. False only when the drive reported an error. Waits for the drive.
+// Windows has no such call, and nothing is done.
+bool saveNamesIn(const QString& folder);
 
 using Unnamed = std::function<QStringList(const QStringList& files, const std::stop_token& stop)>;
 // Removes leftover temporaries (isTemporaryName) in `directory` that are older than 24 hours, e.g. after a crash. Another window may
@@ -99,15 +120,17 @@ enum class FaultPoint {
     Read,        // before each chunk read of the source (bytes = source bytes read so far)
     Write,       // before each chunk write (bytes = bytes written so far)
     AfterChunk,  // after each chunk was written; returning true is ignored (use it to cancel or inspect)
-    Sync,        // flush/fsync of an Overwrite's temporary, or of a move's new file (simulates a full volume at flush)
-    SyncFolder,  // the sync of a folder's entries, before a move removes its source; returning true is ignored
+    Sync,        // flush/fsync of a copy's contents, before it gets its name, and on the way through a large file (bytes = written so far);
+                 // true makes it fail (simulates a full volume at flush)
+    SyncFolder,  // the sync of a folder's entries, before a copy counts as done; true makes it fail
+    SyncUnsupported, // inside each of these three (no path): true makes the drive have no such command
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
     BeforeOpen,  // before a new (non-Overwrite) copy is started; returning true is ignored (use it to take the name)
     Place,       // before a finished copy takes its (non-Overwrite) name; true makes that fail (use it to take the name)
     RemovePartial, // before an unfinished copy is removed; true makes that fail (path = the partial's own name)
     RenameOpen,  // Windows, inside that: true makes the volume unable to rename a file that is still open, so it is closed first
     RenameClosed, // Windows: right after that close, when other programs can open the copy (path = the partial's own name); returning true is ignored
-    SyncName,    // Windows: the flush of a copy's new name, before a move removes its source; returning true is ignored
+    SyncName,    // Windows: the flush of a copy's new name, before the copy counts as done; true makes it fail
     BeforeRename, // inside renameNoReplace, right before the system call; true makes the rename fail (use it to take the name,
                   // or to send a same-volume move through the file-by-file copy that another volume needs)
     NoReplaceUnsupported, // Linux only, inside renameNoReplace: true makes the filesystem have no no-replace rename

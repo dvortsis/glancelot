@@ -2111,13 +2111,15 @@ tasks:
   # ---------------------------------------------------------------- Wave 5
   - id: COPY-DURABLE
     title: "A copy is reported once it is safely on the drive"
-    state: "planned"
-    state_note: "Starts when PR 106 has merged; it edits the same files."
+    state: "review"
+    state_note: "PR 126. Approved at 5511fe1c; the last round after it is built and tested on Linux only. Paused on December 26, 2026: next are a Windows run, the fail-before run and a review of the last round."
+    branch: "claude/copy-durable"
+    pr: 126
     wave: 4
     owner: "track"
     depends: ["B2-SLIM-A"]
     requirements: ["SYS-06", "META-07"]
-    outcome: "Copies are flushed in groups before they are reported as done; lands before the restart report is switched on."
+    outcome: "Each copy is flushed to the drive before it is reported as done; lands before the restart report is switched on."
     acceptance: "A test that the flush precedes the report, and measured times for many small and few large files. Fresh review and a full gate."
   - id: F4
     title: Soak and fuzz (PERF-SOAK)

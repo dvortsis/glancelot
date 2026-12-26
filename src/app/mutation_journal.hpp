@@ -92,7 +92,8 @@ inline journal::TargetSnapshot snapshotOf(const MutationTarget& target) {
 // The replace step of an in-place write, after sealPreimage (contract, protocol step 7). What the replace moved aside goes only after
 // the replace succeeded: after a failure, the held file may be the only copy of the original, whatever has its name by then.
 // Without a backup name the target is a new file: when something has its name by now, this fails and nothing is replaced.
-// Record the item's outcome next, whatever this returns.
+// Record the item's outcome next, whatever this returns. True with a text in `error`: the new content is in place, but the drive reported
+// an error when it was told to save it. What was moved aside stays then. Don't record that as Done.
 bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error = nullptr, bool* originalDisplaced = nullptr);
 
 // One operation as a service records it. Worker thread only. The order is the contract's: intents are durable before their items
@@ -144,12 +145,12 @@ public:
         record.outcomes.push_back(std::move(outcome));
         if (now) flush();
     }
-    // Items that were recorded and never ran are recorded as cancelled. A record that misses an outcome isn't finished: it stays
+    // Items that were recorded and never ran are recorded as cancelled, with `why`. A record that misses an outcome isn't finished: it stays
     // interrupted, so that the next start finds out from the disk what happened.
-    void finish(journal::State state) {
+    void finish(journal::State state, const QString& why = {}) {
         if (broken_) state = journal::State::Failed;
         for (Open& record : records_)
-            for (const quint32 index : std::exchange(record.open, {})) record.outcomes.push_back({index, journal::Outcome::Cancelled, {}, {}, {}, 0, {}});
+            for (const quint32 index : std::exchange(record.open, {})) record.outcomes.push_back({index, journal::Outcome::Cancelled, {}, {}, {}, 0, why});
         flush();
         for (Open& record : records_) if (!record.lost) record.record->finish(state);
         records_.clear();

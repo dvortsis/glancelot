@@ -50,7 +50,11 @@ private:
 bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error, bool* originalDisplaced) {
     // Nothing had the name when it was recorded. What another program put there since isn't ours to replace.
     if (intent.backupPath.isEmpty()) return copy_safety::placeNewFile(intent.partialPath, intent.target, error);
-    if (!copy_safety::replaceFileAtomically(intent.partialPath, intent.target, error, originalDisplaced, intent.backupPath)) return false;
+    QString why;
+    const bool replaced = copy_safety::replaceFileAtomically(intent.partialPath, intent.target, &why, originalDisplaced, intent.backupPath);
+    if (error) *error = why;
+    if (!replaced) return false;
+    if (!why.isEmpty()) return true; // the drive didn't save the new file, so the original stays where it is
     (void)operation.removeBackup(intent.index); // a file it leaves is another program's version, which recordOutcomes records as held
     return true;
 }

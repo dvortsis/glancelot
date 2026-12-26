@@ -30,9 +30,7 @@ qint64 now() { return QDateTime::currentMSecsSinceEpoch(); }
 Status okStatus() { return {Code::Ok, {}}; }
 Status conflict(const char* detail) { return {Code::Conflict, QString::fromLatin1(detail)}; }
 void give(Status* out, Status value) { if (out) *out = std::move(value); }
-bool inPlace(Kind kind) { return kind == Kind::SidecarWrite || kind == Kind::LosslessTransform; }
 QString folderOf(const QString& path) { return QDir::cleanPath(QFileInfo(path).path()); }
-QString nameOf(const QString& path) { return QFileInfo(path).fileName(); }
 // Nobody writes to this record any more. That says nothing about whether it may be deleted: see Core::mayRemove.
 bool quiet(const OperationSummary& s, quint32 unresolved) {
     return (terminal(s.state) || s.reconciled) && (unresolved == 0 || s.reconciled) && s.heldBackups == 0 && s.displaced == 0;
@@ -367,7 +365,8 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
         // The lock comes first, so no other process ever sees an operation file without an owner.
         const bool owned = p.lock->acquire(0);
         const bool created = owned && p.log.create(core.operationPath(p.id));
-        const Status why = created ? p.log.append(headerLine(p.id, header, now())) : Status{Code::Unwritable, QStringLiteral("the operation's record can't be created")};
+        Status why = created ? p.log.append(headerLine(p.id, header, now())) : Status{Code::Unwritable, QStringLiteral("the operation's record can't be created")};
+        if (why.code == Code::Ok && syncFolder(core.dir) == Synced::No) why = {Code::Unwritable, QStringLiteral("the operation's record can't be synced to the disk")};
         if (why.code != Code::Ok) {
             const QString path = core.operationPath(p.id), lockPath = core.lockPath(p.id);
             operation.reset();
@@ -377,7 +376,6 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
         return why;
     });
     if (made.code != Code::Ok) return refuse(made);
-    syncFolder(core.dir);
     give(status, okStatus());
     return operation;
 }
@@ -533,37 +531,6 @@ Operation& Operation::operator=(Operation&&) noexcept = default;
 OperationId Operation::id() const { return {d->id}; }
 QString Operation::preimagePathFor(quint32 index) const { return d->core->preimagePath(d->id, index); }
 
-namespace {
-// What reconcile relies on after a crash. An intent it could not act on safely is refused before anything is changed.
-const char* intentProblem(const ItemIntent& intent, const QString& preimagePath) {
-    const auto absolute = [](const QString& path) { return path.isEmpty() || QDir::isAbsolutePath(path); };
-    if (intent.source.path.isEmpty() || !absolute(intent.source.path) || !absolute(intent.target) || !absolute(intent.partialPath)
-        || !absolute(intent.backupPath) || !absolute(intent.replacedPath)) return "every path must be absolute";
-    // Even a recorded operation can reach a neighbour through such a path, and so could its undo.
-    // A copy only reads its source, and so does everything that may follow a crash.
-    if (intent.kind != Kind::Copy && name_guard::ambiguous({intent.source.path})) return "a name in the path ends in a dot or a space";
-    if (name_guard::ambiguous({intent.target, intent.partialPath, intent.backupPath, intent.replacedPath})) return "a name in the path ends in a dot or a space";
-    const QString target = intent.target.isEmpty() ? intent.source.path : intent.target;
-    if (intent.kind != Kind::Trash && intent.kind != Kind::CreateFolder && intent.target.isEmpty()) return "the target is missing";
-    if (!intent.partialPath.isEmpty() && (!copy_safety::isTemporaryName(nameOf(intent.partialPath)) || folderOf(intent.partialPath) != folderOf(target)))
-        return "the partial must have a temporary name beside the target";
-    const QString original = intent.overwritten ? intent.overwritten->path : intent.source.path;
-    for (const QString& held : {intent.backupPath, intent.replacedPath})
-        if (!held.isEmpty() && (copy_safety::isTemporaryName(nameOf(held)) || folderOf(held) != folderOf(original) || held == original || held == intent.target))
-            return "an original must be held beside its own name, under a name that is never cleaned up";
-    if (inPlace(intent.kind)) {
-        if (intent.source.path != intent.target) return "an in-place write has one path";
-        const bool exists = intent.source.identity.file != 0 || intent.source.bytes != 0 || intent.source.modified != 0;
-        if (exists ? intent.preimagePath != preimagePath : !intent.preimagePath.isEmpty()) return "the preimage path doesn't fit the source";
-        if (intent.partialPath.isEmpty()) return "an in-place write needs a temporary copy to check its result against";
-        if (exists && intent.backupPath.isEmpty()) return "an in-place write needs a name to hold what it replaces";
-    } else if (!intent.preimagePath.isEmpty()) {
-        return "only in-place writes have a preimage";
-    }
-    return nullptr;
-}
-}
-
 Status Operation::recordIntents(const std::vector<ItemIntent>& intents) {
     if (terminal(d->state)) return conflict("the operation is finished");
     if (intents.size() > kMaxIntentBatch) return {Code::LimitExceeded, QStringLiteral("too many items in one batch")};
@@ -573,7 +540,8 @@ Status Operation::recordIntents(const std::vector<ItemIntent>& intents) {
     for (const ItemIntent& intent : intents) {
         if (intent.index >= d->items.size() || d->items[intent.index] != Private::NoIntent
             || std::find(seen.begin(), seen.end(), intent.index) != seen.end()) return conflict("the item index is out of range or already used");
-        if (const char* problem = intentProblem(intent, preimagePathFor(intent.index))) return conflict(problem);
+        if (const char* problem = intentProblem(intent, d->header, d->core->operationPath(d->id))) return conflict(problem);
+        if (!intent.preimagePath.isEmpty() && intent.preimagePath != preimagePathFor(intent.index)) return conflict("the preimage must be in this journal");
         seen.push_back(intent.index);
         const QString folder = folderOf(intent.target.isEmpty() ? intent.source.path : intent.target);
         if (!volumes.contains(folder)) { quint64 volume{}; volumes[folder] = folderVolume(folder, &volume) == Seen::Present ? volume : 0; }
@@ -654,7 +622,7 @@ Status Operation::sealPreimage(quint32 index) {
     if (copied != source.bytes || !unchanged()) return drop(Code::Conflict, QStringLiteral("the file changed after it was planned"));
     if (!syncFile(to)) return drop(Code::Unwritable, QStringLiteral("the copy of the file can't be synced to the disk"));
     to.close();
-    syncFolder(d->core->dir);
+    if (syncFolder(d->core->dir) == Synced::No) return drop(Code::Unwritable, QStringLiteral("the copy of the file can't be synced to the disk"));
     hook(Point::PreimageCopied, to.fileName());
     d->preimages += copied;
     // The record is synced too, before the caller may touch the original (R3-N7): a preimage without it can't be told from half a copy.

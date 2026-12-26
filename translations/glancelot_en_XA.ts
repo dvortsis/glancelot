@@ -3376,6 +3376,18 @@
         <translation>[Thé çõpý çõûldñ&apos;t bé sàvéd tõ thé dîsk, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
     </message>
     <message>
+        <source>It wasn&apos;t moved, because this drive can&apos;t confirm that files are saved. You can copy it there instead.</source>
+        <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé thîs drîvé çàñ&apos;t çõñfîrm thàt fîlés àré sàvéd. Ýõû çàñ çõpý ît théré îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>It wasn&apos;t moved, because Glancelot couldn&apos;t check whether the copy was saved. You can try again, or copy it there instead.</source>
+        <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk whéthér thé çõpý wàs sàvéd. Ýõû çàñ trý àgàîñ, õr çõpý ît théré îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>Copied, but Glancelot couldn&apos;t confirm that every file is saved. Check the copies before you delete the originals.</source>
+        <translation>[Çõpîéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt évérý fîlé îs sàvéd. Çhéçk thé çõpîés béfõré ýõû délété thé õrîgîñàls.]</translation>
+    </message>
+    <message>
         <source>It leads back to a folder it&apos;s in, so it was skipped.</source>
         <translation>[Ît léàds bàçk tõ à fõldér ît&apos;s îñ, sõ ît wàs skîppéd.]</translation>
     </message>
