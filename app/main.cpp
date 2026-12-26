@@ -282,6 +282,7 @@ int main(int argc,char** argv) {
     QObject::connect(viewer.copyMoveService(),&glancelot::CopyMoveService::batchFinished,&restartReport,[&]{restartReport.refresh();});
     QObject::connect(viewer.mutationService(),&glancelot::MutationService::renameFinished,&restartReport,[&]{restartReport.refresh();});
     QObject::connect(viewer.mutationService(),&glancelot::MutationService::folderFinished,&restartReport,[&]{restartReport.refresh();});
+    QObject::connect(viewer.sidecarService(),&glancelot::SidecarService::finished,&restartReport,[&]{restartReport.refresh();});
     FavoritesModel favorites;
     favorites.setCurrentDirectory(viewer.directory());
     QObject::connect(&viewer,&ViewerController::stateChanged,&favorites,[&]{favorites.setCurrentDirectory(viewer.directory());});
