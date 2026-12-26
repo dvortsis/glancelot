@@ -2,13 +2,14 @@
 
 - Branch `claude/rating-badge`, draft PR #122. Exact base: `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15), which is now in `main` through PR #117.
 - The branch merges into `main` at `e252d4f1` without conflicts, and `pr_guard.py --base origin/main` reports 0 errors.
-- Code tip: `4e39b68d2b392e0f00187cabed659ed5ef407ef7`. Later commits only change this file.
+- Code tip: `a57dde751529f52da4c3e24c15747badb1d9fc88`. **It is not built, tested or measured.** It holds the fixes for the review of `87debc08` (`docs/verification/RATING-BADGE-REVIEW.md` on `claude/review-rating-badge`).
+- Last tested code: `4e39b68d2b392e0f00187cabed659ed5ef407ef7`. All results and measurements below are from that code or earlier.
 
 ## What the user gets
 
 - A photo rated 1 to 5 has a small badge at the top right of its tile: one filled star and the number.
 - A rejected photo (rating -1) has a flag with a cross cut out of it, in the theme's error colour. The flag is a different shape, so it reads without colour.
-- An unrated photo, or one rated 0, has no badge.
+- An unrated photo, or one rated 0, has no badge. A number that is no rating counts as none: another program's file can hold a 7.
 - A screen reader hears it in the tile's name: "p1.jpg, Rated 3 of 5" or "p1.jpg, Rejected".
 - Ratings that arrive late appear in place. Nothing in the tile or the grid moves.
 - The badge isn't clickable and doesn't change on hover.
@@ -23,7 +24,7 @@ Not committed, because the file is lead-owned. Two lines are needed:
 2. After `include(cmake/GifClearPixelsTests.cmake) # GIF-CLEAR-PIXELS`:
    `  include(cmake/RatingBadgeTests.cmake) # RATING-BADGE`
 
-**Without the first line the shipped grid fails to load, and no UI test shows it**, because the tests load QML from the source folder. With both lines in place locally, the `glancelot` program builds.
+**Without the first line the shipped grid fails to load, and no UI test shows it**, because the tests load QML from the source folder. With both lines in place locally, the `glancelot` program built at `4e39b68d`.
 
 ## Files
 
@@ -41,11 +42,17 @@ Not committed, because the file is lead-owned. Two lines are needed:
 |---|---|
 | top left | file type (from 96 px photo width) |
 | top right | link badge, with the rating to its left |
-| under the link badge | the rating, when the top row is too narrow for all three |
 | bottom left | "Viewing", or the failed-preview badge |
 | bottom right | free, kept for C2 |
 
-At 200 % text the rating and "Viewing" can't always share a small tile. The rating stays. "Viewing" becomes an eye, and disappears where even the eye doesn't fit. At normal text size it is always the word.
+The rating takes the first of these places that lies inside the photo:
+
+1. in the top row, beside the file type and the link badge;
+2. under them;
+3. in the top row without the file type, which is then hidden. The file name still says the type. The rating stays at the right, so that ratings line up from tile to tile.
+4. Nowhere. Then only the tile's accessible name says it. At 200 % text this happens to a link in a very short tile.
+
+"Viewing" and "No preview" at the bottom left keep clear of the rating. Where the words don't fit beside or under it, they shrink to an eye or a warning sign, and where even that doesn't fit they are hidden. "Preview unavailable" in the middle of the tile stays. "No preview" also shrinks where it was wider than the photo.
 
 **For C2**
 
@@ -59,7 +66,7 @@ After writing a rating, invalidate the photo's `MetadataKeyCache` entry and call
 
 ## Tests
 
-`rating_badge_ui`, five cases, limit 60 s. The last run, on the code tip, while other builds were running (18.6 to 28.1 s in earlier runs):
+`rating_badge_ui`, five cases. The brief asks for less than 60 s; with the sizes added after the review the lead allows up to 200 s, and CTest stops it after 300. The run time of the new version is not known yet. The last run, on `4e39b68d`, while other builds were running (18.6 to 28.1 s in earlier runs):
 
 ```
     Start 101: rating_badge_ui
@@ -80,7 +87,25 @@ The grid's neighbours, at `1d7bb22f`. The QML has not changed since, except for 
 
 `folder_grid`, `fs_watch_budget` and the full suite were not run, as briefed.
 
-### Fail-before evidence
+### After the review: written, not run
+
+- `theBadgeFitsEveryTile` now also covers a 540 x 360 window, 175 % text, unrated photos and failed previews. It works out from the sizes which place the rating must take, and whether each word or sign fits. It is expected to fail on `87debc08`.
+- The seven changes that the review found untested, and the check that should now catch each:
+
+| Change | Check |
+|---|---|
+| the badge goes under the type badge only for links | the place rule in `theBadgeFitsEveryTile`, plain photos |
+| no rating in the names of the details rows | the details rows in `aTileShowsOnlyItsOwnPhotosRating` |
+| a mouse area on the badge | click and Ctrl+click on badges, same case |
+| the flag without its cross | the middle and an arm of the cross in `aRatedPhotoShowsItsStars` |
+| marks hidden as soon as a tile is partly out of view | small scrolling steps in `aTileShowsOnlyItsOwnPhotosRating` |
+| the scroll check active on every renderer | `softwareDrawn` switched off, same case. The property is writable for this. |
+| no eye on an unrated tile | unrated photos in `theBadgeFitsEveryTile` |
+
+- New for a number that is no rating: 6, 7, -2 and 100 in `aTileShowsOnlyItsOwnPhotosRating`.
+- **To run on the test machine:** the review's list "Still to run", and one run of the named case for each change in the table above.
+
+### Fail-before evidence at `4e39b68d`
 
 Each fault was put into the QML, the named case was run, and the file was restored:
 
@@ -109,6 +134,8 @@ The first round of these checks found two gaps in the tests, both closed: a badg
 Covered failure cases: files without a rating, other files and folders, a held-back reader, a rating changed by another program, a changed sidecar, sorting and filtering under live tiles. There is no new asynchronous work, so nothing new to cancel.
 
 ## Measurements
+
+Taken before the review's fixes and not repeated. The lead accepted the cost with every photo rated. The fixes add a few bindings to every tile and no new items; their cost is not measured.
 
 Off screen, smallest tiles (78 live), 1200 x 800, Release. The versions were alternated in 6 to 7 rounds of short runs, because other builds were running on the PC. The figures are millions of processor cycles that the GUI thread really used: **median of the rounds (lowest round)**. The spread between rounds is large, often a factor of two, so small differences mean nothing: about 3 for a frame, about 50 for a page of tiles.
 
@@ -166,13 +193,13 @@ Making a page of 78 new tiles (nothing but creating and dropping them). This was
 
 ## Open questions for the lead
 
-1. Is the cost in fully rated folders acceptable? My recommendation is yes.
-2. Icons drawn with `Shape` have slightly jagged edges on D3D11 at 100 % display scaling, everywhere in the app, because the window asks for no multisampling. This badge shares that. It could be a small packet of its own.
-3. At 200 % text the file-type badge keeps its height of 20 px, which is smaller than its text. This was so before.
+1. Icons drawn with `Shape` have slightly jagged edges on D3D11 at 100 % display scaling, everywhere in the app, because the window asks for no multisampling. This badge shares that. It could be a small packet of its own.
+2. At 200 % text the file-type badge keeps its height of 20 px, which is smaller than its text. This was so before.
 
 ## Unverified
 
+- Everything in the code tip, as said at the top.
 - Real screens, display scaling above 100 %, and a discrete GPU. All pictures were drawn off screen.
 - A real screen reader. The accessible names were read through Qt's accessibility interface.
 - Linux.
-- The shipped program with the badge: it was built, not started.
+- The shipped program with the badge: it was built at `4e39b68d`, not started.
