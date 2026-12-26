@@ -1,0 +1,19 @@
+********* Start testing of OpenFilterUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : OpenFilterUiTests::initTestCase()
+QWARN  : OpenFilterUiTests::theDialogOffersEverySupportedPhoto() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+PASS   : OpenFilterUiTests::theDialogOffersEverySupportedPhoto()
+QWARN  : OpenFilterUiTests::theDialogListsPhotosInUpperCaseToo() No QRhi found for window 0x2d76e9a11a0, QQuickRhiItem will not be functional
+PASS   : OpenFilterUiTests::theDialogListsPhotosInUpperCaseToo()
+PASS   : OpenFilterUiTests::theEmptyStateGivesTrueExamples()
+QWARN  : OpenFilterUiTests::theEmptyStateFitsTheSmallestWindow() No QRhi found for window 0x2d76e9a15a0, QQuickRhiItem will not be functional
+QWARN  : OpenFilterUiTests::theEmptyStateFitsTheSmallestWindow() No QRhi found for window 0x2d76e9a15a0, QQuickRhiItem will not be functional
+PASS   : OpenFilterUiTests::theEmptyStateFitsTheSmallestWindow()
+QWARN  : OpenFilterUiTests::anotherFileIsExplained() No QRhi found for window 0x2d76e9a21a0, QQuickRhiItem will not be functional
+PASS   : OpenFilterUiTests::anotherFileIsExplained()
+PASS   : OpenFilterUiTests::settingsHaveNoAlphaSection()
+PASS   : OpenFilterUiTests::theHelpTextNamesNoFormat()
+PASS   : OpenFilterUiTests::cleanupTestCase()
+Totals: 9 passed, 0 failed, 0 skipped, 0 blacklisted, 12617ms
+********* Finished testing of OpenFilterUiTests *********

@@ -1,0 +1,18 @@
+********* Start testing of HandedPathsTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : HandedPathsTests::initTestCase()
+PASS   : HandedPathsTests::refused(dot)
+PASS   : HandedPathsTests::refused(space)
+PASS   : HandedPathsTests::settingsExport(dot)
+PASS   : HandedPathsTests::settingsExport(space)
+PASS   : HandedPathsTests::settingsImport(dot)
+PASS   : HandedPathsTests::settingsImport(space)
+PASS   : HandedPathsTests::settingsBackup(dot)
+PASS   : HandedPathsTests::settingsBackup(space)
+PASS   : HandedPathsTests::commandLine(dot)
+PASS   : HandedPathsTests::commandLine(space)
+PASS   : HandedPathsTests::openingKeepsTheName(dot)
+PASS   : HandedPathsTests::openingKeepsTheName(space)
+PASS   : HandedPathsTests::cleanupTestCase()
+Totals: 14 passed, 0 failed, 0 skipped, 0 blacklisted, 1452ms
+********* Finished testing of HandedPathsTests *********

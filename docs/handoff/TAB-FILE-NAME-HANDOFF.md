@@ -1,7 +1,7 @@
 # TAB-FILE-NAME handoff
 
 - **Branch:** `claude/tab-file-name`, PR [#78](https://github.com/dvortsis/glancelot/pull/78). The tip is the head of the PR.
-- **Base:** `main` at `a3df49fcc2f0e0f3bf4297b88ce005e9200c5e33` (batch 11 and PR 99), merged in without a conflict. `main` holds PR [#59](https://github.com/dvortsis/glancelot/pull/59), which this change needs.
+- **Base:** `main` at `0b60bfa4` (batch 13), merged in without a conflict. `main` holds PR [#59](https://github.com/dvortsis/glancelot/pull/59), which this change needs.
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022.
 
 ## What the change does
@@ -47,8 +47,66 @@ The pictures come from the software renderer that the tests use. It doesn't clip
 - **Beside the named tab the strip ends at its last tab** (second review, note 1). A hard flick ran on into empty room, with nothing to tap for three seconds. The wheel already left that room out; now the strip's margin does, for both.
 
 - **Only another tab or number of tabs ends the scrolling at once.** `tabsChanged` comes with every change of the viewer's state, so a neighbour that finished decoding threw the tabs back under the finger, or before a tap. Another photo still ends it, except during a drag and the three seconds after it.
+- **The strip keeps its place through a photo step** (fourth review, finding 2). A photo step builds the tabs anew. The strip's width now comes from the row's implicit width, which doesn't shrink meanwhile. The new tabs stand at 0 until the next frame, so the row is laid out before the strip scrolls to one of them. Without that a bar with eight tabs scrolled to the wrong place.
+- **A wheel turn without a pointer over the strip ends after three seconds** (fourth review, note 3), because no pointer can leave. Another tab also stops that timer.
+
+## After the fourth review
+
+`aClickOnATabLands` read the strip's place while the window still held back finger moves. It now waits until the strip has received the finger's last position, so it counts no frames. It makes real photo steps, forward and back, under the finger and after the drag. The three-second timer is lengthened during these checks, since a slow machine could use it up; its real length is checked separately. `tabsKeepTheirPlaceWhileStepping` has a new part with eight tabs.
+
+Repeats of `aClickOnATabLands` on the merged code (`33ffbc7c`):
+
+| How | Passed |
+| --- | --- |
+| Alone | 16 of 16 |
+| Six at a time | 24 of 24 |
+| Inside the whole program | 6 of 6 |
+| Build that can limit frames, no limit set | 1 of 1 |
+| One frame every 20 ms, six at a time | 12 of 12 |
+| One frame every 40 ms, six at a time | 12 of 12 |
+| One frame every 150 ms, six at a time | 12 of 12 |
+| **Together** | **83 of 83** |
+
+Each rule undone on its own, three runs each, all failed:
+
+| Undone in `ui/Main.qml` | Result |
+| --- | --- |
+| implicit width of the row | under the finger, previous: the strip goes from 60 to 0 |
+| laying out before scrolling | `tabsKeepTheirPlaceWhileStepping`: the strip goes from 455 to 273 |
+| guard for a drag and the time after it | under the finger, next: the strip goes from 60 to 0 |
+| another photo ends the scrolling after a wheel turn | still scrolled after 10 s |
+| another tab ends the scrolling | still scrolled after 10 s |
+| timer for a wheel turn without a pointer | still scrolled after 10 s |
+| a state change ends nothing | under the finger, the viewer's state changes: the strip goes from 60 to 0 |
+| no margin beside the named tab | after the drag, the viewer's state changes: the strip goes from 190 to 105 |
+
+Whole programs (offscreen, other sessions building):
+
+```text
+tab_file_name_ui_tests          100 %: 17 passed, 0 failed, 104642ms / 88391ms / 79019ms
+                                200 %: 17 passed, 0 failed,  81651ms / 97727ms
+input_ui_tests                  100 %: 35 passed, 0 failed, 1 skipped, 129052ms
+                                200 %: 35 passed, 0 failed, 1 skipped, 176571ms
+translation_coverage_ui_tests   100 %: 10 passed, 0 failed, 36422ms; 200 %: 10 passed, 0 failed, 33734ms
+```
+
+200 % is the display scale (`QT_SCALE_FACTOR=2`) here. The skipped one only takes pictures. `tab_file_name_ui_tests` also sets 200 % text itself.
+
+`input_ui_tests` isn't written for 200 % text. A temporary build that sets it in every window has five functions that fail with the row's implicit width and with the former `childrenRect` alike: `compactMenusScrollToTheCurrentRow`, `favoritesSectionLeavesFolderListTheHeight`, `gridMenuTargetsTheItemUnderThePointerWhenScrolled`, `layoutPresetsFromCommandAndSettings` and `tabStripSwitchesLocationsAndHidesAtOneTab` (the name is in the tab then, so the title it looks for is hidden). `treeTrashRowRunsTheDeleteCommandOnTheCursorFolder` fails there at random, 3 of 12 with either width. I didn't look into the causes of the other failures, or run it with the program of `main`.
+
+**Right to left.** With Qt's `-reverse` three functions of `tab_file_name_ui_tests` fail, the same three with the program of `065925c4`. All three expect left to right:
+
+- `unusualNamesShowAsWritten` expects the label's alignment to be "left".
+- `tabsKeepTheirPlaceWhileStepping` expects the strip to be scrolled away from 0 for the last tabs. Mirrored, those are at 0 and the first ones are not.
+- `aClickOnATabLands` drags to the left. Mirrored, the first tab is at the right end, so the strip has nowhere to go that way.
+
+The strip itself is right when mirrored. In a temporary copy of the tests I chose the first tabs instead of the last ones, and dragged to the right. With `-reverse`, `aClickOnATabLands` then passed 6 of 6, photo steps included, and `tabsKeepTheirPlaceWhileStepping` 3 of 3. With the former content width the mirrored drag failed 3 of 3 (under the finger, previous: the strip goes from 45 to 0). The mirrored eight-tab case also passes without the layout call, so it says nothing about that line.
+
+**Not changed:** where the name stands beside the tabs (a wide bar), a state change under the finger still brings the strip back to the active tab (measured in the fourth review), and by reading a photo step does too. `main` does the same.
 
 ## After batch 12's gate
+
+This describes `cc6cfe40`; the section above replaces its test.
 
 `aClickOnATabLands` failed once in the Docker part: `strip->property("scrolled").toBool()` was false after the 12 moves of a flick. There were two faults.
 
@@ -202,7 +260,7 @@ Before this round `layout_presets_ui`, `command_routing`, `b1_followup_targets_u
 
 ## Grant check
 
-Compared with `main` at `a3df49fc`:
+Compared with `main` at `0b60bfa4`:
 
 ```text
 CMakeLists.txt
