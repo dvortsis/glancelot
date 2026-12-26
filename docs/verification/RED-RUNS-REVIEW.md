@@ -32,7 +32,7 @@ Fix: count named functions for each program, from the CTest line that precedes t
 
 `red_runs.py:147` (conclusion) and `:132` (jobs of the latest attempt only).
 
-- A push to a ready pull request cancels its running jobs, and the run then counts as cancelled, also when a job had already failed. From December 22 to 26, 27 cancelled runs had a red job other than `guard` and `ci-ok`. The tool reads none of them. At least one failed for a listed cause (51429874577), but most did not. Examples that aren't on the list:
+- A push to a ready pull request cancels its running jobs, and the run then counts as cancelled, also when a job had already failed. From December 22 to 26, 27 cancelled runs had a red job other than `guard` and `ci-ok`. The tool reads none of them. Of the 14 since December 23, 13 failed for a cause that isn't on the list. Examples:
   - 51485730109, `lead/integrate-10`, linux-viewer: `B1FollowupOpenedUiTests::theChangedMessageTakesTheKeysFromADetachedGrid`
   - 51777975439, linux-viewer: `asset_group_ui` crashed
   - 51780296022, linux-viewer: several `MetaRolesTests`
