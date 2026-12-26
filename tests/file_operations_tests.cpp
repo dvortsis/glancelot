@@ -1,4 +1,5 @@
 #include "glancelot/file_operations.hpp"
+#include "../src/core/revalidation.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -98,6 +99,36 @@ int main() {
         const auto exact = planDeletion({album / "b.jpg"});
         check(exact.targets.size() == 1 && exact.rejected.empty(), "no implicit sidecars or pairs");
         std::cout << "dedupe ok\n";
+    }
+    {   // A volume that reports no file index (B2-slim, test 14): the identity proves nothing there, so size and modified time decide.
+        const auto dir = fx.dir("noindex");
+        const std::vector<fs::path> files{dir / "a.jpg", dir / "b.jpg", dir / "c.jpg", dir / "d.jpg"};
+        for (const auto& file : files) write(file, "photo");
+        const fs::path folder = fx.dir("noindex/album");
+        detail::noFileIndexForTesting = [](const fs::path&) { return true; };
+        auto plan = planDeletion({files[0], files[1], files[2], files[3], files[0], folder});
+        check(plan.targets.size() == 5 && plan.rejected.size() == 1 && plan.rejected[0].reason == PlanRejection::Duplicate,
+              "without a file index only the repeated path is a Duplicate");
+        write(files[1], "edited, so the size differs");
+        fs::last_write_time(files[2], fs::last_write_time(files[2]) - std::chrono::hours(1));
+        RenameTrash trash(fx.dir("noindex-bin"));
+        trash.afterEach = [&] { if (trash.calls == 1) detail::noFileIndexForTesting = [](const fs::path& p) { return p.filename() != "d.jpg"; }; };
+        const auto done = executeDeletion(plan, trash);
+        check(done.size() == 5 && done[0].outcome == DeleteOutcome::Trashed, "an unchanged file is trashed without a file index");
+        check(done.size() == 5 && done[1].outcome == DeleteOutcome::Changed && fs::exists(files[1]), "another size is Changed");
+        check(done.size() == 5 && done[2].outcome == DeleteOutcome::Changed && fs::exists(files[2]), "another modified time is Changed");
+        check(done.size() == 5 && done[3].outcome == DeleteOutcome::Changed && fs::exists(files[3]), "an index that only one side has is unknown, so nothing is trashed");
+        check(done.size() == 5 && done[4].outcome == DeleteOutcome::Trashed, "a folder is checked by kind and link");
+        detail::noFileIndexForTesting = nullptr;
+        // Where there is an index, the same size and time don't make it the same file.
+        const auto x = dir / "x.jpg", y = dir / "y.jpg";
+        write(x, "photo"); write(y, "photo");
+        plan = planDeletion({x});
+        const auto time = fs::last_write_time(x);
+        fs::rename(x, dir / "x-old.jpg"); fs::rename(y, x); fs::last_write_time(x, time);
+        const auto replaced = executeDeletion(plan, trash);
+        check(replaced.size() == 1 && replaced[0].outcome == DeleteOutcome::Changed && fs::exists(x), "with a file index a lookalike is Changed");
+        std::cout << "no file index ok\n";
     }
     {   // Roots, relative paths, device names and missing paths are rejected with a reason; the rest is still offered.
         write(fx.root / "keep.txt");
