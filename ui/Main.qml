@@ -506,7 +506,7 @@ ApplicationWindow {
     function paneState(id) { return workspace._state[id] }
 
     readonly property bool editingText: inputFocusItem !== null && typeof inputFocusItem.selectAll === "function" && typeof inputFocusItem.text === "string"
-    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || treePanel.modal
+    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
     property real pointerX: width / 2
     property real pointerY: height / 2
     property real wheelRemainder: 0
@@ -578,6 +578,7 @@ ApplicationWindow {
             if(app.monitor.layoutLocked) return qsTr("Unlock the layout before changing panes.")
             if(id.indexOf("pane-freeze-") !== 0 && app.monitor.paneRoutes[pane] && app.monitor.paneRoutes[pane].frozen) return qsTr("Unfreeze the pane before moving it.")
         }
+        if (id === "kept-files") { const kept = viewer.restartReport; return !kept || (kept.state === "ready" && kept.empty) ? qsTr("There are no kept files.") : "" }
         if (id !== "delete-selection") return ""
         if (fileOperations.busy) return qsTr("Wait for the current move to the %1 to finish.").arg(deleteFlow.trashName)
         if (focusRegion === "tree" && treePanel.cursorIsRoot()) return qsTr("Drives can't be moved to the %1.").arg(deleteFlow.trashName)
@@ -2566,6 +2567,34 @@ ApplicationWindow {
         }
         Connections {
             target: exportFlow.item
+            function onNotice(text) { deleteFlow.showNotice(text, "info") }
+            function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusContent) }
+        }
+    }
+    Loader { // B2-SLIM-B: what an interruption left. It loads when there is something to say, or when the command asks
+        id: restartReport
+        objectName: "restartReport"
+        active: false
+        source: "RestartReport.qml"
+        anchors.fill: parent
+        z: 28
+        function request(why, found) {
+            if (!viewer.restartReport) return
+            active = true
+            if (item) item.request(why, found)
+        }
+        onLoaded: { item.host = app; item.trashName = Qt.binding(() => deleteFlow.trashName) }
+        Connections { // here, because the window doesn't exist until the first request
+            target: viewer
+            function onViewCommand(id) { if (id === "kept-files") restartReport.request("command", null) }
+        }
+        Connections {
+            target: viewer.restartReport
+            function onAnnounced(found) { restartReport.request("interrupted", found) }
+            function onJournalFull() { restartReport.request("full", null) }
+        }
+        Connections {
+            target: restartReport.item
             function onNotice(text) { deleteFlow.showNotice(text, "info") }
             function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusContent) }
         }

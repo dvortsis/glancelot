@@ -678,8 +678,8 @@
         <translation>[Thé drîvé wîth Glàñçélõt&apos;s séttîñgs îs fûll. Fréé ûp sõmé spàçé õñ ît.]</translation>
     </message>
     <message>
-        <source>Its list of interrupted changes is full.</source>
-        <translation>[Îts lîst õf îñtérrûptéd çhàñgés îs fûll.]</translation>
+        <source>Its list of interrupted changes is full. The command “Show files kept after an interruption” shows what you can clear.</source>
+        <translation>[Îts lîst õf îñtérrûptéd çhàñgés îs fûll. Thé çõmmàñd “Shõw fîlés képt àftér àñ îñtérrûptîõñ” shõws whàt ýõû çàñ çléàr.]</translation>
     </message>
     <message>
         <source>There are too many items for one step. Fewer items at a time can be recorded.</source>
@@ -1384,6 +1384,10 @@
     <message>
         <source>Slideshow stopped: the last %1 photos could not be opened.</source>
         <translation>[Slîdéshõw stõppéd: thé làst %1 phõtõs çõûld ñõt bé õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>There are no kept files.</source>
+        <translation>[Théré àré ñõ képt fîlés.]</translation>
     </message>
 </context>
 <context>
@@ -3679,6 +3683,433 @@
     <message>
         <source>Modified from default</source>
         <translation>[Mõdîfîéd frõm défàûlt]</translation>
+    </message>
+</context>
+<context>
+    <name>RestartReport</name>
+    <message>
+        <source>A change without a file name</source>
+        <translation>[À çhàñgé wîthõût à fîlé ñàmé]</translation>
+    </message>
+    <message>
+        <source>A file without a name</source>
+        <translation>[À fîlé wîthõût à ñàmé]</translation>
+    </message>
+    <message>
+        <source>Its own name is free</source>
+        <translation>[Îts õwñ ñàmé îs fréé]</translation>
+    </message>
+    <message>
+        <source>Another file has its name</source>
+        <translation>[Àñõthér fîlé hàs îts ñàmé]</translation>
+    </message>
+    <message>
+        <source>It may be another file</source>
+        <translation>[Ît màý bé àñõthér fîlé]</translation>
+    </message>
+    <message>
+        <source>Its record is damaged</source>
+        <translation>[Îts réçõrd îs dàmàgéd]</translation>
+    </message>
+    <message>
+        <source>Not checked yet</source>
+        <translation>[Ñõt çhéçkéd ýét]</translation>
+    </message>
+    <message>
+        <source>An unfinished copy</source>
+        <translation>[Àñ ûñfîñîshéd çõpý]</translation>
+    </message>
+    <message>
+        <source>An earlier version</source>
+        <translation>[Àñ éàrlîér vérsîõñ]</translation>
+    </message>
+    <message>
+        <source>May be the last copy</source>
+        <translation>[Màý bé thé làst çõpý]</translation>
+    </message>
+    <message>
+        <source>The record is damaged</source>
+        <translation>[Thé réçõrd îs dàmàgéd]</translation>
+    </message>
+    <message>
+        <source>Its place can&apos;t be checked right now</source>
+        <translation>[Îts plàçé çàñ&apos;t bé çhéçkéd rîght ñõw]</translation>
+    </message>
+    <message>
+        <source>In use right now</source>
+        <translation>[Îñ ûsé rîght ñõw]</translation>
+    </message>
+    <message>
+        <source>The result isn&apos;t known</source>
+        <translation>[Thé résûlt îsñ&apos;t kñõwñ]</translation>
+    </message>
+    <message>
+        <source>It was left under another name. Its own name is free, so it can be put back.</source>
+        <translation>[Ît wàs léft ûñdér àñõthér ñàmé. Îts õwñ ñàmé îs fréé, sõ ît çàñ bé pût bàçk.]</translation>
+    </message>
+    <message>
+        <source>It was left under another name, and another file has its own name now.</source>
+        <translation>[Ît wàs léft ûñdér àñõthér ñàmé, àñd àñõthér fîlé hàs îts õwñ ñàmé ñõw.]</translation>
+    </message>
+    <message>
+        <source>The file at this place isn&apos;t the one that was recorded, or it has been changed since. Look at it first.</source>
+        <translation>[Thé fîlé àt thîs plàçé îsñ&apos;t thé õñé thàt wàs réçõrdéd, õr ît hàs bééñ çhàñgéd sîñçé. Lõõk àt ît fîrst.]</translation>
+    </message>
+    <message>
+        <source>It was left under another name. Part of its record can&apos;t be read, so Glancelot can&apos;t put it back. You can rename it yourself.</source>
+        <translation>[Ît wàs léft ûñdér àñõthér ñàmé. Pàrt õf îts réçõrd çàñ&apos;t bé réàd, sõ Glàñçélõt çàñ&apos;t pût ît bàçk. Ýõû çàñ réñàmé ît ýõûrsélf.]</translation>
+    </message>
+    <message>
+        <source>It was left under another name. The next check looks at it.</source>
+        <translation>[Ît wàs léft ûñdér àñõthér ñàmé. Thé ñéxt çhéçk lõõks àt ît.]</translation>
+    </message>
+    <message>
+        <source>This copy didn&apos;t get its own name. It may be incomplete, and it may be all that is left of the file. Open the folder and look at it first.</source>
+        <translation>[Thîs çõpý dîdñ&apos;t gét îts õwñ ñàmé. Ît màý bé îñçõmplété, àñd ît màý bé àll thàt îs léft õf thé fîlé. Õpéñ thé fõldér àñd lõõk àt ît fîrst.]</translation>
+    </message>
+    <message>
+        <source>This is what the file held before a change that went through.</source>
+        <translation>[Thîs îs whàt thé fîlé héld béfõré à çhàñgé thàt wéñt thrõûgh.]</translation>
+    </message>
+    <message>
+        <source>This is what the file held before a change with an unclear result. It may be the last copy.</source>
+        <translation>[Thîs îs whàt thé fîlé héld béfõré à çhàñgé wîth àñ ûñçléàr résûlt. Ît màý bé thé làst çõpý.]</translation>
+    </message>
+    <message>
+        <source>Part of this record can&apos;t be read. It may be about a file that was left under another name.</source>
+        <translation>[Pàrt õf thîs réçõrd çàñ&apos;t bé réàd. Ît màý bé àbõût à fîlé thàt wàs léft ûñdér àñõthér ñàmé.]</translation>
+    </message>
+    <message>
+        <source>This place can&apos;t be checked right now, so it isn&apos;t known what is there.</source>
+        <translation>[Thîs plàçé çàñ&apos;t bé çhéçkéd rîght ñõw, sõ ît îsñ&apos;t kñõwñ whàt îs théré.]</translation>
+    </message>
+    <message>
+        <source>Another window is looking at this, or it&apos;s in use.</source>
+        <translation>[Àñõthér wîñdõw îs lõõkîñg àt thîs, õr ît&apos;s îñ ûsé.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be checked yet whether this change went through.</source>
+        <translation>[Ît çõûldñ&apos;t bé çhéçkéd ýét whéthér thîs çhàñgé wéñt thrõûgh.]</translation>
+    </message>
+    <message>
+        <source>It isn&apos;t known whether this change went through, and nothing of it is found now. The file may have moved with its folder.</source>
+        <translation>[Ît îsñ&apos;t kñõwñ whéthér thîs çhàñgé wéñt thrõûgh, àñd ñõthîñg õf ît îs fõûñd ñõw. Thé fîlé màý hàvé mõvéd wîth îts fõldér.]</translation>
+    </message>
+    <message>
+        <source>Moving to the %1</source>
+        <translation>[Mõvîñg tõ thé %1]</translation>
+    </message>
+    <message>
+        <source>Copying</source>
+        <translation>[Çõpýîñg]</translation>
+    </message>
+    <message>
+        <source>Moving</source>
+        <translation>[Mõvîñg]</translation>
+    </message>
+    <message>
+        <source>Renaming</source>
+        <translation>[Réñàmîñg]</translation>
+    </message>
+    <message>
+        <source>Creating a folder</source>
+        <translation>[Çréàtîñg à fõldér]</translation>
+    </message>
+    <message>
+        <source>Saving photo details</source>
+        <translation>[Sàvîñg phõtõ détàîls]</translation>
+    </message>
+    <message>
+        <source>A change to files</source>
+        <translation>[À çhàñgé tõ fîlés]</translation>
+    </message>
+    <message>
+        <source>%1 done</source>
+        <translation>[%1 dõñé]</translation>
+    </message>
+    <message>
+        <source>%1 failed</source>
+        <translation>[%1 fàîléd]</translation>
+    </message>
+    <message>
+        <source>%1 not started</source>
+        <translation>[%1 ñõt stàrtéd]</translation>
+    </message>
+    <message>
+        <source>%1 unknown</source>
+        <translation>[%1 ûñkñõwñ]</translation>
+    </message>
+    <message>
+        <source>Everything was done. Only the end wasn&apos;t recorded.</source>
+        <translation>[Évérýthîñg wàs dõñé. Õñlý thé éñd wàsñ&apos;t réçõrdéd.]</translation>
+    </message>
+    <message>
+        <source>Interrupted: %1</source>
+        <translation>[Îñtérrûptéd: %1]</translation>
+    </message>
+    <message>
+        <source>Can&apos;t be checked right now: %1</source>
+        <translation>[Çàñ&apos;t bé çhéçkéd rîght ñõw: %1]</translation>
+    </message>
+    <message>
+        <source>Unknown:</source>
+        <translation>[Ûñkñõwñ:]</translation>
+    </message>
+    <message>
+        <source>and %1 more</source>
+        <translation>[àñd %1 mõré]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t record more changes, because its list of interrupted changes is full. Deal with some of these to make room.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réçõrd mõré çhàñgés, béçàûsé îts lîst õf îñtérrûptéd çhàñgés îs fûll. Déàl wîth sõmé õf thésé tõ màké rõõm.]</translation>
+    </message>
+    <message>
+        <source>A change to your files was cut short. This is what Glancelot found.</source>
+        <translation>[À çhàñgé tõ ýõûr fîlés wàs çût shõrt. Thîs îs whàt Glàñçélõt fõûñd.]</translation>
+    </message>
+    <message>
+        <source>The list can&apos;t be read, because the folder with Glancelot&apos;s settings can&apos;t be used. Check that its drive is connected and that you may write to it.</source>
+        <translation>[Thé lîst çàñ&apos;t bé réàd, béçàûsé thé fõldér wîth Glàñçélõt&apos;s séttîñgs çàñ&apos;t bé ûséd. Çhéçk thàt îts drîvé îs çõññéçtéd àñd thàt ýõû màý wrîté tõ ît.]</translation>
+    </message>
+    <message>
+        <source>Files to look at</source>
+        <translation>[Fîlés tõ lõõk àt]</translation>
+    </message>
+    <message>
+        <source>Not listed here, because there are too many: %1 more. They show up as you deal with these.</source>
+        <translation>[Ñõt lîstéd héré, béçàûsé théré àré tõõ màñý: %1 mõré. Théý shõw ûp às ýõû déàl wîth thésé.]</translation>
+    </message>
+    <message>
+        <source>These have their own names again</source>
+        <translation>[Thésé hàvé théîr õwñ ñàmés àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Interrupted changes</source>
+        <translation>[Îñtérrûptéd çhàñgés]</translation>
+    </message>
+    <message>
+        <source>Changes with an unclear result</source>
+        <translation>[Çhàñgés wîth àñ ûñçléàr résûlt]</translation>
+    </message>
+    <message>
+        <source>Earlier versions</source>
+        <translation>[Éàrlîér vérsîõñs]</translation>
+    </message>
+    <message>
+        <source>Earlier versions that aren&apos;t listed here: %1</source>
+        <translation>[Éàrlîér vérsîõñs thàt àréñ&apos;t lîstéd héré: %1]</translation>
+    </message>
+    <message>
+        <source>There are no kept files.</source>
+        <translation>[Théré àré ñõ képt fîlés.]</translation>
+    </message>
+    <message>
+        <source>Put back</source>
+        <translation>[Pût bàçk]</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>[Shõw îñ fõldér]</translation>
+    </message>
+    <message>
+        <source>Move to %1</source>
+        <translation>[Mõvé tõ %1]</translation>
+    </message>
+    <message>
+        <source>Save a copy…</source>
+        <translation>[Sàvé à çõpý…]</translation>
+    </message>
+    <message>
+        <source>Don&apos;t show again</source>
+        <translation>[Dõñ&apos;t shõw àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Discard…</source>
+        <translation>[Dîsçàrd…]</translation>
+    </message>
+    <message>
+        <source>The folder couldn&apos;t be opened.</source>
+        <translation>[Thé fõldér çõûldñ&apos;t bé õpéñéd.]</translation>
+    </message>
+    <message>
+        <source>%1 (kept copy)</source>
+        <translation>[%1 (képt çõpý)]</translation>
+    </message>
+    <message>
+        <source>Kept copy</source>
+        <translation>[Képt çõpý]</translation>
+    </message>
+    <message>
+        <source>That can&apos;t be done right now.</source>
+        <translation>[Thàt çàñ&apos;t bé dõñé rîght ñõw.]</translation>
+    </message>
+    <message>
+        <source>“%1” has its own name again.</source>
+        <translation>[“%1” hàs îts õwñ ñàmé àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>“%1” was moved to the %2.</source>
+        <translation>[“%1” wàs mõvéd tõ thé %2.]</translation>
+    </message>
+    <message>
+        <source>The copy was saved as “%1”.</source>
+        <translation>[Thé çõpý wàs sàvéd às “%1”.]</translation>
+    </message>
+    <message>
+        <source>A copy was saved as “%1”, but it couldn&apos;t be confirmed that it&apos;s complete. Look at it before you discard anything.</source>
+        <translation>[À çõpý wàs sàvéd às “%1”, bût ît çõûldñ&apos;t bé çõñfîrméd thàt ît&apos;s çõmplété. Lõõk àt ît béfõré ýõû dîsçàrd àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>This won&apos;t come up by itself again. It stays in this list.</source>
+        <translation>[Thîs wõñ&apos;t çõmé ûp bý îtsélf àgàîñ. Ît stàýs îñ thîs lîst.]</translation>
+    </message>
+    <message>
+        <source>It was discarded.</source>
+        <translation>[Ît wàs dîsçàrdéd.]</translation>
+    </message>
+    <message>
+        <source>Nothing was discarded, because a file that belongs to this is still there: %1</source>
+        <translation>[Ñõthîñg wàs dîsçàrdéd, béçàûsé à fîlé thàt bélõñgs tõ thîs îs stîll théré: %1]</translation>
+    </message>
+    <message>
+        <source>Nothing was discarded, because this place can&apos;t be checked right now: %1</source>
+        <translation>[Ñõthîñg wàs dîsçàrdéd, béçàûsé thîs plàçé çàñ&apos;t bé çhéçkéd rîght ñõw: %1]</translation>
+    </message>
+    <message>
+        <source>Nothing was discarded, because part of the record can&apos;t be read.</source>
+        <translation>[Ñõthîñg wàs dîsçàrdéd, béçàûsé pàrt õf thé réçõrd çàñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>“%1” has changed since it was listed, so nothing was done. Look at the list again.</source>
+        <translation>[“%1” hàs çhàñgéd sîñçé ît wàs lîstéd, sõ ñõthîñg wàs dõñé. Lõõk àt thé lîst àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>“%1” couldn&apos;t be moved to the %2, so it stays where it is. Its drive may not have one.</source>
+        <translation>[“%1” çõûldñ&apos;t bé mõvéd tõ thé %2, sõ ît stàýs whéré ît îs. Îts drîvé màý ñõt hàvé õñé.]</translation>
+    </message>
+    <message>
+        <source>A file already has that name. Choose another one.</source>
+        <translation>[À fîlé àlréàdý hàs thàt ñàmé. Çhõõsé àñõthér õñé.]</translation>
+    </message>
+    <message>
+        <source>Windows can&apos;t tell that name from another one. Choose another name.</source>
+        <translation>[Wîñdõws çàñ&apos;t téll thàt ñàmé frõm àñõthér õñé. Çhõõsé àñõthér ñàmé.]</translation>
+    </message>
+    <message>
+        <source>Glancelot keeps its own records in that folder. Choose another one.</source>
+        <translation>[Glàñçélõt kééps îts õwñ réçõrds îñ thàt fõldér. Çhõõsé àñõthér õñé.]</translation>
+    </message>
+    <message>
+        <source>The kept copy is no longer there.</source>
+        <translation>[Thé képt çõpý îs ñõ lõñgér théré.]</translation>
+    </message>
+    <message>
+        <source>Another window is looking at this, or it&apos;s in use. Try again in a moment.</source>
+        <translation>[Àñõthér wîñdõw îs lõõkîñg àt thîs, õr ît&apos;s îñ ûsé. Trý àgàîñ îñ à mõméñt.]</translation>
+    </message>
+    <message>
+        <source>That place can&apos;t be written to. Check that its drive is connected and that you may write to it.</source>
+        <translation>[Thàt plàçé çàñ&apos;t bé wrîttéñ tõ. Çhéçk thàt îts drîvé îs çõññéçtéd àñd thàt ýõû màý wrîté tõ ît.]</translation>
+    </message>
+    <message>
+        <source>“%1” couldn&apos;t be put back, because another file has its name or it has changed.</source>
+        <translation>[“%1” çõûldñ&apos;t bé pût bàçk, béçàûsé àñõthér fîlé hàs îts ñàmé õr ît hàs çhàñgéd.]</translation>
+    </message>
+    <message>
+        <source>That didn&apos;t work, because something has changed. Look at the list again.</source>
+        <translation>[Thàt dîdñ&apos;t wõrk, béçàûsé sõméthîñg hàs çhàñgéd. Lõõk àt thé lîst àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>That didn&apos;t work, because part of the record can&apos;t be read.</source>
+        <translation>[Thàt dîdñ&apos;t wõrk, béçàûsé pàrt õf thé réçõrd çàñ&apos;t bé réàd.]</translation>
+    </message>
+    <message>
+        <source>The folder with Glancelot&apos;s settings can&apos;t be used. Check that its drive is connected and that you may write to it.</source>
+        <translation>[Thé fõldér wîth Glàñçélõt&apos;s séttîñgs çàñ&apos;t bé ûséd. Çhéçk thàt îts drîvé îs çõññéçtéd àñd thàt ýõû màý wrîté tõ ît.]</translation>
+    </message>
+    <message>
+        <source>That didn&apos;t work.</source>
+        <translation>[Thàt dîdñ&apos;t wõrk.]</translation>
+    </message>
+    <message>
+        <source>Part of this record can&apos;t be read. It may be all that says where a file was left. If you discard it, Glancelot can&apos;t help you find that file any more.</source>
+        <translation>[Pàrt õf thîs réçõrd çàñ&apos;t bé réàd. Ît màý bé àll thàt sàýs whéré à fîlé wàs léft. Îf ýõû dîsçàrd ît, Glàñçélõt çàñ&apos;t hélp ýõû fîñd thàt fîlé àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>Glancelot forgets this change. Your files stay as they are.</source>
+        <translation>[Glàñçélõt fõrgéts thîs çhàñgé. Ýõûr fîlés stàý às théý àré.]</translation>
+    </message>
+    <message>
+        <source>The kept copy of “%1” is deleted for good. It doesn&apos;t go to the %2.</source>
+        <translation>[Thé képt çõpý õf “%1” îs délétéd fõr gõõd. Ît dõésñ&apos;t gõ tõ thé %2.]</translation>
+    </message>
+    <message>
+        <source>This change has %1 kept copies. All of them are deleted for good. They don&apos;t go to the %2.</source>
+        <translation>[Thîs çhàñgé hàs %1 képt çõpîés. Àll õf thém àré délétéd fõr gõõd. Théý dõñ&apos;t gõ tõ thé %2.]</translation>
+    </message>
+    <message>
+        <source>They may be the last ones, so save a copy first if you aren&apos;t sure.</source>
+        <translation>[Théý màý bé thé làst õñés, sõ sàvé à çõpý fîrst îf ýõû àréñ&apos;t sûré.]</translation>
+    </message>
+    <message>
+        <source>Glancelot was interrupted</source>
+        <translation>[Glàñçélõt wàs îñtérrûptéd]</translation>
+    </message>
+    <message>
+        <source>Files kept after an interruption</source>
+        <translation>[Fîlés képt àftér àñ îñtérrûptîõñ]</translation>
+    </message>
+    <message>
+        <source>Temporary name: %1</source>
+        <translation>[Témpõràrý ñàmé: %1]</translation>
+    </message>
+    <message>
+        <source>Place: %1</source>
+        <translation>[Plàçé: %1]</translation>
+    </message>
+    <message>
+        <source>Original: %1</source>
+        <translation>[Õrîgîñàl: %1]</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>[%1: %2]</translation>
+    </message>
+    <message>
+        <source>Checking what was kept…</source>
+        <translation>[Çhéçkîñg whàt wàs képt…]</translation>
+    </message>
+    <message>
+        <source>Waiting for an answer. You can close this window at any time.</source>
+        <translation>[Wàîtîñg fõr àñ àñswér. Ýõû çàñ çlõsé thîs wîñdõw àt àñý tîmé.]</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>[Çhéçk àgàîñ]</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>[Çlõsé]</translation>
+    </message>
+    <message>
+        <source>Discard it although it can&apos;t be read?</source>
+        <translation>[Dîsçàrd ît àlthõûgh ît çàñ&apos;t bé réàd?]</translation>
+    </message>
+    <message>
+        <source>Discard this for good?</source>
+        <translation>[Dîsçàrd thîs fõr gõõd?]</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>[Çàñçél]</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>[Dîsçàrd]</translation>
+    </message>
+    <message>
+        <source>Save a copy</source>
+        <translation>[Sàvé à çõpý]</translation>
     </message>
 </context>
 </TS>

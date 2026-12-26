@@ -64,6 +64,7 @@ class RestartReport : public QObject {
     // name, seen and original as above, and path, the name such a file had, empty when there was none.
     // state is "later" when the check couldn't settle it yet.
     Q_PROPERTY(QVariantList unclear READ unclear NOTIFY keptChanged)
+    Q_PROPERTY(bool empty READ empty NOTIFY keptChanged)        // nothing in `kept` and `unclear`, without making a copy of them
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 public:
     static constexpr int kMaxRows = 500;
@@ -81,6 +82,7 @@ public:
     int filesNotListed() const;
     int versionsNotListed() const;
     QVariantList unclear() const;
+    bool empty() const;
     bool busy() const;
 
     Q_INVOKABLE void check();
@@ -113,6 +115,8 @@ signals:
     void busyChanged();
     void announced(const QVariantMap& report);
     void finished(quint64 id, const QVariantMap& result);
+    // A change couldn't be recorded, because too many earlier ones are still open. Each time that a service hears it.
+    void journalFull();
 private:
     struct Private;
     std::unique_ptr<Private> d;

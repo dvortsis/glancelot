@@ -166,7 +166,7 @@ class OperationJournalUiTests : public QObject {
         QTest::addColumn<QString>("reason");
         QTest::addColumn<QString>("says");
         QTest::newRow("full drive") << "disk-full" << "The drive with Glancelot's settings is full. Free up some space on it.";
-        QTest::newRow("full journal") << "journal-full" << "Its list of interrupted changes is full.";
+        QTest::newRow("full journal") << "journal-full" << "Its list of interrupted changes is full. The command “Show files kept after an interruption” shows what you can clear.";
         QTest::newRow("too much at once") << "too-large" << "There are too many items for one step. Fewer items at a time can be recorded.";
         QTest::newRow("folder") << "folder" << "The folder with Glancelot's settings can't be written to. Check that its drive is connected and that you may write to it.";
     }

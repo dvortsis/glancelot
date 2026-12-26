@@ -78,6 +78,8 @@ class ViewerController : public QObject {
     Q_PROPERTY(glancelot::MutationService* mutationService READ mutationService CONSTANT)
     Q_PROPERTY(glancelot::CopyMoveService* copyMoveService READ copyMoveService CONSTANT)
     Q_PROPERTY(glancelot::DisplayManager* displayManager READ displayManager CONSTANT)
+    // B2-SLIM-B: what an interruption left (src/app/restart_report.hpp). Null where the program doesn't set one, as in most tests.
+    Q_PROPERTY(QObject* restartReport READ restartReport NOTIFY restartReportChanged)
     Q_PROPERTY(bool presentationActive READ isPresentationActive NOTIFY presentationChanged)
     Q_PROPERTY(QString presentationMode READ presentationMode NOTIFY presentationChanged)
 public:
@@ -218,6 +220,9 @@ public:
     // Copy / Move Service (COPY-MOVE-01 / F020 / META-07 / SYS-06)
     glancelot::CopyMoveService* copyMoveService() const;
 
+    QObject* restartReport() const;
+    void setRestartReport(QObject* report); // not owned
+
     // Current folder listing; valid until the next stateChanged. Copy before use across event-loop turns.
     // Presentation & Second Display (MONITOR-OUTPUT-01 / UX-10 / COLOR-01 / VIEW-04 / PERF-04 / SYS-02)
     glancelot::DisplayManager* displayManager() const;
@@ -238,6 +243,7 @@ signals:
     void imageChanged(); void stateChanged(); void bindingsChanged(); void referenceChanged(); void filterChanged(); void cacheChanged();
     void storageProfileChanged(); void currentStorageTypeChanged(); void ioStatsChanged();
     void metadataVisibleChanged();
+    void restartReportChanged();
     void presentationChanged();
     // The watched file or folder changed on disk; cached derived data (thumbnails) is stale.
     void filesInvalidated();

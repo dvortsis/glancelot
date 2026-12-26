@@ -43,16 +43,31 @@ private:
     std::mutex mutex_;
     std::shared_ptr<OperationJournal> journal_;
 };
+// The way from a file service's worker to the report, which may be gone by then.
+struct Bell {
+    std::mutex mutex;
+    RestartReport* report{};
+    void ring() {
+        const std::lock_guard lock(mutex);
+        if (report) QMetaObject::invokeMethod(report, &RestartReport::journalFull, Qt::QueuedConnection);
+    }
+    void remove() { const std::lock_guard lock(mutex); report = nullptr; }
+};
 class OpenedOnFirstUse final : public mutation_journal::Journal {
 public:
-    explicit OpenedOnFirstUse(std::shared_ptr<Opener> opener) : opener_(std::move(opener)) {}
+    OpenedOnFirstUse(std::shared_ptr<Opener> opener, std::shared_ptr<Bell> bell) : opener_(std::move(opener)), bell_(std::move(bell)) {}
     journal::Status probe() override { return now()->probe(); }
     std::unique_ptr<mutation_journal::Record> begin(const journal::OperationHeader& header, journal::Status* status) override { return now()->begin(header, status); }
-    QString reason(const journal::Status& refusal) const override { return now()->reason(refusal); }
+    QString reason(const journal::Status& refusal) const override {
+        const QString why = now()->reason(refusal);
+        if (why == QLatin1String("journal-full")) bell_->ring();
+        return why;
+    }
     copy_safety::Unnamed unnamedNow() const override { return now()->unnamedNow(); }
 private:
     std::shared_ptr<mutation_journal::Journal> now() const { return mutation_journal::adapt(opener_->get(), opener_->directory()); }
     std::shared_ptr<Opener> opener_;
+    std::shared_ptr<Bell> bell_;
 };
 
 QString kindName(journal::Kind kind) {
@@ -338,6 +353,7 @@ struct RestartReport::Private {
     RestartReport* q{};
     std::shared_ptr<Opener> opener;
     std::shared_ptr<mutation_journal::Journal> installed;
+    std::shared_ptr<Bell> bell = std::make_shared<Bell>();
     QThreadPool* pool = new QThreadPool;                        // left behind when its thread is stuck
     std::stop_source stop;
     QString state{QStringLiteral("unchecked")};
@@ -353,6 +369,7 @@ struct RestartReport::Private {
     explicit Private(RestartReport* owner) : q(owner) { pool->setMaxThreadCount(1); }
     ~Private() {
         stop.request_stop();
+        bell->remove();
         if (installed && mutation_journal::installed() == installed) mutation_journal::install(nullptr);
         if (pool->waitForDone(1000)) delete pool;
     }
@@ -433,7 +450,8 @@ RestartReport::~RestartReport() = default;
 void RestartReport::install(const QString& directory, std::shared_ptr<TrashBackend> trash) {
     if (d->opener) return;
     d->opener = std::make_shared<Opener>(QDir::cleanPath(directory), std::move(trash));
-    d->installed = std::make_shared<OpenedOnFirstUse>(d->opener);
+    d->bell->report = this;
+    d->installed = std::make_shared<OpenedOnFirstUse>(d->opener, d->bell);
     mutation_journal::install(d->installed);
 }
 void RestartReport::check() {
@@ -482,6 +500,7 @@ QVariantList RestartReport::kept() const { return d->now.rows; }
 int RestartReport::filesNotListed() const { return d->now.files; }
 int RestartReport::versionsNotListed() const { return d->now.versions; }
 QVariantList RestartReport::unclear() const { return d->now.unclear; }
+bool RestartReport::empty() const { return d->now.rows.isEmpty() && d->now.unclear.isEmpty(); }
 bool RestartReport::busy() const { return d->running > 0; }
 
 quint64 RestartReport::putBack(const QString& operation, int index, const QString& path, const QString& state) {
