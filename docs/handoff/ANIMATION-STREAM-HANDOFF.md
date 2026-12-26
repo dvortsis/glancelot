@@ -23,7 +23,7 @@ No strings changed. `loaded`, which only tests use, now comes when there is noth
 The review is `docs/verification/ANIMATION-STREAM-REVIEW.md` on `claude/review-animation-stream`. Its fix diff is `f750ca2f` to the code tip.
 
 1. **512 MB per window** (decision of the lead). The token between animations is gone, with its test. Two windows take up to 1 GB together. A window never holds the pictures of two animations: a new file frees the old ones before it reads, also when the old file's read is stuck. Only the old picture on the screen stays, until the new file's first one is there or the photo is closed.
-2. **At most 1024 pictures are kept,** and each counts 1 KB more than its pixels. The work for one more picture no longer grows with their number. Delays are added in 64 bits, only up to 250 ms. A damaged picture counts as a kept one, so that list has the same limit.
+2. **At most 1024 pictures are kept,** and each counts 1 KB more than its pixels. Going forward, the work for one more picture no longer grows with their number. After a step back, up to about 770 kept ones are looked through for each picture read. Delays are added in 64 bits, only up to 250 ms. A damaged picture counts as a kept one, so that list has the same limit.
 3. **A read that doesn't return within a second loses its thread, not the next file.** It is left behind with all it needs. Four can be left behind in a window. Then the next animation waits until one returns, and the still photo stays visible. Closing the window waits for a second at most.
 4. **An animation that nobody can see stands still** and reads nothing. Then it goes on with the rest of the shown picture's time.
 5. **The changes that no test noticed** each fail one now.
@@ -69,12 +69,19 @@ animation_visibility_ui ..........   Passed    8.41 sec
 100% tests passed out of 9
 ```
 
-After that run, only `animation_stream_tests.cpp` changed: one more row, and a smaller file in `largeAnimation`. Two runs of the final program, with other builds on the PC. The tests for stuck reads and for standing still add waits, so it takes twice as long as before the review:
+After that run, only `animation_stream_tests.cpp` changed: one more test and one more row, a check that doesn't depend on timing any more, a smaller file in `largeAnimation`, and a fix for GCC. Three runs of the final program, with other builds on the PC. The tests for stuck reads and for standing still add waits, so it takes twice as long as before the review:
 
 ```text
-Totals: 74 passed, 0 failed, 0 skipped, 0 blacklisted, 68704ms
-Totals: 74 passed, 0 failed, 0 skipped, 0 blacklisted, 51613ms
+Totals: 75 passed, 0 failed, 0 skipped, 0 blacklisted, 54041ms
+Totals: 75 passed, 0 failed, 0 skipped, 0 blacklisted, 52187ms
+Totals: 75 passed, 0 failed, 0 skipped, 0 blacklisted, 52186ms
 ```
+
+`animation_visibility_ui` passed beside each of them.
+
+One earlier run failed 14 of 75 tests and took 14 minutes, and the UI test after it timed out. That was a few minutes before the PC was restarted. From about half a minute in, everything was slow, also tests that play nothing: a GIF with one picture took 23 seconds. It looks like a PC without resources to spare, but nothing recorded the cause. It didn't come back in the six runs since.
+
+One of those six failed `closedWithAMessageUnderWay`, because of a race in that new test. It is fixed, and the test then passed 200 times in a row.
 
 ### With the old controller
 
@@ -134,9 +141,8 @@ With the code after the review:
 | No animation is kept as a whole | `readsAgainOnlyWhatDoesNotFit(fits exactly)` | 122 pictures read, not 100 |
 | The size doesn't matter for that | `readsAgainOnlyWhatDoesNotFit(one too many)` | It isn't read again |
 | A damaged picture ends the reading | `damagedPictureIsPassedOver` | It starts again from the first |
+| Messages of a closed file count | `closedWithAMessageUnderWay` | `loaded` comes although no file is open |
 | The binding looks only at the canvas, only at the window, or at the main window | `animation_visibility_ui` | Fails for each |
-
-One change isn't noticed any more: the check in the controller that a message belongs to the current file. A closed file sends nothing now, and a message already under way only makes the controller look at the current file. The check still matters when no file is open.
 
 ## Measurements
 
@@ -221,7 +227,7 @@ None.
 
 ## Not verified
 
-- Linux: not compiled. The size of the memory and the limit of a container are only read there; a test covers reading such a file. A limit set for a group inside the container or by a service isn't looked for. Every commit skips CI.
+- Linux: not compiled here. The lead's build of `852f55a3` with GCC stopped at two semaphores in the test, which have their count since. The size of the memory and the limit of a container are only read there; a test covers reading such a file. A limit set for a group inside the container or by a service isn't looked for. Every commit skips CI.
 - The full suite, playback on a real screen, and minimising a real window. The test does that offscreen.
 - A suspended app. Windows and Linux desktops hardly ever report that, and no test covers this part of the binding.
 - A real network share. The tests hold the read in a hook.
