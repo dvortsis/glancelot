@@ -4,14 +4,52 @@
 | --- | --- |
 | Branch | `claude/about-page`, not stacked |
 | Base | `c24483a630931fa382208c3512e7c1d1549b88a4` (`main`) |
-| Merged in | `e252d4f1f785ff877b306c9a6a729c793e884b06` (`main` with batch 15), at the lead's request, without conflicts |
-| Tested code | `6dae6a0a1b9d08622b73b487989dc6c57dad2fe6`. Later commits change only this document |
+| Merged in | `e252d4f1f785ff877b306c9a6a729c793e884b06` (`main` with batch 15) and `456c18783cea1eeed451c55f80cd7fab02bb67b4` (`lead/integrate-16`), both at the lead's request and without conflicts |
+| Current code | `8b0fa59f6c7282983db1e51a886a4fb185ee4693`, with the fixes for the review. **Not built and not tested** |
+| Last tested code | `6dae6a0a1b9d08622b73b487989dc6c57dad2fe6`, before batch 16 and the fixes |
+
+## After the review: untested
+
+`docs/verification/ABOUT-PAGE-REVIEW.md` on `claude/review-about-page` (`f0e2c05d`) asked for changes. The fixes are `git diff 59342172..8b0fa59f`; `59342172` is the merge of batch 16. They were written after the user moved all builds and tests away from this PC, so nothing has compiled or run them yet.
+
+| Point | Change |
+| --- | --- |
+| B-1, empty page for "viewer", "photo", "local" | The first block has the words "version local-first photo viewer". `sectionMatches` no longer has words of its own for the page. The page now takes the name of the section from the settings, so that a translated name also finds the whole page. `theSearchFindsIt` checks 28 searches for a text on the page |
+| M-1, one browser tab per key repeat | `ignoreKeyRepeat: true` on the link rows and the support button. New test `aHeldKeyOpensOnePage`, for Return, Enter and Space |
+| Note 1, login name | The privacy check leaves out names that are part of the expected details, such as "ubuntu" |
+| Note 2, time limit | 300 s |
+| Note 3, four surviving mutations | `theCommandOpensThePage` checks that the settings never start to close. `theLicensesAreCompleteAndReadable` sends a late text of another request, and one after closing, and checks that a closed view is empty. `theCopiedDetailsNameTheBuildAndNobody` waits for "Copied" to go away |
+| Note 4, frame of batch 16 | The text view uses `initialFocus` and `preferredWidth`, and the placement of the frame. Its size is meant to be the same. It keeps its own `parent`, because `everyDialogHasAWindowFromTheStart` wants a window before the settings were ever open |
+
+A double-click on a link still opens it twice. Each click is a press of its own, as on a web page.
+
+Still to run on this code, on the test machine, with the two changes of the next section:
+
+1. `about_page_ui` and `dialog_frame_ui`, all functions.
+2. `ctest -R "^(build_info|translation_coverage_ui|command_routing|command_handlers_ui|command_list_ui|high_contrast_ui|ui_settings|shortcuts_help|layout_presets_ui|open_filter_ui)$"`, and `everyInteractiveControlIsNamedForAssistiveTechnology` of `input_ui`.
+3. These changes, one at a time. Each must make the named test fail:
+
+   | Change | Test |
+   | --- | --- |
+   | the new words out of `searchable.identity` | `theSearchFindsIt` |
+   | the old `rowMatches("About", ...)` back in, without the new words | `theSearchFindsIt` |
+   | `ignoreKeyRepeat` out of `WebRow` | `aHeldKeyOpensOnePage` |
+   | `ignoreKeyRepeat` out of the support button | `aHeldKeyOpensOnePage` |
+   | the line for "about" out of `run()` | `theCommandOpensThePage` |
+   | `id !== view.textId` out of `onTextLoaded` | `theLicensesAreCompleteAndReadable` |
+   | `!view.visible` out of `onTextLoaded` | `theLicensesAreCompleteAndReadable` |
+   | `onClosed` out of the text view | `theLicensesAreCompleteAndReadable` |
+   | `initialFocus` out of the text view | `theLicensesAreCompleteAndReadable` |
+   | `copiedTimer` never started | `theCopiedDetailsNameTheBuildAndNobody` |
+   | the computer's name in the details | `theCopiedDetailsNameTheBuildAndNobody` |
+
+4. The complete `docker build`.
 
 ## Needs the lead before it builds
 
 Two files that this packet may not edit need these lines. Without them the hosted builds of this branch are red or don't contain the page.
 
-1. Root `CMakeLists.txt`, after `include(cmake/GifClearPixelsTests.cmake) # GIF-CLEAR-PIXELS` and before `glancelot_attach_recovery_consumers()`:
+1. Root `CMakeLists.txt`, after `include(cmake/DialogFrameTests.cmake) # DIALOG-FRAME` and before `glancelot_attach_recovery_consumers()`:
 
    ```cmake
      include(cmake/AboutPageTests.cmake) # ABOUT-PAGE
@@ -50,13 +88,13 @@ Settings > About now starts with the app icon, name and version, one line about 
 
 The changes outside the block in `ui/SettingsDialog.qml` are:
 
-- The search condition of the section (`aboutPage.anyMatch()`). Without it, "license" or "donate" would not find the page.
+- The search condition of the section: `aboutPage.anyMatch()` instead of words of its own. The page decides what the search finds.
 - One line in `run()`. The command list is in the same dialog, and `run()` closes that dialog before it runs a command, so "About Glancelot" chosen there has to change the section instead.
 - `nav.forceLayout()` in `focusSection()`. See "A focus problem that was already there".
 
-## Results
+## Results before the review
 
-Windows, this PC, offscreen with the software renderer. The tests ran with line 1 above in the local `CMakeLists.txt`, which is not committed.
+These are for `6dae6a0a`, not for the current code. Windows, this PC, offscreen with the software renderer. The tests ran with line 1 above in the local `CMakeLists.txt`, which is not committed.
 
 ```
 about_page_ui             24 passed, 0 failed, 26581ms
@@ -78,6 +116,8 @@ An earlier state of this branch (`c854f8fa`) with the `ui/` files of `claude/dia
 The hosted jobs have not run on this branch, because every commit has `[skip ci]`.
 
 ## Fail-before evidence
+
+This is for `6dae6a0a` too. The review found that "command list closes the settings" below was another change than taking out the line in `run()`, which no test noticed. The new check is for that.
 
 On the base none of this exists. So the assertions were checked by breaking the finished code, one change at a time, and restoring it. Checks of the test setup itself (a window exists, the catalog can be parsed, there are texts to compare) are left out.
 
@@ -143,6 +183,7 @@ Left alone, because it belongs to the settings dialog and not to this page: at 5
 - A real browser. No test opens one, on Windows, Linux or in Docker. On Linux, success may only mean that a helper program started.
 - The look with a real graphics card and at display scales other than 100 %. The pictures come from the software renderer.
 - A real screen reader. Roles, names, descriptions and the press action are checked through Qt's accessibility interface.
+- The current code: everything under "Still to run".
 - Linux and the Docker image.
 - The full suite, and `folder_grid`, which opens the settings too. Both were excluded for this session.
 
