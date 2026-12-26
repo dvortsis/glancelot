@@ -70,7 +70,17 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
-**4. Tests** (Windows, MSVC, Release, off screen, targeted). They ran one small step before the code tip. **Not built or run since:** after that step the rule check was made to cover the whole record instead of one line (`operation_journal_reconcile.cpp`, `operation_journal_internal.hpp`), and `oneLineThatBreaksTheRulesIsEnough` was added.
+**4. Tests.** On the Linux test machine (Ubuntu 24.04, GCC, Release, off screen), round 2 at `f27cf334`:
+
+```text
+file_operation_service, mutation, copy_move, copy_safety, operation_journal (17.9 s), translation_coverage_ui,
+asset_group, asset_group_ui (66.0 s), distinct_names, path_writes, meta_roles: passed
+operation_journal_service: 1 row failed, aCopyThatTheDriveDidNotSaveIsNeverDone(folder, moving replace)
+```
+
+That row was a fault of the test: its hook was meant to fail only the first replace, and failed the second one too. Fixed in `915fd268`, where the program passes (30.3 s).
+
+Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Round 2 hasn't been built or run on Windows.**
 
 ```text
 mutation                    11 passed, 0 failed, 0 skipped
@@ -106,9 +116,8 @@ An earlier, quieter run of the first version gave 2.06 and 3.65 ms for 60 KB wit
 
 ## Unverified
 
-- **Still to run on Windows:** everything in point 4 on the code tip, and `distinct_names`, `path_writes` and `meta_roles`, which last passed before the path rules for reading. Then W11 and the times above.
-
-- **Linux:** not compiled or run yet. What flushing the folder costs there isn't measured.
+- **Still to run on Windows,** when its test machine is ready: all twelve programs of point 4, and the times above. The Windows rows of the tests ("name, …") have never run in round 2.
+- **Linux:** what flushing the folder costs there isn't measured. The order of the flushes is checked through the fault hook, not with `strace`.
 - **Real slow or odd drives:** USB sticks, and network drives without a flush command. Tests simulate both through the fault hook.
 - **A real power cut.** The kill tests end the program, not the PC.
 - **Link count 0:** no such file system here; checked by reading.
