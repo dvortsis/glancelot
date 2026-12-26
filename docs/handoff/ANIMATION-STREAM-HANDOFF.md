@@ -39,7 +39,7 @@ The review is `docs/verification/ANIMATION-STREAM-REVIEW-R2.md` on `claude/revie
 3. **`loaded` also comes if the animation was hidden while its last picture was read.** It comes when the animation is seen again.
 4. **Bound left-behind readers.**
 
-New tests: `errorWhileCounting`, `playsOnAfterAnError`, `hiddenDuringTheLastPicture`, `heldByAReader`, and three more rows in `stalledReadsHaveALimit`. The evidence that each fails without its fix is still missing, except that the reviewer's own tests showed the errors of points 1 and 3.
+New tests for points 1 and 3: `errorWhileCounting` and `hiddenDuringTheLastPicture`. The evidence that they fail without the fixes is still missing; the reviewer's own tests showed both errors. `playsOnAfterAnError` guards what already worked: after a read error, playback goes on. It still has to be shown to fail when a broken file isn't tried again.
 
 ## Changed outside the first grant
 
