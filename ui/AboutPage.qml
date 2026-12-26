@@ -28,7 +28,7 @@ ColumnLayout {
         support: [qsTr("Support on Ko-fi"), "donate donation"]
     })
     // The name of the section, as the settings search knows it: it finds the whole page.
-    readonly property string sectionLabel: settings.sections.find(section => section.id === "about").label
+    readonly property string sectionLabel: ((settings.sections || []).find(section => section.id === "about") || { label: "" }).label
     function matches(key) { return settings.rowMatches(searchable[key][0], searchable[key][1]) }
     function shown(key) { return settings.rowMatches(sectionLabel, "") || matches(key) }
     function anyMatch() { return Object.keys(searchable).some(matches) }
