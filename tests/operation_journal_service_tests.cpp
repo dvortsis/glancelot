@@ -1730,11 +1730,13 @@ private slots:
             QVERIFY(t.errors.value("p000.jpg").startsWith("CopyUnconfirmed"));
             QCOMPARE(entriesIn(t.to), QStringList{"p000.jpg"});
             QCOMPARE(bytesOf(t.to + "/p000.jpg"), bytes);
+            QVERIFY(!isMarked(t.to + "/p000.jpg"));
             return;
         }
         QVERIFY(t.errors.value("p000 (2).jpg").startsWith("CopyUnconfirmed"));
         QCOMPARE(entriesIn(t.to), (QStringList{"p000 (2).jpg", "p000.jpg"}));
         QCOMPARE(bytesOf(t.to + "/p000 (2).jpg"), bytes);
+        QVERIFY(!isMarked(t.to + "/p000 (2).jpg"));  // it has a name, so it is an ordinary file
         QCOMPARE(bytesOf(t.to + "/p000.jpg"), QByteArray("somebody else's"));
         // Its record says where it is now.
         bool named = false;
