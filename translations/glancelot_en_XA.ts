@@ -664,6 +664,17 @@
     </message>
 </context>
 <context>
+    <name>Journal</name>
+    <message>
+        <source>Glancelot can&apos;t record this change, so it can&apos;t check it after a crash.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réçõrd thîs çhàñgé, sõ ît çàñ&apos;t çhéçk ît àftér à çràsh.]</translation>
+    </message>
+    <message>
+        <source>Stopped, because Glancelot could no longer record the change.</source>
+        <translation>[Stõppéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
+    </message>
+</context>
+<context>
     <name>Layout</name>
     <message>
         <source>Layout settings could not be read; defaults are active.</source>
@@ -2006,6 +2017,14 @@
         <translation>[Réñàmîñg à whõlé sét õf fîlés tõgéthér îsñ&apos;t àvàîlàblé ýét. Îf õñé fîlé fàîléd pàrtwàý, thé õthérs çõûldñ&apos;t bé pût bàçk àûtõmàtîçàllý.]</translation>
     </message>
     <message>
+        <source>This name makes the path too long. Choose a shorter one.</source>
+        <translation>[Thîs ñàmé màkés thé pàth tõõ lõñg. Çhõõsé à shõrtér õñé.]</translation>
+    </message>
+    <message>
+        <source>The path is too long to rename this here. Shorten the name of a folder above it, then try again.</source>
+        <translation>[Thé pàth îs tõõ lõñg tõ réñàmé thîs héré. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>It&apos;s open in another app. Close it there and try again.</source>
         <translation>[Ît&apos;s õpéñ îñ àñõthér àpp. Çlõsé ît théré àñd trý àgàîñ.]</translation>
     </message>
@@ -2092,6 +2111,10 @@
         <source>Keeps its name</source>
         <translation>[Kééps îts ñàmé]</translation>
     </message>
+    <message>
+        <source>Enter a name in front of the extension.</source>
+        <translation>[Éñtér à ñàmé îñ frõñt õf thé éxtéñsîõñ.]</translation>
+    </message>
 </context>
 <context>
     <name>SettingRow</name>
@@ -2147,8 +2170,8 @@
         <translation>[Pàlétté]</translation>
     </message>
     <message>
-        <source>Reset appearance to defaults</source>
-        <translation>[Rését àppéàràñçé tõ défàûlts]</translation>
+        <source>Reset appearance to defaults…</source>
+        <translation>[Rését àppéàràñçé tõ défàûlts…]</translation>
     </message>
     <message>
         <source>Viewing</source>
@@ -2195,8 +2218,8 @@
         <translation>[Dràg tõ pàñ. Hõld thé rîght mõûsé bûttõñ fõr à 100% lõûpé. Dõûblé-çlîçk tõgglés fûll sçrééñ.]</translation>
     </message>
     <message>
-        <source>Reset viewing to defaults</source>
-        <translation>[Rését vîéwîñg tõ défàûlts]</translation>
+        <source>Reset viewing to defaults…</source>
+        <translation>[Rését vîéwîñg tõ défàûlts…]</translation>
     </message>
     <message>
         <source>Browsing</source>
@@ -2263,8 +2286,8 @@
         <translation>[Mõvé làtér]</translation>
     </message>
     <message>
-        <source>Reset workspace layout</source>
-        <translation>[Rését wõrkspàçé làýõût]</translation>
+        <source>Reset workspace layout…</source>
+        <translation>[Rését wõrkspàçé làýõût…]</translation>
     </message>
     <message>
         <source>File order</source>
@@ -2307,8 +2330,8 @@
         <translation>[Thîs wîñdõw]</translation>
     </message>
     <message>
-        <source>Reset browsing to defaults</source>
-        <translation>[Rését brõwsîñg tõ défàûlts]</translation>
+        <source>Reset browsing to defaults…</source>
+        <translation>[Rését brõwsîñg tõ défàûlts…]</translation>
     </message>
     <message>
         <source>Controls</source>
@@ -2331,8 +2354,8 @@
         <translation>[Çõmmàñds thàt àçt õñ thé õpéñ phõtõ àré dîmméd whîlé thé grîd vîéw îs shõwîñg. Théîr shõrtçûts çàñ stîll bé çhàñgéd.]</translation>
     </message>
     <message>
-        <source>Restore default shortcuts</source>
-        <translation>[Réstõré défàûlt shõrtçûts]</translation>
+        <source>Restore default shortcuts…</source>
+        <translation>[Réstõré défàûlt shõrtçûts…]</translation>
     </message>
     <message>
         <source>About</source>
@@ -2359,8 +2382,8 @@
         <translation>[Împõrt séttîñgs...]</translation>
     </message>
     <message>
-        <source>Reset all settings to defaults...</source>
-        <translation>[Rését àll séttîñgs tõ défàûlts...]</translation>
+        <source>Reset all settings to defaults…</source>
+        <translation>[Rését àll séttîñgs tõ défàûlts…]</translation>
     </message>
     <message>
         <source>Type</source>
@@ -2379,12 +2402,12 @@
         <translation>[Împõrt Séttîñgs]</translation>
     </message>
     <message>
-        <source>Reset all settings</source>
-        <translation>[Rését àll séttîñgs]</translation>
+        <source>Reset all settings?</source>
+        <translation>[Rését àll séttîñgs?]</translation>
     </message>
     <message>
-        <source>Restore all settings to their original defaults? This will reset your theme, keyboard shortcuts, workspace layout, and preferences.</source>
-        <translation>[Réstõré àll séttîñgs tõ théîr õrîgîñàl défàûlts? Thîs wîll rését ýõûr thémé, kéýbõàrd shõrtçûts, wõrkspàçé làýõût, àñd préféréñçés.]</translation>
+        <source>Your theme, keyboard shortcuts, workspace layout and preferences go back to their defaults.</source>
+        <translation>[Ýõûr thémé, kéýbõàrd shõrtçûts, wõrkspàçé làýõût àñd préféréñçés gõ bàçk tõ théîr défàûlts.]</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -2726,6 +2749,66 @@
         <source>Unlock the workspace layout to freeze or unfreeze a pane.</source>
         <translation>[Ûñlõçk thé wõrkspàçé làýõût tõ fréézé õr ûñfréézé à pàñé.]</translation>
     </message>
+    <message>
+        <source>Reset appearance?</source>
+        <translation>[Rését àppéàràñçé?]</translation>
+    </message>
+    <message>
+        <source>Mode, palette, contrast, text size, target size and motion go back to their defaults.</source>
+        <translation>[Mõdé, pàlétté, çõñtràst, téxt sîzé, tàrgét sîzé àñd mõtîõñ gõ bàçk tõ théîr défàûlts.]</translation>
+    </message>
+    <message>
+        <source>Reset appearance</source>
+        <translation>[Rését àppéàràñçé]</translation>
+    </message>
+    <message>
+        <source>Reset viewing?</source>
+        <translation>[Rését vîéwîñg?]</translation>
+    </message>
+    <message>
+        <source>The mouse wheel, the canvas backdrop, pixel sampling and what happens at the end of a folder go back to their defaults.</source>
+        <translation>[Thé mõûsé whéél, thé çàñvàs bàçkdrõp, pîxél sàmplîñg àñd whàt hàppéñs àt thé éñd õf à fõldér gõ bàçk tõ théîr défàûlts.]</translation>
+    </message>
+    <message>
+        <source>Reset viewing</source>
+        <translation>[Rését vîéwîñg]</translation>
+    </message>
+    <message>
+        <source>Reset browsing?</source>
+        <translation>[Rését brõwsîñg?]</translation>
+    </message>
+    <message>
+        <source>File order, the filmstrip and the folder tree go back to their defaults.</source>
+        <translation>[Fîlé õrdér, thé fîlmstrîp àñd thé fõldér tréé gõ bàçk tõ théîr défàûlts.]</translation>
+    </message>
+    <message>
+        <source>Reset browsing</source>
+        <translation>[Rését brõwsîñg]</translation>
+    </message>
+    <message>
+        <source>Reset the workspace layout?</source>
+        <translation>[Rését thé wõrkspàçé làýõût?]</translation>
+    </message>
+    <message>
+        <source>The panes go back to their default places, sizes and view. The lock and every freeze are turned off.</source>
+        <translation>[Thé pàñés gõ bàçk tõ théîr défàûlt plàçés, sîzés àñd vîéw. Thé lõçk àñd évérý fréézé àré tûrñéd õff.]</translation>
+    </message>
+    <message>
+        <source>Reset layout</source>
+        <translation>[Rését làýõût]</translation>
+    </message>
+    <message>
+        <source>Restore the default shortcuts?</source>
+        <translation>[Réstõré thé défàûlt shõrtçûts?]</translation>
+    </message>
+    <message>
+        <source>Shortcuts that you changed or added are replaced by the defaults.</source>
+        <translation>[Shõrtçûts thàt ýõû çhàñgéd õr àddéd àré réplàçéd bý thé défàûlts.]</translation>
+    </message>
+    <message>
+        <source>Restore defaults</source>
+        <translation>[Réstõré défàûlts]</translation>
+    </message>
 </context>
 <context>
     <name>ShortcutCheatSheet</name>
@@ -2862,6 +2945,10 @@
     <message>
         <source>A part of Glancelot is missing (glancelot-decoder), so photos can&apos;t be opened. Install Glancelot again.</source>
         <translation>[À pàrt õf Glàñçélõt îs mîssîñg (glàñçélõt-déçõdér), sõ phõtõs çàñ&apos;t bé õpéñéd. Îñstàll Glàñçélõt àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The path of this photo is too long. Shorten the name of a folder above it, then open it again.</source>
+        <translation>[Thé pàth õf thîs phõtõ îs tõõ lõñg. Shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ õpéñ ît àgàîñ.]</translation>
     </message>
     <message>
         <source>Sorting by %1%2…</source>
@@ -3317,6 +3404,14 @@
         <translation>[À ñàmé îñ îts pàth õr thé déstîñàtîõñ éñds îñ à dõt õr à spàçé. Réñàmé ît wîth thé àpp õr sýstém thàt màdé ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
+        <source>A name in its path ends in a dot or a space, so it can&apos;t be moved. Copy it instead.</source>
+        <translation>[À ñàmé îñ îts pàth éñds îñ à dõt õr à spàçé, sõ ît çàñ&apos;t bé mõvéd. Çõpý ît îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>Its path is too long to move it. Copy it, or shorten the name of a folder above it, then try again.</source>
+        <translation>[Îts pàth îs tõõ lõñg tõ mõvé ît. Çõpý ît, õr shõrtéñ thé ñàmé õf à fõldér àbõvé ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
         <source>It&apos;s a link to something that no longer exists, so it was skipped.</source>
         <translation>[Ît&apos;s à lîñk tõ sõméthîñg thàt ñõ lõñgér éxîsts, sõ ît wàs skîppéd.]</translation>
     </message>
@@ -3379,6 +3474,18 @@
     <message>
         <source>The copy in “%1” couldn&apos;t be confirmed, so nothing was removed. Check it before you delete anything.</source>
         <translation>[Thé çõpý îñ “%1” çõûldñ&apos;t bé çõñfîrméd, sõ ñõthîñg wàs rémõvéd. Çhéçk ît béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
+        <source>The original wasn&apos;t found or couldn&apos;t be checked, and the copy couldn&apos;t get its own name. It&apos;s “%1”. Rename it to keep it.</source>
+        <translation>[Thé õrîgîñàl wàsñ&apos;t fõûñd õr çõûldñ&apos;t bé çhéçkéd, àñd thé çõpý çõûldñ&apos;t gét îts õwñ ñàmé. Ît&apos;s “%1”. Réñàmé ît tõ kéép ît.]</translation>
+    </message>
+    <message>
+        <source>Another program is using the new copy, so it couldn&apos;t be finished. It&apos;s “%1”. The original is unchanged. Delete the copy when the other program is done.</source>
+        <translation>[Àñõthér prõgràm îs ûsîñg thé ñéw çõpý, sõ ît çõûldñ&apos;t bé fîñîshéd. Ît&apos;s “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Délété thé çõpý whéñ thé õthér prõgràm îs dõñé.]</translation>
+    </message>
+    <message>
+        <source>Another program was using the new copy, so it was removed. The original is unchanged. Try again.</source>
+        <translation>[Àñõthér prõgràm wàs ûsîñg thé ñéw çõpý, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd. Trý àgàîñ.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>

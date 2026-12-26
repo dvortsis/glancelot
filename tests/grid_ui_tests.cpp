@@ -701,7 +701,9 @@ private slots:
         QVERIFY(note->property("text").toString().contains("locked"));
         h.window->setProperty("layoutEditing",false);
         QMetaObject::invokeMethod(indicator,"clicked");QTRY_VERIFY(!h.layout.locked());QTRY_VERIFY(!indicator->isVisible());
-        QVERIFY(h.layout.resize("tree",360));h.viewer.trigger("layout-reset");QTRY_COMPARE(h.layout.pane("tree")["extent"].toInt(),280);
+        QVERIFY(h.layout.resize("tree",360));h.viewer.trigger("layout-reset");
+        auto* confirm=h.window->findChild<QObject*>("resetConfirm");QVERIFY(confirm);QTRY_VERIFY(h.window->property("modalOpen").toBool());QCOMPARE(h.layout.pane("tree")["extent"].toInt(),360); // it asks first
+        QVERIFY(QMetaObject::invokeMethod(confirm,"clicked"));QTRY_VERIFY(!h.window->property("modalOpen").toBool());QTRY_COMPARE(h.layout.pane("tree")["extent"].toInt(),280);
         h.viewer.trigger("arrange-panes");QTRY_VERIFY(h.window->property("layoutEditing").toBool());
         if(qEnvironmentVariableIsSet("GLANCELOT_REVIEW_CAPTURE"))for(const QSize size:{QSize(540,360),QSize(1180,780)})for(const auto& mode:{QString("dark"),QString("light")}) {
             h.window->resize(size);h.theme.setMode(mode);QTest::qWait(150);QDir().mkpath(".cache/panes-ui");

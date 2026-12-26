@@ -3,6 +3,7 @@
 #include <QtGlobal>
 #include <atomic>
 #include <functional>
+#include <stop_token>
 
 // COPY-SAFETY-01: Overwrite never destroys the existing target.
 // CopyMoveService copies an Overwrite item into a uniquely named temporary file beside the target (same
@@ -42,12 +43,18 @@ Presence presenceOf(const QString& path);
 //   hidden, system and not-indexed attributes; that fallback refuses a target with explicit or protected
 //   permissions rather than loosen them, and loses streams, creation time, short name and object ID.
 // - POSIX: the replacement takes the target's permission bits (rwx only, never set-id or sticky), then
-//   rename(2) and a best-effort fsync of the directory.
+//   rename(2) and a best-effort fsync of the directory. With a chosen backup name the target is renamed to
+//   that first, so its name is free for a moment.
 // Paths longer than MAX_PATH are passed to Windows with the \\?\ prefix.
+// `backupPath`, when given, is that backup's name, chosen and journaled by the caller before the replace starts: a name from
+// backupPathFor that nothing has. Whatever has the target's name at the moment of the replace is then kept there, on every
+// system, and it is the caller's to remove: another program may have saved the file after the caller last looked at it.
 // On failure the target is unchanged and `error` says why. `originalDisplaced` is set only if Windows left the
-// original under the backup name and it could not be moved back; `error` then names that file.
+// original under the backup name and it could not be moved back (with `backupPath`, POSIX too); `error` then names that file.
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error = nullptr,
-                           bool* originalDisplaced = nullptr);
+                           bool* originalDisplaced = nullptr, const QString& backupPath = {});
+// The first free ".~gb<8 hex>.tmp" beside `targetPath`, or empty when there is none or its folder can't be read. Never swept.
+QString backupPathFor(const QString& targetPath);
 
 // Renames `from` (a file, folder or link) to `to` on the same volume, and never replaces anything that stands there, whenever
 // it appeared: the system checks and renames in one step. False when the name is taken, and on any other error, including a
@@ -57,12 +64,33 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
 // `osError`, when given, takes the system's error code (GetLastError or errno) if it failed.
 bool renameNoReplace(const QString& from, const QString& to, int* osError = nullptr);
 
+// Gives the finished file `partial` the name `target`, durably, and never replaces what has that name: false then, and `partial` stays.
+bool placeNewFile(const QString& partial, const QString& target, QString* error = nullptr);
+
+// Makes a file read-only. Best effort. A copy takes this over from its original. On a file with a temporary name it means that this is a
+// copy to be kept: it may be all that is left of a file, and no sweep removes it.
+void makeReadOnly(const QString& path);
+
+// How long a finished copy waits for a program, such as a virus scanner, that has it open and doesn't let it be renamed or removed.
+// Worker threads only. Tests shorten it.
+inline std::atomic<int> patienceMs{2000};
+
 // Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
 bool createNewFolder(const QString& path);
 
-// Removes leftover temporaries (isTemporaryName) in `directory` that no copy in this process is writing,
-// e.g. after a crash. Never touches any other file. Returns how many it removed.
-int removeStaleTemporaries(const QString& directory);
+using Unnamed = std::function<QStringList(const QStringList& files, const std::stop_token& stop)>;
+// Removes leftover temporaries (isTemporaryName) in `directory` that are older than 24 hours, e.g. after a crash. Another window may
+// be writing a younger one. The age is that of the file itself, by its creation and change times: its modified time is the
+// original's. One whose age can't be told stays, and so does a read-only one (makeReadOnly). Never touches any other file. Returns how many it removed. `unnamed` is asked
+// only when there is something to remove, and answers which of these files may go: a record of the operation journal may name one.
+// What made it a leftover is checked again on the open file right before it goes. `stop` is looked at before every file and record.
+// CopyMoveService asks for this once per folder and session, after a transfer and on a thread of its own, since a folder with many
+// files takes long to list.
+int removeStaleTemporaries(const QString& directory, const Unnamed& unnamed = {}, std::stop_token stop = {});
+// Test-only: how many of those are still to be done.
+inline std::atomic<int> sweepsPendingForTesting{0};
+// Test-only: how much later than now the sweep believes it is, in milliseconds.
+inline std::atomic<qint64> sweepClockAheadForTesting{0};
 
 // Test-only fault injection. A hook returning true makes the copy fail at that point as if the operating
 // system had reported an error. Called on the copy worker thread; set it before enqueueing and clear it
@@ -74,10 +102,16 @@ enum class FaultPoint {
     Sync,        // flush/fsync of an Overwrite's temporary, or of a move's new file (simulates a full volume at flush)
     SyncFolder,  // the sync of a folder's entries, before a move removes its source; returning true is ignored
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
-    BeforeOpen,  // before a new (non-Overwrite) target is created; returning true is ignored (use it to take the name)
+    BeforeOpen,  // before a new (non-Overwrite) copy is started; returning true is ignored (use it to take the name)
+    Place,       // before a finished copy takes its (non-Overwrite) name; true makes that fail (use it to take the name)
+    RemovePartial, // before an unfinished copy is removed; true makes that fail (path = the partial's own name)
+    RenameOpen,  // Windows, inside that: true makes the volume unable to rename a file that is still open, so it is closed first
+    RenameClosed, // Windows: right after that close, when other programs can open the copy (path = the partial's own name); returning true is ignored
+    SyncName,    // Windows: the flush of a copy's new name, before a move removes its source; returning true is ignored
     BeforeRename, // inside renameNoReplace, right before the system call; true makes the rename fail (use it to take the name,
                   // or to send a same-volume move through the file-by-file copy that another volume needs)
     NoReplaceUnsupported, // Linux only, inside renameNoReplace: true makes the filesystem have no no-replace rename
+    RemoveLeftover, // before the sweep opens a leftover again to remove it; returning true is ignored
     ListFolder,  // when a source folder is opened for listing, and after each entry (bytes = entries read so far); true makes it fail
     ReadState,   // reading a file's or folder's state, or whether it is there; true makes it unknown
     Identify,    // reading a file's or folder's identity; true makes it unknown
@@ -85,9 +119,9 @@ enum class FaultPoint {
     SelfCheck,   // the check that a folder isn't copied into itself; true makes it find nothing (an alias it can't see)
     RemoveSource, // a move's removal of its source after a verified cross-volume copy (simulates a locked original); before
                   // the last look at the source and the copy
-    // Windows only, inside replaceFileAtomically:
-    ReplaceUnsupported,  // ReplaceFileW reports ERROR_NOT_SUPPORTED, so the MoveFileExW fallback runs
-    ReplacePartial,      // ReplaceFileW renamed the target to its backup name, then failed (error 1177)
+    // Inside replaceFileAtomically. On POSIX the last two only happen with a chosen backup name.
+    ReplaceUnsupported,  // Windows: ReplaceFileW reports ERROR_NOT_SUPPORTED, so the MoveFileExW fallback runs
+    ReplacePartial,      // the target has its backup name, and the replacement did not get the target's (Windows error 1177)
     RestoreBackup,       // moving that backup back to the target name fails too
 };
 using FaultHook = std::function<bool(FaultPoint point, const QString& path, qint64 bytes)>;
