@@ -10,9 +10,9 @@ UiDialog {
     property var links: null
     property string textId: ""
     property bool failed: false
-    anchors.centerIn: parent
-    width: Math.min(680 * Theme.textScale, (parent ? parent.width : 540) - 2 * Theme.gapLg)
-    height: Math.min(640, (parent ? parent.height : 360) - 2 * Theme.gapLg)
+    preferredWidth: 680
+    height: Math.min(640, maximumHeight)
+    initialFocus: content // the keys scroll the text at once
 
     function show(id, heading) {
         textId = id
@@ -26,7 +26,6 @@ UiDialog {
     property int longestLine: 0
     readonly property TextMetrics typewriter: TextMetrics { font.family: Theme.monoFamily; font.pixelSize: Theme.textSmall; text: "0".repeat(view.longestLine) }
     readonly property bool monospaced: typewriter.advanceWidth <= content.width
-    onOpened: content.forceActiveFocus(Qt.TabFocusReason)
     onClosed: content.text = ""
 
     Connections {

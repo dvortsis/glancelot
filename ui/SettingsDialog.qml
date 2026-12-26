@@ -142,8 +142,7 @@ UiDialog {
             return false
         }
         if (secId === "about") {
-            return rowMatches("About", "Glancelot local-first photo viewer")
-                || aboutPage.anyMatch()
+            return aboutPage.anyMatch()
                 || rowMatches("Settings management", "Export import backup reset")
                 || rowMatches("Type", "Geist fonts")
         }

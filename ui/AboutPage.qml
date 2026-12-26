@@ -19,7 +19,7 @@ ColumnLayout {
     readonly property bool narrow: width < 420 * Theme.textScale
     // What the settings search finds: a label and other words for it. Short lists, because the search also matches letters in order.
     readonly property var searchable: ({
-        identity: ["Glancelot", "version"],
+        identity: ["Glancelot", "version local-first photo viewer"],
         details: [qsTr("Copy version details"), "commit built build Qt system"],
         source: [qsTr("Source code"), "repository GitHub"],
         issues: [qsTr("Report a problem"), "bug issue feedback"],
@@ -27,8 +27,10 @@ ColumnLayout {
         notices: [qsTr("Third-party notices"), "open source licenses"],
         support: [qsTr("Support on Ko-fi"), "donate donation"]
     })
+    // The name of the section, as the settings search knows it: it finds the whole page.
+    readonly property string sectionLabel: settings.sections.find(section => section.id === "about").label
     function matches(key) { return settings.rowMatches(searchable[key][0], searchable[key][1]) }
-    function shown(key) { return settings.rowMatches("About", "") || matches(key) }
+    function shown(key) { return settings.rowMatches(sectionLabel, "") || matches(key) }
     function anyMatch() { return Object.keys(searchable).some(matches) }
 
     function openLink(id) {
@@ -130,6 +132,7 @@ ColumnLayout {
         detail: address.replace("https://", "")
         tip: address.length ? qsTr("Opens %1 in your browser").arg(address) : ""
         visible: page.shown(link)
+        ignoreKeyRepeat: true // a held key opens one page, not one per repeat
         Accessible.role: Accessible.Link
         Accessible.description: tip
         onClicked: page.openLink(link)
@@ -285,6 +288,7 @@ ColumnLayout {
                 }
             }
             tip: address.length ? qsTr("Opens %1 in your browser").arg(address) : ""
+            ignoreKeyRepeat: true
             Layout.maximumWidth: page.width
             Accessible.role: Accessible.Link
             Accessible.description: tip

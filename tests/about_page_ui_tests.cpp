@@ -43,6 +43,7 @@ bool click(Harness& h, const QString& name) {
 }
 QAccessibleInterface* spoken(QQuickItem* what) { return QAccessible::queryAccessibleInterface(what); }
 QObject* textView(Harness& h) { return h.object("aboutTextView"); }
+AboutLinks* textLinks(Harness& h) { return qobject_cast<AboutLinks*>(textView(h)->property("links").value<QObject*>()); }
 bool viewOpen(Harness& h) { return textView(h)->property("opened").toBool(); }
 QString repositoryFile(const char* name) {
     QFile file(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/") + QLatin1String(name));
@@ -214,18 +215,23 @@ private slots:
         QVERIFY(shown(h, "aboutDetailsCopied"));
         const auto& build = glancelot::build::current();
         const QString copied = QGuiApplication::clipboard()->text();
+        const QStringList expected{"Glancelot " + build.version, "Commit: " + build.sha, "Build: " + build.kind + ", " + build.builtAt,
+            "Qt: " + QString::fromLatin1(qVersion()), "System: " + QSysInfo::prettyProductName() + " (" + QSysInfo::currentCpuArchitecture() + ")", ""};
         QStringList secrets{QSysInfo::machineHostName(), QDir::homePath(), QDir::toNativeSeparators(QDir::homePath()), QDir::home().dirName(),
             QCoreApplication::applicationDirPath(), qEnvironmentVariable("USERNAME"), qEnvironmentVariable("USER")};
-        secrets.removeIf([](const QString& s) { return s.size() < 3; });
+        // A user can be called like something that belongs there: "ubuntu" on Ubuntu, "windows" on Windows.
+        secrets.removeIf([&](const QString& s) { return s.size() < 3 || expected.join('\n').contains(s, Qt::CaseInsensitive); });
         QVERIFY(!secrets.isEmpty());
         for (const QString& secret : secrets) QVERIFY(!copied.contains(secret, Qt::CaseInsensitive));
         QVERIFY(!copied.contains('\\'));
-        QCOMPARE(copied.split('\n'), (QStringList{"Glancelot " + build.version, "Commit: " + build.sha, "Build: " + build.kind + ", " + build.builtAt,
-            "Qt: " + QString::fromLatin1(qVersion()), "System: " + QSysInfo::prettyProductName() + " (" + QSysInfo::currentCpuArchitecture() + ")", ""}));
+        QCOMPARE(copied.split('\n'), expected);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(h, "aboutDetailsCopied"), kWait);     // the confirmation goes away by itself
+        QVERIFY(shown(h, "aboutCopyDetails"));                                // and not with the page
     }
     void theLicensesAreCompleteAndReadable() {
         Harness h; QVERIFY(h.window); h.window->resize(540, 360); QVERIFY(activate(h));
         QVERIFY(openAbout(h));
+        QVERIFY(textLinks(h));
         for (const auto& [button, file, title] : {std::tuple{"aboutLicense", "LICENSE", "License"}, {"aboutNotices", "THIRD_PARTY_NOTICES.md", "Third-party notices"}}) {
             const QString expected = repositoryFile(file);
             QVERIFY(expected.size() > 5000);
@@ -254,6 +260,10 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!textView(h)->property("visible").toBool(), kWait);
             QVERIFY(settings(h)->property("opened").toBool());
             QTRY_VERIFY_WITH_TIMEOUT(item(h, button)->hasActiveFocus(), kWait);
+            // A closed view keeps no text, and takes none that arrives late.
+            QTRY_COMPARE_WITH_TIMEOUT(text->property("text").toString(), QString(), kWait);
+            emit textLinks(h)->textLoaded(textView(h)->property("textId").toString(), "late");
+            QCOMPARE(text->property("text").toString(), QString());
         }
         // The GPL's centered lines need a typewriter font, but not at the price of broken lines.
         const auto show = [&](const char* id) {
@@ -276,6 +286,8 @@ private slots:
         QVERIFY(shot(h, "text-1280-LICENSE"));
         QVERIFY(show("notices"));
         QCOMPARE(family(), QString("Geist"));
+        emit textLinks(h)->textLoaded("license", "late");                     // the text that was asked for before
+        QCOMPARE(textOf(h, "aboutText"), repositoryFile("THIRD_PARTY_NOTICES.md"));
         // A text that can't be read says so instead of staying empty.
         QVERIFY(QMetaObject::invokeMethod(textView(h), "show", Q_ARG(QVariant, QString("nothing")), Q_ARG(QVariant, QString("License"))));
         QTRY_VERIFY_WITH_TIMEOUT(shown(h, "aboutTextFailure"), kWait);
@@ -314,6 +326,21 @@ private slots:
         actions->doAction(QAccessibleActionInterface::pressAction());
         QCOMPARE(opened, QStringList{"https://github.com/dvortsis/glancelot"});
     }
+    void aHeldKeyOpensOnePage() {
+        Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
+        QVERIFY(openAbout(h));
+        for (const auto& [name, address] : {std::pair{"aboutLink-source", "https://github.com/dvortsis/glancelot"}, {"aboutLink-support", "https://ko-fi.com/dvortsis"}})
+            for (const int key : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+                item(h, name)->forceActiveFocus(Qt::TabFocusReason);
+                QVERIFY(item(h, name)->hasActiveFocus());
+                opened.clear();
+                sendKey(h.window, key, false);
+                for (int i = 0; i < 5; ++i) sendKey(h.window, key, true);
+                QCOMPARE(opened, QStringList{address});
+                sendKey(h.window, key, false);                                // a press of its own counts again
+                QCOMPARE(opened, (QStringList{address, address}));
+            }
+    }
     void theCommandOpensThePage() {
         Harness h; QVERIFY(h.window); h.window->resize(1280, 800); QVERIFY(activate(h));
         QCOMPARE(h.viewer.bindingFor("about"), QString());                    // no default shortcut
@@ -334,8 +361,10 @@ private slots:
         h.viewer.trigger("palette");
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "commandSearch") && item(h, "commandSearch")->hasActiveFocus(), kWait);
         for (const char c : QByteArray("about")) QTest::keyClick(h.window, c);
+        QSignalSpy closing(settings(h), SIGNAL(aboutToHide())); QVERIFY(closing.isValid());
         QTest::keyClick(h.window, Qt::Key_Return);
         QTRY_VERIFY2_WITH_TIMEOUT(there() && focused(), qPrintable(state()), kWait);
+        QCOMPARE(closing.count(), 0);                                         // it only changes the section
         QCOMPARE(opened, QStringList());
     }
     void theSearchFindsIt() {
@@ -356,6 +385,24 @@ private slots:
         search->setProperty("text", "about");                                 // the section's own name: the whole page
         QVERIFY(shown(h, "aboutLicense") && shown(h, "aboutCopyDetails") && shown(h, "aboutLink-support"));
         for (const char* other : {"wheel zoom", "early alpha"}) { search->setProperty("text", QString(other)); QVERIFY2(!matches(), other); }
+        // Where the search lists the section, its page has something to show.
+        const auto texts = [&] {
+            QStringList found;
+            for (auto* at : visibleItems(item(h, "aboutPage")->parentItem())) if (const QString text = at->property("text").toString(); !text.isEmpty()) found << text;
+            return found;
+        };
+        const auto show = [&](const QString& query) { search->setProperty("text", query); settings(h)->setProperty("section", "about"); };
+        for (const char* query : {"viewer", "photo", "local", "local-first", "glancelot"}) {
+            show(query);
+            QVERIFY2(matches(), query);
+            QTRY_VERIFY2_WITH_TIMEOUT(shown(h, "aboutName"), query, kWait);
+        }
+        for (const char* query : {"a", "e", "o", "ab", "lo", "first", "build", "built", "qt", "system", "github", "gpl", "open source", "settings management",
+                                  "export", "backup", "reset", "type", "geist", "fonts", "abt", "lcl", "glnc"}) { // the last three: letters in order
+            show(query);
+            QVERIFY2(matches(), query);
+            QTRY_VERIFY2_WITH_TIMEOUT(!texts().isEmpty(), query, kWait);
+        }
     }
     void nothingIsCutOff_data() {
         QTest::addColumn<QSize>("size"); QTest::addColumn<qreal>("scale"); QTest::addColumn<QString>("mode"); QTest::addColumn<QString>("family");
