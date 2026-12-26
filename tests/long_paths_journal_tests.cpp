@@ -165,7 +165,7 @@ private slots:
         QVERIFY(!pathtest::exists(root.path("to/trip/b.png.")));
         QCOMPARE(journal->list(1).at(0).done, 4u); // the folder and three photos
     }
-    // Without a file number nothing tells the photo from its neighbour, neither for the plan nor when the copy starts.
+    // Without a file number nothing tells the photo from its neighbour, so the plan refuses it.
     void aPhotoWithoutAFileNumber() {
         Place place;
         Clean clean;

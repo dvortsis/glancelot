@@ -33,7 +33,8 @@ if(BUILD_TESTING)
   set_tests_properties(long_paths PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
   glancelot_test_labels(long_paths LABELS native process)
   # The same photos in the operation journal. Restarts itself as a child process that is killed in the middle of a copy.
-  qt_add_executable(long_paths_journal_tests tests/long_paths_journal_tests.cpp tests/system_path_test_support.hpp ${GLANCELOT_JOURNAL_SOURCES})
+  qt_add_executable(long_paths_journal_tests tests/long_paths_journal_tests.cpp tests/system_path_test_support.hpp ${GLANCELOT_JOURNAL_SOURCES}
+    src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp src/app/platform_trash.hpp)
   target_include_directories(long_paths_journal_tests PRIVATE include src/app tests)
   target_link_libraries(long_paths_journal_tests PRIVATE glancelot_core glancelot_platform Qt6::Test Qt6::Concurrent)
   add_test(NAME long_paths_journal COMMAND long_paths_journal_tests -o "${CMAKE_CURRENT_BINARY_DIR}/long-paths-journal-results.txt,txt" -o -,txt)
