@@ -26,6 +26,7 @@
 #include "settings_maintenance.hpp"
 #include "presentation_window.hpp"
 #include "restart_report.hpp"
+#include "sidecar_service.hpp"
 #include "build_info.hpp"
 #include "diagnostics.hpp"
 #include <QGuiApplication>
