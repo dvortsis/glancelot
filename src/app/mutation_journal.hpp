@@ -145,12 +145,12 @@ public:
         record.outcomes.push_back(std::move(outcome));
         if (now) flush();
     }
-    // Items that were recorded and never ran are recorded as cancelled. A record that misses an outcome isn't finished: it stays
+    // Items that were recorded and never ran are recorded as cancelled, with `why`. A record that misses an outcome isn't finished: it stays
     // interrupted, so that the next start finds out from the disk what happened.
-    void finish(journal::State state) {
+    void finish(journal::State state, const QString& why = {}) {
         if (broken_) state = journal::State::Failed;
         for (Open& record : records_)
-            for (const quint32 index : std::exchange(record.open, {})) record.outcomes.push_back({index, journal::Outcome::Cancelled, {}, {}, {}, 0, {}});
+            for (const quint32 index : std::exchange(record.open, {})) record.outcomes.push_back({index, journal::Outcome::Cancelled, {}, {}, {}, 0, why});
         flush();
         for (Open& record : records_) if (!record.lost) record.record->finish(state);
         records_.clear();
