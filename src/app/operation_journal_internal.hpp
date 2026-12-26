@@ -20,6 +20,7 @@ namespace glancelot::journal::detail {
 enum class Point {
     Append,          // before a write to an operation file; true writes half the bytes and fails, as a full disk does
     Sync,            // before a file is synced to the device; true makes the sync fail
+    SyncFolder,      // before the names in a folder are synced; true makes the drive report an error
     IntentsDurable,  // recordIntents is about to return Ok
     PreimageCopied,  // the preimage file is complete and synced, its record is not written yet
     PreimageDurable, // sealPreimage is about to return Ok
@@ -60,8 +61,9 @@ bool readHeader(const QJsonObject& record, OperationHeader* header);
 bool readIntent(const QJsonObject& record, ItemIntent* intent, quint64* folderVolume = nullptr);
 inline bool inPlace(Kind kind) { return kind == Kind::SidecarWrite || kind == Kind::LosslessTransform; }
 // Why these paths can't be recorded, or null. It is what reconcile relies on after a crash. The same rules hold when a record is read:
-// one that breaks them is damaged, whatever its checksums say. `record` is the operation's file.
-const char* intentProblem(const ItemIntent& intent, const QString& record);
+// one that breaks them is damaged, whatever its checksums say. `record` is the operation's file. Doesn't look at the disk.
+const char* intentProblem(const ItemIntent& intent, const OperationHeader& header, const QString& record);
+bool inside(const QString& folder, const QString& path);    // whether `path` is somewhere below `folder`, by name. Both are clean
 bool readOutcome(const QJsonObject& record, ItemOutcome* outcome, std::optional<BackupState>* held);
 
 struct ItemState {                  // one item without its strings; the records are read again at these offsets
@@ -100,7 +102,8 @@ bool readRecordAt(QFile& file, qint64 offset, QJsonObject* record);
 
 // ---- files -----------------------------------------------------------------------------------------------------------
 bool syncFile(QFile& file);
-void syncFolder(const QString& folder);     // POSIX: makes a new name durable. Windows: nothing to do
+enum class Synced { Yes, CannotTell, No };   // CannotTell: there is no such command here. No error was reported
+Synced syncFolder(const QString& folder);   // POSIX: makes a new name durable. Windows: nothing to do
 // The append-only operation file. A failed write is cut off again, so it can't become damage in the middle of the file; when
 // that isn't certain, or a sync failed, the log takes nothing more and the operation ends as interrupted.
 class Log {
@@ -137,7 +140,8 @@ public:
     // A preimage no intent names: the end of the record is lost. Needs a free operation lock.
     static bool cutShort(const Scan& scan, const std::vector<Preimage>& kept);
     struct Entry { OperationSummary summary; Health health{Health::Good}; quint32 unresolved{}; qint64 fileBytes{}, stamp{}, reserve{};
-                   std::shared_ptr<const Scan> scan; };     // only while it needs attention or runs
+                   std::shared_ptr<const Scan> scan;        // only while it needs attention or runs
+                   bool sure{}; };                          // as in lastScan
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
     // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit, then calls `commit` under
     // journal.lock with what is free beyond `need`. LimitExceeded when they don't fit without deleting something still needed.
@@ -155,7 +159,9 @@ public:
     bool indexLoaded{};
     int indexStale{};
     std::shared_ptr<const Scan> scanned(quint64 id);    // the last scan while the record is the same. For reading only
-    struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; } lastScan;   // so that paging doesn't read the file for every page
+    // So that paging doesn't read the file for every page. `sure`: a later change would have another time, because the last one was over
+    // when this was read.
+    struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; bool sure{}; } lastScan;
 private:
     void loadIndex();                                   // needs the mutex
 };

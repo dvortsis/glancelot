@@ -7,17 +7,42 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 | Branch, PR | `claude/copy-durable`, PR 126 |
 | Exact base | `claude/b2-slim-b2` at `b5ad5d48` (PR 106, approved in round 4), merged in |
 | To see only this packet | `git diff b5ad5d48 HEAD` |
-| Code tip | `13f5a788`; the commits after it change documents only |
+| Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required |
+| To see only the answer to it | `git diff fafb106d HEAD` |
 
 ## What changed
 
 - **Order:** write the contents, flush them, give the file its name, flush the name, record the outcome, report the item. The name is flushed by flushing the file again on Windows, and its folder elsewhere. New folders of a planned copy follow the same rule. Copies, "Keep both", replacing copies and in-place writes through `replaceInPlace` share the code.
-- **Large files are flushed on the way,** first after 8 MB and then about once a second (between 1 and 256 MB at a time). So the progress doesn't run ahead of a slow drive, and Cancel doesn't wait for a whole file. A cancelled copy isn't flushed.
+- **Large files are flushed on the way,** first after 4 MB and then about twice a second (between 1 and 32 MB at a time). So the progress doesn't run ahead of a slow drive, and Cancel doesn't wait for a whole file. A cancelled copy isn't flushed.
 - **When the drive reports an error,** the item fails with "Could not save the copy to disk. Source preserved." and the new file is removed again while the original is proven to be there. After a replace the new file stays and the item is reported as unconfirmed. `replaceInPlace` then leaves the held original where it is.
-- **When the drive has no such command,** as some network drives, a copy counts as done, because no error was reported. A move keeps its original and fails.
+- **When the drive has no such command,** as some network drives, a copy counts as done, because no error was reported, and one notice says so. A move stops there and keeps the originals that aren't moved yet.
 - **A name that Windows can't keep apart from another** (`notes` and `notes.`) is refused for that item only. With a journal it stopped the whole transfer.
 - **The path rules for recording also hold for reading.** A record with a line that breaks one counts as damaged, and no file of it is touched.
 - **Recovery** marks a partial also when the target's name can't be read, or when the record can't be opened for writing. It also marks one on a file system that counts no names (link count 0).
+
+## Round 2: what the review asked for
+
+| Finding | What was done |
+| --- | --- |
+| 1 (blocking) | A new folder is asked about by the same rule as a file. A move goes on only when the drive confirmed it |
+| 2 | `holdAndReplace` keeps the first answer and returns the worse of the two |
+| 3 | Not changed, see "For B2-UNDO" |
+| 4 | A new folder that isn't saved is removed again, if this item made it and it is empty |
+| 5 | `removeName` refuses only more than one name |
+| 6 | Stricter checks of records: see "Damaged and cut records" in the contract |
+| 7 | A move stops at the first "can't tell" and says that copying works. A copy there says once that the drive can't confirm it |
+| 8 | The amount between two flushes follows the measured speed: half a second's worth, 1 to 32 MB |
+| 9, 10 | The contract says for which file systems the sentence holds, and notes the folders made outside of a plan |
+
+Recovery now also saves its results before it goes on.
+
+### For B2-UNDO (finding 3)
+
+Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to return the `Saved` answer instead of a text, because three routes need it:
+
+- `inPlace()` turns `CannotTell` into plain success. A move must keep its original there.
+- A move on one drive that replaces a file ignores the text in `replaceError` and reports success.
+- On Windows the old file is deleted even when the flush of the new name failed. It should stay, as in `replaceInPlace`. That changes the Windows rows "name, replace" of `aCopyThatTheDriveDidNotSaveIsNeverDone` and needs a message of its own, because two files are there then.
 
 ## Pre-handoff checklist
 
@@ -41,7 +66,7 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 
 `oneLineThatBreaksTheRulesIsEnough` hasn't been run in either form.
 
-**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. No shared header, no CMake, no UI text except the message above, which is an existing kind of service message and isn't translated.
+**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. No shared header and no CMake.
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
@@ -72,10 +97,12 @@ An earlier, quieter run of the first version gave 2.06 and 3.65 ms for 60 KB wit
 
 1. **One file at a time, no flush workers.** Measured without the rest of the service: 60 KB files took 3.23 ms with both flushes, 2.06 ms with two workers and 2.09 ms with four. 8 MB files took 51 ms, 61 ms and 52 ms. The gain for small files is about a second per thousand, and it would need an order between workers, results and Cancel. *Alternative:* two workers, later, behind the same functions.
 2. **A copy to a drive without a flush command is done.** *Alternative:* fail it; then nothing could be copied to such a drive.
-3. **A move there fails and keeps the original,** since the copy can't be confirmed. The copy is removed again.
+3. **A move there stops and keeps the originals,** since no copy can be confirmed (lead decision). The copy is removed again.
 4. **A rename on one drive isn't flushed.** After a power cut the file has its old name or its new one.
 5. **The other backup of a finished Overwrite is still removed** when only the name's flush failed. Overwrite isn't offered in the app.
-6. **A partial isn't marked while the lock of its operation can't be taken,** because then it can't be told whether the operation is still running.
+6. **When recovery puts a file back and the drive can't tell,** it goes on. Otherwise nothing could ever be put back on such a drive. Only an error stops it.
+7. **A file or folder that can't be opened to ask for the flush** isn't the same as a drive without the command. The item fails as unconfirmed, and the move goes on with the next one.
+8. **A partial isn't marked while the lock of its operation can't be taken,** because then it can't be told whether the operation is still running.
 
 ## Unverified
 
