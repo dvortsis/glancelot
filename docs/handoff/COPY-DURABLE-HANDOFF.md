@@ -41,7 +41,7 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 
 `oneLineThatBreaksTheRulesIsEnough` hasn't been run in either form.
 
-**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document. All belong to B2-SLIM-B or were granted with this packet. No shared header, no CMake, no UI text except the message above, which is an existing kind of service message and isn't translated.
+**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. No shared header, no CMake, no UI text except the message above, which is an existing kind of service message and isn't translated.
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
@@ -66,7 +66,7 @@ asset_group                228 passed, 0 failed, 2 skipped
 | 8 MB, with a journal | 15 ms (9 to 16) | 39 ms (23 to 81) |
 | 8 MB, without | 17 ms (12 to 31) | 45 ms (19 to 61) |
 
-An earlier, quieter run of the first version gave 2.06 and 3.65 ms for 60 KB with a journal. **To be measured again on a quiet machine.**
+An earlier, quieter run of the first version gave 2.06 and 3.65 ms for 60 KB with a journal. **Open:** the time per file is measured on the test machines later.
 
 ## Decisions taken
 
@@ -88,6 +88,5 @@ An earlier, quieter run of the first version gave 2.06 and 3.65 ms for 60 KB wit
 
 ## Open questions for the lead
 
-- The queue row still says "flushed in groups". Each file is flushed on its own, see decision 1.
 - `src/core/selection_export.cpp` writes path lists with its own code and without a flush. Out of this packet; no photo is involved.
 - Folders that are created outside of a plan (missing parents of a typed destination) aren't flushed on their own.
