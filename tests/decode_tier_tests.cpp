@@ -447,8 +447,10 @@ private slots:
     void aDamagedFileIsNotAnUnknownOne() {
         QFETCH(QByteArray,bytes);QFETCH(QString,error);
         QTemporaryDir dir;const auto path=dir.filePath("photo.jpg");QVERIFY(write(path,bytes));
-        const auto reply=decodeWith({"--tier","fit","--edge","1024",path});
-        QVERIFY2(reply.last.value("error").toString().startsWith(error),qPrintable(reply.last.value("error").toString()));
+        for(const auto& arguments:{QStringList{"--tier","fit","--edge","1024",path},QStringList{path}}) {
+            const auto reply=decodeWith(arguments);
+            QVERIFY2(reply.last.value("error").toString().startsWith(error),qPrintable(reply.last.value("error").toString()));
+        }
     }
 
     void theProbeSaysWhetherThereAreMorePictures_data() {

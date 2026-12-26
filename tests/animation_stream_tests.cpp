@@ -217,7 +217,8 @@ struct Held {
 int fakeDecoder(const QByteArray& scenario) {
     constexpr int wrongAt = 3;
     const QSize canvas(kCell.width() * kColumns, kCell.height() * kRows);
-    const qint64 bytes = qint64(canvas.width()) * canvas.height() * 4;
+    constexpr int tooWide = detail::kMaxPictureSide + 1;
+    const qint64 bytes = scenario == "too wide" ? qint64(tooWide) * 4 : qint64(canvas.width()) * canvas.height() * 4; // there is room for that one
     std::unique_ptr<detail::TransferSegment> segment;
     int waiting = -1; // the picture that waits for a segment
     char line[4096]{};
@@ -259,7 +260,10 @@ int fakeDecoder(const QByteArray& scenario) {
             if (scenario == "answers something else") answer["id"] = 1;
             if (scenario == "another picture") answer["number"] = number + 1;
             if (scenario == "more pixels than there is room") answer["height"] = 4000; // more than whole pages of memory give, too
-            if (scenario == "too wide") answer["width"] = 40000;
+            if (scenario == "too wide") {
+                answer["width"] = tooWide;
+                answer["height"] = 1;
+            }
             if (scenario == "no size") answer["width"] = 0;
             if (scenario == "no JSON") out = "pictures\n";
             if (scenario == "a line without end") out = QByteArray(detail::kMaxControlBytes + 1, ' ');
