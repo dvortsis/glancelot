@@ -104,8 +104,8 @@ struct AnimationController::Private {
             if (!*awaited) beginPatience();
             return;
         }
-        if (AnimationThread::left() >= AnimationThread::kMostLeft) return beginPatience();
-        QThreadPool* fresh = AnimationThread::create();
+        if (!worker.mayBeLeft()) return beginPatience();
+        auto* fresh = AnimationThread::create();
         if (stream && !stream->moveTo(*fresh)) { // it has just come back
             delete fresh;
             return;
