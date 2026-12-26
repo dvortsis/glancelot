@@ -2,8 +2,10 @@
 
 - Branch `claude/rating-badge`, draft PR #122. Exact base: `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15), which is now in `main` through PR #117.
 - The branch merges into `main` at `e252d4f1` without conflicts, and `pr_guard.py --base origin/main` reports 0 errors.
-- Code tip: `a57dde751529f52da4c3e24c15747badb1d9fc88`. **It is not built, tested or measured.** It holds the fixes for the review of `87debc08` (`docs/verification/RATING-BADGE-REVIEW.md` on `claude/review-rating-badge`).
-- Last tested code: `4e39b68d2b392e0f00187cabed659ed5ef407ef7`. All results and measurements below are from that code or earlier.
+- Code tip: `48127c2035e8963fdb5b09824fd615cd0f9d84bd`. It holds the fixes for the review of `87debc08` (`docs/verification/RATING-BADGE-REVIEW.md` on `claude/review-rating-badge`). The QML is the same as at `11f73842`; only the badge test changed after it.
+- Fix diff for the reviewer: `git diff 87debc08d7416e26f888ff8afa09a461ade14852 48127c2035e8963fdb5b09824fd615cd0f9d84bd`.
+- Linux: tested, see "Tests". **Windows: unverified until the gate.** The last code tested there is `4e39b68d`, and the measurements below are from that code or earlier.
+- **State: paused by the user on December 26, 2026.** See "Next step" at the end.
 
 ## What the user gets
 
@@ -66,7 +68,30 @@ After writing a rating, invalidate the photo's `MetadataKeyCache` entry and call
 
 ## Tests
 
-`rating_badge_ui`, five cases. The brief asks for less than 60 s; with the sizes added after the review the lead allows up to 200 s, and CTest stops it after 300. The run time of the new version is not known yet. The last run, on `4e39b68d`, while other builds were running (18.6 to 28.1 s in earlier runs):
+`rating_badge_ui` has five cases. The brief asks for less than 60 s; it takes 13 s on Linux. CTest stops it after 300 s.
+
+### Linux, after the review
+
+- Targeted Linux run on the test VM, `9aa80772`: 5 of 5 programs passed, as reported by the lead. I haven't seen that run's output.
+- Targeted Linux run on the test VM, `11f73842`:
+
+```
+1/6 Test  #49: translation_coverage_ui ..........   Passed   21.93 sec
+2/6 Test  #51: command_routing ..................   Passed    7.11 sec
+3/6 Test  #57: asset_group_ui ...................   Passed   60.15 sec
+4/6 Test  #95: meta_roles_ui ....................   Passed    7.67 sec
+5/6 Test #100: rating_badge_ui ..................   Passed   13.26 sec
+Rating: 302 times beside the other badges, 21 under them, 11 without the file type, 8 nowhere
+Viewing: 366 times the word, 79 the eye, 11 nothing; "No preview" shortened 74 times
+1434 neighbours checked; the smallest photo area was 74 x 35
+```
+
+  The sixth entry was the fault check below, not a test of the packet. The `glancelot` program was built in the same run, with both CMake lines.
+- Targeted Linux run on the test VM, `48127c20`: queued, no result yet.
+
+### Windows, before the review
+
+At `4e39b68d`, with other builds running:
 
 ```
     Start 101: rating_badge_ui
@@ -74,7 +99,7 @@ After writing a rating, invalidate the photo's `MetadataKeyCache` entry and call
 100% tests passed out of 2
 ```
 
-The grid's neighbours, at `1d7bb22f`. The QML has not changed since, except for one comment:
+The grid's neighbours, at `1d7bb22f`. Up to `4e39b68d` the QML changed only in one comment:
 
 ```
 1/5 Test #13: input_ui .........................   Passed   93.74 sec
@@ -87,23 +112,51 @@ The grid's neighbours, at `1d7bb22f`. The QML has not changed since, except for 
 
 `folder_grid`, `fs_watch_budget` and the full suite were not run, as briefed.
 
-### After the review: written, not run
+### Fail-before evidence at `11f73842`, on Linux
 
-- `theBadgeFitsEveryTile` now also covers a 540 x 360 window, 175 % text, unrated photos and failed previews. It works out from the sizes which place the rating must take, and whether each word or sign fits. It is expected to fail on `87debc08`.
-- The seven changes that the review found untested, and the check that should now catch each:
+Each fault was put into the QML in the test container, the named case was run, and the file was restored. 30 of 32 were caught. F-1 and the N numbers are the review's findings.
 
-| Change | Check |
-|---|---|
-| the badge goes under the type badge only for links | the place rule in `theBadgeFitsEveryTile`, plain photos |
-| no rating in the names of the details rows | the details rows in `aTileShowsOnlyItsOwnPhotosRating` |
-| a mouse area on the badge | click and Ctrl+click on badges, same case |
-| the flag without its cross | the middle and an arm of the cross in `aRatedPhotoShowsItsStars` |
-| marks hidden as soon as a tile is partly out of view | small scrolling steps in `aTileShowsOnlyItsOwnPhotosRating` |
-| the scroll check active on every renderer | another renderer played through the property `renderer`, same case. It is writable for this. |
-| no eye on an unrated tile | unrated photos in `theBadgeFitsEveryTile` |
+| Fault | Case | Failure |
+|---|---|---|
+| no badge at all | aRatedPhotoShowsItsStars | r1.jpg shows 0 |
+| a badge on every tile | aRatedPhotoShowsItsStars | zero.jpg shows -99 |
+| the rating missing from the name | aRatedPhotoShowsItsStars | `spoken(cell).contains("Rated") \|\| spoken(cell).contains("Rejected")` is 0, expected 1 |
+| the badge visible to screen readers | aRatedPhotoShowsItsStars | Rated 1 of 5 |
+| a star for a rejected photo | aRatedPhotoShowsItsStars | 25 |
+| N-1 the flag without its cross | aRatedPhotoShowsItsStars | the middle of the cross |
+| a tile asks for its metadata | noTileReadsAFile | `gate.reads()` is 368, expected 0 |
+| only tiles far down ask | noTileReadsAFile | `gate.reads()` is 199, expected 0 |
+| F-1 the old rule: beside or under, never checked | theBadgeFitsEveryTile | tile 1 of size 1, window 540 x 360, text 175 %, high contrast 0: the badge is shown |
+| never under the other badges | theBadgeFitsEveryTile | tile 1 of size 1, window 540 x 360, text 100 %, high contrast 0: the file type is hidden |
+| N-1 under them only for links | theBadgeFitsEveryTile | **not caught**, see below |
+| the link badge ignored | theBadgeFitsEveryTile | tile 1 of size 0, window 1200 x 800, text 100 %, high contrast 0: the badge (197.137, 108, 30.0625 x 20) covers gridLinkBadge (207.2, 108, 20 x 20) in (137.6, 104, 93.6 x 88) |
+| the file type stays when the rating takes its room | theBadgeFitsEveryTile | tile 5 of size 1, window 540 x 360, text 175 %, high contrast 0: the file type is shown |
+| a rating without room is drawn anyway | theBadgeFitsEveryTile | tile 1 of size 1, window 540 x 360, text 175 %, high contrast 0: the badge is shown |
+| Viewing never shrinks | theBadgeFitsEveryTile | tile 0 of size 0, window 1200 x 440, text 175 %, high contrast 0: the badge (49.5469, 100, 40.4531 x 29) covers gridViewingTag (24, 102, 82.7656 x 29) in (20, 96, 74 x 39) |
+| Viewing always an eye | theBadgeFitsEveryTile | tile 0 of size 0, window 1200 x 800, text 100 %, high contrast 0: the word "Viewing" is missing |
+| N-1 no eye on an unrated tile | theBadgeFitsEveryTile | tile 4 of size 0, window 1200 x 440, text 175 %, high contrast 0: the eye is missing |
+| the eye drawn over the rating | theBadgeFitsEveryTile | tile 1 of size 0, window 1200 x 440, text 175 %, high contrast 0: the badge (123.797, 100, 40.2031 x 29) covers gridViewingTag (122, 115, 16 x 16) in (118, 96, 74 x 39) |
+| N-3 no room under the rating counts | theBadgeFitsEveryTile | tile 1 of size 0, window 1200 x 800, text 100 %, high contrast 0: the word "Viewing" is missing |
+| N-2 No preview never shrinks | theBadgeFitsEveryTile | tile 1 of size 1, window 540 x 360, text 100 %, high contrast 0: the badge (219.938, 122, 30.0625 x 20) covers gridErrorBadge (153, 132, 79 x 20) in (149, 96, 105 x 60) |
+| N-2 the warning sign drawn over the rating | theBadgeFitsEveryTile | tile 1 of size 0, window 1200 x 440, text 175 %, high contrast 0: the badge (123.797, 100, 40.2031 x 29) covers gridErrorBadge (122, 111, 20 x 20) in (118, 96, 74 x 39) |
+| the badge height fixed at 20 px | theBadgeFitsEveryTile | tile 0 of size 0, window 1200 x 800, text 175 %, high contrast 0: the badge (69.1469, 108, 40.4531 x 20) cuts (93.1469, 105, 12.4531 x 25) |
+| rating marks drawn outside the view | aTileShowsOnlyItsOwnPhotosRating | `stray() > 0` is false |
+| link icons drawn outside the view | aTileShowsOnlyItsOwnPhotosRating | `stray() >= 0` is false |
+| N-1 marks hidden when partly out of view | aTileShowsOnlyItsOwnPhotosRating | `stray() >= 0` is false |
+| N-1 the scroll check on every renderer | aTileShowsOnlyItsOwnPhotosRating | `within(mark, "gridRatingMark")->isVisible()` is false |
+| N-1 a mouse area on the badge | aTileShowsOnlyItsOwnPhotosRating | **not caught**, see below |
+| the badge keeps its first rating | aTileShowsOnlyItsOwnPhotosRating | `shown(cell)` is 2, expected 5 |
+| any number is a rating | aTileShowsOnlyItsOwnPhotosRating | `shown(cell)` is 6, expected 0 |
+| N-1 no rating in the details names | aTileShowsOnlyItsOwnPhotosRating | p000009.jpg |
+| the badge stays after its rating is gone | aRatingComesAndChangesInPlace | `shown(cell)` is -99, expected 0 |
+| the file name makes room | aRatingComesAndChangesInPlace | part 2 of p000012.jpg went from 20, 161 to 20, 161 |
 
-- New for a number that is no rating: 6, 7, -2 and 100 in `aTileShowsOnlyItsOwnPhotosRating`.
-- **To run on the test machine:** the review's list "Still to run", and one run of the named case for each change in the table above.
+The two that were not caught led to two more checks in `48127c20`:
+
+- **Under them only for links:** no window in the test put a plain photo's rating in the second row. A window of 540 x 440 was added for that, and the test now counts such tiles.
+- **A mouse area on the badge:** clicks still select the photo with it, probably because the grid's own click area takes them first. The test now also checks that the badge has no mouse area.
+
+Those two and F-1 were run again on `48127c20`: queued, no result yet.
 
 ### Fail-before evidence at `4e39b68d`
 
@@ -198,8 +251,15 @@ Making a page of 78 new tiles (nothing but creating and dropping them). This was
 
 ## Unverified
 
-- Everything in the code tip, as said at the top.
+- Windows with the code after the review. The gate decides.
+- The reviewer's own sweep over 5,355 window sizes on the fixed code.
+- The cost of the fixes per tile and frame.
 - Real screens, display scaling above 100 %, and a discrete GPU. All pictures were drawn off screen.
 - A real screen reader. The accessible names were read through Qt's accessibility interface.
-- Linux.
-- The shipped program with the badge: it was built at `4e39b68d`, not started.
+- The shipped program with the badge: it was built, not started.
+
+## Next step
+
+1. The reviewer of `87debc08` confirms the fix diff, including the reviewer's own sweep.
+2. The lead adds the two lines to the root `CMakeLists.txt` when the packet is integrated.
+3. The full Windows gate runs on the integrated head.
