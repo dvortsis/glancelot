@@ -201,12 +201,11 @@ Item {
         const index = list.toReveal
         if (index < 0 || index !== list.currentIndex) return
         list.forceLayout()
-        list.positionViewAtIndex(index, ListView.Contain)
         let first = index
         while (first > 0 && !reachable(entries[first - 1])) --first
         if (first === 1) first = 0
-        const head = list.itemAtIndex(first), row = list.currentItem
-        if (head && row && head.y < list.contentY && row.y + row.height - head.y <= list.height) list.contentY = head.y
+        if (first < index) list.positionViewAtIndex(first, ListView.Contain) // by index: after a long jump there is no item for it yet
+        list.positionViewAtIndex(index, ListView.Contain)
     }
     function revealButton(button) {
         const top = button.mapToItem(list.contentItem, 0, 0).y

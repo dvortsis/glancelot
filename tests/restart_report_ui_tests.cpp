@@ -614,9 +614,10 @@ private slots:
         fake->set({row("file", "free", "a photo with quite a long name that has to go somewhere.jpg"), row("file", "occupied", "b.jpg")});
         emit fake->announced(interrupted(2));
         QTRY_VERIFY_WITH_TIMEOUT(opened() && focused("restartClose"), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), kSmall, kWait);
         (void)h->window->grabWindow();
         const QRectF window(QPointF{}, QSizeF(kSmall));
-        QVERIFY(window.contains(sceneRect(item("restartClose"))));
+        QTRY_VERIFY_WITH_TIMEOUT(window.contains(sceneRect(item("restartClose"))), kWait);
         QVERIFY(list()->height() >= list()->property("closedHeight").toReal());
         QTRY_VERIFY_WITH_TIMEOUT(button("putBack") && button("trash"), kWait);
         for (const char* id : {"putBack", "show", "trash"}) {   // whoever gets the focus is in sight, and wide enough for its text
@@ -633,7 +634,7 @@ private slots:
         fake->set({});
         (void)h->window->grabWindow();
         QTRY_VERIFY_WITH_TIMEOUT(shown("restartCheckAgain"), kWait);
-        QVERIFY(window.contains(sceneRect(item("restartClose"))) && window.contains(sceneRect(item("restartCheckAgain"))));
+        QTRY_VERIFY_WITH_TIMEOUT(window.contains(sceneRect(item("restartClose"))) && window.contains(sceneRect(item("restartCheckAgain"))), kWait);
     }
 
     // ---- with the real service ----
