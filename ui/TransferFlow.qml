@@ -61,6 +61,13 @@ Item {
         return names
     }
     readonly property int shownNames: compactHeight ? 3 : 5
+    // What can't be recorded in the operation journal. A copy only says so. A move asks first, once per reason and session,
+    // because a crash halfway could then not be looked into; Cancel has the focus.
+    property string agreedMoveReason: ""
+    readonly property bool needsAgreement: isMove && !!summary && summary.unrecorded === true && summary.unrecordedReason !== agreedMoveReason
+    readonly property string unrecordedText: phase === "confirm" && targets.length > 0 && !destinationMissing && summary.unrecorded ? summary.unrecordedText : ""
+    property real confirmedId: 0     // the plan that is running; the service offers it again when it couldn't be recorded
+    property bool cutSpent: false    // that plan used up the cut
     signal flowClosed()
     signal noticeRequested(string text)
 
@@ -106,6 +113,9 @@ Item {
         if (!canConfirm || summary.id !== planId) return
         const wasMove = isMove
         const pasted = request.paths
+        const id = planId
+        const reason = summary.unrecorded ? summary.unrecordedReason : ""
+        const unseen = reason.length > 0 && !confirmDialog.visible ? summary.unrecordedText : ""
         // Collision policies: 0 skip, 2 keep both. Overwrite arrives with the operation journal.
         if (!service.confirmTransfer(planId, keepBoth ? 2 : 0)) {
             noticeRequested(service.active ? qsTr("Wait for the current copy or move to finish.") : qsTr("That list is out of date. Paste again."))
@@ -114,6 +124,8 @@ Item {
             return
         }
         planId = 0
+        confirmedId = id
+        if (wasMove && reason.length > 0) agreedMoveReason = reason
         failures = []
         warnings = []
         // Skip leaves out every item of an asset with a name taken here, and those are the ones the plan numbered.
@@ -127,9 +139,26 @@ Item {
         resultIsMove = wasMove
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
-        if (wasMove && sameList(clipboardPaths, pasted)) { service.clearClipboard(); clipboardPaths = [] }
+        cutSpent = wasMove && sameList(clipboardPaths, pasted)
+        if (cutSpent) { service.clearClipboard(); clipboardPaths = [] }
         phase = ""
         confirmDialog.close()
+        if (unseen.length > 0) noticeRequested(unseen)
+    }
+    // Nothing was copied or moved, because it couldn't be recorded. The same plan is back, and now says so.
+    function offerAgain(id, plan) {
+        confirmedId = 0
+        awaitingBatch = false
+        if (cutSpent && !service.hasClipboardTargets) markCut(request.paths) // still there to paste
+        cutSpent = false
+        summary = plan
+        planId = id
+        replanning = false
+        phase = "confirm"
+        if (closePhase === "stopping") { discardPlan(); return } // the window closes next
+        workChanged() // takes away the question whether to stop, if it was on screen
+        if (!needsAgreement) confirmPlan()
+        else if (!closeDialog.visible) confirmDialog.open()
     }
     function discardPlan() {
         if (planId !== 0) service.planTransfer([], "", 0, "file") // withdraws the plan, and stops its lookups
@@ -146,6 +175,7 @@ Item {
                   noFreeName: qsTr("No numbered name is free for it here.") })[reason] || qsTr("It can't be moved.")
     }
     function failureText(error, destination) {
+        if (error.startsWith("NotRecorded: ")) return error.substring(13) // a whole sentence, translated by the service
         const folder = folderOf(destination || "")
         // An unfinished copy has a temporary name, which nobody would look for in the folder.
         const unfinished = error.match(/\.~gl[0-9a-f]{8}\.tmp/)
@@ -218,6 +248,7 @@ Item {
     }
     function stopAndClose() {
         closePhase = "stopping"
+        if (phase === "confirm") discardPlan() // offered again behind the question, and not agreed to
         slowStop.restart()
         service.cancel()
         trashFlow.stopRunning()
@@ -262,6 +293,7 @@ Item {
     Connections {
         target: flow.service
         function onTransferPlanReady(id, plan) {
+            if (flow.confirmedId !== 0 && plan.replaces === flow.confirmedId) { flow.offerAgain(id, plan); return }
             if (id !== flow.planId) return
             progressDelayTimer.stop()
             const first = flow.phase === "planning"
@@ -276,12 +308,11 @@ Item {
             }
             if (first && (flow.nothingToDecide(plan) || flow.onlyDuplicatesHere(plan))) {
                 flow.keepBoth = true
-                flow.confirmPlan()
-                return
+                if (!flow.needsAgreement) { flow.confirmPlan(); return }
             }
             if (!confirmDialog.visible) { confirmDialog.open(); return }
             // Not destructive, so the action holds the focus once it can act; a scope change leaves focus on the choice.
-            if (first && flow.canConfirm) confirmAction.forceActiveFocus(Qt.TabFocusReason)
+            if (first && flow.canConfirm && !flow.needsAgreement) confirmAction.forceActiveFocus(Qt.TabFocusReason)
         }
         function onItemFinished(source, destination, success, error) {
             if (!flow.awaitingBatch) return
@@ -300,6 +331,8 @@ Item {
         function onBatchFinished(id, succeeded, failed) {
             if (!flow.awaitingBatch) return
             flow.awaitingBatch = false
+            flow.confirmedId = 0
+            flow.cutSpent = false
             if (flow.results.length > 0) resultsDialog.open() // a clean batch needs no word beyond the progress it showed
         }
     }
@@ -322,8 +355,8 @@ Item {
         id: confirmDialog
         objectName: "transferConfirmation"
         // Copying and moving replace nothing, so the button that the user came for is first when it can be pressed.
-        initialFocus: flow.canConfirm ? confirmAction : cancelAction
-        message: flow.phase === "confirm" ? transferDestination.text : ""
+        initialFocus: flow.canConfirm && !flow.needsAgreement ? confirmAction : cancelAction
+        message: flow.phase === "confirm" ? (flow.unrecordedText + " " + transferDestination.text).trim() : ""
         title: {
             const n = flow.targets.length
             if (flow.phase === "confirm" && (n === 0 || flow.destinationMissing)) return flow.isMove ? qsTr("Nothing can be moved") : qsTr("Nothing can be copied")
@@ -338,6 +371,14 @@ Item {
                 spacing: Theme.gapSm
                 UiIcon { name: "spinner"; color: Theme.muted }
                 Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+            }
+            RowLayout { // first, so that it's in sight in a short window
+                objectName: "transferUnrecorded"
+                visible: flow.unrecordedText.length > 0
+                spacing: Theme.gapSm
+                Layout.fillWidth: true
+                UiIcon { name: "alert"; color: Theme.text; Layout.alignment: Qt.AlignTop }
+                Caption { text: flow.unrecordedText; color: Theme.text; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
             }
             Rectangle { // what is named, and where a colliding item would land
                 objectName: "transferTargets"
@@ -499,7 +540,12 @@ Item {
         title: stopping ? qsTr("Stopping…") : qsTr("Stop and close Glancelot?")
         closable: !stopping
         closePolicy: stopping ? Popup.NoAutoClose : Popup.CloseOnEscape
-        onClosed: { slowStop.stop(); flow.closePhase = ""; if (!flow.modal) flow.flowClosed() }
+        onClosed: {
+            slowStop.stop()
+            flow.closePhase = ""
+            if (flow.phase === "confirm" && flow.needsAgreement && !confirmDialog.visible) confirmDialog.open() // it waited behind this question
+            if (!flow.modal) flow.flowClosed()
+        }
         message: stopping
             ? (!flow.stopIsSlow ? qsTr("Finishing the current step first.")
                : flow.service && flow.service.active ? qsTr("The drive isn't answering. If you close now, an unfinished copy may be left in the new folder. Check it before you delete anything.")

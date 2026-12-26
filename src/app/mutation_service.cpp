@@ -355,7 +355,8 @@ bool MutationService::confirmRename(quint64 id) {
         const bool success = result.value(QStringLiteral("success")).toBool();
         const QString from = result.value(QStringLiteral("oldPath")).toString(), to = result.value(QStringLiteral("newPath")).toString();
         if (success && !result.value(QStringLiteral("unchanged")).toBool()) emit pathRenamed(from, to);
-        emit renameFinished(id, QVariantList{QVariantMap{{"from", from}, {"to", to}, {"success", success}, {"error", result.value(QStringLiteral("error"))}}});
+        emit renameFinished(id, QVariantList{QVariantMap{{"from", from}, {"to", to}, {"success", success}, {"error", result.value(QStringLiteral("error"))},
+                                                        {"stranded", result.value(QStringLiteral("stranded")).toBool()}}});
     });
     watcher->setFuture(QtConcurrent::run(d->pool, [plan]() -> QVariantMap {
         // What the preview named or nothing: a replaced or vanished source is reported, never substituted.

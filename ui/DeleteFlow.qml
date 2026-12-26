@@ -13,7 +13,7 @@ Item {
     readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
     readonly property bool modal: confirmDialog.visible || resultsDialog.visible
     // The last batch left something other than what Stop left behind, and the user hasn't closed the list of it yet.
-    readonly property bool needsAttention: resultsDialog.visible && failures.some(f => f.outcome !== "cancelled")
+    readonly property bool needsAttention: resultsDialog.visible && failures.some(f => f.outcome !== "cancelled" || !!f.message)
     // "" | "planning" | "confirm" | "executing"
     property string phase: ""
     property real planId: 0
@@ -69,6 +69,7 @@ Item {
                   special: "It's a device or system file." })[reason] || "It can't be moved."
     }
     function outcomeText(outcome, message) {
+        if (outcome === "cancelled" && message) return message // it couldn't be recorded; Stop leaves no message
         return ({ missing: "It was already moved or deleted.",
                   changed: "It changed after you confirmed, so it was left in place.",
                   denied: "You don't have permission to move it.",
@@ -86,6 +87,8 @@ Item {
         return targets.filter(t => !listed[t.path])
     }
     readonly property int shownNames: compactHeight ? 3 : 5
+    // Why the operation journal can't record this move, and what helps.
+    readonly property string unrecordedText: phase === "confirm" && targets.length > 0 && summary.unrecorded ? summary.unrecordedText : ""
     readonly property string title: {
         if (phase === "executing") return "Moving to the " + trashName + "…"
         if (phase === "planning") return requestedCount === 1 ? qsTr("Move this item to the %1?").arg(trashName) : qsTr("Move %1 items to the %2?").arg(requestedCount).arg(trashName)
@@ -134,6 +137,20 @@ Item {
         planId = 0
         if (phase !== "executing") phase = ""
     }
+    // Nothing was moved, because it couldn't be recorded. The same plan is back, and now says so.
+    function offerAgain(id, plan) {
+        const stopped = stopping
+        executionId = 0
+        stopping = false
+        replanning = false
+        done = 0
+        summary = plan
+        planId = id
+        phase = stopped ? "" : "confirm"
+        if (stopped) { discardPlan(); confirmDialog.close() }
+        else if (confirmDialog.visible) confirmDialog.focusWithRing(secondary)
+        else Qt.callLater(() => { if (planId === id) confirmDialog.open() }) // after the question whether to stop has gone
+    }
     function showNotice(text, kind) { noticeKind = kind || "info"; noticeText = text; noticeTimer.restart() }
     Connections {
         target: viewer
@@ -168,6 +185,7 @@ Item {
     Connections {
         target: fileOperations
         function onPlanReady(id, plan) {
+            if (flow.executionId !== 0 && plan.replaces === flow.executionId) { flow.offerAgain(id, plan); return }
             if (id !== flow.planId) return
             flow.summary = plan
             flow.phase = "confirm"
@@ -213,7 +231,7 @@ Item {
         id: confirmDialog
         objectName: "deleteConfirmation"
         title: flow.title
-        message: flow.phase === "confirm" && flow.targets.length > 0 ? flow.scopeText(flow.summary) + ". " + deleteNote.text : ""
+        message: flow.phase === "confirm" && flow.targets.length > 0 ? (flow.unrecordedText + " " + flow.scopeText(flow.summary) + ". " + deleteNote.text).trim() : ""
         initialFocus: secondary
         closePolicy: flow.phase === "executing" ? Popup.NoAutoClose : Popup.CloseOnEscape
         closable: flow.phase !== "executing" // a running batch is stopped with Stop, never dismissed
@@ -225,6 +243,14 @@ Item {
                 spacing: Theme.gapSm
                 UiIcon { name: "spinner"; color: Theme.muted }
                 Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+            }
+            RowLayout { // first, so that it's in sight in a short window
+                objectName: "deleteUnrecorded"
+                visible: flow.unrecordedText.length > 0
+                spacing: Theme.gapSm
+                Layout.fillWidth: true
+                UiIcon { name: "alert"; color: Theme.text; Layout.alignment: Qt.AlignTop }
+                Caption { text: flow.unrecordedText; color: Theme.text; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
             }
             Rectangle { // the named items: up to five (three in short windows), then "and N more"
                 objectName: "deleteTargets"

@@ -2259,6 +2259,7 @@ ApplicationWindow {
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
+        onNoticeRequested: text => deleteFlow.showNotice(text, "alert")
     }
     TransferFlow { // ASSET-GROUP (F022) the copy and move confirmation behind Paste; owns cut, copy and paste
         id: transferFlow
