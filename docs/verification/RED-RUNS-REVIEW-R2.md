@@ -1,6 +1,6 @@
 # Review of PR 132, round 2: the fixes of the red-run tool
 
-**Verdict: CHANGES REQUIRED**
+**Verdict: APPROVED at `590897e8`** (see the end). At `1b27025d` and `9939bee6` it was CHANGES REQUIRED, for the findings below.
 
 - Reviewed: `git diff f976786d 1b27025d` (tip `1b27025d4030fd7194cba4a0f2752436e906dff5`), against `docs/verification/RED-RUNS-REVIEW.md` on `claude/review-red-runs`, by a fresh reviewer.
 - Five of the six findings are fixed. Finding 2 is fixed except for one case. Three of the 15 new entries state a cause or a lesson that isn't true.
@@ -189,3 +189,5 @@ cancelled [('ci-ok', 'failure', 1), ('viewer', 'cancelled', 20)] -> [] settled [
 
 1. `click-area-left-the-view`: "the four failures of December 22" is unclear, because the other runs were on the evening of that day in local time. Name run 51072669356 instead.
 2. AGENTS.md: "private finding, ask me" helps only if the lead can ask. The same file says that cloud sessions can't be messaged back. Say that the user passes the question on, or how else the lead reaches it.
+
+**APPROVED at `590897e834ee739cb3f9613a864c636a6b28bb05`** (`git diff 9939bee6 590897e8`): line 211 has the fix, the made-up run above is NEW again, all 21 self-tests pass and one fails without the fix, and both notes are applied.
