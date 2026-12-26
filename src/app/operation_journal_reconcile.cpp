@@ -582,12 +582,20 @@ bool ownName(const QString& name) {
 }
 }
 
-HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel) {
+namespace {
+// `own`: the first item whose own name can't be looked at now.
+HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop_token& cancel, std::optional<HeldName>& own) {
     HeldNames names;
     const QString record = core.operationPath(id);
     if (scan.health == Health::Unreadable) { names.unreadable = true; return names; }
     const auto consider = [&](const ItemIntent& intent, quint64 folder, bool sure) {
         if (cancel.stop_requested()) return;
+        // Without the volume's number a folder that is gone looks the same as a drive that is.
+        if (sure && !own && !names.away) {
+            const quint64 from = intent.source.identity.volume;
+            if (from && look(intent.source.path, from).seen == Seen::Unreachable) own = HeldName{intent.index, intent.source.path, intent.source.path, false, true};
+            else if (folder && !intent.target.isEmpty() && lookIn(intent.target, folder).seen == Seen::Unreachable) own = HeldName{intent.index, intent.source.path, intent.target, false, true};
+        }
         const TargetSnapshot& original = intent.overwritten ? *intent.overwritten : intent.source;
         for (const QString& path : {intent.backupPath, intent.replacedPath}) {
             if (path.isEmpty()) continue;
@@ -628,6 +636,13 @@ HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_to
     }
     names.lost = cut || rest == Rest::Lost || scan.health == Health::Corrupt;     // a whole line can be missing too
     names.unreadable |= rest == Rest::Unreadable;
+    return names;
+}
+}
+HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel) {
+    std::optional<HeldName> own;
+    HeldNames names = search(core, id, scan, cancel, own);
+    if (!names.away) names.away = std::move(own);       // a hidden name says more
     return names;
 }
 std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::stop_token cancel) {
@@ -805,6 +820,7 @@ bool matches(const TargetSnapshot& recorded, const MutationTarget& now, bool fol
 namespace detail {
 BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away) {
     const QString file = name.original.isEmpty() ? QStringLiteral("A file") : QFileInfo(name.original).fileName();
+    if (name.own) return {{id}, name.index, name.path, name.original, BackupState::RecordDamaged, QStringLiteral("%1 can't be read right now.").arg(shown(name.path))};
     const QString text = away ? QStringLiteral("%1 may be kept as %2, which can't be read right now.")
         : name.partial ? QStringLiteral("An unfinished copy of %1 is still at %2. It may be all that is left of the file.")
                        : QStringLiteral("%1 may be kept as %2. Nothing was moved, because its record is damaged.");
@@ -844,7 +860,7 @@ OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token ca
     return report;
 }
 
-OperationJournal::StillHeld OperationJournal::stillHeld(OperationId operation, Status* status, std::stop_token cancel) const {
+OperationJournal::StillHeld OperationJournal::stillHeld(OperationId operation, Status* status, std::stop_token cancel, std::size_t max) const {
     const Core& core = *d->core;
     const quint64 id = operation.value;
     const auto end = [status](Code code, const QString& why, StillHeld held = {}) { if (status) *status = {code, why}; return held; };
@@ -865,7 +881,7 @@ OperationJournal::StillHeld OperationJournal::stillHeld(OperationId operation, S
     const bool healthy = scan.health == Health::Good && !names.lost && file.open(QIODevice::ReadOnly);
     for (const HeldName& name : names.found) {
         if (cancel.stop_requested()) break;
-        if (held.files.size() >= std::size_t(kMaxBackupFindings)) { held.more = true; break; }
+        if (held.files.size() >= max) { held.notListed = quint32(names.found.size() - held.files.size()); break; }
         BackupFinding finding = damagedFinding(id, name, false);
         const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), name.index, [](const ItemState& i, quint32 wanted) { return i.index < wanted; });
         QJsonObject o;

@@ -108,6 +108,8 @@ struct Report {
     bool idle() { return QTest::qWaitFor([this] { return !service.busy(); }, 30000); }
     bool check() { service.check(); return idle(); }
     bool refresh() { service.refresh(); return idle(); }
+    quint64 putBack(const QVariantMap& row) { return service.putBack(row["operation"].toString(), row["index"].toInt(), row["path"].toString(), row["state"].toString()); }
+    quint64 trashIt(const QVariantMap& row) { return service.moveToTrash(row["operation"].toString(), row["index"].toInt(), row["path"].toString(), row["state"].toString()); }
     QVariantMap only() const { return service.kept().size() == 1 ? service.kept().at(0).toMap() : QVariantMap{}; }
     // Waits for the answer to `id`.
     QVariantMap answer(quint64 id) {
@@ -145,7 +147,7 @@ private slots:
         journal::detail::setHookForTesting([&](Point, const QString&) { ++(std::this_thread::get_id() == self ? here : elsewhere); return false; });
         QVERIFY(r.check());
         const QVariantMap row = r.only();
-        QVERIFY(r.answer(r.service.moveToTrash(row["operation"].toString(), row["index"].toInt())).value("ok").toBool());
+        QVERIFY(r.answer(r.trashIt(row)).value("ok").toBool());
         QVERIFY(r.refresh());
         journal::detail::setHookForTesting({});
         QCOMPARE(here.load(), 0);
@@ -263,30 +265,29 @@ private slots:
         const QString held = rig.held("a.jpg");
         Report r(rig);
         QVERIFY(r.check());
-        const QString operation = r.only()["operation"].toString();
-        QVariantMap result = r.answer(r.service.putBack(operation, 0));
+        QVariantMap result = r.answer(r.putBack(r.only()));
         QCOMPARE(result["code"].toString(), "conflict");
         QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray("somebody else's"));
         QVERIFY(QFile::remove(rig.file("a.jpg")));
         QVERIFY(r.refresh());
         QCOMPARE(r.only()["state"].toString(), "free");
         QCOMPARE(r.only()["canPutBack"].toBool(), true);
-        const quint64 id = r.service.putBack(operation, 0);
-        QCOMPARE(r.service.putBack(operation, 0), quint64(0));              // one at a time: a second press does nothing
+        const quint64 id = r.putBack(r.only());
+        QCOMPARE(r.putBack(r.only()), quint64(0));              // one at a time: a second press does nothing
         result = r.answer(id);
         QCOMPARE(result["ok"].toBool(), true);
         QCOMPARE(result["action"].toString(), "putBack");
         QVERIFY(r.service.kept().isEmpty());                                // up to date when the answer comes
         QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray("the photo a.jpg"));
         QVERIFY(!QFile::exists(held));
-        QCOMPARE(r.service.putBack("no number", 0), quint64(0));
+        QCOMPARE(r.service.putBack("no number", 0, "", ""), quint64(0));
     }
     void theHeldFileGoesToTheTrash() {
         Rig rig;
         const QString held = rig.held("a.jpg");
         Report r(rig);
         QVERIFY(r.check());
-        const QVariantMap result = r.answer(r.service.moveToTrash(r.only()["operation"].toString(), 0));
+        const QVariantMap result = r.answer(r.trashIt(r.only()));
         QCOMPARE(result["ok"].toBool(), true);
         QCOMPARE(entriesIn(r.trash->bin), QStringList{QFileInfo(held).fileName()});
         QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray("somebody else's"));
@@ -344,7 +345,7 @@ private slots:
         QVERIFY(r.check());
         QCOMPARE(r.only()["state"].toString(), "changed");
         QCOMPARE(r.only()["canPutBack"].toBool(), false);
-        QCOMPARE(r.answer(r.service.putBack(r.only()["operation"].toString(), 0))["ok"].toBool(), false);
+        QCOMPARE(r.answer(r.putBack(r.only()))["ok"].toBool(), false);
         QVERIFY(!QFile::exists(rig.file("a.jpg")));
     }
     // The photo is on a drive that isn't plugged in now. It stays in the list, nothing removes its record by accident, and it is announced as
@@ -361,11 +362,26 @@ private slots:
             QCOMPARE(r.only()["state"].toString(), "away");
             QCOMPARE(r.only()["path"].toString(), QDir::toNativeSeparators(held));
             QCOMPARE(r.only()["canTrash"].toBool(), false);
-            const QVariantMap result = r.answer(r.service.discard(r.only()["operation"].toString(), false));
-            QCOMPARE(result["refused"].toString(), "away");
-            QCOMPARE(r.service.kept().size(), 1);
+            QCOMPARE(r.announced.size(), 1);
+            for (const bool accept : {false, true}) {                       // no second yes helps: it works once the drive is back
+                const QVariantMap result = r.answer(r.service.discard(r.only()["operation"].toString(), accept));
+                QCOMPARE(result["refused"].toString(), "away");
+                QCOMPARE(result["found"].toStringList(), QStringList{QDir::toNativeSeparators(held)});
+                QCOMPARE(r.service.kept().size(), 1);
+            }
+        }
+        {
+            Report r(rig);                                                  // nobody has seen it yet
+            QVERIFY(r.check());
+            QCOMPARE(r.announced.size(), 1);
             r.service.announcementShown();
             QVERIFY(r.idle());
+        }
+        {
+            Report r(rig);
+            QVERIFY(r.check());
+            QCOMPARE(r.announced.size(), 0);
+            QCOMPARE(r.only()["seen"].toBool(), true);
         }
         journal::detail::setHookForTesting({});
         Report r(rig);
@@ -400,7 +416,7 @@ private slots:
         std::thread([&] { why = mutation_journal::cannotRecord(); }).join();
         QCOMPARE(why, QString());
     }
-    void aLongListIsCut() {
+    void aLongListOfFilesIsNotCut() {
         constexpr int kItems = RestartReport::kMaxRows + 5;
         Rig rig;
         {
@@ -429,9 +445,10 @@ private slots:
         }
         Report r(rig);
         QVERIFY(r.check());
-        QVERIFY(r.service.kept().size() <= RestartReport::kMaxRows && r.service.kept().size() >= 100);
-        QVERIFY(r.service.more());
+        QCOMPARE(r.service.kept().size(), kItems);                          // each may be the only copy of a photo, so all are there
+        QCOMPARE(r.service.filesNotListed(), 0);
         QCOMPARE(r.announced.size(), 1);
+        QCOMPARE(r.announced.at(0).at(0).toMap()["kept"].toInt(), kItems);
         for (int n = 0; n < kItems; ++n) QCOMPARE(bytesOf(rig.file(QStringLiteral(".tmp_rename_%1").arg(n, 4, 16, QLatin1Char('0')))), "photo " + QByteArray::number(n));
     }
     void namesAndFoldersForTheWindow() {
@@ -504,10 +521,12 @@ private slots:
         QCOMPARE(row["type"].toString(), "copy");
         QCOMPARE(row["name"].toString(), "a.xmp");
         QCOMPARE(row["canSaveCopy"].toBool(), true);
+        QCOMPARE(row["state"].toString(), "open");
+        QCOMPARE(row["copies"].toInt(), 1);
         const QString operation = row["operation"].toString();
         const QUrl beside = r.service.suggestedCopy(row["original"].toString(), "%1 (kept copy)", "Kept copy");
         QCOMPARE(beside.toLocalFile(), rig.file("a (kept copy).xmp"));
-        QCOMPARE(r.answer(r.service.saveCopy(operation, 0, QUrl::fromLocalFile(rig.file("a.xmp"))))["code"].toString(), "conflict"); // never over a file
+        QCOMPARE(r.answer(r.service.saveCopy(operation, 0, QUrl::fromLocalFile(rig.file("a.xmp"))))["code"].toString(), "taken"); // never over a file
         QVariantMap result = r.answer(r.service.saveCopy(operation, 0, beside));
         QCOMPARE(result["ok"].toBool(), true);
         QCOMPARE(result["verified"].toBool(), true);
@@ -521,6 +540,12 @@ private slots:
         QCOMPARE(result["verified"].toBool(), false);
         QCOMPARE(bytesOf(second.toLocalFile()), QByteArray("rating=9"));
         QCOMPARE(r.service.saveCopy(operation, 0, QUrl("https://example.org/a.xmp")), quint64(0));
+        const auto code = [&](int index, const QString& path) { return r.answer(r.service.saveCopy(operation, index, QUrl::fromLocalFile(path)))["code"].toString(); };
+        QCOMPARE(code(0, rig.journalDir() + "/a.xmp"), "folder");
+        QCOMPARE(code(7, rig.file("third.xmp")), "gone");
+#ifdef Q_OS_WIN
+        QCOMPARE(code(0, rig.file("third.")), "name");
+#endif
         result = r.answer(r.service.discard(operation, false));
         QCOMPARE(result["ok"].toBool(), true);
         QVERIFY(r.service.kept().isEmpty());
@@ -618,7 +643,7 @@ private slots:
         gate->go.release(1000);
         QVERIFY(gate->gone.tryAcquire(1, 30000));                           // it still finds all it uses
         // It holds the operation until it is through, and the folder can't go before that.
-        QVERIFY(QTest::qWaitFor([&] { Report next(rig); return next.check() && next.service.kept().size() == 1; }, 30000));
+        QVERIFY(QTest::qWaitFor([&] { Report next(rig); return next.check() && next.service.kept().size() == 1 && next.only()["type"] == "file"; }, 30000));
     }
     // The program ends while the check waits for a drive, and the drive answers when nearly everything is gone.
     void theProgramEndsInTheMiddleOfACheck() {
@@ -643,9 +668,219 @@ private slots:
         r.service.refresh();
         r.service.refresh();
         QVERIFY(r.idle());
-        QCOMPARE(changed.size(), 1);
+        QVERIFY(changed.size() == 1 || changed.size() == 2);                // the second one waits for nothing when the first hasn't begun
         QCOMPARE(r.service.kept().size(), 1);
         QCOMPARE(r.only()["state"].toString(), "later");                    // the check hasn't looked at it
+        // The window looks again when it opens, which can be before the answer of the check or of an action. That one is shown until then.
+        QObject::connect(&r.service, &RestartReport::announced, &r.service, [&] { QCOMPARE(r.service.kept().size(), 1); QCOMPARE(r.service.state(), "ready"); QCOMPARE(r.only()["state"].toString(), "occupied"); });
+        r.service.check();
+        r.service.refresh();
+        QVERIFY(r.idle());
+        QCOMPARE(r.announced.size(), 1);
+        int left = -1;
+        QObject::connect(&r.service, &RestartReport::finished, &r.service, [&] { left = int(r.service.kept().size()); });
+        QVERIFY(r.trashIt(r.only()) != 0);
+        r.service.refresh();
+        QVERIFY(r.idle());
+        QCOMPARE(left, 0);
+    }
+    void manyLooksAreOne() {
+        Rig rig;
+        rig.held("a.jpg");
+        QSemaphore reached, go;
+        const auto open = qScopeGuard([&] { go.release(1000); });
+        Report r(rig);
+        journal::detail::setHookForTesting([&](Point point, const QString&) { if (point == Point::Look) { reached.release(); go.tryAcquire(1, 60000); } return false; });
+        r.service.refresh();
+        QVERIFY(reached.tryAcquire(1, 30000));
+        for (int i = 0; i < 100; ++i) r.service.refresh();
+        QCOMPARE(RestartReport::jobsForTesting.load(), 2);                  // the one that hangs, and one after it
+        go.release(1000);
+        QVERIFY(r.idle());
+    }
+    // More copies than fit: that of the item without a result comes first, and the rest is counted.
+    void openItemsComeFirst() {
+        constexpr int kItems = RestartReport::kMaxRows + 20;
+        Rig rig;
+        {
+            const auto journal = OperationJournal::open(rig.journalDir(), nullptr);
+            QVERIFY(journal);
+            OperationHeader header;
+            header.kind = Kind::SidecarWrite; header.itemCount = kItems; header.totalPathBytes = kItems * 500;
+            const auto operation = journal->begin(header, nullptr);
+            QVERIFY(operation);
+            for (int from = 0; from < kItems; from += int(kMaxIntentBatch)) {
+                std::vector<ItemIntent> batch;
+                std::vector<ItemOutcome> outcomes;
+                for (int n = from; n < (std::min)(kItems, from + int(kMaxIntentBatch)); ++n) {
+                    const QString name = QStringLiteral("%1.xmp").arg(n);
+                    writeBytes(rig.file(name), "rating=3");
+                    ItemIntent i = rig.intent(Kind::SidecarWrite, name, name);
+                    i.index = quint32(n);
+                    i.partialPath = rig.file(QStringLiteral(".~gl%1.tmp").arg(n, 8, 16, QLatin1Char('0')));
+                    i.backupPath = rig.file(QStringLiteral(".~gb%1.tmp").arg(n, 8, 16, QLatin1Char('0')));
+                    i.preimagePath = operation->preimagePathFor(quint32(n));
+                    batch.push_back(i);
+                }
+                QCOMPARE(operation->recordIntents(batch).code, Code::Ok);
+                for (const ItemIntent& i : batch) {
+                    writeBytes(i.partialPath, "rating=4");
+                    QCOMPARE(operation->sealPreimage(i.index).code, Code::Ok);
+                    if (int(i.index) + 1 == kItems) { QVERIFY(QFile::remove(i.partialPath) && QFile::remove(i.target)); break; }
+                    QVERIFY(QFile::remove(i.target) && QFile::rename(i.partialPath, i.target));
+                    ItemOutcome done{i.index, Outcome::Done};
+                    done.undo = std::uint32_t(UndoCapability::RestorePreimage);
+                    outcomes.push_back(done);
+                }
+                QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
+            }
+        }
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.service.kept().size(), RestartReport::kMaxRows);
+        QCOMPARE(r.service.versionsNotListed(), kItems - RestartReport::kMaxRows);
+        QCOMPARE(r.service.filesNotListed(), 0);
+        const QVariantMap first = r.service.kept().at(0).toMap();
+        QCOMPARE(first["name"].toString(), QStringLiteral("%1.xmp").arg(kItems - 1));
+        QCOMPARE(first["state"].toString(), "open");
+        QCOMPARE(first["copies"].toInt(), kItems);
+        QCOMPARE(r.service.kept().at(1).toMap()["state"].toString(), "done");
+        QCOMPARE(r.announced.at(0).at(0).toMap()["kept"].toInt(), 1);
+        QCOMPARE(r.announced.at(0).at(0).toMap()["versions"].toInt(), kItems - 1);
+    }
+    // An interrupted operation whose photos are on a drive that isn't connected: nothing is held, but its result is open.
+    void anOpenResultOnADriveThatIsAway() {
+        Rig rig;
+        writeBytes(rig.file("a.jpg"), "a photo");
+        rig.interrupt(rig.intent(Kind::Move, "a.jpg", "b.jpg"), [&](Operation&, const ItemIntent&) { QVERIFY(QFile::remove(rig.file("a.jpg"))); });
+        const QString media = QDir::cleanPath(rig.temp.filePath("photos"));
+        journal::detail::setHookForTesting([media](Point p, const QString& path) { return p == Point::Look && path.startsWith(media); });
+        QString operation, away;
+        for (int start = 0; start < 4; ++start) {
+            Report r(rig);
+            QVERIFY(r.check());
+            QCOMPARE(r.announced.size(), start < 2 ? 1 : 0);
+            const QVariantMap row = r.only();
+            QCOMPARE(row["type"].toString(), "record");
+            QCOMPARE(row["state"].toString(), "away");
+            QCOMPARE(row["kind"].toString(), "move");
+            QCOMPARE(row["name"].toString(), "a.jpg");
+            QCOMPARE(row["path"].toString(), QDir::toNativeSeparators(rig.file("a.jpg")));
+            QCOMPARE(row["seen"].toBool(), start >= 2);
+            operation = row["operation"].toString();
+            if (start >= 2) continue;
+            const QVariantMap one = r.announced.at(0).at(0).toMap()["operations"].toList().value(0).toMap();
+            QCOMPARE(one["kind"].toString(), "move");
+            QCOMPARE(one["unreachable"].toInt(), 1);
+            QCOMPARE(r.answer(r.service.discard(operation, true))["refused"].toString(), "away");
+            if (start == 0) continue;
+            const QStringList records = QDir(rig.journalDir()).entryList({"op-*.gjl"});
+            away = row["mark"].toString();
+            QCOMPARE(r.answer(r.service.dontShowAgain(away))["ok"].toBool(), true);
+            QCOMPARE(r.only()["seen"].toBool(), true);                      // still listed, and its record still there
+            QCOMPARE(QDir(rig.journalDir()).entryList({"op-*.gjl"}), records);
+        }
+        journal::detail::setHookForTesting({});                             // the drive is back, so the result is known to be unclear now
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.announced.size(), 1);
+        QCOMPARE(r.service.unclear().size(), 1);
+        QCOMPARE(r.answer(r.service.dontShowAgain(away))["code"].toString(), "changed");    // that row is gone
+        QCOMPARE(r.service.unclear().at(0).toMap()["seen"].toBool(), false);
+        QCOMPARE(r.service.dontShowAgain("no number"), quint64(0));
+        QCOMPARE(r.answer(r.service.discard(operation, false))["ok"].toBool(), true);
+        QVERIFY(r.service.unclear().isEmpty());
+    }
+    // What was seen of a drive's files still counts after something else was announced while the drive was away.
+    void whatWasSeenStaysSeen() {
+        Rig rig;
+        rig.held("a.jpg");
+        const QString media = QDir::cleanPath(rig.temp.filePath("photos")), other = QDir::cleanPath(rig.temp.filePath("other"));
+        const auto start = [&](bool away) {
+            if (away) journal::detail::setHookForTesting([media](Point p, const QString& path) { return p == Point::Look && path.startsWith(media); });
+            else journal::detail::setHookForTesting({});
+            Report r(rig);
+            const bool ok = r.check();
+            const int said = int(r.announced.size());
+            r.service.announcementShown();
+            return ok && r.idle() ? said : -1;
+        };
+        QCOMPARE(start(false), 1);
+        QVERIFY(QDir().mkpath(other));
+        writeBytes(other + "/b.jpg", "another photo");
+        std::error_code error;
+        ItemIntent i;
+        i.kind = Kind::Move;
+        i.source = mutation_journal::snapshotOf(*snapshotTarget(assets::detail::nativePath(other + "/b.jpg"), error));
+        i.target = other + "/c.jpg";
+        rig.interrupt(i, [&](Operation&, const ItemIntent&) { QVERIFY(QFile::remove(other + "/b.jpg")); });
+        QCOMPARE(start(true), 1);                                           // that one
+        QCOMPARE(start(false), 0);
+    }
+    void aRecordThatIsInUseStaysInTheList() {
+        Rig rig;
+        rig.held("a.jpg");
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap row = r.only();
+        const QString lock = QDir(rig.journalDir()).filePath("op-" + row["operation"].toString().rightJustified(16, QLatin1Char('0')) + ".lock");
+        FileLock other(lock);                                               // another window's check
+        QVERIFY(other.acquire(0));
+        QCOMPARE(r.answer(r.trashIt(row))["code"].toString(), "busy");
+        QCOMPARE(r.only()["type"].toString(), "record");
+        QCOMPARE(r.only()["state"].toString(), "busy");
+        other.release();
+        QVERIFY(r.refresh());
+        QCOMPARE(r.only()["type"].toString(), "file");
+        QVERIFY(QDir().rename(rig.journalDir(), rig.temp.filePath("profile/elsewhere")));
+        QVERIFY(r.refresh());
+        QCOMPARE(r.service.state(), "unavailable");
+        QVERIFY(QDir().rename(rig.temp.filePath("profile/elsewhere"), rig.journalDir()));
+    }
+    // The folder changed between the look and the click.
+    void anActionOnlyDoesWhatTheRowSaid() {
+        Rig rig;
+        const QString held = rig.held("a.jpg");
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap row = r.only();
+        QCOMPARE(row["state"].toString(), "occupied");
+        QVERIFY(QFile::remove(rig.file("a.jpg")));
+        QVariantMap result = r.answer(r.trashIt(row));
+        QCOMPARE(result["code"].toString(), "changed");
+        QCOMPARE(result["ok"].toBool(), false);
+        QCOMPARE(bytesOf(held), QByteArray("the photo a.jpg"));
+        QCOMPARE(r.only()["state"].toString(), "free");                     // the list shows it already
+        QVariantMap elsewhere = r.only();
+        elsewhere["path"] = QDir::toNativeSeparators(rig.file(".tmp_rename_0b"));
+        QCOMPARE(r.answer(r.putBack(elsewhere))["code"].toString(), "changed");
+        QCOMPARE(r.answer(r.putBack(r.only()))["ok"].toBool(), true);
+        QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray("the photo a.jpg"));
+    }
+    void oldOperationsAreNotForgotten() {
+        Rig rig;
+        rig.held("held.jpg");
+        writeBytes(rig.file("a.jpg"), "a photo");
+        rig.interrupt(rig.intent(Kind::Move, "a.jpg", "b.jpg"));            // nothing happened to it, so it is settled in a moment
+        journal::detail::limits().retained = 3 * kMaxRetainedOperations;
+        {
+            const auto journal = OperationJournal::open(rig.journalDir(), nullptr);
+            for (int n = 0; n < kMaxRetainedOperations + 5; ++n) {
+                OperationHeader header;
+                header.kind = Kind::Trash; header.itemCount = 1; header.totalPathBytes = 500;
+                const auto operation = journal->begin(header, nullptr);
+                QVERIFY(operation && operation->setState(State::Completed).code == Code::Ok);
+            }
+        }
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.only()["name"].toString(), "held.jpg");
+        QVariantMap one;
+        for (const QVariant& each : r.announced.value(0).value(0).toMap()["operations"].toList()) if (each.toMap()["kind"] == "move") one = each.toMap();
+        QCOMPARE(one["kind"].toString(), "move");
+        QCOMPARE(one["folder"].toString(), QDir::toNativeSeparators(QDir::cleanPath(rig.temp.filePath("photos"))));
+        QCOMPARE(one["notStarted"].toInt(), 1);
+        QCOMPARE(one["failed"].toInt(), 0);
     }
 };
 

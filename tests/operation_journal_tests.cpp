@@ -1952,7 +1952,7 @@ void OperationJournalTests::stillHeldOnlyLooks() {
         QCOMPARE(now.files.at(0).targetPath, rig.file("a.xmp"));
         QCOMPARE(now.files.at(0).state, damaged ? BackupState::RecordDamaged : BackupState::TargetOccupied);
         QCOMPARE(now.partLost, damaged);
-        QVERIFY(!now.more && !now.away);
+        QVERIFY(!now.notListed && !now.away);
         // The drive is away: reconcile says it once, this every time.
         detail::setHookForTesting([media](Point p, const QString& path) { return p == Point::Look && path.startsWith(media); });
         for (int ask = 0; ask < 2; ++ask) {
@@ -2028,11 +2028,11 @@ void OperationJournalTests::stillHeldIsBounded() {
     QVERIFY(QFile::remove(rig.file("a.jpg")));
     auto now = journal->stillHeld(id, nullptr);
     QCOMPARE(now.files.size(), std::size_t(kMaxBackupFindings));
-    QVERIFY(now.more);
+    QCOMPARE(now.notListed, 1u);
     QVERIFY(QFile::remove(rig.file(".~gl00000000.tmp")));
     now = journal->stillHeld(id, nullptr);
     QCOMPARE(now.files.size(), std::size_t(kMaxBackupFindings));
-    QVERIFY(!now.more);
+    QCOMPARE(now.notListed, 0u);
 }
 
 void OperationJournalTests::keptCopyCanBeSaved() {

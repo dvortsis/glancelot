@@ -493,12 +493,13 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
     if (cancel.stop_requested()) return {Code::Cancelled, {}};
     if (held.unreadable) return {Code::Busy, kNotNow};
     if (!held.found.empty()) return refuse(held.found);
-    if (held.away || held.lost) {
-        if (consent != DiscardConsent::AcceptUnreadable) {
-            if (found && held.away) found->push_back(damagedFinding(id, *held.away, true));
-            return held.lost ? Status{Code::Corrupt, QStringLiteral("part of the record can't be read, so it may have named a file that is kept under another name")}
-                             : Status{Code::Unwritable, QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(held.away->path)};
-        }
+    if (held.away) {            // no consent helps: nobody can know what is there, and the drive may come back
+        if (found) found->push_back(damagedFinding(id, *held.away, true));
+        return {Code::Unwritable, QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(held.away->path)};
+    }
+    if (held.lost) {
+        if (consent != DiscardConsent::AcceptUnreadable)
+            return {Code::Corrupt, QStringLiteral("part of the record can't be read, so it may have named a file that is kept under another name")};
         const auto others = unclaimedFiles(core, id, scan, held.harmless, std::size_t(kMaxBackupFindings), cancel);
         if (cancel.stop_requested()) return {Code::Cancelled, {}};
         if (!others.empty()) return refuse(others);
@@ -508,15 +509,20 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
 std::vector<OperationJournal::KeptCopy> OperationJournal::keptCopies(OperationId operation, std::size_t max) const {
     const Core& core = *d->core;
     auto files = core.preimages(operation.value).value(operation.value);
-    std::sort(files.begin(), files.end(), [](const Core::Preimage& a, const Core::Preimage& b) { return a.index < b.index; });
     const Scan scan = files.empty() ? Scan{} : scanFile(core.operationPath(operation.value));
+    const auto isOpen = [&scan](qint64 index) {
+        const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), index, ByIndex{});
+        return scan.health != Health::Good || item == scan.items.end() || item->index != index || item->outcome == Outcome::Unknown || item->outcome == Outcome::OriginalDisplaced;
+    };
+    std::sort(files.begin(), files.end(), [](const Core::Preimage& a, const Core::Preimage& b) { return a.index < b.index; });
+    std::stable_partition(files.begin(), files.end(), [&](const Core::Preimage& p) { return isOpen(p.index); });
     QFile file(core.operationPath(operation.value));
     const bool readable = file.open(QIODevice::ReadOnly);
     std::vector<KeptCopy> kept;
     for (const Core::Preimage& p : files) {
         if (p.index < 0) continue;
         if (kept.size() >= max) break;
-        KeptCopy copy{quint32(p.index), {}, p.bytes};
+        KeptCopy copy{quint32(p.index), {}, p.bytes, isOpen(p.index)};
         QJsonObject o;
         ItemIntent intent;
         const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), p.index, ByIndex{});

@@ -165,10 +165,10 @@ struct Claim {
 std::unique_ptr<Claim> claim(const Core& core, quint64 id);
 // Files that only this record points to, of the items it can't show to be finished: at a held name, or a partial copy whose source
 // isn't proven untouched. Reads on past damage. Looks at the user's drives.
-struct HeldName { quint32 index{}; QString original, path; bool partial{}; };
+struct HeldName { quint32 index{}; QString original, path; bool partial{}, own{}; };    // own: the path is the item's own, not a hidden one
 struct HeldNames {
     std::vector<HeldName> found;
-    std::optional<HeldName> away;       // the first one whose folder can't be read now
+    std::optional<HeldName> away;       // the first one whose folder can't be read now, or else an item's own name there
     QStringList harmless;               // partials that are there and hold nothing of value
     bool lost{};                        // part of the record can't be read, so it may have named more
     bool unreadable{};                  // the record can't be opened or read now, so nothing above means anything
