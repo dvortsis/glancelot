@@ -1,6 +1,6 @@
 # Review: the gate on two virtual machines (PR 120)
 
-**Verdict: CHANGES REQUIRED.** Two small fixes, both with proposed text below. The same reviewer can confirm them from the fix diff.
+**Verdict: APPROVED** at `011bca34cefefd67da5686511c923cb9706b2a46`. The first round, at `86621926`, asked for two changes; both are made ([fix check](#fix-check)). The findings below describe `86621926`.
 
 - Reviewed: `git diff origin/main...86621926a551c4f38aed7ad371e4aca94968058d`, branch `lead/linux-gate`.
 - Reviewer: a fresh session that wrote none of it. Nothing was built and no workflow was started.
@@ -80,3 +80,19 @@ Each runner takes one job at a time, so runs of different parts still can't over
 - A real run on either machine. Try `part=linux` on this branch before the merge; the Windows part has to wait for its machine.
 - That a run waiting for a runner holds its concurrency group. GitHub's documentation describes the group, not this case.
 - `actionlint`: not installed here.
+
+## Fix check
+
+`git diff 86621926 011bca34`, by the same reviewer: the changes follow the proposed text.
+
+| Finding | Result |
+|---|---|
+| 1. Half a gate passes the merge check | Fixed. `lead-merge.ps1 -Check` ran on PR 124 (batch 16) with stand-in descriptions, and writes to GitHub were refused. A run URL alone is refused twice, "Windows passed" alone is refused for Docker, and "Docker passed" alone is refused for Windows. With both, only the unfinished `ci-ok` is left |
+| 2. The two parts block each other | Fixed: each part has a group of its own |
+| 3. Cached tests | Fixed with `--no-cache-filter build`; buildx 0.30.1 has the flag, and `build` is the stage that runs the tests |
+| 4. Trimming the cache | Fixed. With a stand-in for `docker`, a failed trim shows the warning and the step still ends with 0; a failed build ends with 1 |
+| 5 to 9. Documents | Fixed. `scripts/linux-bootstrap.sh` waits for a code PR, as proposed |
+
+One wording note that doesn't block, AGENTS.md:84: "The tester posts `local-gate`; the lead posts it after checking" names two people for one step. Clearer: "The tester or the lead posts `local-gate` after checking that both parts passed on that head, and names the run URL."
+
+Still not verified: a real run on either machine. The lead starts `part=linux` on this head before the merge.
