@@ -214,6 +214,22 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 10, kWait);
         QCOMPARE(viewer.currentIndex(), 6);
     }
+    // The grid hears of a file that comes at the moment it is opened: the folder was being watched already.
+    void aFileThatIsOpenedAsItComesIsReported() {
+        Folder folder(5); Hooks hooks; ViewerController viewer; QSignalSpy changed(&viewer, &ViewerController::filesInvalidated);
+        viewer.setBoundaryMode("stop"); viewer.open(folder.path(1)); SETTLE(viewer);
+        QTRY_VERIFY_WITH_TIMEOUT(hooks.reads->load() >= 2, kWait);
+        QCoreApplication::processEvents(); changed.clear();
+        QVERIFY(write(folder.path(5))); viewer.open(folder.path(5));
+        QTRY_VERIFY_WITH_TIMEOUT(!changed.isEmpty(), kWait);
+        SETTLE(viewer); QCOMPARE(where(viewer), at(5, 6, 6));
+        // Nor is a photo that was there all the time reported as a change.
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating(), kWait); changed.clear();
+        for (int i = 0; i < 4; ++i) STEP(viewer, -1);
+        viewer.open(folder.path(3)); SETTLE(viewer); const int reads = hooks.reads->load();
+        QTRY_VERIFY_WITH_TIMEOUT(hooks.reads->load() >= reads + 2, kWait); // the watcher has looked at the folder once more
+        QCOMPARE(changed.size(), 0);
+    }
     // A change right after a step is no part of what the watcher first sees for the new photo.
     void aChangeBetweenTwoStepsIsNotLost() {
         Folder folder(30); Hooks hooks; ViewerController viewer;
@@ -348,7 +364,7 @@ private slots:
         for (int i = 1; i <= 3; ++i) QVERIFY(image.save(file(i)));
         // The search for the next folder uses the thread that takes the order. It starts once a photo near the end shows.
         struct Gate { std::atomic_bool entered{}, release{}; }; const auto gate = std::make_shared<Gate>();
-        Hooks hooks; hooks.decoderProgram.clear();
+        Hooks hooks(Hooks::Silent); hooks.decoderProgram.clear();
         hooks.discover = [gate](int, std::stop_token) -> std::optional<fs::path> {
             gate->entered = true;
             while (!gate->release) QThread::msleep(1); // sleep-ok: the gate itself
