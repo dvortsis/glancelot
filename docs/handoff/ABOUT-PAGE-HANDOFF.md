@@ -5,12 +5,12 @@
 | Branch | `claude/about-page`, not stacked |
 | Base | `c24483a630931fa382208c3512e7c1d1549b88a4` (`main`) |
 | Merged in | `e252d4f1f785ff877b306c9a6a729c793e884b06` (`main` with batch 15) and `456c18783cea1eeed451c55f80cd7fab02bb67b4` (`lead/integrate-16`), both at the lead's request and without conflicts |
-| Current code | `8b0fa59f6c7282983db1e51a886a4fb185ee4693`, with the fixes for the review. **Not built and not tested** |
+| Current code | `8ff12a60bf805a86b51314aef00e784f7c0ea0f0`, with the fixes for the review. **Not built and not tested** |
 | Last tested code | `6dae6a0a1b9d08622b73b487989dc6c57dad2fe6`, before batch 16 and the fixes |
 
 ## After the review: untested
 
-`docs/verification/ABOUT-PAGE-REVIEW.md` on `claude/review-about-page` (`f0e2c05d`) asked for changes. The fixes are `git diff 59342172..8b0fa59f`; `59342172` is the merge of batch 16. They were written after the user moved all builds and tests away from this PC, so nothing has compiled or run them yet.
+`docs/verification/ABOUT-PAGE-REVIEW.md` on `claude/review-about-page` (`f0e2c05d`) asked for changes. The fixes are `git diff 59342172..8ff12a60 -- cmake src ui tests`; `59342172` is the merge of batch 16. They were written after the user moved all builds and tests away from this PC, so nothing has compiled or run them yet.
 
 | Point | Change |
 | --- | --- |
