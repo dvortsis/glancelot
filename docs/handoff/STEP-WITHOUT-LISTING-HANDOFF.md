@@ -7,7 +7,7 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | Branch / PR | `claude/step-without-listing`, PR 123 (draft) |
 | Base | `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15). `main` at `e252d4f1` is merged in; it has the same code. |
 | Diff without the merge | `git diff e252d4f1 claude/step-without-listing` |
-| Code tip | `936459d2`. The product code has not changed since `269f7c87`; later commits hold tests and this document. |
+| Code tip | The commit that adds this line. The product code has not changed since `269f7c87`; later commits hold tests and this document. **Its change to one test has not been compiled or run** (see "A repaired test, not run yet"). |
 
 ## What the person notices
 
@@ -101,7 +101,7 @@ navigation, directory_listing, contract_headers: exit code 0
 The new test program was run against the base (without the tests of functions that the base lacks).
 
 - **Fail on the base:** `aStepListsNothing` in all 13 rows (8 listings instead of 0), `aStepReadsNoFolderForTheWatcher` (194 reads), `whatTheWatcherReportsJoinsTheOrder`, `aWatcherThatSeesNothingIsNoReasonToStayBehind` (large folder), `theEndIsOnlyTheEndIfNothingCame`, `stepsGoOnWhileTheFolderIsListed`, `aListingOfAnotherOrderIsDropped`, `whatThisAppDeletesIsOutAtOnce`, `aFileOfTheFolderOpensWithoutListing`, `closingWaitsOnceForADriveThatHangs`, `aListingThatFailedIsTriedAgain`, `anotherOrderDoesNotWaitForASlowListing`, `eachTabHasItsFolder`.
-- **Pass on the base,** because they guard what listing every time gave for free: `whatIsGoneIsPassedOver`, `manyGoneArePassedOver`, both `aNeighbour…` tests, `aChangeBetweenTwoStepsIsNotLost`, `theNextFolderFollows`, `anOrderChosenDuringAStepArrives`, `noKeyIsLostAndNoneCountsTwice`, `aFilterLimitsTheSteps`, `aListingIsTakenAlsoIfAPhotoIsOpenedMeanwhile`, `thePhotoOnScreenFindsItsNewPlace`. The mutations below show that they can fail.
+- **Pass on the base,** because they guard what listing every time gave for free: `whatIsGoneIsPassedOver`, `manyGoneArePassedOver`, both `aNeighbour…` tests, `aChangeBetweenTwoStepsIsNotLost`, `theNextFolderFollows`, `anOrderChosenDuringAStepArrives`, `noKeyIsLostAndNoneCountsTwice`, `aFilterLimitsTheSteps`, `aListingIsTakenAlsoIfAPhotoIsOpenedMeanwhile`, `thePhotoOnScreenFindsItsNewPlace`. The mutations below show that they can fail, except `aChangeBetweenTwoStepsIsNotLost` and `theNextFolderFollows`: **those two have not been shown to fail.** The first passed with the one mutation it was run with, the second was run with none.
 - `aFileThatIsOpenedAsItComesIsReported` came later and wasn't run on the base. The mutation that brings back the base's behaviour makes it fail.
 
 ### Mutations
@@ -129,12 +129,13 @@ Each was switched on by itself in a copy of the code; without one, all 50 tests 
 | The watcher reads the folder at each step; it forgets the entries | `aStepReadsNoFolderForTheWatcher`; `aFileThatIsOpenedAsItComesIsReported` |
 | Lists are copied; a shared one is changed; an equal one resets the filmstrip or replaces the known one; a large one is freed on the GUI thread | `theNavigatorHandsOutOneList`; `copiesShareOneList` (2); `olderResultsReplaceNothing`; `aLargeListIsFreedElsewhere` |
 | The filmstrip's row is wrong; it isn't told where the photo is after a reset | `whatTheWatcherReportsJoinsTheOrder`; `copiesShareOneList` |
-| The `SortKeyLease` repair (note 1 of A2-REVIEW-R3) is taken out | `aPartialOrderIsCompletedForWhoeverComesLater` |
+
+**A repaired test, not run yet.** `aPartialOrderIsCompletedForWhoeverComesLater` covers the `SortKeyLease` repair (note 1 of A2-REVIEW-R3). It passed in every full run here and in the lead's Linux run. With the repair taken out it failed too, but at an earlier line, before there is a lease, so **that failure proves nothing about the repair.** The cause is in the test: it gave the listing 100 ms, and if the third photo's read hadn't begun by then, nobody read it and the test waited in vain. On a busy machine that could also fail without a mutation. The test now waits until that read has begun, and then ends the listing's wait as a key press does. The app isn't affected: a lease that comes later finds the photo still in the queue and has it read. Builds on the PC had ended by then, so the new version is neither compiled nor run.
 
 **Not caught:**
 
 - *A photo edited on screen, in a folder too large to compare:* taking out the check of the photo alone changes nothing on Windows, because the folder's own event has it listed as well. With both taken out, `thePhotoOnScreenFindsItsNewPlace` fails.
-- *A listing for a tab or order that was left:* without the generation check, and also without the comparisons of the sort order, nothing goes wrong in `eachTabHasItsFolder` and `aListingOfAnotherOrderIsDropped`. The listing's serial number, taken before it starts, is older than the order that is known, and that refuses it too. That check has its own test (`olderResultsReplaceNothing`). So no test shows that the generation check is needed.
+- *A listing for a tab or order that was left:* without the generation check, and also without the comparisons of the sort order, nothing goes wrong in `eachTabHasItsFolder` and `aListingOfAnotherOrderIsDropped`. The comparison of the folder and the listing's serial number, taken before it starts, were still in place and refuse it as well; the serial number has its own test (`olderResultsReplaceNothing`). So no test shows that the generation check is needed. Coming back to a tab whose order is older than the listing was not tried.
 - *Looking the photo up a second time after a step:* costs a little time and gives the same photo, so no test fails.
 
 Left out: a lost watcher event was tried only as "the event and the folder's time of change are ignored", not as a mutation inside Qt's watcher.
@@ -143,7 +144,11 @@ Left out: a lost watcher event was tried only as "the event and the folder's tim
 
 The user has ended builds and tests on the Windows PC (December 25), so these wait for the test machines:
 
-- **Linux:** `936459d2`, which changes only two test programs since the run at `76287fde`: `b1_followup_opened_ui` and `step_without_listing`.
+- **Linux:** the tip. Since the run at `76287fde`, only two test programs have changed: `b1_followup_opened_ui` and `step_without_listing`. The second also needs its first compile in this form.
+- **Linux, to show that three tests can fail:**
+  - `aPartialOrderIsCompletedForWhoeverComesLater`, also some 20 times in a row without a change. Then in `SortKeyLease::SortKeyLease` (`src/app/metadata_keys.cpp`), `if (pass_->queued || pass_->read)` becomes `if (pass_->queued)`; the test has to fail at `complete`.
+  - `aChangeBetweenTwoStepsIsNotLost`: `checkOrder()` in `src/app/viewer_controller.cpp` returns at once.
+  - `theNextFolderFollows`: in `Navigator::enterFolder` (`src/core/navigation.cpp`), `files.front()` and `files.back()` change places in the line that starts with `if (sortedLanding`.
 - **Windows:** the full gate, including `folder_grid` and `fs_watch_budget`, which passed on Linux but were not run on Windows for this packet; and `perf_enum` in a short temporary folder. If the times are to be stated more exactly, also `measure()` on a quiet machine.
 
 ## Unverified

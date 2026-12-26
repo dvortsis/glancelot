@@ -10,6 +10,7 @@
 #include <QThread>
 #include <atomic>
 #include <cstdlib>
+#include <future>
 #include <memory>
 #include <new>
 #include <thread>
@@ -592,9 +593,13 @@ private slots:
             const QFileInfo info(path); std::error_code error;
             meta.push_back({std::int64_t(fs::last_write_time(files.back(), error).time_since_epoch().count()), std::uintmax_t(info.size()), true});
         }
-        ReadGate gate(false, kFolderKeyFiles, 100);
+        ReadGate gate(false, kFolderKeyFiles, kWait);
         gate.allow(2);
-        QVERIFY(!readSortKeys(files, meta, {})); // the third is still being read when the time is up
+        // The third is still being read when a key press ends the wait. Had it not begun by then, nobody would read it.
+        auto first = std::async(std::launch::async, [&] { const SortKeyScope landing; return readSortKeys(files, meta, {}); });
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 3, kWait);
+        endSortKeyWait();
+        QVERIFY(!first.get());
         gate.open();
         const auto key = fs_watch::key(fs_watch::display(files[2]));
         QTRY_VERIFY_WITH_TIMEOUT(MetadataKeyCache::instance().find(key, meta[2].size, meta[2].modified).has_value(), kWait);
