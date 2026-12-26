@@ -140,7 +140,8 @@ public:
     // A preimage no intent names: the end of the record is lost. Needs a free operation lock.
     static bool cutShort(const Scan& scan, const std::vector<Preimage>& kept);
     struct Entry { OperationSummary summary; Health health{Health::Good}; quint32 unresolved{}; qint64 fileBytes{}, stamp{}, reserve{};
-                   std::shared_ptr<const Scan> scan; };     // only while it needs attention or runs
+                   std::shared_ptr<const Scan> scan;        // only while it needs attention or runs
+                   bool sure{}; };                          // as in lastScan
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
     // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit, then calls `commit` under
     // journal.lock with what is free beyond `need`. LimitExceeded when they don't fit without deleting something still needed.
@@ -157,7 +158,10 @@ public:
     QHash<quint64, Entry> index;
     bool indexLoaded{};
     int indexStale{};
-    struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; } lastScan;   // so that paging doesn't read the file for every page
+    std::shared_ptr<const Scan> scanned(quint64 id);    // the last scan while the record is the same. For reading only
+    // So that paging doesn't read the file for every page. `sure`: a later change would have another time, because the last one was over
+    // when this was read.
+    struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; bool sure{}; } lastScan;
 private:
     void loadIndex();                                   // needs the mutex
 };
@@ -172,19 +176,21 @@ struct Claim {
 std::unique_ptr<Claim> claim(const Core& core, quint64 id);
 // Files that only this record points to, of the items it can't show to be finished: at a held name, or a partial copy whose source
 // isn't proven untouched. Reads on past damage. Looks at the user's drives.
-struct HeldName { quint32 index{}; QString original, path; bool partial{}; };
+struct HeldName { quint32 index{}; QString original, path; bool partial{}, own{}; };    // own: the path is the item's own, not a hidden one
 struct HeldNames {
     bool foreign{};                     // a line breaks the path rules, so no file of this record is touched
     std::vector<HeldName> found;
-    std::optional<HeldName> away;       // the first one whose folder can't be read now
+    std::optional<HeldName> away;       // the first one whose folder can't be read now, or else an item's own name there
     QStringList harmless;               // partials that are there and hold nothing of value
     bool lost{};                        // part of the record can't be read, so it may have named more
     bool unreadable{};                  // the record can't be opened or read now, so nothing above means anything
 };
-HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {});
+HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {}, const Core::Preimages* listed = nullptr);
 BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away);
+const Core::Preimages* listed(const OperationJournal::Listing* listing);    // null without one
 // Files under a name that only Glancelot gives, in the folders the record can still name, that no other record mentions.
-std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::stop_token cancel = {});
+// `away`: a folder that couldn't be searched because its drive isn't there, or can't be read now.
+std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::optional<HeldName>* away, std::stop_token cancel = {});
 // Of these files, the ones that no record in this journal folder mentions. None at all when any record can't be read whole, because
 // it might mention one of them. Reads every record, so it is for the rare case that there is something to ask about.
 QStringList unnamedFiles(const QString& journalDirectory, const QStringList& files, const std::stop_token& stop = {});

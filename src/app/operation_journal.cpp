@@ -134,6 +134,10 @@ OperationSummary Core::summarize(quint64 id, const Scan& scan) {
     if (scan.health == Health::Corrupt) { s.damaged = true; s.unknown += std::exchange(s.notStarted, 0); }    // the lost part may be about any of them
     return s;
 }
+namespace {
+// File times move in steps: a few milliseconds, or up to two seconds on FAT, where no part of a second is stored.
+bool sureOf(qint64 stamp, qint64 readAt) { return readAt - stamp > (stamp % 1000 ? 100 : 3000); }
+}
 Core::Entry Core::entry(quint64 id) {
     const QFileInfo info(operationPath(id));
     const qint64 size = info.size(), stamp = info.lastModified().toMSecsSinceEpoch();
@@ -148,6 +152,7 @@ Core::Entry Core::entry(quint64 id) {
             last = *known;
         }
     }
+    const bool sure = sureOf(stamp, now());
     Scan scan = scanFile(operationPath(id), before.get());
     if (scan.health == Health::Unreadable && last) return *last;        // what is known of it stands until it can be read again
     // Records only grow, so an unchanged size means an unchanged record. Without this, every measurement reads all interrupted ones.
@@ -155,7 +160,7 @@ Core::Entry Core::entry(quint64 id) {
     if (scan.health == Health::Empty && !preimages(id).isEmpty()) scan.health = Health::Corrupt;
     Entry e{summarize(id, scan), scan.health, scan.unresolved(), size, stamp, scan.reserve, {}};
     const bool settled = quiet(e.summary, e.unresolved);
-    if (scan.health == Health::Good && !settled) e.scan = std::make_shared<const Scan>(std::move(scan));
+    if (scan.health == Health::Good && !settled) { e.scan = std::make_shared<const Scan>(std::move(scan)); e.sure = sure; }
     const std::lock_guard guard(mutex);
     index.remove(id);
     if (keep) { index.insert(id, e); indexStale += e.health == Health::Good && settled; }
@@ -421,23 +426,35 @@ std::vector<OperationSummary> OperationJournal::list(std::size_t max) const {
     return shown;
 }
 
-std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId operation, quint32 first, std::size_t max, Status* status) const {
-    Core& core = *d->core;
-    QFile file(core.operationPath(operation.value));
-    const QFileInfo info(file.fileName());
+namespace detail {
+std::shared_ptr<const Scan> Core::scanned(quint64 id) {
+    const QFileInfo info(operationPath(id));
     const qint64 stamp = info.lastModified().toMSecsSinceEpoch();
+    const bool sure = sureOf(stamp, now());
     std::shared_ptr<const Scan> known;
     bool current = false;
     {
-        const std::lock_guard guard(core.mutex);
-        if (core.lastScan.id == operation.value) known = core.lastScan.scan;
-        current = known && info.exists() && core.lastScan.stamp == stamp && known->fileBytes == info.size();
+        const std::lock_guard guard(mutex);
+        if (lastScan.id == id) { known = lastScan.scan; current = lastScan.sure && lastScan.stamp == stamp; }
+        else if (const auto e = index.constFind(id); e != index.constEnd()) { known = e->scan; current = e->sure && e->stamp == stamp; }
+        if (!known || !info.exists() || known->fileBytes > info.size()) known = nullptr;
+        else if (known->fileBytes == info.size() && !current) known = nullptr;     // the same length again: only reading all of it tells
+        current = current && known && known->fileBytes == info.size();
     }
-    if (!current) {
-        known = std::make_shared<const Scan>(scanFile(file.fileName(), info.exists() ? known.get() : nullptr));
-        const std::lock_guard guard(core.mutex);
-        core.lastScan = {operation.value, stamp, known};
-    }
+    if (!current) known = std::make_shared<const Scan>(scanFile(info.filePath(), known.get()));
+    const std::lock_guard guard(mutex);
+    lastScan = {id, stamp, known, sure};
+    return known;
+}
+}
+
+struct OperationJournal::Listing { Core::Preimages preimages; };
+std::shared_ptr<const OperationJournal::Listing> OperationJournal::listing() const { return std::make_shared<const Listing>(Listing{d->core->preimages()}); }
+const Core::Preimages* detail::listed(const OperationJournal::Listing* listing) { return listing ? &listing->preimages : nullptr; }
+
+std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId operation, quint32 first, std::size_t max, Status* status, bool openOnly) const {
+    QFile file(d->core->operationPath(operation.value));
+    const auto known = d->core->scanned(operation.value);
     const Scan& scan = *known;
     std::vector<ItemRecord> page;
     if (scan.health == Health::Missing || scan.health == Health::Empty) { give(status, conflict("no such operation")); return page; }
@@ -446,7 +463,8 @@ std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId op
     auto it = std::lower_bound(scan.items.begin(), scan.items.end(), first, [](const ItemState& item, quint32 index) { return item.index < index; });
     const std::size_t count = std::min({max, kMaxIntentBatch, std::size_t(scan.items.end() - it)});
     if (count > 0 && !file.open(QIODevice::ReadOnly)) { give(status, {Code::Busy, kNotNow}); return page; }
-    for (std::size_t i = 0; i < count; ++i, ++it) {
+    for (; it != scan.items.end() && page.size() < count; ++it) {
+        if (openOnly && it->outcome != Outcome::Unknown && it->outcome != Outcome::OriginalDisplaced) continue;
         ItemRecord record;
         QJsonObject o;
         std::optional<BackupState> held;
@@ -486,35 +504,47 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
         if (found) for (const HeldName& name : names) if (found->size() < std::size_t(kMaxBackupFindings)) found->push_back(damagedFinding(id, name, false));
         return Status{Code::Conflict, QStringLiteral("a file is still kept as ") + QDir::toNativeSeparators(names.front().path)};
     };
+    // No consent helps: nobody can know what is there, and the drive may come back.
+    const auto away = [&](const HeldName& name) {
+        if (found) found->push_back(damagedFinding(id, name, true));
+        return Status{Code::Unwritable, QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(name.path)};
+    };
     // Whatever stays unclear refuses: once the record is gone, nothing names the file any more.
     const HeldNames held = heldNames(core, id, scan, cancel);
     if (cancel.stop_requested()) return {Code::Cancelled, {}};
     if (held.unreadable) return {Code::Busy, kNotNow};
     if (!held.found.empty()) return refuse(held.found);
-    if (held.away || held.lost) {
-        if (consent != DiscardConsent::AcceptUnreadable) {
-            if (found && held.away) found->push_back(damagedFinding(id, *held.away, true));
-            return held.lost ? Status{Code::Corrupt, QStringLiteral("part of the record can't be read, so it may have named a file that is kept under another name")}
-                             : Status{Code::Unwritable, QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(held.away->path)};
-        }
-        const auto others = unclaimedFiles(core, id, scan, held.harmless, std::size_t(kMaxBackupFindings), cancel);
+    if (held.away) return away(*held.away);
+    if (held.lost) {
+        if (consent != DiscardConsent::AcceptUnreadable)
+            return {Code::Corrupt, QStringLiteral("part of the record can't be read, so it may have named a file that is kept under another name")};
+        std::optional<HeldName> unsearched;
+        const auto others = unclaimedFiles(core, id, scan, held.harmless, std::size_t(kMaxBackupFindings), &unsearched, cancel);
         if (cancel.stop_requested()) return {Code::Cancelled, {}};
         if (!others.empty()) return refuse(others);
+        if (unsearched) return away(*unsearched);
     }
     return core.remove(id, std::move(owner), Core::Why::Discard) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
-std::vector<OperationJournal::KeptCopy> OperationJournal::keptCopies(OperationId operation, std::size_t max) const {
-    const Core& core = *d->core;
-    auto files = core.preimages(operation.value).value(operation.value);
+std::vector<OperationJournal::KeptCopy> OperationJournal::keptCopies(OperationId operation, std::size_t max, const Listing* listing) const {
+    Core& core = *d->core;
+    auto files = listing ? listing->preimages.value(operation.value) : core.preimages(operation.value).value(operation.value);
+    if (files.empty()) return {};
+    const auto known = core.scanned(operation.value);
+    const Scan& scan = *known;
+    const auto isOpen = [&scan](qint64 index) {
+        const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), index, ByIndex{});
+        return scan.health != Health::Good || item == scan.items.end() || item->index != index || item->outcome == Outcome::Unknown || item->outcome == Outcome::OriginalDisplaced;
+    };
     std::sort(files.begin(), files.end(), [](const Core::Preimage& a, const Core::Preimage& b) { return a.index < b.index; });
-    const Scan scan = files.empty() ? Scan{} : scanFile(core.operationPath(operation.value));
+    std::stable_partition(files.begin(), files.end(), [&](const Core::Preimage& p) { return isOpen(p.index); });
     QFile file(core.operationPath(operation.value));
     const bool readable = file.open(QIODevice::ReadOnly);
     std::vector<KeptCopy> kept;
     for (const Core::Preimage& p : files) {
         if (p.index < 0) continue;
         if (kept.size() >= max) break;
-        KeptCopy copy{quint32(p.index), {}, p.bytes};
+        KeptCopy copy{quint32(p.index), {}, p.bytes, isOpen(p.index)};
         QJsonObject o;
         ItemIntent intent;
         const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), p.index, ByIndex{});

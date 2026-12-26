@@ -374,6 +374,8 @@ private slots:
     void stillHeldOnlyLooks();
     void stillHeldSaysWhetherItCanGoBack();
     void stillHeldIsBounded();
+    void onlyOpenItemsCanBeAskedFor();
+    void aSharedListingIsOnlyForLooking();
     void keptCopyCanBeSaved();
     void aSavedCopyThatIsNotConfirmedSaysSo();
     void aFilePutBackIsSettledOnceItIsSaved();
@@ -402,6 +404,7 @@ private slots:
     void anotherProgramsEditSurvivesTheReplace();
     void discardRemovesWhatNothingElseCan_data();
     void discardRemovesWhatNothingElseCan();
+    void discardWaitsForAFolderThatItCannotFind();
     void measuringBlocksNobody();
     // 12, 13. Bounds, no journal
     void pruningKeepsWhatIsNeeded();
@@ -2099,7 +2102,7 @@ void OperationJournalTests::stillHeldOnlyLooks() {
         QCOMPARE(now.files.at(0).targetPath, rig.file("a.xmp"));
         QCOMPARE(now.files.at(0).state, damaged ? BackupState::RecordDamaged : BackupState::TargetOccupied);
         QCOMPARE(now.partLost, damaged);
-        QVERIFY(!now.more && !now.away);
+        QVERIFY(!now.notListed && !now.away);
         // The drive is away: reconcile says it once, this every time.
         detail::setHookForTesting([media](Point p, const QString& path) { return p == Point::Look && path.startsWith(media); });
         for (int ask = 0; ask < 2; ++ask) {
@@ -2175,11 +2178,76 @@ void OperationJournalTests::stillHeldIsBounded() {
     QVERIFY(QFile::remove(rig.file("a.jpg")));
     auto now = journal->stillHeld(id, nullptr);
     QCOMPARE(now.files.size(), std::size_t(kMaxBackupFindings));
-    QVERIFY(now.more);
+    QCOMPARE(now.notListed, 1u);
     QVERIFY(QFile::remove(rig.file(".~gl00000000.tmp")));
     now = journal->stillHeld(id, nullptr);
     QCOMPARE(now.files.size(), std::size_t(kMaxBackupFindings));
-    QVERIFY(!now.more);
+    QCOMPARE(now.notListed, 0u);
+}
+
+void OperationJournalTests::onlyOpenItemsCanBeAskedFor() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.kind = Kind::Copy; header.itemCount = 200; header.totalPathBytes = 1 << 20;
+    auto operation = journal->begin(header, nullptr);
+    QVERIFY(operation);
+    std::vector<ItemIntent> batch;
+    std::vector<ItemOutcome> outcomes;
+    const auto send = [&] {
+        const bool ok = operation->recordIntents(batch).code == Code::Ok && operation->recordOutcomes(outcomes).code == Code::Ok;
+        batch.clear(); outcomes.clear();
+        return ok;
+    };
+    const TargetSnapshot source = snapshot(rig.file("a.jpg"));
+    for (quint32 i = 0; i < header.itemCount; ++i) {
+        ItemIntent intent;
+        intent.index = i; intent.kind = Kind::Copy; intent.source = source;
+        intent.target = rig.media() + QStringLiteral("/copy%1.jpg").arg(i);
+        batch.push_back(intent);
+        if (i != 70 && i != 199) outcomes.push_back(ItemOutcome{i, i % 3 ? Outcome::Done : Outcome::Failed});
+        if (batch.size() == kMaxIntentBatch || i + 1 == header.itemCount) QVERIFY(send());
+    }
+    const OperationId id = operation->id();
+    operation.reset();
+    Status status;
+    auto page = journal->items(id, 0, kMaxIntentBatch, &status, true);
+    QCOMPARE(status.code, Code::Ok);
+    QCOMPARE(page.size(), 2u);                                                    // past the end of the first page of all items
+    QCOMPARE(page[0].intent.index, 70u);
+    QCOMPARE(page[1].intent.index, 199u);
+    QCOMPARE(journal->items(id, 71, kMaxIntentBatch, nullptr, true).size(), 1u);
+    QCOMPARE(journal->items(id, 0, 1, nullptr, true).size(), 1u);
+    QCOMPARE(journal->items(id, 0, kMaxIntentBatch, nullptr).size(), std::size_t(kMaxIntentBatch));
+}
+// One operation ends and another starts after the listing was taken.
+void OperationJournalTests::aSharedListingIsOnlyForLooking() {
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId ends{brokenWrite(*journal, rig, false)};
+    const auto before = journal->listing();
+    QCOMPARE(journal->keptCopies(ends, 10, before.get()).size(), 1u);
+    const OperationId starts{brokenWrite(*journal, rig, false)};
+    QVERIFY(ends.value && starts.value);
+    Status status;
+    auto held = journal->stillHeld(starts, &status, {}, 10, before.get());
+    QCOMPARE(status.code, Code::Ok);                                              // the new one isn't taken for damaged
+    QVERIFY(!held.partLost && held.files.empty());
+    QVERIFY(journal->keptCopies(starts, 10, before.get()).empty());               // its copy isn't in there yet
+    QCOMPARE(journal->discard(ends).code, Code::Ok);
+    journal->stillHeld(ends, &status, {}, 10, before.get());
+    QCOMPARE(status.code, Code::Conflict);
+    QCOMPARE(journal->saveCopy(ends, 0, rig.file("saved.xmp")).code, Code::Conflict);     // no action believes the listing
+    QVERIFY(!QFile::exists(rig.file("saved.xmp")));
+    const auto after = journal->listing();
+    QCOMPARE(journal->keptCopies(starts, 10, after.get()).size(), 1u);
+    QVERIFY(journal->keptCopies(ends, 10, after.get()).empty());
+    // Discard goes by what is on the disk: a file that came back under its held name since then is found.
+    const auto last = journal->listing();
+    journal->stillHeld(starts, &status, {}, 10, last.get());
+    QVERIFY(writeBytes(rig.file(".~gb0000000b.tmp"), "it came back"));
+    QCOMPARE(journal->discard(starts).code, Code::Conflict);
+    QCOMPARE(journal->keptCopies(starts).size(), 1u);
 }
 
 void OperationJournalTests::keptCopyCanBeSaved() {
@@ -2561,6 +2629,26 @@ void OperationJournalTests::lastPartialIsNotDiscarded() {
 }
 
 // The second answer still looks for what the lost part may have named, and never overrides anything but what can't be read.
+// Nobody can tell a folder's name that is damaged from a folder on a drive that is away.
+void OperationJournalTests::discardWaitsForAFolderThatItCannotFind() {
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, false)};
+    QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
+    const QByteArray held = "\"backup\":\"" + rig.media().toUtf8();
+    QVERIFY(lines[1].contains(held));
+    QByteArray other = held;
+    other.back() = 'X';                                                           // a folder that was never there
+    lines[1].replace(held, other);
+    QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n')));
+    for (const auto consent : {OperationJournal::DiscardConsent::Safe, OperationJournal::DiscardConsent::AcceptUnreadable}) {
+        std::vector<BackupFinding> found;
+        QCOMPARE(journal->discard(id, consent, &found).code, Code::Unwritable);
+        QVERIFY(found.size() == 1 && found[0].message.contains("can't be read right now"));
+    }
+    QVERIFY(lists(*journal, id.value));
+    QCOMPARE(journal->keptCopies(id).size(), 1u);
+}
 void OperationJournalTests::acceptUnreadableLooksOnceMore() {
     constexpr auto accept = OperationJournal::DiscardConsent::AcceptUnreadable;
     Rig rig;
@@ -2617,6 +2705,16 @@ void OperationJournalTests::acceptUnreadableLooksOnceMore() {
     QVERIFY(lists(*third, movingId.value));
     QCOMPARE(third->discard(movingId, accept, &found).code, Code::Conflict);
     QCOMPARE(found.size(), 1u);
+    QVERIFY(QFile::remove(into + "/.~gb00c0ffee.tmp"));
+    detail::setHookForTesting([&](Point p, const QString& path) { return p == Point::Look && path == into; });    // its drive is away
+    QCOMPARE(third->discard(movingId, accept, &found).code, Code::Unwritable);
+    QCOMPARE(found.size(), 1u);
+    QCOMPARE(found[0].backupPath, into);
+    QVERIFY(lists(*third, movingId.value));
+    detail::setHookForTesting({});
+    QVERIFY(QDir().rmdir(into));                                                  // deleted, and the drive is there: that is no reason to wait
+    QCOMPARE(third->discard(movingId, accept, &found).code, Code::Ok);
+    QVERIFY(found.empty());
 
     Rig newer;                                                                    // a newer version's record, damaged or not
     const auto later = newer.open();
@@ -2692,7 +2790,7 @@ void OperationJournalTests::damagedNameIsNoKeptFile() {
     QVERIFY(lists(*journal, id.value));
 }
 
-// It can't be searched, like a folder on a drive that is away. The user is asked, and may accept that.
+// Its files can be asked for by name, but not searched. The user is asked, and may accept that.
 void OperationJournalTests::folderThatCannotBeListedCountsAsAway() {
     Rig rig;
     const auto journal = rig.open();
@@ -2713,7 +2811,7 @@ void OperationJournalTests::folderThatCannotBeListedCountsAsAway() {
     auto undo = qScopeGuard([&] { restore(); });
     if (!entriesIn(rig.media()).isEmpty()) QSKIP("This user can list every folder.");
     QCOMPARE(journal->discard(id).code, Code::Corrupt);
-    QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable).code, Code::Ok);
+    QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable).code, Code::Ok);     // every name in it was looked for
     undo.dismiss();
     QVERIFY(restore());
     QCOMPARE(bytesOf(lost), QByteArray("x"));
@@ -2864,7 +2962,10 @@ void OperationJournalTests::discardRemovesWhatNothingElseCan() {
     QVERIFY(QFile::remove(rig.file("a.xmp")));
     QByteArrayList lines = bytesOf(record).split('\n');
     if (what == "cut short") QVERIFY(writeBytes(record, lines.first(1).join('\n') + '\n'));
-    if (what == "damaged") { lines[1][30] = 'X'; QVERIFY(writeBytes(record, lines.join('\n'))); }
+    if (what == "damaged") {                                                      // not in a path, or it might name a place that can't be checked
+        QVERIFY(lines[1].contains("\"kind\""));
+        QVERIFY(writeBytes(record, lines.first(1).join() + '\n' + QByteArray(lines[1]).replace("\"kind\"", "\"kinX\"") + '\n' + lines.sliced(2).join('\n')));
+    }
     if (what == "empty") QVERIFY(writeBytes(record, {}));
     if (what == "preimage unreadable") QVERIFY(writeBytes(preimage, "damaged"));
     if (what == "partial that can't go") QVERIFY(QDir().mkpath(partial) && writeBytes(rig.file("a.xmp"), kOld));     // a folder has its name now
@@ -2888,7 +2989,13 @@ void OperationJournalTests::discardRemovesWhatNothingElseCan() {
         if (offline) QVERIFY(found.size() == 1 && found[0].backupPath == rig.file(".~gb0000000b.tmp") && found[0].message.contains("can't be read right now"));
         QCOMPARE(journal->keptCopies(id).size(), 1u);
         QVERIFY(lists(*journal, id.value));
-        QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable).code, Code::Ok);
+        QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable).code, offline ? Code::Unwritable : Code::Ok);
+    }
+    if (offline) {                                                                // no answer helps while it is away
+        QVERIFY(lists(*journal, id.value));
+        QCOMPARE(journal->keptCopies(id).size(), 1u);
+        detail::setHookForTesting({});
+        QCOMPARE(journal->discard(id).code, Code::Ok);
     }
     QVERIFY(journal->list().empty());
     QCOMPARE(entriesIn(rig.journalDir()).filter(detail::hex(id.value)), QStringList{});
