@@ -379,6 +379,8 @@ private slots:
     void keptCopyCanBeSaved();
     void aSavedCopyThatIsNotConfirmedSaysSo();
     void aFilePutBackIsSettledOnceItIsSaved();
+    void whatIsFoundFinishedIsSettledOnceItIsSaved_data();
+    void whatIsFoundFinishedIsSettledOnceItIsSaved();
     void whatTheUserPutsBackIsSettledOnceItIsSaved();
     void aRecordIsOnTheDiskBeforeAnythingStarts();
     void aLinkedFolderIsNotFollowed_data();
@@ -2327,6 +2329,46 @@ void OperationJournalTests::aFilePutBackIsSettledOnceItIsSaved() {
     QCOMPARE(resultOf(*journal).outcome, Outcome::Pending);
     QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
     QVERIFY(!QFile::exists(held));
+}
+// The program ended after the last step and before that was recorded. A filesystem without a rename that never replaces can also leave
+// the temporary name, as a second one. That name stays until the first one is saved.
+void OperationJournalTests::whatIsFoundFinishedIsSettledOnceItIsSaved_data() {
+    QTest::addColumn<QString>("what");
+    QTest::addColumn<QString>("target");
+    QTest::addColumn<QString>("second");
+    QTest::newRow("copy") << "copy" << "copy.jpg" << "";
+    QTest::newRow("copy with both names") << "copy" << "copy.jpg" << ".~gl0000000a.tmp";
+    QTest::newRow("move") << "move" << "moved.jpg" << "";
+    QTest::newRow("folder") << "folder" << "New Folder" << "";
+    QTest::newRow("sidecar") << "new-sidecar" << "new.xmp" << "";
+    QTest::newRow("sidecar with both names") << "new-sidecar" << "new.xmp" << ".~gl0000000b.tmp";
+}
+void OperationJournalTests::whatIsFoundFinishedIsSettledOnceItIsSaved() {
+    QFETCH(QString, what); QFETCH(QString, target); QFETCH(QString, second);
+    Rig rig;
+    QVERIFY(rig.crash(qPrintable(what), "mutated"));
+    const QString finished = rig.media() + "/" + target, partial = rig.media() + "/" + second;
+    if (!second.isEmpty()) {
+        std::error_code error;
+        std::filesystem::create_hard_link(QFileInfo(finished).filesystemFilePath(), QFileInfo(partial).filesystemFilePath(), error);
+        QVERIFY2(!error, error.message().c_str());
+    }
+    detail::setHookForTesting(unsaved(rig.media()));
+    for (int start = 0; start < 2; ++start) {
+        const auto journal = rig.open();
+        journal->reconcile();
+        QVERIFY(!journal->list().at(0).reconciled);
+        QVERIFY(resultOf(*journal).outcome != Outcome::Done);
+        QVERIFY(QFile::exists(finished));
+        if (!second.isEmpty()) QVERIFY(QFile::exists(partial));
+    }
+    detail::setHookForTesting({});
+    const auto journal = rig.open();
+    journal->reconcile();
+    QVERIFY(journal->list().at(0).reconciled);
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Done);
+    QVERIFY(QFile::exists(finished));
+    if (!second.isEmpty()) QVERIFY(!QFile::exists(partial));
 }
 void OperationJournalTests::whatTheUserPutsBackIsSettledOnceItIsSaved() {
     Rig rig;
