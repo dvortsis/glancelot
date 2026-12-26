@@ -21,10 +21,11 @@ None.
 3. **COPY-DURABLE is "Stacked on PR 106"** (2229), but its `depends` (2232) has only B2-SLIM-A, not B2-SLIM-B.
 4. **New rows and the new rule.** `docs/decisions/2026-12-25-scope-and-build-rules.md`, rule 2, lets a new finding into 1.0 only for data, crashes, security or everyday use. SOURCE-CACHE-DEFAULT (2712), HARDENING-CHECK-POLISH (2748, "Low priority") and ADAPTIVE-WAIT (1729, "Optional for 1.0") are in wave 5. Move them to 1.1, or say why they are in.
 5. **The figure for moving to another drive is from a stand-in.** The decision says 69 percent. In the handoff of PR 106 a rename was made to fail on one and the same drive, with other builds running. Half a sentence would say so.
+6. **REQUIREMENTS.md records only external tools.** The PR's description says that it says the same as the roadmap and the queue about all four features. It names META-10 and not the other three, which have no requirement row of their own. PERF-06 (line 48, M3-M6) still asks for "tiled/scaled decode where supported", which can be read as LARGE-PHOTO-MEMORY. A few words in the amendment would settle that.
 
 ## What was checked
 
-**Scope.** REQUIREMENTS.md (the amendment and the META-10 row), the roadmap, the queue and the decision agree on the four features. Only META-10 has a requirement row that moves as a whole. All four rows have wave 1.1. No 1.0 row depends on a row that is 1.1. The only rows that depend on one of the four are 1.1 themselves.
+**Scope.** The roadmap, the queue and the decision agree on the four features, and REQUIREMENTS.md agrees on external tools (the amendment and the META-10 row; see note 6 for the others). All four rows have wave 1.1. No 1.0 row depends on a row that is 1.1. The only rows that depend on one of the four are 1.1 themselves.
 
 **Queue.** It parses, with 219 rows, no ID and no key twice, and no unknown dependency. No row was removed. The branch and PR number of every new or changed row match GitHub. The requirement IDs of the new rows exist. ABOUT-PAGE is under way before DIALOG-FRAME has landed.
 
@@ -46,7 +47,7 @@ None.
 - PR 78 landed at `33ffbc7c`, which its review approved. Its last commit changes only the handoff, which this PR brings.
 - The review documents and probes are the same files as on their review branches.
 
-**Links.** Every link in the changed Markdown files points to an existing file. The paths in the queue that don't exist yet are mostly results that rows still have to deliver; none is a new mistake of this PR.
+**Links.** Every link in the changed Markdown files points to an existing file. Most paths in the queue that don't exist yet are results that rows still have to deliver. One is an older gap: `EN-09-REVIEW-R3.md` (1235).
 
 **Checks.** `pr_guard.py` reports no errors, and `guard` and `ci-ok` are green on this head.
 
