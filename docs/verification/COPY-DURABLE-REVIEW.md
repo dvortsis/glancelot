@@ -20,7 +20,7 @@ The order in the main path is right: contents, flush, name, flush of the name, o
 
 Contract point 9 says that a move keeps its original when the drive can't confirm a save. For files that holds, through `isSaved` (line 2258). The check of a new folder stops only at `Saved::No`, for a move too. `Saved::CannotTell` passes.
 
-On POSIX `syncFolder` gives that answer for a destination that may be written but not listed. The folder that was just made inside it can be listed, so each file in it is confirmed, and the move finishes although one step was never confirmed. A plan accepts such a destination (`NameSet` has a fallback for it).
+On POSIX `syncFolder` gives that answer for a destination that may be written but not listed. The folder that was just made inside it can be listed, so each file in it is confirmed, and the move finishes although one step was never confirmed. A single file that is moved straight into the same destination is refused at line 2454, so the two disagree. A plan accepts such a destination (`NameSet` has a fallback for it).
 
 **Fix:** ask by the same rule as for files: move `isSaved` up and use `if (!isSaved(syncFolder(...))) return fail(kNotSaved);`. A copy still accepts "can't tell".
 
@@ -40,12 +40,13 @@ On POSIX `syncFolder` gives that answer for a destination that may be written bu
 
 - `inPlace()` (line 925) turns `CannotTell` into plain success. A move that replaces a file then removes its original without a confirmation of the name.
 - A move on one drive that replaces a file ignores the text in `replaceError` (lines 2172 to 2192) and reports success. The header says that the caller must not do that.
+- On Windows the old file is deleted even when the flush of the new name failed (line 1105; decision 5 of the handoff). `replaceInPlace` keeps it in the same situation, and this route should too: delete it only when the flush reported no error.
 
 **Fix:** let `replaceFileAtomically` return the `Saved` answer.
 
 ### 4. An empty folder stays when its flush fails
 
-`copy_move_service.cpp:2111`. The item fails, but the new folder isn't removed. The window says "The copy couldn't be saved to the disk, so it was removed". `rmdir`, which takes only an empty folder, would make that true.
+`copy_move_service.cpp:2111`. The item fails, but the new folder isn't removed. The window says "The copy couldn't be saved to the disk, so it was removed". A plain `rmdir` would make that true, but only for a folder that this item created: with Overwrite, line 2102 also accepts one that was there before.
 
 ### 5. A marked partial that recovery can't remove (Windows)
 
@@ -55,7 +56,7 @@ On POSIX `syncFolder` gives that answer for a destination that may be written bu
 
 `intentProblem` (`operation_journal_format.cpp:141`) now guards reading too, which is right. It doesn't say which names a held file may have, doesn't check the path in `overwritten`, compares names by exact spelling on Windows too, and accepts paths that aren't in their clean form.
 
-**Fix:** `backupPath` has one of our own names (`ownName`, which fits what `mutation_service.cpp:488` and `backupPathFor` make), `replacedPath` has "(replaced", `overwritten` is absolute and equals the target, and target, partial and held paths equal their `QDir::cleanPath`.
+**Fix:** `backupPath` has one of our own names (`ownName`, which fits what `mutation_service.cpp:488` and `backupPathFor` make), `replacedPath` has "(replaced", `overwritten` is absolute and equals the target, and target, partial and held paths equal their `QDir::cleanPath`. Also decide whether a target has to be inside the destination in the record's header; nothing compares them now.
 
 ### 7. A move to a drive without a flush command copies everything first
 
@@ -70,6 +71,10 @@ It doubles while a flush takes under 250 ms, up to 256 MB, and only halves after
 ### 9. The contract's sentence about renames
 
 "A rename on one drive isn't flushed. After a power cut the file has its old name or its new one." That is a property of file systems with a journal. The sentence should say for which it holds.
+
+### 10. The handoff's question about folders made outside of a plan
+
+`mkpath` (`copy_move_service.cpp:2095`) runs only for a transfer without a plan. Nothing in the app starts one, and a plan with a missing destination can't be confirmed. So this can wait. Flush the created parents before such a route is used.
 
 ## Tests
 
