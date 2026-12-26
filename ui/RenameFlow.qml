@@ -61,6 +61,12 @@ Item {
     // asked for again, so the notice is still there when the dialog opens again.
     property var folderNotice: null
 
+    // For the question before the window closes: what is running, by name, and whether something since then didn't end well.
+    readonly property bool running: renameRunning !== 0 || folderRunning !== 0
+    readonly property string runningItem: renameRunning !== 0 ? leaf(renameRunningPath) : ""
+    readonly property string runningFolder: folderRunning !== 0 ? folderRunningName : ""
+    property bool endedBadly: false
+
     signal flowClosed()
     signal noticeRequested(string text) // about something whose dialog has closed
     onRenameBusyChanged: if (!renameBusy) renameSlow = false
@@ -193,6 +199,7 @@ Item {
         const path = renameRunningPath
         renameRunning = 0
         renameRunningShown = false
+        if (!result.success) endedBadly = true
         if (result.success) {
             if (here) renameDialog.close()
         } else if (here) {
@@ -211,6 +218,7 @@ Item {
         const path = renameRunningPath
         renameRunning = 0
         renameRunningShown = false
+        endedBadly = true
         if (!here) {
             mutationService.planRename("", "", "file")
             noticeRequested(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), plan.unrecordedText]))
@@ -266,6 +274,7 @@ Item {
             if (here && result.unrecordedReason === folderReasonSeen) { startFolder(); return } // agreed to, for another name
         } else if (result.success) folderNotice = null
         folderRunningShown = false
+        if (!result.success) endedBadly = true
         if (here) {
             if (result.success) newFolderDialog.close()
             else if (result.unrecorded) newFolderDialog.focusWithRing(newFolderCancel)

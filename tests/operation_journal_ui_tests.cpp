@@ -1,12 +1,13 @@
 // B2-SLIM-B3: what the rename, new-folder, copy, move and trash dialogs of the shipped Main.qml do when the operation journal can't
 // record a change, and how a rename or a new folder that runs on a worker ends. The journal and the trash are fakes, and every file
-// and setting belongs to the test. One window for the whole program.
+// and setting belongs to the test. One window for all cases, except the last ones, which close it.
 #include "ui_test_support.hpp"
 #include "copy_safety.hpp"
 #include "copy_safety_test_support.hpp"
 #include "mutation_journal.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/mutation_service.hpp"
+#include <QElapsedTimer>
 #include <QPointer>
 #include <algorithm>
 #include <atomic>
@@ -184,14 +185,17 @@ private slots:
             QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
-        h = std::make_unique<Harness>(std::make_unique<FakeTrash>(trashed));
-        QVERIFY(h->window);
-        h->window->show();
-        h->window->resize(kLarge);
-        QVERIFY(activate(*h));
-        transfers()->setProperty("progressDelay", 3600000); // "no dialog" can't depend on how busy the machine is
     }
     void init() {
+        if (!h || !h->window->isVisible()) {            // the first case, or the one before closed the window
+            h.reset();
+            h = std::make_unique<Harness>(std::make_unique<FakeTrash>(trashed));
+            QVERIFY(h->window);
+            h->window->show();
+            h->window->resize(kLarge);
+            QVERIFY(activate(*h));
+            transfers()->setProperty("progressDelay", 3600000); // "no dialog" can't depend on how busy the machine is
+        }
         work = files.filePath(QString("case%1").arg(++cases));
         QVERIFY(QDir().mkpath(work + "/to"));
         *trashed = 0;
@@ -204,6 +208,7 @@ private slots:
     void cleanup() {
         fake->probing.open();
         fake->beginning.open();
+        if (!h) { mutation_journal::install(nullptr); return; }
         QTRY_VERIFY_WITH_TIMEOUT(idle(), 30000);
         closeAll();
         QCoreApplication::processEvents();              // a report that waited for the dialogs opens now
@@ -621,7 +626,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(sceneRect(row).top() >= sceneRect(flick).top() - 1 && sceneRect(row).top() < sceneRect(flick).bottom(), kWait);
     }
 
-    // ---- closing the window; the last ones, because the second closes it ----
+    // ---- closing the window; the last ones, because most of them close it ----
     void neverTwoQuestionsAtOnce() {
         fake->refuse("folder", false);
         fake->beginning.closed = true;
@@ -646,6 +651,90 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
         QVERIFY(!isOpen("transferConfirmation"));
         QVERIFY(QFile::exists(file("a.jpg")) && entriesIn(work + "/to").isEmpty());
+    }
+    void closingWaitsForARename_data() {
+        QTest::addColumn<bool>("folder"); QTest::addColumn<bool>("dialogOpen"); QTest::addColumn<QString>("ends");
+        QTest::newRow("rename, done") << false << false << "done";
+        QTest::newRow("rename, done, its dialog open") << false << true << "done";
+        QTest::newRow("rename, failed") << false << false << "failed";
+        QTest::newRow("rename, failed, its dialog open") << false << true << "failed";
+        QTest::newRow("rename, can't be recorded, its dialog open") << false << true << "unrecorded";
+        QTest::newRow("folder, done") << true << false << "done";
+        QTest::newRow("folder, failed") << true << false << "failed";
+    }
+    void closingWaitsForARename() {
+        QFETCH(bool, folder); QFETCH(bool, dialogOpen); QFETCH(QString, ends);
+        fake->beginning.closed = true;
+        if (folder) { openNewFolder(); type("Trip"); } else { openRename(make("a.jpg")); type("b"); }
+        enter();
+        QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
+        if (!dialogOpen) {
+            escape();
+            QTRY_VERIFY_WITH_TIMEOUT(!isOpen(folder ? "newFolderDialog" : "renameDialog"), kWait);
+        }
+        h->window->close();
+        QVERIFY(h->window->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking") && focused("closeKeepRunning"), kWait);
+        QVERIFY2(text("closeWhileWorkingText").contains(folder ? "Trip" : "a.jpg"), qPrintable(text("closeWhileWorkingText")));
+        QCOMPARE(text("closeStop"), QString("Close anyway"));
+        h->window->close();                             // a second close is no answer
+        QVERIFY(h->window->isVisible() && isOpen("closeWhileWorking"));
+        enter();                                        // the button that has the focus keeps the window
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking"), kWait);
+        QVERIFY(h->window->isVisible() && !idle());
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);
+        const QString target = folder ? "Trip" : "b.jpg";
+        if (ends == "failed") QVERIFY(!make(target, "somebody else's").isEmpty());
+        if (ends == "unrecorded") fake->refuse("folder", false);
+        fake->beginning.open();
+        if (ends == "done") {
+            QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
+            QVERIFY(QFileInfo::exists(file(target)));
+            return;
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking") && idle(), kWait); // what went wrong is shown before the window goes
+        QCoreApplication::processEvents();
+        QVERIFY(h->window->isVisible());
+        if (ends == "unrecorded") QVERIFY(shown("renameUnrecorded"));
+        else if (dialogOpen) QVERIFY(shown("renameError"));
+        else QVERIFY(notice().contains(folder ? "Trip" : "a.jpg"));
+    }
+    void aWindowThatStaysIsNotClosedLater() {
+        fake->beginning.closed = true;
+        openRename(make("a.jpg"));
+        type("b");
+        enter();
+        QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
+        escape();
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("renameDialog"), kWait);
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);
+        escape();
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking"), kWait);
+        fake->beginning.open();
+        QTRY_VERIFY_WITH_TIMEOUT(idle() && QFile::exists(file("b.jpg")), kWait);
+        QCoreApplication::processEvents();
+        QVERIFY(h->window->isVisible());
+    }
+    void closeAnywayEndsInTime() {
+        fake->beginning.closed = true;
+        openRename(make("a.jpg"));
+        type("b");
+        enter();
+        QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);
+        press("closeStop");
+        QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
+        QCOMPARE(fake->beginning.inside.load(), 1);     // the drive still hangs
+        QElapsedTimer clock;
+        clock.start();
+        h.reset();
+        QVERIFY2(clock.elapsed() < 10000, qPrintable(QString::number(clock.elapsed()))); // MutationService gives up after 5 seconds
+        QCOMPARE(fake->beginning.inside.load(), 1);
+        fake->beginning.open();                         // the worker that was left behind ends without the window
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(file("b.jpg")) && !QFile::exists(file("a.jpg")), kWait);
     }
 };
 

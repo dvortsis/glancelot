@@ -17,13 +17,14 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 - **When it only turns out at the start,** the service offers the same plan again (`replaces`), and the dialog is back with the notice and the focus on Cancel.
 - **An unrecorded move asks first**, with the focus on Cancel, once per reason and session. A copy runs and shows the small notice. A cut that didn't run can be pasted again.
 - **Closing the window** meanwhile never shows two questions, and "Stop and close" asks nothing more.
+- **Closing the window while a rename or a new folder runs asks first** and names it, with the focus on "Keep Glancelot open". When it is done, the window closes by itself; when it failed, the window stays and shows why. "Close anyway" closes at once.
 - **The rest of an operation whose journal failed partway** is listed with its reason, for paste and trash, and counts as something to look at before the window closes.
 - `src/app/mutation_journal.hpp`: `unrecordedText`, the notice with its reason, translated in the context "Journal" like the notice itself. `renameFinished` also gives `stranded`.
 - `renamePath` and `createFolder` have no caller in QML any more. Tests still use them.
 
 ## Tests
 
-New: `operation_journal_ui_tests` (`operation_journal_ui`), through the shipped `Main.qml` in one window, with a fake journal and a fake trash. A worker is held at a gate, so nothing depends on time.
+New: `operation_journal_ui_tests` (`operation_journal_ui`), through the shipped `Main.qml`, in one window until the last cases close it, with a fake journal and a fake trash. A worker is held at a gate, so nothing depends on time.
 
 | Case | Test |
 | --- | --- |
@@ -41,7 +42,8 @@ New: `operation_journal_ui_tests` (`operation_journal_ui`), through the shipped 
 | The journal fails partway | `aMoveThatStopsPartwaySaysWhy`, `trashThatStopsPartwaySaysWhy` |
 | Trash: known before or only at the start, one item or two; Stop | `trashSaysWhyItCannotBeRecorded`, `stopIsAnAnswerToo` |
 | 540x360 with 200 % text | `theNoticeFitsTheSmallestWindow` |
-| Closing the window | `neverTwoQuestionsAtOnce`, `stopAndCloseAsksNothingMore` |
+| Closing the window during a move that can't be recorded | `neverTwoQuestionsAtOnce`, `stopAndCloseAsksNothingMore` |
+| Closing the window during a rename or a new folder: done, failed, kept open, "Close anyway" on a drive that hangs | `closingWaitsForARename`, `aWindowThatStaysIsNotClosedLater`, `closeAnywayEndsInTime` |
 
 Changed: `strandedRenameIsDisplaced` (gives `stranded`) and the test of the four reasons (gives the text) in `operation_journal_service_tests`; `aRenameThatStoppedHalfwayStaysOnScreen` in `b1_followup_ui_tests` waits now, because the rename runs on a worker.
 
@@ -58,7 +60,8 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 7. **The sentence is made in C++,** so that no QML file had to be added to the lead's list in `CMakeLists.txt`, and all four dialogs say the same.
 8. **The notice never says "try again",** because a copy, and a move that was agreed to, already runs while it is shown.
 9. **For a full journal the notice names only the reason.** What helps is the command "Show files kept after an interruption", which comes with (b2).
-10. **The UI test target lists the sources of the monitor helper itself.** `cmake/OperationJournalTests.cmake` is included before that helper exists, and the labels need the test to be there before the last line of the root file.
+10. **A rename can't be stopped, so the question offers no "Stop".** The window closes by itself once it is done (decided by the lead). After a copy, a move or a trash batch that ends before the question is answered, the window stays, as before.
+11. **The UI test target lists the sources of the monitor helper itself.** `cmake/OperationJournalTests.cmake` is included before that helper exists, and the labels need the test to be there before the last line of the root file.
 
 ## Fail-before evidence
 
@@ -86,6 +89,10 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y18: The notice comes after the names | `theNoticeFitsTheSmallestWindow` |
 | Y19: The question comes up over the one about closing; it comes up after "Stop and close" | `neverTwoQuestionsAtOnce`; `stopAndCloseAsksNothingMore` |
 | Y20: `renameFinished` without `stranded` | `strandedRenameIsDisplaced`, `aRenameThatStoppedHalfwayComesBack` |
+| Y21: Closing doesn't look at a rename; not at a new folder | `closingWaitsForARename` |
+| Y22: The window doesn't close when it is done; it closes although it failed | `closingWaitsForARename` |
+| Y23: "Keep Glancelot open" doesn't last | `aWindowThatStaysIsNotClosedLater` |
+| Y24: "Close anyway" is refused; the service waits without a limit | `closeAnywayEndsInTime` |
 
 ## Grant check
 
@@ -106,7 +113,7 @@ ui/RenameFlow.qml
 ui/TransferFlow.qml
 ```
 
-The three flows, their tests and the catalog are granted for this step; `ui/Main.qml` is the one granted line in the block of `RenameFlow`. `cmake/OperationJournalTests.cmake` is the packet's own.
+The three flows, their tests and the catalog are granted for this step; `ui/Main.qml` has the two granted lines, in the blocks of `RenameFlow` and `TransferFlow`. `cmake/OperationJournalTests.cmake` is the packet's own.
 
 ## Unverified
 
@@ -118,4 +125,4 @@ The three flows, their tests and the catalog are granted for this step; `ui/Main
 
 ## Open questions for the lead
 
-One question about closing the window was sent by message. It should be answered before this lands.
+None.

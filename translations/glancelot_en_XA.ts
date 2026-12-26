@@ -3591,6 +3591,30 @@
         <source>Stop and close</source>
         <translation>[Stõp àñd çlõsé]</translation>
     </message>
+    <message>
+        <source>“%1” is still being renamed.</source>
+        <translation>[“%1” îs stîll béîñg réñàméd.]</translation>
+    </message>
+    <message>
+        <source>The folder “%1” is still being created.</source>
+        <translation>[Thé fõldér “%1” îs stîll béîñg çréàtéd.]</translation>
+    </message>
+    <message>
+        <source>Still working</source>
+        <translation>[Stîll wõrkîñg]</translation>
+    </message>
+    <message>
+        <source>Glancelot closes as soon as this is done. If you close it now, check the name afterwards.</source>
+        <translation>[Glàñçélõt çlõsés às sõõñ às thîs îs dõñé. Îf ýõû çlõsé ît ñõw, çhéçk thé ñàmé àftérwàrds.]</translation>
+    </message>
+    <message>
+        <source>The drive isn&apos;t answering. If you close now, check the name afterwards.</source>
+        <translation>[Thé drîvé îsñ&apos;t àñswérîñg. Îf ýõû çlõsé ñõw, çhéçk thé ñàmé àftérwàrds.]</translation>
+    </message>
+    <message>
+        <source>Keep Glancelot open</source>
+        <translation>[Kéép Glàñçélõt õpéñ]</translation>
+    </message>
 </context>
 <context>
     <name>TransferHud</name>

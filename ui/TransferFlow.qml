@@ -14,6 +14,7 @@ Item {
     property var host
     property var service
     property var trashFlow // DeleteFlow: closing the window waits for its batch too
+    property var renameFlow // RenameFlow: and for a rename or a new folder
     // The pane paste reads its destination from.
     property var treePane
     readonly property bool modal: confirmDialog.visible || resultsDialog.visible || closeDialog.visible
@@ -227,9 +228,13 @@ Item {
     function originalUncertain(error) { return ["Missing", "Unreadable", "Interrupted", "PartialLeft", "CopyUnconfirmed"].some(code => error.startsWith(code)) }
     // ---- Closing the window while files are being copied, moved or taken to the Recycle Bin (F-114): it asks first, and stopping
     // happens with the window still there, so nothing freezes and what couldn't be cleaned up can still be shown.
+    // A rename or a new folder is one step that can't be stopped. So when nothing else runs, the window closes by itself as soon as
+    // that is done, unless it failed.
     property string closePhase: "" // "" | "asking" | "stopping"
     property bool stopIsSlow: false // stopping has taken a while: the drive may not answer, so closing anyway is offered
-    readonly property bool working: (!!service && service.active) || fileOperations.busy
+    property bool closeWhenDone: false  // only a rename or a new folder was running when the question came up
+    property bool closeAnyway: false
+    readonly property bool working: (!!service && service.active) || fileOperations.busy || (!!renameFlow && renameFlow.running)
     property int shownAs: Window.Windowed // how the window was shown before it was minimized
     Connections {
         target: flow.host
@@ -237,8 +242,10 @@ Item {
     }
     onWorkingChanged: Qt.callLater(workChanged) // after the batch's own report, which may open a list of what went wrong
     function mayClose() {
-        if (!working || (closePhase === "stopping" && stopIsSlow)) return true
+        if (!working || closeAnyway || (closePhase === "stopping" && stopIsSlow)) return true
         if (closePhase === "") {
+            closeWhenDone = !service.active && !fileOperations.busy
+            renameFlow.endedBadly = false
             closePhase = "asking"
             stopIsSlow = false
             if (host.visibility === Window.Minimized) host.visibility = shownAs // so the question can be seen
@@ -256,12 +263,42 @@ Item {
     }
     function workChanged() {
         if (working || closePhase === "") return
-        const stopping = closePhase === "stopping"
+        const leaving = closePhase === "stopping" || closeWhenDone
         closePhase = ""
         closeDialog.close()
         // Stop was the answer, so what it left undone needs no word. Anything else that went wrong is shown before the window goes.
         const mine = resultsDialog.visible && results.some(r => !r.error.startsWith("Cancelled") && !r.incomplete)
-        if (stopping && !mine && !trashFlow.needsAttention) host.close()
+        if (leaving && !mine && !trashFlow.needsAttention && !renameFlow.endedBadly) host.close()
+    }
+    function closeNow() {
+        closeAnyway = true
+        host.close()
+        closeAnyway = false
+    }
+    // What is still renamed or created, by name.
+    function stillRunning() {
+        const all = []
+        if (renameFlow && renameFlow.runningItem.length > 0) all.push(host.fillText(qsTr("“%1” is still being renamed."), [renameFlow.runningItem]))
+        if (renameFlow && renameFlow.runningFolder.length > 0) all.push(host.fillText(qsTr("The folder “%1” is still being created."), [renameFlow.runningFolder]))
+        return all.join(" ")
+    }
+    function closeText() {
+        const names = stillRunning()
+        const transfers = !!service && service.active
+        const onlyNames = names.length > 0 && !transfers && !fileOperations.busy // whatever ran beside them has ended
+        if (closeWhenDone) return (names + " " + qsTr("Glancelot closes as soon as this is done. If you close it now, check the name afterwards.")).trim()
+        let text = ""
+        if (closePhase === "stopping" && !stopIsSlow) text = qsTr("Finishing the current step first.")
+        else if (closePhase === "stopping")
+            text = onlyNames ? qsTr("The drive isn't answering. If you close now, check the name afterwards.")
+                 : transfers ? qsTr("The drive isn't answering. If you close now, an unfinished copy may be left in the new folder. Check it before you delete anything.")
+                             : qsTr("The drive isn't answering. If you close now, check whether the last item reached the %1.").arg(trashFlow.trashName)
+        else if (transfers)
+            text = resultIsMove ? qsTr("Files are still being moved. If you stop, the ones already moved stay in the new folder, and the rest stay where they are.")
+                                : qsTr("Files are still being copied. If you stop, the copies already finished stay, and the unfinished one is removed.")
+        else if (!onlyNames)
+            text = qsTr("Items are still being moved to the %1. If you stop, the ones already there stay there, and the rest stay where they are.").arg(trashFlow ? trashFlow.trashName : "")
+        return (text + " " + names).trim()
     }
     Timer { id: slowStop; interval: 5000; onTriggered: flow.stopIsSlow = true }
 
@@ -537,7 +574,7 @@ Item {
         preferredWidth: 440
         initialFocus: keepRunning // Enter and Escape keep the work going
         readonly property bool stopping: flow.closePhase === "stopping"
-        title: stopping ? qsTr("Stopping…") : qsTr("Stop and close Glancelot?")
+        title: stopping ? qsTr("Stopping…") : flow.closeWhenDone ? qsTr("Still working") : qsTr("Stop and close Glancelot?")
         closable: !stopping
         closePolicy: stopping ? Popup.NoAutoClose : Popup.CloseOnEscape
         onClosed: {
@@ -546,14 +583,7 @@ Item {
             if (flow.phase === "confirm" && flow.needsAgreement && !confirmDialog.visible) confirmDialog.open() // it waited behind this question
             if (!flow.modal) flow.flowClosed()
         }
-        message: stopping
-            ? (!flow.stopIsSlow ? qsTr("Finishing the current step first.")
-               : flow.service && flow.service.active ? qsTr("The drive isn't answering. If you close now, an unfinished copy may be left in the new folder. Check it before you delete anything.")
-                                                     : qsTr("The drive isn't answering. If you close now, check whether the last item reached the %1.").arg(flow.trashFlow.trashName))
-            : flow.service && flow.service.active
-            ? (flow.resultIsMove ? qsTr("Files are still being moved. If you stop, the ones already moved stay in the new folder, and the rest stay where they are.")
-                                 : qsTr("Files are still being copied. If you stop, the copies already finished stay, and the unfinished one is removed."))
-            : qsTr("Items are still being moved to the %1. If you stop, the ones already there stay there, and the rest stay where they are.").arg(flow.trashFlow ? flow.trashFlow.trashName : "")
+        message: flow.closeText()
         contentItem: UiDialog.Body {
             Caption {
                 objectName: "closeWhileWorkingText"
@@ -567,16 +597,16 @@ Item {
                 objectName: "closeKeepRunning"
                 visible: !closeDialog.stopping
                 variant: "outline"
-                text: qsTr("Keep running")
+                text: flow.closeWhenDone ? qsTr("Keep Glancelot open") : qsTr("Keep running")
                 onClicked: closeDialog.close()
             },
             UiButton {
                 objectName: "closeStop"
                 visible: !closeDialog.stopping || flow.stopIsSlow
                 variant: "primary"
-                text: closeDialog.stopping ? qsTr("Close anyway") : qsTr("Stop and close")
+                text: closeDialog.stopping || flow.closeWhenDone ? qsTr("Close anyway") : qsTr("Stop and close")
                 Layout.maximumWidth: implicitWidth
-                onClicked: { if (closeDialog.stopping) flow.host.close(); else flow.stopAndClose() }
+                onClicked: { if (closeDialog.stopping || flow.closeWhenDone) flow.closeNow(); else flow.stopAndClose() }
             }
         ]
     }

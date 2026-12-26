@@ -2268,6 +2268,7 @@ ApplicationWindow {
         treePane: treePanel
         service: viewer.copyMoveService
         trashFlow: deleteFlow
+        renameFlow: renameFlow
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
