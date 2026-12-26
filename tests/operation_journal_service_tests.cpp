@@ -18,6 +18,7 @@
 #include "copy_safety.hpp"
 #include "copy_safety_test_support.hpp"
 #include "mutation_journal.hpp"
+#include "restart_report.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/mutation_service.hpp"
@@ -210,12 +211,13 @@ bool waitAtALeftover(FaultPoint point, const QString&, qint64) {
 int childMain(const QStringList& args) {
     const QString media = args.value(3), what = args.value(4);
     mutation_journal::install(mutation_journal::adapt(std::shared_ptr<OperationJournal>(OperationJournal::open(args.value(2), nullptr)), args.value(2)));
-    if (what == "rename-between") {                  // the direct rename doesn't work, so the item goes through a name of its own
+    if (what == "rename-first" || what == "rename-between") {                  // the direct rename doesn't work, so the item goes through a name of its own
         const QString direct = media + "/Photo.JPG";
         static int tries = 0;
+        static const int last = what == "rename-first" ? 1 : 2;
         copy_safety::setFaultHookForTesting([direct](FaultPoint point, const QString& path, qint64) {
             if (point != FaultPoint::BeforeRename || path != direct) return false;
-            if (++tries == 2) die();
+            if (++tries == last) die();
             return true;
         });
         MutationService service;
@@ -598,6 +600,34 @@ private slots:
         QCOMPARE(bytesOf(rig.file("photo.jpg")), QByteArray("photo"));
         QCOMPARE(report.backups.size(), 1u);
         QCOMPARE(report.backups[0].state, BackupState::Restored);
+    }
+    // The record is there before the first step, and the next start names the photo.
+    void theReportNamesARenameThatWasKilled_data() {
+        QTest::addColumn<QString>("when"); QTest::addColumn<bool>("moved");
+        QTest::newRow("before its first step") << "rename-first" << false;
+        QTest::newRow("between its steps") << "rename-between" << true;
+    }
+    void theReportNamesARenameThatWasKilled() {
+        QFETCH(QString, when); QFETCH(bool, moved);
+        Rig rig;
+        writeBytes(rig.file("photo.jpg"), "photo");
+        QVERIFY(rig.killed({when}));
+        QCOMPARE(entriesIn(rig.media()).value(0).startsWith(".tmp_rename_"), moved);
+        RestartReport service;
+        service.install(rig.journalDir(), std::make_shared<FakeTrash>(rig.temp.filePath("bin")));
+        QSignalSpy announced(&service, &RestartReport::announced);
+        service.check();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 30000);
+        QCOMPARE(announced.size(), 1);
+        const QVariantMap said = announced.at(0).at(0).toMap();
+        const QVariantList operations = said["operations"].toList(), restored = said["restored"].toList();
+        QCOMPARE(operations.size(), 1);
+        QCOMPARE(operations.at(0).toMap()["kind"].toString(), QString("rename"));
+        QCOMPARE(restored.size(), moved ? 1 : 0);
+        if (moved) QCOMPARE(restored.at(0).toMap()["name"].toString(), QString("photo.jpg"));
+        QCOMPARE(entriesIn(rig.media()), QStringList{"photo.jpg"});
+        QCOMPARE(bytesOf(rig.file("photo.jpg")), QByteArray("photo"));
+        QVERIFY(service.empty());
     }
     void strandedRenameIsDisplaced() {
         Rig rig;

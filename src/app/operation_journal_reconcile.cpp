@@ -384,6 +384,9 @@ private:
 
     Verdict byKind(const ItemState& item, const ItemIntent& intent, bool inPlace) {
         Verdict verdict = judge(item, intent, inPlace);
+        // The same rule as for the item that ran: it is done once its name is on the drive. After an error the next start looks again.
+        const QString name = intent.target.isEmpty() ? intent.source.path : intent.target;
+        if (verdict.resolved && verdict.outcome == Outcome::Done && intent.kind != Kind::Trash && syncName(name) == Synced::No) return tryLater();
         // For example after its folder was renamed: nothing looks for the hidden name again, so the report has to say it.
         if (verdict.resolved && verdict.outcome == Outcome::Unknown && !intent.backupPath.isEmpty() && look(intent.source.path, intent.source.identity.volume).seen == Seen::Absent)
             verdict.message += QStringLiteral("; if its folder was moved or renamed, look there for %1").arg(QFileInfo(intent.backupPath).fileName());

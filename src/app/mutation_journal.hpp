@@ -78,7 +78,7 @@ inline QString unrecordedText(const QString& why) {
     if (why == QLatin1String("disk-full"))
         help = QCoreApplication::translate("Journal", "The drive with Glancelot's settings is full. Free up some space on it.");
     else if (why == QLatin1String("journal-full"))
-        help = QCoreApplication::translate("Journal", "Its list of interrupted changes is full.");
+        help = QCoreApplication::translate("Journal", "Its list of interrupted changes is full. The command “Show files kept after an interruption” shows what you can clear.");
     else if (why == QLatin1String("too-large"))
         help = QCoreApplication::translate("Journal", "There are too many items for one step. Fewer items at a time can be recorded.");
     else if (why == QLatin1String("folder"))

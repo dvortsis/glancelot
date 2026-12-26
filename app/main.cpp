@@ -25,6 +25,7 @@
 #include "startup_environment.hpp"
 #include "settings_maintenance.hpp"
 #include "presentation_window.hpp"
+#include "restart_report.hpp"
 #include "build_info.hpp"
 #include "diagnostics.hpp"
 #include <QGuiApplication>
@@ -222,8 +223,13 @@ int main(int argc,char** argv) {
     std::unique_ptr<WindowSlot> windowSlot;
     if(!intent.noResume)windowSlot=std::make_unique<WindowSlot>(settingsNamespace,0,safeEnvironment.context.lifetime);
     glancelot::installSortKeyReader(); // before the controller, which owns the first worker
+    // B2-SLIM-B: from here on, every change to files is recorded first. Declared before all file services, so that it goes last. Safe mode
+    // uses the same place, because its own settings folder is deleted when it ends.
+    glancelot::RestartReport restartReport;
+    restartReport.install(QDir(glancelot::startup::resolveOriginalConfig(originalConfig)).filePath("journal"));
     // Keep ownership until after the controller destructor has finished its final save.
     ViewerController viewer;
+    viewer.setRestartReport(&restartReport);
     viewer.setSafeMode(intent.safeMode);
     if(windowSlot)viewer.setWindowClaim(windowSlot->claimIdentity());
     QObject::connect(&app,&QGuiApplication::aboutToQuit,&app,[&]{viewer.flushWindowPosition();});
@@ -271,6 +277,11 @@ int main(int argc,char** argv) {
     // DELETE-01: the one user-initiated mutation path (Trash/Recycle Bin only). Viewing never reaches it.
     FileOperationService fileOperations;
     file_operation_wiring::follow(fileOperations,viewer,folderTree);
+    // B2-SLIM-B: what a change left behind shows up in the list without a restart.
+    QObject::connect(&fileOperations,&FileOperationService::finished,&restartReport,[&]{restartReport.refresh();});
+    QObject::connect(viewer.copyMoveService(),&glancelot::CopyMoveService::batchFinished,&restartReport,[&]{restartReport.refresh();});
+    QObject::connect(viewer.mutationService(),&glancelot::MutationService::renameFinished,&restartReport,[&]{restartReport.refresh();});
+    QObject::connect(viewer.mutationService(),&glancelot::MutationService::folderFinished,&restartReport,[&]{restartReport.refresh();});
     FavoritesModel favorites;
     favorites.setCurrentDirectory(viewer.directory());
     QObject::connect(&viewer,&ViewerController::stateChanged,&favorites,[&]{favorites.setCurrentDirectory(viewer.directory());});
@@ -349,6 +360,13 @@ int main(int argc,char** argv) {
     qint64 firstImage=-1,firstFrame=-1; int frames=0;
     QObject::connect(&viewer,&ViewerController::imageChanged,&app,[&]{if(firstImage<0&&!viewer.image().isNull())firstImage=elapsed.elapsed();});
     if(window)QObject::connect(window,&QQuickWindow::frameSwapped,&app,[&]{++frames;if(firstFrame<0&&!viewer.image().isNull())firstFrame=elapsed.elapsed();});
+    // B2-SLIM-B: the first check waits for the first picture on screen, or until it's clear that there is none. Safe mode checks only
+    // when the person asks (the command "Show files kept after an interruption").
+    QTimer firstCheck;firstCheck.setInterval(2000);bool journalChecked=intent.safeMode;
+    const auto checkJournal=[&]{firstCheck.stop();if(!journalChecked){journalChecked=true;restartReport.check();}};
+    QObject::connect(&firstCheck,&QTimer::timeout,&app,[&]{if(!viewer.loading()||!viewer.image().isNull())checkJournal();});
+    if(window)QObject::connect(window,&QQuickWindow::frameSwapped,&app,[&]{if(!journalChecked&&!viewer.image().isNull())checkJournal();});
+    if(!journalChecked)firstCheck.start();
     const auto captureRhi=[graphicsEvidence] {
         QJsonObject actualRhi;
         {
