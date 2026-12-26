@@ -41,7 +41,7 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 
 ## Decisions taken
 
-1. **Announce until it was seen** (mine; the lead had decided "announced once"), instead of at every start (test 28) or strictly once. The same message at every start teaches people to close it unread, and a message nobody could read must not count as said. The decision file and the contract say so now.
+1. **Announce until it was seen** (confirmed by the lead: seen means that the list was really open and visible), instead of at every start (test 28) or strictly once. The same message at every start teaches people to close it unread, and a message nobody could read must not count as said. The decision file and the contract say so now.
 2. **A file for what was announced,** instead of a mark in each record. A damaged record can't take a mark, and losing this file only means that something is said again.
 3. **No button to clear all unclear results.** A renamed folder looks exactly like a deleted one, and the record may hold the only name to look for. Discard works one by one.
 4. **The worker is left behind after a second** when it hangs at closing, like the one for transfers. Alternative: wait, which could keep the window open for as long as a dead network share takes.
