@@ -77,7 +77,7 @@ By reading only, less likely:
 | --- | --- | --- |
 | 1. 512 MB per window | Settled by the lead's decision | The token is gone, and the handoff says up to 1 GB for two windows |
 | 2. Many tiny pictures, sum of delays | Fixed | At most 1024 pictures, delays added in 64 bits up to 250 ms. `manyTinyPictures` and `longestDelays` pass |
-| 3. A stalled read holds up everything | Fixed | The four tests of stuck reads pass. The controller ended after 1002 to 1015 ms with a stuck read |
+| 3. A stalled read holds up everything | Fixed | The four tests of stuck reads pass. The controller ended after 1001 to 1015 ms with a stuck read |
 | 4. Decoding while nobody looks | Fixed | `visible` and its binding. `standsStillUnseen` and `animation_visibility_ui` pass |
 | 5. Five changes that no test noticed | Tests added, token gone | By reading. I haven't repeated the author's changes |
 | 6. Waiting for exactly 20 pictures | Fixed | `>= 20`, line 416 |
