@@ -160,6 +160,13 @@ private slots:
         QCOMPARE(r.service.state(), "ready");
         QCOMPARE(r.announced.size(), 0);
         QVERIFY(r.service.kept().isEmpty());
+        QVERIFY(r.refresh());
+        QVERIFY(!QFile::exists(rig.temp.filePath("profile")));              // who only views photos gets no new files
+        // What is recorded after such a check is found by the next look.
+        const QString held = rig.held("a.jpg");
+        QVERIFY(r.refresh());
+        QCOMPARE(r.service.state(), "ready");
+        QCOMPARE(r.only()["path"].toString(), QDir::toNativeSeparators(held));
     }
     // An interrupted copy: said once, and nothing of it is left.
     void anInterruptedOperationIsAnnouncedOnce() {

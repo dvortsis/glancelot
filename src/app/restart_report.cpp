@@ -37,6 +37,19 @@ public:
         if (!journal_) journal_ = OperationJournal::open(directory_, nullptr, trash_.get());
         return journal_;
     }
+    // Nothing was ever recorded here: the folder doesn't exist, and nothing speaks against making it. Then there is nothing to look at, and
+    // looking doesn't make the folder: somebody who only views photos gets no new files.
+    bool neverUsed() {
+        const std::lock_guard lock(mutex_);
+        if (journal_) return false;
+        for (QString path = directory_;;) {
+            const QFileInfo at(path);
+            if (at.exists()) return path != directory_ && at.isDir() && at.isWritable();
+            const QString up = at.path();
+            if (at.isSymLink() || at.isJunction() || up == path) return false;     // its target or its drive is away
+            path = up;
+        }
+    }
 private:
     const QString directory_;
     const std::shared_ptr<TrashBackend> trash_;                 // before the journal, which uses it
@@ -392,8 +405,14 @@ struct RestartReport::Private {
         }));
     }
     static Looked lookNow(Opener& opener, Shared& shared, const std::stop_token& cancel, Again again = {}) {
-        const auto journal = opener.get();
         Looked looked;
+        if (opener.neverUsed()) {
+            shared.memory.pieces.clear();
+            looked.usable = true;
+            looked.finished = !cancel.stop_requested();
+            return looked;
+        }
+        const auto journal = opener.get();
         looked.usable = journal && QFileInfo(opener.directory()).isDir();
         if (looked.usable) {
             look(*journal, shared.memory, again, cancel);
@@ -461,12 +480,13 @@ void RestartReport::check() {
     struct Answer { Checked checked; Private::Looked looked; };
     d->run([opener = d->opener, shared = d->shared, cancel = d->stop.get_token()] {
         Answer answer;
-        const auto journal = opener->get();
+        const bool unused = opener->neverUsed();
+        const auto journal = unused ? nullptr : opener->get();
         // Only operations whose window is gone: a running one, here or in another window, holds its lock.
         const auto report = journal ? journal->reconcile(cancel) : OperationJournal::ReconcileReport{};
-        if (journal && !cancel.stop_requested()) shared->memory.checked = true;
+        if ((journal || unused) && !cancel.stop_requested()) shared->memory.checked = true;
         answer.looked = Private::lookNow(*opener, *shared, cancel);
-        if (answer.looked.usable && answer.looked.finished) answer.checked = describe(*journal, report, answer.looked.kept, readMarks(opener->directory()), cancel);
+        if (journal && answer.looked.usable && answer.looked.finished) answer.checked = describe(*journal, report, answer.looked.kept, readMarks(opener->directory()), cancel);
         return answer;
     }, [this, request](Answer answer) {
         d->checking = false;

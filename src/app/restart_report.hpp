@@ -13,7 +13,7 @@ struct TrashBackend;
 // B2-SLIM-B3: what an interruption left behind, for the window that shows it. It owns the operation journal of this process.
 //
 // Two steps, because they have different needs. install() makes the file services record from now on; it reads and writes nothing, so it can
-// run before anything else does. check() is the start-up check: it judges what the last run left and can wait on a slow drive, so it runs
+// run before anything else does. Where nothing was recorded yet, the calls that look make no folder either. check() is the start-up check: it judges what the last run left and can wait on a slow drive, so it runs
 // after the first picture. In safe mode it runs only when the person asks. Every call into the journal is made on one worker, one after
 // the other. Nothing here touches a file on the calling thread, and an answer that is older than the newest request changes nothing.
 //
