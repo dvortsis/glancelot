@@ -18,6 +18,7 @@
 #else
 #include <cerrno>
 #include <sys/stat.h>
+#include <time.h>
 #endif
 
 namespace glancelot {
@@ -320,11 +321,27 @@ std::uint64_t folderStamp(const fs::path& directory) {
 }
 namespace {
 std::uint64_t nextSerial() { static std::atomic_uint64_t last{0}; return ++last; }
+// Whether the folder changed so shortly ago that its next change could get the same time. File systems keep it in steps of up to
+// two seconds. A server's clock may run ahead, hence both directions; one that is further off is not recognised.
+bool isRecent(std::uint64_t stamp) {
+    if (stamp == 0) return false;
+#ifdef _WIN32
+    const auto now = std::uint64_t(fs::file_time_type::clock::now().time_since_epoch().count());
+    constexpr std::uint64_t second = 10000000ULL;
+#else
+    struct timespec time {};
+    if (::clock_gettime(CLOCK_REALTIME, &time) != 0) return false;
+    const auto now = std::uint64_t(time.tv_sec) * 1000000000ULL + std::uint64_t(time.tv_nsec);
+    constexpr std::uint64_t second = 1000000000ULL;
+#endif
+    return (now > stamp ? now - stamp : stamp - now) < 3 * second;
+}
 }
 std::shared_ptr<const FolderOrder> listFolder(const fs::path& directory, const SortSpec& sort, std::stop_token cancel) {
     auto order = std::make_shared<FolderOrder>();
     order->directory = directory; order->sort = sort;
     order->serial = nextSerial(); order->stamp = folderStamp(directory); // both before the first file is read
+    order->recent = isRecent(order->stamp);
     order->files = sortedFiles(directory, sort, cancel, &order->meta, &order->partial, &order->failed);
     if (cancel.stop_requested()) return nullptr;
     order->meta.resize(order->files.size());
@@ -373,6 +390,18 @@ bool movedInOrder(SortKey key, const FileMeta& listed, const FileMeta& now) {
 int indexOf(const std::vector<fs::path>& files, const fs::path& file) {
     const auto at = std::find_if(files.begin(), files.end(), [&](const fs::path& other) { return other.native() == file.native(); });
     return at == files.end() ? -1 : int(at - files.begin());
+}
+// The same, also if the name is spelled with other capitals there, where those don't make it another file.
+int indexOfRenamed(const std::vector<fs::path>& files, const fs::path& file) {
+    const int row = indexOf(files, file);
+#ifdef _WIN32
+    if (row < 0 && !file.empty()) {
+        const auto name = file.filename();
+        const auto at = std::find_if(files.begin(), files.end(), [&](const fs::path& other) { return sameComponent(other.filename(), name); });
+        if (at != files.end()) return int(at - files.begin());
+    }
+#endif
+    return row;
 }
 constexpr std::size_t kManyGone = 32; // from here on one listing costs less than asking for each file
 }
@@ -533,7 +562,9 @@ std::optional<fs::path> Navigator::stepKnown(int direction, const Accept& accept
     stale_ = false;
     if (direction == 0 || state_.current.empty() || !order_ || cancel_.stop_requested()) return std::nullopt;
     bool listed = false;
-    const auto list = [&] { refresh(); listed = true; };
+    const auto list = [&] { refresh(); listed = true; endTried_ = order_->failed; };
+    // At the end: whether a listing may bring more photos. A folder that can't be read is not tried again at every step.
+    const auto maybeMore = [&] { return !listed && (order_->failed ? !endTried_ : folderStamp(state_.directory) != order_->stamp); };
     for (int moves = 0;;) {
         if (cancel_.stop_requested()) return std::nullopt;
         const auto order = order_; // held: amend() replaces it
@@ -549,7 +580,7 @@ std::optional<fs::path> Navigator::stepKnown(int direction, const Accept& accept
             if (at < 0 || at >= count) {
                 if (wrapped || state_.boundary != BoundaryMode::LoopFolder) break;
                 // The first or last photo is only that if the folder is still as it was listed.
-                if (!listed && folderStamp(state_.directory) != order->stamp) { list(); again = true; break; }
+                if (maybeMore()) { list(); again = true; break; }
                 wrapped = true; at = count - 1 - last;
             }
             ++tried;
@@ -558,7 +589,7 @@ std::optional<fs::path> Navigator::stepKnown(int direction, const Accept& accept
             const auto look = lookAt(file);
             if (look.seen == Seen::Gone) {
                 gone.push_back(at);
-                if (!listed && (gone.size() >= kManyGone || (gone.size() == 1 && folderStamp(state_.directory) == 0))) { list(); again = true; break; }
+                if (!listed && !(order->failed && endTried_) && (gone.size() >= kManyGone || (gone.size() == 1 && folderStamp(state_.directory) == 0))) { list(); again = true; break; }
                 continue;
             }
             // A file that can't be looked at is still the neighbour: opening it says why.
@@ -579,9 +610,10 @@ std::optional<fs::path> Navigator::stepKnown(int direction, const Accept& accept
             // The one other thing that is asked for: whether the folder has changed since, for where nobody reports it.
             const auto stamp = listed ? order_->stamp : folderStamp(state_.directory);
             stale_ = stamp != 0 && stamp != order_->stamp;
+            stampSeen_ = stale_ ? stamp : 0;
             return landing;
         }
-        if (!listed && folderStamp(state_.directory) != order_->stamp) { list(); continue; }
+        if (maybeMore()) { list(); continue; }
         if (state_.boundary != BoundaryMode::ContinueTree) return std::nullopt;
         return enterFolder(direction, !accept);
     }
@@ -593,12 +625,7 @@ bool Navigator::openKnown(const fs::path& file) {
     const auto look = lookAt(path);
     if (look.seen != Seen::There || cancel_.stop_requested()) return false;
     const auto& files = order_->files.list();
-    int row = indexOf(files, path);
-    if (row < 0) {
-        const auto name = path.filename();
-        const auto other = std::find_if(files.begin(), files.end(), [&](const fs::path& known) { return sameComponent(known.filename(), name); });
-        if (other != files.end()) row = int(other - files.begin());
-    }
+    int row = indexOfRenamed(files, path);
     if (row < 0) {
         if (detail::needsSortKeys(sort_.key)) return false; // its header would have to be read first
         std::vector<int> gone;
@@ -611,7 +638,9 @@ bool Navigator::openKnown(const fs::path& file) {
         row = indexOf(order_->files.list(), listed);
     }
     take(order_, row);
-    stale_ = folderStamp(state_.directory) != order_->stamp;
+    const auto stamp = folderStamp(state_.directory);
+    stale_ = stamp != order_->stamp;
+    stampSeen_ = stale_ ? stamp : 0;
     return true;
 }
 void Navigator::dropMissingCurrent() {
@@ -627,17 +656,18 @@ bool Navigator::adopt(const std::shared_ptr<const FolderOrder>& order) {
     }
     const auto& files = next->files.list();
     const bool stays = state_.row >= 0 && std::size_t(state_.row) < files.size() && files[std::size_t(state_.row)].native() == state_.current.native();
-    const int row = stays ? state_.row : indexOf(files, state_.current);
+    const int row = stays ? state_.row : indexOfRenamed(files, state_.current);
     take(std::move(next), row);
     return true;
 }
 // Shows `order` with the file at `row` as the current one. -1: `current` isn't in it, and keeps the key it had.
 void Navigator::take(std::shared_ptr<const FolderOrder> order, int row) {
     order_ = std::move(order);
+    if (!order_->failed || state_.directory.native() != order_->directory.native()) endTried_ = false;
     state_.directory = order_->directory;
     state_.files = order_->files;
     state_.row = row;
-    stale_ = false;
+    stale_ = false; stampSeen_ = 0;
     if (row >= 0) { state_.current = order_->files.list()[std::size_t(row)]; anchor_ = order_->meta[std::size_t(row)]; }
     ++state_.generation;
 }
@@ -653,7 +683,7 @@ int Navigator::place(const fs::path& file, const FileMeta& meta) const {
 void Navigator::amend(std::vector<int> gone, const std::optional<std::pair<fs::path, FileMeta>>& added) {
     auto next = std::make_shared<FolderOrder>();
     next->directory = order_->directory; next->sort = order_->sort; next->stamp = order_->stamp;
-    next->partial = order_->partial; next->amended = true; next->serial = nextSerial();
+    next->partial = order_->partial; next->failed = order_->failed; next->recent = order_->recent; next->amended = true; next->serial = nextSerial();
     std::sort(gone.begin(), gone.end());
     const auto& files = order_->files.list();
     std::vector<fs::path> kept;
@@ -697,8 +727,10 @@ void Navigator::refresh() {
     if (state_.directory.empty() || cancel_.stop_requested()) return;
     auto order = listFolder(state_.directory, sort_, cancel_);
     if (cancel_.stop_requested() || !order) return;
+    // Of two listings that broke off, the one that got further stays.
+    if (order->failed && order_ && order_->failed && order_->sort == sort_ && order_->files.size() >= order->files.size()) return;
     // A deleted current keeps its last known sort key as the anchor for deterministic next/previous.
-    const int row = indexOf(order->files.list(), state_.current);
+    const int row = indexOfRenamed(order->files.list(), state_.current);
     take(std::move(order), row);
 }
 void Navigator::setSort(const SortSpec& sort) {

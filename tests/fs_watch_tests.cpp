@@ -1161,7 +1161,8 @@ private slots:
         ViewerController viewer;viewer.open(source);QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady(),10000);QTest::qWait(250);
         std::error_code error;std::filesystem::rename(fs_watch::native(source),fs_watch::native(target),error);QVERIFY2(!error,error.message().c_str());
         QTRY_COMPARE_WITH_TIMEOUT(viewer.filePath(),target,10000);
-        QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&viewer.currentIndex()>=0,10000);QCOMPARE(hash(target),original);
+        QTRY_VERIFY_WITH_TIMEOUT(viewer.imageReady()&&viewer.snapshot().files.size()==1&&viewer.snapshot().files.front().filename()=="PHOTO.png",10000);
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.currentIndex(),1,10000);QCOMPARE(hash(target),original);
     }
     void localDeleteDoesNotAdvanceTwiceAndRefreshCommand() {
         QTemporaryDir dir;QVERIFY(dir.isValid());

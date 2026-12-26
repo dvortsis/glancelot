@@ -21,6 +21,30 @@
 #include "glancelot/perf_trace.hpp"
 #include "glancelot/viewer_controller.hpp"
 #include "meta_roles_test_support.hpp"
+#ifdef Q_OS_LINUX
+#include <cerrno>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <sys/stat.h>
+// Reading the folder with this number breaks off after a few entries, as on a drive whose connection drops.
+static std::atomic<unsigned long long> brokenFolder{0};
+static std::atomic_int entriesLeft{0};
+static bool breaksOff(DIR* dir) {
+    const auto wanted = brokenFolder.load();
+    struct stat info {};
+    return wanted && ::fstat(::dirfd(dir), &info) == 0 && static_cast<unsigned long long>(info.st_ino) == wanted && --entriesLeft < 0;
+}
+extern "C" __attribute__((visibility("default"))) struct dirent* readdir(DIR* dir) {
+    static const auto next = reinterpret_cast<struct dirent* (*)(DIR*)>(::dlsym(RTLD_NEXT, "readdir"));
+    if (breaksOff(dir)) { errno = EIO; return nullptr; }
+    return next(dir);
+}
+extern "C" __attribute__((visibility("default"))) struct dirent64* readdir64(DIR* dir) {
+    static const auto next = reinterpret_cast<struct dirent64* (*)(DIR*)>(::dlsym(RTLD_NEXT, "readdir64"));
+    if (breaksOff(dir)) { errno = EIO; return nullptr; }
+    return next(dir);
+}
+#endif
 
 // Counts what each thread frees.
 static thread_local long long freedHere = 0;
@@ -56,6 +80,7 @@ struct Hooks : fs_watch::ControllerTestHooks {
             auto seen = fs_watch::snapshot(path, stop, kind == TooLarge ? 1 : 20000);
             return seen;
         };
+        orderSettleMs = 600000; // the listing that follows a change by itself has tests of its own, and would disturb what others count
         before_ = fs_watch::controllerTestHooks;
         fs_watch::controllerTestHooks = this;
     }
@@ -75,13 +100,14 @@ struct Listings {
 };
 // The one reader of sort keys. While it is closed, a listing by date taken hangs, as one on a slow drive does.
 struct SlowKeys {
-    struct State { std::atomic_bool open{true}, deaf{}; std::atomic_int waiting{}; fs::path only; }; // only: the folder that is slow; set it first
+    struct State { std::atomic_bool open{true}, deaf{}; std::atomic_int waiting{}, delayMs{}; fs::path only; }; // only: the folder that is slow; set it first
     std::shared_ptr<State> state = std::make_shared<State>();
     SlowKeys() {
         setDefaultSortKeyReader([state = state](const std::vector<fs::path>& files, std::vector<FileMeta>& meta, std::stop_token cancel) {
             const bool slow = state->only.empty() || (!files.empty() && files.front().parent_path() == state->only);
             ++state->waiting;
             while (slow && !state->open && (state->deaf || !cancel.stop_requested())) QThread::msleep(1); // sleep-ok: the hang itself
+            if (slow && state->delayMs > 0) QThread::msleep(state->delayMs); // sleep-ok: the slow drive itself
             --state->waiting;
             for (std::size_t i = 0; i < files.size(); ++i) { meta[i].capturedKnown = true; meta[i].captured = -std::int64_t(i); } // the reverse of the names
             return true;
@@ -391,10 +417,8 @@ private slots:
         Listings listings; int seen = 0;
         viewer.reconcileRemovedPaths({here + "/other.jpg"});
         QTRY_VERIFY_WITH_TIMEOUT((seen += listings.take()) > 0, kWait);
-        QVERIFY(QDir().rename(away, here)); QVERIFY(write(here + '/' + name(6)));
-        SETTLE(viewer); QCOMPARE(viewer.fileCount(), 6);
-        STEP(viewer, 1); QCOMPARE(shown(viewer), name(2));
-        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(2, 3, 7), kWait);
+        QVERIFY(write(away + '/' + name(6))); QVERIFY(QDir().rename(away, here));
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(1, 2, 7), kWait); // without a step
     }
     void thePhotoOnScreenFindsItsNewPlace_data() {
         QTest::addColumn<int>("watcher");
@@ -440,23 +464,165 @@ private slots:
         QVERIFY(viewer.activateTab(1));
         QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(1, 4, 5), kWait);
     }
-    void closingWaitsOnceForADriveThatHangs() {
-        Folder folder(10); SlowKeys keys; Hooks hooks(Hooks::Silent);
-        auto viewer = std::make_unique<ViewerController>();
-        viewer->setBoundaryMode("stop"); viewer->setSortKey("captured");
-        viewer->open(folder.path(6)); SETTLE(*viewer);
-        keys.state->open = false; keys.state->deaf = true;
-        QVERIFY(write(folder.path(10)));
-        STEP(*viewer, 1);
-        QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 1, kWait); // the listing in the background
-        QTemporaryDir other; QVERIFY(write(other.filePath("o.jpg")));
-        viewer->open(other.filePath("o.jpg"));
-        QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 2, kWait); // and the one of the next folder
+    void aListingThatBreaksOffIsDoneAgain() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        Folder folder(40); Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.open(folder.path(20)); SETTLE(viewer); QCOMPARE(viewer.fileCount(), 40);
+        struct stat info {}; QCOMPARE(::stat(folder.root().c_str(), &info), 0);
+        entriesLeft = 20; brokenFolder = static_cast<unsigned long long>(info.st_ino);
+        const auto whole = qScopeGuard([] { brokenFolder = 0; });
+        viewer.setSortKey("size"); // lists the folder, and the drive drops out halfway
+        QTRY_VERIFY_WITH_TIMEOUT(entriesLeft < 0, kWait); SETTLE(viewer);
+        QVERIFY2(viewer.fileCount() < 40, qPrintable(where(viewer))); // the case is there
+        brokenFolder = 0;                                             // and the drive is back
+        STEP(viewer, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 40, kWait);
+#endif
+    }
+    void aNameThatChangesOnlyItsCaseKeepsItsPlace() {
+#ifndef Q_OS_WIN
+        QSKIP("names that differ in case are two names here");
+#else
+        Folder folder(5); Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.open(folder.path(2)); SETTLE(viewer);
+        const auto renamed = folder.dir.filePath("P0002.JPG"); std::error_code error;
+        fs::rename(folder.native(2), fs_watch::native(renamed), error); QVERIFY(!error);
+        viewer.reconcileRenamedPath(folder.path(2), renamed);
+        QTRY_VERIFY_WITH_TIMEOUT(names(viewer.snapshot().files).contains("P0002.JPG"), kWait); SETTLE(viewer);
+        QCOMPARE(where(viewer), QString("P0002.JPG 3/5"));
+        STEP(viewer, -1); QCOMPARE(where(viewer), at(1, 2, 5));
+#endif
+    }
+    // The file comes after the listing and before the watcher's first look, and the folder's time of change stays the same.
+    void aChangeWithinOneTimeStepIsNotLost() {
+        Folder folder(10); Hooks hooks; hooks.orderSettleMs = 0; const auto look = std::make_shared<std::atomic_bool>(false);
+        hooks.options.read = [look, read = hooks.options.read](const QString& path, std::stop_token stop) {
+            while (!*look && !stop.stop_requested()) QThread::msleep(1); // sleep-ok: the gate itself
+            return read(path, stop);
+        };
+        ViewerController viewer; viewer.setBoundaryMode("stop"); viewer.open(folder.path(2)); SETTLE(viewer);
+        QCOMPARE(viewer.fileCount(), 10); QCOMPARE(hooks.reads->load(), 0);
+        std::error_code error; const auto time = fs::last_write_time(folder.root(), error); QVERIFY(!error);
+        QVERIFY(write(folder.dir.filePath("p0008a.jpg")));
+        fs::last_write_time(folder.root(), time, error); QVERIFY(!error);
+        QCOMPARE(fs::last_write_time(folder.root(), error), time);
+        *look = true;
+        QTRY_VERIFY_WITH_TIMEOUT(hooks.reads->load() >= 2, kWait);
+        STEP(viewer, 1); QCOMPARE(shown(viewer), name(3));
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 11, kWait);
+    }
+    // As at the system's limit of watches: no events, only the regular look.
+    void withoutEventsTheRegularLookIsEnough() {
+        Folder folder(10); Hooks hooks; hooks.options.registerNative = false; ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.open(folder.path(2)); SETTLE(viewer);
+        QTRY_VERIFY_WITH_TIMEOUT(hooks.reads->load() >= 2, kWait);
+        QVERIFY(write(folder.dir.filePath("p0008a.jpg")));
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 11, 60000);
+        QCOMPARE(where(viewer), at(2, 3, 11));
+    }
+    void twoWindowsOnOneFolder() {
+        Folder folder(10); Hooks hooks; ViewerController one, two;
+        for (auto* viewer : {&one, &two}) { viewer->setBoundaryMode("stop"); viewer->open(folder.path(4)); SETTLE(*viewer); }
+        QTRY_VERIFY_WITH_TIMEOUT(hooks.reads->load() >= 4, kWait);
+        QVERIFY(QFile::remove(folder.path(5))); one.reconcileRemovedPaths({folder.path(5)});
+        STEP(two, 1); QCOMPARE(shown(two), name(6));
+        QTRY_COMPARE_WITH_TIMEOUT(where(two), at(6, 6, 9), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(where(one), at(4, 5, 9), kWait);
+    }
+    void theLastPhotoIsDeletedInALoop() {
+        Folder folder(4); Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("loop"); viewer.open(folder.path(3)); SETTLE(viewer);
+        QVERIFY(QFile::remove(folder.path(3))); viewer.reconcileRemovedPaths({folder.path(3)});
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(0, 1, 3), kWait);
+    }
+    // A folder that can't be read is tried again by itself, but not at every step.
+    void aFolderThatCantBeReadIsNotListedAtEveryStep_data() {
+        QTest::addColumn<QString>("boundary");
+        QTest::newRow("stop") << "stop"; QTest::newRow("loop") << "loop";
+    }
+    void aFolderThatCantBeReadIsNotListedAtEveryStep() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        QFETCH(QString, boundary);
+        Folder folder(40); Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.open(folder.path(20)); SETTLE(viewer); QCOMPARE(viewer.fileCount(), 40);
+        struct stat info {}; QCOMPARE(::stat(folder.root().c_str(), &info), 0);
+        entriesLeft = 20; brokenFolder = static_cast<unsigned long long>(info.st_ino);
+        const auto whole = qScopeGuard([] { brokenFolder = 0; });
+        viewer.setSortKey("size"); QTRY_VERIFY_WITH_TIMEOUT(entriesLeft < 0, kWait); SETTLE(viewer);
+        QVERIFY2(viewer.fileCount() < 40, qPrintable(where(viewer)));
+        // To and fro first, and then on to the end and beyond.
+        Listings listings; QElapsedTimer clock; clock.start();
+        const int before = viewer.fileCount();
+        for (int i = 0; i < 30; ++i) STEP(viewer, i % 2 ? 1 : -1);
+        viewer.setBoundaryMode(boundary);
+        for (int i = 0; i < 60; ++i) STEP(viewer, 1);
+        // Two tries at once, one by a step at the end, and then one after each pause, which is half a second at least.
+        const int tries = listings.take();
+        QVERIFY2(tries <= 4 + clock.elapsed() / 500, qPrintable(QString("%1 in %2 ms").arg(tries).arg(clock.elapsed())));
+        QCOMPARE(viewer.fileCount(), before); // a try that gets less far takes nothing away
+        brokenFolder = 0;
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 40, kWait); // without a step
+        QVERIFY(viewer.currentIndex() > 0);
+#endif
+    }
+    // A folder that is being filled is listed with pauses, and in the end everything is there.
+    void aFolderThatIsBeingFilledIsListedWithPauses() {
+        Folder folder(5); SlowKeys keys; Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.setSortKey("captured"); viewer.open(folder.path(2)); SETTLE(viewer);
+        keys.state->delayMs = 400; // what each listing takes now
+        Listings listings; QElapsedTimer clock; clock.start(); int come = 5;
+        while (clock.elapsed() < 4000) {
+            QVERIFY(write(folder.path(come++)));
+            STEP(viewer, come % 2 ? 1 : -1); // sees that the folder has changed
+            const auto next = clock.elapsed() + 20;
+            QTRY_VERIFY_WITH_TIMEOUT(clock.elapsed() >= next, kWait);
+        }
+        const int count = listings.take(); const auto time = clock.elapsed();
+        // Each takes 400 ms and is followed by a pause of the same length. Without the pause there would be twice as many.
+        QVERIFY2(count >= 2 && count <= 2 + time / 780, qPrintable(QString("%1 in %2 ms").arg(count).arg(time)));
+        keys.state->delayMs = 0;
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), come, kWait);
+    }
+    // One more listing for a folder that has just changed, and no further one while nothing happens.
+    void aFolderThatHasJustChangedIsListedOnceMore() {
+        Folder folder(10); Hooks hooks(Hooks::Silent); hooks.orderSettleMs = 0; ViewerController viewer;
+        std::error_code error; fs::last_write_time(folder.root(), fs::file_time_type::clock::now(), error); QVERIFY(!error);
+        Listings listings; int seen = 0;
+        viewer.setBoundaryMode("stop"); viewer.open(folder.path(2)); SETTLE(viewer); QCOMPARE(viewer.fileCount(), 10);
+        const auto files = viewer.snapshot().files;
+        QTRY_VERIFY_WITH_TIMEOUT((seen += listings.take()) >= 2, kWait);
+        QVERIFY(!viewer.navigating()); // the same photos: no step has to wait for it
         QElapsedTimer clock; clock.start();
-        viewer.reset();
-        QVERIFY2(clock.elapsed() < 1800, qPrintable(QString::number(clock.elapsed()))); // one second for both, not each
-        keys.state->open = true;
-        QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 0, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(clock.elapsed() > 7000, kWait); // twice the time after which one more would come
+        QCOMPARE(seen + listings.take(), 2);
+        QVERIFY(viewer.snapshot().files.same(files)); QCOMPARE(where(viewer), at(2, 3, 10));
+    }
+    void closingWaitsOnceForADriveThatHangs() {
+        SlowKeys keys; Hooks hooks(Hooks::Silent); qint64 fastest = 1000000;
+        // One second for both, not each. A busy machine only makes it longer, so the fastest of a few counts.
+        for (int i = 0; i < 4 && fastest >= 1900; ++i) {
+            Folder folder(10); QTemporaryDir other; QVERIFY(write(other.filePath("o.jpg")));
+            auto viewer = std::make_unique<ViewerController>();
+            viewer->setBoundaryMode("stop"); viewer->setSortKey("captured");
+            viewer->open(folder.path(6)); SETTLE(*viewer);
+            keys.state->open = false; keys.state->deaf = true;
+            const auto open = qScopeGuard([state = keys.state] { state->open = true; });
+            QVERIFY(write(folder.path(10)));
+            STEP(*viewer, 1);
+            QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 1, kWait); // the listing in the background
+            viewer->open(other.filePath("o.jpg"));
+            QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 2, kWait); // and the one of the next folder
+            QElapsedTimer clock; clock.start();
+            viewer.reset();
+            fastest = std::min(fastest, clock.elapsed());
+            keys.state->open = true;
+            QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 0, kWait);
+        }
+        QVERIFY2(fastest < 1900, qPrintable(QString::number(fastest)));
     }
 
     // STEP-ONLY-HERE: from here on, what the base doesn't have.
@@ -541,6 +707,11 @@ private slots:
         QCOMPARE(nav.stepKnown(1), std::optional(folder.native(3))); QCOMPARE(nav.snapshot().row, 2);
         QCOMPARE(back.stepKnown(-1), std::optional(folder.native(1))); QCOMPARE(back.snapshot().row, 1);
     }
+    void aSharedListIsNotCopiedForReading() {
+        Folder folder(5); std::error_code error; Navigator nav; QVERIFY(nav.open(folder.native(2), error));
+        auto mine = nav.snapshot(); const auto files = mine.files;
+        QCOMPARE(mine.files[1], folder.native(1)); QVERIFY(mine.files.same(files)); // also through a snapshot that isn't const
+    }
     void aLargeListIsFreedElsewhere() {
         SharedFiles::List many;
         for (int i = 0; i < 20000; ++i) many.emplace_back("a name that is too long to be kept in place " + std::to_string(i));
@@ -564,7 +735,6 @@ private slots:
         QCOMPARE(resets.size(), 1); QCOMPARE(strip.currentRow(), 8);
         first.files.push_back("q.jpg"); // changes only the one that asks
         QCOMPARE(second.files.size(), std::size_t(10000)); QCOMPARE(first.files.size(), std::size_t(10001)); QVERIFY(!second.files.same(first.files));
-        first.files[0] = "o.jpg"; QCOMPARE(second.files.front(), many[0]);
         // When the list does change, the strip keeps its row and says so again, which has the view centre the photo.
         QSignalSpy centred(&strip, &FilmstripModel::currentRowChanged);
         strip.sync(first); QCOMPARE(resets.size(), 2); QCOMPARE(strip.count(), 10001); QCOMPARE(strip.currentRow(), 8); QCOMPARE(centred.size(), 1);

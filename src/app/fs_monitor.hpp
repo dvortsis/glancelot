@@ -25,6 +25,7 @@ struct Observation {
     // The folder itself was reported as changed, or was seen for the first time. Says more than the entries when they are too many
     // to compare.
     bool folderEvent{}, newFolder{};
+    bool looked{}; // `after` is new, not the last look again
     Revision imageBefore,imageAfter;
     QString renamedImage,renamedDirectory;
 };
@@ -44,6 +45,7 @@ struct ControllerTestHooks {
     QString decoderProgram;
     QStringList decoderArguments;
     int foregroundDeadlineMs{},prefetchDeadlineMs{},baselineDeadlineMs{};
+    int orderSettleMs{}; // until a folder that has just changed is listed once more; 0: as in the app
     std::function<void(QProcess*,const QString&,const QString&)> workerStarted;
     std::function<std::optional<std::filesystem::path>(int,std::stop_token)> discover;
     std::function<void(int,int)> lookaheadState;
@@ -97,8 +99,10 @@ class Monitor {
             QString registeredDirectoryIdentity,registeredParentIdentity;
             Revision registeredDirectoryEntry,registeredParentEntry;
             bool dirty{},fileEvent{},forced{},baselinePending{};qint64 firstDirty{},lastDirty{},lastProbe=-2000,retryDelay=2000;
-            bool folderEvent{},newFolder{},covered{};qint64 lastRead{};
-            std::shared_ptr<const Snapshot> folderNow,parentNow; // the last look at scope.directory; covered: both are being watched
+            bool folderEvent{},newFolder{};qint64 lastRead{};
+            std::shared_ptr<const Snapshot> folderNow,parentNow; // the last look at scope.directory
+            bool covered{};        // both are being watched, so their events can be relied on
+            bool folderCoverage{}; // `coverage` without the photo: what can be watched is
             quint64 revision{};
             const auto mark=[&](bool file) {
                 const auto now=clock.elapsed();if(!dirty)firstDirty=now;
@@ -117,10 +121,11 @@ class Monitor {
                 }
                 if(changed) {
                     const bool newScope=latest.scope!=scope.scope;
-                    if(newScope&&!latest.force&&nextImage(latest,scope,watcher,folderNow,parentNow,covered,revision,folderEvent,newFolder,fileEvent)) {
+                    if(newScope&&!latest.force&&nextImage(latest,scope,watcher,folderNow,parentNow,folderCoverage,revision,folderEvent,newFolder,fileEvent)) {
                         baselinePending=false;
-                        // While photos follow each other, the look that only backs up the folder's own events waits, but not for long.
-                        if(covered&&!dirty&&clock.elapsed()-lastRead<10000)lastProbe=clock.elapsed();
+                        // While photos follow each other, the look that only backs up the folder's own events waits, but not for long,
+                        // and not if the last one was cut short.
+                        if(covered&&folderNow->complete&&!dirty&&clock.elapsed()-lastRead<10000)lastProbe=clock.elapsed();
                         return;
                     }
                     if(newScope) {
@@ -188,6 +193,8 @@ class Monitor {
                 bool coverage=current->revision.known&&current->revision.directory&&!current->revision.link&&
                     currentParent->revision.known&&currentParent->revision.directory&&!currentParent->revision.link;
                 covered=coverage&&registered.contains(scope.directory)&&registered.contains(parentPath); // without the photo
+                folderCoverage=coverage;
+                for(const auto& path:wanted)if(path!=scope.image)folderCoverage=folderCoverage&&registered.contains(path);
                 if(!scope.image.isEmpty())coverage=coverage&&currentImage.known&&!currentImage.directory;
                 for(const auto& path:wanted)coverage=coverage&&registered.contains(path);
                 // Delay is measured from completion, so an expensive/stalled
@@ -211,6 +218,7 @@ class Monitor {
                     before,current,parentBefore,currentParent,fileEvent,forced,coverage};
                 result.imageBefore=imageBefore;result.imageAfter=currentImage;
                 result.subsequent=!baselinePending;result.baseline=baselinePending;baselinePending=false;
+                result.looked=true;
                 result.folderEvent=std::exchange(folderEvent,false);result.newFolder=std::exchange(newFolder,false);
                 // Identity matching is worker work too. Retain only the two paths
                 // needed by the controller, not another unbounded history/map.
@@ -228,16 +236,18 @@ class Monitor {
         // The next photo of the folder that is watched already: only the photo is looked at and watched, and the last look at the
         // folder serves as its baseline. False if that can't be: the folder is then read as for any new place.
         bool nextImage(const Request& latest,Request& scope,QFileSystemWatcher& watcher,const std::shared_ptr<const Snapshot>& folder,
-                       const std::shared_ptr<const Snapshot>& parent,bool covered,quint64& revision,bool& folderEvent,bool& newFolder,bool& fileEvent) {
+                       const std::shared_ptr<const Snapshot>& parent,bool folderCoverage,quint64& revision,bool& folderEvent,bool& newFolder,bool& fileEvent) {
             if(!folder||!parent||latest.image.isEmpty()||latest.directory.isEmpty()||latest.directory!=scope.directory)return false;
             const auto image=probe(native(latest.image));
             if(!image.known||(folder->complete&&!folder->entries.contains(key(latest.image))))return false;
             const bool nativeEnabled=state->options.registerNative&&(!state->options.registrationGate||state->options.registrationGate->load());
             if(scope.image!=latest.image&&watcher.files().contains(scope.image))watcher.removePath(scope.image);
-            if(nativeEnabled&&!watcher.files().contains(latest.image))watcher.addPath(latest.image);
+            // A photo that can't be watched at all doesn't count as one that isn't: the regular look sees to it.
+            const bool canBeWatched=true;
+            if(nativeEnabled&&canBeWatched&&!watcher.files().contains(latest.image))watcher.addPath(latest.image);
             const auto registered=watcher.files()+watcher.directories();
             Observation result{latest.scope,++revision,latest.directory,latest.image,{},folder,{},parent};
-            result.coverage=covered&&!image.directory&&registered.contains(latest.image);
+            result.coverage=folderCoverage&&!image.directory&&(!canBeWatched||registered.contains(latest.image));
             result.baseline=true;result.imageAfter=image;
             result.folderEvent=std::exchange(folderEvent,false);result.newFolder=std::exchange(newFolder,false);
             scope=latest;fileEvent=false;
@@ -265,6 +275,7 @@ class Monitor {
             if(state->publication&&state->publication->directory==result.directory) { // also from before a step
                 result.folderEvent=result.folderEvent||state->publication->folderEvent;
                 result.newFolder=result.newFolder||state->publication->newFolder;
+                result.looked=result.looked||state->publication->looked;
             }
             state->publication=std::move(result);
             if(!state->publicationQueued) {

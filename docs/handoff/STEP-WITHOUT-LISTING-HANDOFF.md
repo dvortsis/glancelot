@@ -7,7 +7,8 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | Branch / PR | `claude/step-without-listing`, PR 123 (draft) |
 | Base | `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15). `main` at `e252d4f1` is merged in; it has the same code. |
 | Diff without the merge | `git diff e252d4f1 claude/step-without-listing` |
-| Code tip | The commit that adds this line. The product code has not changed since `269f7c87`; later commits hold tests and this document. **Its change to one test has not been compiled or run** (see "A repaired test, not run yet"). |
+| Reviewed | `b0658cd1`, CHANGES REQUIRED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW.md` on `claude/review-step-without-listing`) |
+| Code tip | The commit that adds this line. It holds the fixes for the review (`git diff b0658cd1 claude/step-without-listing`). **They have been neither compiled nor run:** the user has ended builds and tests on the Windows PC. All results and times below are from before them. |
 
 ## What the person notices
 
@@ -25,6 +26,28 @@ Time from the key press until the step has settled, local NVMe drive, one-byte f
 **100 against 100,000:** a step took 34 ms against 15,982 ms before, and takes 0.35 ms against 0.51 ms now. Differences below a millisecond are within the noise: other builds ran on the PC at the same time, and an earlier run gave 0.24 ms for 100,000. The 24 ms turn with 100 photos is a single one; 95 % of those steps took less than 1.6 ms.
 
 The base also read the folder and its parent for the watcher about once per step; now none.
+
+## Fixes for the review
+
+Written by reading only. "Still to run" lists what has to show that they work.
+
+| Finding | Fix | Test |
+| --- | --- | --- |
+| 1. A listing that breaks off stays the order | A failed order counts as outdated, so the folder is listed again in the background, without waiting for a step. After a failure there is a pause of 0.5, 1, 2, 4, 8 and then 10 s, and never more than one listing at a time. F5, this app's own file operations and the watcher reaching the folder again end the pause. A step at the end of such an order lists the folder itself once, then leaves it to the background. Of two listings that broke off, the longer one stays. | `aListingThatBreaksOffIsDoneAgain`, `aFolderThatCantBeReadIsNotListedAtEveryStep` (both Linux only), `aListingThatFailedIsTriedAgain` |
+| 2. A rename of upper and lower case only loses the place | `adopt()` and `refresh()` compare as `open()` does if the exact name isn't found, and take over the spelling on disk | `aNameThatChangesOnlyItsCaseKeepsItsPlace` (Windows only); `currentCaseOnlyRenameRetainsNavigation` now expects position 1 of 1 |
+| 3. A change within one time step | An order whose folder had changed less than 3 s before the listing (`FolderOrder::recent`) is followed by one more listing, 3.2 s later. A folder that keeps changing starts that wait again with each listing, so it gets one extra listing when it has calmed down. If nothing has changed, the new order is taken without a navigation job | `aChangeWithinOneTimeStepIsNotLost`, `aFolderThatHasJustChangedIsListedOnceMore` |
+| 4. A doubt about the new folder is lost | The doubt is carried over only if the folder is the same | none: only by reading |
+| 5. An incomplete look is reused | The regular look is no longer postponed after an incomplete one | none: only by reading |
+| 6. A new photo right behind the current one | Not changed, see "Unverified and known limits" | |
+| 7. A folder that is being filled | After a listing there is a pause as long as the listing took, 10 s at most. Listing takes up at most about half of the time | `aFolderThatIsBeingFilledIsListedWithPauses` |
+| 8. A test that depends on the machine's speed | `closingWaitsOnceForADriveThatHangs` takes the fastest of up to four closings, and allows 1.9 s. Two separate waits take at least 2 s. The program's time limit is 300 s instead of 120 | |
+| 9. CLOUD-FILES | Note for that packet under "Lines for the lead" | |
+| 10. `operator[]` copies a shared list | The non-const one is gone. Two lines in `tests/thumbnail_tests.cpp` assign the whole list instead | `aSharedListIsNotCopiedForReading` |
+| PR 114 | `nextImage()` keeps "can't be watched" apart from "isn't covered", with the coverage of the folder as a value of its own (`folderCoverage`) | comes with the merge |
+
+Also taken over from the review's probes: `withoutEventsTheRegularLookIsEnough`, `twoWindowsOnOneFolder`, `theLastPhotoIsDeletedInALoop`.
+
+One change goes beyond the findings. The time of change that a step sees now counts like one that the watcher reports. Otherwise, a change during a running listing on a drive without events would have waited for the next step.
 
 ## How it works
 
@@ -46,9 +69,10 @@ The base also read the folder and its parent for the watcher about once per step
 6. In "Continue to next folder" mode, the three photos at either end still look for the next folder in advance, as before. That lists the neighbouring folder, not this one.
 7. Closing waits one second for both worker pools together. It was one second each, and the background listing would have made the second one count.
 8. `SharedFiles` frees lists of 4,096 files or more on a short-lived thread. A2's way uses a Qt thread pool, and `contracts.hpp` has no Qt.
-9. `SharedFiles` has a non-const `operator[]` and `push_back`. `tests/thumbnail_tests.cpp` needs both. They take a list of their own first if it is shared.
-
-All existing callers and tests compile unchanged.
+9. `push_back` is the only call that changes a `SharedFiles`. It takes a list of its own first if it is shared.
+10. A folder that can't be read is tried again for as long as it is open, every 10 s at the slowest. Alternative: giving up after some tries, which would leave a network drive that comes back later at "n of 500" until F5.
+11. In "Continue to next folder" mode, a step at the end of a folder that still can't be read to its end goes on to the next folder, as on the base. Alternative: stopping there, which would trap the person in a folder that never reads completely.
+12. The extra listing after a recent change costs one background listing for each folder that has changed within the last 3 s. Opening an older folder costs nothing more. A server whose clock is off by more than 3 s isn't recognised.
 
 ## Lines for the lead
 
@@ -60,7 +84,12 @@ Root `CMakeLists.txt`, after `include(cmake/MetaRolesTests.cmake)`:
 
 **First commit.** `3b2795b2` doesn't compile by itself: `src/core/navigation.cpp` still calls `.data()` on the list there. The next commit, `7fbd7fa2`, fixes that. Mending it would take a force-push, so it stays; a bisect has to skip it.
 
-**Other packets in flight** (compared with their pushed branches earlier on December 25): `claude/b2-slim-b2`, `claude/dialog-frame`, `claude/animation-stream`, `claude/rating-badge` and `claude/about-page` touch none of these files. `claude/long-paths-2` (PR 114) changes `src/app/fs_monitor.hpp`, `src/app/viewer_controller.cpp` and `src/core/navigation.cpp`. Whichever comes second, `nextImage()` in `fs_monitor.hpp` needs that packet's `watchable()` check before its `addPath()`.
+**Other packets in flight** (compared with their pushed branches earlier on December 25): `claude/b2-slim-b2`, `claude/dialog-frame`, `claude/animation-stream`, `claude/rating-badge` and `claude/about-page` touch none of these files. `claude/long-paths-2` (PR 114) changes `src/app/fs_monitor.hpp`, `src/app/viewer_controller.cpp` and `src/core/navigation.cpp`. Whichever comes second:
+
+- In `nextImage()` in `fs_monitor.hpp`, `const bool canBeWatched=true;` becomes `const bool canBeWatched=watchable(latest.image);`. That merges without a conflict, so it is easy to miss.
+- In `entries()` in `src/core/navigation.cpp` there is a conflict. Keep `needsOtherForm(directory)` from there and the `failed ? none : skip_permission_denied` iterator from here.
+
+**CLOUD-FILES** has to change `lookAt()` in `src/core/navigation.cpp` together with `isLink()`. It repeats that function's rule for reparse points. If only `isLink()` accepts cloud files, every step takes them as gone and passes over them.
 
 ## Files
 
@@ -68,11 +97,14 @@ Root `CMakeLists.txt`, after `include(cmake/MetaRolesTests.cmake)`:
 
 - Granted at first: `cmake/StepWithoutListingTests.cmake`, `include/glancelot/navigation.hpp`, `src/app/fs_monitor.hpp`, `src/app/viewer_controller.cpp`, `src/core/navigation.cpp`, `tests/step_without_listing_tests.cpp`, this document.
 - Granted later by the lead: `include/glancelot/contracts.hpp`, `include/glancelot/filmstrip_model.hpp`, `src/app/filmstrip_model.cpp`, `src/app/metadata_keys.cpp`.
+- For the review's fixes, named or implied by the lead's list: `tests/fs_watch_tests.cpp` (one check, finding 2) and `tests/thumbnail_tests.cpp` (two lines, finding 10).
 - Outside the list, at the lead's request: `tests/b1_followup_opened_ui_tests.cpp` (see "A test that had to change").
 
 ## Tests
 
-**Windows,** all with the final product code. The PC was in use, so the times say little.
+**None of these results includes the fixes for the review.**
+
+**Windows,** all with the product code of `269f7c87`. The PC was in use, so the times say little.
 
 ```text
 at 936459d2
@@ -130,7 +162,7 @@ Each was switched on by itself in a copy of the code; without one, all 50 tests 
 | Lists are copied; a shared one is changed; an equal one resets the filmstrip or replaces the known one; a large one is freed on the GUI thread | `theNavigatorHandsOutOneList`; `copiesShareOneList` (2); `olderResultsReplaceNothing`; `aLargeListIsFreedElsewhere` |
 | The filmstrip's row is wrong; it isn't told where the photo is after a reset | `whatTheWatcherReportsJoinsTheOrder`; `copiesShareOneList` |
 
-**A repaired test, not run yet.** `aPartialOrderIsCompletedForWhoeverComesLater` covers the `SortKeyLease` repair (note 1 of A2-REVIEW-R3). It passed in every full run here and in the lead's Linux run. With the repair taken out it failed too, but at an earlier line, before there is a lease, so **that failure proves nothing about the repair.** The cause is in the test: it gave the listing 100 ms, and if the third photo's read hadn't begun by then, nobody read it and the test waited in vain. On a busy machine that could also fail without a mutation. The test now waits until that read has begun, and then ends the listing's wait as a key press does. The app isn't affected: a lease that comes later finds the photo still in the queue and has it read. Builds on the PC had ended by then, so the new version is neither compiled nor run.
+**A repaired test, not run yet.** `aPartialOrderIsCompletedForWhoeverComesLater` covers the `SortKeyLease` repair (note 1 of A2-REVIEW-R3). It passed in every full run here and in the lead's Linux run. With the repair taken out it failed too, but at an earlier line, before there is a lease, so **that failure proves nothing about the repair.** The cause is in the test: it gave the listing 100 ms, and if the third photo's read hadn't begun by then, nobody read it and the test waited in vain. On a busy machine that could also fail without a mutation. The test now waits until that read has begun, and then ends the listing's wait as a key press does. The app isn't affected: a lease that comes later finds the photo still in the queue and has it read. Builds on the PC had ended by then, so the new version has not been compiled or run here; the lead has queued a Linux run of `b0658cd1`, which holds it.
 
 **Not caught:**
 
@@ -144,15 +176,19 @@ Left out: a lost watcher event was tried only as "the event and the folder's tim
 
 The user has ended builds and tests on the Windows PC (December 25), so these wait for the test machines:
 
-- **Linux:** the tip. Since the run at `76287fde`, only two test programs have changed: `b1_followup_opened_ui` and `step_without_listing`. The second also needs its first compile in this form.
-- **Linux, to show that three tests can fail:**
+- **Linux:** the full suite at the tip. The fixes change `navigation.cpp`, `viewer_controller.cpp`, `fs_monitor.hpp` and `contracts.hpp`, so all programs that use them are affected. The most telling are `step_without_listing`, `fs_watch`, `b1_followup_opened_ui`, `meta_roles`, `thumbnail` and `navigation`. A test elsewhere that counts listings could notice the extra one after 3.2 s.
+- **Linux, against `b0658cd1`, to show that the new tests can fail.** Put the tip's test file on it, without `orderSettleMs`, which isn't there yet. By reading, these fail: `aListingThatBreaksOffIsDoneAgain`, `aFolderThatCantBeReadIsNotListedAtEveryStep`, `aChangeWithinOneTimeStepIsNotLost`, `aFolderThatHasJustChangedIsListedOnceMore`, `aFolderThatIsBeingFilledIsListedWithPauses`, `aListingThatFailedIsTriedAgain`, `aSharedListIsNotCopiedForReading`. The last three probes are expected to pass there too.
+- **Linux, to show that three earlier tests can fail:**
   - `aPartialOrderIsCompletedForWhoeverComesLater`, also some 20 times in a row without a change. Then in `SortKeyLease::SortKeyLease` (`src/app/metadata_keys.cpp`), `if (pass_->queued || pass_->read)` becomes `if (pass_->queued)`; the test has to fail at `complete`.
   - `aChangeBetweenTwoStepsIsNotLost`: `checkOrder()` in `src/app/viewer_controller.cpp` returns at once.
   - `theNextFolderFollows`: in `Navigator::enterFolder` (`src/core/navigation.cpp`), `files.front()` and `files.back()` change places in the line that starts with `if (sortedLanding`.
+- **Windows:** `aNameThatChangesOnlyItsCaseKeepsItsPlace` and `currentCaseOnlyRenameRetainsNavigation`, at the tip (pass) and with `indexOfRenamed` replaced by `indexOf` in `adopt()` (fail).
 - **Windows:** the full gate, including `folder_grid` and `fs_watch_budget`, which passed on Linux but were not run on Windows for this packet; and `perf_enum` in a short temporary folder. If the times are to be stated more exactly, also `measure()` on a quiet machine.
 
-## Unverified
+## Unverified and known limits
 
+- The fixes for the review: nothing of them has been compiled or run.
+- A new photo that sorts right behind the current one is passed over by the first step if nobody has reported it yet. A step only looks at the neighbour it knows. The listing that follows puts the photo behind the person; Previous reaches it. This follows from what the packet is for.
 - Real network drives, FAT and exFAT cards, and a Linux machine at its watch limit. The tests simulate a watcher that sees nothing, one that can't compare the folder, and listings that hang.
 - The filmstrip's picture after the list changes: only the model's signal is tested.
 - The times leave out decoding, which this packet doesn't change. All were measured on Windows.

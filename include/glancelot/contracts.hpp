@@ -16,8 +16,8 @@ struct AssetId { std::filesystem::path path; };
 struct SourceRevision { std::uintmax_t bytes{}; std::filesystem::file_time_type modified{}; std::uint64_t generation{}; };
 enum class BoundaryMode { Stop, LoopFolder, ContinueTree };
 // The photos of one folder in their order. Copies share one list, so handing it on costs nothing, however large the folder is.
-// A list that is shared never changes, and may be read from several threads. Only the calls that say so change one, and they
-// take a list of their own first. The last owner of a large list has it freed on another thread, because that takes longer than
+// A list that is shared never changes, and may be read from several threads. Only push_back() changes one, and it takes
+// a list of its own first. The last owner of a large list has it freed on another thread, because that takes longer than
 // a frame.
 class SharedFiles {
 public:
@@ -40,8 +40,7 @@ public:
     bool same(const SharedFiles& other) const { return list_ == other.list_; }
     friend bool operator==(const SharedFiles& a, const SharedFiles& b) { return a.same(b) || a.list() == b.list(); }
     friend bool operator==(const SharedFiles& a, const List& b) { return a.list() == b; }
-    // These change the list, for whoever puts one together. Read a shared one through a const reference.
-    std::filesystem::path& operator[](std::size_t at) { return changeable()[at]; }
+    // Changes the list, for whoever puts one together.
     void push_back(std::filesystem::path file) { changeable().push_back(std::move(file)); }
 private:
     static constexpr std::size_t kLarge = 4096;

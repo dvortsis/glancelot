@@ -260,6 +260,19 @@ struct ViewerController::Private {
     QString orderDoubt;                                // the folder that has changed, when only a listing can say how
     QString seenFolder; std::uint64_t seenStamp{};     // when the watcher last saw its folder change
     std::uint64_t askedStamp{},askedSerial{};          // for which change, and for which outdated order, a listing was asked for
+    // One listing at a time, and a pause after each: as long as it took, so that a large folder that is being filled is not listed
+    // without end, or longer and longer while the folder can't be read. A listing that is due waits for the pause to end.
+    static constexpr int kMaxOrderPauseMs=10000;
+    QTimer orderDue{q};
+    QDeadlineTimer orderPause;                         // over
+    QElapsedTimer orderClock;                          // since the listing that runs began
+    bool orderNow{};                                   // the next one doesn't wait: F5, this app's own changes, the folder is back
+    int orderFailures{};                               // in a row
+    QString lookedFolder; bool lookedWell{};           // whether the watcher's last look reached its folder
+    // A folder that had just changed when it was listed is listed once more when its time of change can tell the next change.
+    static constexpr int kOrderSettleMs=3200;          // longer than FolderOrder::recent looks back
+    QTimer orderSettle{q};
+    std::uint64_t settlingSerial{};
     QJsonObject pendingSortFields;
     int slot{};
     QString pendingFolder, pendingImage, lastDecodedPath;
@@ -488,6 +501,9 @@ struct ViewerController::Private {
         reloadSettle.setSingleShot(true);
         earlyTimer.setObjectName("earlyFull");earlyTimer.setSingleShot(true);earlyTimer.setTimerType(Qt::PreciseTimer);
         QObject::connect(&earlyTimer,&QTimer::timeout,q,[this]{startEarlyFull(path,generation);});
+        orderDue.setSingleShot(true);orderSettle.setSingleShot(true);
+        QObject::connect(&orderDue,&QTimer::timeout,q,[this]{refreshOrder();});
+        QObject::connect(&orderSettle,&QTimer::timeout,q,[this]{if(nav.order()&&nav.order()->recent&&nav.order()->serial==settlingSerial)refreshOrder();});
         endingWait.setObjectName("endingWait");endingWait.setSingleShot(true);endingWait.setInterval(kEndingWaitMs);
         QObject::connect(&endingWait,&QTimer::timeout,q,[this]{fail(memoryReason(),false,true,true);});
         QObject::connect(&reloadSettle,&QTimer::timeout,q,[this]{rereadShown();});
@@ -1116,14 +1132,37 @@ struct ViewerController::Private {
         // Of a folder that is too large to compare, only the event is known. And a file system that keeps no time of change (FAT)
         // can't say whether anything happened between the listing and the first look, so one more listing makes sure.
         if((value.folderEvent&&!value.after->complete)||(value.newFolder&&revision.known&&revision.changed==0))orderDoubt=folder;
+        if(value.looked) {
+            // The folder answers again, or it does after a first failure. While it answers and still can't be listed, only the
+            // pause counts.
+            const bool well=revision.known&&!value.after->missing,back=lookedFolder!=folder||!lookedWell||orderFailures==1;
+            lookedFolder=folder;lookedWell=well;
+            if(well&&back&&orderFailures>0&&folder==folderKey(nav.snapshot().directory))hurryOrder();
+        }
+        if(value.forced)hurryOrder(); // F5
         if(value.scope!=monitor->generation())checkOrder(); // else after reconcileObservation()
     }
-    void doubtOrder() { orderDoubt=folderKey(nav.snapshot().directory);checkOrder(); }
+    void doubtOrder() { orderNow=true;orderDoubt=folderKey(nav.snapshot().directory);checkOrder(); }
+    // The next listing doesn't wait for the pause. Only one that is due already begins now.
+    void hurryOrder() { orderNow=true;if(orderDue.isActive())refreshOrder(); }
+    void settleOrder() {
+        const auto& known=nav.order();
+        if(!known||!known->recent||settlingSerial==known->serial)return;
+        settlingSerial=known->serial;
+        int wait=kOrderSettleMs;
+#ifdef GLANCELOT_FS_WATCH_TESTING
+        if(testHooks&&testHooks->orderSettleMs>0)wait=testHooks->orderSettleMs;
+#endif
+        orderSettle.start(wait);
+    }
     // Has the folder listed again if something says that the known order is out of date.
     void checkOrder() {
         const auto& known=nav.order();
         if(!known)return;
+        settleOrder();
         const auto folder=folderKey(known->directory);
+        // Also what a step has seen, or a change during a listing would wait for the next step.
+        if(const auto seen=nav.stampSeen()) { seenStamp=seenFolder==folder?std::max(seenStamp,seen):seen; seenFolder=folder; }
         const bool changed=seenFolder==folder&&known->stamp<seenStamp&&askedStamp<seenStamp;
         const bool stale=nav.orderStale()&&askedSerial!=known->serial;
         if(orderDoubt!=folder&&!changed&&!stale)return;
@@ -1132,10 +1171,16 @@ struct ViewerController::Private {
         refreshOrder();
     }
     void refreshOrder(bool completes=false) {
-        const auto& known=nav.order();
+        const auto known=nav.order();
         if(!known)return;
         orderCompletes=orderCompletes||completes;
+        if(completes&&orderFailures==0)orderNow=true; // somebody waits for the whole order
         if(orderBusy){orderAgain=true;return;}
+        if(!orderNow&&!orderPause.hasExpired()) {
+            if(!orderDue.isActive())orderDue.start(int(orderPause.remainingTime())+1);
+            return;
+        }
+        orderDue.stop();orderNow=false;orderClock.start();
         orderBusy=true;orderAgain=false;
         using Order=std::shared_ptr<const glancelot::FolderOrder>;
         auto* watcher=new QFutureWatcher<Order>(q);
@@ -1144,19 +1189,28 @@ struct ViewerController::Private {
             auto order=watcher->future().takeResult();watcher->deleteLater();
             if(wanted!=orderGeneration)return;
             orderBusy=false;
-            if(!order||order->failed)orderDoubt=folderKey(nav.snapshot().directory); // tried again at the next step or report
-            else { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
-            if(orderAgain)refreshOrder();
+            const bool failed=!order||order->failed;
+            orderFailures=failed?orderFailures+1:0;
+            orderPause.setRemainingTime(failed?std::min(kMaxOrderPauseMs,500<<std::min(orderFailures-1,5)):std::min<qint64>(kMaxOrderPauseMs,orderClock.elapsed()));
+            if(!failed) { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
+            if(orderAgain||failed)refreshOrder(); // after the pause
             takeFreshOrder();
         });
         // Not on the navigation worker: steps go on meanwhile.
-        watcher->setFuture(QtConcurrent::run(sortKeyPool,[folder=known->directory,sort=known->sort,stop=orderStop.get_token()]()->Order{return glancelot::listFolder(folder,sort,stop);}));
+        watcher->setFuture(QtConcurrent::run(sortKeyPool,[known,stop=orderStop.get_token()]()->Order{
+            auto order=glancelot::listFolder(known->directory,known->sort,stop);
+            if(!order||order->failed||order->files!=known->files)return order;
+            auto same=std::make_shared<glancelot::FolderOrder>(*order); // takeFreshOrder() sees at once that nothing has changed
+            same->files=known->files;
+            return same;
+        }));
     }
     // Another folder or another order is shown: what is being listed is of no use any more.
     void dropOrderRefresh() {
         orderStop.request_stop();orderStop=std::stop_source{};++orderGeneration;
         orderBusy=orderAgain=orderCompletes=freshCompletes=false;freshOrder.reset();
         askedStamp=askedSerial=0;
+        orderDue.stop();orderSettle.stop();orderPause=QDeadlineTimer();orderNow=false;orderFailures=0;settlingSerial=0;
     }
     // Gives the new listing to `nav`, on the navigation worker, because finding the photo in it takes time in a large folder. Steps
     // that come meanwhile wait those few milliseconds.
@@ -1166,7 +1220,13 @@ struct ViewerController::Private {
         if(freshOrder->serial<=known.serial||freshOrder->sort!=nav.sort()||freshOrder->directory.native()!=known.directory.native()) {
             const bool taken=freshOrder->serial==known.serial,completes=std::exchange(freshCompletes,false);
             freshOrder.reset();
-            if(!taken){if(completes)refreshOrder(true);else checkOrder();} // a step has found out more since it began
+            if(!taken){if(completes){orderCompletes=true;refreshOrder();}else checkOrder();} // a step has found out more since it began
+            return;
+        }
+        if(!freshCompletes&&nav.snapshot().row>=0&&freshOrder->files.same(known.files)&&freshOrder->partial==known.partial) {
+            // The same photos in the same places: nobody needs to hear of it.
+            const auto order=std::exchange(freshOrder,nullptr);
+            nav.adopt(order);checkOrder();
             return;
         }
         // It is let go only when `nav` has it: a photo that is opened meanwhile drops the result of this job.
@@ -1707,7 +1767,8 @@ struct ViewerController::Private {
                 if(oldOrder&&nav.order()!=oldOrder&&(!nav.order()||nav.order()->directory!=oldOrder->directory||nav.order()->sort!=oldOrder->sort)) {
                     const bool wanted=orderBusy||freshOrder;
                     dropOrderRefresh();
-                    if(wanted&&nav.order())orderDoubt=folderKey(oldOrder->directory); // its reason may be younger than this listing
+                    // The reason for it may be younger than this listing. A folder that was left is listed when it is opened again.
+                    if(wanted&&nav.order()&&nav.order()->directory==oldOrder->directory)orderDoubt=folderKey(oldOrder->directory);
                 }
                 if(result.orderComplete)freshCompletes=false; // said once
                 observe();
