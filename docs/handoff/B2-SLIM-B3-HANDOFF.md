@@ -5,10 +5,17 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | | |
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b3`, PR 125 |
-| Exact base | `fafb106d`, the tip of `claude/copy-durable` (PR 126), merged in as `91cc214b` without conflicts |
-| To see only this part | `git diff fafb106d HEAD` |
+| Exact base | `1a7809bd`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
+| To see only this part | `git diff 1a7809bd HEAD` |
 | Reviewed before | `docs/verification/B2-SLIM-B3-REVIEW.md` on `claude/review-b2-slim-b3`: CHANGES REQUIRED. "Second round" below answers it |
-| State | **The second round was never compiled or run.** It was written after local builds stopped; see "Unverified" |
+| State | See "Where this stands" |
+
+## Where this stands: paused on December 26, 2026
+
+- **The second round is built and tested on Linux,** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** the last round of PR 126 (built and tested on its own branch), and the test `aFolderWithADamagedNameCountsAsAway`.
+- **Never built or run on Windows.**
+- **Open runs:** none is waiting.
+- **Next steps, in this order:** (1) build this head on Linux by itself and run `operation_journal`, `operation_journal_service`, `restart_report`, `copy_move`, `copy_safety`, `path_writes`, `mutation`; (2) the changes X1 to X16 and X4c (decision 11), one at a time; (3) the Windows run; (4) a review of the second round. PR 126 lands first.
 
 ## Second round
 
@@ -17,6 +24,11 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | `4fed69a8` | The list never leaves out anything that may be about a lost file, and open items come first. Finished copies are cut and counted. A drive that is away has its own row and mark. Discard is refused while it is away. Actions name the operation, item, path and state, and answer "changed" when one no longer fits. "Don't show again". Waiting looks are joined into one |
 | `7235d0d0` | The engine: one `listing` of the journal's folder serves a whole look, the last scan of a record is used again, `items` can leave out what has a clear result. No format change. Discard and the other actions read everything anew |
 | the commit after it | The service remembers what it found for each operation. An action looks again only at its own; marking something as seen looks at nothing. "notTrashed" when a drive has no trash. The remaining tests of point 10, contract, decision file |
+
+Two changes came out of the first Linux run:
+
+- **A scan of a record is used again only when its file time can show a change.** Linux keeps file times in steps, so two writes shortly after each other can have the same time. A scan taken less than 100 ms after the last write (3 seconds where times have no fractions) is read again. `stillHeldOnlyLooks` failed before.
+- **`discardRemovesWhatNothingElseCan(damaged)` damages another part of the record now.** It used to damage a letter in a folder's name. Such a folder can't be found, and the engine is right to refuse then; `discardWaitsForAFolderThatItCannotFind` covers that. See decision 11.
 
 ## What changed
 
@@ -68,6 +80,7 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 8. **The service remembers its last look for each operation,** instead of the engine. A new look is made when the record's revision changed, for the operation that was acted on, and for all of them by `check()` and `refresh()`. So a file that somebody moves by hand shows after `refresh()`, not after an action on something else. Every action checks its own file again before it does anything.
 9. **The scan of a record is used again** when its size and time are the same, for looking only.
 10. **An unclear row looks at no more than 16 pages of open items** for one with a hidden name.
+11. **A folder whose name in a damaged record can't be found counts as a place that is away.** The two look the same. So Discard refuses, with either answer, and "Don't show again" is what remains until 1.1. `aFolderWithADamagedNameCountsAsAway` shows it. *Alternative:* let the second confirmation go ahead.
 
 ## For (b): the window, the command, and switching it on
 
@@ -149,7 +162,7 @@ Two tests found faults in the first version of this part, and failed until they 
 
 ## Grant check
 
-`git diff --name-only fafb106d HEAD`:
+`git diff --name-only 1a7809bd HEAD`:
 
 ```
 cmake/OperationJournalTests.cmake
@@ -172,6 +185,14 @@ tests/restart_report_tests.cpp
 - The contract and the decision file have the wording for the lead's decisions. `cmake/OperationJournalTests.cmake` is the packet's own.
 
 ## Test output
+
+**Second round,** Linux test machine (Ubuntu 24.04, GCC, Release, off screen), at the top of the stack (PR 129, `211414ac`), which contains this branch as it was then:
+
+```text
+restart_report 17.1 s, operation_journal 19.2 s, operation_journal_service 30.3 s, copy_move, copy_safety, mutation,
+file_operation_service, asset_group, meta_roles, distinct_names, path_writes: passed
+28 of 28 programs of the run passed; the whole list is in the handoff of PR 129
+```
 
 **First round only.** Windows, Release, offscreen. First on the code tip, then the other services on `24732c0b` with one more change in the report service, which none of them compiles:
 
@@ -196,9 +217,9 @@ Totals: 29 passed, 0 failed, 0 skipped, 0 blacklisted, 5975ms
 
 ## Unverified
 
-- **The whole second round:** not compiled, not run, on any system.
-- **Needed on Linux:** `restart_report`, `operation_journal`, `operation_journal_service`, `copy_move`, `mutation`, `path_writes`, then the changes X1 to X16.
-- **Needed on Windows,** when its test machine is ready: the same tests. `folderThatCannotBeListedCountsAsAway` and the read-only marks behave differently there.
+- **The whole second round on Windows,** when its test machine is ready: `restart_report`, `operation_journal`, `operation_journal_service`, `copy_move`, `mutation`, `path_writes`. What only Windows can prove here:
+  - `restart_report`: `aKeptCopyOfEarlierContent` (a name that Windows can't keep apart from another is refused). Linux skips no row.
+  - `operation_journal`: rows that Linux skips: `recordInUseLosesNothing` (copy; record, read shared; record, delete shared), `preimageThatCannotGoKeepsItsRecord`, `anotherProgramsEditSurvivesTheReplace` (still open; still open, delete shared), `windowsReplaceKeepsTheRecordedFileAsBackup`. Cases with other code there: `folderThatCannotBeListedCountsAsAway`, `missingNeedsProof`, `aRecordThatBreaksTheRulesIsDamaged`, `aFilePutBackIsSettledOnceItIsSaved`. `folderThatCannotBeListedCountsAsAway` and the read-only marks behave differently there.
 - **Speed.** Target on a normal PC: the first check under 2 seconds, for one move of 20,000 files and for 500 unclear operations. Not measured. Before this round every operation read the whole journal folder twice and its record up to three times; now a look reads the folder once and each record once.
 - **A real drive that is unplugged or hangs:** the tests simulate both.
 
