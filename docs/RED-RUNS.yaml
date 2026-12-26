@@ -1,0 +1,183 @@
+# Why test runs went red, and what to do differently. scripts/ci/red_runs.py compares each new red run with this list.
+#
+# The lead adds an entry for every new cause, after tracing it in the log:
+#   id        short name, once in this file
+#   match     regular expression for the tool's failure line, "<kind> <where>: <message>"
+#             (kinds: test, compile, link, cmake, machine, rule). Match the cause, not only the test: a test can fail for
+#             more than one reason.
+#   example   a real failure line; the self-test checks that match fits it
+#   cause     what was wrong
+#   lesson    what to do differently next time, as an instruction. `red_runs.py --lessons` prints these for a brief.
+#   fix       what changed, or "open: ..." while nothing has
+#   fixed_in  optional commit; a run that already contains it and fails the same way "came back"
+#   expected  optional; true for a red run that is by design
+# A cause with a security or data-loss side stays out of this public file until its fix is on main.
+# A lesson that a check can enforce becomes a check; the entry then names it.
+causes:
+  - id: draft-by-design
+    match: "^rule check: draft: viewer and linux-viewer run when"
+    example: "rule check: draft: viewer and linux-viewer run when the pull request is marked ready (core=success)"
+    cause: "The pull request is a draft, so the long jobs didn't run and ci-ok can't be green."
+    lesson: "Nothing to fix. Mark the pull request ready once its code is complete."
+    fix: "by design"
+    expected: true
+
+  - id: large-photo-refused-for-memory
+    match: "FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther.*Compared lists have different sizes"
+    example: "test FailedOpenUiTests::largePhotosOpenReloadAndFollowEachOther: (67 MP, the largest) Compared lists have different sizes."
+    cause: "A stopped decoder still held its memory when the next large photo started, so the photo was refused. A fault in the app, not in the test."
+    lesson: "A test that fails now and then on an unrelated change can be right. Look for a fault in the app before calling it a flake, and make the test print the message it got."
+    fix: "PR 84: the next photo waits for the memory instead of being refused."
+    fixed_in: 6c9791ee
+
+  - id: coarse-timer-ends-early
+    match: "aChangeThatStaysUnreadableKeepsThePicture.*since\\.elapsed\\(\\)"
+    example: "test FailedOpenUiTests::aChangeThatStaysUnreadableKeepsThePicture: 'since.isValid() && since.elapsed() >= 2900' returned FALSE. (told after 2898 ms)"
+    cause: "Qt's default timer may end up to 5 % early, so a 3 s wait can end after 2850 ms. The test allowed 100 ms."
+    lesson: "A lower time limit in a test leaves at least 5 % for Qt's coarse timers; better, compare the order of events."
+    fix: "The test's limit is lower now."
+    fixed_in: 58c35b71
+
+  - id: not-in-no-qtest
+    match: "has no QTest result file and is not in NO_QTEST"
+    example: "rule check: docker_start has no QTest result file and is not in NO_QTEST in scripts/ci/ctest_report.py"
+    cause: "A new test that isn't a QTest program wasn't in the list NO_QTEST, so the report counted it as unproven."
+    lesson: "A packet that adds a CTest test without QTest (a script, a command) asks the lead for a line in NO_QTEST in scripts/ci/ctest_report.py before its pull request is marked ready."
+    fix: "The names were added (8017227b, 09224abb)."
+
+  - id: guard-compared-with-old-main
+    match: "^rule check: \\S+: lead-owned; a packet needs the lead's lead-grant label"
+    example: "rule check: scripts/ci/gate_scope.py: lead-owned; a packet needs the lead's lead-grant label to change it"
+    cause: "Files of others counted as the packet's own. Either the check used the older main that GitHub remembered (PR 105), or the branch had merged a batch that wasn't on main yet (PR 78)."
+    lesson: "Merge main into a packet branch, not a batch that hasn't landed. If the packet did change a lead-owned file, ask the lead."
+    fix: "guard compares with the main that GitHub merged the pull request into (build.yml)."
+
+  - id: ready-without-compiling
+    match: "^compile operation_journal_tests\\.cpp: .*QString"
+    example: "compile operation_journal_tests.cpp: cannot convert ‘QString’ to ‘const char*’"
+    cause: "The pull request was marked ready before its code had been compiled once."
+    lesson: "Compile every changed test program on the Linux test machine before a pull request is marked ready or handed to a reviewer."
+    fix: "Packets now need a Linux run of the touching programs before review (docs/decisions/2026-12-25-scope-and-build-rules.md)."
+
+  - id: semaphore-without-count
+    match: "^compile .*QSemaphore::QSemaphore\\(\\)"
+    example: "compile animation_stream_tests.cpp: no matching function for call to 'QSemaphore::QSemaphore()'"
+    cause: "GCC found no default constructor for semaphores inside a struct of the test. MSVC had accepted the same code."
+    lesson: "Give a QSemaphore its count, as in `QSemaphore gate{0}`. Code that MSVC accepts still needs one build with GCC before review."
+    fix: "The packet's branch gives the count."
+    fixed_in: 4b329256
+
+  - id: vexing-parse-qrectf
+    match: "^compile .*(QRectF\\(QPointF|request for member .* non-class type)"
+    example: "compile restart_report_ui_tests.cpp: request for member 'contains' in 'window', which is of non-class type 'const QRectF(QPointF (*)(), QSizeF)'"
+    cause: "`const QRectF window(QPointF(), size)` declares a function, not a rectangle."
+    lesson: "Initialise values with braces, as in `QRectF{QPointF{}, size}`."
+    fix: "Corrected on the packet's branch."
+
+  - id: machine-stopped
+    match: "^machine runner: The runner has received a shutdown signal"
+    example: "machine runner: The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled."
+    cause: "The window that ran the test runner was closed. No test failed."
+    lesson: "Check that the machine is up, then run the gate again; don't look for a fault in the code. The test machine runs its runner as a service, so no window can close it."
+    fix: "Gates move to the test machines (docs/CI-GATE-LINUX-VM.md)."
+
+  - id: modal-question-has-no-window
+    match: "GridUiTests::paneCommandsLockIndicatorAndDragCancellation:( .*modalOpen|$)"
+    example: "test GridUiTests::paneCommandsLockIndicatorAndDragCancellation: 'h.window->property(\"modalOpen\").toBool()' returned FALSE. ()"
+    cause: "A question inside a dialog that had never been opened has no window, so it didn't open. A fault in the app: the layout reset did nothing until Settings had been open."
+    lesson: "Test a command from a fresh start, with no dialog opened before. What is declared inside a dialog has no window until that dialog opens."
+    fix: "PR 103: the question takes the window of the dialog."
+    fixed_in: b13307af
+
+  - id: test-assumes-font-width
+    match: "DialogFrameUiTests::aDoubleClickNeverConfirms.*the buttons don't meet"
+    example: "test DialogFrameUiTests::aDoubleClickNeverConfirms: (reset viewing, double-click) '!common.isEmpty()' returned FALSE. (the buttons don't meet, so this shows nothing)"
+    cause: "The test needed two buttons to overlap, and with Linux's font widths they don't."
+    lesson: "Don't build a test on text widths of one system. Place the items yourself, or make the window fit what the test measures."
+    fix: "PR 103: the test no longer needs that overlap."
+    fixed_in: b13307af
+
+  - id: strip-jumps-while-dragged
+    match: "TabFileNameUiTests::aClickOnATabLands"
+    example: "test TabFileNameUiTests::aClickOnATabLands: 'strip->property(\"scrolled\").toBool()' returned FALSE. ()"
+    cause: "Every change of the viewer's state rebuilt the tabs and threw the strip back under the finger. It passed on Windows and failed on the slower Linux run."
+    lesson: "A failure on only one system is often a race in the app that speed hides. In a drag test, wait until the item has received the last position, and don't count frames."
+    fix: "PR 78: only another tab or number of tabs rebuilds the strip, and the place is kept."
+    fixed_in: e268f5f1
+
+  - id: names-and-widths-of-one-system
+    match: "TabFileNameUiTests::(unusualNamesShowAsWritten|twoTabsStayInViewBesideTheName)"
+    example: "test TabFileNameUiTests::unusualNamesShowAsWritten: '!folder.isEmpty() && !other.isEmpty()' returned FALSE. ()"
+    cause: "The test used names that Linux doesn't allow, and widths that hold two tabs only with Windows' fonts."
+    lesson: "Use file names that both systems allow (no slash; no characters that Windows forbids), and check that each test file was really created."
+    fix: "PR 78: other names and widths."
+    fixed_in: 125b0793
+
+  - id: tab-name-and-focus
+    match: "TabFileNameUiTests::(theNameStaysWhileTheTabsScroll|theFolderTreeNamesItsFolder)"
+    example: "test TabFileNameUiTests::theNameStaysWhileTheTabsScroll: 'inside(QString(\"tab-%1\").arg(other)) && !covered(other)' returned FALSE. (tab 2 active, keys on tab 0)"
+    cause: "The tab that had the keyboard was scrolled out of view beside the one that names the file. A fault in the app."
+    lesson: "When the active item and the focused item can differ, test both in view, also in the narrowest window."
+    fix: "PR 78."
+    fixed_in: 5d627d28
+
+  - id: labels-differ-from-menus
+    match: "ShortcutsHelpTests::(aPlusBetweenKeysSeparatesAndThePlusKeyIsOneCap|theSearchFindsTheNameTheIdAndTheKey)"
+    example: "test ShortcutsHelpTests::theSearchFindsTheNameTheIdAndTheKey: Compared lists have different sizes."
+    cause: "The shortcut sheet drew internal key names (Del) where the menus say Delete, so the search found nothing. A fault in the app."
+    lesson: "Text the user sees comes from the same function everywhere. Don't rebuild a label from internal names."
+    fix: "PR 94: the sheet uses the text of the menus."
+    fixed_in: c7a8eb12
+
+  - id: fresh-window-has-no-tabs
+    match: "CommandListUiTests::(tabAndEnterOpensATab|theScreenReaderHearsTheRowAndTheCount)"
+    example: "test CommandListUiTests::tabAndEnterOpensATab: Compared values are not the same"
+    cause: "The test expected one tab after the first new tab. A fresh window has an empty tab list, so there are two."
+    lesson: "Read the starting state in the test and compare with that, instead of a number from memory."
+    fix: "PR 93: the expectations follow the starting state."
+    fixed_in: 50d01eaa
+
+  - id: changed-while-read
+    match: "FSWatchTests::decodeRejectsSameTupleEditAfterAdmissionProbe"
+    example: "test FSWatchTests::decodeRejectsSameTupleEditAfterAdmissionProbe: 'response.value(\"error\").toString().contains(\"revision\")' returned FALSE. ()"
+    cause: "A new check reported a damaged file before the file's revision was compared, so a file that was changed while it was read counted as damaged. A fault in the app."
+    lesson: "A new early check in the decoder must keep the order: compare the revision first, then report what is wrong with the file. Run fs_watch when you change src/worker."
+    fix: "PR 75: the revision is compared before a failed decode is reported."
+    fixed_in: a7cb8933
+
+  - id: wrong-key-for-ticking
+    match: "B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt"
+    example: "test B1FollowupOpenedUiTests::choosingTheSelectedItemAgainTakesIt: (Space) Compared values are not the same"
+    cause: "The test pressed Space, which does nothing in the grid. Ctrl+Space ticks an item."
+    lesson: "Look a key up in the component's own key handler before a test presses it."
+    fix: "The test presses Ctrl+Space."
+
+  - id: crash-code-differs
+    match: "DiagnosticsTests::crashesAreRecorded"
+    example: "test DiagnosticsTests::crashesAreRecorded:"
+    cause: "Windows reports a stack overflow in a program without reserved stack as an access violation."
+    lesson: "Check an exact system error code only where the app decides it. Accept every code the system may give elsewhere."
+    fix: "The comparison program may end with either code."
+    fixed_in: 8f3525b2
+
+  - id: copy-race-with-failed-full-detail
+    match: "DecodeTierTests::aCopyThatNeverGetsFullDetailLeavesTheClipboard"
+    example: "test DecodeTierTests::aCopyThatNeverGetsFullDetailLeavesTheClipboard: (another photo) 'bench.viewer->copyImageBitmap()' returned FALSE. ()"
+    cause: "The scripted full decode failed at once, before the test had asked for the copy."
+    lesson: "Hold a scripted answer back until the test lets it go; don't hope that it comes late enough."
+    fix: "The test decides when the decode fails."
+    fixed_in: e6ba1bea
+
+  - id: counted-before-given-back
+    match: "DecodeClientTests::startFromTheDecodedHandlerLeavesNoWorker"
+    example: "test DecodeClientTests::startFromTheDecodedHandlerLeavesNoWorker:"
+    cause: "The test counted the running decoders just before the event loop had given the last one back."
+    lesson: "What ends through the event loop is waited for (QTRY_COMPARE_WITH_TIMEOUT), not compared at once."
+    fix: "The test waits for the count."
+
+  - id: watcher-found-the-file-first
+    match: "B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown"
+    example: "test B1FollowupOpenedUiTests::aPhotoNamedInAFolderJustEnteredIsShown: (only subfolders, a drop of a photo the grid lacks) Compared values are not the same"
+    cause: "The test needs a grid that doesn't know a new photo yet. A better watcher now finds the photo first."
+    lesson: "A test that needs something not to have happened yet holds it back itself."
+    fix: "PR 123: the test holds the grid's own listing back."

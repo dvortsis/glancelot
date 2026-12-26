@@ -41,6 +41,7 @@ jobs:
       - run: python3 scripts/ci/test_ctest_report.py
       - run: python3 scripts/ci/test_gate_scope.py
       - run: python3 scripts/ci/test_milestone_check.py
+      - run: python3 scripts/ci/test_red_runs.py
       - run: python3 scripts/ci/test_check_capabilities.py && python3 scripts/ci/check_capabilities.py
       # fuzz-smoke runs for pull requests that touch the metadata parser, its fuzz target, what builds them or this job.
       - id: fuzz
@@ -71,8 +72,10 @@ jobs:
             PR_TITLE="$(gh pr view "$PR" --json title --jq .title)"
             PR_BODY="$(gh pr view "$PR" --json body --jq .body)"
             export PR_LABELS PR_TITLE PR_BODY
+            # The checkout is GitHub's merge commit. Its first parent is the main it was merged into; the event may name an older one.
+            set -- --base HEAD^1
           fi
-          python3 scripts/ci/pr_guard.py
+          python3 scripts/ci/pr_guard.py "$@"
   core:
     needs: guard
     # A guard failure still builds, so a draft PR gets compile feedback; ci-ok fails on the guard either way.

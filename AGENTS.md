@@ -96,7 +96,14 @@ Branch protection on `main` enforces the first rule and the `ci-ok`, `fresh-revi
 
 - Launch the next ready slice whenever a slot is free, unless the lead records a reason. The only reasons are a file conflict with a running slice, the release branch, or the CI queue. Record it under `slot_holds` in `docs/WORK-QUEUE.yaml` with the slice and the reason, and remove it when the reason ends.
 - A slice with an unmet dependency is not ready, and needs no hold.
-- The lead keeps a one-hour recurring timer that checks all slots are busy if there is unblocked work, and fills or records any free slot. The timer lasts only for the lead's session and at most seven days, so set it again on resume or expiry. On a timer turn the app refuses to start a session, so launch a background subagent in its own worktree instead.
+- The lead keeps a recurring timer, every three hours (user decision, December 25, 2026), that checks all slots are busy if there is unblocked work, fills or records any free slot, and sorts the red runs (see "Red runs" below). Finished agents and test runs report by themselves in between. The timer lasts only for the lead's session and at most seven days, so set it again on resume or expiry. On a timer turn the app refuses to start a session, so launch a background subagent in its own worktree instead.
+
+**Red runs (user decision, December 25, 2026)**
+
+- `python scripts/ci/red_runs.py` compares each red run with the known causes in `docs/RED-RUNS.yaml`. The lead runs it on every timer turn, adds `--log` with the test machine's logs, and traces each NEW cause in its log.
+- Each traced cause goes on the list with its fix and one lesson: what to do differently. Where a check, a test or a rule can enforce the lesson, the lead adds that too. CAME BACK means that the fix or the lesson wasn't enough: look again, and change it.
+- A cause with a security or data-loss side stays off the public list until its fix is on `main`.
+- Read `python scripts/ci/red_runs.py --lessons` before writing or changing a test. The lead puts it in the brief of every implementer and fixer. A handoff names each failure of its own that isn't on the list, with cause and lesson, and the lead adds it.
 
 **Shared files**
 
