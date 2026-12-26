@@ -25,6 +25,6 @@ if(BUILD_TESTING)
   add_dependencies(rating_badge_ui_tests glancelot-decoder)
   add_test(NAME rating_badge_ui COMMAND rating_badge_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/rating_badge_ui-results.txt,txt" -o -,txt)
   set_tests_properties(rating_badge_ui PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 120)
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
   glancelot_test_labels(rating_badge_ui LABELS ui process)
 endif()
