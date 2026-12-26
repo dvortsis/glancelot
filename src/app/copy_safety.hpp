@@ -78,7 +78,16 @@ void makeReadOnly(const QString& path);
 inline std::atomic<int> patienceMs{2000};
 
 // How much of a large file is written before its first flush. Tests lower it before a transfer starts.
-inline std::atomic<qint64> firstFlushBytes{8 << 20};
+inline std::atomic<qint64> firstFlushBytes{4 << 20};
+// How much to write before the next flush, when writing and flushing the last `written` bytes took `ms`: about half a second's worth, since
+// Cancel waits for a flush that is running. It grows slowly and has a limit, because a drive can take in the first part of a file much
+// faster than the rest.
+inline qint64 nextFlushBytes(qint64 written, qint64 ms, qint64 last) {
+    constexpr qint64 least = 1 << 20, most = 32 << 20;
+    const qint64 halfASecond = written * 500 / (ms > 0 ? ms : 1);
+    const qint64 wanted = halfASecond < 2 * last ? halfASecond : 2 * last;
+    return wanted < least ? least : wanted > most ? most : wanted;
+}
 
 // Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
 bool createNewFolder(const QString& path);
