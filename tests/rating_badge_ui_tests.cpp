@@ -53,14 +53,14 @@ QQuickItem* within(QQuickItem* parent, const QString& name) {
 QList<QQuickItem*> onScreen(Harness& h) { QList<QQuickItem*> all; auto* grid = view(h); for (auto* cell : tiles(h)) if (place(grid).intersects(place(cell))) all << cell; return all; }
 QQuickItem* tile(Harness& h, const QString& path) { for (auto* cell : tiles(h)) if (cell->property("path").toString() == path) return cell; return nullptr; }
 QQuickItem* badge(QQuickItem* cell) { return cell ? within(cell, "gridRatingBadge") : nullptr; }
-// What a tile shows: 1 to 5 from the drawn number, -1 for the cross, 0 for no badge, and -99 where the parts disagree.
+// What a tile shows: 1 to 5 from the drawn number, -1 for the cross, 0 for no badge, and -99 where the parts disagree or the badge says nothing.
 int shown(QQuickItem* cell) {
     auto* mark = badge(cell);
     if (!mark) return 0;
     auto* number = within(mark, "gridRatingNumber");
     if (!mark->isVisible() || !number) return -99;
     const int value = number->isVisible() ? number->property("text").toInt() : -1;
-    return value == mark->property("rating").toInt() ? value : -99;
+    return value && value == mark->property("rating").toInt() ? value : -99;
 }
 QString spoken(QObject* item) { auto* face = QAccessible::queryAccessibleInterface(item); return face ? face->text(QAccessible::Name) : QString(); }
 QByteArray rated(int rating) { Exif exif; exif.rating = rating; return jpeg(QSize(40, 30), exifSegment(exif)); }
@@ -181,8 +181,8 @@ private slots:
             grid->setProperty("contentY", grid->property("originY").toReal() + bottom * step / 100); QCoreApplication::processEvents(); h.window->grabWindow();
             for (auto* cell : tiles(h)) seen << cell->property("path").toString();
         }
-        QCOMPARE(seen.size(), 400); QVERIFY(unread(399));
-        QCOMPARE(gate.reads(), 0);
+        QCOMPARE(seen.size(), 400);
+        QCOMPARE(gate.reads(), 0); QVERIFY(unread(399)); // nothing read, and nothing asked for
         // The same scrolled place gets its ratings as soon as the view asks.
         timer->setProperty("interval", 1);
         QTRY_COMPARE_WITH_TIMEOUT(shown(tile(h, dir.filePath(Shelf::name(399)))), 5, kWait);
@@ -218,8 +218,17 @@ private slots:
             grid->setProperty("contentY", grid->property("originY").toReal() + bottom * step / 40); QCoreApplication::processEvents();
             QCOMPARE(wrong(), QString()); QVERIFY(stray() >= 0);
         }
-        // A new order puts another photo under a tile that stays.
-        const QPointer<QQuickItem> first = tile(h, h.fileGrid.pathAt(0)); QVERIFY(first);
+        // One rating follows another without being unknown in between: the same badge shows the new one.
+        const QPointer<QQuickItem> kept = badge(tile(h, dir.filePath(Shelf::name(2)))); QVERIFY(kept);
+        for (const int value : {5, -1, 3, 2}) {
+            glancelot::MetaKeys keys; keys.state = glancelot::MetaState::Ready; keys.rating = std::int8_t(value);
+            glancelot::MetadataKeyCache::instance().store(directory_scan::keyFor(dir.filePath(Shelf::name(2))), 2, 2, keys);
+            const auto row = h.fileGrid.index(h.fileGrid.rowOf(dir.filePath(Shelf::name(2)))); emit h.fileGrid.dataChanged(row, row, {DirectoryEntryModel::RatingRole});
+            auto* cell = tile(h, dir.filePath(Shelf::name(2)));
+            QCOMPARE(shown(cell), value); QCOMPARE(badge(cell), kept.data());
+            QVERIFY2(spoken(cell).contains(value < 0 ? QString("Rejected") : QString("Rated %1 of 5").arg(value)), qPrintable(spoken(cell)));
+        }
+        // A new order, and fewer photos.
         h.viewer.setSortKey("size"); h.viewer.setSortDescending(true);
         QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.pathAt(0), dir.filePath(Shelf::name(1999)), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(wrong(), QString(), kWait);

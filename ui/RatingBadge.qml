@@ -34,7 +34,7 @@ Rectangle {
             anchors.centerIn: parent
             scale: badge.glyph / 16
             preferredRendererType: Shape.GeometryRenderer // the curve renderer ignores the view's clip (Qt 6.8.3)
-            ShapePath { // filled without a stroke, which would be more to make for each tile
+            ShapePath { // a solid mark: filled, without a stroke
                 strokeWidth: -1
                 fillColor: badge.rejected ? Theme.danger : Theme.text
                 fillRule: ShapePath.OddEvenFill // the cross is a hole in the flag
