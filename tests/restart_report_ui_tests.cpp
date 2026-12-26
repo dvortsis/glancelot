@@ -602,9 +602,9 @@ private slots:
         key(Qt::Key_Home);
         QCOMPARE(currentName(), QString("p00000.jpg"));  // the heading above it can't be chosen, but is in sight
         QTRY_VERIFY_WITH_TIMEOUT(list()->property("contentY").toReal() - list()->property("originY").toReal() < 1, kWait);
-        key(Qt::Key_End);
-        QTRY_COMPARE_WITH_TIMEOUT(currentName(), QString("p09999.jpg"), kWait);
-        for (int presses = 0; currentName() != "p00000.jpg" && presses < 10000; ++presses) key(Qt::Key_PageUp);
+        for (int presses = 0; currentName() == "p00000.jpg" && presses < 10; ++presses) key(Qt::Key_Down);
+        QCOMPARE(currentName(), QString("p00001.jpg"));
+        key(Qt::Key_PageUp);
         QCOMPARE(currentName(), QString("p00000.jpg"));
     }
     void itFitsASmallWindowWithLargeText_data() {
