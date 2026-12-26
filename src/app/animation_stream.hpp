@@ -33,7 +33,7 @@ struct AnimationTestHooks {
     static inline std::atomic<int> patience{1000};         // ms, for a read to end before its thread is left behind
     static inline std::atomic<qint64> mostHeld{0};         // in place of AnimationThread::kMostHeld, if not 0
     static inline std::atomic<qint64> looked{0};           // how often a picture was looked up or dropped
-    static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting
+    static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting; -2: a file was opened
 };
 
 // What the pictures of one animation may take, in bytes.
@@ -105,7 +105,7 @@ protected:
     qint64 readData(char* data, qint64 most) override {
         qint64 count = -1;
         if (!m_stop && (m_file.isOpen() || openFile()) && m_file.seek(m_position)) count = m_file.read(data, most);
-        if (count < 0 || (count == 0 && most > 0 && m_position < size())) {
+        if (count < 0 || (count < most && m_position + count < size())) { // also a part, if the file has become shorter
             m_failed = true;
             return -1;
         }
@@ -569,6 +569,7 @@ private:
         int count = 0;
         bool pages = false;
         if (several) {
+            if (AnimationTestHooks::beforeRead) AnimationTestHooks::beforeRead(-2);
             const QByteArray format = m_reading->reader.format();
             pages = format == "tiff";
             if (format == "gif") { // the whole number comes later
@@ -579,6 +580,7 @@ private:
                 several = count > 1;
                 counted = true;
             }
+            if (m_reading->file.failed()) several = false; // the number can be too small
         }
         const AnimationMemory memory = animationMemory();
         QMutexLocker lock(&m_mutex);

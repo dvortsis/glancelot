@@ -186,7 +186,12 @@ struct Reads {
     static inline std::atomic<bool> held{false}, countHeld{false};
     static inline QSemaphore permits{0};
     static inline std::atomic<int> all{0}, now{0}, together{0}, onInterface{0}, last{-1};
+    static inline std::function<void()> opened; // a file, before its pictures are counted
     static void before(int number) {
+        if (number == -2) {
+            if (opened) opened();
+            return;
+        }
         if (++now > 1) ++together;
         if (QThread::currentThread() == QCoreApplication::instance()->thread()) ++onInterface;
         Stall::before(number);
@@ -280,7 +285,9 @@ private slots:
     void fileCanBeReplaced_data();
     void fileCanBeReplaced();
     void errorInTheMiddle();
+    void shorterWhileOpen();
     void errorWhileCounting();
+    void errorWhileCountingPages();
     void playsOnAfterAnError();
     void readsEndEarly();
     void countsLikeTheReader();
@@ -313,6 +320,7 @@ void AnimationStreamTests::cleanup() {
     QCOMPARE(int(Reads::onInterface), 0);
     QCOMPARE(int(Reads::together), 0);
     Stall::back.release(Stall::stuck); // after a failure
+    Reads::opened = nullptr;
 }
 
 QString AnimationStreamTests::write(const QString& name, const QByteArray& bytes) {
@@ -1135,6 +1143,24 @@ void AnimationStreamTests::errorInTheMiddle() {
     QVERIFY(file.failed());
 }
 
+// A read that gets only a part of what the file had is an error, too. At the end, it is right to get less than was asked for.
+void AnimationStreamTests::shorterWhileOpen() {
+    const QByteArray bytes = gif(18, kLargeCell / 4, true);
+    const QString path = write("shorter.gif", bytes);
+    const qsizetype half = bytes.size() / 2;
+    std::atomic<bool> stop{false};
+    detail::AnimationFile file(path, stop);
+    std::optional<detail::AnimationFile::Identity> identity;
+    QVERIFY(file.start(identity));
+    QVERIFY(file.seek(half));
+    QCOMPARE(file.read(2 * half), bytes.sliced(half));
+    QVERIFY(!file.failed());
+    QVERIFY(QFile::resize(path, half));
+    QVERIFY(file.seek(half - 1000));
+    QVERIFY(file.read(half).isEmpty());
+    QVERIFY(file.failed());
+}
+
 // The file is short for a moment, while the second picture is passed over in parts. The number is right all the same.
 void AnimationStreamTests::errorWhileCounting() {
     constexpr int count = 6;
@@ -1165,6 +1191,20 @@ void AnimationStreamTests::errorWhileCounting() {
     UNTIL(controller.frameCount() > 0);
     QCOMPARE(controller.frameCount(), count);
     UNTIL(shows(controller, 1));
+}
+
+// Fewer pages than the file has would be wrong for as long as it is open. So it stays the photo that the decoder shows.
+void AnimationStreamTests::errorWhileCountingPages() {
+    const QByteArray bytes = tiff(kPictures);
+    const QString path = write("short.tif", bytes);
+    std::atomic<bool> cut{false};
+    Reads::opened = [&cut, path, half = bytes.size() / 2] { cut = QFile::resize(path, half); };
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(path, 1);
+    UNTIL(loaded.count() == 1);
+    QVERIFY(cut);
+    QVERIFY(!controller.isActive() && controller.frameCount() == 0);
 }
 
 // The file is away for a moment. Playback stops, and then goes on with the next picture.
