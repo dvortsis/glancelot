@@ -24,8 +24,10 @@
 #include "../app/hdr_color_range.hpp"
 #include "../app/image_formats.hpp"
 #include "../app/transfer_segment.hpp"
+#include "animation_reader.hpp"
 #include "decode_protocol.hpp"
 #include "picture_count.hpp"
+#include "srgb_pixels.hpp"
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <fcntl.h>
@@ -377,10 +379,7 @@ int decodePhoto(const PhotoRequest& requested) {
         const QFileInfo after(path);
         if (!after.exists() || after.size() != initialSize || after.lastModified() != initialModified) return fail("File changed while decoding; retry when the writer finishes.");
     }
-    const bool tagged = image.colorSpace().isValid();
-    if (!tagged) image.setColorSpace(QColorSpace::SRgb);
-    glancelot::detail::keepHdrColorsInRange(image);
-    image.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
+    const bool tagged = glancelot::detail::toSrgb(image);
     if (image.isNull() || image.format() != QImage::Format_RGBA8888) return failDecode(path, initialRevision, "Cannot convert source pixels to the SDR working format.");
     if (scales && target != stored) {
         const QSizeF excess = scaledExcess(stored, target);
@@ -403,6 +402,23 @@ int decodePhoto(const PhotoRequest& requested) {
     if (!std::fgets(request, sizeof(request), stdin)) return 1;
     return 0;
 }
+
+// The pictures of one animation, or the pages of one document, for as long as the viewer has it open (animation_reader.hpp).
+// Each request is a line, and each answer one with the id of its request. The end of stdin ends the process.
+int animationServer(const QString& path) {
+    QImageReader::setAllocationLimit(256);
+    glancelot::detail::AnimationReader reader(path);
+    char line[4096]{};
+    while (std::fgets(line, sizeof(line), stdin)) {
+        QJsonParseError parseError;
+        const auto request = QJsonDocument::fromJson(QByteArray(line), &parseError).object();
+        if (parseError.error != QJsonParseError::NoError) return fail("Invalid animation request.");
+        QJsonObject answer = reader.answer(request);
+        answer["id"] = request.value("id");
+        reply(std::move(answer));
+    }
+    return 0;
+}
 }
 
 int main(int argc, char** argv) {
@@ -414,6 +430,10 @@ int main(int argc, char** argv) {
         if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
         reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});
         return 0;
+    }
+    if (app.arguments().size() >= 2 && app.arguments().at(1) == "--animation") {
+        if (app.arguments().size() != 3 || !QDir::isAbsolutePath(app.arguments().at(2))) return fail("Expected an absolute source path.");
+        return animationServer(app.arguments().at(2));
     }
     const auto request = photoRequest(app.arguments().mid(1));
     if (!request) return fail("Expected one image path.");

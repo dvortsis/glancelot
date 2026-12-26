@@ -2,6 +2,7 @@
 #include "animation_stream.hpp"
 #include <QElapsedTimer>
 #include <QTimer>
+#include <QVariant>
 #include <algorithm>
 #include <optional>
 
@@ -9,6 +10,7 @@ namespace glancelot {
 
 using detail::AnimationLeftovers;
 using detail::AnimationPicture;
+using detail::AnimationProblem;
 using detail::AnimationStream;
 using detail::AnimationThread;
 
@@ -55,6 +57,15 @@ struct AnimationController::Private {
     QTimer patience;
     Passed awaited, last;
 
+    // Why the wanted picture can't be shown: "file" or "decoder" (AnimationProblem), in a dynamic property until the header
+    // has one. activeChanged says that it is there, or gone again.
+    static constexpr const char* kProblem = "problem";
+    void report(AnimationProblem problem) {
+        if (problem == AnimationProblem::None && !q->property(kProblem).isValid()) return;
+        q->setProperty(kProblem, problem == AnimationProblem::None ? QVariant() : QVariant(QString::fromLatin1(problem == AnimationProblem::File ? "file" : "decoder")));
+        emit q->activeChanged();
+    }
+
     Private(AnimationController* parent) : q(parent) {
         clock.start();
         playbackTimer.setTimerType(Qt::PreciseTimer);
@@ -88,6 +99,7 @@ struct AnimationController::Private {
         playbackTimer.stop();
         wanted.reset();
         begun = started = loadedSent = false;
+        q->setProperty(kProblem, QVariant());
         if (!stream) return;
         last = stream->cancel();
         stream.reset();
@@ -142,6 +154,7 @@ struct AnimationController::Private {
             const bool tell = !loadedSent;
             const quint64 generation = token;
             q->clear();
+            if (serial == mine + 1) report(state.problem); // no other file since
             if (tell) emit q->loaded(generation);
             return;
         }
@@ -157,7 +170,10 @@ struct AnimationController::Private {
         if (mine != serial) return;
         if (!started && state.ready && !playbackTimer.isActive()) showNext();
         if (mine != serial) return;
-        if (state.broken && wanted) giveUp();
+        if (state.broken && wanted) {
+            giveUp();
+            if (mine == serial) report(state.problem);
+        }
         if (mine != serial || !state.settled || loadedSent) return;
         loadedSent = true;
         emit q->loaded(token);
@@ -249,6 +265,7 @@ struct AnimationController::Private {
         updateFrameLabel();
         if (mine == serial) emit q->currentFrameChanged();
         if (mine == serial) emit q->frameImageChanged();
+        if (mine == serial) report(AnimationProblem::None);
     }
 };
 

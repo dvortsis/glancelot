@@ -169,6 +169,7 @@ struct ViewerController::Private {
     QString shownToken;
     QString shownContents;               // contentsOf() for the photo on screen
     int shownPictures{};                  // in its file: 1, or 2 for two or more; 0: not known
+    QString animationStatus;              // what the status said about pictures that can't be shown
     QSet<QString> singles;                // contentsOf() of files that have one picture
     quint64 shownGeneration{};
     quint64 shownRevision{};              // changes whenever the pixels may show other contents of the file
@@ -576,6 +577,7 @@ struct ViewerController::Private {
         QObject::connect(&displayManager,&glancelot::DisplayManager::referenceChanged,q,[this]{heldChanged();});
         QObject::connect(&displayManager,&glancelot::DisplayManager::presentationModeChanged,q,[this]{heldChanged();});
         QObject::connect(&displayManager,&glancelot::DisplayManager::presentationActiveChanged,q,[this]{heldChanged();});
+        QObject::connect(&animationController,&glancelot::AnimationController::activeChanged,q,[this]{animationProblemChanged();});
         displayManager.setOutputBindingProvider([this](const QString& id) { return q->bindingFor(id); });
         QObject::connect(&displayManager, &glancelot::DisplayManager::presentationModeChanged, q, [this](glancelot::PresentationMode) {
             emit q->presentationChanged();
@@ -658,6 +660,20 @@ struct ViewerController::Private {
     }
     static glancelot::detail::DecodeFacts facts(const glancelot::detail::DecodeClient::Result& result) {
         return {result.sourceSize,{{"tagged",result.message.value("tagged").toBool()},{"description",result.message.value("color").toString()}}};
+    }
+    // An animation or a document can't show the next picture. The one on screen stays, and the status says why.
+    void animationProblemChanged() {
+        const auto problem=animationController.property("problem").toString();
+        const auto said=std::exchange(animationStatus,{});
+        if(!problem.isEmpty()) {
+            if(!animationController.isActive()&&shownPictures!=2)return; // nobody said that there are others
+            animationStatus=status=problem=="file"
+                ? QCoreApplication::translate("Status","The other pictures in this file can't be read. It may have changed, or its drive may be disconnected. Open it again.")
+                : QCoreApplication::translate("Status","The other pictures in this file can't be shown, because the decoder stopped. The file may be damaged. Try another copy of the file.");
+        }
+        else if(animationController.isActive()&&!said.isEmpty()&&status==said)status=firstTierStatus; // they go on
+        else return;
+        emit q->stateChanged();
     }
     // The contents of files that have one picture, for photos that come from the cache: no decoder looks at those again.
     void notePictures(const QString& contents,int pictures) {

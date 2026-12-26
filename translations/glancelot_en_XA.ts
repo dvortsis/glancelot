@@ -2925,6 +2925,14 @@
         <translation>[thé phõtõ îs tõõ làrgé tõ bé shõwñ îñ fûll détàîl.]</translation>
     </message>
     <message>
+        <source>The other pictures in this file can&apos;t be read. It may have changed, or its drive may be disconnected. Open it again.</source>
+        <translation>[Thé õthér pîçtûrés îñ thîs fîlé çàñ&apos;t bé réàd. Ît màý hàvé çhàñgéd, õr îts drîvé màý bé dîsçõññéçtéd. Õpéñ ît àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The other pictures in this file can&apos;t be shown, because the decoder stopped. The file may be damaged. Try another copy of the file.</source>
+        <translation>[Thé õthér pîçtûrés îñ thîs fîlé çàñ&apos;t bé shõwñ, béçàûsé thé déçõdér stõppéd. Thé fîlé màý bé dàmàgéd. Trý àñõthér çõpý õf thé fîlé.]</translation>
+    </message>
+    <message>
         <source>there isn&apos;t enough free memory for full detail.</source>
         <translation>[théré îsñ&apos;t éñõûgh fréé mémõrý fõr fûll détàîl.]</translation>
     </message>

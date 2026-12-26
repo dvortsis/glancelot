@@ -998,6 +998,21 @@ private slots:
         }
     }
 
+    // The decoder process of the animation can't run. The photo stays, and the status of this photo alone says it.
+    void picturesThatCantBeReadAreSaid() {
+        using Hooks=glancelot::detail::AnimationTestHooks;
+        const auto restore=qScopeGuard([]{Hooks::program.clear();});
+        Bench bench;
+        QVERIFY(bench.start({{"width",64},{"height",48},{"files",QJsonObject{{"a.jpg",QJsonObject{{"pictures",2}}}}}}));
+        Hooks::program=bench.control.filePath("missing");
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.viewer->status().startsWith("The other pictures in this file can't be shown"),kDeadline);
+        QVERIFY(bench.shows("a.jpg")&&!bench.viewer->image().isNull());
+        bench.viewer->open(bench.path("b.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
+        QVERIFY2(!bench.viewer->status().contains("other pictures"),qPrintable(bench.viewer->status()));
+    }
+
     void aPhotoTooSmallToPayIsDecodedOnce() {
         Bench bench;QVERIFY(bench.start({{"width",1200},{"height",900},{"scales",true}}));
         bench.viewer->open(bench.path("a.jpg"));

@@ -351,7 +351,7 @@ void GifClearPixelsTests::playedFrames() {
         for (int frame = 0; frame < gif.frames.size(); ++frame) {
             controller.jumpToFrame(frame);
             QCOMPARE(controller.currentDelayMs(), 200);
-            QCOMPARE(controller.frameImage().format(), expected[frame].format());
+            QCOMPARE(controller.frameImage().format(), QImage::Format_RGBA8888);
             QCOMPARE(difference(controller.frameImage(), expected[frame]), QString());
         }
     }
