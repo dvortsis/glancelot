@@ -12,12 +12,14 @@
 - **Exact base:** `5e8a6b330a8d8491d828dde03177e2bcf7ac0801` (`claude/animation-stream`, PR 118)
 - **Code tip:** the commit of this handoff
 
+**The row isn't fully met.** `src/app/metadata_parser.cpp` still constructs an image reader in the viewer process, and the search for read calls under `src/app` still finds shared helpers. Both need a grant: see questions 1 and 2.
+
 ## What changed
 
 ### Part 1: photos
 
 - **The probe says whether a file has one picture or several.** The viewer opens an animation only for several, or if it doesn't know. It remembers files with one picture, so a photo from the cache doesn't start another process either.
-- **A photo over 64 megapixels shows its scaled picture,** and the status says "Scaled preview: the photo is too large to be shown in full detail." No decoder is started for the full one. This works for JPEG, up to 268 megapixels, or 134 if the codec has to keep the whole file (progressive, for example). Other formats have no scaled decode, so their limit stays.
+- **A photo over 256 MiB of pixels (67 megapixels) shows its scaled picture,** and the status says "Scaled preview: the photo is too large to be shown in full detail." No decoder is started for the full one. This works for JPEG, up to 268 megapixels, or 134 if the codec has to keep the whole file (progressive, for example). Other formats have no scaled decode, so their limit stays.
 - **A damaged file is reported as damaged,** by its first bytes. Only unknown content gets the list of supported formats.
 - Photos with a side over 32,768 pixels are refused with that reason.
 
@@ -27,7 +29,7 @@
 - **Pixels come through shared memory,** as for photos. One segment serves the whole animation. The process writes sRGB pixels straight into it, and the viewer copies each picture out once. Pictures that are only passed on the way to a later one aren't transferred.
 - **Everything else of ANIMATION-STREAM stays:** which pictures are kept, the limits of memory, when playback starts, the pause while unseen, and the counter. The thread that read the file now waits for the process.
 - **Frames and pages are converted to sRGB** by the same function as photos, `toSrgb` in `src/worker/srgb_pixels.hpp`, with `keepHdrColorsInRange`.
-- **If the process stops, hangs or gives a wrong answer,** the picture and counter stay, playback pauses, and the status says why. Play or a step tries again.
+- **If the process stops, hangs or gives a wrong answer,** the pictures before it are still played. When playback comes to the missing one, it is tried once more with a new process. If that fails too, the picture and counter stay, playback pauses, and the status says why. Play or a step tries again.
 
 ## Limits of the animation process
 
@@ -47,7 +49,7 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 - **Shared memory, not a pipe,** because a pipe copies each picture at least twice more.
 - **One request at a time.** The viewer already reads ahead, so a queue in the process would only add memory.
 - **The probe says "one" or "several".** The exact count of a long file comes while the first pictures are already shown.
-- **After a crash or a timeout only the user starts another try.** A process that ended while it had nothing to do is replaced without a message.
+- **After a crash or a timeout, playback tries once more by itself** when it comes to the missing picture, as ANIMATION-STREAM does after a read error. After that only the user starts another try. With a process that hangs twice, the message can take 30 seconds. The window stays usable meanwhile. A process that ended while it had nothing to do is replaced without a message.
 - **Animations take no place in the I/O scheduler,** as before. Holding one for the life of an animation would block other work.
 - **The limits of 268 and 134 megapixels are estimates** of what the JPEG codec holds. They need a measurement.
 - **The controller reports a problem in the dynamic property `problem`** ("file" or "decoder"), because its header is a shared file.
@@ -96,7 +98,8 @@ None of these changes has been tried yet.
 | "a line without end" | Drop the check of `kMaxControlBytes` (the row then ends with the deadline, so compare its time) |
 | "wants too much memory" | Drop the check against `kMaxPictureBytes` |
 | "stops when it is opened" | Don't report the problem in the branch for stills |
-| All rows: one process, then two | Start again after a failure without the user; or don't clear `m_broken` in `focus()` |
+| All rows: two processes, then three | Start again after the second failure without the user; or don't clear `m_broken` in `focus()` |
+| `fileCanBeReplaced`: no process is left | Don't call `close()` in `stopReading()` |
 | All rows: nothing said about the next file | Don't clear the property in `dropStream()` |
 | `processThatEndsWhileIdle` | Treat a failed `release()` as a broken file |
 | `noDecoder` | Report nothing when the program can't start |
@@ -120,7 +123,7 @@ Build targets: `glancelot-decoder`, `glancelot`, and the test programs of these 
 - First: `decode_tier`, `decode_client`, `animation`, `animation_stream`, `animation_visibility_ui`, `gif_clear_pixels`, `failed_open_ui`
 - Then: `format`, `format_fixtures`, `format_gaps`, `reader_limits`, `command_routing`, `cache`, `io_scheduler`, `fs_watch`, and the translation coverage test
 
-`animation_stream` has a limit of 240 seconds in CTest. `largestPictures` reads 64 pictures of 256 MiB and needs about 2 GB of free memory. Look at its time first.
+`animation_stream` has a limit of 240 seconds in CTest. `largestPictures` reads 64 pictures of 256 MiB and needs about 2 GB of free memory. Look at its time first. It expects 256 MiB and 1 KB, with a limit of 256 MiB: one picture is always kept, and each counts 1 KB more than its pixels.
 
 ## Grant check
 

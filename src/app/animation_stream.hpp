@@ -690,10 +690,11 @@ private:
         AnimationTestHooks::keptBytes -= freed;
     }
     void stopReading() {
-        m_open = false;
+        const AnimationProblem problem = m_decoder.problem();
+        close(); // else the process could keep the file open
         QMutexLocker lock(&m_mutex);
         (m_begun ? m_broken : m_still) = true;
-        m_problem = m_decoder.problem();
+        m_problem = problem;
     }
     // The file has fewer pictures than its headers say, or the number wasn't known yet.
     void endAt(int number) {

@@ -1187,6 +1187,7 @@ void AnimationStreamTests::fileCanBeReplaced() {
     QVERIFY(shows(controller, 30));
     controller.play(); // as far as there are pictures of the old file
     UNTIL(!controller.isPlaying());
+    UNTIL(int(AnimationTestHooks::processes) == 0); // nothing keeps a file open that can't be read
     QVERIFY2(controller.currentFrame() >= 30 && controller.currentFrame() < 50 && shows(controller, controller.currentFrame()), qPrintable(QString::number(controller.currentFrame())));
     QCOMPARE(controller.frameImage().size(), QSize(40, 10));
     QCOMPARE(controller.frameCount(), kPictures); // the end of reading isn't the end of the animation
@@ -1315,26 +1316,27 @@ void AnimationStreamTests::decoderFails_data() {
     QTest::newRow("stops when it is opened") << 0;
 }
 
-// The pictures before it are played, then playback stops and the controller says why. Only the user starts another try.
+// The pictures before it are played. When playback comes to the missing one, it is tried once more. Then playback stops, and
+// the controller says why. After that only the user starts another try.
 void AnimationStreamTests::decoderFails() {
     QFETCH(int, shown);
     AnimationTestHooks::program = QCoreApplication::applicationFilePath();
     AnimationTestHooks::arguments = {"--fake-decoder", QTest::currentDataTag()};
-    AnimationTestHooks::deadline = 3000; // only two of the rows wait for it, twice
+    AnimationTestHooks::deadline = 3000; // only two of the rows wait for it, three times
     AnimationController controller;
     QSignalSpy loaded(&controller, &AnimationController::loaded);
     const auto problem = [&] { return controller.property("problem").toString(); };
     controller.load(m_files["gif"], 1);
     UNTIL(problem() == "decoder");
     UNTIL(loaded.count() == 1);
-    QCOMPARE(int(AnimationTestHooks::started), 1);
+    QCOMPARE(int(AnimationTestHooks::started), shown ? 2 : 1);
     QCOMPARE(int(AnimationTestHooks::processes), 0);
     QCOMPARE(controller.isActive(), shown > 0);
     QVERIFY(!controller.isPlaying());
     if (shown) {
         QVERIFY(shows(controller, shown - 1));
         controller.play();
-        UNTIL(!controller.isPlaying() && int(AnimationTestHooks::started) == 2);
+        UNTIL(!controller.isPlaying() && int(AnimationTestHooks::started) == 3);
         UNTIL(int(AnimationTestHooks::processes) == 0);
         QVERIFY(shows(controller, shown - 1));
         QCOMPARE(problem(), QString("decoder"));
