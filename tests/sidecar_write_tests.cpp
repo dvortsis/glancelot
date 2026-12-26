@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QProcess>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <atomic>
 #include <csignal>
 #include <cstdio>
@@ -525,6 +526,42 @@ private slots:
         const auto report = rig.journal->reconcile();
         QCOMPARE(report.operations.size(), 1u);
         QCOMPARE(report.operations[0].resolvedDone, 1u);
+    }
+
+    void ratingsLeaveTheRestOfTheHistory() {
+        Rig rig;
+        rig.install();
+        const auto finished = [&](Kind kind) -> quint64 {
+            OperationHeader header;
+            header.kind = kind; header.itemCount = 1;
+            const auto operation = rig.journal->begin(header, nullptr);
+            return operation && operation->setState(State::Completed).code == Code::Ok ? operation->id().value : 0;
+        };
+        const auto has = [&](quint64 id) { const auto all = recordsOf(*rig.journal); return std::any_of(all.begin(), all.end(), [id](const Recorded& r) { return r.summary.id.value == id; }); };
+        const auto ratings = [&] { const auto all = recordsOf(*rig.journal); return int(std::count_if(all.begin(), all.end(), [](const Recorded& r) { return r.summary.header.kind == Kind::SidecarWrite; })); };
+        const quint64 deletion = finished(Kind::Trash);
+        QVERIFY(deletion != 0);
+        const qint64 then = QDateTime::currentMSecsSinceEpoch();                // so that the deletion is the oldest for certain
+        QTRY_VERIFY_WITH_TIMEOUT(QDateTime::currentMSecsSinceEpoch() > then, 10000);
+        for (int i = 0; i < kMaxRetainedOperations + 5; ++i) QVERIFY(finished(Kind::SidecarWrite) != 0);
+        Client client;
+        QCOMPARE(client.write({rig.photo("IMG.CR2")}, stars(3)).written, 1);
+        QVERIFY(has(deletion));
+        QCOMPARE(ratings(), kMaxRetainedOperations + 6);
+        // They have a limit, too.
+        journal::detail::limits().retained = 2;
+        QVERIFY(finished(Kind::SidecarWrite) != 0);
+        QVERIFY(has(deletion));
+        QCOMPARE(ratings(), 2 * journal::detail::kSidecarWritesPerOther + 1);   // it prunes before it adds one
+        // When the space runs out, the oldest rating goes and not the older deletion.
+        journal::detail::limits().retained = kMaxRetainedOperations;
+        qint64 used = 0;
+        const QFileInfoList files = QDir(rig.journalDir()).entryInfoList({"op-*.gjl", "pre-*.bin"}, QDir::Files);
+        for (const QFileInfo& file : files) used += file.size();
+        journal::detail::limits().journalBytes = used + 4096 + 900 - 1;         // one byte less than a record for one item asks for
+        QVERIFY(finished(Kind::SidecarWrite) != 0);
+        QVERIFY(has(deletion));
+        QCOMPARE(ratings(), 2 * journal::detail::kSidecarWritesPerOther + 1);
     }
 
     // ---- save conflicts ----
