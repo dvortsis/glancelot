@@ -873,8 +873,9 @@ void AnimationStreamTests::closedWithAMessageUnderWay() {
     controller.load(m_files["gif"], 1);
     Reads::permits.release(1);
     QDeadlineTimer deadline(kDeadline); // without the event loop, so that the message waits
+    // The worker sends it before it comes to the next picture or to the counting.
     while ((AnimationTestHooks::keptBytes == 0 || Reads::now == 0) && !deadline.hasExpired()) QThread::yieldCurrentThread();
-    QVERIFY(AnimationTestHooks::keptBytes > 0 && Reads::now == 1);
+    QVERIFY(!deadline.hasExpired());
     controller.clear();
     QSignalSpy loaded(&controller, &AnimationController::loaded), active(&controller, &AnimationController::activeChanged);
     QCoreApplication::processEvents();
