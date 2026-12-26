@@ -370,7 +370,8 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
         // The lock comes first, so no other process ever sees an operation file without an owner.
         const bool owned = p.lock->acquire(0);
         const bool created = owned && p.log.create(core.operationPath(p.id));
-        const Status why = created ? p.log.append(headerLine(p.id, header, now())) : Status{Code::Unwritable, QStringLiteral("the operation's record can't be created")};
+        Status why = created ? p.log.append(headerLine(p.id, header, now())) : Status{Code::Unwritable, QStringLiteral("the operation's record can't be created")};
+        if (why.code == Code::Ok && syncFolder(core.dir) == Synced::No) why = {Code::Unwritable, QStringLiteral("the operation's record can't be synced to the disk")};
         if (why.code != Code::Ok) {
             const QString path = core.operationPath(p.id), lockPath = core.lockPath(p.id);
             operation.reset();
@@ -380,7 +381,6 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
         return why;
     });
     if (made.code != Code::Ok) return refuse(made);
-    syncFolder(core.dir);
     give(status, okStatus());
     return operation;
 }
@@ -570,7 +570,7 @@ Status Operation::recordIntents(const std::vector<ItemIntent>& intents) {
     for (const ItemIntent& intent : intents) {
         if (intent.index >= d->items.size() || d->items[intent.index] != Private::NoIntent
             || std::find(seen.begin(), seen.end(), intent.index) != seen.end()) return conflict("the item index is out of range or already used");
-        if (const char* problem = intentProblem(intent, d->core->operationPath(d->id))) return conflict(problem);
+        if (const char* problem = intentProblem(intent, d->header, d->core->operationPath(d->id))) return conflict(problem);
         if (!intent.preimagePath.isEmpty() && intent.preimagePath != preimagePathFor(intent.index)) return conflict("the preimage must be in this journal");
         seen.push_back(intent.index);
         const QString folder = folderOf(intent.target.isEmpty() ? intent.source.path : intent.target);
@@ -652,7 +652,7 @@ Status Operation::sealPreimage(quint32 index) {
     if (copied != source.bytes || !unchanged()) return drop(Code::Conflict, QStringLiteral("the file changed after it was planned"));
     if (!syncFile(to)) return drop(Code::Unwritable, QStringLiteral("the copy of the file can't be synced to the disk"));
     to.close();
-    syncFolder(d->core->dir);
+    if (syncFolder(d->core->dir) == Synced::No) return drop(Code::Unwritable, QStringLiteral("the copy of the file can't be synced to the disk"));
     hook(Point::PreimageCopied, to.fileName());
     d->preimages += copied;
     // The record is synced too, before the caller may touch the original (R3-N7): a preimage without it can't be told from half a copy.
