@@ -58,7 +58,7 @@ const Reasoned kReasoned[] = {
     {"src/app/operation_journal_reconcile.cpp", "SetFileAttributesW(name.c_str(),", 2, kRecorded},
     {"src/app/operation_journal_reconcile.cpp", "::unlink(nativePath(path)", 2, "not on Windows"},
     {"src/app/operation_journal_reconcile.cpp", "::renameat2(", 1, "not on Windows"},
-    {"src/app/operation_journal_reconcile.cpp", "CreateFileW(nativePath(path).c_str(),", 2, kRecorded},
+    {"src/app/operation_journal_reconcile.cpp", "CreateFileW(nativePath(path).c_str(),", 3, kRecorded},
     {"src/app/operation_journal_reconcile.cpp", "SetFileInformationByHandle(handle,", 1, "through the handle whose content was compared"},
     {"src/app/operation_journal_reconcile.cpp", "trash->moveToTrash(target)", 1, "the shell backend compares the item with the target"},
     {"src/app/perf_replay.hpp", "", 2, "the report of a measuring run, which startup_intent.cpp asked about"},

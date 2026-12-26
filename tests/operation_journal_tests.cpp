@@ -375,6 +375,12 @@ private slots:
     void stillHeldSaysWhetherItCanGoBack();
     void stillHeldIsBounded();
     void keptCopyCanBeSaved();
+    void aSavedCopyThatIsNotConfirmedSaysSo();
+    void aFilePutBackIsSettledOnceItIsSaved();
+    void whatTheUserPutsBackIsSettledOnceItIsSaved();
+    void aRecordIsOnTheDiskBeforeAnythingStarts();
+    void aLinkedFolderIsNotFollowed_data();
+    void aLinkedFolderIsNotFollowed();
     void damagedCopySaysSo();
     void damageNeverHidesAFile_data();
     void damageNeverHidesAFile();
@@ -407,7 +413,7 @@ void OperationJournalTests::recordsRoundTrip() {
     Rig rig;
     const auto journal = rig.open();
     OperationHeader header;
-    header.kind = Kind::LosslessTransform; header.origin = "command"; header.scope = "asset"; header.destination = "D:/x"; header.itemCount = 3;
+    header.kind = Kind::LosslessTransform; header.origin = "command"; header.scope = "asset"; header.destination = rig.media(); header.itemCount = 3;
     header.permanentReplaceConsented = true; header.totalPathBytes = 12345; header.undoOf = OperationId{0xfedcba9876543210ull};
     auto operation = journal->begin(header, nullptr);
     QVERIFY(operation);
@@ -1082,9 +1088,16 @@ void OperationJournalTests::aRecordThatBreaksTheRulesIsDamaged_data() {
     QTest::newRow("held in another folder") << "case" << "away" << "backup" << "%1/sub/.tmp_rename_0d";
     QTest::newRow("held under a temporary name") << "case" << "away" << "backup" << "%1/.~gl0000000e.tmp";
     QTest::newRow("two paths for one file") << "sidecar" << "sealed" << "target" << "%1/other.xmp";
+    QTest::newRow("held under any other name") << "case" << "away" << "backup" << "%1/other.jpg";
+    QTest::newRow("held behind a detour") << "case" << "away" << "backup" << "%1/sub/../.tmp_rename_0a";
+    QTest::newRow("a target behind a detour") << "copy" << "copying" << "target" << "%1/sub/../copy.jpg";
+    QTest::newRow("a target outside of the destination") << "copy" << "copying" << "destination" << "%1/sub";
+    QTest::newRow("a destination that isn't a folder's path") << "copy" << "copying" << "destination" << "photos";
+    QTest::newRow("replaces something that isn't at the target") << "copy" << "copying" << "overwritten" << "%1/other.jpg";
     QTest::newRow("another item's copy") << "sidecar" << "sealed" << "preimage" << "%1/pre-0000000000000001-0.bin";
 #ifdef Q_OS_WIN
     QTest::newRow("a name that Windows mixes up") << "copy" << "copying" << "target" << "%1/sub./copy.jpg";
+    QTest::newRow("a held name that is the target's in capitals") << "case" << "away" << "target" << "%1/.TMP_RENAME_0A";
 #endif
 }
 void OperationJournalTests::aRecordThatBreaksTheRulesIsDamaged() {
@@ -1098,7 +1111,18 @@ void OperationJournalTests::aRecordThatBreaksTheRulesIsDamaged() {
     QJsonObject intent;
     QVERIFY(detail::openLine(lines[1], &intent));
     intent.remove("crc");
-    if (!key.isEmpty()) intent[key] = value.contains("%1") ? value.arg(rig.media()) : value;
+    const QString changed = value.contains("%1") ? value.arg(rig.media()) : value;
+    if (key == "destination") {
+        QJsonObject header;
+        QVERIFY(detail::openLine(lines[0], &header));
+        header.remove("crc");
+        header[key] = changed;
+        lines[0] = detail::sealLine(header).chopped(1);
+    } else if (key == "overwritten") {
+        QJsonObject other = intent["source"].toObject();
+        other["path"] = changed;
+        intent[key] = other;
+    } else if (!key.isEmpty()) intent[key] = changed;
     lines[1] = detail::sealLine(intent).chopped(1);
     QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n')));
     const auto everything = [&rig] {
@@ -1127,12 +1151,19 @@ void OperationJournalTests::oneLineThatBreaksTheRulesIsEnough() {
     Rig rig;
     const QString partial = interruptedCopy(rig, Original::SecondName);
     QVERIFY(!partial.isEmpty());
-    QByteArray record = bytesOf(rig.onlyRecord());
-    QJsonObject intent;
-    QVERIFY(detail::openLine(record.split('\n').at(1), &intent));
-    intent.remove("crc");
-    intent["target"] = "copy.jpg";
-    QVERIFY(writeBytes(rig.onlyRecord(), record + detail::sealLine(intent)));
+    const QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
+    QJsonObject header, intent;
+    QVERIFY(detail::openLine(lines.at(0), &header) && detail::openLine(lines.at(1), &intent));
+    header.remove("crc"); intent.remove("crc");
+    header["items"] = 2;
+    intent["i"] = 1;                                                              // a second item, so that only its path is wrong
+    const auto with = [&](const QString& target) {
+        intent["target"] = target;
+        return writeBytes(rig.onlyRecord(), detail::sealLine(header) + lines.at(1) + '\n' + detail::sealLine(intent));
+    };
+    QVERIFY(with(rig.file("copy.jpg")));
+    QVERIFY(!rig.open()->list().at(0).damaged);
+    QVERIFY(with("copy.jpg"));
     const auto journal = rig.open();
     const auto report = journal->reconcile();
     QCOMPARE(report.damaged.size(), 1u);
@@ -2184,6 +2215,127 @@ void OperationJournalTests::keptCopyCanBeSaved() {
     QCOMPARE(status.code, Code::Ok);
     QVERIFY(status.detail.contains("could not be checked"));
     QCOMPARE(bytesOf(rig.file("again.xmp")), kOld);
+}
+namespace {
+detail::Hook unsaved(const QString& folder) { return [folder](Point p, const QString& path) { return p == Point::SyncFolder && QDir::cleanPath(path) == folder; }; }
+}
+void OperationJournalTests::aSavedCopyThatIsNotConfirmedSaysSo() {
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, false)};
+    const QString into = rig.file("saved"), saved = into + "/a.xmp";
+    QVERIFY(QDir().mkpath(into));
+    detail::setHookForTesting(unsaved(into));
+    const Status status = journal->saveCopy(id, 0, saved);
+    QCOMPARE(status.code, Code::Ok);
+    QVERIFY2(status.detail.contains("couldn't confirm"), qPrintable(status.detail));
+    QCOMPARE(entriesIn(into), QStringList{"a.xmp"});
+    QCOMPARE(bytesOf(saved), kOld);
+    QCOMPARE(journal->keptCopies(id).size(), 1u);
+}
+void OperationJournalTests::aFilePutBackIsSettledOnceItIsSaved() {
+    Rig rig;
+    const QByteArray photo = bytesOf(rig.file("a.jpg"));
+    const QString held = rig.file(".tmp_rename_0a");
+    QVERIFY(rig.crash("case", "away"));
+    detail::setHookForTesting(unsaved(rig.media()));
+#ifdef Q_OS_WIN
+    const int starts = 1;                                                         // it moves in one step, so the next start finds it settled
+#else
+    const int starts = 2;
+#endif
+    for (int start = 0; start < starts; ++start) {
+        const auto journal = rig.open();
+        const auto report = journal->reconcile();
+        QCOMPARE(tally(report)[4], 0);
+        QVERIFY(!journal->list().at(0).reconciled);
+        QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
+        QCOMPARE(QFile::exists(held), starts == 2);                               // on POSIX with both names
+    }
+    detail::setHookForTesting({});
+    const auto journal = rig.open();
+    journal->reconcile();
+    QVERIFY(journal->list().at(0).reconciled);
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Pending);
+    QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
+    QVERIFY(!QFile::exists(held));
+}
+void OperationJournalTests::whatTheUserPutsBackIsSettledOnceItIsSaved() {
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, true)};
+    detail::setHookForTesting(unsaved(rig.media()));
+    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Unwritable);
+    detail::setHookForTesting({});
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
+    QCOMPARE(journal->list().at(0).displaced, 1u);                                // nothing was recorded
+    const auto next = rig.open();
+    next->reconcile();
+    QCOMPARE(next->list().at(0).displaced + next->list().at(0).heldBackups, 0u);
+    QCOMPARE(entriesIn(rig.media()), (QStringList{"a.jpg", "a.xmp"}));
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
+}
+void OperationJournalTests::aRecordIsOnTheDiskBeforeAnythingStarts() {
+    Rig rig;
+    const auto journal = rig.open();
+    const auto records = [&rig] { return entriesIn(rig.journalDir()).filter(QRegularExpression("^(op-|pre-)")); };
+    OperationHeader header;
+    header.kind = Kind::SidecarWrite; header.itemCount = 1;
+    detail::setHookForTesting(unsaved(QDir::cleanPath(rig.journalDir())));
+    Status status;
+    QVERIFY(!journal->begin(header, &status));
+    QCOMPARE(status.code, Code::Unwritable);
+    QCOMPARE(records(), QStringList{});
+    detail::setHookForTesting({});
+    auto operation = journal->begin(header, &status);
+    QVERIFY(operation);
+    const ItemIntent intent = plan("sidecar", rig.media(), *operation);
+    QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+    QVERIFY(writeBytes(intent.partialPath, kNew));
+    detail::setHookForTesting(unsaved(QDir::cleanPath(rig.journalDir())));
+    QCOMPARE(operation->sealPreimage(0).code, Code::Unwritable);
+    QVERIFY(!QFile::exists(intent.preimagePath));
+    detail::setHookForTesting({});
+    QCOMPARE(operation->sealPreimage(0).code, Code::Ok);                          // it can be tried again
+    QCOMPARE(bytesOf(intent.preimagePath), kOld);
+}
+// The operation made the folders below its destination itself. A link in place of one leads to somebody else's files.
+void OperationJournalTests::aLinkedFolderIsNotFollowed_data() {
+    QTest::addColumn<bool>("above");
+    QTest::newRow("the folder it made") << false;
+    QTest::newRow("the destination itself") << true;                              // people link to their photo folders
+}
+void OperationJournalTests::aLinkedFolderIsNotFollowed() {
+#ifdef Q_OS_WIN
+    QSKIP("Making a link needs a right on Windows that tests don't have.");
+#else
+    QFETCH(bool, above);
+    Rig rig;
+    const QString real = rig.temp.filePath("elsewhere"), into = rig.temp.filePath("into"), album = into + "/Album";
+    QVERIFY(QDir().mkpath(above ? real + "/Album" : real) && (above || QDir().mkpath(into)));
+    if (above) QVERIFY(QFile::link(real, into));
+    else QVERIFY(QDir().mkpath(album));
+    {
+        const auto journal = rig.open();
+        OperationHeader header;
+        header.kind = Kind::Copy; header.itemCount = 1; header.destination = into;
+        auto operation = journal->begin(header, nullptr);
+        QVERIFY(operation);
+        ItemIntent intent = plan("copy", rig.media(), *operation);
+        intent.target = album + "/a.jpg";
+        intent.partialPath = album + "/.~gl0000000a.tmp";
+        QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+        QVERIFY(writeBytes(intent.partialPath, "half"));
+    }
+    if (!above) QVERIFY(QFile::rename(album + "/.~gl0000000a.tmp", real + "/.~gl0000000a.tmp") && QDir().rmdir(album) && QFile::link(real, album));
+    const QString partial = (above ? real + "/Album" : real) + "/.~gl0000000a.tmp";
+    const auto journal = rig.open();
+    const auto report = journal->reconcile();
+    QCOMPARE(QFile::exists(partial), !above);                                     // an ordinary leftover goes, because the original is there
+    QCOMPARE(tally(report), above ? (QList<int>{0, 1, 0, 1, 0}) : (QList<int>{0, 0, 1, 0, 0}));
+    QVERIFY(journal->list().at(0).reconciled);
+    if (!above) QVERIFY(!marked(partial) && resultOf(*journal).message.contains("is a link now"));
+#endif
 }
 void OperationJournalTests::damagedCopySaysSo() {
     Rig rig;
