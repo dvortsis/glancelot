@@ -481,9 +481,41 @@ private slots:
         QVERIFY(r.refresh());
         QVERIFY(r.service.kept().isEmpty());
         QCOMPARE(r.service.unclear().size(), 1);
+        QVERIFY(!r.service.empty());
         const QVariantMap open = r.service.unclear().at(0).toMap();
         QCOMPARE(open["name"].toString(), "a.jpg");
         QCOMPARE(open["path"].toString(), QDir::toNativeSeparators(i.backupPath));
+    }
+    // Any service may hear it, on its own thread, and also after the report is gone.
+    void aFullJournalIsPassedOn() {
+        Rig rig;
+        std::shared_ptr<mutation_journal::Journal> journal;
+        OperationHeader header;
+        header.kind = Kind::Trash; header.itemCount = 1; header.totalPathBytes = 2000;
+        const auto refused = [&] {
+            journal::Status status;
+            return journal->begin(header, &status) ? QString("recorded") : journal->reason(status);
+        };
+        {
+            Report r(rig);
+            QVERIFY(r.service.empty());
+            QSignalSpy full(&r.service, &RestartReport::journalFull);
+            journal = mutation_journal::installed();
+            QCOMPARE(refused(), QString("recorded"));
+            journal::detail::limits().operationBytes = 1000;
+            QCOMPARE(refused(), QString("too-large"));
+            QCoreApplication::processEvents();
+            QVERIFY(full.isEmpty());
+            journal::detail::limits() = {};
+            journal::detail::limits().journalBytes = 1000;
+            QString why;
+            std::thread worker([&] { why = refused(); });
+            worker.join();
+            QCOMPARE(why, QString("journal-full"));
+            QVERIFY(full.isEmpty());                    // it comes on the thread of the window
+            QTRY_COMPARE_WITH_TIMEOUT(full.size(), 1, 20000);
+        }
+        QCOMPARE(refused(), QString("journal-full"));
     }
     // The rename was done and left an extra file, which is gone now. Nothing about it is unclear.
     void aLeftoverThatIsGoneIsNotUnclear() {
