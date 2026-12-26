@@ -31,7 +31,7 @@
 
 - `write(photos, edit)` returns at once with an id. `pendingEdit(photo)` with `sidecar::preview(marks, edit)` shows the key immediately; `finished(result)` brings the marks as written, or the failure for each photo.
 - While the last write waits (150 ms) or stands in the queue, another one for the same photos joins it. One call is one operation in the journal and one `finished()`, for any number of photos.
-- `read(photos)` answers with `marksRead()`. `reader()` does the same for a worker thread and is meant for `setRatingOverlay`. `PhotoMarks::rating()` is the overlay's value.
+- `read(photos)` answers with `marksRead()`. `reader()` does the same for a worker thread and is meant for `setRatingOverlay`. **C2 installs the overlay** (lead, December 25, 2026); this part installs nothing. `PhotoMarks::rating()` is the overlay's value.
 - `WriteResult::why` goes into `mutation_journal::unrecordedText`. The other codes have no text for the user yet.
 - A write invalidates the keys of the photos it was given. A RAW whose JPEG was rated shares the sidecar: C2 has to invalidate that row, or pass the whole asset group.
 - A photo with a save conflict should be read again before the user decides.
@@ -102,13 +102,14 @@ On Linux, the row "same size and time" may already be caught by the journal's ow
 
 - In the row: `src/worker/main.cpp`, `src/app/sidecar_service.{hpp,cpp}`, `src/app/viewer_controller.cpp`, `include/glancelot/viewer_controller.hpp`, `tests/sidecar_write_tests.cpp`, `cmake/SidecarTests.cmake`, `CMakeLists.txt`, this file.
 - Granted by the lead with the task: `src/app/metadata_keys.cpp`.
+- Granted by the lead on December 25, 2026: `app/main.cpp`, one connection and the include it needs.
 - Granted by the lead on request: `src/app/mutation_journal.{hpp,cpp}` (three virtual functions, defaults that refuse, enforced order, own commit) and `src/worker/sidecar_{server,protocol}.hpp` (version, limits on both sides, the same process limits as decoding).
 
 ## Open questions for the lead
 
-1. `app/main.cpp` connects the other file services to `RestartReport::refresh`. `SidecarService::finished` needs the same line, which is outside this grant.
-2. Who installs the rating overlay? META-ROLES says C1, the row of C2 says C2. This part offers `reader()` and installs nothing.
-3. The journal keeps 200 operations. A culling session with one record per key press uses them up quickly, and older copies, moves and deletions leave the history with them. Is a separate limit for `SidecarWrite` wanted?
+Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finished` to `RestartReport::refresh` (done), and C2 installs the rating overlay.
+
+1. The journal keeps 200 operations. A culling session with one record per key press uses them up quickly, and older copies, moves and deletions leave the history with them. Is a separate limit for `SidecarWrite` wanted?
 
 ## Unverified
 
