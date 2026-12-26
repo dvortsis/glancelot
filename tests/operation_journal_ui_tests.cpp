@@ -164,9 +164,9 @@ class OperationJournalUiTests : public QObject {
     static void reasons() {
         QTest::addColumn<QString>("reason");
         QTest::addColumn<QString>("says");
-        QTest::newRow("full drive") << "disk-full" << "The drive with Glancelot's settings is full. Free up some space on it, then try again.";
+        QTest::newRow("full drive") << "disk-full" << "The drive with Glancelot's settings is full. Free up some space on it.";
         QTest::newRow("full journal") << "journal-full" << "Its list of interrupted changes is full.";
-        QTest::newRow("too much at once") << "too-large" << "There are too many items for one step. Try again with fewer.";
+        QTest::newRow("too much at once") << "too-large" << "There are too many items for one step. Fewer items at a time can be recorded.";
         QTest::newRow("folder") << "folder" << "The folder with Glancelot's settings can't be written to. Check that its drive is connected and that you may write to it.";
     }
     static void aheadOrNot() {
@@ -222,13 +222,13 @@ private slots:
         fake->refuse(reason, true);
         const QString from = make("a.jpg");
         openRename(from);
+        type("b");                                      // there is nothing to record before the name is another one
         QTRY_VERIFY_WITH_TIMEOUT(shown("renameUnrecorded"), kWait);
         const QString all = mutation_journal::unrecordedNotice() + ' ' + says;
         QCOMPARE(textIn(item("renameUnrecorded")), all);
         QVERIFY(object("renameDialog")->property("message").toString().endsWith(all)); // for a screen reader
         QVERIFY(!all.contains("undo", Qt::CaseInsensitive) && !all.contains("history", Qt::CaseInsensitive));
         QVERIFY(focused("renameField"));
-        type("b");
         enter();                                        // the notice was on screen, so this is the answer to it
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("renameDialog"), kWait);
         QCOMPARE(entriesIn(work), (QStringList{"b.jpg", "to"}));
@@ -313,11 +313,12 @@ private slots:
         QVERIFY(renames()->property("renameWaiting").toBool());
         escape();
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("renameDialog"), kWait);
+        QVERIFY(!renames()->property("renameWaiting").toBool());
         fake->probing.open();
         QTRY_VERIFY_WITH_TIMEOUT(idle(), kWait);
         openRename(file("a.jpg"));                      // its first preview must not carry out what was asked before
         QTRY_VERIFY_WITH_TIMEOUT(renames()->property("renamePlanCurrent").toBool(), kWait);
-        QVERIFY(isOpen("renameDialog") && !renames()->property("renameBusy").toBool());
+        QVERIFY(isOpen("renameDialog") && !renames()->property("renameBusy").toBool() && !shown("renameError"));
         QCOMPARE(fake->asked.load(), 0);
         QCOMPARE(entriesIn(work), (QStringList{"a.jpg", "to"}));
     }
@@ -598,7 +599,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), kSmall, kWait);
         QVERIFY(h->viewer.setProperty("textScale", 2.0));
         const QString photo = make("a.jpg");
-        if (dialog == "renameDialog") openRename(photo);
+        if (dialog == "renameDialog") { openRename(photo); type("b"); }
         else if (dialog == "newFolderDialog") { openNewFolder(); type("Trip"); enter(); }
         else if (dialog == "transferConfirmation") paste(photo, true);
         else askToTrash({photo});

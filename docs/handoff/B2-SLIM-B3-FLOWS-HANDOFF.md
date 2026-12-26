@@ -56,8 +56,9 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 5. **The same reason under another folder name isn't asked again** in the same dialog.
 6. **A failed rename leaves the button on.** What was in the way may be gone.
 7. **The sentence is made in C++,** so that no QML file had to be added to the lead's list in `CMakeLists.txt`, and all four dialogs say the same.
-8. **For a full journal the notice names only the reason.** What helps is the command "Show files kept after an interruption", which comes with (b2).
-9. **The UI test target lists the sources of the monitor helper itself.** `cmake/OperationJournalTests.cmake` is included before that helper exists, and the labels need the test to be there before the last line of the root file.
+8. **The notice never says "try again",** because a copy, and a move that was agreed to, already runs while it is shown.
+9. **For a full journal the notice names only the reason.** What helps is the command "Show files kept after an interruption", which comes with (b2).
+10. **The UI test target lists the sources of the monitor helper itself.** `cmake/OperationJournalTests.cmake` is included before that helper exists, and the labels need the test to be there before the last line of the root file.
 
 ## Fail-before evidence
 
@@ -70,7 +71,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y3: The focus stays where it was when the notice comes up | `aPressThatBringsUpTheNoticeDoesNotRename`, `aNewFolderAsksOnceForAReason` |
 | Y4: No check for a rename that is already running | `aPressThatBringsUpTheNoticeDoesNotRename(Enter twice)` |
 | Y5: A failure after Escape isn't said | `aRenameGoesOnAfterEscape` |
-| Y6: Escape leaves "waiting" on | `escapeWhileItWaitsRenamesNothing` |
+| Y6: Closing the dialog leaves "waiting" on | `escapeWhileItWaitsRenamesNothing` |
 | Y7: A late result belongs to whatever dialog is open | `aLateFailureLeavesTheNextDialogAlone` |
 | Y8: The plan isn't made again after a failure | `theSameNameCanBeTriedAgain` |
 | Y9: Stopped halfway after Escape gives only a notice; it doesn't wait for another dialog | `aRenameThatStoppedHalfwayComesBack` |
@@ -117,4 +118,4 @@ The three flows, their tests and the catalog are granted for this step; `ui/Main
 
 ## Open questions for the lead
 
-1. **Closing the window during a rename doesn't ask.** The question before closing covers copies, moves and the trash. For a rename or a new folder, `~MutationService` waits up to five seconds and then leaves the worker behind. Before this change the window was frozen instead. A rename that only changes upper and lower case can take two steps, and if the program ends between them the item keeps its temporary name. Once (b2) installs the journal, the record names both and the restart report shows it; without a record nothing does. Is that enough for 1.0, or should the question before closing cover these two as well? That is a small change in `ui/TransferFlow.qml`, and I suggest making it.
+One question about closing the window was sent by message. It should be answered before this lands.

@@ -65,8 +65,6 @@ Item {
     signal noticeRequested(string text) // about something whose dialog has closed
     onRenameBusyChanged: if (!renameBusy) renameSlow = false
     onFolderBusyChanged: if (!folderBusy) folderSlow = false
-    onRenameSlowChanged: if (renameSlow && renameConfirm.activeFocus) renameDialog.focusWithRing(renameCancel) // before it's disabled
-    onFolderSlowChanged: if (folderSlow && newFolderConfirm.activeFocus) newFolderDialog.focusWithRing(newFolderCancel)
 
     Connections {
         target: viewer
@@ -293,8 +291,22 @@ Item {
         function onRenameFinished(id, results) { if (id === root.renameRunning) root.renameEnded(results[0]) }
         function onFolderFinished(id, result) { if (id === root.folderRunning) root.folderEnded(result) }
     }
-    Timer { interval: 400; running: root.renameBusy; onTriggered: root.renameSlow = true } // the usual rename shows nothing at all
-    Timer { interval: 400; running: root.folderBusy; onTriggered: root.folderSlow = true }
+    Timer { // the usual rename shows nothing at all
+        interval: 400
+        running: root.renameBusy
+        onTriggered: {
+            if (renameConfirm.activeFocus) renameDialog.focusWithRing(renameCancel) // a button loses the focus when it's disabled
+            root.renameSlow = true
+        }
+    }
+    Timer {
+        interval: 400
+        running: root.folderBusy
+        onTriggered: {
+            if (newFolderConfirm.activeFocus) newFolderDialog.focusWithRing(newFolderCancel)
+            root.folderSlow = true
+        }
+    }
     Timer { // the worker's preview follows typing without a directory read per key press
         id: previewDelay
         interval: 150

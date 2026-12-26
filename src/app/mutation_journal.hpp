@@ -71,15 +71,16 @@ inline copy_safety::Unnamed unnamedNow() {
 inline QString unrecordedNotice() {
     return QCoreApplication::translate("Journal", "Glancelot can't record this change, so it can't check it after a crash.");
 }
-// The notice with the reason, as Journal::reason names it, and what helps.
+// The notice with the reason, as Journal::reason names it, and what helps. It is also shown while the change runs, so it never says
+// "try again".
 inline QString unrecordedText(const QString& why) {
     QString help;
     if (why == QLatin1String("disk-full"))
-        help = QCoreApplication::translate("Journal", "The drive with Glancelot's settings is full. Free up some space on it, then try again.");
+        help = QCoreApplication::translate("Journal", "The drive with Glancelot's settings is full. Free up some space on it.");
     else if (why == QLatin1String("journal-full"))
         help = QCoreApplication::translate("Journal", "Its list of interrupted changes is full.");
     else if (why == QLatin1String("too-large"))
-        help = QCoreApplication::translate("Journal", "There are too many items for one step. Try again with fewer.");
+        help = QCoreApplication::translate("Journal", "There are too many items for one step. Fewer items at a time can be recorded.");
     else if (why == QLatin1String("folder"))
         help = QCoreApplication::translate("Journal", "The folder with Glancelot's settings can't be written to. Check that its drive is connected and that you may write to it.");
     return help.isEmpty() ? unrecordedNotice() : unrecordedNotice() + QLatin1Char(' ') + help;

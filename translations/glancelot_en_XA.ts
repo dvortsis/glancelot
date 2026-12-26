@@ -674,16 +674,16 @@
         <translation>[Stõppéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
     </message>
     <message>
-        <source>The drive with Glancelot&apos;s settings is full. Free up some space on it, then try again.</source>
-        <translation>[Thé drîvé wîth Glàñçélõt&apos;s séttîñgs îs fûll. Fréé ûp sõmé spàçé õñ ît, théñ trý àgàîñ.]</translation>
+        <source>The drive with Glancelot&apos;s settings is full. Free up some space on it.</source>
+        <translation>[Thé drîvé wîth Glàñçélõt&apos;s séttîñgs îs fûll. Fréé ûp sõmé spàçé õñ ît.]</translation>
     </message>
     <message>
         <source>Its list of interrupted changes is full.</source>
         <translation>[Îts lîst õf îñtérrûptéd çhàñgés îs fûll.]</translation>
     </message>
     <message>
-        <source>There are too many items for one step. Try again with fewer.</source>
-        <translation>[Théré àré tõõ màñý îtéms fõr õñé stép. Trý àgàîñ wîth féwér.]</translation>
+        <source>There are too many items for one step. Fewer items at a time can be recorded.</source>
+        <translation>[Théré àré tõõ màñý îtéms fõr õñé stép. Féwér îtéms àt à tîmé çàñ bé réçõrdéd.]</translation>
     </message>
     <message>
         <source>The folder with Glancelot&apos;s settings can&apos;t be written to. Check that its drive is connected and that you may write to it.</source>
