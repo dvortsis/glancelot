@@ -1,18 +1,25 @@
 # D1B handoff
 
-**Not compiled, run or measured yet.** Building on the Windows PC has stopped. The code was read twice for GCC and MSVC. The first run is on the Linux test machine.
+**Paused on December 26, 2026, at the user's request. The packet isn't finished.** The code of all three parts is written. Still to do, in this order:
 
-**The packet has two parts that can land one after the other.** Together they are a little over 1,500 changed lines.
+1. The rest of what "Results on Linux" leaves open.
+2. Measure the memory of the largest scaled JPEG photos, and lower the two limits if the estimate was wrong (see "Decisions taken").
+3. Try the changes that must make each test fail (see the tables). None has been tried.
+4. Merge `claude/animation-stream` again. It gets the same one-line fix as `017ae123`, in `src/app/animation_stream.hpp`; here that code is in `src/worker/animation_reader.hpp`.
+5. Then the review.
+
+**The viewer process no longer reads picture files with Qt's readers.** The decoder process does, for photos, animations, pages and the facts in the information panel.
+
+**The packet has three parts that can land one after the other.** Together they are about 2,700 changed lines, of which about 800 only move the reading functions to another folder.
 
 1. Photos: `e766ee79`. Very large photos, damaged files, and the number of pictures in the probe.
-2. Animations and pages: `3871aa90` and the commit of this handoff. It needs part 1.
+2. Animations and pages: `3871aa90`, `8ac1f116`, `0d2cfc12`. It needs part 1.
+3. The information panel, the moved functions, the build lines, the contract: `403c2bbb` and `017ae123`. It needs part 2.
 
 - **Branch:** `claude/d1b`
 - **PR:** [dvortsis/glancelot#130](https://github.com/dvortsis/glancelot/pull/130), draft
 - **Exact base:** `5e8a6b330a8d8491d828dde03177e2bcf7ac0801` (`claude/animation-stream`, PR 118)
-- **Code tip:** the commit of this handoff
-
-**The row isn't fully met.** `src/app/metadata_parser.cpp` still constructs an image reader in the viewer process, and the search for read calls under `src/app` still finds shared helpers. Both need a grant: see questions 1 and 2.
+- **Tested commit:** `017ae1230bfa07370000228ce85bb3bede148ff9`, on Linux only
 
 ## What changed
 
@@ -30,6 +37,26 @@
 - **Everything else of ANIMATION-STREAM stays:** which pictures are kept, the limits of memory, when playback starts, the pause while unseen, and the counter. The thread that read the file now waits for the process.
 - **Frames and pages are converted to sRGB** by the same function as photos, `toSrgb` in `src/worker/srgb_pixels.hpp`, with `keepHdrColorsInRange`.
 - **If the process stops, hangs or gives a wrong answer,** the pictures before it are still played. When playback comes to the missing one, it is tried once more with a new process. If that fails too, the picture and counter stay, playback pauses, and the status says why. Play or a step tries again.
+
+### Part 3: the information panel
+
+- **The decoder process also says the format and the orientation of a photo,** beside its size (`src/app/picture_facts.hpp`). The information panel takes all three from there. They stay with the photo in the cache.
+- The panel still reads the tags itself, from the first 256 KiB of the file, with the app's own parser.
+- **The reading functions moved** from `src/app/image_formats.hpp` to `src/worker/picture_reader.hpp`. `gif_clear_pixels.hpp` and `icon_picture.hpp` moved to `src/worker` unchanged. `image_formats.hpp` keeps the list of formats.
+- **`AnimationController` has a real property `problem`,** with a signal of its own.
+- A file with a damaged header that changed while it was read is now reported as changed, as other files are.
+- `docs/contracts/DECODE-TIER.md` has an Amendment 3: version 3 of the messages, the animation mode, and the limits. `docs/SUPPORTED-CAPABILITIES.md` describes the new behaviour.
+
+**What an open costs**, for a photo with one picture:
+
+| | Before | Now |
+| --- | --- | --- |
+| Decoder processes | 1, or 2 if the scaled photo comes first | The same |
+| Reads in the viewer process | Open for the panel: the header for format, size and orientation, then up to 256 KiB. Open again to see whether it is an animation | Open for the panel: one read of up to 256 KiB |
+| Photo from the cache | 1 process that checks the revision, and the same reads in the viewer | The same process, and the one read |
+| Grid tile | No process of its own | The same |
+
+A photo is always on screen when the panel asks, so its facts are always there. No case needs another question to the decoder.
 
 ## Limits of the animation process
 
@@ -51,8 +78,9 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 - **The probe says "one" or "several".** The exact count of a long file comes while the first pictures are already shown.
 - **After a crash or a timeout, playback tries once more by itself** when it comes to the missing picture, as ANIMATION-STREAM does after a read error. After that only the user starts another try. With a process that hangs twice, the message can take 30 seconds. The window stays usable meanwhile. A process that ended while it had nothing to do is replaced without a message.
 - **Animations take no place in the I/O scheduler,** as before. Holding one for the life of an animation would block other work.
-- **The limits of 268 and 134 megapixels are estimates** of what the JPEG codec holds. They need a measurement.
-- **The controller reports a problem in the dynamic property `problem`** ("file" or "decoder"), because its header is a shared file.
+- **The limits of 268 and 134 megapixels are estimates** of what the JPEG codec holds. The measurement was prepared but not run. It has to look at the most memory that the decoder process takes (`VmHWM`) for: 268 megapixels, baseline; 134 megapixels, progressive; both in RGB and in CMYK; with a long edge of 1,024 and of 8,192; and, to compare, 67 megapixels in full.
+- **The facts travel with the pixels,** in the messages that are sent anyway, instead of in a request of their own.
+- **`MetadataParser::parse` stays, without the decoder's facts.** Its header is a shared file. The app uses `readMetadata` in `src/app/metadata_payload.hpp`. Only tests of tags call `parse`. See question 1.
 
 ## Failure and cancellation cases
 
@@ -69,7 +97,7 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 
 ## Tests, and the change that must make each fail
 
-None of these changes has been tried yet.
+**None of these changes has been tried yet,** so there is no fail-before evidence. One exception: `errorWhileCounting` failed without the fix `017ae123` (see "Results on Linux").
 
 `decode_tier`:
 
@@ -83,6 +111,9 @@ None of these changes has been tried yet.
 | `aPhotoTooLargeForFullDetailThatFails` | Report the size before the failure |
 | `onlySeveralPicturesOpenAnAnimation` | Always call `animationController.load`; call it never; don't fill `singles` |
 | `picturesThatCantBeReadAreSaid` | Drop the connection to `animationProblemChanged()`; don't clear the property in `dropStream()` |
+
+| `theProbeSaysTheFormatAndTheOrientation` | Leave out `orientation`, or `format` |
+| `theInformationPanelNeedsNoDecoder` | Give the panel no facts; or don't keep them with the photo in the cache |
 
 `animation_stream`:
 
@@ -113,40 +144,70 @@ Others:
 
 - `animation`, `testLateFrameOfLongGif`: let the process answer every request after the 64th picture with that picture.
 - `gif_clear_pixels`, `playedFrames`: write a clear pixel's colour in `writeSrgb`.
+- `format_gaps`, `infoSaysHowThePngIsTurned`: take the displayed size for the stored one. `metadata`, `formatsByContent`: leave out the format.
 
 The row asks for a test in `tests/animation_tests.cpp` that a superseded load stops. It is in `tests/animation_stream_tests.cpp` instead, where the reads are counted.
 
-## Run on Linux
+## Results on Linux
 
-Build targets: `glancelot-decoder`, `glancelot`, and the test programs of these tests.
+GCC, Release, offscreen, in the project's build container without network.
 
-- First: `decode_tier`, `decode_client`, `animation`, `animation_stream`, `animation_visibility_ui`, `gif_clear_pixels`, `failed_open_ui`
-- Then: `format`, `format_fixtures`, `format_gaps`, `reader_limits`, `command_routing`, `cache`, `io_scheduler`, `fs_watch`, and the translation coverage test
+**Run 1: `0d2cfc12` (parts 1 and 2, with the three build lines). It compiled. 6 of 7 passed.**
 
-`animation_stream` has a limit of 240 seconds in CTest. `largestPictures` reads 64 pictures of 256 MiB and needs about 2 GB of free memory. Look at its time first. It expects 256 MiB and 1 KB, with a limit of 256 MiB: one picture is always kept, and each counts 1 KB more than its pixels.
+```text
+1/7 Test #34: animation ........................   Passed    2.96 sec
+2/7 Test #79: decode_client ....................   Passed    7.07 sec
+3/7 Test #80: decode_tier ......................   Passed  127.10 sec
+4/7 Test #84: failed_open_ui ...................   Passed  187.20 sec
+5/7 Test #94: gif_clear_pixels .................   Passed    1.94 sec
+6/7 Test #95: animation_stream .................***Failed   70.17 sec
+7/7 Test #96: animation_visibility_ui ..........   Passed    5.35 sec
+
+FAIL!  : AnimationStreamTests::errorWhileCounting() Compared values are not the same
+   Actual   (controller.frameCount()): 2
+   Expected (0)                      : 0
+Totals: 110 passed, 1 failed, 0 skipped, 0 blacklisted, 70154ms
+```
+
+- **Cause:** a real fault in the app, which `claude/animation-stream` has too. The file became shorter while its pictures were counted. A read then got only a part of what it asked for, and that counted as the end of the animation.
+- **Fix:** `017ae123`. Such a read is a read error now.
+- **Lesson:** a read that gives less than it should, in front of the expected end of the file, is an error and not the end.
+- `largestPictures` passed. The whole program took 70 of its 240 seconds; the log has no time for this test alone.
+
+**Run 2: `017ae123` (all three parts).** Waiting for the test machine.
+
+No program here can skip all of its tests: each `QSKIP` is in a single test function.
 
 ## Grant check
 
 `git diff --name-only 5e8a6b33..HEAD`: all files are in the row's grant, except these.
 
+Granted later by the lead, for part 3:
+
+- `src/app/metadata_parser.cpp` and the tests that call it
+- `src/app/gif_clear_pixels.hpp` and `src/app/icon_picture.hpp`, which moved to `src/worker`, and the reading functions of `src/app/image_formats.hpp`
+- Root `CMakeLists.txt`, three lines: `add_dependencies(animation_tests glancelot-decoder)`, and the includes of `cmake/GifClearPixelsTests.cmake` and `cmake/AnimationStreamTests.cmake`
+- `include/glancelot/animation_controller.hpp`: the property `problem`
+- `docs/contracts/DECODE-TIER.md` and `docs/SUPPORTED-CAPABILITIES.md`
+
+Not named in a grant:
+
 - `src/app/animation_stream.hpp` came with ANIMATION-STREAM, after the row was written. It holds the reading that this row moves out of `src/app/animation_controller.cpp`.
+- `src/app/metadata_payload.hpp` belongs to the parser, and `src/app/decode_cache.hpp` keeps the facts with the photo.
+- `src/app/picture_facts.hpp` is new.
 - `translations/glancelot_en_XA.ts` has the new strings.
 - This handoff.
 
 ## Unverified
 
-- Everything above: the code hasn't been compiled.
-- Smoothness of large GIF and WebP files, and the time of one request, on any system.
-- The memory that very large JPEG files take.
+- Windows: nothing was compiled or run there.
+- Smoothness of large GIF and WebP files, and the time of one request, on a screen.
 - A network share that goes away during a read.
 - A process that ends right after it has closed the file. `run()` looks for that, but no test does: a test can't see when the viewer could notice it.
 - What a JPEG file cut off in its pixels looks like. The codec fills the rest with grey and reports no error, as before. A test of that isn't part of this packet.
 
 ## Open questions for the lead
 
-1. **`src/app/metadata_parser.cpp` still constructs an image reader in the viewer process** for the format, size and orientation of each photo. So the row's "no image reader" isn't met yet. The test here shows only that a file with one picture opens no animation. Proposal: the probe also reports format and orientation, and the parser takes them from there. That file isn't in the grant, and other tests call the parser directly.
-2. **The search for read calls under `src/app` still finds the shared helpers** `image_formats.hpp`, `gif_clear_pixels.hpp` and `icon_picture.hpp`. Move them to `src/worker` in the same change as 1, because the parser uses the first.
-3. **Root `CMakeLists.txt`:** `add_dependencies(animation_tests glancelot-decoder)`. Without it, `animation` fails in a build of that target alone. The branch also lacks the lines that include `cmake/AnimationStreamTests.cmake` and `cmake/GifClearPixelsTests.cmake`; the second is on `main`.
-4. **`include/glancelot/animation_controller.hpp`:** a real property in place of the dynamic one.
-5. **`docs/contracts/DECODE-TIER.md`:** describe the animation mode, the limits above, and version 3 of the messages.
-6. **`docs/SUPPORTED-CAPABILITIES.md`,** lines 20 and 104 to 106, describe the old limits.
+1. **`include/glancelot/metadata_parser.hpp`:** remove `MetadataParser::parse`, or give it the facts as a parameter? It isn't in the grant. Proposal: remove it later, and let the tests call `readMetadata`.
+2. **`tests/distinct_names_tests.cpp` on `main`** expects the displayed size from `MetadataParser::parse(photo, 1)`. After the merge it has to call `readMetadata` with the size, or drop that check.
+3. **Merging `main`** will conflict in `metadata_parser.cpp`, `metadata_payload.hpp`, `src/worker/main.cpp` and `CMakeLists.txt`, in few lines each.
