@@ -889,7 +889,8 @@ SortKeyLease::SortKeyLease(const QString& folder, std::function<void()> complete
     : folder_(fs_watch::key(folder)), complete_(std::move(complete)), pass_(passOf(fs_watch::display(fs_watch::native(folder)), folder_)) {
     SortKeyLeases::all().push_back(this);
     ++pass_->leases;
-    if (pass_->queued) readers().start([pass = pass_] { const std::scoped_lock lock(pass->mutex); pass->catchUp(); startReader(pass); });
+    // Also when everything has been read already but doesn't show yet: the reader may have ended before there was a lease.
+    if (pass_->queued || pass_->read) readers().start([pass = pass_] { const std::scoped_lock lock(pass->mutex); pass->catchUp(); startReader(pass); finishOrder(*pass); });
 }
 SortKeyLease::~SortKeyLease() {
     std::erase(SortKeyLeases::all(), this);

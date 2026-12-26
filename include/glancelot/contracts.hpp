@@ -2,20 +2,67 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace glancelot {
 struct AssetId { std::filesystem::path path; };
 struct SourceRevision { std::uintmax_t bytes{}; std::filesystem::file_time_type modified{}; std::uint64_t generation{}; };
 enum class BoundaryMode { Stop, LoopFolder, ContinueTree };
+// The photos of one folder in their order. Copies share one list, so handing it on costs nothing, however large the folder is.
+// A list that is shared never changes, and may be read from several threads. Only push_back() changes one, and it takes
+// a list of its own first. The last owner of a large list has it freed on another thread, because that takes longer than
+// a frame.
+class SharedFiles {
+public:
+    using List = std::vector<std::filesystem::path>;
+    using value_type = List::value_type;
+    using const_iterator = List::const_iterator;
+    SharedFiles() = default;
+    SharedFiles(List files) : list_(files.empty() ? nullptr : own(std::move(files))) {}
+    SharedFiles(std::initializer_list<std::filesystem::path> files) : SharedFiles(List(files)) {}
+    const List& list() const { static const List none; return list_ ? *list_ : none; }
+    operator const List&() const { return list(); }
+    const_iterator begin() const { return list().begin(); }
+    const_iterator end() const { return list().end(); }
+    std::size_t size() const { return list_ ? list_->size() : 0; }
+    bool empty() const { return size() == 0; }
+    const std::filesystem::path& operator[](std::size_t at) const { return (*list_)[at]; }
+    const std::filesystem::path& front() const { return list_->front(); }
+    const std::filesystem::path& back() const { return list_->back(); }
+    // Whether both are the same list, which is known without looking at the files.
+    bool same(const SharedFiles& other) const { return list_ == other.list_; }
+    friend bool operator==(const SharedFiles& a, const SharedFiles& b) { return a.same(b) || a.list() == b.list(); }
+    friend bool operator==(const SharedFiles& a, const List& b) { return a.list() == b; }
+    // Changes the list, for whoever puts one together.
+    void push_back(std::filesystem::path file) { changeable().push_back(std::move(file)); }
+private:
+    static constexpr std::size_t kLarge = 4096;
+    static void release(const List* files) noexcept {
+        if (files->size() >= kLarge) {
+            try { std::thread([files] { delete files; }).detach(); return; } catch (...) {} // no thread to be had: free it here
+        }
+        delete files;
+    }
+    static std::shared_ptr<List> own(List files) { return {new List(std::move(files)), release}; }
+    List& changeable() {
+        if (!list_ || list_.use_count() > 1) list_ = own(list());
+        return *list_;
+    }
+    std::shared_ptr<List> list_;
+};
 struct NavigationSnapshot {
     std::filesystem::path root, directory, current;
-    std::vector<std::filesystem::path> files;
+    SharedFiles files;
     BoundaryMode boundary{BoundaryMode::ContinueTree};
     std::uint64_t generation{};
+    int row{-1};    // where `current` is in `files`; -1 if it isn't there, or if nobody has said
 };
 // DECODE-TIER (docs/contracts/DECODE-TIER.md). Preview < Fit < Full is one whole-image fidelity ladder. Tile is outside it (rank 0)
 // and never replaces a base image. The names are the worker wire and QML spelling.

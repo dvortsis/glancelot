@@ -11,6 +11,7 @@
 #include <optional>
 #include <algorithm>
 #include <atomic>
+#include <utility>
 #include <QStringList>
 
 class QProcess;
@@ -21,6 +22,10 @@ struct Observation {
     QString directory,image;
     std::shared_ptr<const Snapshot> before,after,parentBefore,parentAfter;
     bool fileEvent{}, forced{}, coverage{}, baseline{}, subsequent{};
+    // The folder itself was reported as changed, or was seen for the first time. Says more than the entries when they are too many
+    // to compare.
+    bool folderEvent{}, newFolder{};
+    bool looked{}; // `after` is new, not the last look again
     Revision imageBefore,imageAfter;
     QString renamedImage,renamedDirectory;
 };
@@ -40,6 +45,7 @@ struct ControllerTestHooks {
     QString decoderProgram;
     QStringList decoderArguments;
     int foregroundDeadlineMs{},prefetchDeadlineMs{},baselineDeadlineMs{};
+    int orderSettleMs{}; // until a folder that has just changed is listed once more; 0: as in the app
     std::function<void(QProcess*,const QString&,const QString&)> workerStarted;
     std::function<std::optional<std::filesystem::path>(int,std::stop_token)> discover;
     std::function<void(int,int)> lookaheadState;
@@ -66,13 +72,17 @@ class Monitor {
         std::stop_source stop;
         MonitorOptions options;
         MonitorStats stats;
-        // Call only while holding mutex. Never carry an old scope's identities.
-        void establishScope(quint64 value) {
+        QString acceptedFolder;
+        // Call only while holding mutex. Never carry an old folder's identities. Another photo of the same folder keeps them, so
+        // that what changes around a step is still seen as a change.
+        void establishScope(quint64 value,const QString& folder) {
             if(acceptedScope==value)return;
-            acceptedScope=value;accepted.reset();acceptedParent.reset();acceptedImage={};
+            acceptedScope=value;acceptedImage={};
+            if(acceptedFolder==folder)return;
+            acceptedFolder=folder;accepted.reset();acceptedParent.reset();
         }
         void remember(const Observation& value) {
-            establishScope(value.scope);
+            establishScope(value.scope,value.directory);
             if(value.after&&value.after->complete)accepted=value.after;
             if(value.parentAfter&&value.parentAfter->complete)acceptedParent=value.parentAfter;
             acceptedImage=value.imageAfter;
@@ -89,13 +99,19 @@ class Monitor {
             QString registeredDirectoryIdentity,registeredParentIdentity;
             Revision registeredDirectoryEntry,registeredParentEntry;
             bool dirty{},fileEvent{},forced{},baselinePending{};qint64 firstDirty{},lastDirty{},lastProbe=-2000,retryDelay=2000;
+            bool folderEvent{},newFolder{};qint64 lastRead{};
+            std::shared_ptr<const Snapshot> folderNow,parentNow; // the last look at scope.directory
+            bool covered{};        // both are being watched, so their events can be relied on
+            bool folderCoverage{}; // `coverage` without the photo: what can be watched is
             quint64 revision{};
             const auto mark=[&](bool file) {
                 const auto now=clock.elapsed();if(!dirty)firstDirty=now;
                 dirty=true;lastDirty=now;fileEvent=fileEvent||file;
             };
             QObject::connect(&watcher,&QFileSystemWatcher::fileChanged,&context,[&]{mark(true);});
-            QObject::connect(&watcher,&QFileSystemWatcher::directoryChanged,&context,[&]{mark(false);});
+            QObject::connect(&watcher,&QFileSystemWatcher::directoryChanged,&context,[&](const QString& path){
+                folderEvent=folderEvent||path==scope.directory;mark(false);
+            });
             QObject::connect(&poll,&QTimer::timeout,&context,[&] {
                 Request latest;bool changed=false;
                 {
@@ -105,7 +121,16 @@ class Monitor {
                 }
                 if(changed) {
                     const bool newScope=latest.scope!=scope.scope;
+                    if(newScope&&!latest.force&&nextImage(latest,scope,watcher,folderNow,parentNow,folderCoverage,revision,folderEvent,newFolder,fileEvent)) {
+                        baselinePending=false;
+                        // While photos follow each other, the look that only backs up the folder's own events waits, but not for long,
+                        // and not if the last one was cut short.
+                        if(covered&&folderNow->complete&&!dirty&&clock.elapsed()-lastRead<10000)lastProbe=clock.elapsed();
+                        return;
+                    }
                     if(newScope) {
+                        newFolder=newFolder||latest.directory!=scope.directory;
+                        if(latest.directory!=scope.directory)folderEvent=false;
                         scope=latest;fileEvent=false;baselinePending=true;
                         retryDelay=2000;
                         if(!watcher.files().isEmpty())watcher.removePaths(watcher.files());
@@ -127,6 +152,7 @@ class Monitor {
                 const auto parentPath=QDir::cleanPath(QDir(scope.directory).absolutePath()+"/..");
                 auto currentParent=std::make_shared<Snapshot>(state->options.read(parentPath,cancellation));
                 if(cancellation.stop_requested())return;
+                folderNow=current;parentNow=currentParent;
                 // At most directory, its parent and current image. Remove obsolete native
                 // registrations, then rearm names dropped after an atomic replace.
                 QStringList wanted;
@@ -166,18 +192,21 @@ class Monitor {
                 }
                 bool coverage=current->revision.known&&current->revision.directory&&!current->revision.link&&
                     currentParent->revision.known&&currentParent->revision.directory&&!currentParent->revision.link;
+                covered=coverage&&registered.contains(scope.directory)&&registered.contains(parentPath); // without the photo
+                folderCoverage=coverage;
+                for(const auto& path:wanted)if(path!=scope.image)folderCoverage=folderCoverage&&registered.contains(path);
                 if(!scope.image.isEmpty())coverage=coverage&&currentImage.known&&!currentImage.directory;
                 for(const auto& path:wanted)coverage=coverage&&registered.contains(path);
                 // Delay is measured from completion, so an expensive/stalled
                 // scan cannot turn periodic recovery into a continuously busy loop.
-                lastProbe=clock.elapsed();
+                lastProbe=lastRead=clock.elapsed();
                 retryDelay=coverage&&current->complete?2000:std::min<qint64>(30000,retryDelay*2);
                 std::shared_ptr<const Snapshot> before,parentBefore;
                 Revision imageBefore;
                 {
                     std::lock_guard guard(state->mutex);
                     if(state->closed)return;
-                    state->establishScope(scope.scope);
+                    state->establishScope(scope.scope,scope.directory);
                     before=state->accepted;parentBefore=state->acceptedParent;imageBefore=state->acceptedImage;
                     // Seed the first complete identities even if the receiver has not
                     // consumed a publication. Partial observations never erase them.
@@ -189,43 +218,83 @@ class Monitor {
                     before,current,parentBefore,currentParent,fileEvent,forced,coverage};
                 result.imageBefore=imageBefore;result.imageAfter=currentImage;
                 result.subsequent=!baselinePending;result.baseline=baselinePending;baselinePending=false;
+                result.looked=true;
+                result.folderEvent=std::exchange(folderEvent,false);result.newFolder=std::exchange(newFolder,false);
                 // Identity matching is worker work too. Retain only the two paths
                 // needed by the controller, not another unbounded history/map.
-                if(before&&!scope.image.isEmpty())
+                // The photo that was there when it was opened is no other's new name, whatever its name meant before.
+                if(before&&!scope.image.isEmpty()&&!(imageBefore.known&&imageBefore==currentImage))
                     result.renamedImage=renames(*before,*current).value(key(scope.image));
                 if(parentBefore)
                     result.renamedDirectory=renames(*parentBefore,*currentParent).value(key(scope.directory));
                 fileEvent=forced=false;
-                std::lock_guard guard(state->mutex);
-                if(state->closed)return;
-                ++state->stats.snapshots;
-                state->stats.maxHandles=std::max(state->stats.maxHandles,int(registered.size()));
-                if(state->publication&&state->publication->scope==scope.scope) {
-                    result.fileEvent=result.fileEvent||state->publication->fileEvent;
-                    result.forced=result.forced||state->publication->forced;
-                    result.baseline=result.baseline||state->publication->baseline;
-                    result.subsequent=result.subsequent||state->publication->subsequent;
-                }
-                state->publication=std::move(result);
-                if(!state->publicationQueued) {
-                    state->publicationQueued=true;
-                    QMetaObject::invokeMethod(state->receiver,[shared=state] {
-                        std::optional<Observation> value;
-                        {
-                            std::lock_guard guard(shared->mutex);
-                            if(shared->closed)return;
-                            value=std::move(shared->publication);shared->publication.reset();shared->publicationQueued=false;
-                            if(value) {
-                                ++shared->stats.publications;
-                                if(!shared->options.manualBaseline&&value->scope==shared->request.scope)
-                                    shared->remember(*value);
-                            }
-                        }
-                        if(value)shared->accept(std::move(*value));
-                    },Qt::QueuedConnection);
-                }
+                publish(std::move(result),int(registered.size()),true);
             });
             poll.start(50);exec();
+        }
+    private:
+        // The next photo of the folder that is watched already: only the photo is looked at and watched, and the last look at the
+        // folder serves as its baseline. False if that can't be: the folder is then read as for any new place.
+        bool nextImage(const Request& latest,Request& scope,QFileSystemWatcher& watcher,const std::shared_ptr<const Snapshot>& folder,
+                       const std::shared_ptr<const Snapshot>& parent,bool folderCoverage,quint64& revision,bool& folderEvent,bool& newFolder,bool& fileEvent) {
+            if(!folder||!parent||latest.image.isEmpty()||latest.directory.isEmpty()||latest.directory!=scope.directory)return false;
+            const auto image=probe(native(latest.image));
+            if(!image.known||(folder->complete&&!folder->entries.contains(key(latest.image))))return false;
+            const bool nativeEnabled=state->options.registerNative&&(!state->options.registrationGate||state->options.registrationGate->load());
+            if(scope.image!=latest.image&&watcher.files().contains(scope.image))watcher.removePath(scope.image);
+            // A photo that can't be watched at all doesn't count as one that isn't: the regular look sees to it.
+            const bool canBeWatched=true;
+            if(nativeEnabled&&canBeWatched&&!watcher.files().contains(latest.image))watcher.addPath(latest.image);
+            const auto registered=watcher.files()+watcher.directories();
+            Observation result{latest.scope,++revision,latest.directory,latest.image,{},folder,{},parent};
+            result.coverage=folderCoverage&&!image.directory&&(!canBeWatched||registered.contains(latest.image));
+            result.baseline=true;result.imageAfter=image;
+            result.folderEvent=std::exchange(folderEvent,false);result.newFolder=std::exchange(newFolder,false);
+            scope=latest;fileEvent=false;
+            {
+                std::lock_guard guard(state->mutex);
+                if(state->closed)return true;
+                state->establishScope(latest.scope,latest.directory);
+                result.before=state->accepted;result.parentBefore=state->acceptedParent;
+                state->acceptedImage=image;
+            }
+            publish(std::move(result),int(registered.size()),false);
+            return true;
+        }
+        void publish(Observation result,int handles,bool read) {
+            std::lock_guard guard(state->mutex);
+            if(state->closed)return;
+            if(read)++state->stats.snapshots;
+            state->stats.maxHandles=std::max(state->stats.maxHandles,handles);
+            if(state->publication&&state->publication->scope==result.scope) {
+                result.fileEvent=result.fileEvent||state->publication->fileEvent;
+                result.forced=result.forced||state->publication->forced;
+                result.baseline=result.baseline||state->publication->baseline;
+                result.subsequent=result.subsequent||state->publication->subsequent;
+            }
+            if(state->publication&&state->publication->directory==result.directory) { // also from before a step
+                result.folderEvent=result.folderEvent||state->publication->folderEvent;
+                result.newFolder=result.newFolder||state->publication->newFolder;
+                result.looked=result.looked||state->publication->looked;
+            }
+            state->publication=std::move(result);
+            if(!state->publicationQueued) {
+                state->publicationQueued=true;
+                QMetaObject::invokeMethod(state->receiver,[shared=state] {
+                    std::optional<Observation> value;
+                    {
+                        std::lock_guard guard(shared->mutex);
+                        if(shared->closed)return;
+                        value=std::move(shared->publication);shared->publication.reset();shared->publicationQueued=false;
+                        if(value) {
+                            ++shared->stats.publications;
+                            if(!shared->options.manualBaseline&&value->scope==shared->request.scope)
+                                shared->remember(*value);
+                        }
+                    }
+                    if(value)shared->accept(std::move(*value));
+                },Qt::QueuedConnection);
+            }
         }
     };
     std::shared_ptr<State> state=std::make_shared<State>();
