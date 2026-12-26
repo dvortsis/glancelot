@@ -177,6 +177,11 @@ HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_to
 BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away);
 // Files under a name that only Glancelot gives, in the folders the record can still name, that no other record mentions.
 std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::stop_token cancel = {});
+// Of these files, the ones that no record in this journal folder mentions. None at all when any record can't be read whole, because
+// it might mention one of them. Reads every record, so it is for the rare case that there is something to ask about.
+QStringList unnamedFiles(const QString& journalDirectory, const QStringList& files, const std::stop_token& stop = {});
+// Of an operation that no journal could hold, as opposed to a journal without room.
+inline constexpr const char* kTooLarge = "the operation is too large to record";
 // Removes `path` when its content has this checksum, and nothing else: Conflict for other content, Busy when it can't be told.
 Status removeIfContent(const QString& path, const QByteArray& sha256);
 // While it lives, the file at `path` can be deleted and no other program can open it in a way that prevents that. Windows only:
