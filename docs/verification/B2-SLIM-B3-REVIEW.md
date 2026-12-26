@@ -59,7 +59,7 @@ Needed: a row for such an operation, and the announcement repeated until it was 
 
 ### 3. A kept file disappears from the list while another window looks at it
 
-`restart_report.cpp:144` leaves out every row that answers Busy, as "a window runs it". A running operation has already been skipped four lines earlier. What arrives here is a held file whose record another window's check has locked, or whose `journal.lock` is taken.
+`restart_report.cpp:144` leaves out every row that answers Busy, as "a window runs it". A running operation has already been skipped at line 138. What arrives here is a held file whose record another window's check has locked, or whose `journal.lock` is taken.
 
 Tried: with the lock of the record held elsewhere, a second window's check gives `state` "ready", nothing kept, `more` false. Pressing Move to Trash meanwhile answers "busy", and the row disappears with the answer. With a drive that hangs in the first window this lasts as long as the hang. The header already has a "busy" state for this.
 
@@ -92,7 +92,7 @@ Passing the `path` and `state` of the row, and answering "conflict" when they no
 
 ### 9. After a large interrupted operation every action takes many seconds
 
-`unclearRow` (from line 98) reads every item of the record until it finds an open one with a hidden name. A plain move or rename may have none, so it reads all of them. This happens at every look, and so after every action. `describe` does the same at the check.
+`unclearRow` (from line 109) reads every item of the record until it finds an open one with a hidden name. A plain move or rename may have none, so it reads all of them. This happens at every look, and so after every action. `describe` does the same at the check.
 
 Measured on this PC, Release, with other work running, so take the size and not the digits:
 
