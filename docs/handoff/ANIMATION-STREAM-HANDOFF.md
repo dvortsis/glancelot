@@ -3,8 +3,18 @@
 - **Branch:** `claude/animation-stream`
 - **PR:** [dvortsis/glancelot#118](https://github.com/dvortsis/glancelot/pull/118), draft
 - **Exact base:** `7994e8e587e177805706d8cf6a4bdd639c33dfe4` (`claude/gif-clear-pixels`, PR 113). Its reviewed tip `3826c8ee2ff0b6470a05732ff9abd172086a8499` is merged in, without conflicts
-- **Code tip:** the commit before this handoff
+- **Code tip:** `1d0b04810e1faaeb8978be003ef9241e55b16e18`
+- **State:** paused on December 26, 2026. See "State and next step"
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
+
+## State and next step
+
+All changes for the second review are written, and the four targeted test programs pass on Linux at the code tip. Still to do, in this order:
+
+1. **Break one thing at a time** in the code of the second round, on Linux (see the table under "After the second review"). None of these runs has been made. The second review also lists changes that it didn't get to try.
+2. **A review of the fix diff,** `git diff 19346a6d..1d0b0481`. Only this handoff changed after it.
+3. **The first Windows build of the second round.**
+4. **The include line in the root `CMakeLists.txt`,** from the lead, and then the gate.
 
 ## What changed
 
@@ -32,14 +42,46 @@ The review is `docs/verification/ANIMATION-STREAM-REVIEW.md` on `claude/review-a
 
 ### After the second review
 
-The review is `docs/verification/ANIMATION-STREAM-REVIEW-R2.md` on `claude/review-animation-stream-r2`. Its fix diff is `19346a6d` to the code tip. **These changes haven't been compiled or run yet.** Building on the Windows PC has stopped, so the first run will be on the Linux test machine. All results further down are from before them.
+The review is `docs/verification/ANIMATION-STREAM-REVIEW-R2.md` on `claude/review-animation-stream-r2`. Its fix diff is `19346a6d` to the code tip. It was built and run only on Linux. The results from Windows and the measurements further down are from before it.
 
 1. **A read error while the pictures are counted no longer ends the count.** The counter goes back to where it was before the error, and counting goes on from there once the file can be read again.
 2. **The tests no longer depend on the speed of the PC** in the places that the review names. Only the tests of stuck reads give up on a read early; the others wait up to 20 seconds. The test of the remaining time adds up all the time that the animation was seen, which a busy PC can only make longer.
 3. **`loaded` also comes if the animation was hidden while its last picture was read.** It comes when the animation is seen again.
 4. **Bound left-behind readers.**
+5. **A file that becomes shorter while it is read counts as a read error.** The first Linux run found this. A read that got only a part of what the file should hold wasn't an error. The counting takes no partial answers, so it took that for the end of the file and gave 2 as the number of pictures. The size is the one from when the file was opened, so a read at the real end, or one that asks for more than is left, is no error. The decoder's reader (D1B) has the same change.
+6. **An error while the pages of a TIFF file are counted** no longer gives a number that is too small. The file stays a still photo until it is opened again. This came from looking for the same pattern. The two readers that put changed bytes in front of Qt's (`FilledCanvasGif`, `TopRowFirstBmp`) pass on what the file gives them, and for animations the file itself remembers the error.
 
-New tests for points 1 and 3: `errorWhileCounting` and `hiddenDuringTheLastPicture`. The evidence that they fail without the fixes is still missing; the reviewer's own tests showed both errors. `playsOnAfterAnError` guards what already worked: after a read error, playback goes on. It still has to be shown to fail when a broken file isn't tried again.
+Linux, GCC, offscreen, through `ctest`, at `1d0b0481` with both include lines. No test was skipped:
+
+```text
+1/4 Test #34: animation ........................   Passed    1.36 sec    18 passed, 0 skipped
+2/4 Test #94: gif_clear_pixels .................   Passed    1.57 sec   113 passed, 0 skipped
+3/4 Test #95: animation_stream .................   Passed   47.88 sec    93 passed, 0 skipped
+4/4 Test #96: animation_visibility_ui ..........   Passed    5.44 sec     3 passed, 0 skipped
+100% tests passed, 0 tests failed out of 4
+```
+
+The run before it, at `5e8a6b33`, was red:
+
+```text
+FAIL!  : AnimationStreamTests::errorWhileCounting() Compared values are not the same
+   Actual   (controller.frameCount()): 2
+   Expected (0)                      : 0
+Totals: 90 passed, 1 failed, 0 skipped, 0 blacklisted, 48097ms
+```
+
+The test was right, and point 5 is the fix. What to do differently: a reader of its own must report a short answer in the middle of a file as an error, and a test for that shortens the file while it is open instead of taking it away.
+
+These have to be shown to fail still:
+
+| To break | Test that must fail |
+| --- | --- |
+| The counter isn't put back after an error | `errorWhileCounting` |
+| The end isn't noted when the animation is seen again | `hiddenDuringTheLastPicture` |
+| A part of a read is no error | `shorterWhileOpen` (`errorWhileCounting` did fail) |
+| An error while pages are counted is ignored | `errorWhileCountingPages` |
+| A broken file isn't tried again | `playsOnAfterAnError` |
+| The time of hiding is taken from the clock | `keepsTheRestOfTheTime`, in its second round |
 
 ## Changed outside the first grant
 
@@ -55,7 +97,7 @@ After the line for `GifClearPixelsTests.cmake` in the root `CMakeLists.txt`:
   include(cmake/AnimationStreamTests.cmake) # ANIMATION-STREAM
 ```
 
-The results below were made with both lines in the working copy.
+All results here were made with both lines in the working copy.
 
 ## Files
 
@@ -239,8 +281,8 @@ None.
 
 ## Not verified
 
-- Everything under "After the second review": neither compiled nor run, on any system.
-- Linux: not compiled by me. The lead's run of `4b329256` passed all 101 test programs, both new ones included. The size of the memory and the limit of a container are only read there; a test covers reading such a file. A limit set for a group inside the container or by a service isn't looked for. Every commit skips CI.
+- The changes of the second round on Windows, and the evidence in the table there.
+- Linux: only the four programs above ran at the code tip. The lead's run of `4b329256` passed all 101 test programs, both new ones included. The size of the memory and the limit of a container are only read there; a test covers reading such a file. A limit set for a group inside the container or by a service isn't looked for. Every commit skips CI.
 - The full suite, playback on a real screen, and minimising a real window. The test does that offscreen.
 - A suspended app. Windows and Linux desktops hardly ever report that, and no test covers this part of the binding.
 - A real network share. The tests hold the read in a hook.
