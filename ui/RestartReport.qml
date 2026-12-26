@@ -221,9 +221,10 @@ Item {
             const rest = step > 0 ? row.y + row.height - list.contentY - list.height : list.contentY - row.y
             if (rest > 1) { list.toReveal = -1; list.contentY += step * Math.min(rest, list.closedHeight); return }
         }
-        const way = step < 0 ? -1 : 1
-        let at = Math.max(0, Math.min(entries.length - 1, list.currentIndex + step))
+        const way = step < 0 ? -1 : 1, to = Math.max(0, Math.min(entries.length - 1, list.currentIndex + step))
+        let at = to
         while (at >= 0 && at < entries.length && !reachable(entries[at])) at += way
+        if (!reachable(entries[at])) for (at = to; at >= 0 && at < entries.length && !reachable(entries[at]);) at -= way // a heading is at the very top
         if (reachable(entries[at])) choose(at, true)
     }
 
