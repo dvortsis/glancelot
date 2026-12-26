@@ -83,6 +83,12 @@ bool extraName(const QString& held, const Look& heldLook, const QString& name, c
         && copy_safety::compareFileIdentity(held, name) == copy_safety::FileIdentityMatch::Same && linkCount(held) >= 2;
 }
 
+// A copy under a temporary name that may be all that is left of its original. Marked, so that a sweep that asks another journal leaves it
+// alone too. Not while it has a second name: that is the finished file then, and the mark would be on both.
+void keepPartial(const QString& path, const MutationTarget& now) {
+    if (now.kind == TargetKind::File && !now.link && copy_safety::isTemporaryName(QFileInfo(path).fileName()) && linkCount(path) == 1) copy_safety::makeReadOnly(path);
+}
+
 enum class Moved { Yes, Occupied, Failed };
 #ifndef Q_OS_WIN
 int renameNoReplace(const QString& from, const QString& to) {
@@ -365,11 +371,10 @@ private:
             if (partial.seen == Seen::Unreachable) return tryLater();
             if (partial.seen == Seen::Present) {
                 const bool placed = target.seen == Seen::Present && extraName(intent.partialPath, partial, intent.target, target);
-                if (!placed && source.seen == Seen::Unreachable) return tryLater();
                 // Without its source a partial copy may be all that is left of the file, so it stays.
-                // Marked, so that a sweep that asks another journal leaves it alone too.
                 if (!placed && !untouched(intent.source, source)) {
-                    if (partial.now.kind == TargetKind::File && !partial.now.link) copy_safety::makeReadOnly(intent.partialPath);
+                    keepPartial(intent.partialPath, partial.now);
+                    if (source.seen == Seen::Unreachable) return tryLater();
                     return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
                 }
                 if (!removePartial(intent, partial)) return tryLater();
@@ -822,7 +827,10 @@ OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token ca
             report.damaged.push_back({id});
             const HeldNames held = heldNames(core, id, owned->scan, cancel);
             if (cancel.stop_requested()) break;
-            for (const HeldName& name : held.found) addFinding(report, damagedFinding(id, name, false));
+            for (const HeldName& name : held.found) {
+                if (name.partial) keepPartial(name.path, look(name.path).now);
+                addFinding(report, damagedFinding(id, name, false));
+            }
             if (held.away) addFinding(report, damagedFinding(id, *held.away, true));
             if (held.lost) addFinding(report, {{id}, 0, {}, {}, BackupState::RecordDamaged,
                                                QStringLiteral("Part of the record can't be read. It may have named a file that is kept under another name.")});
