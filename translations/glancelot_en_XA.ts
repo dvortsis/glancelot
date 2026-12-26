@@ -673,6 +673,22 @@
         <source>Stopped, because Glancelot could no longer record the change.</source>
         <translation>[Stõppéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
     </message>
+    <message>
+        <source>The drive with Glancelot&apos;s settings is full. Free up some space on it, then try again.</source>
+        <translation>[Thé drîvé wîth Glàñçélõt&apos;s séttîñgs îs fûll. Fréé ûp sõmé spàçé õñ ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Its list of interrupted changes is full.</source>
+        <translation>[Îts lîst õf îñtérrûptéd çhàñgés îs fûll.]</translation>
+    </message>
+    <message>
+        <source>There are too many items for one step. Try again with fewer.</source>
+        <translation>[Théré àré tõõ màñý îtéms fõr õñé stép. Trý àgàîñ wîth féwér.]</translation>
+    </message>
+    <message>
+        <source>The folder with Glancelot&apos;s settings can&apos;t be written to. Check that its drive is connected and that you may write to it.</source>
+        <translation>[Thé fõldér wîth Glàñçélõt&apos;s séttîñgs çàñ&apos;t bé wrîttéñ tõ. Çhéçk thàt îts drîvé îs çõññéçtéd àñd thàt ýõû màý wrîté tõ ît.]</translation>
+    </message>
 </context>
 <context>
     <name>Layout</name>
@@ -2106,6 +2122,46 @@
     <message>
         <source>Enter a name in front of the extension.</source>
         <translation>[Éñtér à ñàmé îñ frõñt õf thé éxtéñsîõñ.]</translation>
+    </message>
+    <message>
+        <source>“%1” wasn&apos;t renamed. %2</source>
+        <translation>[“%1” wàsñ&apos;t réñàméd. %2]</translation>
+    </message>
+    <message>
+        <source>It no longer exists.</source>
+        <translation>[Ît ñõ lõñgér éxîsts.]</translation>
+    </message>
+    <message>
+        <source>It couldn&apos;t be checked, so it wasn&apos;t renamed.</source>
+        <translation>[Ît çõûldñ&apos;t bé çhéçkéd, sõ ît wàsñ&apos;t réñàméd.]</translation>
+    </message>
+    <message>
+        <source>It changed in the meantime, so it wasn&apos;t renamed. Check it, then try again.</source>
+        <translation>[Ît çhàñgéd îñ thé méàñtîmé, sõ ît wàsñ&apos;t réñàméd. Çhéçk ît, théñ trý àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The folder “%1” wasn&apos;t created. %2</source>
+        <translation>[Thé fõldér “%1” wàsñ&apos;t çréàtéd. %2]</translation>
+    </message>
+    <message>
+        <source>Still renaming. If you close this, it goes on.</source>
+        <translation>[Stîll réñàmîñg. Îf ýõû çlõsé thîs, ît gõés õñ.]</translation>
+    </message>
+    <message>
+        <source>Waiting to rename…</source>
+        <translation>[Wàîtîñg tõ réñàmé…]</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>[Çlõsé]</translation>
+    </message>
+    <message>
+        <source>Still creating the folder. If you close this, it goes on.</source>
+        <translation>[Stîll çréàtîñg thé fõldér. Îf ýõû çlõsé thîs, ît gõés õñ.]</translation>
+    </message>
+    <message>
+        <source>Waiting to create the folder…</source>
+        <translation>[Wàîtîñg tõ çréàté thé fõldér…]</translation>
     </message>
 </context>
 <context>
