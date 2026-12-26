@@ -134,6 +134,10 @@ OperationSummary Core::summarize(quint64 id, const Scan& scan) {
     if (scan.health == Health::Corrupt) { s.damaged = true; s.unknown += std::exchange(s.notStarted, 0); }    // the lost part may be about any of them
     return s;
 }
+namespace {
+// File times move in steps: a few milliseconds, or up to two seconds on FAT, where no part of a second is stored.
+bool sureOf(qint64 stamp, qint64 readAt) { return readAt - stamp > (stamp % 1000 ? 100 : 3000); }
+}
 Core::Entry Core::entry(quint64 id) {
     const QFileInfo info(operationPath(id));
     const qint64 size = info.size(), stamp = info.lastModified().toMSecsSinceEpoch();
@@ -148,6 +152,7 @@ Core::Entry Core::entry(quint64 id) {
             last = *known;
         }
     }
+    const bool sure = sureOf(stamp, now());
     Scan scan = scanFile(operationPath(id), before.get());
     if (scan.health == Health::Unreadable && last) return *last;        // what is known of it stands until it can be read again
     // Records only grow, so an unchanged size means an unchanged record. Without this, every measurement reads all interrupted ones.
@@ -155,7 +160,7 @@ Core::Entry Core::entry(quint64 id) {
     if (scan.health == Health::Empty && !preimages(id).isEmpty()) scan.health = Health::Corrupt;
     Entry e{summarize(id, scan), scan.health, scan.unresolved(), size, stamp, scan.reserve, {}};
     const bool settled = quiet(e.summary, e.unresolved);
-    if (scan.health == Health::Good && !settled) e.scan = std::make_shared<const Scan>(std::move(scan));
+    if (scan.health == Health::Good && !settled) { e.scan = std::make_shared<const Scan>(std::move(scan)); e.sure = sure; }
     const std::lock_guard guard(mutex);
     index.remove(id);
     if (keep) { index.insert(id, e); indexStale += e.health == Health::Good && settled; }
@@ -425,17 +430,20 @@ namespace detail {
 std::shared_ptr<const Scan> Core::scanned(quint64 id) {
     const QFileInfo info(operationPath(id));
     const qint64 stamp = info.lastModified().toMSecsSinceEpoch();
+    const bool sure = sureOf(stamp, now());
     std::shared_ptr<const Scan> known;
     bool current = false;
     {
         const std::lock_guard guard(mutex);
-        if (lastScan.id == id) { known = lastScan.scan; current = known && lastScan.stamp == stamp; }
-        else if (const auto e = index.constFind(id); e != index.constEnd()) { known = e->scan; current = known && e->stamp == stamp; }
-        current = current && info.exists() && known->fileBytes == info.size();
+        if (lastScan.id == id) { known = lastScan.scan; current = lastScan.sure && lastScan.stamp == stamp; }
+        else if (const auto e = index.constFind(id); e != index.constEnd()) { known = e->scan; current = e->sure && e->stamp == stamp; }
+        if (!known || !info.exists() || known->fileBytes > info.size()) known = nullptr;
+        else if (known->fileBytes == info.size() && !current) known = nullptr;     // the same length again: only reading all of it tells
+        current = current && known && known->fileBytes == info.size();
     }
-    if (!current) known = std::make_shared<const Scan>(scanFile(info.filePath(), info.exists() ? known.get() : nullptr));
+    if (!current) known = std::make_shared<const Scan>(scanFile(info.filePath(), known.get()));
     const std::lock_guard guard(mutex);
-    lastScan = {id, stamp, known};
+    lastScan = {id, stamp, known, sure};
     return known;
 }
 }

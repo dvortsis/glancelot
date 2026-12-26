@@ -398,6 +398,7 @@ private slots:
     void anotherProgramsEditSurvivesTheReplace();
     void discardRemovesWhatNothingElseCan_data();
     void discardRemovesWhatNothingElseCan();
+    void discardWaitsForAFolderThatItCannotFind();
     void measuringBlocksNobody();
     // 12, 13. Bounds, no journal
     void pruningKeepsWhatIsNeeded();
@@ -2476,6 +2477,26 @@ void OperationJournalTests::lastPartialIsNotDiscarded() {
 }
 
 // The second answer still looks for what the lost part may have named, and never overrides anything but what can't be read.
+// Nobody can tell a folder's name that is damaged from a folder on a drive that is away.
+void OperationJournalTests::discardWaitsForAFolderThatItCannotFind() {
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, false)};
+    QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
+    const QByteArray held = "\"backup\":\"" + rig.media().toUtf8();
+    QVERIFY(lines[1].contains(held));
+    QByteArray other = held;
+    other.back() = 'X';                                                           // a folder that was never there
+    lines[1].replace(held, other);
+    QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n')));
+    for (const auto consent : {OperationJournal::DiscardConsent::Safe, OperationJournal::DiscardConsent::AcceptUnreadable}) {
+        std::vector<BackupFinding> found;
+        QCOMPARE(journal->discard(id, consent, &found).code, Code::Unwritable);
+        QVERIFY(found.size() == 1 && found[0].message.contains("can't be read right now"));
+    }
+    QVERIFY(lists(*journal, id.value));
+    QCOMPARE(journal->keptCopies(id).size(), 1u);
+}
 void OperationJournalTests::acceptUnreadableLooksOnceMore() {
     constexpr auto accept = OperationJournal::DiscardConsent::AcceptUnreadable;
     Rig rig;
@@ -2789,7 +2810,10 @@ void OperationJournalTests::discardRemovesWhatNothingElseCan() {
     QVERIFY(QFile::remove(rig.file("a.xmp")));
     QByteArrayList lines = bytesOf(record).split('\n');
     if (what == "cut short") QVERIFY(writeBytes(record, lines.first(1).join('\n') + '\n'));
-    if (what == "damaged") { lines[1][30] = 'X'; QVERIFY(writeBytes(record, lines.join('\n'))); }
+    if (what == "damaged") {                                                      // not in a path, or it might name a place that can't be checked
+        QVERIFY(lines[1].contains("\"kind\""));
+        QVERIFY(writeBytes(record, lines.first(1).join() + '\n' + QByteArray(lines[1]).replace("\"kind\"", "\"kinX\"") + '\n' + lines.sliced(2).join('\n')));
+    }
     if (what == "empty") QVERIFY(writeBytes(record, {}));
     if (what == "preimage unreadable") QVERIFY(writeBytes(preimage, "damaged"));
     if (what == "partial that can't go") QVERIFY(QDir().mkpath(partial) && writeBytes(rig.file("a.xmp"), kOld));     // a folder has its name now

@@ -137,7 +137,8 @@ public:
     // A preimage no intent names: the end of the record is lost. Needs a free operation lock.
     static bool cutShort(const Scan& scan, const std::vector<Preimage>& kept);
     struct Entry { OperationSummary summary; Health health{Health::Good}; quint32 unresolved{}; qint64 fileBytes{}, stamp{}, reserve{};
-                   std::shared_ptr<const Scan> scan; };     // only while it needs attention or runs
+                   std::shared_ptr<const Scan> scan;        // only while it needs attention or runs
+                   bool sure{}; };                          // as in lastScan
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
     // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit, then calls `commit` under
     // journal.lock with what is free beyond `need`. LimitExceeded when they don't fit without deleting something still needed.
@@ -155,7 +156,9 @@ public:
     bool indexLoaded{};
     int indexStale{};
     std::shared_ptr<const Scan> scanned(quint64 id);    // the last scan while the record is the same. For reading only
-    struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; } lastScan;   // so that paging doesn't read the file for every page
+    // So that paging doesn't read the file for every page. `sure`: a later change would have another time, because the last one was over
+    // when this was read.
+    struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; bool sure{}; } lastScan;
 private:
     void loadIndex();                                   // needs the mutex
 };
