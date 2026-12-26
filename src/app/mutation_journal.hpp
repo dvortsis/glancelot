@@ -21,6 +21,20 @@ struct Record {
     virtual journal::Status intents(const std::vector<journal::ItemIntent>& batch) = 0;
     virtual journal::Status outcomes(const std::vector<journal::ItemOutcome>& batch) = 0;
     virtual journal::Status finish(journal::State state) = 0;
+
+    // For in-place writes (SidecarWrite, LosslessTransform), in the contract's order: the path for ItemIntent::preimagePath, intents(),
+    // the new content written and synced at partialPath, seal(), replaceInPlace(), outcomes(). A record that can't seal refuses all of
+    // it, so nothing is ever replaced without its earlier content being kept.
+    virtual QString preimagePathFor([[maybe_unused]] quint32 index) const { return {}; }
+    virtual journal::Status seal([[maybe_unused]] quint32 index) { return {journal::Code::Unwritable, cannotSeal()}; }
+    // The free function below, for this record. False, with nothing touched, unless seal(intent.index) returned Ok since the last
+    // intents(), the item has no outcome yet, and `intent` names the same files as the recorded one. One seal allows one attempt.
+    virtual bool replaceInPlace([[maybe_unused]] const journal::ItemIntent& intent, QString* error, bool* originalDisplaced) {
+        if (originalDisplaced) *originalDisplaced = false;
+        if (error) *error = cannotSeal();
+        return false;
+    }
+    static QString cannotSeal() { return QStringLiteral("this record can't keep the earlier content of a file"); }
 };
 struct Journal {
     virtual ~Journal() = default;
