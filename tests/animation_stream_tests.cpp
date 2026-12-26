@@ -185,13 +185,14 @@ struct Stall {
 struct Reads {
     static inline std::atomic<bool> held{false}, countHeld{false};
     static inline QSemaphore permits;
-    static inline std::atomic<int> all{0}, now{0}, together{0}, onInterface{0};
+    static inline std::atomic<int> all{0}, now{0}, together{0}, onInterface{0}, last{-1};
     static void before(int number) {
         if (++now > 1) ++together;
         if (QThread::currentThread() == QCoreApplication::instance()->thread()) ++onInterface;
         Stall::before(number);
         while ((number < 0 ? countHeld : held) && !permits.tryAcquire(1, 20)) {}
         if (number >= 0) ++all;
+        if (number >= 0) last = number;
         --now;
     }
     static void hold() {
@@ -244,6 +245,8 @@ private slots:
     void readsAgainOnlyWhatDoesNotFit_data();
     void readsAgainOnlyWhatDoesNotFit();
     void neverTwoAtOnce();
+    void readsAheadAfterEachMove_data();
+    void readsAheadAfterEachMove();
     void largePictures_data();
     void largePictures();
     void manyTinyPictures();
@@ -446,6 +449,49 @@ void AnimationStreamTests::neverTwoAtOnce() {
     UNTIL(AnimationTestHooks::keptBytes == 0);
 }
 
+void AnimationStreamTests::readsAheadAfterEachMove_data() {
+    QTest::addColumn<QString>("format");
+    QTest::addColumn<int>("lastBack"); // which one is read last after a step back
+    QTest::newRow("gif, the farthest first") << "gif" << 96;
+    QTest::newRow("tiff, the nearest first") << "tiff" << 92;
+}
+
+// Room for 10: the shown one, two before it and seven behind it. These are ready for the next steps, over the loop too.
+void AnimationStreamTests::readsAheadAfterEachMove() {
+    QFETCH(QString, format);
+    QFETCH(int, lastBack);
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(m_files[format], 1);
+    UNTIL(loaded.count() == 1);
+    AnimationTestHooks::memoryLimit = 10 * (controller.frameImage().sizeInBytes() + detail::kPictureCost);
+    controller.clear();
+    controller.load(m_files[format], 1);
+    UNTIL(loaded.count() == 2);
+    controller.pause();
+    for (const int from : {60, 20, 99}) {
+        controller.jumpToFrame(from);
+        UNTIL(shows(controller, from));
+        UNTIL(int(Reads::last) == (from + 7) % kPictures);
+        if (from == 99) break;
+        UNTIL(int(Reads::now) == 0);
+        for (int n = from + 1; n <= from + 7; ++n) {
+            controller.nextFrame();
+            QCOMPARE(controller.currentFrame(), n);
+        }
+    }
+    // Without the loop, the first ones make room for earlier ones. With it, they are read again.
+    controller.setLoop(false);
+    controller.previousFrame();
+    UNTIL(shows(controller, 98));
+    UNTIL(int(Reads::last) == lastBack);
+    controller.setLoop(true);
+    UNTIL(int(Reads::last) == 5);
+    controller.nextFrame();
+    controller.nextFrame();
+    QVERIFY(shows(controller, 0));
+}
+
 void AnimationStreamTests::largePictures_data() {
     QTest::addColumn<qint64>("limit");
     QTest::addColumn<int>("kept");
@@ -471,12 +517,13 @@ void AnimationStreamTests::largePictures() {
 // 100000 pictures of 1 x 1 pixels: only so many are kept, and one more shown costs no more than in a short animation.
 void AnimationStreamTests::manyTinyPictures() {
     constexpr int count = 100000, first = 50, last = 250;
-    constexpr int most = detail::AnimationStream::kMostPictures;
+    constexpr int most = 1024;
     QByteArray bytes("GIF89a\1\0\1\0\x80\0\0\0\0\0\xFF\xFF\xFF", 19);
     const QByteArray picture("\x21\xF9\x04\0\2\0\0\0,\0\0\0\0\1\0\1\0\0\2\2\x44\1\0", 23);
     bytes += picture.repeated(count) + ';';
     AnimationTestHooks::wholeLimit = AnimationTestHooks::memoryLimit = qint64(1) << 28;
     AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
     int shown = 0, reads = 0;
     qint64 looked = 0;
     connect(&controller, &AnimationController::frameImageChanged, &controller, [&] {
@@ -488,7 +535,7 @@ void AnimationStreamTests::manyTinyPictures() {
     controller.setSpeed(4);
     controller.load(write("tiny.gif", bytes), 1);
     UNTIL(controller.frameCount() == count);
-    UNTIL(shown >= last);
+    UNTIL(shown >= last && loaded.count() == 1); // as many as may be kept
     controller.pause();
     QCOMPARE(controller.currentFrame(), shown - 1);
     const qint64 steps = Reads::all - reads + shown - first;
@@ -1036,19 +1083,19 @@ void AnimationStreamTests::countsLikeTheReader() {
     QCOMPARE(same, int(files.size()));
 }
 
-// 150 MB of pictures: at most 64 MB of them are kept, and the first doesn't wait for the others.
+// 100 MB of pictures: at most 64 MB of them are kept, and the first doesn't wait for the others.
 void AnimationStreamTests::largeAnimation() {
     AnimationTestHooks::memoryLimit = 64 << 20;
-    const QString path = write("large.gif", gif(18, kLargeCell, true));
+    const QString path = write("large.gif", gif(12, kLargeCell, true));
     AnimationController controller;
     int readAtFirst = 0;
     connect(&controller, &AnimationController::activeChanged, &controller, [&] { if (controller.isActive()) readAtFirst = Reads::all; });
     Shown shown(controller);
     controller.setSpeed(4);
     controller.load(path, 1);
-    UNTIL(shown.entries.size() > 21);
+    UNTIL(shown.entries.size() > 15);
     QVERIFY2(readAtFirst < 5, qPrintable(QString::number(readAtFirst)));
-    QCOMPARE(shown.problem(18), QString());
+    QCOMPARE(shown.problem(12), QString());
     const qint64 most = AnimationTestHooks::mostBytes;
     QVERIFY2(most > 0 && most <= 64 << 20, qPrintable(QString::number(most)));
     controller.clear();

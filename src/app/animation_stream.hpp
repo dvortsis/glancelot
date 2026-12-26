@@ -591,13 +591,13 @@ private:
             const qint64 cost = costOf(picture);
             m_largest = (std::max)(m_largest, cost);
             m_bytes += cost;
-            AnimationTestHooks::keptBytes += cost;
+            const qint64 all = AnimationTestHooks::keptBytes += cost;
+            if (all > AnimationTestHooks::mostBytes) AnimationTestHooks::mostBytes = all;
             m_pictures.emplace(number, std::move(picture));
             chooseWhole();
             m_begun = m_countNext = true;
         }
         dropPictures(); // if this one is larger than the others
-        if (const qint64 bytes = AnimationTestHooks::keptBytes; bytes > AnimationTestHooks::mostBytes) AnimationTestHooks::mostBytes = bytes;
         QMutexLocker lock(&m_mutex);
         tell();
     }
