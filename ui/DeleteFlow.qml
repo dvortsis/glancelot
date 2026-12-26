@@ -120,7 +120,7 @@ Item {
         if (!fileOperations.confirm(id)) { closeConfirm(); showNotice("That list is out of date. Select the items again.", "alert"); return }
         executionId = id; planId = 0
         total = targets.length; done = 0
-        if (total > 1) { phase = "executing"; secondary.forceActiveFocus(Qt.TabFocusReason) } // Stop takes focus
+        if (total > 1) { phase = "executing"; confirmDialog.focusWithRing(secondary) } // Stop takes focus
         else { phase = ""; confirmDialog.close() }
     }
     function cancelOrStop() {
@@ -212,265 +212,241 @@ Item {
     UiDialog {
         id: confirmDialog
         objectName: "deleteConfirmation"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(480, (parent ? parent.width : 480) - 2 * Theme.gapLg)
-        // Whole-dialog height stays inside the window; the details scroll when space is short.
-        readonly property real maximumBody: (parent ? parent.height : 600) - 2 * Theme.gapLg - topPadding - bottomPadding - implicitHeaderHeight - Theme.controlHeight - Theme.gapLg - 8
         title: flow.title
+        message: flow.phase === "confirm" && flow.targets.length > 0 ? flow.scopeText(flow.summary) + ". " + deleteNote.text : ""
+        initialFocus: secondary
         closePolicy: flow.phase === "executing" ? Popup.NoAutoClose : Popup.CloseOnEscape
         closable: flow.phase !== "executing" // a running batch is stopped with Stop, never dismissed
-        onOpened: secondary.forceActiveFocus(Qt.TabFocusReason)
         onClosed: { if (flow.phase !== "executing") flow.discardPlan(); if (!resultsDialog.visible) flow.flowClosed() }
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.gapLg
-            ScrollView {
-                id: details
+        contentItem: UiDialog.Body {
+            RowLayout { // planning: immediate feedback while the worker reads the items
+                objectName: "deletePlanning"
+                visible: flow.phase === "planning"
+                spacing: Theme.gapSm
+                UiIcon { name: "spinner"; color: Theme.muted }
+                Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+            }
+            Rectangle { // the named items: up to five (three in short windows), then "and N more"
+                objectName: "deleteTargets"
+                visible: flow.phase === "confirm" && flow.namedTargets.length > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(body.implicitHeight, Math.max(Theme.rowHeight * 2, confirmDialog.maximumBody))
-                contentWidth: availableWidth
-                clip: true
-                ScrollBar.vertical: UiScrollBar {}
-                ColumnLayout {
-                    id: body
-                    width: details.availableWidth
-                    spacing: Theme.gapMd
-                    RowLayout { // planning: immediate feedback while the worker reads the items
-                        objectName: "deletePlanning"
-                        visible: flow.phase === "planning"
-                        spacing: Theme.gapSm
-                        UiIcon { name: "spinner"; color: Theme.muted }
-                        Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                    }
-                    Rectangle { // the named items: up to five (three in short windows), then "and N more"
-                        objectName: "deleteTargets"
-                        visible: flow.phase === "confirm" && flow.namedTargets.length > 0
-                        Layout.fillWidth: true
-                        implicitHeight: names.implicitHeight + 2 * Theme.gapXs
-                        radius: Theme.radiusControl
-                        color: Theme.background
-                        border.width: Theme.borderWidth
-                        border.color: Theme.border
-                        Column {
-                            id: names
-                            x: Theme.gapMd; y: Theme.gapXs
-                            width: parent.width - 2 * Theme.gapMd
-                            Repeater {
-                                model: flow.namedTargets.slice(0, flow.shownNames)
-                                delegate: RowLayout {
-                                    required property var modelData
-                                    width: names.width
-                                    height: Theme.rowHeight
-                                    spacing: Theme.gapSm
-                                    UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
-                                    Label {
-                                        textFormat: Text.PlainText
-                                        text: modelData.name
-                                        elide: Text.ElideMiddle
-                                        color: Theme.text
-                                        font.pixelSize: Theme.textBody
-                                        Layout.fillWidth: true
-                                        Accessible.name: modelData.name + (modelData.kind === "folder" ? ", folder" : ", file") + (modelData.link ? ", link" : "")
-                                    }
-                                    Label { textFormat: Text.PlainText; visible: modelData.link; text: qsTr("link only"); color: Theme.muted; font.pixelSize: Theme.textCaption }
-                                }
-                            }
+                implicitHeight: names.implicitHeight + 2 * Theme.gapXs
+                radius: Theme.radiusControl
+                color: Theme.background
+                border.width: Theme.borderWidth
+                border.color: Theme.border
+                Column {
+                    id: names
+                    x: Theme.gapMd; y: Theme.gapXs
+                    width: parent.width - 2 * Theme.gapMd
+                    Repeater {
+                        model: flow.namedTargets.slice(0, flow.shownNames)
+                        delegate: RowLayout {
+                            required property var modelData
+                            width: names.width
+                            height: Theme.rowHeight
+                            spacing: Theme.gapSm
+                            UiIcon { name: modelData.link ? "link" : (modelData.kind === "folder" ? "folder" : "file"); color: Theme.muted }
                             Label {
                                 textFormat: Text.PlainText
-                                objectName: "deleteMore"
-                                visible: flow.namedTargets.length > flow.shownNames
-                                height: Theme.rowHeight
-                                verticalAlignment: Text.AlignVCenter
-                                leftPadding: Theme.iconSize + Theme.gapSm
-                                text: "and " + (flow.namedTargets.length - flow.shownNames).toLocaleString(Qt.locale(), "f", 0) + " more"
-                                color: Theme.muted
+                                text: modelData.name
+                                elide: Text.ElideMiddle
+                                color: Theme.text
                                 font.pixelSize: Theme.textBody
+                                Layout.fillWidth: true
+                                Accessible.name: modelData.name + (modelData.kind === "folder" ? ", folder" : ", file") + (modelData.link ? ", link" : "")
                             }
+                            Label { textFormat: Text.PlainText; visible: modelData.link; text: qsTr("link only"); color: Theme.muted; font.pixelSize: Theme.textCaption }
                         }
                     }
                     Label {
                         textFormat: Text.PlainText
-                        objectName: "deleteScope"
-                        visible: flow.phase === "confirm" && flow.targets.length > 0
-                        text: flow.scopeText(flow.summary)
-                        color: Theme.text
+                        objectName: "deleteMore"
+                        visible: flow.namedTargets.length > flow.shownNames
+                        height: Theme.rowHeight
+                        verticalAlignment: Text.AlignVCenter
+                        leftPadding: Theme.iconSize + Theme.gapSm
+                        text: "and " + (flow.namedTargets.length - flow.shownNames).toLocaleString(Qt.locale(), "f", 0) + " more"
+                        color: Theme.muted
                         font.pixelSize: Theme.textBody
-                        font.features: { "tnum": 1 }
-                        wrapMode: Text.Wrap
-                        Layout.fillWidth: true
-                    }
-                    AssetCompanions {
-                        id: assetCompanions
-                        summary: flow.summary
-                        scope: flow.scope
-                        replanning: flow.replanning
-                        visibleRows: flow.compactHeight ? 3 : 5
-                        // Hidden during a batch: the list is about what the choice would do, and that has been decided.
-                        visible: flow.phase === "confirm" && (hasCompanions || incomplete)
-                        Layout.fillWidth: true
-                        onScopeRequested: next => flow.setScope(next)
-                    }
-                    ColumnLayout { // items that will not be moved, each with its reason
-                        objectName: "deleteRejected"
-                        visible: flow.phase === "confirm" && flow.rejected.length > 0
-                        spacing: Theme.gapXs
-                        Layout.fillWidth: true
-                        Label {
-                            textFormat: Text.PlainText
-                            text: flow.targets.length === 0 ? (flow.rejected.length === 1 ? "This item can't be moved:" : "These items can't be moved:")
-                                                            : "Not included (" + flow.rejected.length + "):"
-                            color: Theme.text
-                            font.pixelSize: Theme.textSmall
-                            font.weight: Font.DemiBold
-                        }
-                        Repeater {
-                            model: flow.rejected.slice(0, flow.shownNames)
-                            delegate: ColumnLayout {
-                                required property var modelData
-                                spacing: 0
-                                Layout.fillWidth: true
-                                Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
-                                Caption { text: flow.rejectionText(modelData.reason) }
-                            }
-                        }
-                        Caption { visible: flow.rejected.length > flow.shownNames; text: "and " + (flow.rejected.length - flow.shownNames) + " more" }
-                    }
-                    Caption {
-                        objectName: "deleteNote"
-                        visible: flow.phase === "confirm" && flow.targets.length > 0
-                        // Short windows keep the essentials so the note never ends under the fold.
-                        text: assetCompanions.hasCompanions
-                              ? (flow.scope === "asset" ? qsTr("You can restore moved items from the %1.").arg(flow.trashName)
-                                                        : qsTr("Only the selected items are moved. You can restore them from the %1.").arg(flow.trashName))
-                              : flow.compactHeight ? "Only these items are moved; sidecars and pairs stay. You can restore them from the " + flow.trashName + "."
-                              : "Only these items are moved. Files that share their names, such as .xmp sidecars or RAW+JPEG pairs, stay where they are. You can restore moved items from the " + flow.trashName + "."
-                    }
-                    ColumnLayout { // batch progress
-                        objectName: "deleteProgress"
-                        visible: flow.phase === "executing"
-                        spacing: Theme.gapSm
-                        Layout.fillWidth: true
-                        ProgressBar {
-                            id: bar
-                            Layout.fillWidth: true
-                            from: 0; to: Math.max(1, flow.total); value: flow.done
-                            Accessible.name: "Processed " + flow.done + " of " + flow.total
-                            background: Rectangle { implicitHeight: 6; radius: 3; color: Theme.hover }
-                            contentItem: Item {
-                                implicitHeight: 6
-                                Rectangle { width: bar.visualPosition * parent.width; height: parent.height; radius: 3; color: Theme.primary }
-                            }
-                        }
-                        Label {
-                            textFormat: Text.PlainText
-                            text: flow.stopping ? "Stopping after the current item…" : "Processed " + flow.done.toLocaleString(Qt.locale(), "f", 0) + " of " + flow.total.toLocaleString(Qt.locale(), "f", 0)
-                            color: Theme.text
-                            font.pixelSize: Theme.textBody
-                            font.features: { "tnum": 1 }
-                        }
-                        Caption { text: "Items already moved stay in the " + flow.trashName + "." }
                     }
                 }
             }
-            RowLayout {
+            Label {
+                textFormat: Text.PlainText
+                objectName: "deleteScope"
+                visible: flow.phase === "confirm" && flow.targets.length > 0
+                text: flow.scopeText(flow.summary)
+                color: Theme.text
+                font.pixelSize: Theme.textBody
+                font.features: { "tnum": 1 }
+                wrapMode: Text.Wrap
                 Layout.fillWidth: true
+            }
+            AssetCompanions {
+                id: assetCompanions
+                summary: flow.summary
+                scope: flow.scope
+                replanning: flow.replanning
+                visibleRows: flow.compactHeight ? 3 : 5
+                // Hidden during a batch: the list is about what the choice would do, and that has been decided.
+                visible: flow.phase === "confirm" && (hasCompanions || incomplete)
+                Layout.fillWidth: true
+                onScopeRequested: next => flow.setScope(next)
+            }
+            ColumnLayout { // items that will not be moved, each with its reason
+                objectName: "deleteRejected"
+                visible: flow.phase === "confirm" && flow.rejected.length > 0
+                spacing: Theme.gapXs
+                Layout.fillWidth: true
+                Label {
+                    textFormat: Text.PlainText
+                    text: flow.targets.length === 0 ? (flow.rejected.length === 1 ? "This item can't be moved:" : "These items can't be moved:")
+                                                    : "Not included (" + flow.rejected.length + "):"
+                    color: Theme.text
+                    font.pixelSize: Theme.textSmall
+                    font.weight: Font.DemiBold
+                }
+                Repeater {
+                    model: flow.rejected.slice(0, flow.shownNames)
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        spacing: 0
+                        Layout.fillWidth: true
+                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
+                        Caption { text: flow.rejectionText(modelData.reason) }
+                    }
+                }
+                Caption { visible: flow.rejected.length > flow.shownNames; text: "and " + (flow.rejected.length - flow.shownNames) + " more" }
+            }
+            Caption {
+                id: deleteNote
+                objectName: "deleteNote"
+                visible: flow.phase === "confirm" && flow.targets.length > 0
+                // Short windows keep the essentials so the note never ends under the fold.
+                text: assetCompanions.hasCompanions
+                      ? (flow.scope === "asset" ? qsTr("You can restore moved items from the %1.").arg(flow.trashName)
+                                                : qsTr("Only the selected items are moved. You can restore them from the %1.").arg(flow.trashName))
+                      : flow.compactHeight ? "Only these items are moved; sidecars and pairs stay. You can restore them from the " + flow.trashName + "."
+                      : "Only these items are moved. Files that share their names, such as .xmp sidecars or RAW+JPEG pairs, stay where they are. You can restore moved items from the " + flow.trashName + "."
+            }
+            ColumnLayout { // batch progress
+                objectName: "deleteProgress"
+                visible: flow.phase === "executing"
                 spacing: Theme.gapSm
-                Item { Layout.fillWidth: true }
-                UiButton {
-                    id: secondary
-                    objectName: "deleteCancel"
-                    variant: "outline"
-                    text: flow.phase === "executing" ? (flow.stopping ? "Stopping…" : "Stop") : (flow.phase === "confirm" && flow.targets.length === 0 ? "Close" : "Cancel")
-                    enabled: !flow.stopping
-                    onClicked: flow.cancelOrStop()
+                Layout.fillWidth: true
+                ProgressBar {
+                    id: bar
+                    Layout.fillWidth: true
+                    from: 0; to: Math.max(1, flow.total); value: flow.done
+                    Accessible.name: "Processed " + flow.done + " of " + flow.total
+                    background: Rectangle { implicitHeight: 6; radius: 3; color: Theme.hover }
+                    contentItem: Item {
+                        implicitHeight: 6
+                        Rectangle { width: bar.visualPosition * parent.width; height: parent.height; radius: 3; color: Theme.primary }
+                    }
                 }
-                UiButton {
-                    id: destructive
-                    objectName: "deleteConfirm"
-                    visible: flow.phase !== "executing" && !(flow.phase === "confirm" && flow.targets.length === 0)
-                    variant: "danger"
-                    ignoreKeyRepeat: true
-                    iconName: "trash"
-                    text: "Move to " + flow.trashName
-                    enabled: flow.phase === "confirm" && !flow.replanning && flow.targets.length > 0
-                    Layout.maximumWidth: implicitWidth
-                    onClicked: flow.confirmPlan()
+                Label {
+                    textFormat: Text.PlainText
+                    text: flow.stopping ? "Stopping after the current item…" : "Processed " + flow.done.toLocaleString(Qt.locale(), "f", 0) + " of " + flow.total.toLocaleString(Qt.locale(), "f", 0)
+                    color: Theme.text
+                    font.pixelSize: Theme.textBody
+                    font.features: { "tnum": 1 }
                 }
+                Caption { text: "Items already moved stay in the " + flow.trashName + "." }
             }
         }
+        actions: [
+            UiButton {
+                id: secondary
+                objectName: "deleteCancel"
+                variant: "outline"
+                text: flow.phase === "executing" ? (flow.stopping ? "Stopping…" : "Stop") : (flow.phase === "confirm" && flow.targets.length === 0 ? "Close" : "Cancel")
+                enabled: !flow.stopping
+                onClicked: flow.cancelOrStop()
+            },
+            UiButton {
+                id: destructive
+                objectName: "deleteConfirm"
+                visible: flow.phase !== "executing" && !(flow.phase === "confirm" && flow.targets.length === 0)
+                variant: "danger"
+                iconName: "trash"
+                text: "Move to " + flow.trashName
+                enabled: flow.phase === "confirm" && !flow.replanning && flow.targets.length > 0
+                Layout.maximumWidth: implicitWidth
+                onClicked: flow.confirmPlan()
+            }
+        ]
     }
 
     UiDialog {
         id: resultsDialog
         objectName: "deleteResults"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(520, (parent ? parent.width : 520) - 2 * Theme.gapLg)
-        readonly property real maximumList: (parent ? parent.height : 600) - 2 * Theme.gapLg - topPadding - bottomPadding - implicitHeaderHeight - Theme.controlHeight - 120
+        preferredWidth: 520
+        initialFocus: closeResults
+        message: flow.failures.length === 1 ? qsTr("This item was left in place:") : qsTr("These %1 items were left in place:").arg(flow.failures.length)
         title: flow.movedCount > 0 ? qsTr("Moved %1 of %2 items to the %3").arg(flow.movedCount).arg(flow.movedCount + flow.failures.length).arg(flow.trashName)
                                    : "Nothing was moved to the " + flow.trashName
-        onOpened: closeResults.forceActiveFocus(Qt.TabFocusReason)
         onClosed: flow.flowClosed()
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.gapMd
-            Label {
-                textFormat: Text.PlainText
-                text: flow.failures.length === 1 ? qsTr("This item was left in place:") : qsTr("These %1 items were left in place:").arg(flow.failures.length)
+        contentItem: ListView { // the sentences around the list scroll with it, so the names keep the space in a short window
+            id: failureList
+            objectName: "deleteFailures"
+            implicitHeight: contentHeight
+            clip: true
+            spacing: Theme.gapSm
+            boundsBehavior: Flickable.StopAtBounds
+            model: flow.failures
+            ScrollBar.vertical: UiScrollBar {
+                parent: failureList.parent
+                x: closeResults.mirrored ? failureList.x - width - Theme.gapXs : failureList.x + failureList.width + Theme.gapXs
+                y: failureList.y
+                height: failureList.height
+                policy: failureList.contentHeight > failureList.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded // there is more to read
+            }
+            header: Caption {
+                onHeightChanged: failureList.positionViewAtBeginning() // it wraps after the list has placed itself
+                width: failureList.width
+                bottomPadding: Theme.gapMd
+                text: resultsDialog.message
                 color: Theme.text
                 font.pixelSize: Theme.textBody
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
             }
-            ListView {
-                id: failureList
-                objectName: "deleteFailures"
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(contentHeight, Math.max(96, resultsDialog.maximumList))
-                clip: true
-                spacing: Theme.gapSm
-                boundsBehavior: Flickable.StopAtBounds
-                model: flow.failures
-                ScrollBar.vertical: UiScrollBar {}
-                delegate: ColumnLayout {
-                    required property var modelData
-                    width: failureList.width - Theme.gapSm
-                    spacing: Theme.gapXxs
-                    RowLayout {
-                        spacing: Theme.gapSm
-                        Layout.fillWidth: true
-                        UiIcon { name: "alert"; color: Theme.danger }
-                        Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
-                    }
-                    Caption {
-                        objectName: "deleteFailureReason"
-                        text: flow.outcomeText(modelData.outcome, modelData.message)
-                        color: Theme.text
-                        Layout.leftMargin: Theme.iconSize + Theme.gapSm
-                    }
-                    Label {
-                        textFormat: Text.PlainText
-                        text: modelData.path
-                        elide: Text.ElideMiddle
-                        color: Theme.muted
-                        font.family: Theme.monoFamily
-                        font.pixelSize: Theme.textCaption
-                        Layout.fillWidth: true
-                        Layout.leftMargin: Theme.iconSize + Theme.gapSm
-                    }
-                }
+            footer: Caption { // recovery is honest: there is no in-app undo, the system trash restores
+                width: failureList.width
+                topPadding: Theme.gapMd
+                text: flow.movedCount > 0 ? qsTr("Moved items can be restored from the %1.").arg(flow.trashName) : qsTr("Nothing was deleted.")
             }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.gapMd
-                Caption { // recovery is honest: there is no in-app undo, the system trash restores
-                    text: flow.movedCount > 0 ? qsTr("Moved items can be restored from the %1.").arg(flow.trashName) : qsTr("Nothing was deleted.")
-                    Layout.alignment: Qt.AlignVCenter
+            delegate: ColumnLayout {
+                required property var modelData
+                width: failureList.width
+                spacing: Theme.gapXxs
+                RowLayout {
+                    spacing: Theme.gapSm
+                    Layout.fillWidth: true
+                    UiIcon { name: "alert"; color: Theme.danger }
+                    Label { textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideMiddle; color: Theme.text; font.pixelSize: Theme.textBody; font.weight: Font.Medium; Layout.fillWidth: true }
                 }
-                UiButton { id: closeResults; objectName: "deleteResultsClose"; variant: "primary"; text: qsTr("Close"); onClicked: resultsDialog.close() }
+                Caption {
+                    objectName: "deleteFailureReason"
+                    text: flow.outcomeText(modelData.outcome, modelData.message)
+                    color: Theme.text
+                    Layout.leftMargin: Theme.iconSize + Theme.gapSm
+                }
+                Label {
+                    textFormat: Text.PlainText
+                    text: modelData.path
+                    elide: Text.ElideMiddle
+                    color: Theme.muted
+                    font.family: Theme.monoFamily
+                    font.pixelSize: Theme.textCaption
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Theme.iconSize + Theme.gapSm
+                }
             }
         }
+        actions: [
+            UiButton { id: closeResults; objectName: "deleteResultsClose"; variant: "primary"; text: qsTr("Close"); onClicked: resultsDialog.close() }
+        ]
     }
 
     Rectangle { // short notice on the unobstructed part of the window; it never takes focus
