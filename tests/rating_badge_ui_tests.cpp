@@ -3,6 +3,7 @@
 #include "directory_scan.hpp"
 #include <QAccessible>
 #include <QQmlProperty>
+#include <QSGRendererInterface>
 #include <array>
 #include <map>
 
@@ -269,10 +270,10 @@ private slots:
         // Tiles that are cut by an edge of the view keep the part of their marks that is in view.
         for (int y = 0; y < 280; y += 7) { grid->setProperty("contentY", grid->property("originY").toReal() + 400 + y); QCoreApplication::processEvents(); QVERIFY2(stray() >= 0, qPrintable(QString::number(y))); }
         // Every other renderer clips by itself: there, nothing is hidden and nothing follows the scrolling.
-        auto* panel = h.object("photoGrid"); QVERIFY(panel->property("softwareDrawn").toBool()); QVERIFY(panel->setProperty("softwareDrawn", false));
+        auto* panel = h.object("photoGrid"); const QVariant renderer = panel->property("renderer"); QCOMPARE(renderer.toInt(), int(QSGRendererInterface::Software)); QVERIFY(panel->setProperty("renderer", int(QSGRendererInterface::Direct3D11)));
         int beyond = 0;
         for (auto* cell : tiles(h)) if (auto* mark = badge(cell)) { beyond += !place(grid).intersects(place(mark)); QVERIFY(within(mark, "gridRatingMark")->isVisible()); }
-        QVERIFY(beyond > 0); QVERIFY(panel->setProperty("softwareDrawn", true)); QVERIFY(stray() >= 0);
+        QVERIFY(beyond > 0); QVERIFY(panel->setProperty("renderer", renderer)); QVERIFY(stray() >= 0);
         grid->setProperty("contentY", grid->property("originY")); QCoreApplication::processEvents(); h.window->grabWindow();
         // The badge is part of its tile: clicks on it select the photo.
         QVERIFY(activate(h));

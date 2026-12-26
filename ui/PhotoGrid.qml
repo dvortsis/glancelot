@@ -85,7 +85,8 @@ Rectangle {
     readonly property int count: grid.count
     // Qt's software renderer paints a Shape that lies wholly outside a clip, so ratings and link icons there are hidden. No other
     // renderer needs that, and then nothing here follows the scrolling.
-    property bool softwareDrawn: GraphicsInfo.api === GraphicsInfo.Software // not readonly: the tests play another renderer
+    property int renderer: GraphicsInfo.api // not readonly: the tests play another one
+    readonly property bool softwareDrawn: renderer === GraphicsInfo.Software
     function inView(top, height) { return top + height - Theme.gapXs > grid.contentY && top + Theme.gapXs < grid.contentY + grid.height }
     readonly property int thumbEdge: currentBucketSize >= 220 ? 512 : 256
     // DirectoryEntryModel::SelectMode (the model is a context property, so its enum type is not registered)

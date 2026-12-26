@@ -99,7 +99,7 @@ The grid's neighbours, at `1d7bb22f`. The QML has not changed since, except for 
 | a mouse area on the badge | click and Ctrl+click on badges, same case |
 | the flag without its cross | the middle and an arm of the cross in `aRatedPhotoShowsItsStars` |
 | marks hidden as soon as a tile is partly out of view | small scrolling steps in `aTileShowsOnlyItsOwnPhotosRating` |
-| the scroll check active on every renderer | `softwareDrawn` switched off, same case. The property is writable for this. |
+| the scroll check active on every renderer | another renderer played through the property `renderer`, same case. It is writable for this. |
 | no eye on an unrated tile | unrated photos in `theBadgeFitsEveryTile` |
 
 - New for a number that is no rating: 6, 7, -2 and 100 in `aTileShowsOnlyItsOwnPhotosRating`.
