@@ -1880,7 +1880,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         const QString cannotConfirm = QStringLiteral("CannotConfirm: this drive can't confirm that a file is saved, so nothing is moved to it. Source preserved.");
         bool driveCannotTell = false; // it has no command to save a file, and a copy went there
         // One small notice for the whole batch, sent with the first copy that it is about.
-        const auto notice = [&driveCannotTell, told = false]() mutable {
+        auto notice = [&driveCannotTell, told = false]() mutable {
             return driveCannotTell && !std::exchange(told, true) ? QStringLiteral("SavedUnconfirmed: copied, but this drive can't confirm that it is saved.") : QString();
         };
         // What the drive says about something new. A copy counts as finished when it reported no error; a move removes its original, so the
