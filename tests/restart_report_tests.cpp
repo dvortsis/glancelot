@@ -406,6 +406,28 @@ private slots:
             QCOMPARE(next.only()["type"].toString(), away ? "record" : "file");
         }
     }
+    // A damaged letter in the folder's name looks the same as a drive that is away, and so does what can be done about it.
+    void aFolderWithADamagedNameCountsAsAway() {
+        Rig rig;
+        rig.held("a.jpg");
+        const QDir folder(rig.journalDir());
+        const QString record = folder.filePath(folder.entryList({"op-*.gjl"}).at(0));
+        QByteArray lines = bytesOf(record);
+        const QByteArray held = "\"backup\":\"" + QDir::cleanPath(rig.temp.filePath("photos")).toUtf8();
+        QCOMPARE(lines.count(held), 1);
+        lines[lines.indexOf(held) + held.size() - 1] = 'X';
+        QVERIFY(QFile::remove(record));
+        writeBytes(record, lines);
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.only()["type"].toString(), "record");
+        QCOMPARE(r.only()["state"].toString(), "away");
+        QCOMPARE(r.only()["seen"].toBool(), false);
+        for (const bool accept : {false, true})
+            QCOMPARE(r.answer(r.service.discard(r.only()["operation"].toString(), accept))["refused"].toString(), "away");
+        QCOMPARE(r.answer(r.service.dontShowAgain(r.only()["mark"].toString()))["ok"].toBool(), true);
+        QCOMPARE(r.only()["seen"].toBool(), true);          // it stays in the list
+    }
     // Safe mode doesn't check by itself. The list still shows a damaged record, changes nothing, and new operations are recorded.
     void aDamagedJournalWithoutTheCheck() {
         Rig rig;
