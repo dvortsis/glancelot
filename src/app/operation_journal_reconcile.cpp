@@ -114,8 +114,7 @@ bool withoutLinks(const QString& destination, const QString& path) {
     return true;
 }
 
-// Unconfirmed: the file has its name again, but the drive reported an error when it was told to save that. It may still have the held name
-// too, or have it again after a power cut, so nothing is recorded as settled.
+// Unconfirmed: the file has its name again, but the drive reported an error when it was told to save that. The next start looks again.
 enum class Moved { Yes, Unconfirmed, Occupied, Failed };
 #ifndef Q_OS_WIN
 int renameNoReplace(const QString& from, const QString& to) {
@@ -363,7 +362,7 @@ private:
             const Held occupied{Held::Kept, BackupState::TargetOccupied, path, stillThere(intent, original, path)};
             if (name.seen == Seen::Present) {
                 if (!extraName(path, held, original.path, name)) return occupied;
-                if (syncName(original.path) == Synced::No) return {Held::Unreachable, {}, path, {}};      // the held name may be the only one that is saved
+                if (syncName(original.path) == Synced::No) return {Held::Unreachable, {}, path, {}};      // the next start looks again
                 return removeName(path) ? Held{Held::ExtraRemoved, {}, path, {}, true} : occupied;
             }
             if (!isOriginal(original, held))
