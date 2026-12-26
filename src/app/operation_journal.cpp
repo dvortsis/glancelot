@@ -354,7 +354,7 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
     const auto refuse = [status](Status why) { give(status, std::move(why)); return nullptr; };
     const qint64 estimate = Core::estimate(header);
     if (header.itemCount > kMaxItemsPerOperation || estimate > limits().operationBytes)
-        return refuse({Code::LimitExceeded, QStringLiteral("the operation is too large to record")});
+        return refuse({Code::LimitExceeded, QString::fromLatin1(kTooLarge)});
     static std::atomic<quint32> counter{1};
     std::unique_ptr<Operation> operation(new Operation);
     const Status made = core.withRoom(estimate, kLockTimeoutMs, [&](qint64) -> Status {
@@ -540,7 +540,9 @@ const char* intentProblem(const ItemIntent& intent, const QString& preimagePath)
     if (intent.source.path.isEmpty() || !absolute(intent.source.path) || !absolute(intent.target) || !absolute(intent.partialPath)
         || !absolute(intent.backupPath) || !absolute(intent.replacedPath)) return "every path must be absolute";
     // Even a recorded operation can reach a neighbour through such a path, and so could its undo.
-    if (name_guard::ambiguous({intent.source.path, intent.target, intent.partialPath, intent.backupPath, intent.replacedPath})) return "a name in the path ends in a dot or a space";
+    // A copy only reads its source, and so does everything that may follow a crash.
+    if (intent.kind != Kind::Copy && name_guard::ambiguous({intent.source.path})) return "a name in the path ends in a dot or a space";
+    if (name_guard::ambiguous({intent.target, intent.partialPath, intent.backupPath, intent.replacedPath})) return "a name in the path ends in a dot or a space";
     const QString target = intent.target.isEmpty() ? intent.source.path : intent.target;
     if (intent.kind != Kind::Trash && intent.kind != Kind::CreateFolder && intent.target.isEmpty()) return "the target is missing";
     if (!intent.partialPath.isEmpty() && (!copy_safety::isTemporaryName(nameOf(intent.partialPath)) || folderOf(intent.partialPath) != folderOf(target)))
@@ -579,7 +581,7 @@ Status Operation::recordIntents(const std::vector<ItemIntent>& intents) {
     }
     if (intents.empty()) return okStatus();
     const qint64 wanted = d->log.size() + lines.size() + (d->outstanding + qint64(intents.size())) * kOutcomeReserve;
-    if (wanted > limits().operationBytes) return {Code::LimitExceeded, QStringLiteral("the operation is too large to record")};
+    if (wanted > limits().operationBytes) return {Code::LimitExceeded, QString::fromLatin1(kTooLarge)};
     if (wanted > d->reserved) {         // the plan's paths were longer than the header said
         const qint64 reserve = wanted + (1 << 20);
         const qint64 more = reserve - std::max(d->log.size(), Core::estimate(d->header));
