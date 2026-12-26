@@ -37,7 +37,7 @@ Item {
     readonly property int untransferredCount: batchTotal - transferredCount
     property bool someIncomplete: false // a folder of which only part was copied or moved
     property bool awaitingBatch: false
-    property bool unconfirmed: false    // copied to a drive that can't confirm that files are saved
+    property bool unconfirmed: false    // copied, but nobody could confirm that it is saved
     property bool resultIsMove: false
     readonly property var results: failures.concat(warnings)
     // How long a plan may take before anything appears, so the usual paste shows nothing at all. Only a slow share gets this far.
@@ -193,7 +193,7 @@ Item {
             return qsTr("It couldn't be written to this folder.")
         if (error.startsWith("Could not save the copy")) return qsTr("The copy couldn't be saved to the disk, so it was removed. The original is unchanged.")
         if (error.startsWith("CannotConfirm")) return qsTr("It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead.")
-        if (error.startsWith("NotConfirmed")) return qsTr("It wasn't moved, because Glancelot couldn't confirm that the copy was saved. You can copy it there instead.")
+        if (error.startsWith("NotConfirmed")) return qsTr("It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead.")
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
         return error
     }
@@ -305,7 +305,7 @@ Item {
         function onBatchFinished(id, succeeded, failed) {
             if (!flow.awaitingBatch) return
             flow.awaitingBatch = false
-            if (flow.unconfirmed) flow.noticeRequested(qsTr("Copied, but this drive can't confirm that files are saved. Check the copies before you delete the originals."))
+            if (flow.unconfirmed) flow.noticeRequested(qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals."))
             if (flow.results.length > 0) resultsDialog.open() // a clean batch needs no word beyond the progress it showed
         }
     }
