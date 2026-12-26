@@ -1,15 +1,77 @@
 # ABOUT-PAGE review: PR 121
 
-**Verdict: CHANGES REQUIRED.** Two small faults: searching the settings for "viewer", "photo" or "local" now leads to an empty About page, and a held Enter key opens one browser tab per key repeat. The rest is sound: nothing touches the network by itself, the copied details name nobody, and the license texts work at every size.
+**Verdict: APPROVED at `3118d388f33127ebb3cd7bdd76fa276c89423713`.** Both findings and all notes for the author are fixed. For both findings, and for every change I tried, a test fails without the fix. Windows and the complete Docker build are unverified until the gate. See "Confirmation of the fixes".
+
+**First round, at `ee5f005f`: CHANGES REQUIRED.** Two small faults: searching the settings for "viewer", "photo" or "local" now leads to an empty About page, and a held Enter key opens one browser tab per key repeat. The rest is sound: nothing touches the network by itself, the copied details name nobody, and the license texts work at every size.
 
 - **Reviewer:** a fresh-context local Opus subagent. I implemented none of this packet.
 - **Reviewed:** `git diff e252d4f1...ee5f005f` on `claude/about-page`. The merge of `main` (`1bd1e431`) equals the automatic merge, without a resolution of its own.
 - **Environment:** own worktree and build, Windows 11, MSVC 2022, Qt 6.8.3, Release, off screen with the software renderer, in a build slot on the performance cores. The only local change was the include line for `CMakeLists.txt` from the handoff.
-- **Stopped early:** the user moved all test runs away from this PC during the review. The verdict rests only on runs that were finished on `ee5f005f`. What didn't run is under "Still to run".
+- **Stopped early:** the user moved all test runs away from this PC during the review. The verdict rests only on runs that were finished on `ee5f005f`. What didn't run then is under "Still to run after the first round".
 - **The look:** the user judges it, and the lead reports that the user approved it. This review covers only clear faults.
 - **UI skills used:** design-review, application-interface-design.
 
-## Blocking
+## Confirmation of the fixes
+
+Reviewed: `git diff 59342172 3118d388`, the same reviewer. The merge of batch 16 (`59342172`, with `456c1878`) equals the automatic merge, without a resolution of its own. `3118d388` also merges into `main` at `aa60bcec` without a conflict.
+
+| Point | Fix | Confirmed |
+| --- | --- | --- |
+| B-1, empty page in the search | The first block has the words "version local-first photo viewer", and the section asks the page instead of having words of its own. So the list and the page can't disagree. A translated name of the section now finds the whole page, too | Yes |
+| M-1, held Enter | `ignoreKeyRepeat` on the web links and the support button. Return, Enter and Space open one page per press | Yes |
+| Note 1, login name | Names that belong to the expected details are left out. The check passes with the user `ubuntu` on Ubuntu and still finds the computer's name | Yes |
+| Note 2, time limit | 300 s. The program takes 20 s on Linux | Yes |
+| Note 3, surviving mutations | All four are caught now | Yes |
+| Note 4, frame of batch 16 | `initialFocus` and `preferredWidth`. Size, Escape and the press outside stay the same, by reading | Yes |
+
+A double-click still opens a link twice. That is the author's choice, as on a web page.
+
+### Linux
+
+One run of `3118d388` on the Linux test machine, in a container without network, with the include line for `CMakeLists.txt`. A script in the same run made one change at a time and restored it. The computer's name was added behind a switch that is off in all other runs.
+
+```text
+ui_settings               9 passed, 0 failed, 0 skipped
+shortcuts_help           11 passed, 0 failed, 0 skipped
+translation_coverage_ui  10 passed, 0 failed, 0 skipped
+layout_presets_ui        15 passed, 0 failed, 1 skipped (settingsPresetEvidence, only takes pictures)
+command_routing           7 passed, 0 failed, 0 skipped
+command_handlers_ui      35 passed, 0 failed, 0 skipped
+high_contrast_ui         11 passed, 0 failed, 0 skipped
+build_info               13 passed, 0 failed, 0 skipped
+open_filter_ui            9 passed, 0 failed, 0 skipped
+command_list_ui          16 passed, 0 failed, 0 skipped
+dialog_frame_ui         168 passed, 0 failed, 0 skipped
+about_page_ui            25 passed, 0 failed, 0 skipped
+input_ui, only everyInteractiveControlIsNamedForAssistiveTechnology: passed
+glancelot --version       runs; "commit: unknown", as this build had no Git
+```
+
+| Change | Caught by |
+| --- | --- |
+| New search words taken out | `theSearchFindsIt`: "viewer" isn't found |
+| The old search condition back, without the new words | `theSearchFindsIt`: "viewer" is listed, and its page doesn't show the name |
+| The section's name finds nothing on the page | `theSearchFindsIt` |
+| `ignoreKeyRepeat` out of the web links | `aHeldKeyOpensOnePage`: 6 openings instead of 1 |
+| `ignoreKeyRepeat` out of the support button | `aHeldKeyOpensOnePage`: 6 openings instead of 1 |
+| The line for "about" out of `run()` | `theCommandOpensThePage`: the settings started to close |
+| Late text of another request accepted | `theLicensesAreCompleteAndReadable`: shows "late" |
+| Late text after closing accepted | `theLicensesAreCompleteAndReadable`: shows "late" |
+| Text kept after closing | `theLicensesAreCompleteAndReadable`: still the license |
+| `initialFocus` out of the text view | `theLicensesAreCompleteAndReadable`: no focus in the text |
+| "Copied" never goes away | `theCopiedDetailsNameTheBuildAndNobody` |
+| The computer's name in the details | `theCopiedDetailsNameTheBuildAndNobody` |
+
+The same functions passed without a change, and two of them again after the last one was restored.
+
+### Still open
+
+- **Unverified until the Windows gate:** the fixes on Windows. The Windows runs below are for `ee5f005f`.
+- **Unverified until a gate with Docker:** the complete `docker build`. It needs `COPY LICENSE THIRD_PARTY_NOTICES.md ./` in the `Dockerfile`, and the root `CMakeLists.txt` needs the include line. Both are the lead's, and without them `main` would be red or lack the page.
+- **For the author or the lead, not blocking:** the handoff still says that the current code is not built and not tested. It should point to this section.
+- Notes 5 and 6 below are still for the lead. "Not verified" at the end still holds, except for the Linux tests above.
+
+## First round: blocking
 
 ### B-1. The settings search lists About and shows an empty page
 
@@ -30,7 +92,7 @@ The picture for "local" shows the selected section "About" and nothing beside it
 
 **Fix.** Give the first block a short list such as `"version local-first photo viewer"`, not the whole sentences, because the search also matches letters in order. Take the separate `rowMatches("About", ...)` out of `sectionMatches`, so that the list and the page can't disagree. In the test, for each of these words, check that at least one text of the page is visible when the section is listed. "early alpha" must stay unfound.
 
-## Should be fixed in the same round
+## First round: should be fixed in the same round
 
 ### M-1. A held Enter opens one browser tab per repeat
 
@@ -45,7 +107,7 @@ A browser that starts slowly leaves the focus in Glancelot, so the repeats go on
 
 **Fix.** `ignoreKeyRepeat: true` on both, and a test with `sendKey(..., true)`. With batch 16, `UiButton` covers Space in the same way. The double-click is a note: whether the second click should count is the author's choice.
 
-## Notes, not blocking
+## First round: notes, not blocking
 
 1. **The privacy test depends on the login name.** `theCopiedDetailsNameTheBuildAndNobody` fails if the user or computer name is part of the system's name, although nothing leaks. With `USERNAME=Windows` it fails at line 221. The user `ubuntu` on Ubuntu would fail the same way (by reading). Leaving out names that `QSysInfo::prettyProductName()` contains is enough.
 2. **The time limit is tight.** `about_page_ui` took 34 s here and has a `TIMEOUT` of 120. According to `scripts/performance-cores.ps1`, UI tests take about five times as long on slow cores, which would be too long. Similar tests have 200 to 700. It is one number, so it fits into the same round.
@@ -112,7 +174,9 @@ ui_settings               Passed    3.36 sec
 | The text is kept after closing | **survives** `theLicensesAreCompleteAndReadable` |
 | "Copied" never goes away | **survives** `theCopiedDetailsNameTheBuildAndNobody` |
 
-## Still to run
+## Still to run after the first round
+
+Done since then, apart from the Windows and Docker parts: see "Confirmation of the fixes".
 
 All of it belongs on the fixed head, because the fixes change these files. Every run needs the include line for the root `CMakeLists.txt` from the handoff (`include(cmake/AboutPageTests.cmake)`), or `about_page_ui` doesn't exist.
 
@@ -123,7 +187,7 @@ All of it belongs on the fixed head, because the fixes change these files. Every
 
 ## Not verified
 
-- Everything under "Still to run", so Linux and Docker altogether.
+- The complete Docker build.
 - A real browser on any system, and what a Linux desktop reports when none is installed.
 - A real screen reader, a graphics card, and display scales other than 100 %.
 - The time that the page adds to the start of the program. By reading, it creates a few more hidden controls and asks for the system's name.
