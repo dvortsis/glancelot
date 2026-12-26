@@ -4,6 +4,7 @@
 // that isn't kept any more means reading from the start again.
 #include "image_formats.hpp"
 #include "shared_file_read.hpp"
+#include "../worker/picture_count.hpp"
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QMutex>
@@ -32,6 +33,7 @@ struct AnimationTestHooks {
     static inline std::atomic<qint64> mostBytes{0};        // the most that keptBytes has been
     static inline std::atomic<int> patience{1000};         // ms, for a read to end before its thread is left behind
     static inline std::atomic<qint64> mostHeld{0};         // in place of AnimationThread::kMostHeld, if not 0
+    static inline std::atomic<int> opened{0};              // how many files the controllers were given
     static inline std::atomic<qint64> looked{0};           // how often a picture was looked up or dropped
     static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting
 };
@@ -130,61 +132,6 @@ private:
     std::optional<Identity> m_identity;
     qint64 m_position = 0;
     bool m_failed = false;
-};
-
-// Counts the pictures of a GIF from its block headers, in small parts, so that reading pictures can go on in between.
-// QImageReader::imageCount goes through the whole file at once.
-class GifPictureCount {
-public:
-    int count() const { return m_count; }
-    bool done() const { return m_done; }
-    // Goes on for up to 256 KB, or until it has found enough pictures. The place of the source stays as it is.
-    void step(QIODevice& source, int enough = (std::numeric_limits<int>::max)()) {
-        const qint64 position = source.pos(), start = m_at;
-        const QByteArray part = bytesAt(source, start, (std::min)(source.size() - start, qint64(1) << 18));
-        source.seek(position);
-        const auto holds = [&](qint64 bytes) { return m_at + bytes <= start + part.size(); };
-        const auto byte = [&](qint64 at) { return uchar(part[m_at - start + at]); };
-        const auto table = [](uchar flags) { return flags & 0x80 ? 3 * (qint64(2) << (flags & 7)) : 0; };
-        while (m_count < enough) {
-            if (m_place == Place::CodeSize) {
-                if (!holds(1)) break;
-                m_done = byte(0) > 12; // the reader stops at such a picture
-                if (m_done) return;
-                ++m_at;
-                m_place = Place::Data;
-            } else if (m_place == Place::Data) { // parts, each with its length in front; the last has none
-                while (holds(1) && byte(0) != 0) m_at += 1 + byte(0);
-                if (!holds(1)) break;
-                ++m_at;
-                m_place = Place::Block;
-            } else if (m_at == 0) {
-                if (!holds(13)) break;
-                m_at = 13 + table(byte(10));
-            } else if (!holds(1)) {
-                break;
-            } else if (byte(0) == '!') {
-                if (!holds(2)) break;
-                m_at += 2;
-                m_place = Place::Data;
-            } else if (byte(0) == ',') {
-                if (!holds(10)) break;
-                ++m_count;
-                m_at += 10 + table(byte(9));
-                m_place = Place::CodeSize;
-            } else { // the end, or something unknown, where the reader stops too
-                m_done = true;
-                return;
-            }
-        }
-        if (m_count < enough && (part.isEmpty() || start + part.size() >= source.size())) m_done = true;
-    }
-
-private:
-    enum class Place { Block, CodeSize, Data } m_place = Place::Block;
-    qint64 m_at = 0;
-    int m_count = 0;
-    bool m_done = false;
 };
 
 struct AnimationPicture {
@@ -319,6 +266,7 @@ public:
         : m_path(std::move(path)), m_leftovers(std::move(leftovers)), m_pool(&pool), m_notify(std::move(notify)), m_loop(loop), m_watched(watched) {}
 
     void start() {
+        ++AnimationTestHooks::opened;
         QMutexLocker lock(&m_mutex);
         wake();
     }

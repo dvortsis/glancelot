@@ -6,6 +6,7 @@
 #include <QColorSpace>
 #include <QImage>
 #include <QImageReader>
+#include <QImageWriter>
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -20,6 +21,7 @@
 #include <atomic>
 #include <QtEndian>
 #include <memory>
+#include "animation_stream.hpp"
 #include "decode_cache.hpp"
 #include "decode_client.hpp"
 #include "decode_ladder.hpp"
@@ -371,6 +373,120 @@ private slots:
     }
 
     // The decoder's own scaling neither moves nor tints the photo.
+    // A photo that is too large to be decoded as a whole is scaled by the codec. What the codec gives stays within the limit too.
+    void aLargePhotoIsScaledByTheCodec_data() {
+        QTest::addColumn<int>("edge");QTest::addColumn<int>("side");
+        QTest::newRow("window")<<1024<<1024;
+        QTest::newRow("very large window")<<8192<<7875; // eight eighths would be 309 MiB
+    }
+    void aLargePhotoIsScaledByTheCodec() {
+        QFETCH(int,edge);QFETCH(int,side);
+        QImage picture(9000,9000,QImage::Format_Grayscale8);
+        for(int y=0;y<picture.height();++y) {
+            auto* line=picture.scanLine(y);
+            for(int x=0;x<picture.width();++x)line[x]=uchar(20+x/50+y/250);
+        }
+        QTemporaryDir dir;const auto path=dir.filePath("large.jpg");QVERIFY(picture.save(path,"JPEG",80));picture={};
+        const auto fit=decodeWith({"--tier","fit","--edge",QString::number(edge),path});
+        QVERIFY2(!fit.pixels.isNull(),qPrintable(fit.last.value("error").toString()));
+        QCOMPARE(fit.pixels.size(),QSize(side,side));
+        QCOMPARE(QSize(fit.last["sourceWidth"].toInt(),fit.last["sourceHeight"].toInt()),QSize(9000,9000));
+        QCOMPARE(fit.last.value("final").toBool(true),false);
+        for(const QPoint at:{QPoint(1,1),QPoint(5,2),QPoint(9,9)}) {
+            const int is=qGray(fit.pixels.pixel(at*side/10)),wanted=20+at.x()*900/50+at.y()*900/250;
+            QVERIFY2(std::abs(is-wanted)<=4,qPrintable(QString("%1, not %2").arg(is).arg(wanted)));
+        }
+        if(edge>1024)return;
+        const QString refusal="Image exceeds the 256 MiB decoded-image limit.";
+        QCOMPARE(decodeWith({path}).probe.value("error").toString(),refusal);
+        QCOMPARE(decodeWith({"--tier","fit","--edge","1024",path},"full").last.value("error").toString(),refusal);
+    }
+    // The size in the header is what counts, so small files stand for large ones here.
+    void theLargestPhotoDependsOnItsKind_data() {
+        QTest::addColumn<bool>("progressive");QTest::addColumn<int>("side");QTest::addColumn<QString>("error");
+        const QString size="Image exceeds the 256 MiB decoded-image limit.";
+        QTest::newRow("144 megapixels")<<false<<12000<<QString();
+        QTest::newRow("289 megapixels")<<false<<17000<<size;
+        QTest::newRow("121 megapixels, progressive")<<true<<11000<<QString();
+        QTest::newRow("144 megapixels, progressive")<<true<<12000<<size;
+        QTest::newRow("too long a side")<<false<<40000<<QString("Image exceeds 32768 pixels on one side.");
+    }
+    void theLargestPhotoDependsOnItsKind() {
+        QFETCH(bool,progressive);QFETCH(int,side);QFETCH(QString,error);
+        QByteArray bytes;QBuffer buffer(&bytes);buffer.open(QIODevice::WriteOnly);
+        QImageWriter writer(&buffer,"jpeg");writer.setProgressiveScanWrite(progressive);
+        QVERIFY(writer.write(photo(QSize(64,48))));
+        const auto frame=bytes.indexOf(QByteArray::fromHex(progressive?"ffc2":"ffc0"));QVERIFY(frame>0);
+        for(const int at:{5,7})qToBigEndian<quint16>(quint16(side),bytes.data()+frame+at);
+        QTemporaryDir dir;const auto path=dir.filePath("header.jpg");QVERIFY(write(path,bytes));
+        QProcess process;process.start(QStringLiteral(GLANCELOT_DECODER_PATH),{"--tier","fit","--edge","1024",path}); // its pixels don't matter
+        const auto probe=nextMessage(process);
+        process.closeWriteChannel();QVERIFY(process.waitForFinished(kDeadline));
+        QCOMPARE(probe.value("error").toString(),error);
+        QCOMPARE(probe.value("phase").toString(),QString(error.isEmpty()?"probe":"error"));
+        if(error.isEmpty())QCOMPARE(probe.value("sourceWidth").toInt(),side);
+    }
+
+    void aDamagedFileIsNotAnUnknownOne_data() {
+        QTest::addColumn<QByteArray>("bytes");QTest::addColumn<QString>("error");
+        QByteArray png,jpeg;
+        for(const auto& [bytes,format]:{std::pair{&png,"PNG"},std::pair{&jpeg,"JPEG"}}) {
+            QBuffer buffer(bytes);buffer.open(QIODevice::WriteOnly);photo(QSize(64,48)).save(&buffer,format);
+        }
+        const QString damaged="Image decode failed: ",unknown="This alpha supports ";
+        QTest::newRow("JPEG, cut in its header")<<jpeg.left(24)<<damaged;
+        QTest::newRow("PNG, cut in its header")<<png.left(12)<<damaged;
+        QTest::newRow("PNG, cut in its pixels")<<png.left(png.size()/2)<<damaged;
+        QTest::newRow("GIF, signature only")<<QByteArray("GIF89a")<<damaged;
+        QTest::newRow("TIFF without a page")<<QByteArray("II*\0\x08\0\0\0",8)+QByteArray(32,'\0')<<damaged;
+        QTest::newRow("WebP without a picture")<<QByteArray("RIFF\x20\0\0\0WEBP",12)+QByteArray(24,'x')<<damaged;
+        QTest::newRow("text")<<QByteArray("just some notes, not a picture")<<unknown;
+        QTest::newRow("a document")<<QByteArray("%PDF-1.7\n")+QByteArray(64,' ')<<unknown;
+        QTest::newRow("nothing")<<QByteArray()<<unknown;
+    }
+    void aDamagedFileIsNotAnUnknownOne() {
+        QFETCH(QByteArray,bytes);QFETCH(QString,error);
+        QTemporaryDir dir;const auto path=dir.filePath("photo.jpg");QVERIFY(write(path,bytes));
+        const auto reply=decodeWith({"--tier","fit","--edge","1024",path});
+        QVERIFY2(reply.last.value("error").toString().startsWith(error),qPrintable(reply.last.value("error").toString()));
+    }
+
+    void theProbeSaysWhetherThereAreMorePictures_data() {
+        QTest::addColumn<QByteArray>("bytes");QTest::addColumn<int>("pictures");
+        const auto gif=[](int count){return QByteArray("GIF89a\1\0\1\0\x80\0\0\0\0\0\xFF\xFF\xFF",19)+QByteArray(",\0\0\0\0\1\0\1\0\0\2\2\x44\1\0",15).repeated(count)+';';};
+        const auto tiff=[](int pages,bool big) {
+            QByteArray bytes;QDataStream stream(&bytes,QIODevice::WriteOnly);stream.setByteOrder(big?QDataStream::BigEndian:QDataStream::LittleEndian);
+            stream.writeRawData(big?"MM":"II",2);stream<<quint16(42)<<quint32(8);
+            constexpr quint32 directory=2+9*12+4;
+            for(int page=0;page<pages;++page) {
+                const quint32 at=8+quint32(page)*(directory+4);
+                stream<<quint16(9);
+                for(const auto& [tag,value]:std::initializer_list<std::pair<int,quint32>>{{256,2},{257,2},{258,8},{259,1},{262,1},{273,at+directory},{277,1},{278,2},{279,4}})
+                    stream<<quint16(tag)<<quint16(4)<<quint32(1)<<value;
+                stream<<quint32(page+1<pages?at+directory+4:0)<<quint32(0x00FF00FF);
+            }
+            return bytes;
+        };
+        QTest::newRow("GIF, one")<<gif(1)<<1;QTest::newRow("GIF, two")<<gif(2)<<2;QTest::newRow("GIF, five")<<gif(5)<<2;
+        for(const bool big:{false,true}) {
+            QTest::addRow("TIFF, one, %s",big?"MM":"II")<<tiff(1,big)<<1;
+            QTest::addRow("TIFF, three, %s",big?"MM":"II")<<tiff(3,big)<<2;
+        }
+        for(const char* format:{"PNG","JPEG","WEBP","BMP"}) {
+            QByteArray bytes;QBuffer buffer(&bytes);buffer.open(QIODevice::WriteOnly);QVERIFY(photo(QSize(64,48)).save(&buffer,format));
+            QTest::newRow(format)<<bytes<<1;
+        }
+    }
+    void theProbeSaysWhetherThereAreMorePictures() {
+        QFETCH(QByteArray,bytes);QFETCH(int,pictures);
+        QTemporaryDir dir;const auto path=dir.filePath("photo.png");QVERIFY(write(path,bytes));
+        for(const auto& arguments:{QStringList{path},QStringList{"--tier","fit","--edge","1024",path}}) {
+            const auto reply=decodeWith(arguments);
+            QCOMPARE(reply.probe.value("pictures").toInt(),pictures);
+            QVERIFY2(!reply.pixels.isNull(),qPrintable(reply.last.value("error").toString())); // looking for them does no harm
+        }
+    }
+
     void aScaledDecodeStaysInPlace_data() {
         QTest::addColumn<int>("edge");QTest::addColumn<QSize>("size");QTest::addColumn<int>("turned");
         for(const int edge:{1024,2048})for(const QSize size:{QSize(4000,3000),QSize(6000,4000),QSize(3997,2999)})
@@ -829,6 +945,57 @@ private slots:
         const auto fit=bench.viewer->photo();QVERIFY(fit.isScaled());QVERIFY(write(go,"1"));
         QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
         QVERIFY(!bench.viewer->photo().refines(fit));QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));
+    }
+
+    // 80 megapixels: the scaled one is all there is, and the status says so. No decoder is started for the whole.
+    void aPhotoTooLargeForFullDetailStaysScaled_data() {
+        QTest::addColumn<bool>("beside");QTest::newRow("one after the other")<<false;QTest::newRow("side by side")<<true;
+    }
+    void aPhotoTooLargeForFullDetailStaysScaled() {
+        QFETCH(bool,beside);
+        const QString reason="the photo is too large to be shown in full detail.";
+        Bench bench;DecodeLadder::instance().beside=beside;
+        QVERIFY(bench.start({{"scales",true},{"files",QJsonObject{{"a.jpg",QJsonObject{{"width",10000},{"height",8000}}}}}}));
+        for(int visit=0;visit<2;++visit) { // the second one from the cache
+            bench.viewer->open(bench.path("a.jpg"));
+            QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
+            QCOMPARE(bench.viewer->imageTier(),QString("fit"));
+            QCOMPARE(QSize(bench.viewer->imageWidth(),bench.viewer->imageHeight()),QSize(10000,8000));
+            QCOMPARE(bench.viewer->image().size(),QSize(1024,819));
+            QCOMPARE(bench.viewer->status(),"Scaled preview: "+reason);
+            QVERIFY(!bench.viewer->copyImageBitmap());
+            QCOMPARE(bench.viewer->status(),"Nothing was copied: "+reason);
+            bench.viewer->open(bench.path("b.jpg"));
+            QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
+            QCOMPARE(bench.viewer->imageTier(),QString("full"));
+        }
+        for(const auto& arguments:bench.arguments)if(arguments.last().endsWith("a.jpg"))QVERIFY2(arguments.contains("fit"),qPrintable(arguments.join(' ')));
+    }
+    // Its decoder dies: the reason is that one, and not the size.
+    void aPhotoTooLargeForFullDetailThatFails() {
+        Bench bench;
+        QVERIFY(bench.start({{"scales",true},{"width",10000},{"height",8000},{"dieAt","attached"}}));
+        bench.viewer->open(bench.path("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.viewer->loading()&&!bench.viewer->imageReady()&&bench.idle(),kDeadline);
+        QVERIFY2(bench.viewer->status().contains("the decoder stopped"),qPrintable(bench.viewer->status()));
+        QCOMPARE(bench.arguments.size(),1);
+    }
+
+    void onlySeveralPicturesOpenAnAnimation_data() {
+        QTest::addColumn<int>("pictures");QTest::newRow("one")<<1;QTest::newRow("two or more")<<2;
+    }
+    void onlySeveralPicturesOpenAnAnimation() {
+        QFETCH(int,pictures);
+        const auto opened=[]{return int(glancelot::detail::AnimationTestHooks::opened);};
+        Bench bench;
+        QVERIFY(bench.start({{"pictures",pictures},{"width",64},{"height",48}}));
+        int before=opened();
+        for(int visit=1;visit<=2;++visit)for(const char* name:{"a.jpg","b.jpg"}) { // the second time from the cache
+            bench.viewer->open(bench.path(name));
+            QTRY_VERIFY_WITH_TIMEOUT(bench.done(name),kDeadline);
+            before+=pictures>1;
+            QCOMPARE(opened(),before);
+        }
     }
 
     void aPhotoTooSmallToPayIsDecodedOnce() {
