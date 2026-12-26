@@ -1122,6 +1122,11 @@ ApplicationWindow {
             Accessible.name: qsTr("Photo canvas")
             Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
         }
+        Binding {
+            target: viewer.animationController
+            property: "visible"
+            value: canvas.visible && canvas.Window.visibility !== Window.Hidden && canvas.Window.visibility !== Window.Minimized && Qt.application.state !== Qt.ApplicationSuspended
+        }
         AnimationBar {
             id: animationBar
             anchors.horizontalCenter: canvas.horizontalCenter
