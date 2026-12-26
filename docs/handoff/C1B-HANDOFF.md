@@ -82,6 +82,10 @@
 
 On Linux, the row "same size and time" may already be caught by the journal's own comparison, so the checksum comparison may show its effect only on Windows.
 
+### A test that had to change
+
+`sizeLimitHolds` in `tests/operation_journal_tests.cpp` asserted the old rule: when the journal is full, the oldest operation goes, there a folder operation before six sidecar writes. The rule changed (decision 14, approved by the lead), so it now checks that the folder operation stays and that the oldest sidecar write is gone. It fails when sidecar writes don't go first, and when the size limit removes nothing.
+
 ## Decisions taken
 
 1. **Two threads, each with its own worker process,** for writes and for reads, so that a large selection doesn't hold up the rows on screen. The process stays for 30 s after the last request; starting one for each key press would be slower.
@@ -106,6 +110,7 @@ On Linux, the row "same size and time" may already be caught by the journal's ow
 - In the row: `src/worker/main.cpp`, `src/app/sidecar_service.{hpp,cpp}`, `src/app/viewer_controller.cpp`, `include/glancelot/viewer_controller.hpp`, `tests/sidecar_write_tests.cpp`, `cmake/SidecarTests.cmake`, `CMakeLists.txt`, this file.
 - Granted by the lead with the task: `src/app/metadata_keys.cpp`.
 - Granted by the lead on December 25, 2026: `app/main.cpp`, one connection and the include it needs; `src/app/operation_journal.cpp` (`withRoom`), `src/app/operation_journal_internal.hpp` and one sentence in `docs/contracts/OPERATION-JOURNAL.md`, for the limit of the history.
+- Granted by the lead on December 25, 2026: `tests/operation_journal_tests.cpp`, the assertion in `sizeLimitHolds`.
 - Granted by the lead on request: `src/app/mutation_journal.{hpp,cpp}` (three virtual functions, defaults that refuse, enforced order, own commit) and `src/worker/sidecar_{server,protocol}.hpp` (version, limits on both sides, the same process limits as decoding).
 
 ## Open questions for the lead
