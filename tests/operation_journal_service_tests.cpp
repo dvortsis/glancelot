@@ -615,6 +615,7 @@ private slots:
         const auto all = read(*rig.journal);
         QCOMPARE(all.at(0).items.at(0).outcome->outcome, Outcome::OriginalDisplaced);
         QCOMPARE(all.at(0).summary.heldBackups, 1u);
+        QVERIFY(done.at(0).at(1).toList().at(0).toMap().value("stranded").toBool());
     }
     void renameAsksOnceWhenItCannotBeRecorded() {
         Rig rig;
@@ -1375,6 +1376,8 @@ private slots:
         const QVariantMap again = planned(ready);
         QVERIFY(again.value("unrecorded").toBool());
         QCOMPARE(again.value("unrecordedReason").toString(), reason);
+        QCOMPARE(again.value("unrecordedText").toString(), mutation_journal::unrecordedText(reason));
+        QVERIFY(again.value("unrecordedText").toString().startsWith(kNotice + ' '));      // the reason follows
         QCOMPARE(again.value("replaces").toULongLong(), first);
         QVERIFY(t.service.confirmTransfer(again.value("id").toULongLong(), CopyMoveService::CollisionPolicy::RenameBoth, false));
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);

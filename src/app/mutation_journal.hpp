@@ -61,13 +61,6 @@ inline QString cannotRecord() {
     const journal::Status status = journal ? journal->probe() : journal::Status{journal::Code::Ok, {}};
     return status.code == journal::Code::Ok ? QString() : journal->reason(status);
 }
-// Puts that into a plan's summary or a result: "unrecorded" and "unrecordedReason". Nothing for an empty reason.
-inline void markUnrecorded(QVariantMap& summary, const QString& why) {
-    if (why.isEmpty()) return;
-    summary.insert(QStringLiteral("unrecorded"), true);
-    summary.insert(QStringLiteral("unrecordedReason"), why);
-}
-
 // For the sweep of old temporary copies (copy_safety): one that a record names isn't a leftover, reconcile takes care of it.
 inline copy_safety::Unnamed unnamedNow() {
     const auto journal = installed();
@@ -77,6 +70,28 @@ inline copy_safety::Unnamed unnamedNow() {
 // The notice of the B2-slim decision (line 5), word for word.
 inline QString unrecordedNotice() {
     return QCoreApplication::translate("Journal", "Glancelot can't record this change, so it can't check it after a crash.");
+}
+// The notice with the reason, as Journal::reason names it, and what helps. It is also shown while the change runs, so it never says
+// "try again".
+inline QString unrecordedText(const QString& why) {
+    QString help;
+    if (why == QLatin1String("disk-full"))
+        help = QCoreApplication::translate("Journal", "The drive with Glancelot's settings is full. Free up some space on it.");
+    else if (why == QLatin1String("journal-full"))
+        help = QCoreApplication::translate("Journal", "Its list of interrupted changes is full.");
+    else if (why == QLatin1String("too-large"))
+        help = QCoreApplication::translate("Journal", "There are too many items for one step. Fewer items at a time can be recorded.");
+    else if (why == QLatin1String("folder"))
+        help = QCoreApplication::translate("Journal", "The folder with Glancelot's settings can't be written to. Check that its drive is connected and that you may write to it.");
+    return help.isEmpty() ? unrecordedNotice() : unrecordedNotice() + QLatin1Char(' ') + help;
+}
+// Puts what cannotRecord said into a plan's summary or a result: "unrecorded", "unrecordedReason" for comparing, and "unrecordedText"
+// for showing. Nothing for an empty reason.
+inline void markUnrecorded(QVariantMap& summary, const QString& why) {
+    if (why.isEmpty()) return;
+    summary.insert(QStringLiteral("unrecorded"), true);
+    summary.insert(QStringLiteral("unrecordedReason"), why);
+    summary.insert(QStringLiteral("unrecordedText"), unrecordedText(why));
 }
 // Why the rest of an operation didn't run after its journal stopped working partway.
 inline QString stoppedText() {

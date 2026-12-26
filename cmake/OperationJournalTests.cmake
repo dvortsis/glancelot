@@ -26,3 +26,31 @@ target_link_libraries(restart_report_tests PRIVATE glancelot_core glancelot_plat
 add_test(NAME restart_report COMMAND restart_report_tests -o "${CMAKE_CURRENT_BINARY_DIR}/restart_report-results.txt,txt" -o -,txt)
 set_tests_properties(restart_report PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
 glancelot_test_labels(restart_report LABELS native process)
+
+# B2-SLIM-B3: the file dialogs of the shipped Main.qml with a journal that can't record. The journal and the trash are fakes. The sources
+# that glancelot_attach_monitor_customization would add are listed here, because this file is included before it.
+qt_add_executable(operation_journal_ui_tests tests/operation_journal_ui_tests.cpp
+  ${GLANCELOT_VIEWER_SOURCES}
+  ${GLANCELOT_VIEWER_CONTEXT_SOURCES}
+  src/app/pane_layout.cpp include/glancelot/pane_layout.hpp
+  src/app/directory_entry_model.cpp include/glancelot/directory_entry_model.hpp
+  src/app/theme_manager.cpp include/glancelot/theme_manager.hpp
+  src/app/filmstrip_model.cpp include/glancelot/filmstrip_model.hpp
+  src/app/folder_tree_model.cpp include/glancelot/folder_tree_model.hpp
+  src/app/file_operation_service.cpp include/glancelot/file_operation_service.hpp
+  src/app/monitor_customization.cpp include/glancelot/monitor_customization.hpp
+  src/app/startup_window_geometry.cpp src/app/startup_window_geometry.hpp
+  src/render/presentation_window.cpp src/render/presentation_window.hpp
+  src/render/image_canvas.cpp src/render/image_canvas.hpp)
+target_include_directories(operation_journal_ui_tests PRIVATE include src/app src/render tests)
+target_compile_definitions(operation_journal_ui_tests PRIVATE GLANCELOT_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(operation_journal_ui_tests PRIVATE glancelot_core glancelot_platform Qt6::Quick Qt6::QuickControls2 Qt6::GuiPrivate Qt6::Test Qt6::Concurrent)
+qt_add_resources(operation_journal_ui_tests operation_journal_ui_theme_catalog PREFIX "/" BASE assets FILES assets/themes/catalog.json ${ui_fonts})
+qt_add_resources(operation_journal_ui_tests operation_journal_ui_brand_assets PREFIX "/" BASE assets FILES
+  assets/brand/icons/app/dark/glancelot-64.png assets/brand/icons/app/light/glancelot-64.png
+  assets/brand/mascots/transparent/01_mascot_standing.png)
+qt_add_shaders(operation_journal_ui_tests "operation_journal_ui_shaders" PREFIX "/shaders" FILES src/render/image.vert src/render/image.frag)
+add_dependencies(operation_journal_ui_tests glancelot-decoder)
+add_test(NAME operation_journal_ui COMMAND operation_journal_ui_tests -o "${CMAKE_CURRENT_BINARY_DIR}/operation_journal_ui-results.txt,txt" -o -,txt)
+set_tests_properties(operation_journal_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 300)
+glancelot_test_labels(operation_journal_ui LABELS ui process)
