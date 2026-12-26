@@ -72,6 +72,8 @@
 | `previewAndJoinedEditsMatchTheEngine` | in `combined`, stars don't end a rejection; in `preview`, the stars from before a rejection are lost |
 | `aRejectionKeepsTheStarsInsideThePhoto` | `photoStars` isn't sent, or is used although the sidecar has stars |
 | `whatSidecarsSay` | `rating()` ignores the flag; a photo without a sidecar isn't `known` |
+| `singleReadsShareAListing` | `reuse` is always false; without `countReplaced()` |
+| `aNewSidecarIsSeenAtOnce` | without `stillTrue()` |
 | `aRatingOutOfRangeCountsAsNone` | the overlay's number is used without `ratingFrom` |
 | `aWriteMakesTheRowReadAgain` | without `invalidate` |
 | `cleanup()` | a call of `xmp::read` anywhere in the service |
@@ -85,13 +87,14 @@ On Linux, the row "same size and time" may already be caught by the journal's ow
 3. **The conflict check compares contents,** not only size and time: a rating can change without changing either.
 4. **An edit goes into every sidecar that belongs to the photo** (`IMG.CR2.xmp` and `IMG.xmp`), as ASSET-GROUP and the engine say. Photos that share one write it once. A sidecar that may belong to another photo is left alone and the photo gets its own.
 5. **For reading, the first sidecar that says anything about stars or flag counts;** the label is looked at separately.
-6. **A rejection keeps the stars inside the photo,** which would otherwise be hidden by a 0 when the rejection ends. The service reads them, but not for a photo whose content is only online.
+6. **A rejection keeps the stars inside the photo,** which would otherwise be hidden by a 0 when the rejection ends. The service reads them with `readMetaKeys`, the reader that the grid uses in the viewer process, which also looks at the XMP packet inside a photo. So "no XMP is parsed in the viewer" is true for sidecars and for the engine, and the counter of the tests sees only the engine. Photos whose content is only online are left out.
 7. **A write-protected sidecar is refused on every system.** Linux would allow the replacement.
 8. **A drive that reports an error while saving** makes the item Failed in the journal and `Unconfirmed` in the result, never Done.
 9. **After three failures of the worker in a row the rest of the operation is given up,** so a hanging worker costs three deadlines and not one for each photo.
 10. **Closing the app** gives queued writes 5 s. What isn't written by then is left out, and no file is left half-written.
 11. **Codes instead of sentences** in the result, so this part adds no text to translate.
 12. **The worker lists the whole folder for each write.** It is one listing of names, without looking at each file. An index could replace it if it is measured as slow in very large folders.
+13. **Reads of single photos share a listing for two seconds,** because an overlay asks photo by photo and a listing for each would take minutes in a folder with thousands of sidecars. The viewer checks each such answer against the disk, and a write of this app ends the listing at once. The folder's modified time isn't used: some cards don't keep it.
 
 ## Grant check
 
@@ -110,6 +113,7 @@ On Linux, the row "same size and time" may already be caught by the journal's ow
 ## Unverified
 
 - Everything: no compiler has seen this code. Linux and Windows runs are pending, and so is every line of the fail-before table.
+- A green Linux run says nothing about the Windows branches: `isRemote` and `synced` in the service, the binary pipes of the worker, and `die()`, `fakeWorker()` and `main()` of the test. They need MSVC, in the hosted `viewer` job or the full gate.
 - Real sidecars from Lightroom, Capture One and darktable; the samples are written by hand.
 - Network drives, drives that are full, and files that are only online.
 - How long one key press takes until the sidecar is written, also in a folder with many thousands of photos.
