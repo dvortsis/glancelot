@@ -1817,7 +1817,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         qint64 totalBytesCount = 0;
         quint64 sourcePathBytes = 0;
         for (const auto& item : items) {
-            if (item.snapshot && name_guard::ambiguous({item.source})) { ++totalItemsCount; totalBytesCount += qint64(item.snapshot->bytes); continue; }
+            if (item.snapshot && name_guard::ambiguous({item.source})) {
+                ++totalItemsCount;
+                totalBytesCount += qint64(item.snapshot->bytes);
+                sourcePathBytes += mutation_journal::pathBytes(item.source);
+                continue;
+            }
             std::vector<copy_safety::FileIdentity> entered;
             collectStats(item.source, mode == TransferMode::Move, totalItemsCount, totalBytesCount, sourcePathBytes, entered, state->cancelled);
         }
@@ -1887,6 +1892,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             qsizetype index = from;
             for (; index < count && index - from < qsizetype(journal::kMaxIntentBatch); ++index) {
                 const auto [source, target] = at(index);
+                if (name_guard::ambiguous({source, target})) continue; // such a target would have the journal refuse all of them
                 const QFileInfo info(source);
                 if (copy_safety::entersFolder(info)) { if (index == from) ++index; break; }
                 if ((!info.isFile() && !copy_safety::isShortcut(info)) || ahead.contains(source) || sources.contains(source)

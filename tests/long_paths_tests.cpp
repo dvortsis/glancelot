@@ -19,6 +19,7 @@
 #include "copy_safety.hpp"
 #include "directory_scan.hpp"
 #include "fs_monitor.hpp"
+#include "metadata_keys.hpp"
 #include "numbered_name.hpp"
 #include "selection_export_service.hpp"
 #include "shared_file_read.hpp"
@@ -350,6 +351,55 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 10000);
         QCOMPARE(finished[1][1].toMap()["status"].toString(), QString("destinationIsItem"));
         QCOMPARE(pathtest::read(photo), std::optional<QByteArray>("mine"));
+    }
+    // A sort by what is in the photos reads each one and checks that it is still the one that was listed. One whose content went to
+    // the cloud meanwhile isn't read, because that would fetch it.
+    void sortingByContent_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<int>("length");
+        QTest::addColumn<bool>("neighbour");
+        QTest::newRow("300") << QString("trip") << 300 << false;
+        QTest::newRow("dot") << QString("trip.") << 0 << false;
+        QTest::newRow("dot, neighbour") << QString("trip.") << 0 << true;
+    }
+    void sortingByContent() {
+        QFETCH(QString, name); QFETCH(int, length); QFETCH(bool, neighbour);
+        pathtest::Folder root; QVERIFY(root.valid() && pathtest::makeFolder(root.path(name)));
+        const QString folder = length ? deepen(root.path(name), length) : root.path(name);
+        const QStringList names{"a.png", "b.png", "c.png"};
+        FILETIME hourAgo{};
+        GetSystemTimeAsFileTime(&hourAgo);
+        hourAgo.dwHighDateTime -= 8; // about
+        for (int i = 0; i < 3; ++i) {
+            const QString photo = folder + '/' + names[i];
+            QVERIFY(!folder.isEmpty() && pathtest::write(photo, png(30 - 10 * i, 10)));
+            QVERIFY(pathtest::changedAt(photo, &hourAgo) && pathtest::read(photo)); // now the folder's own copy of the time is right too
+            if (neighbour) QVERIFY(pathtest::makeFolder(root.path("trip")) && pathtest::write(root.path("trip/") + names[i], "a neighbour, not a photo"));
+        }
+        std::atomic<int> reads = 0;
+        installSortKeyReader();
+        const auto clean = qScopeGuard([] { setDefaultSortKeyReader({}); detail::setMetaReadSeam({}); detail::forgetSortKeys(); });
+        bool partial = true;
+        QStringList sorted;
+        for (const auto& file : sortedImageFiles(native(folder), SortSpec{SortKey::Dimensions}, {}, nullptr, &partial)) sorted << shown(file.filename());
+        QCOMPARE(sorted, (QStringList{"c.png", "b.png", "a.png"}));
+        QVERIFY(!partial);
+
+        const QString photo = folder + "/d.png";
+        QVERIFY(pathtest::write(photo, png(40, 10)));
+        const auto listed = fs_watch::probe(native(photo));
+        QVERIFY(SetFileAttributesW(pathtest::raw(photo).c_str(), FILE_ATTRIBUTE_OFFLINE));
+        detail::MetaReadSeam seam;
+        seam.beforeRead = [&](const QString&) { ++reads; };
+        detail::setMetaReadSeam(seam);
+        detail::forgetSortKeys();
+        std::vector<FileMeta> meta(1);
+        meta[0].modified = std::int64_t(listed.modified);
+        meta[0].size = listed.size;
+        meta[0].known = true;
+        readSortKeys({native(photo)}, meta, {});
+        QCOMPARE(reads.load(), 0);
+        QVERIFY(!meta[0].dimensionsKnown);
     }
     // Copying out of such a folder gives the very file, and nothing else in there changes.
     void copyingOut_data() {

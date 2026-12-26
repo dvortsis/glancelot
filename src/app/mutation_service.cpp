@@ -1,4 +1,5 @@
 #include "glancelot/mutation_service.hpp"
+#include "../core/read_target.hpp"
 #include "name_guard.hpp"
 #include "asset_group_internal.hpp"
 #include "copy_safety.hpp"
@@ -462,7 +463,7 @@ bool recordOne(mutation_journal::Recording& recording, journal::ItemIntent inten
 }
 journal::TargetSnapshot journalSnapshot(const QString& path) {
     std::error_code error;
-    const auto now = snapshotTarget(assets::detail::nativePath(path), error);
+    const auto now = glancelot::detail::readTarget(assets::detail::nativePath(path), error);
     journal::TargetSnapshot snapshot = now ? mutation_journal::snapshotOf(*now) : journal::TargetSnapshot{};
     snapshot.path = path;
     return snapshot;
