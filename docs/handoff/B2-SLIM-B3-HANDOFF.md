@@ -78,6 +78,8 @@ DIALOG-FRAME (PR 103) isn't on `main` yet. It changes `ui/UiDialog.qml`, so the 
    - The command is off, with a reason, only when `state` is "ready" and nothing is listed. While it is "unchecked", as in safe mode, it stays on and runs the check. Otherwise nobody could get there.
    - The view calls `refresh()` when it opens and after each batch. It lists `unclear` separately from `kept`.
    - It opens by itself, with one sentence that says why, when the journal is full.
+   - It can be closed at any time, also while an action waits for a drive, and shows that it is waiting (`busy`).
+   - For a place that is away it says that it can't be checked right now, without a promise about later.
 
 **COPY-DURABLE (PR 126) has to land before `install()`.**
 
@@ -202,9 +204,10 @@ Totals: 29 passed, 0 failed, 0 skipped, 0 blacklisted, 5975ms
 
 ## Known and left
 
-- A drive that hangs blocks every action, also for files on other drives, until it answers or the window closes. (b2) needs a sentence for that.
+- A drive that hangs blocks every action, also for files on other drives, until it answers or the window closes. For 1.0 the report in (b2) stays closable and shows that it is waiting (lead decision); the rest is 1.1.
+- A record whose drive never comes back can't be removed. The same goes for one without the drive's number whose folder was deleted, because that looks like a drive that is away. "This drive is gone for good" is 1.1 (lead decision).
 - Two windows that write `announced.txt` at the same time: the last one wins, and the other's entries are announced once more.
 
 ## Open questions for the lead
 
-What to do when the journal is full of records whose drive never comes back. It also concerns a record without the drive's number whose folder was deleted: that looks like a drive that is away, and Discard refuses it.
+None.

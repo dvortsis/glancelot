@@ -363,7 +363,7 @@ private slots:
             QCOMPARE(r.only()["path"].toString(), QDir::toNativeSeparators(held));
             QCOMPARE(r.only()["canTrash"].toBool(), false);
             QCOMPARE(r.announced.size(), 1);
-            for (const bool accept : {false, true}) {                       // no second yes helps: it works once the drive is back
+            for (const bool accept : {false, true}) {                       // no second yes helps
                 const QVariantMap result = r.answer(r.service.discard(r.only()["operation"].toString(), accept));
                 QCOMPARE(result["refused"].toString(), "away");
                 QCOMPARE(result["found"].toStringList(), QStringList{QDir::toNativeSeparators(held)});
