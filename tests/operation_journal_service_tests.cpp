@@ -1765,8 +1765,9 @@ private slots:
         if (replace) writeBytes(target, "older");
         if (what == "read-only copy") QVERIFY(QFile::setPermissions(files.at(0), QFile::ReadOwner | QFile::ReadUser));
         // A replace in one step would do on one drive, so the first one fails. The copy follows, as to another drive.
-        copy_safety::setFaultHookForTesting([point, renames = what == "moving replace" ? 1 : 0](FaultPoint at, const QString&, qint64) mutable {
-            return int(at) == point || at == FaultPoint::BeforeRename || (at == FaultPoint::Replace && renames-- > 0);
+        std::atomic<bool> inOneStep = what == "moving replace";
+        copy_safety::setFaultHookForTesting([&, point](FaultPoint at, const QString&, qint64) {
+            return int(at) == point || at == FaultPoint::BeforeRename || (at == FaultPoint::Replace && inOneStep.exchange(false));
         });
         CopyMoveService service;
         QSignalSpy done(&service, &CopyMoveService::batchFinished), finished(&service, &CopyMoveService::itemFinished);
