@@ -134,6 +134,10 @@ OperationSummary Core::summarize(quint64 id, const Scan& scan) {
     if (scan.health == Health::Corrupt) { s.damaged = true; s.unknown += std::exchange(s.notStarted, 0); }    // the lost part may be about any of them
     return s;
 }
+namespace {
+// File times move in steps: a few milliseconds, or up to two seconds on FAT, where no part of a second is stored.
+bool sureOf(qint64 stamp, qint64 readAt) { return readAt - stamp > (stamp % 1000 ? 100 : 3000); }
+}
 Core::Entry Core::entry(quint64 id) {
     const QFileInfo info(operationPath(id));
     const qint64 size = info.size(), stamp = info.lastModified().toMSecsSinceEpoch();
@@ -148,6 +152,7 @@ Core::Entry Core::entry(quint64 id) {
             last = *known;
         }
     }
+    const bool sure = sureOf(stamp, now());
     Scan scan = scanFile(operationPath(id), before.get());
     if (scan.health == Health::Unreadable && last) return *last;        // what is known of it stands until it can be read again
     // Records only grow, so an unchanged size means an unchanged record. Without this, every measurement reads all interrupted ones.
@@ -155,7 +160,7 @@ Core::Entry Core::entry(quint64 id) {
     if (scan.health == Health::Empty && !preimages(id).isEmpty()) scan.health = Health::Corrupt;
     Entry e{summarize(id, scan), scan.health, scan.unresolved(), size, stamp, scan.reserve, {}};
     const bool settled = quiet(e.summary, e.unresolved);
-    if (scan.health == Health::Good && !settled) e.scan = std::make_shared<const Scan>(std::move(scan));
+    if (scan.health == Health::Good && !settled) { e.scan = std::make_shared<const Scan>(std::move(scan)); e.sure = sure; }
     const std::lock_guard guard(mutex);
     index.remove(id);
     if (keep) { index.insert(id, e); indexStale += e.health == Health::Good && settled; }
@@ -374,7 +379,8 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
         // The lock comes first, so no other process ever sees an operation file without an owner.
         const bool owned = p.lock->acquire(0);
         const bool created = owned && p.log.create(core.operationPath(p.id));
-        const Status why = created ? p.log.append(headerLine(p.id, header, now())) : Status{Code::Unwritable, QStringLiteral("the operation's record can't be created")};
+        Status why = created ? p.log.append(headerLine(p.id, header, now())) : Status{Code::Unwritable, QStringLiteral("the operation's record can't be created")};
+        if (why.code == Code::Ok && syncFolder(core.dir) == Synced::No) why = {Code::Unwritable, QStringLiteral("the operation's record can't be synced to the disk")};
         if (why.code != Code::Ok) {
             const QString path = core.operationPath(p.id), lockPath = core.lockPath(p.id);
             operation.reset();
@@ -384,7 +390,6 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
         return why;
     });
     if (made.code != Code::Ok) return refuse(made);
-    syncFolder(core.dir);
     give(status, okStatus());
     return operation;
 }
@@ -434,17 +439,20 @@ namespace detail {
 std::shared_ptr<const Scan> Core::scanned(quint64 id) {
     const QFileInfo info(operationPath(id));
     const qint64 stamp = info.lastModified().toMSecsSinceEpoch();
+    const bool sure = sureOf(stamp, now());
     std::shared_ptr<const Scan> known;
     bool current = false;
     {
         const std::lock_guard guard(mutex);
-        if (lastScan.id == id) { known = lastScan.scan; current = known && lastScan.stamp == stamp; }
-        else if (const auto e = index.constFind(id); e != index.constEnd()) { known = e->scan; current = known && e->stamp == stamp; }
-        current = current && info.exists() && known->fileBytes == info.size();
+        if (lastScan.id == id) { known = lastScan.scan; current = lastScan.sure && lastScan.stamp == stamp; }
+        else if (const auto e = index.constFind(id); e != index.constEnd()) { known = e->scan; current = e->sure && e->stamp == stamp; }
+        if (!known || !info.exists() || known->fileBytes > info.size()) known = nullptr;
+        else if (known->fileBytes == info.size() && !current) known = nullptr;     // the same length again: only reading all of it tells
+        current = current && known && known->fileBytes == info.size();
     }
-    if (!current) known = std::make_shared<const Scan>(scanFile(info.filePath(), info.exists() ? known.get() : nullptr));
+    if (!current) known = std::make_shared<const Scan>(scanFile(info.filePath(), known.get()));
     const std::lock_guard guard(mutex);
-    lastScan = {id, stamp, known};
+    lastScan = {id, stamp, known, sure};
     return known;
 }
 }
@@ -571,7 +579,7 @@ Status Operation::recordIntents(const std::vector<ItemIntent>& intents) {
     for (const ItemIntent& intent : intents) {
         if (intent.index >= d->items.size() || d->items[intent.index] != Private::NoIntent
             || std::find(seen.begin(), seen.end(), intent.index) != seen.end()) return conflict("the item index is out of range or already used");
-        if (const char* problem = intentProblem(intent, d->core->operationPath(d->id))) return conflict(problem);
+        if (const char* problem = intentProblem(intent, d->header, d->core->operationPath(d->id))) return conflict(problem);
         if (!intent.preimagePath.isEmpty() && intent.preimagePath != preimagePathFor(intent.index)) return conflict("the preimage must be in this journal");
         seen.push_back(intent.index);
         const QString folder = folderOf(intent.target.isEmpty() ? intent.source.path : intent.target);
@@ -653,7 +661,7 @@ Status Operation::sealPreimage(quint32 index) {
     if (copied != source.bytes || !unchanged()) return drop(Code::Conflict, QStringLiteral("the file changed after it was planned"));
     if (!syncFile(to)) return drop(Code::Unwritable, QStringLiteral("the copy of the file can't be synced to the disk"));
     to.close();
-    syncFolder(d->core->dir);
+    if (syncFolder(d->core->dir) == Synced::No) return drop(Code::Unwritable, QStringLiteral("the copy of the file can't be synced to the disk"));
     hook(Point::PreimageCopied, to.fileName());
     d->preimages += copied;
     // The record is synced too, before the caller may touch the original (R3-N7): a preimage without it can't be told from half a copy.

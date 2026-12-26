@@ -626,6 +626,8 @@ private slots:
         QTest::newRow("last copy without a name") << "CopyUnconfirmed: the copy could not be confirmed. The copy is x/.~gl0123abcd.tmp." << "The original wasn't found or couldn't be checked, and the copy couldn't get its own name. It's “%1/.~gl0123abcd.tmp”. Rename it to keep it." << false;
         QTest::newRow("in use, removed") << "InUse: another program is using the new copy. Source preserved." << "Another program was using the new copy, so it was removed. The original is unchanged. Try again." << true;
         QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
+        QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
+        QTest::newRow("this one wasn't confirmed") << "NotConfirmed: it could not be confirmed that the copy is saved." << "It wasn't moved, because Glancelot couldn't confirm that the copy was saved. You can copy it there instead." << true;
         QTest::newRow("outdated copy left") << "ChangedCopyLeft: it changed while it was being moved." << "It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it." << true;
     }
     void whatCouldNotBeCheckedIsSaid() {
@@ -649,6 +651,24 @@ private slots:
         if (text.contains("%1/")) text.replace("%1/", QDir::toNativeSeparators(scene.target.path() + "/"));
         QVERIFY2(shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text), qPrintable(shown));
         QCOMPARE(shown.contains("still where they were"), whereTheyWere);
+    }
+    // The copies are there and count as done. One small notice, and no list to close.
+    void aCopyThatTheDriveCannotConfirmIsSaidOnce() {
+        Scene scene;
+        const QStringList paths{scene.touch("a.bin"), scene.touch("b.bin")};
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QObject* flow = h.object("transferFlow");
+        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
+        copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::SyncUnsupported; });
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString)));
+        startPaste(h, paths, scene.target.path(), "markCopy");
+        QTRY_VERIFY_WITH_TIMEOUT(notice.size() > 0, kWait);
+        QVERIFY(!flow->property("awaitingBatch").toBool());
+        QCOMPARE(notice.size(), 1);
+        QVERIFY(notice.at(0).at(0).toString().contains("can't confirm that files are saved"));
+        QCOMPARE(flow->property("transferredCount").toInt(), 2);
+        QVERIFY(!dialogOpen(h, "transferResults"));
     }
     // The folder of a file in the root of a drive ends in a separator already.
     void theRootOfADriveHasOneSeparator() {
