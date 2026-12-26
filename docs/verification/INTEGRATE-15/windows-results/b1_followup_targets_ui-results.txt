@@ -1,0 +1,145 @@
+********* Start testing of B1FollowupTargetsUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : B1FollowupTargetsUiTests::initTestCase()
+QWARN  : B1FollowupTargetsUiTests::thePhotoInTheFocusedPreviewIsTheTarget() QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : B1FollowupTargetsUiTests::thePhotoInTheFocusedPreviewIsTheTarget() No QRhi found for window 0x285d6a9ea80, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::thePhotoInTheFocusedPreviewIsTheTarget() No QRhi found for window 0x285d6a9ea80, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::thePhotoInTheFocusedPreviewIsTheTarget()
+QWARN  : B1FollowupTargetsUiTests::theGridsSelectionIsTheTargetWhileTheGridHasTheKeys() No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::theGridsSelectionIsTheTargetWhileTheGridHasTheKeys() No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::theGridsSelectionIsTheTargetWhileTheGridHasTheKeys() No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::theGridsSelectionIsTheTargetWhileTheGridHasTheKeys()
+QWARN  : B1FollowupTargetsUiTests::aDriveInTheTreeIsNoTargetForAnyCommand() No QRhi found for window 0x285d5fc9af0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::aDriveInTheTreeIsNoTargetForAnyCommand() No QRhi found for window 0x285d5fc9af0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::aDriveInTheTreeIsNoTargetForAnyCommand()
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, p1.png) No QRhi found for window 0x285d743af30, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, p1.png) No QRhi found for window 0x285d743af30, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, p1.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, notes.txt) No QRhi found for window 0x285d5fcabf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, notes.txt) No QRhi found for window 0x285d5fcabf0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, notes.txt)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, album) No QRhi found for window 0x285d5fc91f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, album) No QRhi found for window 0x285d5fc91f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(grid, album)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, p1.png) No QRhi found for window 0x285d5fcaff0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, p1.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, notes.txt) No QRhi found for window 0x285d5fc9ff0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, notes.txt) No QRhi found for window 0x285d5fc9ff0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, notes.txt)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, album) No QRhi found for window 0x285d5fc9af0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, album) No QRhi found for window 0x285d5fc9af0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(details, album)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, p1.png) No QRhi found for window 0x285d5fca7f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, p1.png) No QRhi found for window 0x285d5fca7f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, p1.png) No QRhi found for window 0x285d5fca7f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, p1.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, notes.txt) No QRhi found for window 0x285d5fc9cf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, notes.txt) No QRhi found for window 0x285d5fc9cf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, notes.txt) No QRhi found for window 0x285d5fc9cf0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, notes.txt)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, album) No QRhi found for window 0x285d5fcbdf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, album) No QRhi found for window 0x285d5fcbdf0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, grid, album)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, p1.png) No QRhi found for window 0x285d5fc97f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, p1.png) No QRhi found for window 0x285d5fc97f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, p1.png) No QRhi found for window 0x285d5fc97f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, p1.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt) No QRhi found for window 0x285d5fcb3f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt) No QRhi found for window 0x285d5fcb3f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt) No QRhi found for window 0x285d5fcb3f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, notes.txt)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, album) No QRhi found for window 0x285d5fc9bf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, album) No QRhi found for window 0x285d5fc9bf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, album) No QRhi found for window 0x285d5fc9bf0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, album)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, p1.png) No QRhi found for window 0x285d5fc9bf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, p1.png) No QRhi found for window 0x285d5fc9bf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, p1.png) No QRhi found for window 0x285d5fc9bf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, p1.png) No QRhi found for window 0x285d5fc9bf0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, p1.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, notes.txt) No QRhi found for window 0x285d5fca8f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, notes.txt) No QRhi found for window 0x285d5fca8f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, notes.txt) No QRhi found for window 0x285d5fca8f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, notes.txt)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, album) No QRhi found for window 0x285d5fc92f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, album) No QRhi found for window 0x285d5fc92f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, album) No QRhi found for window 0x285d5fc92f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, all selected, album)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, p1.png) No QRhi found for window 0x285d5fc9bf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, p1.png) No QRhi found for window 0x285d5fc9bf0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, p1.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, notes.txt) No QRhi found for window 0x285d5fc98f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, notes.txt) No QRhi found for window 0x285d5fc98f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, notes.txt)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, album) No QRhi found for window 0x285d5fc90f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, album) No QRhi found for window 0x285d5fc90f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached grid, album)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, p1.png) No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, p1.png) No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, p1.png) No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, p1.png) No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, p1.png) No QRhi found for window 0x285db716e90, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, p1.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, notes.txt) No QRhi found for window 0x285d5fcacf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, notes.txt) No QRhi found for window 0x285d5fcacf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, notes.txt) No QRhi found for window 0x285d5fcacf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, notes.txt) No QRhi found for window 0x285d731b9a0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, notes.txt)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, album) No QRhi found for window 0x285d5fcc5f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, album) No QRhi found for window 0x285d5fcc5f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, album) No QRhi found for window 0x285d5fcc5f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, album) No QRhi found for window 0x285dcd5cb90, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, album)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(viewer, broken.png) No QRhi found for window 0x285d5fcb7f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(viewer, broken.png) No QRhi found for window 0x285d5fcb7f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(viewer, broken.png) No QRhi found for window 0x285d5fcb7f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(viewer, broken.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(filmstrip, broken.png) No QRhi found for window 0x285d5fc91f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(filmstrip, broken.png) No QRhi found for window 0x285d5fc91f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(filmstrip, broken.png) No QRhi found for window 0x285d5fc91f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(filmstrip, broken.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, broken.png) No QRhi found for window 0x285d5fccbf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, broken.png) No QRhi found for window 0x285d5fccbf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, broken.png) No QRhi found for window 0x285d5fccbf0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, broken.png) No QRhi found for window 0x285d5fccbf0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, broken.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, broken.png) No QRhi found for window 0x285d5fcc9f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, broken.png) No QRhi found for window 0x285d5fcc9f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, broken.png) No QRhi found for window 0x285d5fcc9f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, broken.png) No QRhi found for window 0x285d5fcc9f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, broken.png) No QRhi found for window 0x285d7f87480, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(detached preview, broken.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(viewer, p1.png) No QRhi found for window 0x285d5fcbff0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(viewer, p1.png) No QRhi found for window 0x285d5fcbff0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(viewer, p1.png) No QRhi found for window 0x285d5fcbff0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(viewer, p1.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(filmstrip, p1.png) No QRhi found for window 0x285d5fca3f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(filmstrip, p1.png) No QRhi found for window 0x285d5fca3f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(filmstrip, p1.png) No QRhi found for window 0x285d5fca3f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(filmstrip, p1.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, not opened yet, p3.png) No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, not opened yet, p3.png) No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, not opened yet, p3.png) No QRhi found for window 0x285d5fcc0f0, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, not opened yet, p3.png)
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, nothing under the cursor, ) No QRhi found for window 0x285d79c0460, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, nothing under the cursor, ) No QRhi found for window 0x285d79c0460, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows(both, preview, nothing under the cursor, )
+QWARN  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(notes.txt) No QRhi found for window 0x285d9d2e580, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(notes.txt) No QRhi found for window 0x285d9d2e580, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(notes.txt) No QRhi found for window 0x285d9d2e580, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(notes.txt)
+QWARN  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(album) No QRhi found for window 0x285da017c80, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(album) No QRhi found for window 0x285da017c80, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(album) No QRhi found for window 0x285da017c80, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(album)
+QWARN  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(p1.png) No QRhi found for window 0x285d9e3b670, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(p1.png) No QRhi found for window 0x285d9e3b670, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(p1.png) No QRhi found for window 0x285d9e3b670, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::anItemRemovedMeanwhileIsNeverReplacedByTheOpenPhoto(p1.png)
+QWARN  : B1FollowupTargetsUiTests::aCommandChosenOverTheTreeActsOnItsFolder() No QRhi found for window 0x285d5ebe830, QQuickRhiItem will not be functional
+QWARN  : B1FollowupTargetsUiTests::aCommandChosenOverTheTreeActsOnItsFolder() No QRhi found for window 0x285d5ebe830, QQuickRhiItem will not be functional
+PASS   : B1FollowupTargetsUiTests::aCommandChosenOverTheTreeActsOnItsFolder()
+PASS   : B1FollowupTargetsUiTests::cleanupTestCase()
+Totals: 38 passed, 0 failed, 0 skipped, 0 blacklisted, 86426ms
+********* Finished testing of B1FollowupTargetsUiTests *********
