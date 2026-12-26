@@ -5,8 +5,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `7d8e4691`, the tip of PR 128, merged in |
-| To see only this part | `git diff 7d8e4691 HEAD` |
+| Exact base | `40cf0514`, the tip of PR 128, merged in |
+| To see only this part | `git diff 40cf0514 HEAD` |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
@@ -73,7 +73,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 ## Grant check
 
-`git diff --name-only 7d8e4691 HEAD`:
+`git diff --name-only 40cf0514 HEAD`:
 
 ```
 CMakeLists.txt
