@@ -190,8 +190,8 @@ public:
     // touches nothing outside the journal, and a refusal changes nothing. Busy while a window runs it, or while the record or a copy
     // can't be opened; Conflict for a newer version's record, or while a file it names is still there under a held or temporary name,
     // because the record is the only pointer to it. Unwritable while a drive or folder that it needs can't be looked at (StillHeld::away):
-    // nothing overrides that, it works once the drive is back. Corrupt when part of the record can't be read, because it may point to a
-    // file all the same. `found`, when given, lists the files that are there, or one that can't be looked at now. Only Corrupt is what
+    // nothing overrides that. Corrupt when part of the record can't be read, because it may point to a file all the same.
+    // `found`, when given, lists the files that are there, or one that can't be looked at now. Only Corrupt is what
     // AcceptUnreadable overrides, after a confirmation of its own, and only when no unclaimed file with a name of ours is in a folder
     // it still names. Cancelled after a stop request while it looks; nothing is removed then.
     enum class DiscardConsent : std::uint8_t { Safe, AcceptUnreadable };

@@ -100,8 +100,8 @@ public:
     // kept copy is). Also "path", and "verified": false when the copy was saved but isn't, or can't be shown to be, what was recorded.
     Q_INVOKABLE quint64 saveCopy(const QString& operation, int index, const QUrl& target);
     // Permanent, so only after a confirmation. `acceptUnreadable` only after the second one that the contract asks for, which is due when
-    // "refused" is "unreadable". For "found" there is none: "found" lists files that only this record points to. Nor for "away": it works
-    // once the drive is connected; "found" then has the path that can't be read.
+    // "refused" is "unreadable". For "found" there is none: "found" lists files that only this record points to. Nor for "away": the
+    // path in "found" can't be checked right now. Don't promise that it works later: a deleted folder can look like that too.
     Q_INVOKABLE quint64 discard(const QString& operation, bool acceptUnreadable);
     Q_INVOKABLE QUrl folderUrl(const QString& path) const;
     // A name beside the original: `pattern`, such as "%1 (kept copy)", with its extension; `fallback` in the home folder without an original.
