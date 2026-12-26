@@ -6,7 +6,7 @@ Status: **frozen** by PHASE2-CONTRACTS. Code references are at `b1d57cd`. D1 sta
 
 Let the viewer show a fast, honestly labelled lower-fidelity image first, then refine it to full detail. Orientation, colour and geometry stay identical across tiers, and a late lower tier can never replace a higher one.
 
-**Amended December 22, 2026 (D1A, approved by the lead):** the amendments are listed in [Amendment 1](#amendment-1-december-22-2026-d1a). They add to the wire protocol and change none of the rules above it.
+**Amended December 22, 2026 (D1A, approved by the lead):** the amendments are listed in [Amendment 1](#amendment-1-december-22-2026-d1a). They add to the wire protocol and change none of the rules above it. [Amendment 3](#amendment-3-december-25-2026-d1b) adds the animation mode and the limits of very large photos.
 
 ## Consumers
 
@@ -270,10 +270,40 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
   - without memory or budget it stays scaled, zooming says so with the usual message, and it is tried again as in "Full detail refused for memory".
 - **Persistent worker: not taken up.** A worker never sees two files. A worker that is started ahead of time and serves one photo was measured, and brings the first step 33 to 90 ms sooner; it comes as a packet of its own, DECODER-AHEAD, with a security review.
 
+## Amendment 3 (December 25, 2026, D1B)
+
+Granted by the lead for D1B. It adds to the protocol and to the limits; the rules of the tiers stay.
+
+- **Protocol version 3.** `probe` adds `"pictures"`. `probe` and `decoded` add `"format"` and `"orientation"`.
+  - `"pictures"` is 1, or 2 for two or more. The viewer opens an animation only for 2, or if the number is missing.
+  - `"format"` is the format of the file's content, such as `JPEG`. `"orientation"` is 1 to 8, as in EXIF. The information panel shows both, and the size from `"sourceWidth"` and `"sourceHeight"`. They stay with the photo in the cache.
+- **The decoder process alone reads pictures.** In the viewer process no image reader opens a photo, an animation or a document. The information panel reads tags in the first 256 KiB of the file with the app's own parser.
+- **`kFitMaxSourceBytes`.** A Fit of a JPEG may start from up to 1 GiB of source pixels (268 megapixels), or 512 MiB (134 megapixels) if the codec has to keep the whole file: a progressive one, or one with its colours in separate scans. Other formats stay at 256 MiB. The codec's own scaled picture stays within 256 MiB, so a Fit of a very large photo can be a little smaller than its bucket. No side is longer than 32,768 pixels.
+- **A photo that can't be decoded in full** keeps its Fit, with the status "Scaled preview: the photo is too large to be shown in full detail." No Full decode of it is started while it is on screen.
+- **Damaged or unknown.** Content that starts like a supported format but can't be read is reported as damaged. Only other content gets the list of supported formats.
+
+### Animation mode
+
+argv `[--animation, path]`, with an absolute path. One process serves one animation or multipage document for as long as the viewer has it open. Requests and answers are lines of JSON, one request at a time. Each answer has `"protocol"` and the request's `"id"`.
+
+| Request | Answer |
+| --- | --- |
+| `open`, with `size` and `changed` from an earlier answer to go on with the same file only | `opened`: `kind` (`still`, `animation` or `pages`), `count` (0 until it is known), `held`, `size`, `changed` |
+| `count` | `count`: the number so far, and `done` |
+| `read`: `number`, and `keep` if its pixels are needed | `picture`: `number`, `delay`, `width`, `height`, or `damaged`. Or `end`. Or `room`: the transfer segment is missing or too small, and `bytes` are needed |
+| `room`: `key` of a new segment | the answer to the `read` before |
+| `release` | `released`: the file is closed until the next read |
+
+- Any request can be answered with `failed`: the file can't be read, or isn't the same one any more.
+- Pixels are RGBA8888 in sRGB without gaps, converted by the same function as photos. The viewer copies them out before its next request.
+- GIF and WebP pictures come in order from the first. Pages come in any order.
+- **Limits:** 15 seconds for an answer, 64 KiB for a message, 256 MiB and 32,768 pixels on a side for a picture. The viewer checks the version, the id, the kind of answer, the number and the size of each picture.
+- **Lifetime:** the process ends when the animation is closed, when all pictures are in memory, after a file read error, and when its input ends. The viewer stops it if it breaks a limit. Playback then tries the missing picture once more with a new process; after that only the user does.
+
 ## Not covered
 
 - Tile semantics, the tile cache, region decode capability and pan cancellation (D5). Only the enum value and `DecodeRegion` are reserved.
 - Higher-precision formats (`Rgba16Float`), HDR, and output or monitor colour (D4, COLOR-04). Tiers do not change the working space.
-- Resource ledger accounting (E1); thumbnails (`ThumbnailService` is unchanged); animation frames (D1 handles them separately).
+- Resource ledger accounting (E1); thumbnails (`ThumbnailService` is unchanged).
 - System capability reporting (CAPABILITY). Per-image tier facts live here, in `PixelBufferDescriptor`.
 - RAW sensor decode and new codecs (EN-09 dependency decisions).

@@ -66,6 +66,7 @@ int main(int argc,char** argv) {
         message["width"]=size.width();message["height"]=size.height();
         message["tier"]=config.value("echoTier").toString(tier);
         message["sourceWidth"]=whole().width();message["sourceHeight"]=whole().height();
+        message["format"]=config.value("format").toString();message["orientation"]=config.value("orientation").toInt(1);
         message["final"]=!scaled;message["scales"]=config.value("scales").toBool();
         return message;
     };
@@ -74,7 +75,7 @@ int main(int argc,char** argv) {
         if(!log.open(QIODevice::Append))return 3;
         log.write(QByteArray::number(QCoreApplication::applicationPid())+" "+asked.toUtf8()+" "+QFileInfo(file).fileName().toUtf8()+"\n");
     }
-    if(!send(describe({{"phase","probe"},{"bytes",size.width()*size.height()*4}})))return 3;
+    if(!send(describe({{"phase","probe"},{"bytes",size.width()*size.height()*4},{"pictures",config.value("pictures").toInt(1)}})))return 3;
     const auto admission=receive();
     const auto key=admission.value("key").toString();if(key.isEmpty())return 3;
     if(admission.contains("tier")) {

@@ -9,6 +9,7 @@
 #include "glancelot/io_scheduler.hpp"
 #include "io_job_lease.hpp"
 #include "transfer_segment.hpp"
+#include "../worker/decode_protocol.hpp"
 #include <QImage>
 #include <QJsonObject>
 #include <QPointer>
@@ -43,9 +44,9 @@ enum class DecodeFailure {
 
 class DecodeClient {
 public:
-    static constexpr qsizetype kMaxControlBytes=65536;
-    static constexpr qint64 kMaxEdge=32768;
-    static constexpr qint64 kMaxPixelBytes=256LL*1024*1024;
+    static constexpr qsizetype kMaxControlBytes=glancelot::detail::kMaxControlBytes;
+    static constexpr qint64 kMaxEdge=kMaxPictureSide;
+    static constexpr qint64 kMaxPixelBytes=kMaxPictureBytes;
     static constexpr int kDefaultDeadlineMs=15000;
     static constexpr qint64 kCopyInPlaceBytes=8LL*1024*1024; // a larger picture is copied on a thread of its own
     // One decode holds the picture up to four times: the decoder's source and converted buffers, the transfer segment and
@@ -80,6 +81,7 @@ public:
         DecodeTier tier{DecodeTier::Full}; // the tier that was admitted
         int edge{};           // its bucket; 0: not scaled, so this is the last tier of the photo
         QSize sourceSize;     // see Probe
+        int pictures{};       // 1, or 2 for two or more: an animation or pages. 0: not known
     };
     // Every handler runs only for the current request: same generation, same process. After a handler that
     // can end the session (failed, timedOut, revision, decoded, processError, exited) the client touches
@@ -156,6 +158,7 @@ private:
     int admittedEdge{};
     QSize admittedSource;
     QSize admittedSize;                // of the picture itself
+    int pictures{};
     QByteArray output;
     QTimer deadline;
 };

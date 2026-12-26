@@ -1,0 +1,246 @@
+#pragma once
+// The pictures of an animation, or the pages of a document, one after the other. For the decoder process, which lives as
+// long as the viewer has the file open. Qt's GIF and WebP readers only go forward: for an earlier picture the viewer opens
+// the file again.
+#include "../app/shared_file_read.hpp"
+#include "../app/transfer_segment.hpp"
+#include "decode_protocol.hpp"
+#include "picture_count.hpp"
+#include "picture_reader.hpp"
+#include "srgb_pixels.hpp"
+#include <QBuffer>
+#include <QDateTime>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QImageReader>
+#include <QJsonObject>
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <utility>
+
+namespace glancelot::detail {
+
+// The file for the reader. Between reads it can be closed, so that other programs can replace it; if they did, reads fail.
+class AnimationFile final : public QIODevice {
+public:
+    struct Identity {
+        qint64 size = 0;
+        qint64 changed = 0; // ms since 1970
+        bool operator==(const Identity&) const = default;
+    };
+    explicit AnimationFile(const QString& path) : m_path(path) {}
+    // False if the file can't be read, or isn't the expected one any more.
+    bool start(std::optional<Identity>& expected) {
+        m_identity = expected;
+        if (!openFile()) return false;
+        expected = m_identity;
+        return open(QIODevice::ReadOnly);
+    }
+    void release() { m_file.close(); } // until the next read
+    bool failed() const { return m_failed; } // else a missing picture means that the file has no more
+    qint64 size() const override { return m_identity ? m_identity->size : 0; }
+    bool seek(qint64 position) override {
+        m_position = position;
+        return QIODevice::seek(position);
+    }
+
+protected:
+    qint64 readData(char* data, qint64 most) override {
+        qint64 count = -1;
+        if ((m_file.isOpen() || openFile()) && m_file.seek(m_position)) count = m_file.read(data, most);
+        if (count < 0 || (count < most && m_position + count < size())) { // also a part, if the file has become shorter
+            m_failed = true;
+            return -1;
+        }
+        m_position += count;
+        return count;
+    }
+    qint64 writeData(const char*, qint64) override { return -1; }
+
+private:
+    bool openFile() {
+        if (!openSharedRead(m_file, m_path)) return false; // never blocks delete or rename-away (EN-11)
+        const Identity found{m_file.size(), m_file.fileTime(QFileDevice::FileModificationTime).toMSecsSinceEpoch()};
+        if (!m_identity) m_identity = found;
+        if (*m_identity == found) return true;
+        m_file.close();
+        return false;
+    }
+
+    const QString m_path;
+    QFile m_file;
+    std::optional<Identity> m_identity;
+    qint64 m_position = 0;
+    bool m_failed = false;
+};
+
+// The most that a picture of this size takes. The reader refuses larger ones than the limit.
+inline qint64 mostBytesOf(QSize size, int perPixel = 4) {
+    const qint64 bytes = qint64(size.width()) * size.height() * perPixel;
+    return size.isEmpty() || bytes > kMaxPictureBytes ? kMaxPictureBytes : bytes;
+}
+
+// About the most that a reader holds, from the first bytes and the size of its file: the canvas and the picture that it
+// reads, and all of a WebP file, twice if it is read again as one with alpha. Pages can differ in size, so not for these.
+inline qint64 mostHeldFor(const QByteArray& first, qint64 fileSize) {
+    const auto number = [&](qsizetype at, int bytes) {
+        int value = 0;
+        while (bytes-- > 0) value = value << 8 | uchar(first[at + bytes]);
+        return value;
+    };
+    const QByteArray format = formatsByFirstBytes(first).value(0);
+    if (format == "gif" && first.size() >= 10) return 2 * mostBytesOf({number(6, 2), number(8, 2)});
+    if (format == "webp" && first.size() >= 30 && first.mid(12, 4) == "VP8X" && (first[20] & 2))
+        return 2 * fileSize + 2 * mostBytesOf({number(24, 3) + 1, number(27, 3) + 1});
+    return format == "webp" || format == "ico" ? fileSize : 0;
+}
+
+// Answers the viewer's requests about one file, in turn. The requests ("do"), and the answers ("phase"):
+//   open {size, changed}      opened {kind, count, held, size, changed}. The size and time of change are what an earlier answer
+//                             said: another file isn't opened then. The kind is "still", "animation" or "pages". The count is
+//                             0 while it isn't known, and it and the kind are only looked for the first time.
+//   count {}                  count {count, done}: goes on counting for a few milliseconds
+//   read {number, keep}       picture {number, delay, held, width, height}, with its pixels in the segment if it is to be kept
+//                             and isn't "damaged". Or end: there are no more. Or room {bytes}: the segment is too small.
+//   room {key}                the answer to the read before, with this segment
+//   release {}                released: the file is closed until something is read
+// Any of them can be answered with failed: the file can't be read, or isn't the same one any more.
+class AnimationReader {
+public:
+    explicit AnimationReader(QString path) : m_path(std::move(path)) {}
+
+    QJsonObject answer(const QJsonObject& request) {
+        const QString what = request.value("do").toString();
+        if (what == "room") return room(request.value("key").toString());
+        m_image = {}; // nobody waits for it now
+        if (what == "open") {
+            std::optional<AnimationFile::Identity> expected;
+            if (request.contains("size")) expected = AnimationFile::Identity{request.value("size").toInteger(), request.value("changed").toInteger()};
+            return open(expected);
+        }
+        if (!m_reading) return failed();
+        if (what == "count") return count();
+        if (what == "read") return read(request.value("number").toInt(-1), request.value("keep").toBool());
+        if (what != "release") return failed();
+        m_reading->file.release();
+        return {{"phase", "released"}};
+    }
+
+private:
+    struct Reading { // the reader ends first
+        AnimationFile file;
+        QBuffer copy;
+        QImageReader reader;
+        int next = 0; // the picture that a reader which only goes forward comes to
+        explicit Reading(const QString& path) : file(path) {}
+    };
+    static QJsonObject failed() { return {{"phase", "failed"}}; }
+    static bool hasPages(const QImageReader& reader) { return reader.format() == "tiff"; }
+    // What the reader takes for the page that it has come to: the page, its strips, and these as they are in the file.
+    static qint64 heldForPage(const Reading& reading) {
+        const qint64 page = mostBytesOf(reading.reader.size(), (std::max)(4, QImage::toPixelFormat(reading.reader.imageFormat()).bitsPerPixel() / 8));
+        return 2 * page + (std::min)(page, reading.file.size());
+    }
+
+    QJsonObject open(std::optional<AnimationFile::Identity> expected) {
+        m_reading.reset(); // the old file first
+        const bool again = expected.has_value();
+        // A RAW file or one in an unlisted format is a still image here.
+        bool several = !isRawFile(m_path);
+        int count = 0;
+        qint64 held = 0;
+        std::unique_ptr<Reading> reading;
+        if (several) {
+            reading = std::make_unique<Reading>(m_path);
+            if (!reading->file.start(expected)) return failed();
+            held = mostHeldFor(reading->file.peek(32), reading->file.size());
+            several = selectFormat(reading->reader, reading->file);
+            if (again && !several) return failed();
+            if (several && !again) {
+                if (reading->reader.format() == "gif") { // the whole number comes later
+                    while (!m_gif.done() && m_gif.count() < 2) m_gif.step(reading->file, 2);
+                    several = m_gif.count() > 1;
+                } else {
+                    count = pictureCount(reading->reader);
+                    several = count > 1;
+                }
+            }
+            if (reading->file.failed()) return failed();
+        }
+        if (!several) return {{"phase", "opened"}, {"kind", "still"}};
+        const bool pages = hasPages(reading->reader);
+        if (pages && reading->reader.jumpToImage(0)) held = heldForPage(*reading);
+        m_reading = std::move(reading);
+        return {{"phase", "opened"}, {"kind", pages ? "pages" : "animation"}, {"count", count}, {"held", held}, {"size", expected->size}, {"changed", expected->changed}};
+    }
+    QJsonObject count() {
+        const GifPictureCount before = m_gif;
+        QElapsedTimer time;
+        time.start();
+        do m_gif.step(m_reading->file);
+        while (!m_gif.done() && time.elapsed() < 5);
+        if (m_reading->file.failed()) {
+            m_gif = before; // it takes a failed read for the end of the file
+            return failed();
+        }
+        return {{"phase", "count"}, {"count", (std::max)(m_gif.count(), m_reading->next)}, {"done", m_gif.done()}};
+    }
+    QJsonObject read(int number, bool keep) {
+        Reading& reading = *m_reading;
+        QImageReader& reader = reading.reader;
+        const bool pages = hasPages(reader);
+        if (number < 0 || (!pages && number != reading.next)) return failed();
+        QJsonObject answer{{"phase", "picture"}, {"number", number}};
+        int delay = 0;
+        QImage image;
+        if (!pages || reader.jumpToImage(number)) {
+            if (pages) answer["held"] = heldForPage(reading);
+            delay = reader.nextImageDelay();
+            image = number == 0 ? readFirstPicture(reader, reading.copy) : readPage(reader);
+        }
+        if (reading.file.failed() || !reader.device()) return failed();
+        if (image.isNull() && reader.format() == "gif") return {{"phase", "end"}};
+        if (const int later = reader.nextImageDelay(); later > 0) delay = later;
+        answer["delay"] = delay > 0 ? delay : 100;
+        reading.next = number + 1;
+        if (!keep) return answer;
+        if (image.isNull() || image.width() > kMaxPictureSide || image.height() > kMaxPictureSide || bytesOf(image) > kMaxPictureBytes) {
+            answer["damaged"] = true;
+            return answer;
+        }
+        answer["width"] = image.width();
+        answer["height"] = image.height();
+        m_image = std::move(image);
+        m_answer = answer;
+        return handOver();
+    }
+    QJsonObject room(const QString& key) {
+        if (m_image.isNull()) return failed();
+        m_segment = std::make_unique<TransferSegment>(key);
+        if (m_segment->attach() && m_segment->size() >= bytesOf(m_image)) return handOver();
+        m_segment.reset();
+        m_image = {};
+        return failed();
+    }
+    QJsonObject handOver() {
+        const qint64 bytes = bytesOf(m_image);
+        if (!m_segment || m_segment->size() < bytes) {
+            m_segment.reset(); // the viewer makes another one
+            return {{"phase", "room"}, {"bytes", bytes}};
+        }
+        // The viewer reads the segment only after this answer, and asks for nothing before it has done so.
+        if (!writeSrgb(std::exchange(m_image, {}), m_reading->reader.format() == "gif", static_cast<uchar*>(m_segment->data()))) m_answer["damaged"] = true;
+        return m_answer;
+    }
+    static qint64 bytesOf(const QImage& image) { return qint64(image.width()) * image.height() * 4; } // as it is handed over
+
+    const QString m_path;
+    std::unique_ptr<Reading> m_reading;
+    GifPictureCount m_gif;
+    std::unique_ptr<TransferSegment> m_segment;
+    QImage m_image; // waits for a segment
+    QJsonObject m_answer;
+};
+
+} // namespace glancelot::detail

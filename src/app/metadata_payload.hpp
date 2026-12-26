@@ -1,11 +1,12 @@
 #pragma once
 #include "glancelot/metadata_model.hpp"
+#include "picture_facts.hpp"
 #include <QByteArray>
 
 namespace glancelot::detail {
 
 // Reads the metadata blocks (EXIF/TIFF IFDs, XMP, IPTC, PNG text, WebP chunks) found in a
-// file's leading bytes into record. MetadataParser::parse calls it after its bounded read;
+// file's leading bytes into record. readMetadata calls it after its bounded read;
 // tests and the fuzz target call it directly. Safe for any input bytes: every offset and
 // length taken from the data is checked in 64-bit arithmetic before it is used (SAFETY-01).
 //
@@ -22,5 +23,10 @@ inline constexpr int kMaxXmpElementNamespaces = 128;
 inline constexpr int kMaxXmpNamespaces = 1024;
 inline constexpr int kMaxXmpNamespaceLookups = 1 << 22; // names, each times the declarations before it
 void parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& record);
+
+// All that the information panel shows about a file: what the decoder process said about it, and the metadata in up to
+// maxReadBytes of the file, which are read here. MetadataParser::parse is the same without the decoder's part, so the
+// format is missing then, and the size of any photo but a RAW file.
+MetadataRecord readMetadata(const QString& filePath, const PictureFacts& facts, quint64 generation = 0, qint64 maxReadBytes = 256 * 1024);
 
 } // namespace glancelot::detail

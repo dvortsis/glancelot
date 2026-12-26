@@ -2769,16 +2769,16 @@
         <translation>[Thîs fîlé çhàñgéd whîlé ît wàs õpéñîñg. Õpéñ ît àgàîñ whéñ thé õthér prõgràm hàs fîñîshéd sàvîñg.]</translation>
     </message>
     <message>
-        <source>This photo is too large. Glancelot opens photos of up to about 67 megapixels.</source>
-        <translation>[Thîs phõtõ îs tõõ làrgé. Glàñçélõt õpéñs phõtõs õf ûp tõ àbõût 67 mégàpîxéls.]</translation>
+        <source>This photo is too large. Glancelot opens photos of up to about 67 megapixels, and most JPEG photos of up to about 268.</source>
+        <translation>[Thîs phõtõ îs tõõ làrgé. Glàñçélõt õpéñs phõtõs õf ûp tõ àbõût 67 mégàpîxéls, àñd mõst JPÉG phõtõs õf ûp tõ àbõût 268.]</translation>
     </message>
     <message>
         <source>Glancelot can&apos;t open this type of file. Choose a photo, such as a JPEG, PNG or camera RAW file.</source>
         <translation>[Glàñçélõt çàñ&apos;t õpéñ thîs týpé õf fîlé. Çhõõsé à phõtõ, sûçh às à JPÉG, PÑG õr çàmérà RÀW fîlé.]</translation>
     </message>
     <message>
-        <source>This photo is damaged or incomplete, or it is more than 32,768 pixels on one side. Try another copy of the file.</source>
-        <translation>[Thîs phõtõ îs dàmàgéd õr îñçõmplété, õr ît îs mõré thàñ 32,768 pîxéls õñ õñé sîdé. Trý àñõthér çõpý õf thé fîlé.]</translation>
+        <source>This photo is too large. Glancelot opens photos of up to 32,768 pixels on each side.</source>
+        <translation>[Thîs phõtõ îs tõõ làrgé. Glàñçélõt õpéñs phõtõs õf ûp tõ 32,768 pîxéls õñ éàçh sîdé.]</translation>
     </message>
     <message>
         <source>This RAW file has no preview that Glancelot can show, or it is damaged. Try another copy of the file.</source>
@@ -2919,6 +2919,18 @@
     <message>
         <source>the photo could not be read in full detail.</source>
         <translation>[thé phõtõ çõûld ñõt bé réàd îñ fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>the photo is too large to be shown in full detail.</source>
+        <translation>[thé phõtõ îs tõõ làrgé tõ bé shõwñ îñ fûll détàîl.]</translation>
+    </message>
+    <message>
+        <source>The other pictures in this file can&apos;t be read. It may have changed, or its drive may be disconnected. Open it again.</source>
+        <translation>[Thé õthér pîçtûrés îñ thîs fîlé çàñ&apos;t bé réàd. Ît màý hàvé çhàñgéd, õr îts drîvé màý bé dîsçõññéçtéd. Õpéñ ît àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The other pictures in this file can&apos;t be shown, because the decoder stopped. The file may be damaged. Try another copy of the file.</source>
+        <translation>[Thé õthér pîçtûrés îñ thîs fîlé çàñ&apos;t bé shõwñ, béçàûsé thé déçõdér stõppéd. Thé fîlé màý bé dàmàgéd. Trý àñõthér çõpý õf thé fîlé.]</translation>
     </message>
     <message>
         <source>there isn&apos;t enough free memory for full detail.</source>

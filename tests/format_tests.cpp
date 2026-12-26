@@ -7,9 +7,9 @@
 #include "glancelot/navigation.hpp"
 #include "glancelot/raw_preview.hpp"
 #include "glancelot/animation_controller.hpp"
-#include "glancelot/metadata_parser.hpp"
+#include "metadata_payload.hpp"
 #include "hdr_color_range.hpp"
-#include "image_formats.hpp"
+#include "../src/worker/picture_reader.hpp"
 #include "transfer_segment.hpp"
 #include <QColorSpace>
 #include <QRgbaFloat>
@@ -25,6 +25,11 @@ QJsonObject nextMessage(QProcess& decoder) {
     while (!decoder.canReadLine() && timer.elapsed() < 10000)
         if (!decoder.waitForReadyRead(10000)) break;
     return QJsonDocument::fromJson(decoder.readLine()).object();
+}
+
+// What the information panel shows once the decoder has sent this message.
+glancelot::MetadataRecord infoAfter(const QString& path, const QJsonObject& message) {
+    return glancelot::detail::readMetadata(path, glancelot::detail::PictureFacts::from(message));
 }
 
 // Decodes a file as the viewer does: size first, then the pixels through shared memory.
@@ -62,8 +67,8 @@ Decoded decodeThumbnail(const QString& path) {
     return {message, image};
 }
 
-// The picture as the viewer's own readers give it.
-QImage readInViewer(const QString& path) {
+// The picture as the decoder's functions give it, read in this process.
+QImage readDirectly(const QString& path) {
     QFile file(path);
     QImageReader reader;
     return file.open(QIODevice::ReadOnly) && glancelot::detail::selectFormat(reader, file) ? glancelot::detail::readImage(reader) : QImage();
@@ -659,7 +664,7 @@ void FormatTests::testTgaPictures() {
     const auto thumbnail = decodeThumbnail(path);
     QVERIFY2(!photo.second.isNull(), qPrintable(photo.first.value("error").toString()));
     QVERIFY2(!thumbnail.second.isNull(), qPrintable(thumbnail.first.value("error").toString()));
-    for (const QImage& image : {photo.second, thumbnail.second, readInViewer(path)}) QCOMPARE(image.convertToFormat(QImage::Format_ARGB32), expected);
+    for (const QImage& image : {photo.second, thumbnail.second, readDirectly(path)}) QCOMPARE(image.convertToFormat(QImage::Format_ARGB32), expected);
 }
 
 void FormatTests::testTgaRefused_data() {
@@ -696,7 +701,7 @@ void FormatTests::testTgaRefused() {
     const QString error = decodePhoto(path).first.value("error").toString();
     QVERIFY2(error.startsWith("This alpha supports"), qPrintable(error));
     QCOMPARE(decodeThumbnail(path).first.value("error").toString(), QStringLiteral("Unsupported format for thumbnails."));
-    QVERIFY(readInViewer(path).isNull());
+    QVERIFY(readDirectly(path).isNull());
 }
 
 void FormatTests::testTgaThumbnailColors_data() {
@@ -761,7 +766,7 @@ void FormatTests::testIconPictures() {
     QVERIFY2(!thumbnail.second.isNull(), qPrintable(thumbnail.first.value("error").toString()));
     QCOMPARE(firstDifference(photo.second, expected), QString());
     QCOMPARE(firstDifference(thumbnail.second, expected), QString());
-    QCOMPARE(firstDifference(readInViewer(path), expected), QString());
+    QCOMPARE(firstDifference(readDirectly(path), expected), QString());
 }
 
 // In the folder, the viewer, the thumbnail and the information panel, wherever the largest picture stands in the file.
@@ -777,7 +782,7 @@ void FormatTests::testIconShowsLargestPicture() {
         const QImage thumbnail = decodeThumbnail(path).second;
         QCOMPARE(thumbnail.size(), QSize(64, 64));
         QVERIFY(qAbs(qRed(thumbnail.pixel(60, 30)) - qRed(iconPicture({256, 256}).pixel(242, 122))) < 8); // made from it, not from the 48
-        const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
+        const glancelot::MetadataRecord record = infoAfter(path, photo.first);
         QCOMPARE(QSize(record.displayWidth, record.displayHeight), QSize(256, 256));
         QCOMPARE(record.fileFormat, QStringLiteral("ICO"));
         // The other sizes are no pages and no animation.
@@ -798,7 +803,7 @@ void FormatTests::testIconLargerThanItsDirectoryCanSay() {
     const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("large.ico"));
     QVERIFY(writeFile(path, iconFile({pngIcon({256, 256}), {pngOf(iconPicture({400, 300})), {256, 256}}})));
     QCOMPARE(firstDifference(decodePhoto(path).second, iconPicture({400, 300})), QString());
-    const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
+    const glancelot::MetadataRecord record = infoAfter(path, decodePhoto(path).first);
     QCOMPARE(QSize(record.displayWidth, record.displayHeight), QSize(400, 300));
     QCOMPARE(record.fileFormat, QStringLiteral("PNG")); // what is inside: an icon can't hold more than 256
     // A size over the limit is refused before any pixel is read.
@@ -847,7 +852,7 @@ void FormatTests::testDamagedIcon_data() {
     QTest::newRow("noise") << iconFile({{QByteArray(4096, '\xAA'), {256, 256}}});
 }
 
-// The photo, the thumbnail and the viewer's own readers all refuse it, and the decoder says so instead of ending early.
+// The photo, the thumbnail and the reading functions themselves all refuse it, and the decoder says so instead of ending early.
 void FormatTests::testDamagedIcon() {
     QFETCH(QByteArray, bytes);
     const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("damaged.ico"));
@@ -859,8 +864,8 @@ void FormatTests::testDamagedIcon() {
     QCOMPARE(thumbnail.first.value("phase").toString(), QStringLiteral("error"));
     const QString error = photo.first.value("error").toString(); // the viewer turns it into "It may be damaged"
     QVERIFY2(error.contains("alpha supports"), qPrintable(error));
-    QVERIFY(readInViewer(path).isNull());
-    const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
+    QVERIFY(readDirectly(path).isNull());
+    const glancelot::MetadataRecord record = infoAfter(path, photo.first);
     QVERIFY(record.valid); // the name and the file size
     QCOMPARE(record.fileFormat, QString());
     QVERIFY(record.displayWidth <= 0 && record.displayHeight <= 0);
@@ -923,12 +928,12 @@ void FormatTests::testCutShortIcon() {
     QFETCH(bool, decode);
     const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("short.ico"));
     QVERIFY(writeFile(path, bytes));
-    const QImage shown = readInViewer(path);
+    const QImage shown = readDirectly(path);
     QVERIFY2(shown.isNull(), qPrintable(QStringLiteral("%1 by %2").arg(shown.width()).arg(shown.height())));
-    const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
-    QVERIFY(record.displayWidth <= 0 && record.displayHeight <= 0);
     if (!decode) return;
     const auto photo = decodePhoto(path);
+    const glancelot::MetadataRecord record = infoAfter(path, photo.first);
+    QVERIFY(record.displayWidth <= 0 && record.displayHeight <= 0);
     QVERIFY(photo.second.isNull() && !photo.first.value("error").toString().isEmpty());
     QVERIFY(decodeThumbnail(path).second.isNull());
 }
@@ -998,7 +1003,7 @@ void FormatTests::testIconIsNeverTurned() {
             QCOMPARE(firstDifference(decodePhoto(path).second, iconPicture(size)), QString());
             const QSize thumbnail = decodeThumbnail(path).second.size();
             QVERIFY(thumbnail.width() == 2 * thumbnail.height());
-            const glancelot::MetadataRecord record = glancelot::MetadataParser::parse(path);
+            const glancelot::MetadataRecord record = infoAfter(path, decodePhoto(path).first);
             QCOMPARE(QSize(record.displayWidth, record.displayHeight), size);
             QCOMPARE(record.orientationCode, 1);
             QByteArray copy = bytes;
@@ -1038,7 +1043,7 @@ void FormatTests::testIconWithDamagedPixels() {
         const QString error = photo.first.value("error").toString();
         QVERIFY2(error.startsWith("Image decode failed"), qPrintable(error)); // "This photo is damaged or incomplete"
         QVERIFY(decodeThumbnail(path).second.isNull());
-        QVERIFY(readInViewer(path).isNull());
+        QVERIFY(readDirectly(path).isNull());
     }
 }
 
@@ -1088,7 +1093,7 @@ void FormatTests::testCutShortBitmap() {
     QFETCH(QByteArray, bytes);
     const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("short.bmp"));
     QVERIFY(writeFile(path, bytes));
-    const QImage first = readInViewer(path);
+    const QImage first = readDirectly(path);
     QCOMPARE(first.size(), QSize(100, 80));
     for (int x = 50; x < 100; ++x) // the top row comes last in the file
         QCOMPARE(first.depth() == 32 ? first.pixel(x, 0) & 0xFFFFFF : uint(first.pixelIndex(x, 0)), 0u);
@@ -1100,7 +1105,7 @@ void FormatTests::testCutShortBitmap() {
                 std::memset(others.last().bits(), value, size_t(others.last().sizeInBytes()));
             }
             others.clear();
-            QCOMPARE(readInViewer(path), first);
+            QCOMPARE(readDirectly(path), first);
         }
     }
     QCOMPARE(decodePhoto(path).second, first.convertToFormat(QImage::Format_RGBA8888));

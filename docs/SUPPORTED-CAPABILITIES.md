@@ -17,7 +17,7 @@ The core library (navigation, sorting, file planning) also builds and runs its t
 
 ## Image formats
 
-Decoding happens in a separate `glancelot-decoder` process. It sniffs the file content, checks it against an allowlist, refuses images whose decoded size would exceed 256 MiB (about 64 megapixels in RGBA), and converts the pixels to 8-bit sRGB (`src/worker/main.cpp`). Folder browsing only lists files whose extension is on the navigation allowlist (`imageCategory` in `src/core/navigation.cpp`).
+Decoding happens in a separate `glancelot-decoder` process. It sniffs the file content, checks it against an allowlist, limits their size (see "Large images" below), and converts the pixels to 8-bit sRGB (`src/worker/main.cpp`). Folder browsing only lists files whose extension is on the navigation allowlist (`imageCategory` in `src/core/navigation.cpp`).
 
 Each format needs a Qt image plugin:
 
@@ -99,11 +99,11 @@ More about these formats:
 - **WBMP and CUR** (`.wbmp`, `.cur`) are not supported: they do not appear in folders, the grid or the filmstrip.
 - **HEIC, AVIF, JPEG XL, QOI, EXR, PSD, archives and video** are not implemented (FMT-04, FMT-05 and later rows in REQUIREMENTS.md).
 
-Known format limits, from the UX audit of `6cc87ee` (`docs/verification/AUDIT-UX-6cc87ee.md`):
+Known format limits:
 
-- **Large images:** an image over the 256 MiB limit is refused with a message. There is no reduced-size fallback yet.
-- **Damaged files:** Glancelot can't always tell a damaged file from one that isn't a photo. The message then says that the file may be damaged or may have the wrong extension (`workerReason` in `src/app/viewer_controller.cpp`).
-- **Animation decoding:** animation frames are decoded in the viewer process rather than the decoder process, with no byte cap on the 64 pre-decoded frames. Large animations can use a lot of memory.
+- **Large images:** an image is shown in full detail up to 256 MiB of pixels (67 megapixels). A larger JPEG photo is shown scaled to the window, and the status says so: up to 268 megapixels, or 134 if it is progressive or has its colours in separate scans. Other formats over 67 megapixels, and images with a side over 32,768 pixels, are refused with a message (`tests/decode_tier_tests.cpp`).
+- **Damaged files:** a file that starts like a JPEG, PNG, GIF, WebP, TIFF or BMP file but can't be read is reported as damaged. For other files Glancelot can't always tell a damaged file from one that isn't a photo. The message then says that the file may be damaged or may have the wrong extension (`workerReason` in `src/app/viewer_controller.cpp`).
+- **Animations and multipage TIFF files:** the decoder process reads them, one picture at a time. The viewer keeps the pictures around the shown one, 64 to 256 MB depending on the memory of the PC, and up to 512 MB if a whole animation fits in it (`tests/animation_stream_tests.cpp`).
 
 ## Viewing
 
@@ -118,7 +118,7 @@ Known format limits, from the UX audit of `6cc87ee` (`docs/verification/AUDIT-UX
 | Per-window resume of the last photo, by window opening order | Yes | Each window's last folder and photo are stored in the `glancelot-config` volume; resume after recreating the container is **unverified** | WINDOW-RESUME-01; `docs/verification/DOCKER-BROWSER.md` (its "not verified" list) |
 | Remappable commands, command palette (**Ctrl+Shift+P**), shortcut cheat sheet (**F1**), scoped keyboard/mouse/wheel input, chords and holds | Yes | Yes; keyboard input through noVNC is unverified (DOCKER-BROWSER-01) | `docs/verification/INPUT-02.md`, `SHORTCUTS-HELP-01.md` |
 | 80 built-in themes (40 families, light and dark) | Yes | Yes | `docs/verification/THEMES.md` |
-| Colour | Photos are converted to 8-bit sRGB. A wide-gamut photo (Adobe RGB, Display P3, ProPhoto) is shown within sRGB, so its most saturated colours are reduced. A photo without a profile counts as sRGB. Animation frames and the pages of a multipage TIFF are not converted yet, so their colours can differ. The main canvas is SDR and does not use the monitor's ICC profile. | Same | `src/worker/main.cpp`, `src/app/animation_controller.cpp`. Release 1.0 stays in sRGB ([decision](decisions/2026-12-22-open-1.0-decisions.md)); COLOR-01 and COLOR-04 are open |
+| Colour | Photos are converted to 8-bit sRGB. A wide-gamut photo (Adobe RGB, Display P3, ProPhoto) is shown within sRGB, so its most saturated colours are reduced. A photo without a profile counts as sRGB. Animation frames and the pages of a multipage TIFF are converted in the same way. The main canvas is SDR and does not use the monitor's ICC profile. | Same | `src/worker/srgb_pixels.hpp`. Release 1.0 stays in sRGB ([decision](decisions/2026-12-22-open-1.0-decisions.md)); COLOR-01 and COLOR-04 are open |
 
 ### Also delivered
 

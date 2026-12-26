@@ -11,7 +11,7 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 #include "glancelot/animation_controller.hpp"
-#include "image_formats.hpp"
+#include "../src/worker/picture_reader.hpp"
 #include "transfer_segment.hpp"
 
 using namespace glancelot;
@@ -351,7 +351,7 @@ void GifClearPixelsTests::playedFrames() {
         for (int frame = 0; frame < gif.frames.size(); ++frame) {
             controller.jumpToFrame(frame);
             QCOMPARE(controller.currentDelayMs(), 200);
-            QCOMPARE(controller.frameImage().format(), expected[frame].format());
+            QCOMPARE(controller.frameImage().format(), QImage::Format_RGBA8888);
             QCOMPARE(difference(controller.frameImage(), expected[frame]), QString());
         }
     }

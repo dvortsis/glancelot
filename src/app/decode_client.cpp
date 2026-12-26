@@ -188,7 +188,7 @@ void DecodeClient::readOutput(QProcess* candidate) {
                 fail(DecodeFailure::InvalidGeometry);return;
             }
             // The worker finished writing before it sent this message, so there is nothing to lock (see transfer_segment.hpp).
-            Result result{{},*source,message,admittedTier,admittedEdge,admittedSource};
+            Result result{{},*source,message,admittedTier,admittedEdge,admittedSource,pictures};
             const auto copy=[segment=transfer,width,height,stride] {
                 return QImage(static_cast<const uchar*>(segment->constData()),width,height,stride,QImage::Format_RGBA8888).copy();
             };
@@ -253,6 +253,7 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     transfer=std::make_unique<TransferSegment>(newTransferKey());
     if(!transfer->create(bytes)){fail(DecodeFailure::TransferBuffer,transfer->errorString());return false;}
     admittedTier=tier;admittedEdge=edge;admittedSource=*whole;
+    pictures=std::clamp(message.value("pictures").toInt(),0,2);
     admittedSize=raised?*whole:QSize(int(width),int(height));
     QJsonObject reply{{"key",transfer->key()}};
     if(edge!=request.edge)reply["tier"]=QLatin1String(decodeTierName(tier).data());

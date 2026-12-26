@@ -4,11 +4,13 @@
 #include <QTimer>
 #include <algorithm>
 #include <optional>
+#include <utility>
 
 namespace glancelot {
 
 using detail::AnimationLeftovers;
 using detail::AnimationPicture;
+using detail::AnimationProblem;
 using detail::AnimationStream;
 using detail::AnimationThread;
 
@@ -55,6 +57,12 @@ struct AnimationController::Private {
     QTimer patience;
     Passed awaited, last;
 
+    QString problem;
+    void report(AnimationProblem why) {
+        const QString now = why == AnimationProblem::None ? QString() : why == AnimationProblem::File ? QStringLiteral("file") : QStringLiteral("decoder");
+        if (std::exchange(problem, now) != now) emit q->problemChanged();
+    }
+
     Private(AnimationController* parent) : q(parent) {
         clock.start();
         playbackTimer.setTimerType(Qt::PreciseTimer);
@@ -83,17 +91,20 @@ struct AnimationController::Private {
         stream->start();
     }
 
-    void dropStream() {
+    // True if there was a problem, so problemChanged is due.
+    bool dropStream() {
         ++serial;
         playbackTimer.stop();
         wanted.reset();
         begun = started = loadedSent = false;
-        if (!stream) return;
+        const bool hadProblem = !std::exchange(problem, {}).isEmpty();
+        if (!stream) return hadProblem;
         last = stream->cancel();
         stream.reset();
-        if (patience.isActive()) return; // not put off by each further file
+        if (patience.isActive()) return hadProblem; // not put off by each further file
         awaited = last;
         beginPatience();
+        return hadProblem;
     }
     void beginPatience() { patience.start(detail::AnimationTestHooks::patience); }
 
@@ -142,6 +153,7 @@ struct AnimationController::Private {
             const bool tell = !loadedSent;
             const quint64 generation = token;
             q->clear();
+            if (serial == mine + 1) report(state.problem); // no other file since
             if (tell) emit q->loaded(generation);
             return;
         }
@@ -157,7 +169,10 @@ struct AnimationController::Private {
         if (mine != serial) return;
         if (!started && state.ready && !playbackTimer.isActive()) showNext();
         if (mine != serial) return;
-        if (state.broken && wanted) giveUp();
+        if (state.broken && wanted) {
+            giveUp();
+            if (mine == serial) report(state.problem);
+        }
         if (mine != serial || !state.settled || loadedSent) return;
         loadedSent = true;
         emit q->loaded(token);
@@ -249,6 +264,7 @@ struct AnimationController::Private {
         updateFrameLabel();
         if (mine == serial) emit q->currentFrameChanged();
         if (mine == serial) emit q->frameImageChanged();
+        if (mine == serial) report(AnimationProblem::None);
     }
 };
 
@@ -297,6 +313,10 @@ QString AnimationController::frameLabel() const {
 
 int AnimationController::currentDelayMs() const {
     return d->currentDelayMs;
+}
+
+QString AnimationController::problem() const {
+    return d->problem;
 }
 
 bool AnimationController::isVisible() const {
@@ -378,7 +398,7 @@ void AnimationController::setVisible(bool visible) {
 }
 
 void AnimationController::clear() {
-    d->dropStream();
+    const bool hadProblem = d->dropStream();
     d->currentGeneration++;
     d->active = false;
     d->isAnimated = false;
@@ -394,12 +414,13 @@ void AnimationController::clear() {
     emit currentFrameChanged();
     emit frameCountChanged();
     emit frameImageChanged();
+    if (hadProblem) emit problemChanged();
 }
 
 // What was shown stays until the new file's first picture is ready. The first picture comes with activeChanged; loaded
 // comes when there is nothing left to read: all pictures are in memory, or as many as may be kept.
 void AnimationController::load(const QString& filePath, quint64 generation) {
-    d->dropStream();
+    const bool hadProblem = d->dropStream();
     if (generation == 0) {
         d->currentGeneration++;
         generation = d->currentGeneration;
@@ -409,11 +430,13 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
 
     if (filePath.isEmpty()) {
         clear();
+        if (hadProblem) emit problemChanged();
         emit loaded(d->currentGeneration);
         return;
     }
     d->token = generation;
     d->openStream(filePath);
+    if (hadProblem) emit problemChanged();
 }
 
 } // namespace glancelot

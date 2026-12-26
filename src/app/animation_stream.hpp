@@ -1,13 +1,21 @@
 #pragma once
-// ANIMATION-STREAM: reads the pictures of an animation, or the pages of a document, on a worker thread and keeps those
+// ANIMATION-STREAM: has the pictures of an animation, or the pages of a document, read by a decoder process and keeps those
 // around the one that is shown, up to a limit in bytes and in number. Qt's GIF and WebP readers only go forward, so an earlier picture
 // that isn't kept any more means reading from the start again.
-#include "image_formats.hpp"
-#include "shared_file_read.hpp"
-#include <QDateTime>
-#include <QElapsedTimer>
+#include "transfer_segment.hpp"
+#include "../worker/decode_protocol.hpp"
+#include <QColorSpace>
+#include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QProcess>
+#include <QStringList>
 #include <QThreadPool>
 #include <algorithm>
 #include <atomic>
@@ -18,7 +26,12 @@
 #include <optional>
 #include <utility>
 #include <vector>
-#ifndef Q_OS_WIN
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -32,8 +45,14 @@ struct AnimationTestHooks {
     static inline std::atomic<qint64> mostBytes{0};        // the most that keptBytes has been
     static inline std::atomic<int> patience{1000};         // ms, for a read to end before its thread is left behind
     static inline std::atomic<qint64> mostHeld{0};         // in place of AnimationThread::kMostHeld, if not 0
+    static inline std::atomic<int> opened{0};              // how many files the controllers were given
     static inline std::atomic<qint64> looked{0};           // how often a picture was looked up or dropped
     static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting
+    static inline QString program;                         // in place of glancelot-decoder, with these in front of its arguments
+    static inline QStringList arguments;
+    static inline std::atomic<int> deadline{15000};        // ms, for one answer of the decoder process: as long as a photo may take
+    static inline std::atomic<int> processes{0};           // that run now
+    static inline std::atomic<int> started{0};             // all of them
 };
 
 // What the pictures of one animation may take, in bytes.
@@ -76,117 +95,6 @@ inline AnimationMemory animationMemory() {
     return animationMemory(0, 0);
 }
 
-// The file for the reader. Every read fails once the animation is closed, which ends a long one early. Between reads the
-// file can be closed, so that other programs can replace it; if they did, reads fail too.
-class AnimationFile final : public QIODevice {
-public:
-    struct Identity {
-        qint64 size = 0;
-        QDateTime changed;
-        bool operator==(const Identity&) const = default;
-    };
-    AnimationFile(const QString& path, const std::atomic<bool>& stop) : m_path(path), m_stop(stop) {}
-    // False if the file can't be read, or isn't the expected one any more.
-    bool start(std::optional<Identity>& expected) {
-        m_identity = expected;
-        if (!openFile()) return false;
-        expected = m_identity;
-        return open(QIODevice::ReadOnly);
-    }
-    void release() { m_file.close(); } // until the next read
-    bool failed() const { return m_failed; } // else a missing picture means that the file has no more
-    qint64 size() const override { return m_identity ? m_identity->size : 0; }
-    bool seek(qint64 position) override {
-        m_position = position;
-        return QIODevice::seek(position);
-    }
-
-protected:
-    qint64 readData(char* data, qint64 most) override {
-        qint64 count = -1;
-        if (!m_stop && (m_file.isOpen() || openFile()) && m_file.seek(m_position)) count = m_file.read(data, most);
-        if (count < 0 || (count == 0 && most > 0 && m_position < size())) {
-            m_failed = true;
-            return -1;
-        }
-        m_position += count;
-        return count;
-    }
-    qint64 writeData(const char*, qint64) override { return -1; }
-
-private:
-    bool openFile() {
-        if (!openSharedRead(m_file, m_path)) return false; // never blocks delete or rename-away (EN-11)
-        const Identity found{m_file.size(), m_file.fileTime(QFileDevice::FileModificationTime)};
-        if (!m_identity) m_identity = found;
-        if (*m_identity == found) return true;
-        m_file.close();
-        return false;
-    }
-
-    const QString m_path;
-    const std::atomic<bool>& m_stop;
-    QFile m_file;
-    std::optional<Identity> m_identity;
-    qint64 m_position = 0;
-    bool m_failed = false;
-};
-
-// Counts the pictures of a GIF from its block headers, in small parts, so that reading pictures can go on in between.
-// QImageReader::imageCount goes through the whole file at once.
-class GifPictureCount {
-public:
-    int count() const { return m_count; }
-    bool done() const { return m_done; }
-    // Goes on for up to 256 KB, or until it has found enough pictures. The place of the source stays as it is.
-    void step(QIODevice& source, int enough = (std::numeric_limits<int>::max)()) {
-        const qint64 position = source.pos(), start = m_at;
-        const QByteArray part = bytesAt(source, start, (std::min)(source.size() - start, qint64(1) << 18));
-        source.seek(position);
-        const auto holds = [&](qint64 bytes) { return m_at + bytes <= start + part.size(); };
-        const auto byte = [&](qint64 at) { return uchar(part[m_at - start + at]); };
-        const auto table = [](uchar flags) { return flags & 0x80 ? 3 * (qint64(2) << (flags & 7)) : 0; };
-        while (m_count < enough) {
-            if (m_place == Place::CodeSize) {
-                if (!holds(1)) break;
-                m_done = byte(0) > 12; // the reader stops at such a picture
-                if (m_done) return;
-                ++m_at;
-                m_place = Place::Data;
-            } else if (m_place == Place::Data) { // parts, each with its length in front; the last has none
-                while (holds(1) && byte(0) != 0) m_at += 1 + byte(0);
-                if (!holds(1)) break;
-                ++m_at;
-                m_place = Place::Block;
-            } else if (m_at == 0) {
-                if (!holds(13)) break;
-                m_at = 13 + table(byte(10));
-            } else if (!holds(1)) {
-                break;
-            } else if (byte(0) == '!') {
-                if (!holds(2)) break;
-                m_at += 2;
-                m_place = Place::Data;
-            } else if (byte(0) == ',') {
-                if (!holds(10)) break;
-                ++m_count;
-                m_at += 10 + table(byte(9));
-                m_place = Place::CodeSize;
-            } else { // the end, or something unknown, where the reader stops too
-                m_done = true;
-                return;
-            }
-        }
-        if (m_count < enough && (part.isEmpty() || start + part.size() >= source.size())) m_done = true;
-    }
-
-private:
-    enum class Place { Block, CodeSize, Data } m_place = Place::Block;
-    qint64 m_at = 0;
-    int m_count = 0;
-    bool m_done = false;
-};
-
 struct AnimationPicture {
     QImage image; // none if the file has this picture, but it is damaged
     int delay = 100; // ms
@@ -197,28 +105,171 @@ using AnimationPictures = std::map<int, AnimationPicture>;
 constexpr qint64 kPictureCost = 1024;
 inline qint64 costOf(const AnimationPicture& picture) { return picture.image.sizeInBytes() + kPictureCost; }
 
-// The most that a picture of this size takes. The reader refuses larger ones than its limit.
-inline qint64 mostBytesOf(QSize size, int perPixel = 4) {
-    const qint64 limit = qint64(QImageReader::allocationLimit()) << 20, bytes = qint64(size.width()) * size.height() * perPixel;
-    return limit > 0 && (size.isEmpty() || bytes > limit) ? limit : bytes;
-}
+// Why there are no more pictures.
+enum class AnimationProblem {
+    None,
+    File,   // it can't be read, or isn't the same one any more
+    Decoder // the decoder process stopped, took too long, or gave an answer that makes no sense
+};
 
-// About the most that a reader holds, from the first bytes and the size of its file: the canvas and the picture that it
-// reads, and all of a WebP file, twice if it is read again as one with alpha. Pages can differ in size, so not for these.
-inline qint64 mostHeldFor(const QByteArray& first, qint64 fileSize) {
-    const auto number = [&](qsizetype at, int bytes) {
-        int value = 0;
-        while (bytes-- > 0) value = value << 8 | uchar(first[at + bytes]);
-        return value;
-    };
-    const QByteArray format = formatsByFirstBytes(first).value(0);
-    if (format == "gif" && first.size() >= 10) return 2 * mostBytesOf({number(6, 2), number(8, 2)});
-    if (format == "webp" && first.size() >= 30 && first.mid(12, 4) == "VP8X" && (first[20] & 2))
-        return 2 * fileSize + 2 * mostBytesOf({number(24, 3) + 1, number(27, 3) + 1});
-    return format == "webp" || format == "ico" ? fileSize : 0;
-}
+// What the decoder process answers.
+struct AnimationOpened {
+    bool several = false; // else a still picture
+    bool pages = false;
+    int count = 0; // 0: not known yet
+    qint64 held = 0; // about what the process takes
+};
+struct AnimationCounted {
+    int count = 0;
+    bool done = false;
+};
+struct AnimationRead {
+    bool end = false; // there is no such picture
+    std::optional<qint64> held;
+    AnimationPicture picture;
+};
 
-// One thread, and about how much the reader that works in it holds.
+// The decoder process that reads one file (src/worker/animation_reader.hpp), for as long as its animation is open. It is
+// started, used and ended on one thread, which waits for each answer. Once the animation is closed, that takes some
+// milliseconds at most. Nothing that the process says is taken on trust.
+class AnimationDecoder {
+public:
+    AnimationDecoder(const QString& path, const std::atomic<bool>& stop) : m_program(program()), m_path(QFileInfo(path).absoluteFilePath()), m_stop(stop) {}
+    ~AnimationDecoder() { end(); }
+    AnimationDecoder(const AnimationDecoder&) = delete;
+    AnimationDecoder& operator=(const AnimationDecoder&) = delete;
+
+    // Each of these gives nothing if it fails, and then problem() says why.
+    std::optional<AnimationOpened> open() {
+        QJsonObject request{{"do", "open"}};
+        if (m_size >= 0) {
+            request["size"] = m_size;
+            request["changed"] = m_changed;
+        }
+        if (!running()) start();
+        const QJsonObject answer = ask(std::move(request));
+        if (answer.isEmpty()) return std::nullopt;
+        const QString kind = answer.value("kind").toString();
+        const AnimationOpened opened{kind == "animation" || kind == "pages", kind == "pages", answer.value("count").toInt(), heldIn(answer)};
+        const qint64 size = answer.value("size").toInteger(-1);
+        const bool known = kind == "still" || (opened.several && size >= 0 && (opened.count == 0 || opened.count > 1));
+        if (answer.value("phase").toString() != "opened" || !known) return lost();
+        if (opened.several && m_size < 0) {
+            m_size = size;
+            m_changed = answer.value("changed").toInteger();
+        }
+        return opened;
+    }
+    std::optional<AnimationCounted> count() {
+        const QJsonObject answer = ask({{"do", "count"}});
+        if (answer.isEmpty()) return std::nullopt;
+        const AnimationCounted counted{answer.value("count").toInt(-1), answer.value("done").toBool()};
+        if (answer.value("phase").toString() != "count" || counted.count < (counted.done ? 1 : 0)) return lost();
+        return counted;
+    }
+    // Keep: with its pixels. A picture without them is damaged, or wasn't to be kept.
+    std::optional<AnimationRead> read(int number, bool keep) {
+        QJsonObject answer = ask({{"do", "read"}, {"number", number}, {"keep", keep}});
+        if (answer.value("phase").toString() == "room") {
+            const qint64 bytes = answer.value("bytes").toInteger();
+            m_segment.reset(); // the process has let go of it
+            if (!keep || bytes <= 0 || bytes > kMaxPictureBytes) return lost();
+            m_segment = std::make_unique<TransferSegment>(newTransferKey());
+            if (!m_segment->create(bytes)) return lost();
+            answer = ask({{"do", "room"}, {"key", m_segment->key()}});
+        }
+        if (answer.isEmpty()) return std::nullopt;
+        AnimationRead read;
+        read.end = answer.value("phase").toString() == "end";
+        if (read.end) return read;
+        if (answer.value("phase").toString() != "picture" || answer.value("number").toInt(-1) != number) return lost();
+        if (answer.contains("held")) read.held = heldIn(answer);
+        if (const int delay = answer.value("delay").toInt(); delay > 0) read.picture.delay = delay;
+        if (!keep || answer.value("damaged").toBool()) return read;
+        const int width = answer.value("width").toInt(), height = answer.value("height").toInt();
+        if (!m_segment || width <= 0 || height <= 0 || width > kMaxPictureSide || height > kMaxPictureSide || qint64(width) * height * 4 > (std::min)(m_segment->size(), kMaxPictureBytes)) return lost();
+        read.picture.image = QImage(static_cast<const uchar*>(m_segment->constData()), width, height, qsizetype(width) * 4, QImage::Format_RGBA8888).copy();
+        read.picture.image.setColorSpace(QColorSpace::SRgb);
+        return read;
+    }
+    // Closes the file until the next read. False if the process has ended.
+    bool release() { return !ask({{"do", "release"}}).isEmpty() || running(); }
+    AnimationProblem problem() const { return m_problem; }
+    // Whether the process that opened the file is still there. It may have ended while nobody asked it anything.
+    bool running() { return m_process && m_process->state() != QProcess::NotRunning && !m_process->waitForFinished(0); }
+    void end() {
+        if (m_process) {
+            if (m_process->state() != QProcess::NotRunning) {
+                m_process->kill();
+                m_process->waitForFinished(-1); // a segment that the process still has would stay behind, except on Windows
+            }
+            m_process.reset();
+            --AnimationTestHooks::processes;
+        }
+        m_segment.reset();
+    }
+
+private:
+    static QString program() {
+        if (!AnimationTestHooks::program.isEmpty()) return AnimationTestHooks::program;
+#ifdef Q_OS_WIN
+        return QCoreApplication::applicationDirPath() + "/glancelot-decoder.exe";
+#else
+        return QCoreApplication::applicationDirPath() + "/glancelot-decoder";
+#endif
+    }
+    static qint64 heldIn(const QJsonObject& answer) { return std::clamp(answer.value("held").toInteger(), qint64(0), qint64(1) << 40); }
+    void start() {
+        end();
+        m_process = std::make_unique<QProcess>();
+        m_process->setStandardErrorFile(QProcess::nullDevice()); // a codec can write a lot there
+        ++AnimationTestHooks::processes;
+        ++AnimationTestHooks::started;
+        m_process->start(m_program, AnimationTestHooks::arguments + QStringList{"--animation", m_path});
+    }
+    // The answer to this request, or an empty one if there is none or the file can't be read.
+    QJsonObject ask(QJsonObject request) {
+        m_problem = AnimationProblem::None;
+        if (!m_process) {
+            lost();
+            return {};
+        }
+        request["id"] = ++m_id;
+        m_process->write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+        const QDeadlineTimer deadline(AnimationTestHooks::deadline.load());
+        while (!m_stop && !deadline.hasExpired() && m_process->bytesAvailable() <= kMaxControlBytes) {
+            if (!m_process->canReadLine()) {
+                // In short waits, to see soon that the animation was closed.
+                if (!m_process->waitForReadyRead(10) && m_process->state() == QProcess::NotRunning && !m_process->canReadLine()) break;
+                continue;
+            }
+            QJsonParseError error;
+            const QJsonObject answer = QJsonDocument::fromJson(m_process->readLine(), &error).object();
+            if (error.error != QJsonParseError::NoError || answer.value("protocol").toInt() != kDecodeProtocolVersion) break;
+            if (answer.value("id").toInteger() != m_id) continue; // to no question of now
+            if (answer.value("phase").toString() != "failed") return answer;
+            m_problem = AnimationProblem::File;
+            return {};
+        }
+        lost();
+        return {};
+    }
+    std::nullopt_t lost() {
+        end();
+        m_problem = m_stop ? AnimationProblem::None : AnimationProblem::Decoder;
+        return std::nullopt;
+    }
+
+    const QString m_program, m_path;
+    const std::atomic<bool>& m_stop;
+    std::unique_ptr<QProcess> m_process;
+    std::unique_ptr<TransferSegment> m_segment; // for one picture at a time
+    qint64 m_id = 0;
+    qint64 m_size = -1, m_changed = 0; // of the file, once it was opened
+    AnimationProblem m_problem = AnimationProblem::None;
+};
+
+// One thread, and about how much the decoder process that it waits for holds.
 struct AnimationPool final : QThreadPool {
     std::atomic<qint64> held{0};
 };
@@ -247,9 +298,9 @@ private:
     std::vector<AnimationPictures> m_pictures;
 };
 
-// The thread that reads, one file at a time. A read of a network share that has gone away can take minutes, and nothing
-// ends it. Such a thread is left behind: its jobs own all they use, and it ends when the read returns. For the interface
-// thread only.
+// The thread that waits for the decoder process, one file at a time. A process that reads from a network share which has
+// gone away can take minutes to end, also when it is stopped. Such a thread is left behind: its jobs own all they use, and
+// it ends when the process does. For the interface thread only.
 class AnimationThread {
 public:
     // Further files wait until one of these returns.
@@ -276,7 +327,7 @@ public:
     static AnimationPool* create() {
         auto* pool = new AnimationPool;
         pool->setMaxThreadCount(1);
-        pool->setExpiryTimeout(-1); // the reader's objects stay with their thread
+        pool->setExpiryTimeout(-1); // the process object stays with its thread
         return pool;
     }
     // How many haven't returned yet.
@@ -311,14 +362,16 @@ public:
         bool animated = false; // not pages
         bool ready = false;    // enough pictures for playback to start
         bool settled = false;  // there was nothing left to read: all pictures are here, or as many as may be kept
-        bool broken = false;   // the file can't be read any more
+        bool broken = false;   // no more pictures can be read
         int count = 0;         // 0: not known yet
+        AnimationProblem problem = AnimationProblem::None; // if it is broken, or still because of it
     };
 
     AnimationStream(AnimationPool& pool, std::shared_ptr<AnimationLeftovers> leftovers, QString path, bool loop, bool watched, std::function<void()> notify)
-        : m_path(std::move(path)), m_leftovers(std::move(leftovers)), m_pool(&pool), m_notify(std::move(notify)), m_loop(loop), m_watched(watched) {}
+        : m_decoder(path, m_stop), m_leftovers(std::move(leftovers)), m_pool(&pool), m_notify(std::move(notify)), m_loop(loop), m_watched(watched) {}
 
     void start() {
+        ++AnimationTestHooks::opened;
         QMutexLocker lock(&m_mutex);
         wake();
     }
@@ -354,7 +407,7 @@ public:
     State state() {
         QMutexLocker lock(&m_mutex);
         m_notified = false;
-        return {m_still, m_begun, m_animated, m_begun && (!m_running || enoughAhead()), m_settled, m_broken, m_counted ? m_count : 0};
+        return {m_still, m_begun, m_animated, m_begun && (!m_running || enoughAhead()), m_settled, m_broken, m_counted ? m_count : 0, m_problem};
     }
     std::optional<AnimationPicture> picture(int number) const {
         QMutexLocker lock(&m_mutex);
@@ -380,18 +433,14 @@ public:
         }
         m_focus = number;
         m_back = step < 0;
-        if (retry) m_broken = false;
+        if (retry) {
+            m_broken = false;
+            m_problem = AnimationProblem::None;
+        }
         wake();
     }
 
 private:
-    struct Reading { // the reader ends first
-        AnimationFile file;
-        QBuffer copy;
-        QImageReader reader;
-        int next = 0; // the picture that a reader which only goes forward comes to
-        Reading(const QString& path, const std::atomic<bool>& stop) : file(path, stop) {}
-    };
     enum class Job { None, Begin, Read, Count };
 
     // With the mutex held, from here on.
@@ -529,6 +578,7 @@ private:
             m_entered = true;
         }
         m_leftovers->free(); // never the pictures of two animations at once
+        if (m_open && !m_decoder.running()) close(); // it ended while nothing was read, so another one goes on
         for (;;) {
             QMutexLocker lock(&m_mutex);
             const auto [job, number] = m_stop ? std::pair{Job::None, 0} : next();
@@ -541,7 +591,7 @@ private:
                 }
                 lock.unlock();
                 if (complete) close();
-                else if (m_reading) m_reading->file.release();
+                else if (m_open && !m_decoder.release()) close();
                 return;
             }
             lock.unlock();
@@ -551,98 +601,66 @@ private:
         }
     }
     void close() {
-        m_reading.reset();
+        m_open = false;
+        m_decoder.end();
         m_pool->held = 0;
     }
-    bool open() {
-        close(); // the old file first
-        auto reading = std::make_unique<Reading>(m_path, m_stop);
-        if (!reading->file.start(m_identity)) return false;
-        m_pool->held = mostHeldFor(reading->file.peek(32), reading->file.size());
-        if (!selectFormat(reading->reader, reading->file)) return false;
-        m_reading = std::move(reading);
-        return true;
+    // From the first picture on.
+    std::optional<AnimationOpened> open() {
+        const auto opened = m_decoder.open();
+        m_open = opened && opened->several;
+        m_next = 0;
+        m_pool->held = opened ? opened->held : 0;
+        return opened;
     }
     void begin() {
-        // A RAW file or one in an unlisted format is a still image here.
-        bool several = !isRawFile(m_path) && open(), counted = false;
-        int count = 0;
-        bool pages = false;
-        if (several) {
-            const QByteArray format = m_reading->reader.format();
-            pages = format == "tiff";
-            if (format == "gif") { // the whole number comes later
-                while (!m_gif.done() && m_gif.count() < 2) m_gif.step(m_reading->file, 2);
-                several = m_gif.count() > 1;
-            } else {
-                count = pictureCount(m_reading->reader);
-                several = count > 1;
-                counted = true;
-            }
-        }
+        const auto opened = open();
         const AnimationMemory memory = animationMemory();
         QMutexLocker lock(&m_mutex);
         m_opened = true;
-        m_still = !several;
-        m_pages = pages;
-        m_animated = !pages;
-        m_counted = counted;
-        m_count = count;
+        m_still = !m_open;
+        if (!opened) m_problem = m_decoder.problem();
+        m_pages = m_open && opened->pages;
+        m_animated = !m_pages;
+        m_count = m_open ? opened->count : 0;
+        m_counted = m_count > 0;
         m_memory = memory;
     }
     void count() {
-        if ((!m_reading || m_reading->file.failed()) && !open()) return stopReading();
+        if (!m_open && !reopen()) return;
         if (AnimationTestHooks::beforeRead) AnimationTestHooks::beforeRead(-1);
-        const GifPictureCount before = m_gif;
-        QElapsedTimer time;
-        time.start();
-        do m_gif.step(m_reading->file);
-        while (!m_gif.done() && time.elapsed() < 5);
+        const auto counted = m_decoder.count();
         QMutexLocker lock(&m_mutex);
         m_countNext = false;
-        if (m_reading->file.failed()) {
-            m_gif = before; // it takes a failed read for the end of the file
-            m_broken = true;
-        } else if (m_gif.done()) {
-            m_count = (std::max)(m_gif.count(), m_reading->next);
+        if (!counted) {
+            lock.unlock();
+            stopReading();
+        } else if (counted->done) {
+            m_count = counted->count;
             m_counted = true;
             tell();
         }
     }
     void read(int wanted) {
-        const bool again = !m_reading || m_reading->file.failed() || (!m_pages && m_reading->next > wanted);
-        if (again && !open()) return stopReading();
+        if ((!m_open || (!m_pages && m_next > wanted)) && !reopen()) return;
         dropPictures(); // before there is one more
-        Reading& reading = *m_reading;
-        QImageReader& reader = reading.reader;
-        const int number = m_pages ? wanted : reading.next;
-        const bool there = !m_pages || reader.jumpToImage(number);
-        if (m_pages && there) { // the page, its strips, and these as they are in the file
-            const qint64 page = mostBytesOf(reader.size(), (std::max)(4, QImage::toPixelFormat(reader.imageFormat()).bitsPerPixel() / 8));
-            m_pool->held = 2 * page + (std::min)(page, reading.file.size());
-        }
+        const int number = m_pages ? wanted : m_next;
         if (AnimationTestHooks::beforeRead) AnimationTestHooks::beforeRead(number);
-        AnimationPicture picture;
-        if (there) {
-            picture.delay = reader.nextImageDelay();
-            picture.image = number == 0 ? readFirstPicture(reader, reading.copy) : readPage(reader);
-        }
-        if (reading.file.failed() || !reader.device()) return stopReading();
-        if (picture.image.isNull() && reader.format() == "gif") return endAt(number);
-        if (const int delay = reader.nextImageDelay(); delay > 0) picture.delay = delay;
-        if (picture.delay <= 0) picture.delay = 100;
-        reading.next = number + 1;
+        bool keep = false; // else it is only on the way to a later one
         {
             QMutexLocker lock(&m_mutex);
-            if (!kept(number) || has(number)) return; // on the way to a later one
+            keep = kept(number) && !has(number);
         }
-        if (!picture.image.isNull()) {
-            picture.image = withPlainClearPixels(reader, std::move(picture.image));
-            if (!picture.image.colorSpace().isValid()) picture.image.setColorSpace(QColorSpace::SRgb);
-        }
+        auto read = m_decoder.read(number, keep);
+        if (!read) return stopReading();
+        if (read->end) return endAt(number);
+        if (read->held) m_pool->held = *read->held;
+        m_next = number + 1;
+        if (!keep) return;
+        AnimationPicture& picture = read->picture;
         {
             QMutexLocker lock(&m_mutex);
-            if (m_stop) return; // cancel() has taken the others
+            if (m_stop || !kept(number)) return; // cancel() has taken the others, or the focus has moved
             const qint64 cost = costOf(picture);
             m_largest = (std::max)(m_largest, cost);
             m_bytes += cost;
@@ -656,6 +674,12 @@ private:
         QMutexLocker lock(&m_mutex);
         tell();
     }
+    // The same file once more.
+    bool reopen() {
+        open();
+        if (!m_open) stopReading();
+        return m_open;
+    }
     void dropPictures() {
         QMutexLocker lock(&m_mutex);
         const qint64 before = m_bytes;
@@ -666,28 +690,31 @@ private:
         AnimationTestHooks::keptBytes -= freed;
     }
     void stopReading() {
+        const AnimationProblem problem = m_decoder.problem();
+        close(); // else the process could keep the file open
         QMutexLocker lock(&m_mutex);
         (m_begun ? m_broken : m_still) = true;
+        m_problem = problem;
     }
     // The file has fewer pictures than its headers say, or the number wasn't known yet.
     void endAt(int number) {
         QMutexLocker lock(&m_mutex);
         if (number == 0) (m_begun ? m_broken : m_still) = true;
-        m_reading->next = kLast; // the next picture needs a new reader
+        m_next = kLast; // an earlier picture needs the file from its start
         if (number == 0) return;
         m_count = number;
         m_counted = true;
         tell();
     }
 
-    const QString m_path;
-    const std::shared_ptr<AnimationLeftovers> m_leftovers;
     std::atomic<bool> m_stop{false};
 
     // The worker's own
-    std::unique_ptr<Reading> m_reading;
-    std::optional<AnimationFile::Identity> m_identity;
-    GifPictureCount m_gif;
+    AnimationDecoder m_decoder;
+    bool m_open = false; // the process has the file and can go on
+    int m_next = 0;      // the picture that it comes to next, if these aren't pages
+
+    const std::shared_ptr<AnimationLeftovers> m_leftovers;
 
     mutable QMutex m_mutex; // for all below; the worker alone writes m_pages, and may read it without
     AnimationPool* m_pool; // stays the same once the worker has begun, which may then read it without, too
@@ -698,6 +725,7 @@ private:
     int m_focus = 0, m_count = 0, m_turn = 0;
     AnimationMemory m_memory{};
     qint64 m_largest = 0;
+    AnimationProblem m_problem = AnimationProblem::None;
     bool m_whole = false, m_loop, m_watched, m_entered = false, m_back = false, m_pages = false, m_animated = false, m_counted = false;
     bool m_running = false, m_filling = true, m_opened = false, m_begun = false, m_still = false, m_broken = false, m_settled = false, m_notified = false, m_countNext = false;
 };
