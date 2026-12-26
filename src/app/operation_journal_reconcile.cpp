@@ -84,9 +84,9 @@ bool extraName(const QString& held, const Look& heldLook, const QString& name, c
 }
 
 // A copy under a temporary name that may be all that is left of its original. Marked, so that a sweep that asks another journal leaves it
-// alone too. Not while it has a second name: that is the finished file then, and the mark would be on both.
+// alone too. Not while it has a second name: that is the finished file then, and the mark would be on both. Some volumes count no names (0).
 void keepPartial(const QString& path, const MutationTarget& now) {
-    if (now.kind == TargetKind::File && !now.link && copy_safety::isTemporaryName(QFileInfo(path).fileName()) && linkCount(path) == 1) copy_safety::makeReadOnly(path);
+    if (now.kind == TargetKind::File && !now.link && copy_safety::isTemporaryName(QFileInfo(path).fileName()) && linkCount(path) < 2) copy_safety::makeReadOnly(path);
 }
 
 enum class Moved { Yes, Occupied, Failed };
@@ -360,7 +360,11 @@ private:
     Verdict byPlace(const ItemIntent& intent, Look source) {
         if (intent.overwritten || intent.kind == Kind::BatchRename) return unknown(QStringLiteral("this version doesn't judge an interrupted replace or batch rename"));
         Look target = lookIn(intent.target, folder_);
-        if (target.seen == Seen::Unreachable) return tryLater();
+        if (target.seen == Seen::Unreachable) {     // nothing is decided, but the partial has a name of its own and may be readable
+            const Look partial = lookIn(intent.partialPath, folder_);
+            if (partial.seen == Seen::Present && !untouched(intent.source, source)) keepPartial(intent.partialPath, partial.now);
+            return tryLater();
+        }
         if (intent.source.path != intent.target && intent.source.path.compare(intent.target, Qt::CaseInsensitive) == 0) {
             if (source.seen == Seen::Present && !storedAs(intent.source.path)) source.seen = Seen::Absent;
             if (target.seen == Seen::Present && !storedAs(intent.target)) target.seen = Seen::Absent;
@@ -532,7 +536,8 @@ QStringList salvage(const QString& line, const char* key) {
 }
 // Every line has its own checksum, so an intent after the damage is as good as one before it. Of a line that is damaged itself, the
 // paths that can still be made out are passed on one by one, with `sure` false: enough to look for a file, not to judge one.
-enum class Rest { Whole, Lost, Unreadable };
+// Foreign: a line breaks the path rules. It is read like a damaged one.
+enum class Rest { Whole, Lost, Foreign, Unreadable };
 Rest readPastDamage(const QString& path, qint64 from, const std::function<void(const ItemIntent&, quint64 folderVolume, bool sure)>& each) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly) || !file.seek(from)) return Rest::Unreadable;
@@ -548,8 +553,10 @@ Rest readPastDamage(const QString& path, qint64 from, const std::function<void(c
         if (good && o.value("type").toString() != QLatin1String("intent")) continue;
         ItemIntent intent;
         quint64 volume{};
-        if (good && readIntent(o, &intent, &volume)) { each(intent, volume, true); continue; }
-        if (whole || !file.atEnd()) rest = Rest::Lost;      // a torn last line was never confirmed, so nothing was changed under it
+        const bool complete = good && readIntent(o, &intent, &volume);
+        if (complete && !intentProblem(intent, path)) { each(intent, volume, true); continue; }
+        if (complete) rest = Rest::Foreign;
+        else if (rest != Rest::Foreign && (whole || !file.atEnd())) rest = Rest::Lost;      // a torn last line was never confirmed, so nothing was changed under it
         const QString text = QString::fromUtf8(line);
         const QStringList paths = salvage(text, "path");
         const auto pass = [&](const char* key, QString ItemIntent::*field) {
@@ -630,11 +637,12 @@ HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop
             if (readRecordAt(file, item.intentAt, &o) && readIntent(o, &intent, &volume)) consider(intent, volume, true);
             else names.unreadable = true;       // it was read a moment ago
         }
-    } else if (rest == Rest::Lost) {            // later results may be missing, so every item counts
+    } else if (rest != Rest::Unreadable) {      // later results may be missing, so every item counts
         names = {};
         rest = readPastDamage(record, 0, consider);
     }
-    names.lost = cut || rest == Rest::Lost || scan.health == Health::Corrupt;     // a whole line can be missing too
+    names.foreign = rest == Rest::Foreign;
+    names.lost = cut || rest == Rest::Lost || names.foreign || scan.health == Health::Corrupt;     // a whole line can be missing too
     names.unreadable |= rest == Rest::Unreadable;
     return names;
 }
@@ -839,12 +847,15 @@ OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token ca
         if (e.health == Health::Empty || (e.health != Health::Corrupt && !pending && e.summary.heldBackups == 0 && e.summary.displaced == 0)) continue;
         const auto owned = claim(core, id);
         if (!*owned) {                  // still running, another process is at it, or it can't be trusted
+            // Nothing can be recorded now, and nobody runs it. A later start decides; until then its partials are kept like any other.
+            if (owned->status.code == Code::Unwritable && owned->scan.health == Health::Good)
+                for (const HeldName& name : heldNames(core, id, owned->scan, cancel).found) if (name.partial) keepPartial(name.path, look(name.path).now);
             if (owned->status.code != Code::Corrupt && !(e.health == Health::Corrupt && owned->scan.health == Health::Empty)) continue;
             report.damaged.push_back({id});
             const HeldNames held = heldNames(core, id, owned->scan, cancel);
             if (cancel.stop_requested()) break;
             for (const HeldName& name : held.found) {
-                if (name.partial) keepPartial(name.path, look(name.path).now);
+                if (name.partial && !held.foreign) keepPartial(name.path, look(name.path).now);
                 addFinding(report, damagedFinding(id, name, false));
             }
             if (held.away) addFinding(report, damagedFinding(id, *held.away, true));

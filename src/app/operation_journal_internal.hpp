@@ -58,6 +58,10 @@ QByteArray reserveLine(qint64 bytes, qint64 now);   // what a running operation 
 QJsonObject headerJson(const OperationHeader& header);
 bool readHeader(const QJsonObject& record, OperationHeader* header);
 bool readIntent(const QJsonObject& record, ItemIntent* intent, quint64* folderVolume = nullptr);
+inline bool inPlace(Kind kind) { return kind == Kind::SidecarWrite || kind == Kind::LosslessTransform; }
+// Why these paths can't be recorded, or null. It is what reconcile relies on after a crash. The same rules hold when a record is read:
+// one that breaks them is damaged, whatever its checksums say. `record` is the operation's file.
+const char* intentProblem(const ItemIntent& intent, const QString& record);
 bool readOutcome(const QJsonObject& record, ItemOutcome* outcome, std::optional<BackupState>* held);
 
 struct ItemState {                  // one item without its strings; the records are read again at these offsets
@@ -167,6 +171,7 @@ std::unique_ptr<Claim> claim(const Core& core, quint64 id);
 // isn't proven untouched. Reads on past damage. Looks at the user's drives.
 struct HeldName { quint32 index{}; QString original, path; bool partial{}, own{}; };    // own: the path is the item's own, not a hidden one
 struct HeldNames {
+    bool foreign{};                     // a line breaks the path rules, so no file of this record is touched
     std::vector<HeldName> found;
     std::optional<HeldName> away;       // the first one whose folder can't be read now, or else an item's own name there
     QStringList harmless;               // partials that are there and hold nothing of value

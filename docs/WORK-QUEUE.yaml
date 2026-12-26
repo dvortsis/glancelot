@@ -2117,7 +2117,7 @@ tasks:
     owner: "track"
     depends: ["B2-SLIM-A"]
     requirements: ["SYS-06", "META-07"]
-    outcome: "Copies are flushed in groups before they are reported as done; lands before the restart report is switched on."
+    outcome: "Each copy is flushed to the drive before it is reported as done; lands before the restart report is switched on."
     acceptance: "A test that the flush precedes the report, and measured times for many small and few large files. Fresh review and a full gate."
   - id: F4
     title: Soak and fuzz (PERF-SOAK)
