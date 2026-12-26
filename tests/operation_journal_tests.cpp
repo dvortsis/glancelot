@@ -2996,12 +2996,15 @@ void OperationJournalTests::sizeLimitHolds() {
     const auto journal = rig.open();
     QVERIFY(serve(*journal, "folder", rig.media(), {}));
     const quint64 first = journal->list().at(0).id.value;
+    quint64 firstSidecar = 0;
     for (int i = 0; i < 6; ++i) {                                                 // each keeps a 20 KiB preimage
         QVERIFY(writeBytes(rig.file("a.xmp"), sidecar));
         QVERIFY(serve(*journal, "sidecar", rig.media(), {}));
         QVERIFY2(used() <= detail::limits().journalBytes, qPrintable(QString::number(used())));
+        if (i == 0) for (const auto& s : journal->list()) if (s.id.value != first) firstSidecar = s.id.value;
     }
-    for (const auto& s : journal->list()) QVERIFY(s.id.value != first);           // the oldest went first
+    QVERIFY(firstSidecar != 0 && !lists(*journal, firstSidecar));                 // the oldest sidecar write went first
+    QVERIFY(lists(*journal, first));                                              // and the older folder operation stays
     // Nothing left to prune can make room: the item is refused, its file untouched, and no half copy stays.
     QVERIFY(writeBytes(rig.file("a.xmp"), QByteArray(65 * 1024, 'b')));
     auto operation = beginOne(*journal, Kind::SidecarWrite);
