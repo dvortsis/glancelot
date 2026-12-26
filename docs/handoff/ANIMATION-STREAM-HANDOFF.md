@@ -10,13 +10,31 @@
 
 On `main`, a GIF or WebP file showed picture 64 for every later one while the counter ran on: Qt's readers for both only go forward. The first picture waited for 64 others.
 
-- `src/app/animation_stream.hpp` (new) reads on one worker thread per controller. It goes forward, starts again for the loop and for steps back, and keeps the pictures around the shown one up to a limit in bytes. An animation that fits as a whole is read only once, on a PC with enough memory.
+- `src/app/animation_stream.hpp` (new) reads on one worker thread per controller. It goes forward, starts again for the loop and for steps back, and keeps the pictures around the shown one up to a limit in bytes and in number. An animation that fits as a whole is read only once, on a PC with enough memory.
 - The first picture appears as soon as it is read. The number of pictures comes from the block headers of a GIF, counted in short parts between two pictures.
 - Playback starts with 250 ms of pictures ready, or with all that may be kept. If the next one isn't ready, playback waits for it.
 - Steps, jumps and TIFF pages are read on the worker. Until the picture is there, the old one stays, and the counter names the one shown.
 - Every read of the file fails once another photo is opened, so a read ends early. Results are taken from the current file only.
 
-The public header `include/glancelot/animation_controller.hpp` is unchanged. No strings changed. `loaded`, which only tests use, now comes when there is nothing left to read.
+No strings changed. `loaded`, which only tests use, now comes when there is nothing left to read.
+
+### After the first review
+
+The review is `docs/verification/ANIMATION-STREAM-REVIEW.md` on `claude/review-animation-stream`. Its fix diff is `f750ca2f` to the code tip.
+
+1. **512 MB per window** (decision of the lead). The token between animations is gone, with its test. Two windows take up to 1 GB together. A window never holds the pictures of two animations: a new file frees the old ones before it reads, also when the old file's read is stuck. Only the old picture on the screen stays, until the new file's first one is there or the photo is closed.
+2. **At most 1024 pictures are kept,** and each counts 1 KB more than its pixels. The work for one more picture no longer grows with their number. Delays are added in 64 bits, only up to 250 ms. A damaged picture counts as a kept one, so that list has the same limit.
+3. **A read that doesn't return within a second loses its thread, not the next file.** It is left behind with all it needs. Four can be left behind in a window. Then the next animation waits until one returns, and the still photo stays visible. Closing the window waits for a second at most.
+4. **An animation that nobody can see stands still** and reads nothing. Then it goes on with the rest of the shown picture's time.
+5. **The changes that no test noticed** each fail one now.
+6. **Fewer very large pictures are kept,** see "The most memory" below.
+7. **Linux:** the limit of a container counts, from `memory.max` or, in the older version, `memory.limit_in_bytes`.
+
+## Changed outside the first grant
+
+- **`include/glancelot/animation_controller.hpp`, the lead's file:** one property, `visible`, with its getter, setter and signal. The binding needs something to write to. It is true at first, so a controller without the interface works as before.
+- **`ui/Main.qml`, granted for this:** one `Binding` beside the photo canvas. It follows the canvas and the window that the canvas is in, so a detached photo plays on beside the grid. The interface looks the same, so no design skill was used.
+- **`tests/animation_visibility_ui_tests.cpp`, new:** the same through the shipped `Main.qml`. Its target is in `cmake/AnimationStreamTests.cmake`.
 
 ## The lead has to add
 
@@ -30,7 +48,7 @@ The results below were made with both lines in the working copy.
 
 ## Files
 
-All are granted: `src/app/animation_controller.cpp`, `src/app/animation_stream.hpp` (new), `tests/animation_stream_tests.cpp` (new), `cmake/AnimationStreamTests.cmake` (new), `tests/animation_tests.cpp`, `tests/gif_clear_pixels_tests.cpp` (a comment, granted later), and this handoff.
+Granted: `src/app/animation_controller.cpp`, `src/app/animation_stream.hpp` (new), `tests/animation_stream_tests.cpp` (new), `cmake/AnimationStreamTests.cmake` (new), `tests/animation_tests.cpp`, `tests/gif_clear_pixels_tests.cpp` (a comment, granted later), `ui/Main.qml` (one binding, granted later), and this handoff. Not granted by name: the header and the new test file above.
 
 In `tests/animation_tests.cpp`, `testFileReplacedOnDisk` expected the counter to say 66 while page 65 was shown. It now expects 65. A lambda named `small` got another name, because `windows.h` defines that word.
 
@@ -39,27 +57,28 @@ In `tests/animation_tests.cpp`, `testFileReplacedOnDisk` expected the counter to
 Windows, offscreen, through `ctest`:
 
 ```text
-animation ........................   Passed    1.54 sec
-command_routing ..................   Passed   15.55 sec
-reader_limits ....................   Passed    4.80 sec
-format_fixtures ..................   Passed   17.74 sec
-format_gaps ......................   Passed    1.46 sec
-gif_clear_pixels .................   Passed    8.33 sec
-animation_stream .................   Passed   31.00 sec
-100% tests passed out of 7
+animation ........................   Passed    1.52 sec
+translation_coverage_ui ..........   Passed   32.87 sec
+command_routing ..................   Passed   21.77 sec
+reader_limits ....................   Passed    4.74 sec
+format_fixtures ..................   Passed   17.28 sec
+format_gaps ......................   Passed    1.22 sec
+gif_clear_pixels .................   Passed    7.33 sec
+animation_stream .................   Passed   51.70 sec
+animation_visibility_ui ..........   Passed    8.41 sec
+100% tests passed out of 9
 ```
 
-`format` passed before the merge of PR 113's last commits and wasn't run again. Afterwards only a few numbers and a name in `animation_stream_tests.cpp` changed, to save time. Three runs of that program:
+After that run, only `animation_stream_tests.cpp` changed: one more row, and a smaller file in `largeAnimation`. Two runs of the final program, with other builds on the PC. The tests for stuck reads and for standing still add waits, so it takes twice as long as before the review:
 
 ```text
-Totals: 56 passed, 0 failed, 0 skipped, 0 blacklisted, 26315ms
-Totals: 56 passed, 0 failed, 0 skipped, 0 blacklisted, 26047ms
-Totals: 56 passed, 0 failed, 0 skipped, 0 blacklisted, 25706ms
+Totals: 74 passed, 0 failed, 0 skipped, 0 blacklisted, 68704ms
+Totals: 74 passed, 0 failed, 0 skipped, 0 blacklisted, 51613ms
 ```
 
-It took 45 to 49 seconds before. Most of that was waiting: `QTRY_VERIFY` looks every 50 ms, and the tests now look every 10 ms. The second loop is checked in one row for GIF and one for WebP, no longer in all six.
-
 ### With the old controller
+
+From before the review. The tests added since use what the old controller doesn't have.
 
 ```text
 FAIL!  : playsEveryPicture(gif, room for 0)     "counter 64 shows picture 63"
@@ -77,21 +96,78 @@ The other rows for GIF, WebP and TIFF pages in `playsEveryPicture`, and those fo
 
 ### With one thing broken in the new code
 
+Before the review:
+
 | Broken | Test that fails | Result |
 | --- | --- | --- |
-| Every picture is kept | `playsEveryPicture(gif, room for 10)` | 100 pictures kept |
 | Reading on the calling thread | `playsEveryPicture(gif, room for 10)` | 215 reads on the interface thread |
 | The counter runs ahead of the picture | `slowReaderIsWaitedFor`, `firstPictureComesFirst` | Counter and picture differ |
-| Messages of the old file count | `otherPhotoInTheMiddle` | 0 pictures, not 7 |
-| A replaced file is read on | `fileCanBeReplaced` | Playback goes on with the new file |
-| The file stays open | `fileCanBeReplaced` | It can't be replaced |
-| A damaged picture ends the reading | `damagedPictureIsPassedOver` | Playback stops |
-| No animation is kept as a whole | `readsAgainOnlyWhatDoesNotFit(fits exactly)`, `oneAnimationGetsMore` | 212 pictures read, not 100 |
-| Several are at the same time | `oneAnimationGetsMore` | The second one is, too |
-| The size doesn't matter for that | `readsAgainOnlyWhatDoesNotFit(one too many)` | It isn't read again |
 | No check of the code size in the count | `countsLikeTheReader` | 2331 of 2358 files counted like Qt |
 
+With the code after the review:
+
+| Broken | Test that fails | Result |
+| --- | --- | --- |
+| Every picture is kept | `playsEveryPicture(gif, room for 10)`, `largePictures` | 100 pictures kept |
+| No limit in number | `manyTinyPictures` | More than 1024 are read ahead |
+| Pictures ahead are searched from the start each time | `manyTinyPictures` | 677 looks per picture; fewer than 60 are allowed |
+| The upkeep of a picture isn't counted | `neverTwoAtOnce`, `largePictures` | Other sizes |
+| Always three pictures | `largePictures` | 3 kept, not 2 or 1 |
+| Old pictures go only after the next is read | `largePictures` | One more at the peak |
+| What is ready ahead isn't checked after a jump | `readsAheadAfterEachMove` | Nothing is read ahead |
+| The same after the loop is switched | `readsAheadAfterEachMove(tiff)` | The first page isn't ready |
+| Playback starts at once | `slowReaderIsWaitedFor`, `opensUnseen` | It starts with 110 ms of pictures |
+| A replaced file is told by its size only | `fileCanBeReplaced(same size, another time)` | Playback goes on with the new file |
+| The file stays open | `fileCanBeReplaced` | It can't be replaced |
+| Read errors aren't noticed | `errorInTheMiddle` | The error looks like the end of the file |
+| Reads ignore the stop flag | `readsEndEarly` | The read goes on |
+| A picture that comes too late is taken | `stalledReadIsLeftBehind`, `endsDuringAStalledRead` | Its memory stays in use |
+| Old pictures aren't freed first | `stalledReadIsLeftBehind` | 160 pictures at once, not 100 |
+| Never a new thread | `stalledReadIsLeftBehind` | The next file never appears |
+| No limit of threads | `stalledReadsHaveALimit` | A fifth is left behind |
+| Each further file starts the wait again | `stalledReadWhileStepping` | No new thread while stepping |
+| The end waits for the thread | `endsDuringAStalledRead` | It never ends; stopped after 200 seconds |
+| Reading goes on unseen | `standsStillUnseen`, `opensUnseen` | More pictures are read |
+| Playback goes on unseen | `standsStillUnseen`, `keepsTheRestOfTheTime` | Another picture is shown |
+| Standing still counts as done | `opensUnseen` | `loaded` comes too early |
+| The time unseen counts | `keepsTheRestOfTheTime` | The next picture comes after 0 ms, not 300 |
+| No animation is kept as a whole | `readsAgainOnlyWhatDoesNotFit(fits exactly)` | 122 pictures read, not 100 |
+| The size doesn't matter for that | `readsAgainOnlyWhatDoesNotFit(one too many)` | It isn't read again |
+| A damaged picture ends the reading | `damagedPictureIsPassedOver` | It starts again from the first |
+| The binding looks only at the canvas, only at the window, or at the main window | `animation_visibility_ui` | Fails for each |
+
+One change isn't noticed any more: the check in the controller that a message belongs to the current file. A closed file sends nothing now, and a message already under way only makes the controller look at the current file. The check still matters when no file is open.
+
 ## Measurements
+
+### After the review
+
+Release, performance cores, dense files of 1920 x 1080, 302 shown at 60 per second. Three runs each, with other work on the PC.
+
+| Pictures | First picture | Peak memory | Rate | Late |
+| --- | --- | --- | --- | --- |
+| 64 | 47 to 75 ms | 518 MB | 56 to 57 | 24 to 42 |
+| 40 | 45 to 59 ms | 328 MB | 57 to 61 | 12 to 17 |
+| 100, doesn't fit | 47 to 85 ms | 138 to 154 MB | 31 to 35 | 264 to 282 |
+
+The next table shows a steady state. The measuring itself takes 2 to 4% of a core, and its timer alone gives gaps of about 20 ms.
+
+| File | CPU, seen | CPU, unseen | Longest gap on the interface thread, seen | Memory |
+| --- | --- | --- | --- | --- |
+| 100 dense pictures | 99 to 103% | 3% | 24 ms | 74 to 82 MB, peak 146 MB |
+| 64 dense pictures, after the first loop | 2 to 4% | 3% | 21 ms, once 117 ms | 510 MB, peak 519 MB |
+| 100,000 of 1 x 1, at 100 per second | 2 to 5% | 3% | 24 ms, 115 ms in the first 8 seconds | 3 MB |
+| 8 of 8000 x 8000 | 99 to 102% | 2% | 25 ms | 492 to 737 MB, peak 738 MB |
+
+In that run a gap of 103 ms also came up while the 64 pictures stood still. The gaps above 100 ms didn't come back in four more runs with the tiny pictures and two with the 64: at most 25 and 34 ms. In the review, the gap for the tiny pictures grew to 83 ms and the CPU was at 100%.
+
+### The most memory
+
+- **Kept pictures:** 512 MB per window for an animation that fits as a whole, otherwise 256 MB. Large ones may take twice the 256 MB, so three of up to 170 MB or two of up to 256 MB are kept. Qt refuses larger ones. On a PC with less memory the limits are lower, down to one picture.
+- **With the reader's own pictures:** 738 MB at the peak for 8000 x 8000, almost the largest that Qt reads. It was 1226 MB with three.
+- **Not counted:** the WebP reader's copy of the file, and the picture's copy on the graphics card.
+
+### Before the review
 
 100 pictures at 60 per second (20 ms, speed 1.2), 302 shown, so about three loops. Release, performance cores, three runs each. Other builds ran on the PC, so times vary. "Late" is a gap of more than 25 ms.
 
@@ -124,9 +200,13 @@ The number of late pictures is smaller than one loop, which fits the first pass,
 
 ## Decisions taken
 
-- **Limit of 256 MB,** 32 pictures of 1920 x 1080. It is less on a PC with less than 8 GB of memory or little of it free, but at least 64 MB. An animation always keeps three pictures, however large; pages may keep only the one shown.
+- **Limit of 256 MB,** 32 pictures of 1920 x 1080. It is less on a PC with less than 8 GB of memory or little of it free, but at least 64 MB. An animation keeps three pictures, or two or one if they are very large; pages may keep only the one shown.
 - **An animation that fits into 512 MB as a whole stays in memory** (decision of the lead), 64 pictures of 1920 x 1080. That needs a PC with 16 GB; the limit is set at 15, because the system reports a little less than what is built in. It also needs 2 GB free when the animation is opened, on Windows. It is read no further ahead than others, so memory grows as it plays. Pages of documents don't get this.
-- **One animation at a time gets the 512 MB,** so two windows take at most 768 MB together. The other one is decoded again on every loop, and gets the memory at its next picture after the first has given it back.
+- **Two pictures of 8000 x 8000, not one.** Then the next one is decoded while the shown one is still up. One would save 244 MB, and each picture would come later by the time it takes to decode it.
+- **1024 pictures at most.** Fewer would decode common small animations of some hundred pictures again and again.
+- **A minimised, hidden or suspended window and the grid count as unseen.** A window that others cover doesn't, because Qt doesn't tell. The kept pictures stay in memory meanwhile, so that it goes on at once.
+- **An animation opened unseen is first read when it can be seen.** Until then the still photo is there.
+- **A stuck read gets one second,** as in the other services, counted from the first closed file. Further files don't put it off.
 - **Longer animations are decoded again on every loop.** A dense one of 1920 x 1080 plays only as fast as Qt decodes it, 34 to 39 pictures per second here, less while other programs keep the PC busy.
 - **The number of pictures is empty until it is known,** then it appears once. A number that grows would flicker.
 - **The file is closed whenever nothing is read.** An open file can be deleted or renamed, but other programs can't replace it. It is opened again by name and must have the same size and time. So a long animation pauses at its last kept picture if its file is renamed or deleted from outside.
@@ -141,7 +221,9 @@ None.
 
 ## Not verified
 
-- Linux: not compiled, and `sysconf` for the size of the memory is only used there. Every commit skips CI.
-- The full suite, and playback on a real screen.
+- Linux: not compiled. The size of the memory and the limit of a container are only read there; a test covers reading such a file. A limit set for a group inside the container or by a service isn't looked for. Every commit skips CI.
+- The full suite, playback on a real screen, and minimising a real window. The test does that offscreen.
+- A suspended app. Windows and Linux desktops hardly ever report that, and no test covers this part of the binding.
+- A real network share. The tests hold the read in a hook.
 - APNG stays a still picture, because Qt has no reader for its animation. A test holds that.
 - The limit doesn't cover the WebP reader's copy of the file in memory, or the second copy for a file whose first picture leaves a part of the canvas free.
