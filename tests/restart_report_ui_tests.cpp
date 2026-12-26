@@ -435,6 +435,26 @@ private slots:
         tap(where);
         QCOMPARE(fake->calls.size(), 2);
     }
+    // The second press of a double-click on a row keeps its distance to the first one. That is no reason to ignore the keyboard.
+    void keysWorkAfterADoubleClickOnARow() {
+        openWith({row("file", "free", "a.jpg"), row("file", "free", "b.jpg")});
+        QTRY_VERIFY_WITH_TIMEOUT(button("putBack"), kWait);
+        (void)h->window->grabWindow();
+        QQuickItem* other = nullptr;
+        for (auto* each : namedAll(h->window, "restartEntry")) if (each->isVisible() && each != current() && each->property("isRow").toBool()) other = each;
+        QVERIFY(other);
+        const QPoint where = other->mapToScene(QPointF(other->width() / 2, 6)).toPoint();
+        now += 60'000;
+        tap(where);
+        QTRY_COMPARE_WITH_TIMEOUT(currentName(), QString("b.jpg"), kWait);
+        now += 150;
+        tap(where);
+        QVERIFY(fake->calls.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(button("putBack"), kWait);
+        press("restart-putBack");
+        QCOMPARE(fake->calls.size(), 1);
+        QVERIFY(fake->calls.at(0).contains("b.jpg"));
+    }
     void whatAnActionSays_data() {
         QTest::addColumn<QString>("button"); QTest::addColumn<QVariantMap>("result"); QTest::addColumn<QString>("says");
         QTest::newRow("changed") << "restart-putBack" << QVariantMap{{"ok", false}, {"code", "changed"}} << "has changed since it was listed, so nothing was done";
@@ -511,6 +531,25 @@ private slots:
         press("restartDiscardConfirm");
         QCOMPARE(fake->calls.value(1), "discard|" + record["operation"].toString() + "|accepted");
     }
+    // The list can change while a question is open. The answer is about the row that was asked about, both times.
+    void theQuestionStaysWithItsRow() {
+        const QVariantMap asked = row("copy", "open", "a.xmp"), other = row("copy", "open", "b.xmp");
+        openWith({asked});
+        QTRY_VERIFY_WITH_TIMEOUT(button("discard"), kWait);
+        press("restart-discard");
+        QTRY_VERIFY_WITH_TIMEOUT(opened("restartDiscardDialog"), kWait);
+        fake->set({other});
+        QVERIFY(text("restartDiscardText").contains("a.xmp"));
+        press("restartDiscardConfirm");
+        QCOMPARE(fake->calls, QStringList{"discard|" + asked["operation"].toString() + "|safe"});
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("restartDiscardDialog"), kWait);
+        fake->set({row("copy", "open", "c.xmp"), other});
+        fake->answer({{"ok", false}, {"code", "damaged"}, {"refused", "unreadable"}, {"found", QStringList()}});
+        QTRY_VERIFY_WITH_TIMEOUT(opened("restartDiscardDialog"), kWait);
+        fake->set({other});
+        press("restartDiscardConfirm");
+        QCOMPARE(fake->calls.value(1), "discard|" + asked["operation"].toString() + "|accepted");
+    }
     void discardThatIsRefusedNamesThePlace_data() {
         QTest::addColumn<QString>("refused"); QTest::addColumn<QString>("says");
         QTest::newRow("away") << "away" << "can't be checked right now: /photos/x";
@@ -536,7 +575,9 @@ private slots:
         openWith(rows);
         list()->forceActiveFocus(Qt::TabFocusReason);
         for (int i = 1; i <= 30; ++i) {
-            key(Qt::Key_Down);
+            // A press can first show the rest of the open row. No row is left out.
+            const QString last = currentName();
+            for (int presses = 0; currentName() == last && presses < 10; ++presses) key(Qt::Key_Down);
             QCOMPARE(currentName(), QString("p%1.jpg").arg(i, 5, 10, QLatin1Char('0')));
             QVERIFY(current()->hasActiveFocus());
         }

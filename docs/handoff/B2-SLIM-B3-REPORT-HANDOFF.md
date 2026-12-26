@@ -16,7 +16,7 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 - **It opens by itself** for something new after the start-up check, and once per session when a change couldn't be recorded because the journal is full. It waits until no other dialog, slideshow or text entry is in the way.
 - **The command "Show files kept after an interruption"** opens it at any time. Without kept files it is off and says so. While the first check runs it is available, and the window says that it is checking.
 - **`app/main.cpp`** installs the journal before the first file service, checks once after the first picture (or when it is clear that there is none), and looks again after each change. In safe mode it checks only when the person asks.
-- **`RestartReport`**: `empty`, `journalFull()`, and no `journal` folder until something is recorded. Without the last one, the first start of somebody who only views photos would have changed the settings folder, and `scripts/verify-recovery.py` checks that it doesn't.
+- **`RestartReport`**: `empty`, `journalFull()`, and a check that doesn't make the `journal` folder (it is made when a change to files is prepared). Without the last one, the first start of somebody who only views photos would have changed the settings folder, and `scripts/verify-recovery.py` checks that it doesn't.
 - The notice for a full journal names the command now.
 
 ## Tests
@@ -33,8 +33,8 @@ New: `restart_report_ui_tests` (`restart_report_ui`), through the shipped `Main.
 | Order, counts of what isn't listed, no promise of undo or history | `filesComeFirst` |
 | Full journal: once per session | `aFullJournalOpensItOnce` |
 | What each row offers and says | `eachRowOffersWhatIsPossible`, `discardIsNotOfferedWhileTheRecordIsNeeded` |
-| Actions: what they pass on, the focus after them, a double-click, every answer | `theActionNamesTheRow`, `theFocusGoesToTheRowThatFollows`, `aDoubleClickActsOnOneRow`, `whatAnActionSays`, `anActionThatCannotStartSaysSo`, `savingACopy` |
-| Discard: Cancel first, copies counted, second question, refusals | `discardAsksFirst`, `whatCannotBeReadNeedsASecondYes`, `discardThatIsRefusedNamesThePlace` |
+| Actions: what they pass on, the focus after them, a double-click, every answer | `theActionNamesTheRow`, `theFocusGoesToTheRowThatFollows`, `aDoubleClickActsOnOneRow`, `keysWorkAfterADoubleClickOnARow`, `whatAnActionSays`, `anActionThatCannotStartSaysSo`, `savingACopy` |
+| Discard: Cancel first, copies counted, second question, refusals | `discardAsksFirst`, `whatCannotBeReadNeedsASecondYes`, `theQuestionStaysWithItsRow`, `discardThatIsRefusedNamesThePlace` |
 | 10,000 rows by keyboard | `everyRowOfALongListIsInReach` |
 | 540x360, 100 % and 200 % text | `itFitsASmallWindowWithLargeText` |
 | A real journal: announced, put back, nothing to say at the next start | `aPhotoIsPutBackThroughTheWindow` |
@@ -104,7 +104,9 @@ Granted for this step by the lead:
 | Z7: No counts of what isn't listed | `filesComeFirst` |
 | Z8: Discard without `needed` | `discardIsNotOfferedWhileTheRecordIsNeeded` |
 | Z9: The focus goes to the first button after an action | `theFocusGoesToTheRowThatFollows` |
-| Z10: No `belongsToClickBefore` in a row's button | `aDoubleClickActsOnOneRow` |
+| Z10: No `belongsToClickBefore` in front of a row's button | `aDoubleClickActsOnOneRow` |
+| Z10b: `belongsToClickBefore` in `onClicked` instead | `keysWorkAfterADoubleClickOnARow` |
+| Z10c: The question reads the current row, not the one it was opened for | `theQuestionStaysWithItsRow` |
 | Z11: Discard without the question; the focus on Discard | `discardAsksFirst` |
 | Z12: No second question | `whatCannotBeReadNeedsASecondYes` |
 | Z13: An answer after closing isn't said | `itCanBeClosedWhileADriveHangs` |

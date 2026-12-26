@@ -131,7 +131,9 @@ Item {
 
     function rebuild() {
         if (!service) return
-        const kept = service.kept, unclear = service.unclear, all = []
+        // Copies, because a list read from C++ can follow its property, and an action must stay with the row that it was meant for.
+        const copied = rows => Array.from(rows, row => Object.assign({}, row))
+        const kept = copied(service.kept), unclear = copied(service.unclear), all = []
         // Discard takes a whole record. It isn't offered while the record is the way to a file, or can't be looked at.
         const needed = ({})
         for (const row of kept) if (row.type === "file" || row.type === "partial" || (row.type === "record" && row.state !== "damaged")) needed[row.operation] = true
@@ -485,7 +487,12 @@ Item {
                                             enabled: flow.pending === 0
                                             onActiveFocusChanged: if (activeFocus) flow.revealButton(button)
                                             Accessible.name: flow.fill(qsTr("%1: %2"), [modelData.text, flow.nameOf(entry.modelData.row)])
-                                            onClicked: if (!dialog.belongsToClickBefore()) flow.run(modelData.id, entry.modelData.row)
+                                            onClicked: flow.run(modelData.id, entry.modelData.row)
+                                            MouseArea { // as in the frame's footer: it takes a press that isn't meant for the button; keys don't pass here
+                                                anchors.fill: parent
+                                                z: 1
+                                                onPressed: mouse => mouse.accepted = dialog.belongsToClickBefore()
+                                            }
                                         }
                                     }
                                 }
