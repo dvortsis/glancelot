@@ -277,7 +277,7 @@ private slots:
         grid->setProperty("contentY", grid->property("originY")); QCoreApplication::processEvents(); h.window->grabWindow();
         // The badge is part of its tile: it takes no mouse of its own, and clicks on it select the photo.
         QList<QQuickItem*> parts{badge(tile(h, dir.filePath(Shelf::name(4))))}; for (qsizetype i = 0; i < parts.size(); ++i) { QVERIFY(!parts[i]->inherits("QQuickMouseArea")); parts << parts[i]->childItems(); }
-        QVERIFY(parts.size() > 4);
+        QVERIFY(parts.size() >= 4); // the chip, the mark, its shape and the number
         QVERIFY(activate(h));
         QTest::mouseClick(h.window, Qt::LeftButton, {}, sceneCenter(badge(tile(h, dir.filePath(Shelf::name(4)))))); QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.cursorRow(), 4, kWait);
         QTest::mouseClick(h.window, Qt::LeftButton, Qt::ControlModifier, sceneCenter(badge(tile(h, dir.filePath(Shelf::name(6)))))); QTRY_COMPARE_WITH_TIMEOUT(h.fileGrid.selectedCount(), 2, kWait);
