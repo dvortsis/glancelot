@@ -38,6 +38,7 @@ Review round 2 (`docs/verification/B2-SLIM-B2-REVIEW-R2.md`) approved `f5410dd1`
 - **Every line that writes, renames or removes** asks about names that end in a dot or a space, or says in `tests/path_writes_tests.cpp` why it needn't. New questions in the code: `giveName`, `placeNewFile`, `makeReadOnly`, `removeStaleTemporaries`, and the backup name in `replaceFileAtomically` (`aNameThatEndsInADotIsLeftAlone`).
 - **Such a name in the path of a copy's original** can be recorded now; in every other path and for every other kind it is still refused (`aCopyMayReadFromAFolderThatEndsInADot`). `CopyMoveService` itself still refuses it; LONG-PATHS part 2 changes that. Its journal lines (`intentFor`, `identityAt`) then need the reader that knows such names.
 - **Tests for the review's notes:** each of a leftover's two times on its own (`aLeftoverIsADayOld`), ten minutes before and after the limit (`almostADay`), and the record of a last copy that gets a free name (in `theLastCopyNeverKeepsATemporaryName`).
+- **Review round 3** (`docs/verification/B2-SLIM-B2-REVIEW-R3.md`): recovery now also marks an unfinished copy when the original's drive is missing or another volume is in its place, and when the record is damaged (`aPartialThatMayBeTheLastCopyIsMarked`). It marks only a temporary name of ours whose original isn't proven to be there, and never a file with a second name (`aPartialThatIsNotTheLastCopyIsNotMarked`). A last copy that gets a free name stays an ordinary file (`theLastCopyNeverKeepsATemporaryName`). The contract now says that Discard removes only the record.
 - **In the root of a drive** the message has one separator before the temporary name (`theRootOfADriveHasOneSeparator`).
 
 ## When the journal can't record
@@ -204,11 +205,39 @@ After the approval, on the merged code. Each ran only the tests that are named, 
 | T4: Recovery looks at the neighbour instead of the original | The same: the unfinished copy would be removed |
 | U1: Always a separator before the temporary name `theRootOfADriveHasOneSeparator` in `asset_group_ui_tests` |
 
+Review round 3. Against `000f8870`, all four rows of `aPartialThatMayBeTheLastCopyIsMarked` fail ("Actual: <missing>": the other journal's clean-up took the copy), and so does the row "the copy has a second name". The assertions about the free name pass there, because that behaviour was right; V6 to V8 show that they can fail.
+
+| Protection removed | Tests that failed |
+| --- | --- |
+| V1: An original that can't be read right now: not marked | `aPartialThatMayBeTheLastCopyIsMarked`, the two rows about drives |
+| V2: Damaged record: not marked | The same test, the two rows about damage |
+| V3: Marked with a second name too | `aPartialThatIsNotTheLastCopyIsNotMarked`, "the copy has a second name" |
+| V4: Marked although the original is there | The same test, with a damaged later line |
+| V5: Marked under any name | None. The callers only pass names from the record, which are ours, or ones that match the pattern. The question is a precaution |
+| V6: A copy that got its name is marked | `theLastCopyNeverKeepsATemporaryName`, both rows |
+| V7, V8: The mark comes before the last, or the first, try to name the copy | The same test, one row and both rows |
+
 R1, R8 and R9 ran only the named test, because every other test would wait too. R7 and R9 weren't caught at first; the tests were made stricter. Q1 and Q3 to Q12, M1, M3 and M6 ran on `4b8ed045`, before the sweep got its thread; Q2 and all of R ran on the services' code of this handoff, except that the list of swept folders has a mutex since.
 
 P9, P11, P16, P17, P20, P24, P25 and P26 weren't caught at first; tests were added for them. P2, P4, P14 and P24 end in a wait that times out. P16, P26, P31 and P32 ran on the final code of the services (`a9c3e662`). The others ran before two small fixes in `CopyMoveService` (P31, P32), part one's second round and the merge of `main`. While P9 ran, `companionSummaryIsBounded` in `asset_group_tests` failed once. It uses no journal and passes in the unchanged run, so I count it as load on this PC.
 
 ## Test output
+
+Review round 3, on `fc1b3e6f` (Windows, Release, offscreen):
+
+```
+operation_journal: Totals: 173 passed, 0 failed, 1 skipped
+operation_journal_service: Totals: 95 passed, 0 failed, 1 skipped
+copy_move: Totals: 27 passed, 0 failed, 1 skipped
+copy_safety: Totals: 11 passed, 0 failed, 1 skipped
+path_writes: Totals: 23 passed, 0 failed, 0 skipped
+asset_group: Totals: 228 passed, 0 failed, 2 skipped
+distinct_names, meta_roles: passed
+```
+
+One earlier run of the same code had timeouts in operation_journal_service, asset_group, distinct_names and meta_roles, and one failure in asset_group: aFolderIsNeverPutIntoItself(copy, below). Three builds and other tests were running on this PC, which was restarted soon after. The runs above came after the restart. I didn't find the cause.
+
+Before that round:
 
 ```
 $ ctest -R '^(operation_journal|operation_journal_service|copy_move|copy_safety|file_operation_service|file_operations|asset_group|mutation)$'   (Windows, Release, offscreen)
