@@ -64,8 +64,8 @@ def failures(text):
     current = None          # CTest prints a program's line, then its output
 
     def add(kind, where, message=""):
-        failure = f"{kind} {where}: " + re.sub(r"\s+", " ", message).strip()
-        found.setdefault(re.sub(r"\d+", "N", failure), failure.rstrip())
+        message = re.sub(r"\s+", " ", message).strip()
+        found.setdefault((kind, where, re.sub(r"\d+", "N", message)), f"{kind} {where}: {message}".rstrip())
 
     for line in clean(text):
         if match := FAIL.match(line):
@@ -74,7 +74,7 @@ def failures(text):
             explained.add(current)
         elif match := CTEST.search(line):
             current = match[1]
-            if match[2]:
+            if match[2] and programs.get(current, "Failed") == "Failed":    # a repeat doesn't undo a crash
                 programs[current] = match[2]
         elif match := REPORTED.match(line):
             programs.setdefault(match[1], "Failed")
@@ -154,14 +154,24 @@ def contains(commits, fix):
     return True if True in answers else None if None in answers or not answers else False
 
 
+def minutes(job):
+    try:
+        start, end = (datetime.datetime.fromisoformat(job[name].replace("Z", "+00:00")) for name in ("started_at", "completed_at"))
+    except (KeyError, AttributeError, ValueError):
+        return 0
+    return (end - start).total_seconds() / 60
+
+
 def red_jobs(attempt):
     r = attempt["run"]
     data = json.loads(run("gh", "api", f"repos/{REPO}/actions/runs/{r['databaseId']}/attempts/{attempt['number']}/jobs?per_page=100").stdout)
     jobs = [job for job in data["jobs"] if job["conclusion"] in ("failure", "timed_out")]
     # ci-ok only repeats what other jobs say. Alone it counts, unless the run was cancelled.
     others = [job for job in jobs if job["name"] != "ci-ok"]
+    # A job that was cancelled after minutes may have failed tests in its log.
+    cut = [{**job, "cut": True} for job in data["jobs"] if job["conclusion"] == "cancelled" and minutes(job) > 5]
     stopped = any(job["conclusion"] == "cancelled" for job in data["jobs"]) or attempt["conclusion"] == "cancelled"
-    return others or ([] if stopped else jobs)
+    return (others or ([] if stopped else jobs)) + cut
 
 
 def job_log(job):
@@ -192,7 +202,11 @@ def read_attempt(attempt):
     jobs = red_jobs(attempt)
     for job in jobs:
         log, complete = job_log(job)
-        found.append((job["name"], failures(log) + ([] if complete else ["unexplained log: the download failed"])))
+        reasons = failures(log) + ([] if complete else ["unexplained log: the download failed"])
+        if job.get("cut"):
+            reasons = [reason for reason in reasons if reason.startswith(("test ", "compile ", "link ", "cmake "))]
+        if reasons or not job.get("cut"):
+            found.append((job["name"], reasons))
         tested += MERGED.findall(log)[:1]   # GitHub tests the head merged into main
     if not jobs and attempt["conclusion"] in ("failure", "timed_out", "startup_failure"):
         found.append(("run", []))

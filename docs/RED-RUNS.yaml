@@ -51,7 +51,7 @@ causes:
     match: "^rule check: (\\S+: lead-owned; |docs/WORK-QUEUE\\.yaml: \\S+ changed (the row of|a top-level key)|\\d+ changed lines is over)"
     example: "rule check: scripts/ci/gate_scope.py: lead-owned; a packet needs the lead's lead-grant label to change it"
     cause: "Changes of others counted as the packet's own. Either the check used the older main that GitHub remembered (PR 105), or the branch had merged a batch that wasn't on main yet (PR 78)."
-    lesson: "Merge main into a packet branch, not a batch that hasn't landed. If the packet did change a lead-owned file or another row, or is over 3,000 lines, ask the lead."
+    lesson: "Merge main into a packet branch, not a batch that hasn't landed. If the packet itself changed a lead-owned file or another row, or is over 3,000 lines, the rule is right: ask the lead."
     fix: "guard compares with the main that GitHub merged the pull request into (build.yml)."
     fixed_in: "f976786d"
 
@@ -82,7 +82,7 @@ causes:
   - id: machine-stopped
     match: "^machine runner: The runner has received a shutdown signal"
     example: "machine runner: The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled."
-    cause: "The window that ran the test runner was closed. No test failed."
+    cause: "The runner was stopped, here because its window was closed. No test failed."
     lesson: "Check that the machine is up, then run the gate again; don't look for a fault in the code. The test machine runs its runner as a service, so no window can close it."
     fix: "Gates move to test machines that run it as a service."
 
@@ -204,12 +204,12 @@ causes:
     cause: "The test needs a grid that doesn't know a new photo yet. A better watcher now finds the photo first."
     lesson: "A test that needs something not to have happened yet holds it back itself."
     fix: "PR 123: the test holds the grid's own listing back."
-    fixed_in: "caf7a25f"
+    fixed_in: "936459d2"
 
   - id: order-of-the-file-system
     match: "MetaRolesTests::(theGridAndTraversalShareAPass|aPartialOrderChangesOnceMore|theBackgroundStopsWhenNobodyShowsTheFolder|aFileThatComesLaterGetsItsPlace|aPartialPassHoldsUntilTheUserComesBack): Compared lists differ"
     example: "test MetaRolesTests::aPartialOrderChangesOnceMore: Compared lists differ at index 0."
-    cause: "Photos were read in the order in which the file system lists them. That is by name on NTFS and random on Linux and exFAT, so a first order differed. A fault in the app."
+    cause: "Photos were read in the order in which the file system lists them. That is by name on NTFS, but not on Linux or exFAT, so a first order differed. A fault in the app."
     lesson: "Never rely on the order of a folder listing. Sort by name first, and test with a listing in reverse order."
     fix: "PR 105: photos are read in name order."
     fixed_in: "02a5be4d"
@@ -241,8 +241,8 @@ causes:
   - id: click-area-left-the-view
     match: "PerfEnumUiTests::(aPressDecides|aDoubleClick\\w*|aCancelledPressSelectsNothing|aClick\\w*|modifiersApplyToTheFileThatWasPressed|scrollbarDuringArrivalKeepsTheView|twoClicksOnTwoFilesOpenNothing|aTapThatStopsAFlick):"
     example: "test PerfEnumUiTests::aPressDecides: (tiles, rows 0, before, click) 'grid.selectedPaths() == expected' returned FALSE. (click: , not /tmp/f02392.txt)"
-    cause: "The grid's click area scrolled out of view with the content and lay over the scroll bar. A fault in the app; many tests failed for it at once."
-    lesson: "What must stay over a GridView or ListView is its sibling, not its child. When many tests of one program fail together, look for one cause."
+    cause: "The click area was moved along with the scroll position. A child declared in a GridView stays on the view and doesn't scroll, so the area slid away, and it lay over the scroll bar. The four failures of December 22 had another cause: a row that arrived took the press away (93060bef)."
+    lesson: "A child declared in a GridView or ListView stays on the view: fill the view with it, and don't add contentX or contentY. When many tests of one program fail together, look for one cause."
     fix: "PR 7: the area fills the view, under the scroll bar."
     fixed_in: "d696df21"
 
@@ -270,12 +270,12 @@ causes:
     fix: "The old line stayed as it was."
     fixed_in: "95dd629a"
 
-  - id: test-program-too-long
+  - id: waited-for-a-hidden-grid
     match: "^test (b1_followup_ui: Timeout|B1FollowupUiTests::commandsActOnWhatTheFocusedPaneShows)"
     example: "test b1_followup_ui: Timeout"
-    cause: "One large table of cases ran past the time limit of its program on the hosted machines."
-    lesson: "Keep a UI test program under 200 seconds: split a large table into programs of its own, and reuse one window."
-    fix: "The table moved to its own programs."
+    cause: "Each row of the table waited in vain for the grid to list its folder, which it does only once it is on screen. Eight such rows used up the time limit."
+    lesson: "Wait for the grid's items only in a view that shows the grid. When a program runs out of time, look first for rows that wait in vain."
+    fix: "The setup no longer waits for the grid, and the table has its own program."
     fixed_in: "007b84ad"
 
   - id: keys-off-while-loading
@@ -286,12 +286,12 @@ causes:
     fix: "PR 55: they are off only after a failed open."
     fixed_in: "5b6fd4dc"
 
-  - id: work-beyond-the-budget
+  - id: test-document-over-the-limit
     match: "XmpEngineTests::workStaysInProportion"
     example: "test XmpEngineTests::workStaysInProportion: (many attributes) Compared strings are not the same"
-    cause: "Reading a file with very many attributes took more than the test's budget on the slower hosted machine."
-    lesson: "Bound the work by counting it, and compare the count in the test. A time limit passes on a fast PC and fails on a slow one."
-    fix: "The engine does less work for each attribute."
+    cause: "Two of the test's own documents were over the engine's limits. One was refused as too complex; the other failed the test's own size check."
+    lesson: "Compute a test document's size and work from the engine's limits, and run new rows once before the push."
+    fix: "The documents are smaller."
     fixed_in: "7a58ebe1"
 
   - id: class-name-differs-by-system
@@ -309,3 +309,11 @@ causes:
     lesson: "An expected failure names the system it was seen on."
     fix: "Expected on Windows only."
     fixed_in: "ac6d4ad4"
+
+  - id: focus-taken-back-from-a-dialog
+    match: "B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows: .*activeFocusItem\\(\\)->property\\(.selectedText"
+    example: "test B1FollowupTargetsUiTests::commandsActOnWhatTheFocusedPaneShows: (both, preview, p1.png) 'QGuiApplication::focusWindow() == h.window && h.window->activeFocusItem() && h.window->activeFocusItem()->property(\"selectedText\").isValid()' returned FALSE. ()"
+    cause: "A pane that was still due to take the focus took it from a dialog that opened in the same event turn. A fault in the app."
+    lesson: "Test a dialog by opening it right after a click into a pane or a change of view, and check that its field has the focus."
+    fix: "PR 103: the dialog checks once more in the next turn."
+    fixed_in: "e1457fb5"

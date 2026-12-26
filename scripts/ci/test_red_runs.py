@@ -47,7 +47,8 @@ class Failures(unittest.TestCase):
     def test_a_second_failure_does_not_hide(self):
         logs = {"##[error]a.yml: lead-owned\n##[error]4701 changed lines is over 3000\n": ["rule check: a.yml: lead-owned", "rule check: 4701 changed lines is over 3000"],
                 "FAIL!  : ATests::late(a) one\nFAIL!  : ATests::late(b) two\nFAIL!  : ATests::late(b) two\n": ["test ATests::late: (a) one", "test ATests::late: (b) two"],
-                "a.cpp:1:1: error: one\na.cpp:9:1: error: two\n": ["compile a.cpp: one", "compile a.cpp: two"]}
+                "a.cpp:1:1: error: one\na.cpp:9:1: error: two\n": ["compile a.cpp: one", "compile a.cpp: two"],
+                "FAIL!  : ATests::t10() no 1\nFAIL!  : ATests::t100() no 2\nFAIL!  : ATests::t10() no 3\n": ["test ATests::t10: no 1", "test ATests::t100: no 2"]}
         for log, expected in logs.items():
             self.assertEqual(red_runs.failures(log), expected)
 
@@ -55,6 +56,10 @@ class Failures(unittest.TestCase):
         named = "1/3 Test #1: a_ui ...***Failed 9 sec\nFAIL!  : ATests::late() no\n"
         others = "2/3 Test #2: b_tool ...***Failed 1 sec\n3/3 Test #3: c_ui ....Subprocess aborted***Exception:  31.42 sec\n4/4 Test #4: d ... Passed 1 sec\n"
         self.assertEqual(red_runs.failures(named + others), ["test ATests::late: no", "test b_tool: Failed", "test c_ui: Exception"])
+        crash = "1/2 Test #1: a_ui ....***Exception: SegFault 9 sec\nFAIL!  : ATests::late() no\n"
+        repeat = "1/1 Test #1: a_ui ....***Failed 9 sec\nFAIL!  : ATests::late() no\n"
+        self.assertEqual(red_runs.failures(crash + repeat), ["test ATests::late: no", "test a_ui: Exception"])
+        self.assertEqual(red_runs.failures(repeat + crash), ["test ATests::late: no", "test a_ui: Exception"])
         self.assertEqual(red_runs.failures("##[error]a_ui: ATests::late()\n##[error]b_tool\n"), ["test ATests::late:", "test b_tool: Failed"])
 
     def test_builds_rules_and_machines(self):
@@ -81,6 +86,7 @@ class Sorting(unittest.TestCase):
             self.assertEqual([s for s, _ in groups], [state])
             self.assertEqual(settled, ["1:1"] if state == "known" else [])     # shown again until it is traced
         self.assertEqual(self.sort([red(listed, unlisted)])[1], [])
+        self.assertEqual(self.sort([red(unlisted, listed)])[1], [])
 
     def test_one_bad_binding_is_one_cause(self):
         groups, _ = self.sort([red(*(f"test ATests::t{n}: 'warnings.isEmpty()' (ui/Main.qml:9: ReferenceError: width is not defined" for n in "abc"))])
@@ -124,6 +130,17 @@ class GitHub(unittest.TestCase):
         self.assertEqual(names("cancelled", ok, ("viewer", "cancelled")), [])
         self.assertEqual(names("cancelled", ok, ("viewer", "timed_out")), ["viewer"])
 
+    def test_a_job_that_was_cancelled_after_a_failure(self):
+        job = {"name": "viewer", "id": 1, "conclusion": "cancelled", "started_at": "2026-12-25T10:00:00Z"}
+        for end, logs in (("2026-12-25T10:20:00Z", 1), ("2026-12-25T10:01:00Z", 0), (None, 0)):
+            data = json.dumps({"jobs": [{**job, "completed_at": end}, {"name": "ci-ok", "conclusion": "failure"}]})
+            with mock.patch.object(red_runs, "run", return_value=mock.Mock(stdout=data)):
+                jobs = red_runs.red_jobs({"run": self.listed(), "number": 1, "conclusion": "cancelled"})
+            self.assertEqual(len(jobs), logs)
+        for log, expected in ((self.LOG, [("viewer", ["test ATests::late: no"])]), ("context canceled\n", [])):
+            with mock.patch.object(red_runs, "red_jobs", return_value=[{**job, "cut": True}]), mock.patch.object(red_runs, "job_log", return_value=(log, True)):
+                self.assertEqual(red_runs.read_attempt({"key": "1:1", "run": self.listed(), "number": 1, "conclusion": "cancelled"})["jobs"], expected)
+
     def test_reading_an_attempt(self):
         def read(conclusion, jobs, log=(self.LOG, True)):
             with mock.patch.object(red_runs, "red_jobs", return_value=jobs), mock.patch.object(red_runs, "job_log", return_value=log):
@@ -164,12 +181,13 @@ class Commits(unittest.TestCase):
                 shas.append(git("rev-parse", "HEAD"))
             before, fix, after = shas
             real = subprocess.run
-            with mock.patch.object(red_runs.subprocess, "run", side_effect=lambda command, **more: real(command, cwd=folder, **more)):
+            with mock.patch.object(red_runs.subprocess, "run", side_effect=lambda command, **more: real(command, cwd=folder, **more)) as started:
                 self.assertIs(red_runs.contains([before], fix), False)
                 self.assertIs(red_runs.contains([after], fix), True)
                 self.assertIs(red_runs.contains([before, after], fix), True)    # an old branch, tested with a main that has the fix
                 self.assertIsNone(red_runs.contains([before, HEAD], fix))
                 self.assertIsNone(red_runs.contains([], fix))
+                self.assertIn(["git", "fetch", "-q", "origin", HEAD], [list(call.args[0]) for call in started.call_args_list])
                 self.assertIsNone(red_runs.contains([after], "d" * 40))
 
 
