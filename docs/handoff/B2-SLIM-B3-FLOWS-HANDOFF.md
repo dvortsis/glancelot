@@ -5,9 +5,16 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `a5cc25bd`: the tip of PR 125 (`7795a0b0`) with `lead/integrate-16` (`8cde690c`) merged in, without conflicts, because that has DIALOG-FRAME |
-| To see only this part | `git diff a5cc25bd HEAD`. The pull request's own diff also shows batch 16 until PR 125 has it |
-| State | **Never compiled or run on any system.** Local builds had stopped before it was written; see "Unverified" |
+| Exact base | `3e6a9e03`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff 3e6a9e03 HEAD`, which also shows batch 16 until PR 125 has it |
+| State | See "Where this stands" |
+
+## Where this stands: paused on December 26, 2026
+
+- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** the last round of PR 126. Its two new texts in `ui/TransferFlow.qml` met this branch's changes, and the conflict was solved by hand.
+- **Never built or run on Windows. Never reviewed.**
+- **Open runs:** none is waiting.
+- **Next steps, in this order:** (1) build this head on Linux by itself and run the programs under "Tests", with `asset_group_ui` and `translation_coverage_ui`; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) a review. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
 
 ## What changed
 
@@ -21,6 +28,8 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 - **The rest of an operation whose journal failed partway** is listed with its reason, for paste and trash, and counts as something to look at before the window closes.
 - `src/app/mutation_journal.hpp`: `unrecordedText`, the notice with its reason, translated in the context "Journal" like the notice itself. `renameFinished` also gives `stranded`.
 - `renamePath` and `createFolder` have no caller in QML any more. Tests still use them.
+
+Two conflicts came up when PR 126 was merged forward, both in `onBatchFinished` in `ui/TransferFlow.qml`. The first time both sides had added lines, and both are kept. The second time PR 126 had changed the text of its notice; the new text is used.
 
 ## Tests
 
@@ -96,7 +105,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 
 ## Grant check
 
-`git diff --name-only a5cc25bd HEAD`:
+`git diff --name-only 3e6a9e03 HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
@@ -115,12 +124,27 @@ ui/TransferFlow.qml
 
 The three flows, their tests and the catalog are granted for this step; `ui/Main.qml` has the two granted lines, in the blocks of `RenameFlow` and `TransferFlow`. `cmake/OperationJournalTests.cmake` is the packet's own.
 
+## Test output
+
+Linux test machine (Ubuntu 24.04, GCC, Release, off screen), at the top of the stack (PR 129, `211414ac`), which contains this branch as it was then:
+
+```text
+operation_journal_ui 18.3 s, operation_journal_service 30.3 s, asset_group_ui 67.9 s, asset_group 11.8 s, b1_followup_ui 31.1 s,
+b1_followup_opened_ui 73.3 s, b1_followup_targets_ui 41.1 s, dialog_frame_ui 30.0 s, command_handlers_ui 33.0 s,
+translation_coverage_ui 21.0 s, literal_text_ui 7.3 s, mutation, distinct_names: passed
+```
+
+This branch by itself wasn't built.
+
 ## Unverified
 
-- **Everything.** To run on Linux: a build, then `operation_journal_ui`, `operation_journal_service`, `mutation`, `asset_group`, `asset_group_ui`, `b1_followup_ui`, `b1_followup_opened_ui`, `b1_followup_targets_ui`, `dialog_frame_ui`, `command_handlers_ui`, `translation_coverage_ui`, `literal_text_ui`, `distinct_names`. Then the changes above. How long `operation_journal_ui` takes isn't known; the limit for a new program is about 200 seconds.
-- **On Windows, when its machine is ready:** the same list.
+- **On Windows, when its machine is ready:** `operation_journal_ui`, `operation_journal_service`, `mutation`, `asset_group`, `asset_group_ui`, `b1_followup_ui`, `b1_followup_opened_ui`, `b1_followup_targets_ui`, `dialog_frame_ui`, `command_handlers_ui`, `translation_coverage_ui`, `literal_text_ui`, `distinct_names`. What only Windows can prove here:
+  - `distinct_names`: Linux runs only the cases about how such a name is written. All that rename, copy, export or trash files are Windows only, so its pass on Linux (0.01 s) says little.
+  - `operation_journal_service`: rows that Linux skips: `aLeftoverIsADayOld` (made or changed just now; made or changed almost a day ago; both older), `aNameThatEndsInADotIsLeftAlone`, `aProgramThatHasTheCopyOpen` (all 8).
+  - `asset_group`: rows that Linux skips: `aSourceOpenForWritingIsKept`, `aSourceBeingReadIsStillRemovedAtOnce`, `aShortcutIsAnOrdinaryFile`, `anUnreadableShortcutTakesNothingFromItsTarget`, `aFolderIsNeverPutIntoItself(drive)`.
+  - No row of the three UI programs is skipped on Linux.
 - **The catalog was written by hand** in the style of the others. `lupdate` should find nothing new in the contexts "RenameFlow" and "Journal".
-- **Nobody has looked at the dialogs yet.** The rules of the ui-design skills were applied while writing; the check of the finished pictures (design-review) needs a build. A real screen reader wasn't used.
+- **The pictures are only partly checked.** From a Linux run at `211414ac`: the unrecorded move at 1280 x 800, and "New folder" at 540 x 360 with 200 % text. In both the notice is in sight, the buttons are whole and Cancel has the focus. The pictures of the other three notices are made, and nobody has looked at them. A real screen reader wasn't used.
 - PR 114 (long paths) also changes `ui/DeleteFlow.qml` and the rename. The changes here are small there, but a conflict is likely.
 
 ## Open questions for the lead
