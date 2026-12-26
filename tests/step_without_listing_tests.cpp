@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <future>
 #include <memory>
@@ -569,6 +570,40 @@ private slots:
         QVERIFY(viewer.currentIndex() > 0);
 #endif
     }
+    // The drive is back, but the background hasn't tried again yet: the step doesn't leave for the next folder.
+    void aFolderThatCanBeReadAgainIsNotLeftTooEarly() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        Folder folder(40); Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.open(folder.path(20)); SETTLE(viewer); QCOMPARE(viewer.fileCount(), 40);
+        struct stat info {}; QCOMPARE(::stat(folder.root().c_str(), &info), 0);
+        entriesLeft = 20; brokenFolder = static_cast<unsigned long long>(info.st_ino);
+        const auto whole = qScopeGuard([] { brokenFolder = 0; });
+        viewer.setSortKey("size"); QTRY_VERIFY_WITH_TIMEOUT(entriesLeft < 0, kWait); SETTLE(viewer);
+        for (int i = 0; i < 40; ++i) STEP(viewer, 1); // to the end, which has been tried in vain then
+        QVERIFY2(viewer.fileCount() < 40, qPrintable(where(viewer)));
+        QVERIFY(write(folder.path(40))); // so that there is a next photo in any case
+        viewer.setBoundaryMode("continue"); const auto before = shown(viewer);
+        brokenFolder = 0;
+        STEP(viewer, 1);
+        QCOMPARE(viewer.fileCount(), 41); QVERIFY2(shown(viewer) > before, qPrintable(where(viewer)));
+#endif
+    }
+    // A step sees a change while a listing from before it runs, and that listing brings the same photos as before.
+    void aChangeDuringAListingNeedsNoFurtherStep() {
+        Folder folder(5); SlowKeys keys; Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.setSortKey("captured"); viewer.open(folder.path(2)); SETTLE(viewer);
+        keys.state->open = false; const auto open = qScopeGuard([state = keys.state] { state->open = true; });
+        viewer.reconcileRemovedPaths({folder.dir.filePath("other.jpg")}); // has the folder listed
+        QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 1, kWait);  // it has read the names
+        QVERIFY(write(folder.path(5)));
+        std::error_code error; // a later time in any case
+        fs::last_write_time(folder.root(), fs::last_write_time(folder.root(), error) + std::chrono::seconds(10), error); QVERIFY(!error);
+        STEP(viewer, 1);
+        keys.state->open = true;
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 6, kWait);
+    }
     // A folder that is being filled is listed with pauses, and in the end everything is there.
     void aFolderThatIsBeingFilledIsListedWithPauses() {
         Folder folder(5); SlowKeys keys; Hooks hooks(Hooks::Silent); ViewerController viewer;
@@ -579,7 +614,7 @@ private slots:
             QVERIFY(write(folder.path(come++)));
             STEP(viewer, come % 2 ? 1 : -1); // sees that the folder has changed
             const auto next = clock.elapsed() + 20;
-            QTRY_VERIFY_WITH_TIMEOUT(clock.elapsed() >= next, kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(clock.elapsed() >= next, kWait); // sleep-ok: the pace at which the photos come
         }
         const int count = listings.take(); const auto time = clock.elapsed();
         // Each takes 400 ms and is followed by a pause of the same length. Without the pause there would be twice as many.
@@ -597,7 +632,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT((seen += listings.take()) >= 2, kWait);
         QVERIFY(!viewer.navigating()); // the same photos: no step has to wait for it
         QElapsedTimer clock; clock.start();
-        QTRY_VERIFY_WITH_TIMEOUT(clock.elapsed() > 7000, kWait); // twice the time after which one more would come
+        // Twice the time after which one more would come.
+        QTRY_VERIFY_WITH_TIMEOUT(clock.elapsed() > 7000, kWait); // sleep-ok: nothing may happen meanwhile
         QCOMPARE(seen + listings.take(), 2);
         QVERIFY(viewer.snapshot().files.same(files)); QCOMPARE(where(viewer), at(2, 3, 10));
     }

@@ -615,6 +615,8 @@ std::optional<fs::path> Navigator::stepKnown(int direction, const Accept& accept
         }
         if (maybeMore()) { list(); continue; }
         if (state_.boundary != BoundaryMode::ContinueTree) return std::nullopt;
+        // Leaving a folder that wasn't read to its end takes one more try, if the folder answers. The rest may be readable by now.
+        if (!listed && order_->failed && folderStamp(state_.directory) != 0) { list(); continue; }
         return enterFolder(direction, !accept);
     }
 }

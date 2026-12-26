@@ -1155,14 +1155,20 @@ struct ViewerController::Private {
 #endif
         orderSettle.start(wait);
     }
+    // What a step has seen counts like a report, or a change during a listing would wait for the next step. `nav` forgets it when it
+    // takes an order.
+    void noteStep() {
+        const auto seen=nav.stampSeen();
+        if(!seen)return;
+        const auto folder=folderKey(nav.snapshot().directory);
+        seenStamp=seenFolder==folder?std::max(seenStamp,seen):seen;seenFolder=folder;
+    }
     // Has the folder listed again if something says that the known order is out of date.
     void checkOrder() {
         const auto& known=nav.order();
         if(!known)return;
-        settleOrder();
+        settleOrder();noteStep();
         const auto folder=folderKey(known->directory);
-        // Also what a step has seen, or a change during a listing would wait for the next step.
-        if(const auto seen=nav.stampSeen()) { seenStamp=seenFolder==folder?std::max(seenStamp,seen):seen; seenFolder=folder; }
         const bool changed=seenFolder==folder&&known->stamp<seenStamp&&askedStamp<seenStamp;
         const bool stale=nav.orderStale()&&askedSerial!=known->serial;
         if(orderDoubt!=folder&&!changed&&!stale)return;
@@ -1226,7 +1232,7 @@ struct ViewerController::Private {
         if(!freshCompletes&&nav.snapshot().row>=0&&freshOrder->files.same(known.files)&&freshOrder->partial==known.partial) {
             // The same photos in the same places: nobody needs to hear of it.
             const auto order=std::exchange(freshOrder,nullptr);
-            nav.adopt(order);checkOrder();
+            noteStep();nav.adopt(order);checkOrder();
             return;
         }
         // It is let go only when `nav` has it: a photo that is opened meanwhile drops the result of this job.

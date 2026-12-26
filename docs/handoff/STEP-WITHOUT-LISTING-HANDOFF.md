@@ -33,7 +33,7 @@ Written by reading only. "Still to run" lists what has to show that they work.
 
 | Finding | Fix | Test |
 | --- | --- | --- |
-| 1. A listing that breaks off stays the order | A failed order counts as outdated, so the folder is listed again in the background, without waiting for a step. After a failure there is a pause of 0.5, 1, 2, 4, 8 and then 10 s, and never more than one listing at a time. F5, this app's own file operations and the watcher reaching the folder again end the pause. A step at the end of such an order lists the folder itself once, then leaves it to the background. Of two listings that broke off, the longer one stays. | `aListingThatBreaksOffIsDoneAgain`, `aFolderThatCantBeReadIsNotListedAtEveryStep` (both Linux only), `aListingThatFailedIsTriedAgain` |
+| 1. A listing that breaks off stays the order | A failed order counts as outdated, so the folder is listed again in the background, without waiting for a step. After a failure there is a pause of 0.5, 1, 2, 4, 8 and then 10 s, and never more than one listing at a time. F5, this app's own file operations and the watcher reaching the folder again end the pause. A step at the end of such an order lists the folder itself once, then leaves it to the background; only a step that would leave for the next folder tries once more, if the folder answers. Of two listings that broke off, the longer one stays. | `aListingThatBreaksOffIsDoneAgain`, `aFolderThatCantBeReadIsNotListedAtEveryStep`, `aFolderThatCanBeReadAgainIsNotLeftTooEarly` (these three Linux only), `aListingThatFailedIsTriedAgain` |
 | 2. A rename of upper and lower case only loses the place | `adopt()` and `refresh()` compare as `open()` does if the exact name isn't found, and take over the spelling on disk | `aNameThatChangesOnlyItsCaseKeepsItsPlace` (Windows only); `currentCaseOnlyRenameRetainsNavigation` now expects position 1 of 1 |
 | 3. A change within one time step | An order whose folder had changed less than 3 s before the listing (`FolderOrder::recent`) is followed by one more listing, 3.2 s later. A folder that keeps changing starts that wait again with each listing, so it gets one extra listing when it has calmed down. If nothing has changed, the new order is taken without a navigation job | `aChangeWithinOneTimeStepIsNotLost`, `aFolderThatHasJustChangedIsListedOnceMore` |
 | 4. A doubt about the new folder is lost | The doubt is carried over only if the folder is the same | none: only by reading |
@@ -47,7 +47,7 @@ Written by reading only. "Still to run" lists what has to show that they work.
 
 Also taken over from the review's probes: `withoutEventsTheRegularLookIsEnough`, `twoWindowsOnOneFolder`, `theLastPhotoIsDeletedInALoop`.
 
-One change goes beyond the findings. The time of change that a step sees now counts like one that the watcher reports. Otherwise, a change during a running listing on a drive without events would have waited for the next step.
+One change goes beyond the findings. The time of change that a step sees now counts like one that the watcher reports. Otherwise, a change during a running listing on a drive without events would have waited for the next step (`aChangeDuringAListingNeedsNoFurtherStep`).
 
 ## How it works
 
@@ -71,7 +71,7 @@ One change goes beyond the findings. The time of change that a step sees now cou
 8. `SharedFiles` frees lists of 4,096 files or more on a short-lived thread. A2's way uses a Qt thread pool, and `contracts.hpp` has no Qt.
 9. `push_back` is the only call that changes a `SharedFiles`. It takes a list of its own first if it is shared.
 10. A folder that can't be read is tried again for as long as it is open, every 10 s at the slowest. Alternative: giving up after some tries, which would leave a network drive that comes back later at "n of 500" until F5.
-11. In "Continue to next folder" mode, a step at the end of a folder that still can't be read to its end goes on to the next folder, as on the base. Alternative: stopping there, which would trap the person in a folder that never reads completely.
+11. In "Continue to next folder" mode, a step at the end of a folder that still can't be read to its end goes on to the next folder, after one more try. The base did the same. Alternative: stopping there, which would trap the person in a folder that never reads completely.
 12. The extra listing after a recent change costs one background listing for each folder that has changed within the last 3 s. Opening an older folder costs nothing more. A server whose clock is off by more than 3 s isn't recognised.
 
 ## Lines for the lead
@@ -177,7 +177,7 @@ Left out: a lost watcher event was tried only as "the event and the folder's tim
 The user has ended builds and tests on the Windows PC (December 25), so these wait for the test machines:
 
 - **Linux:** the full suite at the tip. The fixes change `navigation.cpp`, `viewer_controller.cpp`, `fs_monitor.hpp` and `contracts.hpp`, so all programs that use them are affected. The most telling are `step_without_listing`, `fs_watch`, `b1_followup_opened_ui`, `meta_roles`, `thumbnail` and `navigation`. A test elsewhere that counts listings could notice the extra one after 3.2 s.
-- **Linux, against `b0658cd1`, to show that the new tests can fail.** Put the tip's test file on it, without `orderSettleMs`, which isn't there yet. By reading, these fail: `aListingThatBreaksOffIsDoneAgain`, `aFolderThatCantBeReadIsNotListedAtEveryStep`, `aChangeWithinOneTimeStepIsNotLost`, `aFolderThatHasJustChangedIsListedOnceMore`, `aFolderThatIsBeingFilledIsListedWithPauses`, `aListingThatFailedIsTriedAgain`, `aSharedListIsNotCopiedForReading`. The last three probes are expected to pass there too.
+- **Linux, against `b0658cd1`, to show that the new tests can fail.** Put the tip's test file on it, without `orderSettleMs`, which isn't there yet. By reading, these fail: `aListingThatBreaksOffIsDoneAgain`, `aFolderThatCantBeReadIsNotListedAtEveryStep`, `aChangeWithinOneTimeStepIsNotLost`, `aFolderThatHasJustChangedIsListedOnceMore`, `aFolderThatIsBeingFilledIsListedWithPauses`, `aListingThatFailedIsTriedAgain`, `aSharedListIsNotCopiedForReading`. So does `aChangeDuringAListingNeedsNoFurtherStep`; it covers the call of `noteStep()` in `checkOrder()`, but not the one in `takeFreshOrder()`, for a listing that ends during the step itself. `aFolderThatCanBeReadAgainIsNotLeftTooEarly` guards the fix itself: at the tip, it fails without the last `list()` in `stepKnown()`. The other three probes are expected to pass there too.
 - **Linux, to show that three earlier tests can fail:**
   - `aPartialOrderIsCompletedForWhoeverComesLater`, also some 20 times in a row without a change. Then in `SortKeyLease::SortKeyLease` (`src/app/metadata_keys.cpp`), `if (pass_->queued || pass_->read)` becomes `if (pass_->queued)`; the test has to fail at `complete`.
   - `aChangeBetweenTwoStepsIsNotLost`: `checkOrder()` in `src/app/viewer_controller.cpp` returns at once.
