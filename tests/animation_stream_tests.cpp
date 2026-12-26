@@ -170,7 +170,7 @@ QByteArray apng() {
 // The read of this picture doesn't return until it gets back.
 struct Stall {
     static inline std::atomic<int> at{-1}, stuck{0};
-    static inline QSemaphore back;
+    static inline QSemaphore back{0};
     explicit Stall(int number) { at = number; }
     static void before(int number) {
         int expected = number;
@@ -184,7 +184,7 @@ struct Stall {
 // What the worker does. While it is held, each picture needs a permit, and so does counting them if that is held too.
 struct Reads {
     static inline std::atomic<bool> held{false}, countHeld{false};
-    static inline QSemaphore permits;
+    static inline QSemaphore permits{0};
     static inline std::atomic<int> all{0}, now{0}, together{0}, onInterface{0}, last{-1};
     static void before(int number) {
         if (++now > 1) ++together;
@@ -265,6 +265,7 @@ private slots:
     void firstPictureComesFirst();
     void slowReaderIsWaitedFor();
     void otherPhotoInTheMiddle();
+    void closedWithAMessageUnderWay();
     void endsWhileReading();
     void stopsAtTheEndWithoutLoop();
     void cutOff();
@@ -474,11 +475,12 @@ void AnimationStreamTests::readsAheadAfterEachMove() {
         UNTIL(shows(controller, from));
         UNTIL(int(Reads::last) == (from + 7) % kPictures);
         if (from == 99) break;
-        UNTIL(int(Reads::now) == 0);
-        for (int n = from + 1; n <= from + 7; ++n) {
+        for (int n = from + 1; n < from + 7; ++n) {
             controller.nextFrame();
             QCOMPARE(controller.currentFrame(), n);
         }
+        controller.nextFrame(); // the reading of this one has only begun
+        UNTIL(shows(controller, from + 7));
     }
     // Without the loop, the first ones make room for earlier ones. With it, they are read again.
     controller.setLoop(false);
@@ -862,6 +864,21 @@ void AnimationStreamTests::otherPhotoInTheMiddle() {
         QCOMPARE(shown.entries.first().number, 0);
         QCOMPARE(shown.problem(7), QString());
     }
+}
+
+// The message about the first picture arrives when no file is open any more.
+void AnimationStreamTests::closedWithAMessageUnderWay() {
+    AnimationController controller;
+    Held held;
+    controller.load(m_files["gif"], 1);
+    Reads::permits.release(1);
+    QDeadlineTimer deadline(kDeadline); // without the event loop, so that the message waits
+    while ((AnimationTestHooks::keptBytes == 0 || Reads::now == 0) && !deadline.hasExpired()) QThread::yieldCurrentThread();
+    QVERIFY(AnimationTestHooks::keptBytes > 0 && Reads::now == 1);
+    controller.clear();
+    QSignalSpy loaded(&controller, &AnimationController::loaded), active(&controller, &AnimationController::activeChanged);
+    QCoreApplication::processEvents();
+    QVERIFY(!controller.isActive() && loaded.isEmpty() && active.isEmpty());
 }
 
 void AnimationStreamTests::endsWhileReading() {
