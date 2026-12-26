@@ -43,7 +43,7 @@ Keep the suggested answers, except for these:
 
 - **Storage:** use the entire disk, and **clear "Set up this disk as an LVM group"**. With it, Ubuntu leaves part of the disk unused.
 - **Profile:** any user name and a password of your own. You need the password in step 4.
-- **OpenSSH server:** optional. It lets you paste commands from another computer's terminal, which is easier than the VNC screen.
+- **OpenSSH server:** install it. The lead starts targeted test runs over it.
 - **Featured snaps:** none. Docker comes in the next step.
 
 At the end choose **Reboot Now**. If it asks you to remove the installation medium, press Enter.

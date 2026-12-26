@@ -26,7 +26,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: windows-gate-${{ github.ref }}
+  # Each part has a group of its own: a part that waits for a machine that is off must not hold up the other one.
+  group: windows-gate-${{ github.ref }}-${{ inputs.part || 'both' }}
   cancel-in-progress: false
 jobs:
   # Advisory fast check on a GitHub-hosted Windows VM (free for public repositories). No GPU (WARP),
@@ -235,11 +236,11 @@ jobs:
         run: |
           logs="$RUNNER_TEMP/gate-logs"; rm -rf -- "$logs"; mkdir -p "$logs"; echo "GATE_LOGS=$logs" >> "$GITHUB_ENV"
           image="glancelot-browser:ci-$GITHUB_RUN_ID"; start=$SECONDS; result=PASS
-          docker build --progress=plain -t "$image" . 2>&1 | tee "$logs/docker-gate.log" || result=FAIL
+          # Never take the build stage, tests included, from the cache of an earlier build of the same files.
+          docker build --progress=plain --no-cache-filter build -t "$image" . 2>&1 | tee "$logs/docker-gate.log" || result=FAIL
           echo "- Docker build gate at \`$GATE_SHA\`: $result ($((SECONDS - start))s)" >> "$GITHUB_STEP_SUMMARY"
           docker image rm --force "$image" > /dev/null 2>&1 || true
-          # This machine belongs to the gate alone, so its build cache is the gate's to trim.
-          docker builder prune --force --keep-storage 40GB > /dev/null 2>&1 || true
+          docker builder prune --force --reserved-space 40GB > /dev/null || echo '::warning::Could not trim the build cache'
           [ "$result" = PASS ]
       - name: Upload gate logs
         if: always() && env.GATE_LOGS != ''

@@ -8,15 +8,15 @@ Cloud sessions cannot run `scripts/build.ps1 -Test` themselves. To get a real Wi
 
 1. It checks out the pushed commit in the runner's own work folder. Nothing depends on where any other checkout of the repository lives.
 2. It installs Qt 6.8.3 (`win64_msvc2022_64`, the Dockerfile's modules and archives) once into the runner's tool cache, `<runner>\_work\_tool\glancelot-qt`. It tries `download.qt.io` first and a mirror second. aqt checks every archive's hash either way.
-3. Under the machine gate lock, it runs the full Windows gate. The `linux-gate` job runs the Docker gate on the Linux machine if the change needs it. `scripts/ci/gate_scope.py` decides, and the run's summary gives its reasons. For a release, start the workflow by hand with `-f docker=always`. If only one machine is on, start its part alone with `-f part=windows` or `-f part=linux`; a full gate needs both on the same commit. If the Docker part passed, write "Docker passed" in the `local-gate` description, because `scripts/lead-merge.ps1` looks for it ([decision](decisions/2026-12-22-docker-gate-scope.md)).
+3. Under the machine gate lock, it runs the full Windows gate. The `linux-gate` job runs the Docker gate on the Linux machine if the change needs it. `scripts/ci/gate_scope.py` decides, and the run's summary gives its reasons. For a release, start the workflow by hand with `-f docker=always`. If only one machine is on, start its part alone with `-f part=windows` or `-f part=linux`; a full gate needs both on the same commit. In the `local-gate` description write "Windows passed" and, if the Docker part ran and passed, "Docker passed", because `scripts/lead-merge.ps1` looks for both: `Windows passed <run URL>, Docker passed, run <id>` ([decision](decisions/2026-12-22-docker-gate-scope.md)).
 4. It writes a pass/fail summary and a test report, and uploads the logs, the CTest JUnit XML and the QTest result files.
 
 **Required opt-in tests.** Three tests need something the machine must offer, so they skip unless a variable is set:
 
 | Variable | Tests | Where they run |
 |---|---|---|
-| `GLANCELOT_CROSS_VOLUME_DIR`: a writable folder on another local volume than TEMP | `testOverwriteMoveCrossVolume` in `copy_move` | Always in the hosted Windows `viewer` job of `build.yml`. On this PC only if you set the variable (setup step 6) |
-| `GLANCELOT_TRASH_SMOKE=1` | `realTrashSmoke` and `realTrashLockedFileStays` in `file_operation_service` | Always in the hosted Windows `viewer` job. Off on this PC, because they use the owner's Recycle Bin. They trash only files they made, with a GUID in the name |
+| `GLANCELOT_CROSS_VOLUME_DIR`: a writable folder on another local volume than TEMP | `testOverwriteMoveCrossVolume` in `copy_move` | Always in the hosted Windows `viewer` job of `build.yml`. On this machine only if you set the variable (setup step 6) |
+| `GLANCELOT_TRASH_SMOKE=1` | `realTrashSmoke` and `realTrashLockedFileStays` in `file_operation_service` | Always in the hosted Windows `viewer` job. Off on this machine unless you set the variable. They trash only files they made, with a GUID in the name |
 
 The list is `REQUIRED_OPT_IN` in `scripts/ci/ctest_report.py`. Every run's report has a line `required opt-in tests: N ran, N skipped`, and names each test with its state:
 
@@ -25,7 +25,7 @@ The list is `REQUIRED_OPT_IN` in `scripts/ci/ctest_report.py`. Every run's repor
 
 `scripts/build.ps1 -Test -OptIn require` makes them mandatory: a variable that isn't set then fails the run too. The hosted `viewer` job works this way.
 
-**No run depends on an earlier one.** `scripts/build.ps1 -Test`, and so both jobs of this workflow, and the two viewer jobs start ctest through `scripts/ci/ctest_report.py run`:
+**No run depends on an earlier one.** `scripts/build.ps1 -Test`, and so both Windows jobs of this workflow, and the two viewer jobs start ctest through `scripts/ci/ctest_report.py run`:
 
 - TEMP, TMP and TMPDIR name a new folder `glt-<8 hex digits>` in the account's temporary folder. Only the run that created it deletes it. If a program still holds a file in it after 10 seconds, or the run is killed, the folder stays, and its path is in the log. No run deletes another run's folder; do that by hand.
 - Each test has its own settings and QML cache in `test-home/<test>` in the build directory. Every configure and every run empties them.
@@ -59,8 +59,8 @@ The JUnit XML (`ctest-junit.xml`), `LastTest.log` and the `*-results.txt` files 
 
 The repository is public, so these steps are done by hand.
 
-1. **Lock down fork workflows.** In GitHub, open the repository's *Settings → Actions → General*. Under *Approval for running fork pull request workflows from contributors*, choose **Require approval for all external contributors**. Never add a `pull_request` trigger to `windows-gate.yml`: pull-request workflows would run untrusted code on this PC.
-2. **Install the runner.** Python 3 must be on the PATH as `python`, and the runner must run under the same Windows account as local builds: another account cannot remove this account's stale lock files.
+1. **Lock down fork workflows.** In GitHub, open the repository's *Settings → Actions → General*. Under *Approval for running fork pull request workflows from contributors*, choose **Require approval for all external contributors**. Never add a `pull_request` trigger to `windows-gate.yml`: pull-request workflows would run untrusted code on this machine.
+2. **Install the runner.** The machine needs Visual Studio 2022 Build Tools with the C++ workload, Git, PowerShell 7 and Python 3 (on the PATH as `python`). It signs in by itself after a restart, because the runner starts only with a desktop session. Also, the runner must run under the same Windows account as local builds: another account cannot remove this account's stale lock files.
    1. Open *Settings → Actions → Runners → New self-hosted runner → Windows x64*.
    2. In a new empty folder, `C:\actions-runner-glancelot`, run the download, hash-check and extract commands that page shows.
    3. Configure:
@@ -115,6 +115,10 @@ gh api -X DELETE repos/dvortsis/glancelot/branches/main/protection
 
 ## Requesting a gate (agents)
 
+**If only one machine is on,** don't push a `gate/*` branch, which starts both parts. Start that machine's part on the branch itself: `gh workflow run windows-gate.yml --ref <branch> -f part=linux`.
+
+**For a branch older than the two gate machines,** merge `main` into it first. A run uses its own branch's workflow file, and an older one still names the PC's runner.
+
 1. Push the exact commit to be gated as `gate/<task>-<n>`, for example `git push origin HEAD:refs/heads/gate/stack-correction-1`.
 2. Find and follow the run: `gh run list --repo dvortsis/glancelot --workflow windows-gate.yml --branch gate/<task>-<n>`, then `gh run watch <id>`.
 3. Record in the evidence:
@@ -126,7 +130,7 @@ gh api -X DELETE repos/dvortsis/glancelot/branches/main/protection
 
 ## Local capacity and inbox (lead)
 
-Two read-mostly helpers for the lead on this PC, run from any checkout of the repository in one PowerShell 7 process.
+Two read-mostly helpers for the lead, run from any checkout of the repository in one PowerShell 7 process.
 
 **Build slots.** `scripts/build-slot.ps1` caps local builds at three at once and keeps builds and full gates apart.
 
