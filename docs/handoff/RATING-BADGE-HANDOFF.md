@@ -87,7 +87,16 @@ Viewing: 366 times the word, 79 the eye, 11 nothing; "No preview" shortened 74 t
 ```
 
   The sixth entry was the fault check below, not a test of the packet. The `glancelot` program was built in the same run, with both CMake lines.
-- Targeted Linux run on the test VM, `48127c20`: queued, no result yet.
+- Targeted Linux run on the test VM, `48127c20`, the badge test only, because nothing but that test had changed:
+
+```
+1/2 Test #100: rating_badge_ui ..................   Passed   13.69 sec
+Rating: 373 times beside the other badges, 36 under them (1 without a link), 11 without the file type, 12 nowhere
+Viewing: 462 times the word, 101 the eye, 13 nothing; "No preview" shortened 92 times
+1826 neighbours checked; the smallest photo area was 74 x 35
+```
+
+  Only one of the tested tiles is a plain photo with the rating in the second row, and the test requires at least one. If the Windows gate fails at `underPlain > 0`, the likely cause is a slightly different text width there, not the badge.
 
 ### Windows, before the review
 
@@ -156,7 +165,13 @@ The two that were not caught led to two more checks in `48127c20`:
 - **Under them only for links:** no window in the test put a plain photo's rating in the second row. A window of 540 x 440 was added for that, and the test now counts such tiles.
 - **A mouse area on the badge:** clicks still select the photo with it, probably because the grid's own click area takes them first. The test now also checks that the badge has no mouse area.
 
-Those two and F-1 were run again on `48127c20`: queued, no result yet.
+Those two and F-1 were run again on `48127c20`. All three were caught, so no fault in this list gets past the tests any more:
+
+| Fault | Failure |
+|---|---|
+| F-1 the old rule | tile 1 of size 1, window 540 x 360, text 175 %: the badge is shown |
+| N-1 under them only for links | tile 0 of size 1, window 540 x 440, text 200 %: the file type is hidden |
+| N-1 a mouse area on the badge | a part of the badge is a `QQuickMouseArea` |
 
 ### Fail-before evidence at `4e39b68d`
 
