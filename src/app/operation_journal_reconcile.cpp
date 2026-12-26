@@ -592,7 +592,7 @@ bool ownName(const QString& name) {
 namespace {
 // `own`: the first item whose own name can't be looked at now.
 HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop_token& cancel, const Core::Preimages* listed, std::optional<HeldName>& own) {
-    QSet<QString> reached;              // folders that can be read: one look for each is enough
+    QSet<std::pair<QString, quint64>> reached;      // folders that can be read, on which volume: one look for each is enough
     HeldNames names;
     const QString record = core.operationPath(id);
     if (scan.health == Health::Unreadable) { names.unreadable = true; return names; }
@@ -600,15 +600,16 @@ HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop
         if (cancel.stop_requested()) return;
         // Without the volume's number a folder that is gone looks the same as a drive that is.
         if (sure && !own && !names.away) {
-            const auto away = [&](const QString& path, const auto& ask) {
-                const QString in = folderOf(path);
+            const auto away = [&](const QString& path, quint64 volume, const auto& ask) {
+                const std::pair in{folderOf(path), volume};
                 if (path.isEmpty() || reached.contains(in)) return false;
                 if (ask() != Seen::Unreachable) { reached.insert(in); return false; }
                 own = HeldName{intent.index, intent.source.path, path, false, true};
                 return true;
             };
             const quint64 from = intent.source.identity.volume;
-            if (!from || !away(intent.source.path, [&] { return look(intent.source.path, from).seen; })) if (folder) away(intent.target, [&] { return lookIn(intent.target, folder).seen; });
+            const bool gone = from && away(intent.source.path, from, [&] { return look(intent.source.path, from).seen; });
+            if (!gone && folder) away(intent.target, folder, [&] { return lookIn(intent.target, folder).seen; });
         }
         const TargetSnapshot& original = intent.overwritten ? *intent.overwritten : intent.source;
         for (const QString& path : {intent.backupPath, intent.replacedPath}) {

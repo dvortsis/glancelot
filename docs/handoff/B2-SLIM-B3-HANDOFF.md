@@ -4,10 +4,19 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 
 | | |
 | --- | --- |
-| Branch, PR | `claude/b2-slim-b3`, PR 125, base `claude/b2-slim-b2` |
-| Exact base | `000f8870`, the tip of `claude/b2-slim-b2` |
-| To see only this part | `git diff 000f8870 HEAD` |
-| Code tip | `c00984dd`; the commits after it change documents only |
+| Branch, PR | `claude/b2-slim-b3`, PR 125 |
+| Exact base | `fafb106d`, the tip of `claude/copy-durable` (PR 126), merged in as `91cc214b` without conflicts |
+| To see only this part | `git diff fafb106d HEAD` |
+| Reviewed before | `docs/verification/B2-SLIM-B3-REVIEW.md` on `claude/review-b2-slim-b3`: CHANGES REQUIRED. "Second round" below answers it |
+| State | **The second round was never compiled or run.** It was written after local builds stopped; see "Unverified" |
+
+## Second round
+
+| Commit | What |
+| --- | --- |
+| `4fed69a8` | The list never leaves out anything that may be about a lost file, and open items come first. Finished copies are cut and counted. A drive that is away has its own row and mark. Discard is refused while it is away. Actions name the operation, item, path and state, and answer "changed" when one no longer fits. "Don't show again". Waiting looks are joined into one |
+| `7235d0d0` | The engine: one `listing` of the journal's folder serves a whole look, the last scan of a record is used again, `items` can leave out what has a clear result. No format change. Discard and the other actions read everything anew |
+| the commit after it | The service remembers what it found for each operation. An action looks again only at its own; marking something as seen looks at nothing. "notTrashed" when a drive has no trash. The remaining tests of point 10, contract, decision file |
 
 ## What changed
 
@@ -15,8 +24,8 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 
 - **`install()` and `check()` are separate.** Installing reads and writes nothing, so recording can be on before any file service runs. The journal is opened by the worker that needs it first, and tried again when that failed. The check can wait on a slow drive, so it runs after the first picture; in safe mode only when the user asks.
 - **It says what happened once, and what is still open until the user has seen it** (`announcementShown`). That is kept in `journal/announced.txt`.
-- **`kept` lists what is still there:** held files, copies without a name, kept copies of earlier content, and records that can't be read or whose drive is away. `unclear` lists operations whose result nobody can tell and of which no file is found now.
-- **Actions:** Put back, Move to Trash, Save a copy, Discard with its second confirmation for what can't be read. One at a time. The lists are up to date when the answer comes.
+- **`kept` lists what is still there:** first everything that may be about a lost file (held files, copies without a name, open copies, records that can't be read or whose drive is away), all of it up to 10,000; then copies of finished writes, as far as 500 rows leave room. What isn't listed is counted, each kind by itself. `unclear` lists operations whose result nobody can tell and of which no file is found now.
+- **Actions:** Put back, Move to Trash, Save a copy, Don't show again, and Discard with its second confirmation for what can't be read. One at a time. The lists are up to date when the answer comes.
 - **Only codes and names come out of it.** The interface text belongs to (b), where it can be translated.
 - `operation_journal_reconcile.cpp`: one static expression is never destroyed, because a check that hangs can outlive the window.
 
@@ -37,7 +46,15 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | Announced once, or until it was seen | `anInterruptedOperationIsAnnouncedOnce`, `anUnclearResultIsAnnouncedUntilItWasShown`, `whatIsKeptIsAnnouncedUntilItWasShown`, `aFileThatWasPutBackIsNamed` |
 | A renamed folder, or a file that the user named or moved by hand | `aCopyWithoutAName`, `aHeldFileThatWasMovedByHand` |
 | A finished operation isn't called unclear | `aLeftoverThatIsGoneIsNotUnclear` |
-| More files than the list takes | `aLongListIsCut`; it reaches the engine's limit of 256, not the 500 rows |
+| More things than the list takes; the open one comes first | `aLongListOfFilesIsNotCut`, `openItemsComeFirst` |
+| More interrupted operations than the report names | `moreOperationsThanTheReportNames` |
+| A drive that is away with an open result; seen once | `anOpenResultOnADriveThatIsAway`, `whatWasSeenStaysSeen` |
+| A row that no longer fits | `anActionOnlyDoesWhatTheRowSaid` |
+| Another window has the record | `aRecordThatIsInUseStaysInTheList` |
+| A drive without a trash | `aDriveWithoutATrash` |
+| One worker, joined looks, an action looks only at its own operation | `oneThingAfterTheOther`, `manyLooksAreOne`, `anActionLooksOnlyAtItsOwnOperation` |
+| One open item behind 299 finished ones | `theOpenItemIsFound` |
+| The engine: only open items; an operation that starts or ends after the listing was taken | `onlyOpenItemsCanBeAskedFor`, `aSharedListingIsOnlyForLooking` |
 
 ## Decisions taken
 
@@ -46,7 +63,11 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 3. **No button to clear all unclear results.** A renamed folder looks exactly like a deleted one, and the record may hold the only name to look for. Discard works one by one.
 4. **The worker is left behind after a second** when it hangs at closing, like the one for transfers. Alternative: wait, which could keep the window open for as long as a dead network share takes.
 5. **The viewer doesn't compile the files yet.** (b) adds them to `cmake/ViewerSources.cmake` together with their first use.
-6. **Long lists are cut:** the engine names at most 256 files for each operation, the service at most 500 rows. `more` says that there are others. A folder operation that left more than that is put right in several rounds.
+6. **Only finished copies are cut** (500 rows). Open things have a limit of 10,000 that only bounds memory, and what is beyond it is counted.
+7. **A drive that is away has its own mark.** With the file's own mark, a file seen only as "away" would never be announced once its drive is back.
+8. **The service remembers its last look for each operation,** instead of the engine. A new look is made when the record's revision changed, for the operation that was acted on, and for all of them by `check()` and `refresh()`. So a file that somebody moves by hand shows after `refresh()`, not after an action on something else. Every action checks its own file again before it does anything.
+9. **The scan of a record is used again** when its size and time are the same, for looking only.
+10. **An unclear row looks at no more than 16 pages of open items** for one with a hidden name.
 
 ## For (b): the window, the command, and switching it on
 
@@ -58,26 +79,22 @@ DIALOG-FRAME (PR 103) isn't on `main` yet. It changes `ui/UiDialog.qml`, so the 
    - The view calls `refresh()` when it opens and after each batch. It lists `unclear` separately from `kept`.
    - It opens by itself, with one sentence that says why, when the journal is full.
 
-**COPY-DURABLE has to land before `install()`,** see below.
+**COPY-DURABLE (PR 126) has to land before `install()`.**
 
 Before that last line, every test that starts the real program needs its own settings folder, or it would write to the user's journal.
 
-## For COPY-DURABLE
+## Tests that start the real program
 
-- **Where:** in `CopyMoveService::processItem`, in the branch that doesn't replace a file, `synced` is computed after `setFileTime` and before `place`. Today only a move flushes there. A plain copy must flush there too, before its Done is recorded. Otherwise the record of a copy can survive a power cut that its content doesn't. `keepCopy` needs the same for a plain copy that may be the only one left.
-- **Why before `install()`:** without a journal nothing claims that the copy is done. With one, a record would.
-- **Cost, with a journal, on this PC while other work ran:**
+For (b2). The settings folder is `GLANCELOT_CONFIG_DIR`, or the system's own place without it.
 
-| | Now | Flushed | Difference per file |
-| --- | --- | --- | --- |
-| 60 KB, median of 8 paired rounds | 2.06 ms | 3.65 ms | about 1.6 ms, 1.8 times |
-| 8 MB, range of the first 5 rounds | 8.7 to 11.1 ms | 13.7 to 25 ms | about 5 to 14 ms |
-
-The last three 8 MB rounds were disturbed (44 to 89 ms) and are left out. Writing 64 files first and flushing them together wasn't clearly cheaper in a separate test (60 KB: 4.1 to 5.5 ms against 4.7 to 6.4 ms), so flushing each file is enough.
+- **Have a folder of their own:** `diagnostics_tests` (one case leaves it empty on purpose, with the home folder redirected), `theme_contrast_tests`, `own_plugins_tests`, `scripts/verify-recovery.py`, `scripts/verify-window-resume.py`, `scripts/verify-folder-grid.py`, `scripts/test-app.ps1`, `tests/topbar_native_check.ps1`.
+- **Never reach the journal:** `build_info_ui_tests` and the Dockerfile run only `--version`; `build_hardening` only reads the file.
+- **Runs in a container:** `docker/start.py`.
+- **Still to check:** programs that `acceptance_tests` and the window slot tests start.
 
 ## Fail-before evidence
 
-One place changed at a time, rebuilt, the whole of `restart_report_tests` run, the source restored. The unchanged run passes. V1, V3, V12, V14, V20, V22 and W1 ran on the code tip; the others ran on `9a1c2f72`, before the last two fixes.
+**First round.** One place changed at a time, rebuilt, the whole of `restart_report_tests` run, the source restored. The unchanged run passes. V1, V3, V12, V14, V20, V22 and W1 ran on the code tip; the others ran on `9a1c2f72`, before the last two fixes.
 
 | Change | Tests that failed |
 | --- | --- |
@@ -97,7 +114,7 @@ One place changed at a time, rebuilt, the whole of `restart_report_tests` run, t
 | V14: A record that wasn't checked is called unclear | `aRecordThatWasNotCheckedIsNotUnclear` |
 | V15: No row for a drive that is away | `aKeptFileOnADriveThatIsAway` |
 | V16: A changed file can be put back | `aHeldFileThatWasChangedIsNotPutBack`, `whatIsKeptIsAnnouncedUntilItWasShown` |
-| V17: The list doesn't say that it was cut | `aLongListIsCut` |
+| V17: The list doesn't say that it was cut | `aLongListIsCut`, since replaced by `aLongListOfFilesIsNotCut` |
 | V18: A folder that failed isn't tried again | `aFolderThatCannotBeUsed` and 18 more, because the change remembers the failure for the whole program |
 | V19: A copy without a name can go to the trash | `aCopyWithoutAName` |
 | V20: A file that was put back isn't listed | `aFileThatWasPutBackIsNamed` |
@@ -107,29 +124,52 @@ One place changed at a time, rebuilt, the whole of `restart_report_tests` run, t
 
 Two tests found faults in the first version of this part, and failed until they were fixed: `aHeldFileThatWasMovedByHand` (no name for a file that couldn't be moved back) and `aLeftoverThatIsGoneIsNotUnclear`.
 
+**Second round: none yet.** To run on the test machine, each with the test that should fail:
+
+| Change | Test that should fail |
+| --- | --- |
+| X1: The list of open things stops at the engine's default of 256 | `aLongListOfFilesIsNotCut` |
+| X2: Finished copies come before open ones | `openItemsComeFirst` |
+| X3: "Away" uses the file's own mark | `aKeptFileOnADriveThatIsAway` |
+| X4: Discard with the second answer goes ahead while a drive is away | `discardRemovesWhatNothingElseCan(drive gone)`, `aKeptFileOnADriveThatIsAway` |
+| X5: An action doesn't compare the row | `anActionOnlyDoesWhatTheRowSaid` |
+| X6: "Don't show again" doesn't look for the row | `anOpenResultOnADriveThatIsAway` |
+| X7: No limit for finished copies; no limit for operations | `openItemsComeFirst`; `moreOperationsThanTheReportNames` |
+| X8: Closing waits 10 seconds instead of one | `closingDoesNotWaitForADriveThatHangs` |
+| X9: Wrong number of copies; "busy" row missing; `unreachable` always 0 | `openItemsComeFirst`; `aRecordThatIsInUseStaysInTheList`; `anOpenResultOnADriveThatIsAway` |
+| X10: Two workers | `oneThingAfterTheOther` |
+| X11: An action looks at everything again | `anActionLooksOnlyAtItsOwnOperation` |
+| X12: `openOnly` is ignored, or only filters the first page | `onlyOpenItemsCanBeAskedFor` |
+| X13: Discard uses the last listing | none by itself: what decides is the held file, which it always looks for. `aSharedListingIsOnlyForLooking` covers the result |
+| X14: A failed trash says "unwritable" | `aDriveWithoutATrash` |
+
 ## Grant check
 
-`git diff --name-only 000f8870 HEAD`:
+`git diff --name-only fafb106d HEAD`:
 
 ```
 cmake/OperationJournalTests.cmake
 docs/contracts/OPERATION-JOURNAL.md
 docs/decisions/2026-12-21-b2-slim.md
 docs/handoff/B2-SLIM-B3-HANDOFF.md
+include/glancelot/operation_journal.hpp
+src/app/operation_journal.cpp
+src/app/operation_journal_internal.hpp
 src/app/operation_journal_reconcile.cpp
 src/app/restart_report.cpp
 src/app/restart_report.hpp
+tests/operation_journal_tests.cpp
 tests/path_writes_tests.cpp
 tests/restart_report_tests.cpp
 ```
 
-- `tests/restart_report_tests.cpp` isn't in the row. It is a program of its own, because `operation_journal_service_tests` already takes a minute and this one takes seconds.
-- `src/app/operation_journal_reconcile.cpp` is one line, see above. `tests/path_writes_tests.cpp` needs an entry for the new file. The contract and the decision file have the wording for decision 1.
-- `cmake/OperationJournalTests.cmake` is the packet's own.
+- `include/glancelot/operation_journal.hpp`: `StillHeld`, `KeptCopy::open`, `listing`, `openOnly`, granted by the lead for this PR.
+- `tests/restart_report_tests.cpp` isn't in the row. It is a program of its own, because `operation_journal_service_tests` already takes a minute and this one takes seconds. `tests/path_writes_tests.cpp` needs an entry for the new file.
+- The contract and the decision file have the wording for the lead's decisions. `cmake/OperationJournalTests.cmake` is the packet's own.
 
 ## Test output
 
-Windows, Release, offscreen. First on the code tip, then the other services on `24732c0b` with one more change in the report service, which none of them compiles:
+**First round only.** Windows, Release, offscreen. First on the code tip, then the other services on `24732c0b` with one more change in the report service, which none of them compiles:
 
 ```
 1/2 Test #40: restart_report ...................   Passed    6.05 sec
@@ -152,12 +192,17 @@ Totals: 29 passed, 0 failed, 0 skipped, 0 blacklisted, 5975ms
 
 ## Unverified
 
-- **The limit of 500 rows** has no test of its own.
-- **Linux:** nothing of this part was compiled or run there. The hosted run is the first.
-- **The full suite** wasn't run here. The viewer's sources didn't change except for that one line in the engine, which the viewer doesn't compile yet.
+- **The whole second round:** not compiled, not run, on any system.
+- **Needed on Linux:** `restart_report`, `operation_journal`, `operation_journal_service`, `copy_move`, `mutation`, `path_writes`, then the changes X1 to X14.
+- **Needed on Windows,** when its test machine is ready: the same tests. `folderThatCannotBeListedCountsAsAway` and the read-only marks behave differently there.
+- **Speed.** Target on a normal PC: the first check under 2 seconds, for one move of 20,000 files and for 500 unclear operations. Not measured. Before this round every operation read the whole journal folder twice and its record up to three times; now a look reads the folder once and each record once.
 - **A real drive that is unplugged or hangs:** the tests simulate both.
-- **What the first check costs at start-up** isn't measured, because nothing calls it yet. (b2) has to measure it with a full journal.
+
+## Known and left
+
+- A drive that hangs blocks every action, also for files on other drives, until it answers or the window closes. (b2) needs a sentence for that.
+- Two windows that write `announced.txt` at the same time: the last one wins, and the other's entries are announced once more.
 
 ## Open questions for the lead
 
-None.
+What to do when the journal is full of records whose drive never comes back. Sent by message.

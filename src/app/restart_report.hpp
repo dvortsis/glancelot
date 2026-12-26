@@ -21,13 +21,14 @@ struct TrashBackend;
 //
 // announced(report) comes only from check(), and only for something new. Call announcementShown() once the person has it in front of them.
 // Until then the next start announces again what is still open: a file that is kept, a damaged record, an operation whose result is
-// unclear, also because its drive isn't connected. What was seen once isn't announced again when its drive goes and comes back. What the check could settle, an operation with a clear result or a file that it put back, is announced once in any case.
-// Later, what is still kept can always be looked at in `kept`. report:
+// unclear, also because its drive isn't connected. What was seen once isn't announced again when its drive goes and comes back. What the
+// check could settle, an operation with a clear result or a file that it put back, is announced once in any case. Later, what is still kept can always be looked at in `kept`. report:
 //   operations            [{kind, folder, done, failed, notStarted, unknown, unreachable, unknownPaths [..]}], at most kMaxOperations.
 //                         Only `done` above zero: everything went through, and only the end of the operation wasn't recorded
 //   operationsNotListed
 //   restored              [{name, path}], at most kMaxRows
-//   kept                  how many things are kept now
+//   kept                  how many things are kept now that may be about a lost file, whether listed or not
+//   versions              how many earlier versions of files whose change went through
 //   kind is "trash", "copy", "move", "rename", "folder" or "sidecar"; empty when the record no longer says
 //
 // kept: what is still kept now, one row each. First everything that may be about a lost file, all of it up to kMaxKept; then, as far as
@@ -60,7 +61,8 @@ class RestartReport : public QObject {
     Q_PROPERTY(int versionsNotListed READ versionsNotListed NOTIFY keptChanged)
     // Interrupted operations whose result stayed unclear and of which nothing is found now. Their records take up room, and only a person
     // can let go of them, with discard: a file they name may only have moved, with its folder. Rows of type "unclear": operation, kind,
-    // name, seen and original as above, and path, the name such a file had, empty when there was none. state is "later" when the check couldn't settle it yet.
+    // name, seen and original as above, and path, the name such a file had, empty when there was none.
+    // state is "later" when the check couldn't settle it yet.
     Q_PROPERTY(QVariantList unclear READ unclear NOTIFY keptChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 public:
@@ -88,6 +90,7 @@ public:
     // result: action, ok, code ("ok", "busy", "unwritable", "conflict", "damaged", "full", "cancelled", "unavailable", or a closer word below), detail.
     // `kept` is up to date when it comes.
     // `path` and `state` are the row's. When they no longer fit, nothing is done and the code is "changed".
+    // Move to Trash answers "notTrashed" when the file stays where it is, for example because its drive has no trash.
     Q_INVOKABLE quint64 putBack(const QString& operation, int index, const QString& path, const QString& state);
     Q_INVOKABLE quint64 moveToTrash(const QString& operation, int index, const QString& path, const QString& state);
     // Marks a row (by its `mark`) as seen, and nothing else: it stays in the list, and its record stays too. For a drive that isn't

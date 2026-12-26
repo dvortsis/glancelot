@@ -638,7 +638,8 @@ private slots:
         QElapsedTimer closing;
         closing.start();
         r.reset();
-        QVERIFY2(closing.elapsed() < 20000, qPrintable(QString::number(closing.elapsed())));
+        QVERIFY2(closing.elapsed() < 8000,                                  // a second is meant; the rest is for a busy machine
+                 qPrintable(QString::number(closing.elapsed())));
         journal::detail::setHookForTesting({});
         gate->go.release(1000);
         QVERIFY(gate->gone.tryAcquire(1, 30000));                           // it still finds all it uses
@@ -683,6 +684,115 @@ private slots:
         r.service.refresh();
         QVERIFY(r.idle());
         QCOMPARE(left, 0);
+    }
+    void oneThingAfterTheOther() {
+        Rig rig;
+        rig.held("a.jpg");
+        rig.held("other.jpg");
+        QSemaphore reached, go;
+        QMutex mutex;
+        QSet<Qt::HANDLE> threads;
+        Report r(rig);
+        const auto open = qScopeGuard([&] { go.release(1000); });           // before `r` goes
+        journal::detail::setHookForTesting([&](Point point, const QString&) {
+            if (point != Point::Look) return false;
+            { const QMutexLocker lock(&mutex); threads.insert(QThread::currentThreadId()); }
+            reached.release();
+            go.tryAcquire(1, 60000);
+            return false;
+        });
+        r.service.check();
+        QVERIFY(reached.tryAcquire(1, 30000));
+        r.service.refresh();
+        QVERIFY(r.service.discard("1", false) != 0);                        // a second worker would start here
+        go.release(1000);
+        QVERIFY(r.idle());
+        const QMutexLocker lock(&mutex);
+        QCOMPARE(threads.size(), 1);
+    }
+    void anActionLooksOnlyAtItsOwnOperation() {
+        Rig rig;
+        rig.held("a.jpg");
+        rig.held("other.jpg");
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.service.kept().size(), 2);
+        QVariantMap mine;
+        for (const QVariant& each : r.service.kept()) if (each.toMap()["name"] == "a.jpg") mine = each.toMap();
+        QStringList looked;                                                 // written by the worker, read when it is idle
+        journal::detail::setHookForTesting([&looked](Point point, const QString& path) { if (point == Point::Look) looked << QFileInfo(path).fileName(); return false; });
+        QCOMPARE(r.answer(r.trashIt(mine))["ok"].toBool(), true);
+        QVERIFY(r.idle());
+        QVERIFY(looked.contains("a.jpg"));
+        QVERIFY2(!looked.contains("other.jpg"), qPrintable(looked.join(' ')));
+        QCOMPARE(r.only()["name"].toString(), "other.jpg");                 // still listed
+        r.service.announcementShown();
+        QVERIFY(r.idle());
+        QVERIFY(!looked.contains("other.jpg"));
+        QCOMPARE(r.only()["seen"].toBool(), true);
+        QVERIFY(QFile::remove(rig.file("other.jpg")));
+        QVERIFY(r.refresh());                                               // this one looks at everything
+        QVERIFY(looked.contains("other.jpg"));
+        QCOMPARE(r.only()["state"].toString(), "free");
+    }
+    void moreOperationsThanTheReportNames() {
+        constexpr int kMore = 3;
+        Rig rig;
+        for (int n = 0; n < RestartReport::kMaxOperations + kMore; ++n) {
+            const QString name = QStringLiteral("%1.jpg").arg(n);
+            writeBytes(rig.file(name), "a photo");
+            rig.interrupt(rig.intent(Kind::Move, name, "new " + name));
+        }
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap report = r.announced.value(0).value(0).toMap();
+        QCOMPARE(report["operations"].toList().size(), RestartReport::kMaxOperations);
+        QCOMPARE(report["operationsNotListed"].toInt(), kMore);
+    }
+    // One open item far behind many finished ones.
+    void theOpenItemIsFound() {
+        constexpr int kItems = 300;
+        Rig rig;
+        {
+            const auto journal = OperationJournal::open(rig.journalDir(), nullptr);
+            OperationHeader header;
+            header.kind = Kind::Move; header.itemCount = kItems; header.totalPathBytes = kItems * 500;
+            const auto operation = journal->begin(header, nullptr);
+            QVERIFY(operation);
+            for (int from = 0; from < kItems; from += int(kMaxIntentBatch)) {
+                std::vector<ItemIntent> batch;
+                std::vector<ItemOutcome> outcomes;
+                for (int n = from; n < (std::min)(kItems, from + int(kMaxIntentBatch)); ++n) {
+                    const QString name = QStringLiteral("%1.jpg").arg(n);
+                    writeBytes(rig.file(name), "a photo");
+                    batch.push_back(rig.intent(Kind::Move, name, "new " + name));
+                    batch.back().index = quint32(n);
+                    if (n + 1 < kItems) outcomes.push_back(ItemOutcome{quint32(n), Outcome::Done});
+                }
+                QCOMPARE(operation->recordIntents(batch).code, Code::Ok);
+                QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
+            }
+            QVERIFY(QFile::remove(rig.file("299.jpg")));
+        }
+        Report r(rig);
+        QVERIFY(r.check());
+        QCOMPARE(r.service.unclear().size(), 1);
+        QCOMPARE(r.service.unclear().at(0).toMap()["name"].toString(), "299.jpg");
+        const QVariantMap one = r.announced.value(0).value(0).toMap()["operations"].toList().value(0).toMap();
+        QCOMPARE(one["unknownPaths"].toStringList(), QStringList{QDir::toNativeSeparators(rig.file("299.jpg"))});
+        QCOMPARE(one["done"].toInt(), kItems - 1);
+        QCOMPARE(one["folder"].toString(), QDir::toNativeSeparators(QDir::cleanPath(rig.temp.filePath("photos"))));
+    }
+    void aDriveWithoutATrash() {
+        Rig rig;
+        const QString held = rig.held("a.jpg");
+        Report r(rig);
+        QVERIFY(r.check());
+        QVERIFY(QDir().rmdir(rig.temp.filePath("bin")));                    // the fake can't take the file then
+        const QVariantMap result = r.answer(r.trashIt(r.only()));
+        QCOMPARE(result["code"].toString(), "notTrashed");
+        QCOMPARE(bytesOf(held), QByteArray("the photo a.jpg"));
+        QCOMPARE(r.only()["canTrash"].toBool(), true);
     }
     void manyLooksAreOne() {
         Rig rig;

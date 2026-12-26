@@ -2607,7 +2607,7 @@ void OperationJournalTests::damagedNameIsNoKeptFile() {
     QVERIFY(lists(*journal, id.value));
 }
 
-// It can't be searched, like a folder on a drive that is away. The user is asked, and may accept that.
+// Its files can be asked for by name, but not searched. The user is asked, and may accept that.
 void OperationJournalTests::folderThatCannotBeListedCountsAsAway() {
     Rig rig;
     const auto journal = rig.open();
@@ -2628,7 +2628,7 @@ void OperationJournalTests::folderThatCannotBeListedCountsAsAway() {
     auto undo = qScopeGuard([&] { restore(); });
     if (!entriesIn(rig.media()).isEmpty()) QSKIP("This user can list every folder.");
     QCOMPARE(journal->discard(id).code, Code::Corrupt);
-    QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable).code, Code::Ok);
+    QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable).code, Code::Ok);     // every name in it was looked for
     undo.dismiss();
     QVERIFY(restore());
     QCOMPARE(bytesOf(lost), QByteArray("x"));
@@ -2803,7 +2803,13 @@ void OperationJournalTests::discardRemovesWhatNothingElseCan() {
         if (offline) QVERIFY(found.size() == 1 && found[0].backupPath == rig.file(".~gb0000000b.tmp") && found[0].message.contains("can't be read right now"));
         QCOMPARE(journal->keptCopies(id).size(), 1u);
         QVERIFY(lists(*journal, id.value));
-        QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable).code, Code::Ok);
+        QCOMPARE(journal->discard(id, OperationJournal::DiscardConsent::AcceptUnreadable).code, offline ? Code::Unwritable : Code::Ok);
+    }
+    if (offline) {                                                                // no answer helps while it is away
+        QVERIFY(lists(*journal, id.value));
+        QCOMPARE(journal->keptCopies(id).size(), 1u);
+        detail::setHookForTesting({});
+        QCOMPARE(journal->discard(id).code, Code::Ok);
     }
     QVERIFY(journal->list().empty());
     QCOMPARE(entriesIn(rig.journalDir()).filter(detail::hex(id.value)), QStringList{});
