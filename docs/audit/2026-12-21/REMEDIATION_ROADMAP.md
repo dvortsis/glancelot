@@ -30,6 +30,8 @@ Effort uses the same relative points (S=1, M=2, L=3, XL=5), not dates. Points ar
 
 **Added on Dec 22 (visual audit, complete):** eight 1.0 rows. TAB-FILE-NAME joins Wave 1, DIALOG-FRAME Wave 2, and GRID-HEADER-STATES, COMMAND-LIST-ENTER, FOLDER-PANEL-OVERLAY, SETTINGS-SEARCH-FEEDBACK, CONTRAST-AFTER-E6 and CHEATSHEET-LABELS join Wave 4 and its exit. Nine polish rows are 1.1. All of them repair features already in the app. Their edges are in the queue's `depends`, which is authoritative where the list under "Critical path" is older. The "Order with the visual rows" table replaces the hot-file order for the files it names.
 
+**Changed on Dec 25 (user decision, [2026-12-25-scope-and-build-rules.md](../../decisions/2026-12-25-scope-and-build-rules.md)):** B8B, TAB-STRIP-REST, SETTINGS-SEARCH-FEEDBACK and LARGE-PHOTO-MEMORY are 1.1. B8B and SETTINGS-SEARCH-FEEDBACK leave Wave 4, its exit and the dependencies of F7.
+
 **Still open with the lead:** four small riders (lookahead on its own thread pool in E1B; a deadline for a stalled metadata read in META-01-FULL; the empty-folder state in E4; the rename dialog's file-or-folder guess in B1-FOLLOWUP); a Dependabot configuration for actions and the single-identity question (F-122); whether TAB-LIST-EXTRACT is 1.0: PR 27's review advises, and adding it to 1.0 needs the user's approval.
 
 ## Decision gate 0: user decisions
@@ -121,7 +123,7 @@ Integration order: batches by file overlap, two to four PRs per gate.
 | Data safety → culling (critical path) | **B2-SLIM-A** (starts now) → **B2-SLIM-B** (after B1-FOLLOWUP) → **C1B** → **C2**. **C1A** runs beside them from DEP-01-DECISION. FILE-SAFETY-02 behind B1-FOLLOWUP | 12 (B2-slim 4 by its decision's estimate, not 3), plus FILE-SAFETY-02 about 3 (estimate), plus about 2 for C2 if U-2 keeps clauses 1 and 2 |
 | Compare and colour | C3 (needs E1, E1B **and D1A**); D4 (needs D2 and U-7) | 8 |
 | View quality | **VIEW-05-07**: experiment now, no D1 dependency → D3 (needs E1) | 5 |
-| System and workspace | B8A, B8B (both after SAFETY-02; B8B with the security acceptance); E4 (after D2); E6-PART2; E5-REQ; META-01-FULL (after SAFETY-02 and D2); CLIPBOARD-FIX (U-8); B3-FOLLOWUPS; OPEN-FILTER-STRINGS; FMT-ICO; TAB-LIST-EXTRACT only if PR 27's review makes it 1.0 | 13, plus about 1 for OPEN-FILTER-STRINGS |
+| System and workspace | B8A (after SAFETY-02); E4 (after D2); E6-PART2; E5-REQ; META-01-FULL (after SAFETY-02 and D2); CLIPBOARD-FIX (U-8); B3-FOLLOWUPS; OPEN-FILTER-STRINGS; FMT-ICO; TAB-LIST-EXTRACT only if PR 27's review makes it 1.0 | 13 (counted with B8B, now 1.1), plus about 1 for OPEN-FILTER-STRINGS |
 
 C1 is two packets. C1A is the engine to bytes, as a library with no worker entry; C1B adds the worker modes and the journaled write after D1A, because [`docs/DEP-DECISIONS.md`](../../DEP-DECISIONS.md) runs both the reader and the rewriter in a worker mode. C2 installs the rating overlay, because A2 adds the function it installs into.
 
@@ -136,11 +138,11 @@ The order is for the edit to the file. A packet starts on its own files and take
 | `src/app/viewer_controller.{cpp,hpp}` | EN-12 → FAILED-OPEN-CLEAR → INFO-PANE-FIX → B9 and E1 (PRs 27, 26) → D1A (decode region) → D1B → D2 (one property) → C3 (pane decode path) | E1B touches admission only. One member and one forwarder each for B2-SLIM-B, C1B, C2, E4, B8A, OPEN-FILTER-STRINGS |
 | `src/app/copy_move_service.cpp` | B1 with F-111 → B1-FOLLOWUP → FILE-SAFETY-02 part (a) → B2-SLIM-B → CLIPBOARD-FIX | FILE-SAFETY-02 yields the slot if B2-SLIM-B is ready first |
 | `src/render/image_canvas.cpp` | VIEW-05-07 → D3 → D4 → C3 | D3 and D4 feed F5B and the user's runbooks; D3 is unblocked first (it needs only PR 26) and C3 last |
-| `src/app/command_registry.cpp` | Per-task blocks: VIEW-05-07, C2, C3, B8B, CLIPBOARD-FIX | LEAD-ANCHORS adds the empty marked blocks once, so no two packets touch adjacent lines |
+| `src/app/command_registry.cpp` | Per-task blocks: VIEW-05-07, C2, C3, CLIPBOARD-FIX; B8B in 1.1 | LEAD-ANCHORS adds the empty marked blocks once, so no two packets touch adjacent lines |
 | Root `CMakeLists.txt` | One `include(cmake/<Feature>Tests.cmake OPTIONAL)` line per planned test file | LEAD-ANCHORS adds them all, in alphabetical order. Packets opened afterwards do not edit the file |
 | `src/worker/main.cpp` | D1A → D1B → C1B (one mode-dispatch block) | C1B may go before D1B if D1B has not opened |
 | `app/main.cpp` | SAFETY-02 (engine set-up) → DIAG (two lines) → B8A (owner for the rest of the wave) | — |
-| `ui/SettingsDialog.qml`, `ui/MetadataHud.qml` | One registration line each for D2, B8B, E5-REQ; HUD rows: D2, then F3's action row, then META-01-FULL's entry point | — |
+| `ui/SettingsDialog.qml`, `ui/MetadataHud.qml` | One registration line each for D2 and E5-REQ, and for B8B in 1.1; HUD rows: D2, then F3's action row, then META-01-FULL's entry point | — |
 
 ### Order with the visual rows (December 22)
 
@@ -148,8 +150,8 @@ The order is for the edit to the file. A packet starts on its own files and take
 | --- | --- |
 | `ui/Main.qml` | SAFETY-02 → FAILED-OPEN-CLEAR (now also the status pill and the notice call) → INFO-PANE-FIX (now also the Info button and the docked pane's anchor) → TAB-FILE-NAME (title and tab strip) → B1 (PR 16) → B1-FOLLOWUP (now also the destructive rows of the canvas and grid menus) → OPEN-FILTER-STRINGS → E4. FOLDER-PANEL-OVERLAY (the panel's dock rule) and COMMAND-LIST-ENTER (the match helper) edit regions no other row holds and take any free slot. E6-PART2 adds the view switch's focus policy with its other layout edits. |
 | `ui/PhotoGrid.qml` | A1 (PR 7, then 12) → E6 (PR 25) → B1-FOLLOWUP (the right-click target, one handler) → B3-FOLLOWUPS and OPEN-FILTER-STRINGS (two strings) → A1-DRIFT-FIX if it exists → GRID-HEADER-STATES (header and folder states) → CONTRAST-AFTER-E6 (the filter pin, one line) → RATING-BADGE → CLIPBOARD-FIX |
-| `ui/UiDialog.qml and the dialog files (DeleteFlow, RenameFlow, TransferFlow, ExportDialog, MonitorSettings, the alias dialog in FolderTree)` | SAFETY-02 → E6 (PR 25, UiDialog.qml only) → B1 (PR 16: DeleteFlow, RenameFlow, TransferFlow) → B1-FOLLOWUP → DIALOG-FRAME → SETTINGS-SEARCH-FEEDBACK (button variants in dialog bodies) → C2, E4 and B8A build their dialogs on the frame |
-| `ui/SettingsDialog.qml` | SAFETY-02 → E6 (PR 25) and F3 (PR 24) → COMMAND-LIST-ENTER (the command list) → DIALOG-FRAME (reset-all confirmation and the five reset buttons) → SETTINGS-SEARCH-FEEDBACK (search, section list, variants) → E5-REQ (reset handlers). One registration line each for D2, B8B and E5-REQ, the existing control for A7A and the Early alpha section for OPEN-FILTER-STRINGS, at any time |
+| `ui/UiDialog.qml and the dialog files (DeleteFlow, RenameFlow, TransferFlow, ExportDialog, MonitorSettings, the alias dialog in FolderTree)` | SAFETY-02 → E6 (PR 25, UiDialog.qml only) → B1 (PR 16: DeleteFlow, RenameFlow, TransferFlow) → B1-FOLLOWUP → DIALOG-FRAME → C2, E4 and B8A build their dialogs on the frame; SETTINGS-SEARCH-FEEDBACK (button variants in dialog bodies) follows in 1.1 |
+| `ui/SettingsDialog.qml` | SAFETY-02 → E6 (PR 25) and F3 (PR 24) → COMMAND-LIST-ENTER (the command list) → DIALOG-FRAME (reset-all confirmation and the five reset buttons) → E5-REQ (reset handlers); SETTINGS-SEARCH-FEEDBACK (search, section list, variants) follows in 1.1. One registration line each for D2 and E5-REQ, and for B8B in 1.1, the existing control for A7A and the Early alpha section for OPEN-FILTER-STRINGS, at any time |
 | `ui/FolderTree.qml` | SAFETY-02 → B1-FOLLOWUP (the folder-row menu) → DIALOG-FRAME (the alias dialog) |
 | `ui/UiButton.qml` | SAFETY-02 → E6 (PR 25) → CONTRAST-AFTER-E6 (the focus ring) |
 | `ui/Theme.qml` | E6 (PR 25) → CONTRAST-AFTER-E6 (only if a token is needed) |
@@ -158,7 +160,7 @@ The order is for the edit to the file. A packet starts on its own files and take
 
 **Option A** and **Option C** of December 17 are unchanged and stay for the record only.
 
-**Exit.** These rows are `done`, each with a gate summary and its handoff: `A2`, `RATING-BADGE`, `A7A`, `B2-SLIM-A`, `B2-SLIM-B`, `C1A`, `C1B`, `C2`, `C3`, `D4`, `VIEW-05-07`, `D3`, `B8A`, `B8B`, `E4`, `E6-PART2`, `E5-REQ`, `META-01-FULL`, `CLIPBOARD-FIX`, `B3-FOLLOWUPS`, `OPEN-FILTER-STRINGS`, `FMT-ICO`, `FILE-SAFETY-02`, `GRID-HEADER-STATES`, `COMMAND-LIST-ENTER`, `FOLDER-PANEL-OVERLAY`, `SETTINGS-SEARCH-FEEDBACK`, `CONTRAST-AFTER-E6`, `CHEATSHEET-LABELS`; `A1-DRIFT-FIX` if the stop rule was used; `TAB-LIST-EXTRACT` if PR 27's review made it 1.0. A row blocked on a user decision leaves the exit only by a decision file that moves it to 1.x.
+**Exit.** These rows are `done`, each with a gate summary and its handoff: `A2`, `RATING-BADGE`, `A7A`, `B2-SLIM-A`, `B2-SLIM-B`, `C1A`, `C1B`, `C2`, `C3`, `D4`, `VIEW-05-07`, `D3`, `B8A`, `E4`, `E6-PART2`, `E5-REQ`, `META-01-FULL`, `CLIPBOARD-FIX`, `B3-FOLLOWUPS`, `OPEN-FILTER-STRINGS`, `FMT-ICO`, `FILE-SAFETY-02`, `GRID-HEADER-STATES`, `COMMAND-LIST-ENTER`, `FOLDER-PANEL-OVERLAY`, `CONTRAST-AFTER-E6`, `CHEATSHEET-LABELS`; `A1-DRIFT-FIX` if the stop rule was used; `TAB-LIST-EXTRACT` if PR 27's review made it 1.0. A row blocked on a user decision leaves the exit only by a decision file that moves it to 1.x.
 
 ## Wave 5: release hardening and qualification (about 11 points; F5A and MILESTONES start now)
 
@@ -203,7 +205,7 @@ Wave 0
   EN-01, EN-12, SAFETY-01, FOLDER-TREE-LOCAL -> LEAD-ANCHORS
 Safety
   SAFETY-01 [PR 32] -> SAFETY-02, FUZZ-SMOKE
-  SAFETY-02 -> B8A, B8B, META-01-FULL
+  SAFETY-02 -> B8A, META-01-FULL
   EN-12, SAFETY-02 -> FAILED-OPEN-CLEAR
   FAILED-OPEN-CLEAR -> INFO-PANE-FIX
   FUZZ-SMOKE -> F3 [PR 24]
@@ -235,7 +237,7 @@ Release
   E6 [PR 25] -> E6-PART2
   REL-01 [PR 28], B8A -> F6
   B9 [PR 27] -> TAB-LIST-EXTRACT
-  C2, C3, D4, E4, E6-PART2, B8B, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, INFO-PANE-FIX, F5B, F6 -> F7
+  C2, C3, D4, E4, E6-PART2, META-01-FULL, CLIPBOARD-FIX, A1-DRIFT-FIX, INFO-PANE-FIX, F5B, F6 -> F7
 ```
 
 These are exactly the `depends` entries of the new rows and row corrections that point at a row not yet `done` (checked by script). Not listed: dependencies on rows already done (EN-05, EN-07, PHASE2-CONTRACTS). No unmet dependency: LEAD-TOOLING, FOLDER-TREE-LOCAL, B2-SLIM-A, VIEW-05-07, F5A, MILESTONES, DEP-01-DECISION, COLOUR-SPACE-DECISION, OPEN-FILTER-STRINGS, FMT-ICO, FMT-FIXTURES, DIAG, LOCALE, E5-REQ. B2-UNDO is 1.1; TAB-LIST-EXTRACT is 1.1 unless PR 27's review says otherwise. After F7 come the release gate and 1.0.

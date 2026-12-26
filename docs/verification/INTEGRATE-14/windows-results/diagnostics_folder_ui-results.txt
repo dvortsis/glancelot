@@ -1,0 +1,33 @@
+********* Start testing of DiagnosticsFolderUiTests *********
+Config: Using QtTest library 6.8.3, Qt 6.8.3 (x86_64-little_endian-llp64 shared (dynamic) release build; by MSVC 2022), windows 11
+PASS   : DiagnosticsFolderUiTests::initTestCase()
+QWARN  : DiagnosticsFolderUiTests::filesThereOpensTheFolder(log) QFontDatabase: Cannot find font directory <runner>/_tool/glancelot-qt/6.8.3/msvc2022_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QWARN  : DiagnosticsFolderUiTests::filesThereOpensTheFolder(log) No QRhi found for window 0x22b870c1fb0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::filesThereOpensTheFolder(log)
+QWARN  : DiagnosticsFolderUiTests::filesThereOpensTheFolder(decoder log) No QRhi found for window 0x22b870befb0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::filesThereOpensTheFolder(decoder log)
+QWARN  : DiagnosticsFolderUiTests::filesThereOpensTheFolder(crash file) No QRhi found for window 0x22b870bf0b0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::filesThereOpensTheFolder(crash file)
+QWARN  : DiagnosticsFolderUiTests::emptyFolderSaysNothingRecorded(no files) No QRhi found for window 0x22b870c08b0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::emptyFolderSaysNothingRecorded(no files)
+QWARN  : DiagnosticsFolderUiTests::emptyFolderSaysNothingRecorded(only lock files) No QRhi found for window 0x22b870c00b0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::emptyFolderSaysNothingRecorded(only lock files)
+QWARN  : DiagnosticsFolderUiTests::missingFolderSaysNothingRecordedAndIsNotCreated() No QRhi found for window 0x22b870bf4b0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::missingFolderSaysNothingRecordedAndIsNotCreated()
+QWARN  : DiagnosticsFolderUiTests::aFailureNamesTheFolder() No QRhi found for window 0x22b870c1ab0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::aFailureNamesTheFolder()
+QWARN  : DiagnosticsFolderUiTests::aFolderThatCannotBeReadIsNotCalledEmpty() No QRhi found for window 0x22b870c13b0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::aFolderThatCannotBeReadIsNotCalledEmpty()
+QWARN  : DiagnosticsFolderUiTests::aSlowOpenerDoesNotHoldTheWindow() No QRhi found for window 0x22b870c05b0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::aSlowOpenerDoesNotHoldTheWindow()
+QWARN  : DiagnosticsFolderUiTests::theMessageIsModalAndHelpComesBack() No QRhi found for window 0x22b870c17b0, QQuickRhiItem will not be functional
+QWARN  : DiagnosticsFolderUiTests::theMessageIsModalAndHelpComesBack() No QRhi found for window 0x22b870c17b0, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::theMessageIsModalAndHelpComesBack()
+QWARN  : DiagnosticsFolderUiTests::theCommandListFindsAndRunsIt() No QRhi found for window 0x22b8ad2c660, QQuickRhiItem will not be functional
+PASS   : DiagnosticsFolderUiTests::theCommandListFindsAndRunsIt()
+PASS   : DiagnosticsFolderUiTests::helpListsIt()
+PASS   : DiagnosticsFolderUiTests::theFolderIsTheOneOfTheAppsSession()
+PASS   : DiagnosticsFolderUiTests::cleanupTestCase()
+Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 20854ms
+********* Finished testing of DiagnosticsFolderUiTests *********
