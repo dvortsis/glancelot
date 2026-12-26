@@ -5,8 +5,8 @@
 | | |
 | --- | --- |
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
-| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; its successor `2716c7c6e1ecb9f0b8053b808a8476f35ee2b172` is merged in |
-| To see only this part | `git diff 2716c7c6 HEAD` |
+| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `7779c287` |
+| To see only this part | `git diff 7779c287 HEAD` |
 | State | **Never compiled or run on any system.** No `ctest` output exists. Only `scripts/ci/pr_guard.py` ran: 0 errors, one notice about the size |
 
 ## What changed
@@ -15,6 +15,7 @@
 - **`src/worker/sidecar_server.hpp`** (new) and one dispatch line in `src/worker/main.cpp`: `glancelot-decoder --sidecar-server`, with the requests `resolve`, `read` and `rewrite`. It lists folders. It opens no photo or sidecar and writes nothing.
 - **`src/app/sidecar_service.{hpp,cpp}`** (new): the service, its two threads and the write itself.
 - **`src/app/mutation_journal.{hpp,cpp}`**, in its own commit: `Record` gets `preimagePathFor`, `seal` and `replaceInPlace`. The defaults refuse. The real record replaces a file only after the item was sealed, once per seal, and only with the recorded paths.
+- **`src/app/operation_journal.cpp`**, in its own commit with its test and one sentence in the contract: finished sidecar writes have a limit of their own, 1,000, and go first when the journal is full.
 - **`src/app/metadata_keys.cpp`**: a number outside -1 to 5 from the sidecar overlay counts as none, as it does inside a photo.
 - **`ViewerController::sidecarService()`**, `cmake/SidecarTests.cmake`, one include line in `CMakeLists.txt`.
 
@@ -55,6 +56,7 @@
 | `withoutAJournalNothingIsWritten` | the status of `intents` is ignored; a missing journal is treated as "write without a record" |
 | `aJournalThatStopsPartwayStopsTheWrites` | `refused_` isn't looked at in `run()` |
 | `aLostOutcomeIsFoundAtTheNextStart` | `finish` is called although `lost_` is set |
+| `ratingsLeaveTheRestOfTheHistory` | sidecar writes are counted with the others; they have no limit; when the size limit needs room, the oldest operation of any kind goes first |
 | `aChangedSidecarIsNotOverwritten` | the snapshot is taken after the content is read; on Windows, for "same size and time", without the checksum comparison; `placeNewFile` replaced by a plain rename for "appeared at the last moment" |
 | `aSaveInTheLastMomentIsKept` | the held file is removed without the journal's comparison; `edited` isn't reported |
 | `aFailedReplaceLeavesTheSidecar` | the temporary copy isn't removed after a failure |
@@ -95,21 +97,20 @@ On Linux, the row "same size and time" may already be caught by the journal's ow
 11. **Codes instead of sentences** in the result, so this part adds no text to translate.
 12. **The worker lists the whole folder for each write.** It is one listing of names, without looking at each file. An index could replace it if it is measured as slow in very large folders.
 13. **Reads of single photos share a listing for two seconds,** because an overlay asks photo by photo and a listing for each would take minutes in a folder with thousands of sidecars. The viewer checks each such answer against the disk, and a write of this app ends the listing at once. The folder's modified time isn't used: some cards don't keep it.
+14. **1,000 sidecar writes stay in the history,** five times the limit of the others: several hundred photos with a few key presses each. A smaller number would end undo within one culling session. Each write reads the state of all records first, so a much larger one would slow every key press. The time with 1,000 records isn't measured.
 
 ## Grant check
 
-`git diff --name-only 2716c7c6 HEAD`:
+`git diff --name-only 7779c287 HEAD`:
 
 - In the row: `src/worker/main.cpp`, `src/app/sidecar_service.{hpp,cpp}`, `src/app/viewer_controller.cpp`, `include/glancelot/viewer_controller.hpp`, `tests/sidecar_write_tests.cpp`, `cmake/SidecarTests.cmake`, `CMakeLists.txt`, this file.
 - Granted by the lead with the task: `src/app/metadata_keys.cpp`.
-- Granted by the lead on December 25, 2026: `app/main.cpp`, one connection and the include it needs.
+- Granted by the lead on December 25, 2026: `app/main.cpp`, one connection and the include it needs; `src/app/operation_journal.cpp` (`withRoom`), `src/app/operation_journal_internal.hpp` and one sentence in `docs/contracts/OPERATION-JOURNAL.md`, for the limit of the history.
 - Granted by the lead on request: `src/app/mutation_journal.{hpp,cpp}` (three virtual functions, defaults that refuse, enforced order, own commit) and `src/worker/sidecar_{server,protocol}.hpp` (version, limits on both sides, the same process limits as decoding).
 
 ## Open questions for the lead
 
-Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finished` to `RestartReport::refresh` (done), and C2 installs the rating overlay.
-
-1. The journal keeps 200 operations. A culling session with one record per key press uses them up quickly, and older copies, moves and deletions leave the history with them. Is a separate limit for `SidecarWrite` wanted?
+Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finished` to `RestartReport::refresh` (done), C2 installs the rating overlay, and sidecar writes get a limit of their own in the journal (decision 14).
 
 ## Unverified
 
