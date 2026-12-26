@@ -28,7 +28,7 @@ The picture for "local" shows the selected section "About" and nothing beside it
 
 **Why it blocks.** It is a regression. On `main`, the note "A local-first photo viewer. ..." is searched with its own text, so it shows for these words (by reading; I didn't run `main`). `theSearchFindsIt` misses it, because it only tries words that have a block.
 
-**Fix.** Give the first block the words of its own sentences, and let the section ask only `aboutPage.anyMatch()` and the two lower parts, so that the list and the page can't disagree. In the test, for each of these words, check that at least one text of the page is visible when the section is listed. "early alpha" must stay unfound.
+**Fix.** Give the first block a short list such as `"version local-first photo viewer"`, not the whole sentences, because the search also matches letters in order. Take the separate `rowMatches("About", ...)` out of `sectionMatches`, so that the list and the page can't disagree. In the test, for each of these words, check that at least one text of the page is visible when the section is listed. "early alpha" must stay unfound.
 
 ## Should be fixed in the same round
 
@@ -48,7 +48,7 @@ A browser that starts slowly leaves the focus in Glancelot, so the repeats go on
 ## Notes, not blocking
 
 1. **The privacy test depends on the login name.** `theCopiedDetailsNameTheBuildAndNobody` fails if the user or computer name is part of the system's name, although nothing leaks. With `USERNAME=Windows` it fails at line 221. The user `ubuntu` on Ubuntu would fail the same way (by reading). Leaving out names that `QSysInfo::prettyProductName()` contains is enough.
-2. **The time limit is tight.** `about_page_ui` took 34 s here and has a `TIMEOUT` of 120. According to `scripts/performance-cores.ps1`, UI tests take about five times as long on slow cores, which would be too long. Similar tests have 200 to 700.
+2. **The time limit is tight.** `about_page_ui` took 34 s here and has a `TIMEOUT` of 120. According to `scripts/performance-cores.ps1`, UI tests take about five times as long on slow cores, which would be too long. Similar tests have 200 to 700. It is one number, so it fits into the same round.
 3. **Four mutations survive** (table below). The late text and the closed text are promises in the comments of `AboutTextView.qml`. For the first, `show("license")` followed at once by `show("notices")` works as a test: my probe with four quick requests ended with the right text. The line in `run()` is sensible, because closing the settings moves the focus to the photo, but no test needs it. The handoff's table says a change of this kind was caught, so that was another change than removing the line.
 4. **After batch 16, use the frame's rule.** `AboutTextView` sets the focus in its own `onOpened`. `UiDialog` from DIALOG-FRAME has `initialFocus` for this, which also gives the focus back if the window behind takes it. The property doesn't exist on this base.
 5. **For the lead: an edited `THIRD_PARTY_NOTICES.md` still counts as docs only** in `scripts/ci/pr_guard.py` and `scripts/lead-merge.ps1`, so it skips the builds. It is now compiled into the program, and `about_page_ui` reads it.
@@ -67,7 +67,7 @@ A browser that starts slowly leaves the focus in Glancelot, so the repeats go on
 | Other sections | `nav.forceLayout()` only creates buttons that are due anyway. The search condition and the line in `run()` concern About alone. Export, import and reset are unchanged. |
 | Command | No default shortcut, so no conflict. |
 | Catalog | All new texts are in the pseudo-locale. Labels of commands aren't translated anywhere in it, so "About Glancelot" is no exception. |
-| Pictures | No cut-off or overlapping text and no poor contrast at 100 % and 200 %, dark, light and high contrast. |
+| Pictures | No cut-off or overlapping text and no poor contrast at 100 % and 200 %, dark and light. The same for Terracotta and high contrast at 100 %. By eye, not measured. |
 | In the program itself | The generated files of the `glancelot` target list both QML files, both texts and the 128 px icons. |
 | Batch 16 | `git merge-tree` of `456c1878` and `ee5f005f` has no conflict (tree `e50ac836`). By reading: the size of the settings and the label "Export settings...", which the test relies on, are the same, and the text view keeps Escape, the press outside and its size. |
 | Docker | The two lines of the handoff are enough. Both files are at the root of the context, `.dockerignore` keeps them, `tools/platform/Dockerfile.package` copies them already, and the runtime image takes the finished program. The paths are relative to the source folder, so a build folder elsewhere works. By reading only. |
@@ -114,12 +114,12 @@ ui_settings               Passed    3.36 sec
 
 ## Still to run
 
-All of it is best done on the fixed head, because the fixes change these files.
+All of it belongs on the fixed head, because the fixes change these files. Every run needs the include line for the root `CMakeLists.txt` from the handoff (`include(cmake/AboutPageTests.cmake)`), or `about_page_ui` doesn't exist.
 
-1. **The fixes:** `about_page_ui` complete, with the new checks for B-1 and M-1. Each must fail when its fix is taken out: the words of the first block, and `ignoreKeyRepeat` on a link row and on the support button.
-2. **With batch 16:** `about_page_ui` and `dialog_frame_ui` on a merge with `lead/integrate-16` (`456c1878`, or `main` once it has landed). My build of this merge was stopped before it compiled anything.
-3. **On Linux:** `about_page_ui`, `build_info`, `translation_coverage_ui`, `command_routing`, `command_list_ui`, `high_contrast_ui`, `ui_settings`, `shortcuts_help` and `layout_presets_ui`.
-4. **In Docker:** the complete `docker build` with the line in the `Dockerfile`.
+1. **The fixes:** program `about_page_ui_tests`, all functions. Then `theSearchFindsIt` with the new words taken out of `searchable.identity`, and the function that checks the held key twice: with `ignoreKeyRepeat` taken out of `WebRow`, and out of the support button. All three must fail.
+2. **With batch 16:** `ctest -R "^(about_page_ui|dialog_frame_ui)$"` on a merge with `lead/integrate-16` (`456c1878`), or with `main` once it has landed. My build of this merge was stopped before it compiled anything.
+3. **On Linux:** `ctest -R "^(about_page_ui|build_info|translation_coverage_ui|command_routing|command_list_ui|high_contrast_ui|ui_settings|shortcuts_help|layout_presets_ui)$"`.
+4. **In Docker:** the complete `docker build`, with `COPY LICENSE THIRD_PARTY_NOTICES.md ./` after `COPY tools tools`.
 
 ## Not verified
 
