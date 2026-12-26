@@ -7,6 +7,7 @@
 #include <QSemaphore>
 #include <QTemporaryDir>
 #include <csignal>
+#include <filesystem>
 #include <iostream>
 #include <thread>
 #include "operation_journal_internal.hpp"   // first: it sets NOMINMAX before windows.h
@@ -310,6 +311,10 @@ private slots:
     void offlineFolderIsLookedAtAgain();
     void missingNeedsProof();
     void partialIsKeptWhenItsSourceIsGone();
+    void aPartialThatMayBeTheLastCopyIsMarked_data();
+    void aPartialThatMayBeTheLastCopyIsMarked();
+    void aPartialThatIsNotTheLastCopyIsNotMarked_data();
+    void aPartialThatIsNotTheLastCopyIsNotMarked();
 #ifdef Q_OS_WIN
     void aCopyMayReadFromAFolderThatEndsInADot();
 #endif
@@ -977,6 +982,85 @@ void OperationJournalTests::partialIsKeptWhenItsSourceIsGone() {
     const auto back = qScopeGuard([] { glancelot::copy_safety::sweepClockAheadForTesting = 0; });
     QCOMPARE(glancelot::copy_safety::removeStaleTemporaries(rig.media()), 0);
     QVERIFY(QFile::exists(rig.file(".~gl0000000a.tmp")));
+}
+namespace {
+enum class Original { DriveMissing, AnotherDrive, Damaged, DamagedLater, Here, HereAndDamagedLater, SecondName };
+// An interrupted copy: complete, and still under its temporary name. Returns that name.
+QString interruptedCopy(Rig& rig, Original original) {
+    const QString partial = rig.file(".~gl0000000a.tmp");
+    {
+        const auto journal = rig.open();
+        auto operation = beginOne(*journal);
+        ItemIntent intent = plan("copy", rig.media(), *operation);
+        if (original == Original::AnotherDrive) ++intent.source.identity.volume;
+        if (original == Original::DriveMissing) {
+            intent.source.path = rig.file("no/such/a.jpg");
+            intent.source.identity = {};
+#ifdef Q_OS_WIN
+            const DWORD used = GetLogicalDrives();
+            for (char letter = 'Z'; letter >= 'D'; --letter)
+                if (!(used & (1u << (letter - 'A')))) { intent.source.path = QString(QLatin1Char(letter)) + ":/DCIM/a.jpg"; break; }
+#endif
+        }
+        if (operation->recordIntents({intent}).code != Code::Ok || !writeBytes(partial, bytesOf(rig.file("a.jpg")))) return {};
+    }
+    const bool here = original == Original::Here || original == Original::HereAndDamagedLater;
+    if (!here && !QFile::remove(rig.file("a.jpg"))) return {};
+    QByteArray record = bytesOf(rig.onlyRecord());
+    if (original == Original::Damaged) record.replace("/a.jpg", "/b.jpg");
+    if (original == Original::DamagedLater || original == Original::HereAndDamagedLater) record += "{\"type\":\"outc\n" + record.first(record.indexOf('\n') + 1);
+    return writeBytes(rig.onlyRecord(), record) ? partial : QString();
+}
+bool marked(const QString& path) { return !QFileInfo(path).permission(QFile::WriteOwner); }
+}
+// Recovery can't tell whether the original is still there. Its copy then has to survive the clean-up of a journal that knows nothing of it.
+void OperationJournalTests::aPartialThatMayBeTheLastCopyIsMarked_data() {
+    QTest::addColumn<Original>("original");
+    QTest::newRow("its drive is missing") << Original::DriveMissing;
+    QTest::newRow("another drive is in its place") << Original::AnotherDrive;
+    QTest::newRow("the record of it is damaged") << Original::Damaged;
+    QTest::newRow("a later line is damaged") << Original::DamagedLater;
+}
+void OperationJournalTests::aPartialThatMayBeTheLastCopyIsMarked() {
+    QFETCH(Original, original);
+    Rig rig;
+    const QByteArray photo = bytesOf(rig.file("a.jpg"));
+    const QString partial = interruptedCopy(rig, original), other = rig.temp.filePath("other/journal");
+    QVERIFY(!partial.isEmpty());
+    const auto journal = rig.open();
+    for (int start = 0; start < 2; ++start) journal->reconcile();
+    QVERIFY(OperationJournal::open(other, nullptr) != nullptr);
+    const QString leftover = rig.file(".~gl0000000c.tmp");
+    QVERIFY(writeBytes(leftover, "nobody's"));
+    glancelot::copy_safety::sweepClockAheadForTesting = 25LL * 60 * 60 * 1000;
+    const auto back = qScopeGuard([] { glancelot::copy_safety::sweepClockAheadForTesting = 0; });
+    glancelot::copy_safety::removeStaleTemporaries(rig.media(), [&](const QStringList& files, const std::stop_token& stop) { return detail::unnamedFiles(other, files, stop); });
+    QVERIFY(!QFile::exists(leftover));
+    QCOMPARE(bytesOf(partial), photo);
+    QVERIFY(marked(partial));
+}
+void OperationJournalTests::aPartialThatIsNotTheLastCopyIsNotMarked_data() {
+    QTest::addColumn<Original>("original");
+    QTest::newRow("the original is there") << Original::Here;
+    QTest::newRow("the same, and a later line is damaged") << Original::HereAndDamagedLater;
+    QTest::newRow("the copy has a second name") << Original::SecondName;
+}
+void OperationJournalTests::aPartialThatIsNotTheLastCopyIsNotMarked() {
+    QFETCH(Original, original);
+    Rig rig;
+    const QByteArray photo = bytesOf(rig.file("a.jpg"));
+    const QString partial = interruptedCopy(rig, original), found = rig.file("found.jpg");
+    QVERIFY(!partial.isEmpty());
+    // As on a filesystem without a rename that never replaces: a crash there leaves both names, and the person has renamed the finished one.
+    if (original == Original::SecondName) {
+        std::error_code error;
+        std::filesystem::create_hard_link(QFileInfo(partial).filesystemFilePath(), QFileInfo(found).filesystemFilePath(), error);
+        QVERIFY(!error);
+    }
+    rig.open()->reconcile();
+    if (original == Original::Here) QVERIFY(!QFile::exists(partial));   // an ordinary leftover
+    else QVERIFY(!marked(partial));
+    if (original == Original::SecondName) QCOMPARE(bytesOf(found), photo);
 }
 #ifdef Q_OS_WIN
 // "trip." and "trip" are two folders, though most programs reach the second one by both names. A copy may read from the first. What
