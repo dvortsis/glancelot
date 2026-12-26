@@ -137,8 +137,9 @@ public:
     std::vector<OperationSummary> list(std::size_t max = kMaxRetainedOperations) const;
     struct ItemRecord { ItemIntent intent; std::optional<ItemOutcome> outcome; };
     // One page, at most min(max, kMaxIntentBatch) records from `first`; empty past the end. Conflict for an unknown id. A Corrupt
-    // operation returns its good prefix with Status Corrupt.
-    std::vector<ItemRecord> items(OperationId operation, quint32 first, std::size_t max, Status* status) const;
+    // operation returns its good prefix with Status Corrupt. `openOnly` leaves out every item with a clear result: only those without
+    // one, or whose original is away from its name, are read.
+    std::vector<ItemRecord> items(OperationId operation, quint32 first, std::size_t max, Status* status, bool openOnly = false) const;
     // Interrupted operations not yet reconciled whose lock is free (owner process gone), and any operation with heldBackups or
     // displaced items. Probes exact paths, and for in-place writes also compares checksums; never re-executes; resolves Unknown items to done or not started
     // with evidence and records the pass durably.
@@ -159,6 +160,10 @@ public:
     // with nothing changed, for a taken name or any other file. Trash goes through TrashBackend.
     Status restoreBackup(OperationId operation, quint32 index);
     Status trashBackup(OperationId operation, quint32 index);
+    // One reading of the journal's folder, for a look at many operations in a row; without it each call reads the folder itself. Only for
+    // looking: what starts or ends after it was taken shows with the next one, and everything that changes something reads the folder anew.
+    struct Listing;
+    std::shared_ptr<const Listing> listing() const;
     // The files that an operation still keeps outside the journal, looked up now: the ones that discard refuses for. Reads only: it moves,
     // removes and records nothing. A file of a healthy record is TargetOccupied, IdentityMismatch, or RestoreFailed when it can be put
     // back now. Busy while a window runs the operation or its record can't be opened; Conflict for an unknown id or a newer version's
@@ -171,12 +176,13 @@ public:
         std::optional<BackupFinding> away;
         bool partLost{};                      // part of the record can't be read, so it may have named files that nothing here mentions
     };
-    StillHeld stillHeld(OperationId operation, Status* status, std::stop_token cancel = {}, std::size_t max = kMaxBackupFindings) const;
+    StillHeld stillHeld(OperationId operation, Status* status, std::stop_token cancel = {}, std::size_t max = kMaxBackupFindings,
+                        const Listing* listing = nullptr) const;
     // The copies of earlier content that the journal keeps for an operation. `original` is empty when the record no longer names it. Those
     // of items without a clear result come first (`open`): such a copy may be all that is left of the file. The others are of writes that
     // went through or changed nothing.
     struct KeptCopy { quint32 index{}; QString original; qint64 bytes{}; bool open{}; };
-    std::vector<KeptCopy> keptCopies(OperationId operation, std::size_t max = std::size_t(-1)) const;
+    std::vector<KeptCopy> keptCopies(OperationId operation, std::size_t max = std::size_t(-1), const Listing* listing = nullptr) const;
     // Writes a kept copy to `path`, a new file; Conflict when the name is taken. Works for damaged records too. Ok with a detail when
     // the copy is saved but doesn't match its recorded checksum, or could not be checked against it.
     Status saveCopy(OperationId operation, quint32 index, const QString& path) const;

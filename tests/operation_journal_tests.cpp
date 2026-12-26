@@ -374,6 +374,8 @@ private slots:
     void stillHeldOnlyLooks();
     void stillHeldSaysWhetherItCanGoBack();
     void stillHeldIsBounded();
+    void onlyOpenItemsCanBeAskedFor();
+    void aSharedListingIsOnlyForLooking();
     void keptCopyCanBeSaved();
     void damagedCopySaysSo();
     void damageNeverHidesAFile_data();
@@ -2149,6 +2151,71 @@ void OperationJournalTests::stillHeldIsBounded() {
     now = journal->stillHeld(id, nullptr);
     QCOMPARE(now.files.size(), std::size_t(kMaxBackupFindings));
     QCOMPARE(now.notListed, 0u);
+}
+
+void OperationJournalTests::onlyOpenItemsCanBeAskedFor() {
+    Rig rig;
+    const auto journal = rig.open();
+    OperationHeader header;
+    header.kind = Kind::Copy; header.itemCount = 200; header.totalPathBytes = 1 << 20;
+    auto operation = journal->begin(header, nullptr);
+    QVERIFY(operation);
+    std::vector<ItemIntent> batch;
+    std::vector<ItemOutcome> outcomes;
+    const auto send = [&] {
+        const bool ok = operation->recordIntents(batch).code == Code::Ok && operation->recordOutcomes(outcomes).code == Code::Ok;
+        batch.clear(); outcomes.clear();
+        return ok;
+    };
+    const TargetSnapshot source = snapshot(rig.file("a.jpg"));
+    for (quint32 i = 0; i < header.itemCount; ++i) {
+        ItemIntent intent;
+        intent.index = i; intent.kind = Kind::Copy; intent.source = source;
+        intent.target = rig.media() + QStringLiteral("/copy%1.jpg").arg(i);
+        batch.push_back(intent);
+        if (i != 70 && i != 199) outcomes.push_back(ItemOutcome{i, i % 3 ? Outcome::Done : Outcome::Failed});
+        if (batch.size() == kMaxIntentBatch || i + 1 == header.itemCount) QVERIFY(send());
+    }
+    const OperationId id = operation->id();
+    operation.reset();
+    Status status;
+    auto page = journal->items(id, 0, kMaxIntentBatch, &status, true);
+    QCOMPARE(status.code, Code::Ok);
+    QCOMPARE(page.size(), 2u);                                                    // past the end of the first page of all items
+    QCOMPARE(page[0].intent.index, 70u);
+    QCOMPARE(page[1].intent.index, 199u);
+    QCOMPARE(journal->items(id, 71, kMaxIntentBatch, nullptr, true).size(), 1u);
+    QCOMPARE(journal->items(id, 0, 1, nullptr, true).size(), 1u);
+    QCOMPARE(journal->items(id, 0, kMaxIntentBatch, nullptr).size(), std::size_t(kMaxIntentBatch));
+}
+// One operation ends and another starts after the listing was taken.
+void OperationJournalTests::aSharedListingIsOnlyForLooking() {
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId ends{brokenWrite(*journal, rig, false)};
+    const auto before = journal->listing();
+    QCOMPARE(journal->keptCopies(ends, 10, before.get()).size(), 1u);
+    const OperationId starts{brokenWrite(*journal, rig, false)};
+    QVERIFY(ends.value && starts.value);
+    Status status;
+    auto held = journal->stillHeld(starts, &status, {}, 10, before.get());
+    QCOMPARE(status.code, Code::Ok);                                              // the new one isn't taken for damaged
+    QVERIFY(!held.partLost && held.files.empty());
+    QVERIFY(journal->keptCopies(starts, 10, before.get()).empty());               // its copy isn't in there yet
+    QCOMPARE(journal->discard(ends).code, Code::Ok);
+    journal->stillHeld(ends, &status, {}, 10, before.get());
+    QCOMPARE(status.code, Code::Conflict);
+    QCOMPARE(journal->saveCopy(ends, 0, rig.file("saved.xmp")).code, Code::Conflict);     // no action believes the listing
+    QVERIFY(!QFile::exists(rig.file("saved.xmp")));
+    const auto after = journal->listing();
+    QCOMPARE(journal->keptCopies(starts, 10, after.get()).size(), 1u);
+    QVERIFY(journal->keptCopies(ends, 10, after.get()).empty());
+    // Discard goes by what is on the disk: a file that came back under its held name since then is found.
+    const auto last = journal->listing();
+    journal->stillHeld(starts, &status, {}, 10, last.get());
+    QVERIFY(writeBytes(rig.file(".~gb0000000b.tmp"), "it came back"));
+    QCOMPARE(journal->discard(starts).code, Code::Conflict);
+    QCOMPARE(journal->keptCopies(starts).size(), 1u);
 }
 
 void OperationJournalTests::keptCopyCanBeSaved() {

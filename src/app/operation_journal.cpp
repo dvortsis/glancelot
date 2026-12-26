@@ -421,23 +421,32 @@ std::vector<OperationSummary> OperationJournal::list(std::size_t max) const {
     return shown;
 }
 
-std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId operation, quint32 first, std::size_t max, Status* status) const {
-    Core& core = *d->core;
-    QFile file(core.operationPath(operation.value));
-    const QFileInfo info(file.fileName());
+namespace detail {
+std::shared_ptr<const Scan> Core::scanned(quint64 id) {
+    const QFileInfo info(operationPath(id));
     const qint64 stamp = info.lastModified().toMSecsSinceEpoch();
     std::shared_ptr<const Scan> known;
     bool current = false;
     {
-        const std::lock_guard guard(core.mutex);
-        if (core.lastScan.id == operation.value) known = core.lastScan.scan;
-        current = known && info.exists() && core.lastScan.stamp == stamp && known->fileBytes == info.size();
+        const std::lock_guard guard(mutex);
+        if (lastScan.id == id) { known = lastScan.scan; current = known && lastScan.stamp == stamp; }
+        else if (const auto e = index.constFind(id); e != index.constEnd()) { known = e->scan; current = known && e->stamp == stamp; }
+        current = current && info.exists() && known->fileBytes == info.size();
     }
-    if (!current) {
-        known = std::make_shared<const Scan>(scanFile(file.fileName(), info.exists() ? known.get() : nullptr));
-        const std::lock_guard guard(core.mutex);
-        core.lastScan = {operation.value, stamp, known};
-    }
+    if (!current) known = std::make_shared<const Scan>(scanFile(info.filePath(), info.exists() ? known.get() : nullptr));
+    const std::lock_guard guard(mutex);
+    lastScan = {id, stamp, known};
+    return known;
+}
+}
+
+struct OperationJournal::Listing { Core::Preimages preimages; };
+std::shared_ptr<const OperationJournal::Listing> OperationJournal::listing() const { return std::make_shared<const Listing>(Listing{d->core->preimages()}); }
+const Core::Preimages* detail::listed(const OperationJournal::Listing* listing) { return listing ? &listing->preimages : nullptr; }
+
+std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId operation, quint32 first, std::size_t max, Status* status, bool openOnly) const {
+    QFile file(d->core->operationPath(operation.value));
+    const auto known = d->core->scanned(operation.value);
     const Scan& scan = *known;
     std::vector<ItemRecord> page;
     if (scan.health == Health::Missing || scan.health == Health::Empty) { give(status, conflict("no such operation")); return page; }
@@ -446,7 +455,8 @@ std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId op
     auto it = std::lower_bound(scan.items.begin(), scan.items.end(), first, [](const ItemState& item, quint32 index) { return item.index < index; });
     const std::size_t count = std::min({max, kMaxIntentBatch, std::size_t(scan.items.end() - it)});
     if (count > 0 && !file.open(QIODevice::ReadOnly)) { give(status, {Code::Busy, kNotNow}); return page; }
-    for (std::size_t i = 0; i < count; ++i, ++it) {
+    for (; it != scan.items.end() && page.size() < count; ++it) {
+        if (openOnly && it->outcome != Outcome::Unknown && it->outcome != Outcome::OriginalDisplaced) continue;
         ItemRecord record;
         QJsonObject o;
         std::optional<BackupState> held;
@@ -504,10 +514,12 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
     }
     return core.remove(id, std::move(owner), Core::Why::Discard) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
-std::vector<OperationJournal::KeptCopy> OperationJournal::keptCopies(OperationId operation, std::size_t max) const {
-    const Core& core = *d->core;
-    auto files = core.preimages(operation.value).value(operation.value);
-    const Scan scan = files.empty() ? Scan{} : scanFile(core.operationPath(operation.value));
+std::vector<OperationJournal::KeptCopy> OperationJournal::keptCopies(OperationId operation, std::size_t max, const Listing* listing) const {
+    Core& core = *d->core;
+    auto files = listing ? listing->preimages.value(operation.value) : core.preimages(operation.value).value(operation.value);
+    if (files.empty()) return {};
+    const auto known = core.scanned(operation.value);
+    const Scan& scan = *known;
     const auto isOpen = [&scan](qint64 index) {
         const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), index, ByIndex{});
         return scan.health != Health::Good || item == scan.items.end() || item->index != index || item->outcome == Outcome::Unknown || item->outcome == Outcome::OriginalDisplaced;

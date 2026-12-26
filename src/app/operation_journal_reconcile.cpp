@@ -591,7 +591,8 @@ bool ownName(const QString& name) {
 
 namespace {
 // `own`: the first item whose own name can't be looked at now.
-HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop_token& cancel, std::optional<HeldName>& own) {
+HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop_token& cancel, const Core::Preimages* listed, std::optional<HeldName>& own) {
+    QSet<QString> reached;              // folders that can be read: one look for each is enough
     HeldNames names;
     const QString record = core.operationPath(id);
     if (scan.health == Health::Unreadable) { names.unreadable = true; return names; }
@@ -599,9 +600,15 @@ HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop
         if (cancel.stop_requested()) return;
         // Without the volume's number a folder that is gone looks the same as a drive that is.
         if (sure && !own && !names.away) {
+            const auto away = [&](const QString& path, const auto& ask) {
+                const QString in = folderOf(path);
+                if (path.isEmpty() || reached.contains(in)) return false;
+                if (ask() != Seen::Unreachable) { reached.insert(in); return false; }
+                own = HeldName{intent.index, intent.source.path, path, false, true};
+                return true;
+            };
             const quint64 from = intent.source.identity.volume;
-            if (from && look(intent.source.path, from).seen == Seen::Unreachable) own = HeldName{intent.index, intent.source.path, intent.source.path, false, true};
-            else if (folder && !intent.target.isEmpty() && lookIn(intent.target, folder).seen == Seen::Unreachable) own = HeldName{intent.index, intent.source.path, intent.target, false, true};
+            if (!from || !away(intent.source.path, [&] { return look(intent.source.path, from).seen; })) if (folder) away(intent.target, [&] { return lookIn(intent.target, folder).seen; });
         }
         const TargetSnapshot& original = intent.overwritten ? *intent.overwritten : intent.source;
         for (const QString& path : {intent.backupPath, intent.replacedPath}) {
@@ -623,7 +630,7 @@ HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop
         if (sure && untouched(intent.source, look(intent.source.path, intent.source.identity.volume))) names.harmless.append(intent.partialPath);
         else names.found.push_back(name);
     };
-    const bool cut = Core::cutShort(scan, core.preimages(id).value(id));
+    const bool cut = Core::cutShort(scan, listed ? listed->value(id) : core.preimages(id).value(id));
     Rest rest = Rest::Lost;
     if (scan.health == Health::Good && !cut && (rest = readPastDamage(record, scan.goodBytes, consider)) == Rest::Whole) {
         QFile file(record);
@@ -647,9 +654,9 @@ HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop
     return names;
 }
 }
-HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel) {
+HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel, const Core::Preimages* listed) {
     std::optional<HeldName> own;
-    HeldNames names = search(core, id, scan, cancel, own);
+    HeldNames names = search(core, id, scan, cancel, listed, own);
     if (!names.away) names.away = std::move(own);       // a hidden name says more
     return names;
 }
@@ -871,19 +878,20 @@ OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token ca
     return report;
 }
 
-OperationJournal::StillHeld OperationJournal::stillHeld(OperationId operation, Status* status, std::stop_token cancel, std::size_t max) const {
-    const Core& core = *d->core;
+OperationJournal::StillHeld OperationJournal::stillHeld(OperationId operation, Status* status, std::stop_token cancel, std::size_t max, const Listing* listing) const {
+    Core& core = *d->core;
     const quint64 id = operation.value;
     const auto end = [status](Code code, const QString& why, StillHeld held = {}) { if (status) *status = {code, why}; return held; };
     if (!QFileInfo::exists(core.operationPath(id))) return end(Code::Conflict, QStringLiteral("no such operation"));
     Status locked;
     const auto owner = core.own(id, &locked);           // nobody changes the record meanwhile
     if (!owner) return end(locked.code, locked.detail);
-    const Scan scan = scanFile(core.operationPath(id));
+    const auto known = core.scanned(id);
+    const Scan& scan = *known;
     const QString notNow = QStringLiteral("the operation's record can't be read right now");
     if (scan.health == Health::Unreadable) return end(Code::Busy, notNow);
     if (!core.mayRemove(id, scan, Core::Why::Discard)) return end(Code::Conflict, QStringLiteral("a newer version wrote this record"));
-    const HeldNames names = heldNames(core, id, scan, cancel);
+    const HeldNames names = heldNames(core, id, scan, cancel, listed(listing));
     if (names.unreadable) return end(Code::Busy, notNow);
     StillHeld held;
     held.partLost = names.lost;

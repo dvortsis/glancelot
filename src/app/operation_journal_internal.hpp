@@ -154,6 +154,7 @@ public:
     QHash<quint64, Entry> index;
     bool indexLoaded{};
     int indexStale{};
+    std::shared_ptr<const Scan> scanned(quint64 id);    // the last scan while the record is the same. For reading only
     struct { quint64 id{}; qint64 stamp{-1}; std::shared_ptr<const Scan> scan; } lastScan;   // so that paging doesn't read the file for every page
 private:
     void loadIndex();                                   // needs the mutex
@@ -178,8 +179,9 @@ struct HeldNames {
     bool lost{};                        // part of the record can't be read, so it may have named more
     bool unreadable{};                  // the record can't be opened or read now, so nothing above means anything
 };
-HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {});
+HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {}, const Core::Preimages* listed = nullptr);
 BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away);
+const Core::Preimages* listed(const OperationJournal::Listing* listing);    // null without one
 // Files under a name that only Glancelot gives, in the folders the record can still name, that no other record mentions.
 std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::stop_token cancel = {});
 // Of these files, the ones that no record in this journal folder mentions. None at all when any record can't be read whole, because
