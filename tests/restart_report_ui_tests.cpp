@@ -608,7 +608,7 @@ private slots:
         emit fake->announced(interrupted(2));
         QTRY_VERIFY_WITH_TIMEOUT(opened() && focused("restartClose"), kWait);
         (void)h->window->grabWindow();
-        const QRectF window(QPointF(), QSizeF(kSmall));
+        const QRectF window(QPointF{}, QSizeF(kSmall));
         QVERIFY(window.contains(sceneRect(item("restartClose"))));
         QVERIFY(list()->height() >= list()->property("closedHeight").toReal());
         QTRY_VERIFY_WITH_TIMEOUT(button("putBack") && button("trash"), kWait);
