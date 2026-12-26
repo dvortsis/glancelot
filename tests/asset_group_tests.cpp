@@ -1800,7 +1800,7 @@ private slots:
         QTest::newRow("move") << true;
         QTest::newRow("copy") << false;
     }
-    void aMoveIsOnTheDiskBeforeItsSourceGoes() {
+    void aMoveIsOnTheDiskBeforeItsSourceGoes() { // and a copy before it counts as done
         QFETCH(bool, move);
         using copy_safety::FaultPoint;
         QTemporaryDir source, target;
@@ -1824,7 +1824,8 @@ private slots:
 #ifdef Q_OS_WIN
         expected.insert(2, "name a.txt");
 #endif
-        QCOMPARE(steps, move ? expected : QStringList{}); // a copy isn't slowed
+        if (!move) expected.removeLast();
+        QCOMPARE(steps, expected);
         QCOMPARE(contents(target.filePath("Album/a.txt")), QByteArray("ours"));
         QCOMPARE(QFileInfo::exists(source.filePath("Album")), !move);
     }

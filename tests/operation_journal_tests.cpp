@@ -313,6 +313,9 @@ private slots:
     void partialIsKeptWhenItsSourceIsGone();
     void aPartialThatMayBeTheLastCopyIsMarked_data();
     void aPartialThatMayBeTheLastCopyIsMarked();
+    void aPartialIsMarkedWhateverElseCannotBeRead_data();
+    void aPartialIsMarkedWhateverElseCannotBeRead();
+    void anOriginalThatWasAwayIsLookedAtAgain();
     void aPartialThatIsNotTheLastCopyIsNotMarked_data();
     void aPartialThatIsNotTheLastCopyIsNotMarked();
 #ifdef Q_OS_WIN
@@ -1038,6 +1041,47 @@ void OperationJournalTests::aPartialThatMayBeTheLastCopyIsMarked() {
     QVERIFY(!QFile::exists(leftover));
     QCOMPARE(bytesOf(partial), photo);
     QVERIFY(marked(partial));
+}
+void OperationJournalTests::aPartialIsMarkedWhateverElseCannotBeRead_data() {
+    QTest::addColumn<bool>("target");
+    QTest::newRow("the target's name") << true;
+    QTest::newRow("the record, for writing") << false;
+}
+void OperationJournalTests::aPartialIsMarkedWhateverElseCannotBeRead() {
+    QFETCH(bool, target);
+#ifndef Q_OS_WIN
+    if (!target && ::geteuid() == 0) QSKIP("root writes every file.");
+#endif
+    Rig rig;
+    const QString partial = interruptedCopy(rig, Original::SecondName), name = rig.file("copy.jpg");
+    QVERIFY(!partial.isEmpty());
+    const QString record = rig.onlyRecord();
+    if (target) detail::setHookForTesting([name](Point p, const QString& path) { return p == Point::Look && path == name; });
+    else QVERIFY(QFile::setPermissions(record, QFile::ReadOwner | QFile::ReadUser));
+    const auto report = rig.open()->reconcile();
+    detail::setHookForTesting({});
+    QVERIFY(QFile::setPermissions(record, QFile::ReadOwner | QFile::WriteOwner));
+    QVERIFY(marked(partial));
+    QVERIFY(!rig.open()->list().at(0).reconciled);
+    QCOMPARE(tally(rig.open()->reconcile()), (QList<int>{0, 0, 1, 0, 0}));       // the next start can, and settles it
+    QVERIFY(rig.open()->list().at(0).reconciled);
+    QVERIFY(QFile::exists(partial));
+}
+// Nothing is settled while the original can't be read: once it can, the copy turns out to be an ordinary leftover.
+void OperationJournalTests::anOriginalThatWasAwayIsLookedAtAgain() {
+    Rig rig;
+    const QString partial = interruptedCopy(rig, Original::Here), original = rig.file("a.jpg");
+    QVERIFY(!partial.isEmpty());
+    detail::setHookForTesting([original](Point p, const QString& path) { return p == Point::Look && path == original; });
+    for (int start = 0; start < 2; ++start) {
+        rig.open()->reconcile();
+        QVERIFY(!rig.open()->list().at(0).reconciled);
+        QVERIFY(marked(partial));
+    }
+    detail::setHookForTesting({});
+    QCOMPARE(tally(rig.open()->reconcile()), (QList<int>{0, 1, 0, 1, 0}));
+    QVERIFY(!QFile::exists(partial));
+    QVERIFY(QFile::exists(original));
 }
 void OperationJournalTests::aPartialThatIsNotTheLastCopyIsNotMarked_data() {
     QTest::addColumn<Original>("original");

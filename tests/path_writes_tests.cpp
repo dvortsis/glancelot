@@ -39,7 +39,7 @@ const Reasoned kReasoned[] = {
     {"src/app/copy_move_service.cpp", "SetFileInformationByHandle(handle,", 2, "through the handle that was checked"},
     {"src/app/copy_move_service.cpp", "if (QFile::remove(source))", 1, kAskedByTransfer},
     {"src/app/copy_move_service.cpp", "remove ? DELETE : GENERIC_READ", 1, "whyNot opens and closes it to learn the error; nothing changes"},
-    {"src/app/copy_move_service.cpp", "const HANDLE file = CreateFileW(winPath(path).c_str(), GENERIC_WRITE,", 1, "syncName flushes the file that giveName has just named, after asking"},
+    {"src/app/copy_move_service.cpp", "file = CreateFileW(winPath(path).c_str(), GENERIC_WRITE,", 1, "syncName flushes the file that giveName has just named, after asking"},
     {"src/app/copy_move_service.cpp", "SetFileInformationByHandle(file, FileRenameInfo,", 1, kAskedByTransfer},
     {"src/app/copy_move_service.cpp", "::rename(QFile::encodeName(target).constData(), QFile::encodeName(backup)", 1, "not on Windows"},
     {"src/app/copy_move_service.cpp", "const HANDLE file = CreateFileW(winPath(path).c_str(), DELETE |", 1, "removeLeftover, whose caller removeStaleTemporaries asks about the folder"},
