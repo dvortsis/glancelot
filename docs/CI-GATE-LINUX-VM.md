@@ -1,8 +1,8 @@
 # Linux gate runner in a virtual machine
 
-Written for: the repository owner, setting up a home server (Unraid in this example) so that the Linux part of the full gate runs there instead of on the Windows PC.
+Written for: the repository owner, setting up a home server (Unraid in this example) so that the Linux part of the full gate runs there.
 
-**What you get.** The Windows part and the Linux part (`docker build`) run side by side on two machines instead of one after the other on one. In the gate of December 25, 2026 they took 79 and 50 minutes.
+**What you get.** The Linux part (`docker build`) on a machine of its own, about an hour per gate.
 
 **Why a virtual machine.** The repository is public, and whoever controls Docker controls the machine it runs on. A virtual machine of its own keeps the runner away from the server's files, shares and containers. Don't give the runner the server's own Docker, and don't mount any share in the virtual machine.
 
@@ -85,16 +85,14 @@ docker info --format '{{.ServerVersion}}, {{.NCPU}} CPUs'
 
 The *Runners* page now lists `glancelot-linux-gate` as **Idle**. That is all you have to do; the lead does the rest.
 
-## 6. Switch it on (the lead)
+## 6. Try it (the lead)
 
-1. Try it on a branch: `gh workflow run windows-gate.yml --ref <branch> -f linux_vm=true -f docker=always`.
-2. If both jobs pass, set the repository variable `GLANCELOT_LINUX_GATE` to `true`. From then on, every gate uses the virtual machine.
-3. To go back, for example while the server is off, delete the variable. The Windows runner then builds the Docker image itself, as before.
+Start the Linux part alone on a branch: `gh workflow run windows-gate.yml --ref <branch> -f part=linux -f docker=always`.
 
-A Linux job that stays **queued** means that the virtual machine is off or its service isn't running.
+A Linux job that stays **queued** means that the virtual machine is off or its service isn't running. A gate can also run in two halves on the same commit, first `part=linux`, then `part=windows`, when the two machines aren't on at the same time.
 
 ## Upkeep
 
 - The job limits Docker's build cache, so the disk doesn't fill up.
 - Ubuntu installs its security updates by itself. Restart the virtual machine now and then, when no gate is running.
-- To remove it: delete the variable, remove the runner on GitHub's *Runners* page, then delete the virtual machine.
+- To remove it: remove the runner on GitHub's *Runners* page, then delete the virtual machine.
