@@ -102,7 +102,7 @@ Branch protection on `main` enforces the first rule and the `ci-ok`, `fresh-revi
 
 - `python scripts/ci/red_runs.py` compares each red run with the known causes in `docs/RED-RUNS.yaml`. The lead runs it on every timer turn (with more `--days` after a pause), adds `--log` with the test machine's logs, and traces each NEW cause in its log.
 - Each traced cause goes on the list with its fix and one lesson: what to do differently. Where a check, a test or a rule can enforce the lesson, the lead adds that too. CAME BACK means that the fix or the lesson wasn't enough: look again, and change it.
-- A cause with a security or data-loss side stays off the public list, the pull request and the handoff until its fix is on `main`. Its author tells the lead directly; a cloud session writes only "private finding, ask me" in its handoff.
+- A cause with a security or data-loss side stays off the public list, the pull request and the handoff until its fix is on `main`. Its author tells the lead directly; a cloud session writes only "private finding" and the file in its handoff, and the lead has a local agent look at it.
 - Read `python scripts/ci/red_runs.py --lessons` before writing or changing a test. The lead puts it in the brief of every implementer and fixer. A handoff names each other failure of its own that isn't on the list, with cause and lesson, and the lead adds it.
 
 **Shared files**

@@ -208,7 +208,7 @@ def read_attempt(attempt):
         if reasons or not job.get("cut"):
             found.append((job["name"], reasons))
         tested += MERGED.findall(log)[:1]   # GitHub tests the head merged into main
-    if not jobs and attempt["conclusion"] in ("failure", "timed_out", "startup_failure"):
+    if not found and attempt["conclusion"] in ("failure", "timed_out", "startup_failure"):
         found.append(("run", []))
     return {"key": attempt["key"], "name": f"{r['headBranch']} ({r['workflowName']})", "tested": tested, "at": r["createdAt"],
             "where": f"{r['url']}/attempts/{attempt['number']}", "jobs": found}

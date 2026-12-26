@@ -241,7 +241,7 @@ causes:
   - id: click-area-left-the-view
     match: "PerfEnumUiTests::(aPressDecides|aDoubleClick\\w*|aCancelledPressSelectsNothing|aClick\\w*|modifiersApplyToTheFileThatWasPressed|scrollbarDuringArrivalKeepsTheView|twoClicksOnTwoFilesOpenNothing|aTapThatStopsAFlick):"
     example: "test PerfEnumUiTests::aPressDecides: (tiles, rows 0, before, click) 'grid.selectedPaths() == expected' returned FALSE. (click: , not /tmp/f02392.txt)"
-    cause: "The click area was moved along with the scroll position. A child declared in a GridView stays on the view and doesn't scroll, so the area slid away, and it lay over the scroll bar. The four failures of December 22 had another cause: a row that arrived took the press away (93060bef)."
+    cause: "The click area was moved along with the scroll position. A child declared in a GridView stays on the view and doesn't scroll, so the area slid away, and it lay over the scroll bar. The four failures of run 51072669356 had another cause: a row that arrived took the press away (93060bef)."
     lesson: "A child declared in a GridView or ListView stays on the view: fill the view with it, and don't add contentX or contentY. When many tests of one program fail together, look for one cause."
     fix: "PR 7: the area fills the view, under the scroll bar."
     fixed_in: "d696df21"

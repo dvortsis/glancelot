@@ -137,9 +137,11 @@ class GitHub(unittest.TestCase):
             with mock.patch.object(red_runs, "run", return_value=mock.Mock(stdout=data)):
                 jobs = red_runs.red_jobs({"run": self.listed(), "number": 1, "conclusion": "cancelled"})
             self.assertEqual(len(jobs), logs)
-        for log, expected in ((self.LOG, [("viewer", ["test ATests::late: no"])]), ("context canceled\n", [])):
+        cases = (("cancelled", self.LOG, [("viewer", ["test ATests::late: no"])]), ("cancelled", "context canceled\n", []),
+                 ("failure", "context canceled\n", [("run", [])]))     # a failed run always has something to show
+        for conclusion, log, expected in cases:
             with mock.patch.object(red_runs, "red_jobs", return_value=[{**job, "cut": True}]), mock.patch.object(red_runs, "job_log", return_value=(log, True)):
-                self.assertEqual(red_runs.read_attempt({"key": "1:1", "run": self.listed(), "number": 1, "conclusion": "cancelled"})["jobs"], expected)
+                self.assertEqual(red_runs.read_attempt({"key": "1:1", "run": self.listed(), "number": 1, "conclusion": conclusion})["jobs"], expected)
 
     def test_reading_an_attempt(self):
         def read(conclusion, jobs, log=(self.LOG, True)):
