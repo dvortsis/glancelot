@@ -1,6 +1,7 @@
 # RATING-BADGE handoff
 
-- Branch `claude/rating-badge`, draft PR #122. Exact base: `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15).
+- Branch `claude/rating-badge`, draft PR #122. Exact base: `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15), which is now in `main` through PR #117.
+- The branch merges into `main` at `e252d4f1` without conflicts, and `pr_guard.py --base origin/main` reports 0 errors.
 - Code tip: `4e39b68d2b392e0f00187cabed659ed5ef407ef7`. Later commits only change this file.
 
 ## What the user gets
@@ -100,6 +101,7 @@ Each fault was put into the QML, the named case was run, and the file was restor
 | rating marks drawn outside the view | aTileShowsOnlyItsOwnPhotosRating | the check for marks outside fails |
 | link icons drawn outside the view | aTileShowsOnlyItsOwnPhotosRating | the check for marks outside fails |
 | the badge keeps its first rating | aTileShowsOnlyItsOwnPhotosRating | shows 2, expected 5 |
+| the badge stays after its rating is gone | aRatingComesAndChangesInPlace | shows -99 (a badge that says nothing), expected 0 |
 | the file name makes room for the rating | aRatingComesAndChangesInPlace | part 2 of p000012.jpg changed its place or size |
 
 The first round of these checks found two gaps in the tests, both closed: a badge saying "0" on unrated photos passed, and so did a badge that kept its first rating when the value changed directly.
@@ -108,7 +110,7 @@ Covered failure cases: files without a rating, other files and folders, a held-b
 
 ## Measurements
 
-Off screen, smallest tiles (78 live), 1200 x 800, Release. The versions were alternated in 6 to 7 rounds of short runs, because other builds were running on the PC. The figures are millions of processor cycles that the GUI thread really used: **median of the rounds (lowest round)**. The spread between rounds is large, often a factor of two, so differences below about 3 mean nothing.
+Off screen, smallest tiles (78 live), 1200 x 800, Release. The versions were alternated in 6 to 7 rounds of short runs, because other builds were running on the PC. The figures are millions of processor cycles that the GUI thread really used: **median of the rounds (lowest round)**. The spread between rounds is large, often a factor of two, so small differences mean nothing: about 3 for a frame, about 50 for a page of tiles.
 
 Scrolling, one frame, D3D11 on the integrated GPU:
 
@@ -121,7 +123,7 @@ Scrolling, one frame, D3D11 on the integrated GPU:
 | 100,000, 20 % | 16.5 (14.1) | 20.6 (13.6) |
 | 100,000, 100 % | 16.5 (14.5) | 22.1 (16.8) |
 
-Making a page of new tiles (nothing but creating and dropping them):
+Making a page of 78 new tiles (nothing but creating and dropping them). This was measured under the software adaptation, where a rated tile also follows the scrolling, which it does not do in the app:
 
 | Rows, rated | before | after |
 |---|---|---|
@@ -132,12 +134,14 @@ Making a page of new tiles (nothing but creating and dropping them):
 | 100,000, 20 % | 248 (184) | 236 (185) |
 | 100,000, 100 % | 265 (183) | 336 (222) |
 
-- **No measurable cost in folders where no photo, or one in five, is rated.**
-- **There is a cost where every photo is rated and tiles are smallest:** about 2 to 6 million cycles a frame. In the best rounds a frame took 7.1 ms instead of 5.3 (10,000 rows) and 6.5 instead of 5.5 (100,000 rows). That stays inside the 16.7 ms of a 60 Hz frame in those rounds; under load some frames of both versions did not.
-- The brief asked for no measurable cost. For fully rated folders that is not met.
-- The cost doesn't grow with the number of rows.
+- **No photo rated: no measurable cost.**
+- **One photo in five rated: no consistent difference.** At 100,000 rows the median frame rose by 4 while the lowest round fell, so a small cost can't be ruled out.
+- **Every photo rated, smallest tiles: there is a cost**, about 2 to 6 a frame. In the best rounds a frame took 7.1 ms instead of 5.3 (10,000 rows) and 6.5 instead of 5.5 (100,000 rows). That stays inside the 16.7 ms of a 60 Hz frame in those rounds; under load some frames of both versions did not.
+- **Creating a tile** takes about 3.0 to 3.7 before and after when no photo or one in five is rated. With every photo rated it goes from 3.7 to 3.9 (10,000 rows) and from 3.4 to 4.3 (100,000 rows).
+- **The brief asked for no measurable cost. For fully rated folders that is not met.**
+- Only live tiles have badges, so the cost should not grow with the number of rows. The figures are too noisy to confirm that.
 - Alternatives at 10,000 rows, 100 % rated, D3D11: stroked marks 25.0 (19.6), marks from a text glyph 25.7 (16.3), chosen version 22.9 (18.2). None is measurably cheaper.
-- Qt's software renderer, which the app doesn't use, shows the same picture: no difference at 0 and 20 %, about 10 more per frame at 100 %.
+- Qt's software renderer, which the app doesn't use, shows the same picture: no clear difference at 0 and 20 %, 10 to 16 more per frame at 100 %.
 
 ## Stray marks below the grid
 
@@ -152,7 +156,10 @@ Making a page of new tiles (nothing but creating and dropping them):
 - **One star and a number**, not five stars: five don't fit on the smallest tile.
 - **A filled star**, not an outline: easier to read at 13 px.
 - **An opaque chip in theme colours**, so any photo can lie behind it. From the theme catalogue, text on it has a contrast of at least 12.99 and the error colour at least 7.82.
-- **A `Loader` per tile, active only with a rating.** An unrated tile gets no badge objects. An always-present hidden badge was not timed.
+- **A `Loader` per tile, active only with a rating.** Timed against a badge that is always there and hidden without a rating (10,000 rows, 5 to 6 alternating rounds, software adaptation, millions of cycles, median (lowest)):
+  - No photo rated, frame: Loader 30.8 (23.2), always there 35.1 (28.7), before 34.7 (24.7). Page of tiles: 290 (182), 301 (219), 288 (193).
+  - Every photo rated, frame: Loader 41.2 (36.3), always there 42.4 (36.2), before 32.4 (26.3). Page of tiles: 307 (254), 311 (256), 270 (209).
+  - So the Loader is the cheaper one or equal, and an unrated tile gets no badge objects.
 - **The marks have their own `Shape`**, because `UiIcon` draws outlines only and the interface font has no star or flag. `GeometryRenderer`, because the curve renderer ignores the view's clip in Qt 6.8.3.
 - **The badge is hidden from screen readers**, because the tile's name already says it.
 - The ui-design-skills were used for size, spacing and iconography.
