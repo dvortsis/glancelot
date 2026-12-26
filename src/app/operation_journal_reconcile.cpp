@@ -83,6 +83,12 @@ bool extraName(const QString& held, const Look& heldLook, const QString& name, c
         && copy_safety::compareFileIdentity(held, name) == copy_safety::FileIdentityMatch::Same && linkCount(held) >= 2;
 }
 
+// A copy under a temporary name that may be all that is left of its original. Marked, so that a sweep that asks another journal leaves it
+// alone too. Not while it has a second name: that is the finished file then, and the mark would be on both.
+void keepPartial(const QString& path, const MutationTarget& now) {
+    if (now.kind == TargetKind::File && !now.link && copy_safety::isTemporaryName(QFileInfo(path).fileName()) && linkCount(path) == 1) copy_safety::makeReadOnly(path);
+}
+
 enum class Moved { Yes, Occupied, Failed };
 #ifndef Q_OS_WIN
 int renameNoReplace(const QString& from, const QString& to) {
@@ -365,9 +371,12 @@ private:
             if (partial.seen == Seen::Unreachable) return tryLater();
             if (partial.seen == Seen::Present) {
                 const bool placed = target.seen == Seen::Present && extraName(intent.partialPath, partial, intent.target, target);
-                if (!placed && source.seen == Seen::Unreachable) return tryLater();
                 // Without its source a partial copy may be all that is left of the file, so it stays.
-                if (!placed && !untouched(intent.source, source)) return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
+                if (!placed && !untouched(intent.source, source)) {
+                    keepPartial(intent.partialPath, partial.now);
+                    if (source.seen == Seen::Unreachable) return tryLater();
+                    return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
+                }
                 if (!removePartial(intent, partial)) return tryLater();
                 if (!placed) return notStarted();
             }
@@ -651,6 +660,31 @@ std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& s
     return found;
 }
 
+QStringList unnamedFiles(const QString& journalDirectory, const QStringList& files, const std::stop_token& stop) {
+    Core core;
+    core.dir = QDir::cleanPath(QDir::fromNativeSeparators(journalDirectory));
+    if (!QDir(core.dir).isReadable()) return {};
+    // By file name, which is random: the folder may have been renamed since, or be reached through a junction or another drive letter.
+    // Two files with one such name are both kept.
+    const auto nameOf = [](const QString& path) { return QFileInfo(path).fileName().toCaseFolded(); };
+    QSet<QString> named;
+    const Core::Preimages kept = core.preimages();
+    for (const quint64 id : core.ids()) {
+        if (stop.stop_requested()) return {};
+        const QString record = core.operationPath(id);
+        const Scan scan = scanFile(record);
+        if (scan.health == Health::Missing) continue;       // pruned since the listing
+        if ((scan.health != Health::Good && scan.health != Health::Empty) || Core::cutShort(scan, kept.value(id))) return {};
+        const Rest rest = readPastDamage(record, 0, [&named, &nameOf](const ItemIntent& intent, quint64, bool) {
+            for (const QString& path : {intent.partialPath, intent.backupPath, intent.replacedPath}) if (!path.isEmpty()) named.insert(nameOf(path));
+        });
+        if (rest != Rest::Whole) return {};
+    }
+    QStringList unnamed = files;
+    unnamed.removeIf([&named, &nameOf](const QString& file) { return named.contains(nameOf(file)); });
+    return unnamed;
+}
+
 #ifdef Q_OS_WIN
 Status removeIfContent(const QString& path, const QByteArray& sha256) {
     // Opened without sharing writes: that fails while another program still has the file open for writing, and nobody can start to
@@ -793,7 +827,10 @@ OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token ca
             report.damaged.push_back({id});
             const HeldNames held = heldNames(core, id, owned->scan, cancel);
             if (cancel.stop_requested()) break;
-            for (const HeldName& name : held.found) addFinding(report, damagedFinding(id, name, false));
+            for (const HeldName& name : held.found) {
+                if (name.partial) keepPartial(name.path, look(name.path).now);
+                addFinding(report, damagedFinding(id, name, false));
+            }
             if (held.away) addFinding(report, damagedFinding(id, *held.away, true));
             if (held.lost) addFinding(report, {{id}, 0, {}, {}, BackupState::RecordDamaged,
                                                QStringLiteral("Part of the record can't be read. It may have named a file that is kept under another name.")});
