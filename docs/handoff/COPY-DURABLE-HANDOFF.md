@@ -51,11 +51,11 @@ Recovery now also saves its results before it goes on.
 | 2, an item that couldn't be checked | In the contract. A copy is done, with the small notice. In a move only that item fails, its original stays, and the message says that it can be tried again (lead decision, December 26, 2026) |
 | 3, recovery on Windows | A file that can't be opened counts as "can't tell". For a folder there is nothing to ask |
 | 4, recovery settles by place | Fixed in PR 129 (`b7e0686e`), not built yet |
-| 5, items recorded ahead | They get the reason of the stop |
+| 5 | Done |
 | 6 | Not changed: no service writes in place yet. **For the packet that does:** `holdAndReplace` has to flush the folder after it put the original back |
 | Missing tests 1 to 5 | Added. 6 is in PR 129. 7, the order of the system calls with `strace`, is open |
 
-"New folder" follows the rule for new folders too. The small notice now says "Copied, but Glancelot couldn't confirm that every file is saved", which is true in both cases.
+The small notice now says "Copied, but Glancelot couldn't confirm that every file is saved", which is true in both cases.
 
 ### For B2-UNDO (finding 3)
 
@@ -67,7 +67,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 ## Pre-handoff checklist
 
-**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 and 3 there are none yet:** the run was prepared and taken back when the work was paused.
+**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 and 3 there are none yet:** the run was taken back when the work was paused. The table after this one lists what to run.
 
 | Change | Tests that failed |
 | --- | --- |
@@ -87,7 +87,29 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 `oneLineThatBreaksTheRulesIsEnough` hasn't been run in either form.
 
-**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. No shared header and no CMake.
+**To run for rounds 2 and 3,** each with the test that should fail. `oneLineThatBreaksTheRulesIsEnough` belongs to the last row of the table above:
+
+| Change | Test |
+| --- | --- |
+| A new folder is asked about, and the answer ignored | `aMoveNeedsTheNewFolderConfirmed` |
+| A move accepts "can't tell" for the name | `aMoveNeedsItsNameConfirmed` |
+| `replaceInPlace` removes what it held after an error | `anInPlaceWriteThatWasNotSavedKeepsWhatItHeld` |
+| The notice comes with every copy | `aDriveThatCannotConfirmASave` |
+| A move goes on after "can't tell" | `aMoveStopsWhereNothingCanBeConfirmed` |
+| An empty new folder stays after a stop, or after an error | `aFolderThatCannotBeConfirmedLeavesNothing`, `aNewFolderThatWasNotSavedGoesAgain` |
+| Each of the path rules for reading, left out by itself | `aRecordThatBreaksTheRulesIsDamaged` |
+| Links on the way are followed | `aLinkedFolderIsNotFollowed` |
+| An error is ignored when a file is put back, by recovery or by the person | `aFilePutBackIsSettledOnceItIsSaved`, `whatTheUserPutsBackIsSettledOnceItIsSaved` |
+| A saved copy never says that it wasn't confirmed | `aSavedCopyThatIsNotConfirmedSaysSo` |
+| The journal ignores an error of its own folder, at the start or for a kept copy | `aRecordIsOnTheDiskBeforeAnythingStarts` |
+| The dialog shows the notice as a list | `aCopyThatTheDriveCannotConfirmIsSaidOnce` |
+| The last flush of a file isn't measured; the step starts anew with every file | `theStepGoesOnFromFileToFile` |
+| No notice for a copy that couldn't be checked; a move stops there, or removes the original | `aCopyThatCannotBeChecked` |
+| The reason isn't passed on at the end | `aMoveThatStopsInTheMiddleOfAFolder` |
+| The answer for a new folder is ignored, or the folder stays | `aNewFolderCountsOnceItIsSaved` |
+| A folder that was there before is removed as well | `aFolderThatWasThereBeforeStays` |
+
+**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. No shared header and no CMake.
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
@@ -105,6 +127,8 @@ Round 3 at `a7fd96f8`:
 operation_journal 19.1 s, operation_journal_service 43.5 s, asset_group 13.4 s, asset_group_ui 67.8 s, translation_coverage_ui 20.5 s,
 file_operation_service, copy_move, copy_safety, mutation, path_writes, distinct_names: passed (11 of 11)
 ```
+
+`meta_roles`, the twelfth program, last passed at `f27cf334`; round 3 doesn't touch what it tests.
 
 Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld` (5), `aNameThatEndsInADotIsLeftAlone` (1) and `aProgramThatHasTheCopyOpen` (8); `oneRefusedNameDoesNotStopTheFolder` and the rows "name, …" exist only on Windows. `aCopyThatCannotBeChecked` exists only on POSIX and skips itself for root, as in the Docker image. `distinct_names` runs only the cases about how such a name is written.
 
