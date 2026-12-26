@@ -37,7 +37,9 @@ Item {
     property var pendingRow: null
     property string statusText: ""
     property bool statusBad: false
-    property bool slow: false
+    readonly property bool busy: !!service && service.busy
+    property bool slow: false           // it has been busy for a moment
+    onBusyChanged: if (!busy) slow = false
     readonly property bool checking: !!service && service.state === "unchecked" && service.busy
     readonly property bool unusable: !!service && service.state === "unavailable"
     property var discarding: null       // {row, unreadable}
@@ -323,9 +325,8 @@ Item {
         target: flow.service
         function onKeptChanged() { if (dialog.visible) flow.rebuild() }
         function onFinished(id, result) { if (id === flow.pending) flow.ended(result) }
-        function onBusyChanged() { if (!flow.service.busy) flow.slow = false }
     }
-    Timer { interval: 400; running: dialog.visible && !!flow.service && flow.service.busy && !flow.slow; onTriggered: flow.slow = true } // most answers come sooner
+    Timer { interval: 400; running: dialog.visible && flow.busy && !flow.slow; onTriggered: flow.slow = true } // most answers come sooner
 
     component Caption: Label {
         textFormat: Text.PlainText

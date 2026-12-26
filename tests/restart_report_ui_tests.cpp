@@ -265,6 +265,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen(), kWait);
         fake->answer({{"ok", false}, {"code", "unwritable"}}); // the answer is still said
         QTRY_VERIFY_WITH_TIMEOUT(text("deleteNotice").contains("can't be written to"), kWait);
+        // "Waiting" ends with what it waited for, also when the service is another one by then.
+        auto next = std::make_unique<FakeReport>();
+        next->kept = fake->kept;
+        h->viewer.setRestartReport(next.get());
+        fake = std::move(next);
+        openByCommand();
+        QVERIFY(!shown("restartStatus"));
     }
     void theListCannotBeRead() {
         fake->setState("unavailable");

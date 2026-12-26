@@ -64,7 +64,7 @@ struct Bell {
         const std::lock_guard lock(mutex);
         if (report) QMetaObject::invokeMethod(report, &RestartReport::journalFull, Qt::QueuedConnection);
     }
-    void remove() { const std::lock_guard lock(mutex); report = nullptr; }
+    void takeDown() { const std::lock_guard lock(mutex); report = nullptr; }
 };
 class OpenedOnFirstUse final : public mutation_journal::Journal {
 public:
@@ -382,7 +382,7 @@ struct RestartReport::Private {
     explicit Private(RestartReport* owner) : q(owner) { pool->setMaxThreadCount(1); }
     ~Private() {
         stop.request_stop();
-        bell->remove();
+        bell->takeDown();
         if (installed && mutation_journal::installed() == installed) mutation_journal::install(nullptr);
         if (pool->waitForDone(1000)) delete pool;
     }
