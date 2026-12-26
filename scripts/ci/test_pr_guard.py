@@ -28,13 +28,14 @@ tasks:
 
 class DocsOnly(unittest.TestCase):
     def test_docs_and_markdown_skip_the_builds(self):
-        for path in ("docs/WORK-QUEUE.yaml", "docs/verification/x/a.png", "README.md", "translations/README.md"):
+        for path in ("docs/WORK-QUEUE.yaml", "docs/verification/x/a.png", "README.md", "translations/README.md",
+                     ".claude/skills/a/scripts/b.py", ".agents/skills/a/c.json"):
             self.assertTrue(pr_guard.is_docs_only(path), path)
 
     def test_everything_else_builds(self):
         for path in ("src/app/a.cpp", "ui/Main.qml", "CMakeLists.txt", ".github/workflows/build.yml",
                      "translations/glancelot_en_XA.ts", "scripts/ci/pr_guard.py", "docker/start.py",
-                     ".gitattributes"):
+                     ".gitattributes", ".claude/settings.json", ".claude/hooks/a.py", ".agents/a.py", "src/.claude/skills/a.cpp"):
             self.assertFalse(pr_guard.is_docs_only(path), path)
 
     def test_deleting_a_shipped_doc_builds(self):
