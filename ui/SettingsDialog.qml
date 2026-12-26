@@ -153,7 +153,11 @@ UiDialog {
         if (focusSearch) { resetCommandList(); Qt.callLater(() => commandSearch.forceActiveFocus(Qt.ShortcutFocusReason)) }
         else Qt.callLater(focusSection)
     }
-    function focusSection() { const button = nav.itemAtIndex(sectionIndex); if (button) button.forceActiveFocus(Qt.TabFocusReason) }
+    function focusSection() {
+        nav.forceLayout() // just opened for the first time, the list may have no buttons yet
+        const button = nav.itemAtIndex(sectionIndex)
+        if (button) button.forceActiveFocus(Qt.TabFocusReason)
+    }
     // Settings is already open, so its own row is listed for remapping but is not runnable.
     // INPUT-02: the window's scope data (routeAllows) replaced its grid allow-list; behaviour in the grid view is unchanged.
     function commandRunnable(id) { return id !== "settings" && host.routeAllows(id) }

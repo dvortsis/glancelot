@@ -319,8 +319,15 @@ private slots:
         QCOMPARE(h.viewer.bindingFor("about"), QString());                    // no default shortcut
         const auto there = [&] { return settings(h)->property("opened").toBool() && settings(h)->property("section").toString() == "about" && shown(h, "aboutPage"); };
         const auto focused = [&] { return h.window->activeFocusItem() && h.window->activeFocusItem()->property("text").toString() == "About"; };
+        const auto state = [&] { // for the message
+            auto* focus = h.window->activeFocusItem();
+            return QString("page %1, window active %2, focus on %3 \"%4\"").arg(there()).arg(h.window->isActive())
+                .arg(focus ? focus->metaObject()->className() : "nothing", focus ? focus->property("text").toString() : QString());
+        };
         QVERIFY(QMetaObject::invokeMethod(h.window, "invoke", Q_ARG(QVariant, QString("about")))); // the settings were never open
-        QTRY_VERIFY_WITH_TIMEOUT(there() && focused(), kWait);
+        QMetaObject::invokeMethod(settings(h), "focusSection");               // even before the first frame, as on a busy computer
+        QVERIFY2(focused(), qPrintable(state()));
+        QTRY_VERIFY2_WITH_TIMEOUT(there() && focused(), qPrintable(state()), kWait);
         QMetaObject::invokeMethod(settings(h), "close");
         QTRY_VERIFY_WITH_TIMEOUT(!flag(h, "modalOpen"), kWait);
         // From the command list, which is in the same dialog.
@@ -328,7 +335,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "commandSearch") && item(h, "commandSearch")->hasActiveFocus(), kWait);
         for (const char c : QByteArray("about")) QTest::keyClick(h.window, c);
         QTest::keyClick(h.window, Qt::Key_Return);
-        QTRY_VERIFY_WITH_TIMEOUT(there() && focused(), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(there() && focused(), qPrintable(state()), kWait);
         QCOMPARE(opened, QStringList());
     }
     void theSearchFindsIt() {
