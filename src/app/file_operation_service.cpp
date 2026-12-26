@@ -4,6 +4,7 @@
 #include "glancelot/file_operation_service.hpp"
 #include "glancelot/file_operations.hpp"
 #include "asset_group_internal.hpp"
+#include "mutation_journal.hpp"
 #include "platform_trash.hpp"
 #include <QDir>
 #include <QFile>
@@ -57,6 +58,7 @@ bool stillPresent(const MutationTarget& target) {
 class RecycleOnlySink final : public IFileOperationProgressSink {
 public:
     bool refused{}, posted{}, recycled{};
+    std::string token;                      // the Recycle Bin item, for the operation journal
     HRESULT result{S_OK};
     ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
     ULONG STDMETHODCALLTYPE Release() override { const ULONG left = --references; if (left == 0) delete this; return left; }
@@ -85,6 +87,11 @@ public:
     HRESULT STDMETHODCALLTYPE PostDeleteItem(DWORD, IShellItem*, HRESULT hrDelete, IShellItem* newlyCreated) override {
         posted = true; result = hrDelete;
         recycled = newlyCreated != nullptr; // null means the item was deleted outright, not recycled
+        PWSTR name = nullptr;
+        if (newlyCreated && SUCCEEDED(newlyCreated->GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING, &name))) {
+            token = QString::fromWCharArray(name).toStdString();
+            CoTaskMemFree(name);
+        }
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE PreNewItem(DWORD, IShellItem*, LPCWSTR) override { return E_FAIL; }
@@ -167,6 +174,7 @@ public:
         if (!sink->recycled) { out.message = QCoreApplication::translate("Delete","Windows did not report a Recycle Bin item").toStdString(); return out; }
         if (stillPresent(target)) { out.message = QCoreApplication::translate("Delete","the item is still in place after the move").toStdString(); return out; }
         out.outcome = DeleteOutcome::Trashed;
+        out.trashToken = sink->token;
         return out;
     }
 };
@@ -182,6 +190,8 @@ public:
         if (file.moveToTrash()) {
             if (stillPresent(target)) { out.message = QCoreApplication::translate("Delete","a copy reached the Trash but the original could not be removed").toStdString(); return out; }
             out.outcome = DeleteOutcome::Trashed;
+            out.trashToken = file.fileName().toStdString(); // where it is now; Qt reports it when the platform does
+            if (file.fileName() == path) out.trashToken.clear();
             return out;
         }
         std::error_code error;
@@ -218,7 +228,59 @@ QString reasonName(PlanRejection reason) {
     default: return "inaccessible";
     }
 }
-struct ScopedPlan { DeletionPlan plan; QVariantMap companions; };
+struct ScopedPlan { DeletionPlan plan; QVariantMap companions; QString unrecorded{}; };
+struct Execution { std::vector<DeleteResult> results; QString notRecorded{}; }; // notRecorded: nothing ran, for this Journal::reason
+journal::Outcome journalOutcome(DeleteOutcome outcome) {
+    switch (outcome) {
+    case DeleteOutcome::Trashed: return journal::Outcome::Done;
+    case DeleteOutcome::Missing: return journal::Outcome::Missing;
+    case DeleteOutcome::Changed: return journal::Outcome::Changed;
+    case DeleteOutcome::Denied: return journal::Outcome::Denied;
+    case DeleteOutcome::InUse: return journal::Outcome::InUse;
+    case DeleteOutcome::TrashUnavailable: return journal::Outcome::TrashUnavailable;
+    case DeleteOutcome::Cancelled: return journal::Outcome::Cancelled;
+    default: return journal::Outcome::Failed;
+    }
+}
+// Trashes the plan, and records it when there is a journal: each batch is durable before its first item is touched.
+Execution execute(const DeletionPlan& plan, TrashBackend& backend, std::stop_token cancel, bool mayRunUnrecorded, const QString& origin,
+                  const QString& scope, const std::function<void(std::size_t, std::size_t)>& progress) {
+    using mutation_journal::Recording;
+    journal::OperationHeader header;
+    header.origin = origin; header.scope = scope; header.itemCount = quint32(plan.targets.size());
+    for (const MutationTarget& target : plan.targets) header.totalPathBytes += mutation_journal::pathBytes(displayPath(target.path));
+    Recording recording;
+    if (recording.begin(header) == Recording::Begin::Failed && !mayRunUnrecorded) return {{}, recording.why()};
+    if (!recording.on()) return {executeDeletion(plan, backend, cancel, progress), {}};
+    Execution out;
+    const std::size_t total = plan.targets.size();
+    out.results.reserve(total);
+    while (out.results.size() < total) {
+        const std::size_t from = out.results.size(), count = std::min(total - from, journal::kMaxIntentBatch);
+        DeletionPlan batch;
+        batch.targets.assign(plan.targets.begin() + std::ptrdiff_t(from), plan.targets.begin() + std::ptrdiff_t(from + count));
+        std::vector<journal::ItemIntent> intents(count);
+        for (std::size_t i = 0; i < count; ++i) intents[i].source = mutation_journal::snapshotOf(batch.targets[i]);
+        std::vector<Recording::Item> items;
+        const bool stopped = cancel.stop_requested();
+        if (stopped || !recording.plan(intents, items)) {
+            const std::string why = stopped ? std::string() : mutation_journal::stoppedText().toStdString();
+            for (std::size_t i = from; i < total; ++i) out.results.push_back({plan.targets[i].path, DeleteOutcome::Cancelled, why});
+            break;
+        }
+        for (DeleteResult& result : executeDeletion(batch, backend, cancel, [&](std::size_t done, std::size_t) { if (progress) progress(from + done, total); })) {
+            journal::ItemOutcome outcome;
+            outcome.outcome = journalOutcome(result.outcome);
+            outcome.trashToken = QString::fromStdString(result.trashToken); // undo stays None until restoring by token exists (1.1)
+            outcome.message = QString::fromStdString(result.message);
+            recording.outcome(items[out.results.size() - from], std::move(outcome));
+            out.results.push_back(std::move(result));
+        }
+    }
+    const bool cancelled = std::any_of(out.results.begin(), out.results.end(), [](const DeleteResult& r) { return r.outcome == DeleteOutcome::Cancelled; });
+    recording.finish(cancelled ? journal::State::Cancelled : journal::State::Completed);
+    return out;
+}
 QString leafName(const fs::path& path) {
     const QString leaf = displayPath(path.filename());
     return leaf.isEmpty() ? displayPath(path) : leaf;
@@ -264,6 +326,7 @@ struct FileOperationService::Private {
     quint64 planningId{}, readyId{}, executingId{};
     std::stop_source planStop, executeStop;
     std::optional<DeletionPlan> ready;
+    QVariantMap readySummary;               // what the confirmation shows; `unrecorded` when it says that the journal can't record it
     bool busy{};
 
     Private(FileOperationService* owner, std::unique_ptr<TrashBackend> trash) : q(owner), backend(std::move(trash)) {
@@ -333,6 +396,8 @@ quint64 FileOperationService::planScoped(const QStringList& paths, const QString
         d->ready = std::move(scoped.plan); d->readyId = id;
         QVariantMap summary = d->summary(id, origin, *d->ready);
         summary.insert(scoped.companions);
+        mutation_journal::markUnrecorded(summary, scoped.unrecorded);
+        d->readySummary = summary;
         emit planReady(id, summary);
     });
     watcher->setFuture(QtConcurrent::run(d->pool, [requested = std::move(requested), assetScope, cancel = d->planStop.get_token(), id] {
@@ -351,6 +416,7 @@ quint64 FileOperationService::planScoped(const QStringList& paths, const QString
         }
         timing.setBytes(result.plan.targets.size());
         if (result.plan.cancelled) timing.setFlags(glancelot::perf::Cancelled);
+        else result.unrecorded = mutation_journal::cannotRecord();
         return result;
     }));
     return id;
@@ -358,18 +424,36 @@ quint64 FileOperationService::planScoped(const QStringList& paths, const QString
 
 bool FileOperationService::confirm(quint64 id) {
     if (d->busy || id == 0 || id != d->readyId || !d->ready || d->ready->targets.empty()) return false;
-    DeletionPlan plan = std::move(*d->ready);
+    auto plan = std::make_shared<const DeletionPlan>(std::move(*d->ready));
+    const QVariantMap summary = std::exchange(d->readySummary, {});
     d->ready.reset(); d->readyId = 0; // one confirmation per plan
     d->executingId = id;
     d->executeStop = std::stop_source{};
     d->setBusy(true);
-    const int total = int(plan.targets.size());
-    auto* watcher = new QFutureWatcher<std::vector<DeleteResult>>(this);
-    connect(watcher, &QFutureWatcher<std::vector<DeleteResult>>::progressValueChanged, this, [this, id, total](int done) {
+    const int total = int(plan->targets.size());
+    auto* watcher = new QFutureWatcher<Execution>(this);
+    connect(watcher, &QFutureWatcher<Execution>::progressValueChanged, this, [this, id, total](int done) {
         if (id == d->executingId) emit progress(id, done, total);
     });
-    connect(watcher, &QFutureWatcher<std::vector<DeleteResult>>::finished, this, [this, watcher, id] {
-        const auto results = watcher->result(); watcher->deleteLater();
+    connect(watcher, &QFutureWatcher<Execution>::finished, this, [this, watcher, id, plan, summary] {
+        auto [results, notRecorded] = watcher->result(); watcher->deleteLater();
+        const bool newer = d->planningId || d->readyId;
+        if (!notRecorded.isEmpty() && newer) { // something newer was asked for meanwhile, so this one is over
+            const std::string why = mutation_journal::unrecordedNotice().toStdString();
+            for (const auto& target : plan->targets) results.push_back({target.path, DeleteOutcome::Cancelled, why});
+        } else if (!notRecorded.isEmpty()) {
+            // Nothing was touched. Back to the confirmation once, which now says that this can't be recorded.
+            d->executingId = 0;
+            d->setBusy(false);
+            d->ready = *plan; d->readyId = ++d->nextId;
+            d->readySummary = summary;
+            d->readySummary.insert(QStringLiteral("id"), d->readyId);
+            d->readySummary.insert(QStringLiteral("replaces"), id);
+            mutation_journal::markUnrecorded(d->readySummary, notRecorded);
+            const QVariantMap again = d->readySummary; // a receiver may discard the plan while the next one still reads this
+            emit planReady(d->readyId, again);
+            return;
+        }
         QVariantList list; QStringList removed;
         for (const auto& r : results) {
             const QString path = displayPath(r.path);
@@ -381,10 +465,12 @@ bool FileOperationService::confirm(quint64 id) {
         emit finished(id, list);
         if (!removed.isEmpty()) emit pathsRemoved(removed);
     });
-    watcher->setFuture(QtConcurrent::run(d->pool, [backend = d->backend, plan = std::move(plan), cancel = d->executeStop.get_token(), id](QPromise<std::vector<DeleteResult>>& promise) {
+    watcher->setFuture(QtConcurrent::run(d->pool, [backend = d->backend, plan, cancel = d->executeStop.get_token(), id, mayRunUnrecorded = summary.value(QStringLiteral("unrecorded")).toBool(),
+                                                   origin = summary.value(QStringLiteral("origin")).toString(), scope = summary.value(QStringLiteral("scope")).toString()](QPromise<Execution>& promise) {
         glancelot::perf::ScopedSpan timing(glancelot::perf::Stage::Mutation,id);
-        promise.setProgressRange(0, int(plan.targets.size()));
-        auto results = executeDeletion(plan, *backend, cancel, [&promise](std::size_t done, std::size_t) { promise.setProgressValue(int(done)); });
+        promise.setProgressRange(0, int(plan->targets.size()));
+        auto execution = execute(*plan, *backend, cancel, mayRunUnrecorded, origin, scope, [&promise](std::size_t done, std::size_t) { promise.setProgressValue(int(done)); });
+        const auto& results = execution.results;
         timing.setBytes(results.size());
         std::uint8_t flags{};
         for (const auto& result : results) {
@@ -392,7 +478,7 @@ bool FileOperationService::confirm(quint64 id) {
             else if (result.outcome != DeleteOutcome::Trashed) flags |= glancelot::perf::Failed;
         }
         timing.setFlags(flags);
-        promise.addResult(std::move(results));
+        promise.addResult(std::move(execution));
     }));
     return true;
 }

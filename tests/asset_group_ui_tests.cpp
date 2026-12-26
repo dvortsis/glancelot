@@ -551,25 +551,28 @@ private slots:
     // The review of round 5, B-2, from the service to the dialog.
     void anOriginalThatIsGoneIsNotSaidToBeWhereItWas() {
         Scene scene;
-        const QString source = scene.touch("a.jpg", QByteArray(100000, 'x')), copy = scene.target.filePath("a.jpg");
+        const QString source = scene.touch("a.jpg", QByteArray(100000, 'x'));
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
         struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
         std::atomic<bool> failed{false};
-        copy_safety::setFaultHookForTesting([&failed, source, copy](copy_safety::FaultPoint point, const QString& path, qint64 bytes) {
+        copy_safety::setFaultHookForTesting([&failed, source](copy_safety::FaultPoint point, const QString& path, qint64 bytes) {
             using copy_safety::FaultPoint;
             if (point == FaultPoint::Read && bytes > 0) { failed = true; return true; }
             if (failed && point == FaultPoint::ReadState && path == source) QFile::remove(source);
-            return point == FaultPoint::BeforeRename || (failed && point == FaultPoint::ReadState && path == copy);
+            return point == FaultPoint::BeforeRename || point == FaultPoint::RemovePartial;
         });
         startPaste(h, {source}, scene.target.path(), "markCut");
         waitForResults(h);
         const QString shown = textIn(h.window->contentItem());
         const QString says = "It wasn't fully copied, and the original wasn't found. The unfinished copy couldn't be removed. Check “%1” for it.";
-        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.path()))), qPrintable(shown));
+        // What is left has a temporary name, never the photo's, and the message gives that name.
+        const QStringList left = QDir(scene.target.path()).entryList({".~gl*.tmp"}, QDir::Files | QDir::Hidden | QDir::System);
+        QCOMPARE(left.size(), 1);
+        QVERIFY2(shown.contains(says.arg(QDir::toNativeSeparators(scene.target.filePath(left.at(0))))), qPrintable(shown));
         QVERIFY2(!shown.contains("still where they were"), qPrintable(shown));
         QVERIFY(shown.contains("1 item wasn't moved"));
-        QVERIFY(!QFile::exists(source) && QFile::exists(copy));
+        QVERIFY(!QFile::exists(source) && !QFile::exists(scene.target.filePath("a.jpg")));
     }
     // SAFETY-02: a name with tags in it shows as it is, everywhere these dialogs show one.
     void namesWithTagsShowAsTyped() {
@@ -620,6 +623,9 @@ private slots:
         QTest::newRow("interrupted, original gone") << "InterruptedSourceGone: the source was not found." << "It wasn't fully copied, so the unfinished copy was removed. The original wasn't found." << false;
         QTest::newRow("unfinished copy left, original unchecked") << "PartialLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the original couldn't be checked. The unfinished copy couldn't be removed. Check “%1” for it." << false;
         QTest::newRow("unfinished copy left, original there") << "CopyLeft: an unfinished copy could not be removed." << "It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it." << true;
+        QTest::newRow("last copy without a name") << "CopyUnconfirmed: the copy could not be confirmed. The copy is x/.~gl0123abcd.tmp." << "The original wasn't found or couldn't be checked, and the copy couldn't get its own name. It's “%1/.~gl0123abcd.tmp”. Rename it to keep it." << false;
+        QTest::newRow("in use, removed") << "InUse: another program is using the new copy. Source preserved." << "Another program was using the new copy, so it was removed. The original is unchanged. Try again." << true;
+        QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
         QTest::newRow("outdated copy left") << "ChangedCopyLeft: it changed while it was being moved." << "It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it." << true;
     }
     void whatCouldNotBeCheckedIsSaid() {
@@ -640,8 +646,24 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(service, "batchFinished", Q_ARG(quint64, 1), Q_ARG(int, 0), Q_ARG(int, 1)));
         waitForResults(h);
         const QString shown = textIn(h.window->contentItem());
+        if (text.contains("%1/")) text.replace("%1/", QDir::toNativeSeparators(scene.target.path() + "/"));
         QVERIFY2(shown.contains(text.contains("%1") ? text.arg(QDir::toNativeSeparators(scene.target.path())) : text), qPrintable(shown));
         QCOMPARE(shown.contains("still where they were"), whereTheyWere);
+    }
+    // The folder of a file in the root of a drive ends in a separator already.
+    void theRootOfADriveHasOneSeparator() {
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+#ifdef Q_OS_WIN
+        const QString target = "Q:/a.jpg", shown = "“Q:\\.~gl0123abcd.tmp”";
+#else
+        const QString target = "/a.jpg", shown = "“/.~gl0123abcd.tmp”";
+#endif
+        QVariant text;
+        QVERIFY(QMetaObject::invokeMethod(h.object("transferFlow"), "failureText", Q_RETURN_ARG(QVariant, text),
+                                          Q_ARG(QVariant, "CopyLeft: x It is .~gl0123abcd.tmp."), Q_ARG(QVariant, target)));
+        QVERIFY2(text.toString().contains(shown), qPrintable(text.toString()));
     }
     // Items that Cancel left unstarted count as not copied, in the title as in the line below it.
     void aCancelCountsWhatNeverStarted_data() {

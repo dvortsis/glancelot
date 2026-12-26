@@ -17,20 +17,34 @@ struct Reasoned {
     const char* reason;
 };
 constexpr auto kOwnFolder = "a fixed name in the app's own settings or diagnostics folder";
-constexpr auto kAskedByTransfer = "processItem refuses source and target before it gets here";
-constexpr auto kRecorded = "the path comes from a record, and recordIntents refuses to record such a path";
+constexpr auto kAskedByTransfer = "processItem refuses such a target, and such an original of a move, before it gets here";
+constexpr auto kOwnTemporary = "TemporaryCopy's own file, beside a target that processItem asked about";
+constexpr auto kRecorded = "the path comes from a record. recordIntents takes such a path only as the source of a copy, which recovery only reads";
 constexpr auto kJournalFolder = "a fixed name in the journal's own folder";
 const Reasoned kReasoned[] = {
     {"app/main.cpp", "", 4, "report and screenshot options; startup_intent.cpp refuses such an output path"},
     {"app/startup_environment.cpp", "", 1, "a new folder of its own in the system's temporary folder"},
     {"src/app/copy_move_service.cpp", "SetFileAttributesW(from.c_str(),", 2, "replaceWithoutMerge, called by replaceFileAtomically, which asks"},
-    {"src/app/copy_move_service.cpp", "MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH", 1, "replaceWithoutMerge, called by replaceFileAtomically, which asks"},
-    {"src/app/copy_move_service.cpp", "if (file_.open(", 1, kAskedByTransfer},
-    {"src/app/copy_move_service.cpp", "if (!released_) QFile::remove(path_);", 1, "TemporaryCopy removes the file it made"},
+    {"src/app/copy_move_service.cpp", "MoveFileExW(to.c_str(), holdAs.c_str(),", 1, "replaceWithoutMerge sets the target aside; replaceFileAtomically asked about both names"},
+    {"src/app/copy_move_service.cpp", "MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH | (held", 1, "replaceWithoutMerge gives the replacement its name; replaceFileAtomically asked about both"},
+    {"src/app/copy_move_service.cpp", "MoveFileExW(holdAs.c_str(), to.c_str(),", 1, "replaceWithoutMerge puts the target back; replaceFileAtomically asked about both names"},
+    {"src/app/copy_move_service.cpp", "const HANDLE made = CreateFileW(", 1, kOwnTemporary},
+    {"src/app/copy_move_service.cpp", "if (file_.open(fd,", 1, "wraps the handle of the temporary it has just made"},
+    {"src/app/copy_move_service.cpp", "QFile::remove(path);", 1, "removes the temporary it has just made, when it can't be used"},
+    {"src/app/copy_move_service.cpp", "if (!file_.open(QIODevice::WriteOnly | QIODevice::NewOnly))", 1, "not on Windows"},
+    {"src/app/copy_move_service.cpp", "released_ = SetFileInformationByHandle(handle(),", 1, "through the handle that made the temporary"},
+    {"src/app/copy_move_service.cpp", "DeleteFileW(winPath(path_)", 1, kOwnTemporary},
+    {"src/app/copy_move_service.cpp", "released_ = QFile::remove(path_);", 1, "not on Windows"},
     {"src/app/copy_move_service.cpp", "CreateFileW(winPath(source).c_str(), DELETE", 1, kAskedByTransfer},
     {"src/app/copy_move_service.cpp", "SetFileInformationByHandle(handle,", 2, "through the handle that was checked"},
     {"src/app/copy_move_service.cpp", "if (QFile::remove(source))", 1, kAskedByTransfer},
-    {"src/app/copy_move_service.cpp", "if (QFile::remove(path)) ++removed;", 1, "removeStaleTemporaries, in a target folder that processItem asked about"},
+    {"src/app/copy_move_service.cpp", "remove ? DELETE : GENERIC_READ", 1, "whyNot opens and closes it to learn the error; nothing changes"},
+    {"src/app/copy_move_service.cpp", "const HANDLE file = CreateFileW(winPath(path).c_str(), GENERIC_WRITE,", 1, "syncName flushes the file that giveName has just named, after asking"},
+    {"src/app/copy_move_service.cpp", "SetFileInformationByHandle(file, FileRenameInfo,", 1, kAskedByTransfer},
+    {"src/app/copy_move_service.cpp", "::rename(QFile::encodeName(target).constData(), QFile::encodeName(backup)", 1, "not on Windows"},
+    {"src/app/copy_move_service.cpp", "const HANDLE file = CreateFileW(winPath(path).c_str(), DELETE |", 1, "removeLeftover, whose caller removeStaleTemporaries asks about the folder"},
+    {"src/app/copy_move_service.cpp", "SetFileInformationByHandle(file, FileDispositionInfo,", 1, "through the handle that was checked"},
+    {"src/app/copy_move_service.cpp", "::unlink(name.constData()) == 0", 1, "not on Windows"},
     {"src/app/diagnostics.cpp", "", 17, kOwnFolder},
     {"src/app/file_lock.hpp", "", 2, "a lock file beside the settings, a window's state or a journal record"},
     {"src/app/file_operation_service.cpp", "DeleteItem(item.p, sink)", 1, "isTarget has just compared the item with what was checked"},
