@@ -5,9 +5,9 @@
 | | |
 | --- | --- |
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
-| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `7779c287` |
-| To see only this part | `git diff 7779c287 HEAD` |
-| State | **Never compiled or run on any system.** No `ctest` output exists. Only `scripts/ci/pr_guard.py` ran: 0 errors, one notice about the size |
+| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `476fb9ad08ec9b0c2d0388f2d734d14cf71a8c15` |
+| To see only this part | `git diff 476fb9ad HEAD` |
+| State | **Paused on December 26, 2026, not ready for review.** One Linux run, of the older commit `0a3b7904`: it builds, and 3 of 9 test programs fail (see "The Linux run"). The newer commits have never been compiled or run, and nothing has run on Windows |
 
 ## What changed
 
@@ -82,6 +82,43 @@
 
 On Linux, the row "same size and time" may already be caught by the journal's own comparison, so the checksum comparison may show its effect only on Windows.
 
+### The Linux run
+
+One run on December 26, 2026, in the Linux test container (GCC, Release, offscreen), of `0a3b7904` with one patched line in `sizeLimitHolds`. No commit has exactly that tree: that line was committed later, in a longer form.
+
+```
+1/9 operation_journal ..........***Failed   18.35 sec
+2/9 operation_journal_service ..   Passed   28.64 sec
+3/9 restart_report .............   Passed   16.42 sec
+4/9 operation_journal_ui .......   Passed   18.24 sec
+5/9 restart_report_ui ..........***Failed   35.68 sec
+6/9 xmp_engine .................   Passed   24.14 sec
+7/9 sidecar_write ..............***Failed   21.86 sec   (72 passed, 8 failed, 0 skipped)
+8/9 meta_roles .................   Passed   17.05 sec
+9/9 meta_roles_ui ..............   Passed    7.85 sec
+67% tests passed, 3 tests failed out of 9
+```
+
+| Red | Cause | State |
+| --- | --- | --- |
+| `sidecar_write`: `ratingsLeaveTheRestOfTheHistory`, 10 instead of 11 | A wrong number in the test. Finishing an operation prunes too, so the limit holds exactly afterwards | Corrected in `b547be66`, not run |
+| `sidecar_write`: `aRatingOutOfRangeCountsAsNone`, all 7 rows, no keys stored | Most likely the test, from reading the code: it takes the modified time from `snapshotTarget`, which counts from 1970 on Linux, while `loadMetaKeys` compares with `std::filesystem`'s file clock. The file then looks changed and its keys aren't stored | **Open.** Take the time from `std::filesystem::last_write_time` in the test |
+| `operation_journal`: `stillHeldOnlyLooks`, `discardRemovesWhatNothingElseCan(damaged)` | Not from this part: the same two failed in a run of the base at `2733158b` | The base has changed since. Look again in the next run |
+| `restart_report_ui`: `everyRowOfALongListIsInReach`, `itFitsASmallWindowWithLargeText(100 %)` | Both also failed in a run of PR 129's branch without this part | Belongs to PR 129. Look again in the next run |
+
+Lessons from the two red tests of this part:
+
+- Work out an expected count from every step that can change it. Finishing a journal operation prunes, not only starting one.
+- Take a file time from the same clock as the code under test. `snapshotTarget` and `std::filesystem` count from different years on Linux.
+
+### Next steps
+
+1. Merge `claude/b2-slim-b3-report` forward (it has moved on; a trial merge had no conflicts).
+2. Correct `aRatingOutOfRangeCountsAsNone`.
+3. Run on Linux: `sidecar_write`, `xmp_engine`, `operation_journal*`, `restart_report*`, `meta_roles*`, and `fs_watch`, because `src/worker` changed.
+4. Run the fail-before table above; none of it has been run.
+5. Build and test on Windows, then a fresh review.
+
 ### A test that had to change
 
 `sizeLimitHolds` in `tests/operation_journal_tests.cpp` asserted the old rule: when the journal is full, the oldest operation goes, there a folder operation before six sidecar writes. The rule changed (decision 14, approved by the lead), so it now checks that the folder operation stays and that the oldest sidecar write is gone. It fails when sidecar writes don't go first, and when the size limit removes nothing.
@@ -105,7 +142,7 @@ On Linux, the row "same size and time" may already be caught by the journal's ow
 
 ## Grant check
 
-`git diff --name-only 7779c287 HEAD`:
+`git diff --name-only 476fb9ad HEAD`:
 
 - In the row: `src/worker/main.cpp`, `src/app/sidecar_service.{hpp,cpp}`, `src/app/viewer_controller.cpp`, `include/glancelot/viewer_controller.hpp`, `tests/sidecar_write_tests.cpp`, `cmake/SidecarTests.cmake`, `CMakeLists.txt`, this file.
 - Granted by the lead with the task: `src/app/metadata_keys.cpp`.
@@ -119,7 +156,7 @@ Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finis
 
 ## Unverified
 
-- Everything: no compiler has seen this code. Linux and Windows runs are pending, and so is every line of the fail-before table.
+- All commits after `0a3b7904`, everything on Windows, and every line of the fail-before table.
 - A green Linux run says nothing about the Windows branches: `isRemote` and `synced` in the service, the binary pipes of the worker, and `die()`, `fakeWorker()` and `main()` of the test. They need MSVC, in the hosted `viewer` job or the full gate.
 - Real sidecars from Lightroom, Capture One and darktable; the samples are written by hand.
 - Network drives, drives that are full, and files that are only online.
