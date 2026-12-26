@@ -303,6 +303,7 @@ if(GLANCELOT_BUILD_VIEWER)
     qt_add_executable(animation_tests tests/animation_tests.cpp)
     target_include_directories(animation_tests PRIVATE include src/app)
     target_link_libraries(animation_tests PRIVATE glancelot_core glancelot_platform Qt6::Gui Qt6::Test Qt6::Concurrent)
+    add_dependencies(animation_tests glancelot-decoder)
     add_test(NAME animation COMMAND animation_tests -o "${CMAKE_CURRENT_BINARY_DIR}/animation-results.txt,txt" -o -,txt)
     set_tests_properties(animation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
     qt_add_executable(mutation_tests tests/mutation_tests.cpp src/app/folder_history.cpp include/glancelot/folder_history.hpp ${GLANCELOT_VIEWER_SOURCES})
@@ -373,6 +374,8 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/OpenFilterTests.cmake) # OPEN-FILTER-STRINGS
   include(cmake/CommandListTests.cmake) # COMMAND-LIST-ENTER
   include(cmake/ShortcutsHelpUiTests.cmake) # CHEATSHEET-LABELS
+  include(cmake/GifClearPixelsTests.cmake) # GIF-CLEAR-PIXELS
+  include(cmake/AnimationStreamTests.cmake) # ANIMATION-STREAM
   glancelot_attach_recovery_consumers()
   install(TARGETS glancelot glancelot-decoder RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   if(NOT GLANCELOT_FUZZ) # the fuzz target opens no images

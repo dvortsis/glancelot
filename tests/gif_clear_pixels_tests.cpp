@@ -11,7 +11,7 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 #include "glancelot/animation_controller.hpp"
-#include "image_formats.hpp"
+#include "../src/worker/picture_reader.hpp"
 #include "transfer_segment.hpp"
 
 using namespace glancelot;

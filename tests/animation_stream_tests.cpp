@@ -1325,7 +1325,7 @@ void AnimationStreamTests::decoderFails() {
     AnimationTestHooks::deadline = 3000; // only two of the rows wait for it, three times
     AnimationController controller;
     QSignalSpy loaded(&controller, &AnimationController::loaded);
-    const auto problem = [&] { return controller.property("problem").toString(); };
+    const auto problem = [&] { return controller.problem(); };
     controller.load(m_files["gif"], 1);
     UNTIL(problem() == "decoder");
     UNTIL(loaded.count() == 1);
@@ -1361,7 +1361,7 @@ void AnimationStreamTests::processThatEndsWhileIdle() {
     UNTIL(loaded.count() == 1);
     UNTIL(shown.entries.size() > 25);
     QCOMPARE(shown.problem(kPictures), QString());
-    QVERIFY(controller.isPlaying() && !controller.property("problem").isValid());
+    QVERIFY(controller.isPlaying() && controller.problem().isEmpty());
     QVERIFY(int(AnimationTestHooks::started) > 1);
 }
 
@@ -1372,7 +1372,7 @@ void AnimationStreamTests::noDecoder() {
     controller.load(m_files["gif"], 1);
     UNTIL(loaded.count() == 1);
     QVERIFY(!controller.isActive());
-    QCOMPARE(controller.property("problem").toString(), QString("decoder"));
+    QCOMPARE(controller.problem(), QString("decoder"));
 }
 
 void AnimationStreamTests::ownProfile_data() {

@@ -1,6 +1,6 @@
 #pragma once
 // How many pictures a file has, and whether it is one at all, from its headers. For the decoder process.
-#include "../app/image_formats.hpp"
+#include "picture_reader.hpp"
 #include <QByteArray>
 #include <QIODevice>
 #include <QImageReader>

@@ -2,9 +2,9 @@
 #include "animation_stream.hpp"
 #include <QElapsedTimer>
 #include <QTimer>
-#include <QVariant>
 #include <algorithm>
 #include <optional>
+#include <utility>
 
 namespace glancelot {
 
@@ -57,13 +57,10 @@ struct AnimationController::Private {
     QTimer patience;
     Passed awaited, last;
 
-    // Why the wanted picture can't be shown: "file" or "decoder" (AnimationProblem), in a dynamic property until the header
-    // has one. activeChanged says that it is there, or gone again.
-    static constexpr const char* kProblem = "problem";
-    void report(AnimationProblem problem) {
-        if (problem == AnimationProblem::None && !q->property(kProblem).isValid()) return;
-        q->setProperty(kProblem, problem == AnimationProblem::None ? QVariant() : QVariant(QString::fromLatin1(problem == AnimationProblem::File ? "file" : "decoder")));
-        emit q->activeChanged();
+    QString problem;
+    void report(AnimationProblem why) {
+        const QString now = why == AnimationProblem::None ? QString() : why == AnimationProblem::File ? QStringLiteral("file") : QStringLiteral("decoder");
+        if (std::exchange(problem, now) != now) emit q->problemChanged();
     }
 
     Private(AnimationController* parent) : q(parent) {
@@ -94,18 +91,20 @@ struct AnimationController::Private {
         stream->start();
     }
 
-    void dropStream() {
+    // True if there was a problem, so problemChanged is due.
+    bool dropStream() {
         ++serial;
         playbackTimer.stop();
         wanted.reset();
         begun = started = loadedSent = false;
-        q->setProperty(kProblem, QVariant());
-        if (!stream) return;
+        const bool hadProblem = !std::exchange(problem, {}).isEmpty();
+        if (!stream) return hadProblem;
         last = stream->cancel();
         stream.reset();
-        if (patience.isActive()) return; // not put off by each further file
+        if (patience.isActive()) return hadProblem; // not put off by each further file
         awaited = last;
         beginPatience();
+        return hadProblem;
     }
     void beginPatience() { patience.start(detail::AnimationTestHooks::patience); }
 
@@ -316,6 +315,10 @@ int AnimationController::currentDelayMs() const {
     return d->currentDelayMs;
 }
 
+QString AnimationController::problem() const {
+    return d->problem;
+}
+
 bool AnimationController::isVisible() const {
     return d->visible;
 }
@@ -395,7 +398,7 @@ void AnimationController::setVisible(bool visible) {
 }
 
 void AnimationController::clear() {
-    d->dropStream();
+    const bool hadProblem = d->dropStream();
     d->currentGeneration++;
     d->active = false;
     d->isAnimated = false;
@@ -411,12 +414,13 @@ void AnimationController::clear() {
     emit currentFrameChanged();
     emit frameCountChanged();
     emit frameImageChanged();
+    if (hadProblem) emit problemChanged();
 }
 
 // What was shown stays until the new file's first picture is ready. The first picture comes with activeChanged; loaded
 // comes when there is nothing left to read: all pictures are in memory, or as many as may be kept.
 void AnimationController::load(const QString& filePath, quint64 generation) {
-    d->dropStream();
+    const bool hadProblem = d->dropStream();
     if (generation == 0) {
         d->currentGeneration++;
         generation = d->currentGeneration;
@@ -426,11 +430,13 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
 
     if (filePath.isEmpty()) {
         clear();
+        if (hadProblem) emit problemChanged();
         emit loaded(d->currentGeneration);
         return;
     }
     d->token = generation;
     d->openStream(filePath);
+    if (hadProblem) emit problemChanged();
 }
 
 } // namespace glancelot

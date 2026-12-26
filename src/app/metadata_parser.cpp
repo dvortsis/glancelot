@@ -4,7 +4,6 @@
 #include "image_formats.hpp"
 #include "shared_file_read.hpp"
 #include <QFileInfo>
-#include <QImageReader>
 #include <QFile>
 #include <QLocale>
 #include <QDateTime>
@@ -831,6 +830,10 @@ void detail::parseMetadataHeader(const QByteArray& headerBytes, MetadataRecord& 
 }
 
 MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation, qint64 maxReadBytes) {
+    return detail::readMetadata(filePath, {}, generation, maxReadBytes);
+}
+
+MetadataRecord detail::readMetadata(const QString& filePath, const PictureFacts& facts, quint64 generation, qint64 maxReadBytes) {
     MetadataRecord record;
     record.generation = generation;
     record.filePath = filePath;
@@ -845,80 +848,24 @@ MetadataRecord MetadataParser::parse(const QString& filePath, quint64 generation
     record.fileName = info.fileName();
     record.fileSize = info.size();
 
-    // One short-lived shared-delete handle serves the reader and the header read,
-    // so parsing never blocks deleting or renaming the image away (EN-11).
-    // An unreadable file keeps its name and size, as before; format and headers stay empty.
-    QFile source;
-    detail::openSharedRead(source, filePath);
-
-    // Query basic metadata with QImageReader without decoding full pixels. A RAW file's come from its header, below.
-    const bool raw = detail::isRawFile(filePath);
-    QSize size;
-    QImageIOHandler::Transformations transform = QImageIOHandler::TransformationNone;
-    if (raw) {
-        record.fileFormat = info.suffix().toUpper();
-    } else {
-        QImageReader reader;
-        if (detail::selectFormat(reader, source)) {
-            record.fileFormat = QString::fromLatin1(reader.format()).toUpper();
-            size = reader.size();
-            transform = detail::transformation(reader);
-        }
+    // The format, the size and the orientation come from the decoder process. A RAW file's come from its header, below.
+    const bool raw = isRawFile(filePath);
+    record.fileFormat = raw ? info.suffix().toUpper() : facts.format;
+    if (!raw) {
+        const QSize stored = facts.orientation > 4 ? facts.size.transposed() : facts.size;
+        record.storedWidth = record.displayWidth = stored.width();
+        record.storedHeight = record.displayHeight = stored.height();
     }
-    record.storedWidth = size.width();
-    record.storedHeight = size.height();
-
-    if (transform.testFlag(QImageIOHandler::TransformationRotate90)) { // orientations 5 to 8
-        record.displayWidth = size.height();
-        record.displayHeight = size.width();
-    } else {
-        record.displayWidth = size.width();
-        record.displayHeight = size.height();
-    }
-
-    switch (transform) {
-    case QImageIOHandler::TransformationNone:
-        record.orientationCode = 1;
-        record.orientationDescription = QStringLiteral("Normal (1)");
-        break;
-    case QImageIOHandler::TransformationMirror:
-        record.orientationCode = 2;
-        record.orientationDescription = QStringLiteral("Mirrored horizontal (2)");
-        break;
-    case QImageIOHandler::TransformationRotate180:
-        record.orientationCode = 3;
-        record.orientationDescription = QStringLiteral("Rotated 180° (3)");
-        break;
-    case QImageIOHandler::TransformationFlip:
-        record.orientationCode = 4;
-        record.orientationDescription = QStringLiteral("Mirrored vertical (4)");
-        break;
-    case QImageIOHandler::TransformationFlipAndRotate90:
-        record.orientationCode = 5;
-        record.orientationDescription = QStringLiteral("Mirrored & 270° (5)");
-        break;
-    case QImageIOHandler::TransformationRotate90:
-        record.orientationCode = 6;
-        record.orientationDescription = QStringLiteral("Rotated 90° CW (6)");
-        break;
-    case QImageIOHandler::TransformationMirrorAndRotate90:
-        record.orientationCode = 7;
-        record.orientationDescription = QStringLiteral("Mirrored & 90° CW (7)");
-        break;
-    case QImageIOHandler::TransformationRotate270:
-        record.orientationCode = 8;
-        record.orientationDescription = QStringLiteral("Rotated 270° CW (8)");
-        break;
-    }
+    setRecordOrientation(record, raw ? 1 : facts.orientation); // turns the display size
 
     record.bitDepth = 8;
     record.colorSpace = QStringLiteral("sRGB");
 
-    // Bounded binary read of headers through IoScheduler priority
-    QByteArray headerBytes;
-    if (source.isOpen() && source.seek(0)) {
-        headerBytes = source.read(maxReadBytes);
-    }
+    // A short-lived shared-delete handle, so that this never blocks deleting or renaming the image away (EN-11). An
+    // unreadable file keeps its name and size; the tags stay empty.
+    QFile source;
+    openSharedRead(source, filePath);
+    const QByteArray headerBytes = source.isOpen() ? source.read(maxReadBytes) : QByteArray();
     source.close();
 
     detail::parseMetadataHeader(headerBytes, record);

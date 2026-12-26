@@ -28,7 +28,7 @@
 #include "settings_retry.hpp"
 #include "glancelot/platform_integration.hpp"
 #include "glancelot/metadata_model.hpp"
-#include "glancelot/metadata_parser.hpp"
+#include "metadata_payload.hpp"
 #include <QtConcurrent/QtConcurrentRun>
 #include <QDir>
 #include <QDateTime>
@@ -168,6 +168,7 @@ struct ViewerController::Private {
     QVariantMap shownColour;
     QString shownToken;
     QString shownContents;               // contentsOf() for the photo on screen
+    glancelot::detail::PictureFacts shownFacts; // of its file
     int shownPictures{};                  // in its file: 1, or 2 for two or more; 0: not known
     QString animationStatus;              // what the status said about pictures that can't be shown
     QSet<QString> singles;                // contentsOf() of files that have one picture
@@ -342,7 +343,7 @@ struct ViewerController::Private {
     MetadataModel metadataModel;
     bool metadataVisible{false};
     quint64 metadataGeneration{0};
-    struct MetadataJob {QString path;quint64 sourceGeneration{},revision{};};
+    struct MetadataJob {QString path;quint64 sourceGeneration{},revision{};glancelot::detail::PictureFacts facts;};
     bool metadataBusy{};
     std::optional<MetadataJob> pendingMetadata;
     glancelot::AnimationController animationController;
@@ -362,7 +363,7 @@ struct ViewerController::Private {
         }
         metadataModel.setLoading(true);
         if(gen!=generation||metaGen!=metadataGeneration)return;
-        MetadataJob job{targetPath,gen,metaGen};
+        MetadataJob job{targetPath,gen,metaGen,shownFacts};
         if(metadataBusy){pendingMetadata=std::move(job);return;}
         startMetadata(std::move(job));
     }
@@ -384,7 +385,7 @@ struct ViewerController::Private {
 #endif
         future->setFuture(QtConcurrent::run([job=std::move(job),beforeParse=std::move(beforeParse)] {
             if(beforeParse)beforeParse(job.path);
-            return MetadataParser::parse(job.path,job.revision);
+            return glancelot::detail::readMetadata(job.path,job.facts,job.revision);
         }));
     }
 
@@ -577,7 +578,7 @@ struct ViewerController::Private {
         QObject::connect(&displayManager,&glancelot::DisplayManager::referenceChanged,q,[this]{heldChanged();});
         QObject::connect(&displayManager,&glancelot::DisplayManager::presentationModeChanged,q,[this]{heldChanged();});
         QObject::connect(&displayManager,&glancelot::DisplayManager::presentationActiveChanged,q,[this]{heldChanged();});
-        QObject::connect(&animationController,&glancelot::AnimationController::activeChanged,q,[this]{animationProblemChanged();});
+        QObject::connect(&animationController,&glancelot::AnimationController::problemChanged,q,[this]{animationProblemChanged();});
         displayManager.setOutputBindingProvider([this](const QString& id) { return q->bindingFor(id); });
         QObject::connect(&displayManager, &glancelot::DisplayManager::presentationModeChanged, q, [this](glancelot::PresentationMode) {
             emit q->presentationChanged();
@@ -659,11 +660,11 @@ struct ViewerController::Private {
         return {cacheKey(file),RawPreviewExtractor::isRawExtension(file)?DecodeTier::Preview:DecodeTier::Full};
     }
     static glancelot::detail::DecodeFacts facts(const glancelot::detail::DecodeClient::Result& result) {
-        return {result.sourceSize,{{"tagged",result.message.value("tagged").toBool()},{"description",result.message.value("color").toString()}}};
+        return {result.sourceSize,{{"tagged",result.message.value("tagged").toBool()},{"description",result.message.value("color").toString()}},glancelot::detail::PictureFacts::from(result.message)};
     }
     // An animation or a document can't show the next picture. The one on screen stays, and the status says why.
     void animationProblemChanged() {
-        const auto problem=animationController.property("problem").toString();
+        const auto problem=animationController.problem();
         const auto said=std::exchange(animationStatus,{});
         if(!problem.isEmpty()) {
             if(!animationController.isActive()&&shownPictures!=2)return; // nobody said that there are others
@@ -1293,7 +1294,7 @@ struct ViewerController::Private {
     }
     void show(QImage pixels,DecodeTier tier,int bucket,const glancelot::detail::DecodeFacts& about,const QString& sourceToken,const QString& contents,int pictures) {
         if(shownGeneration!=generation||shownToken.isEmpty()||shownToken!=sourceToken||!better(tier,bucket))++shownRevision;
-        image=std::move(pixels);shownTier=tier;shownBucket=bucket;shownSource=about.sourceSize;shownColour=about.colour;
+        image=std::move(pixels);shownTier=tier;shownBucket=bucket;shownSource=about.sourceSize;shownColour=about.colour;shownFacts=about.file;
         shownPath=path;shownToken=sourceToken;shownContents=contents;shownPictures=pictures;shownGeneration=generation;refinementPending=bucket>0;
     }
     // One decode at a time: the whole photo starts when the worker of the step before is gone.

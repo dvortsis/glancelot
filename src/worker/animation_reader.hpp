@@ -2,11 +2,11 @@
 // The pictures of an animation, or the pages of a document, one after the other. For the decoder process, which lives as
 // long as the viewer has the file open. Qt's GIF and WebP readers only go forward: for an earlier picture the viewer opens
 // the file again.
-#include "../app/image_formats.hpp"
 #include "../app/shared_file_read.hpp"
 #include "../app/transfer_segment.hpp"
 #include "decode_protocol.hpp"
 #include "picture_count.hpp"
+#include "picture_reader.hpp"
 #include "srgb_pixels.hpp"
 #include <QBuffer>
 #include <QDateTime>

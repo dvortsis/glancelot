@@ -66,6 +66,7 @@ int main(int argc,char** argv) {
         message["width"]=size.width();message["height"]=size.height();
         message["tier"]=config.value("echoTier").toString(tier);
         message["sourceWidth"]=whole().width();message["sourceHeight"]=whole().height();
+        message["format"]=config.value("format").toString();message["orientation"]=config.value("orientation").toInt(1);
         message["final"]=!scaled;message["scales"]=config.value("scales").toBool();
         return message;
     };

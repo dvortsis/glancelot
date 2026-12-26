@@ -17,7 +17,7 @@
 #endif
 #include "glancelot/animation_controller.hpp"
 #include "glancelot/raw_preview.hpp"
-#include "image_formats.hpp"
+#include "../src/worker/picture_reader.hpp"
 
 namespace {
 constexpr int kDeadline = 20000;

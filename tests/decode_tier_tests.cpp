@@ -949,6 +949,40 @@ private slots:
         QVERIFY(!bench.viewer->photo().refines(fit));QCOMPARE(centre(*bench.viewer),QColor(Qt::blue));
     }
 
+    void theProbeSaysTheFormatAndTheOrientation() {
+        using Handler=QImageIOHandler;
+        static constexpr Handler::Transformation turns[]{Handler::TransformationNone,Handler::TransformationMirror,Handler::TransformationRotate180,Handler::TransformationFlip,
+            Handler::TransformationFlipAndRotate90,Handler::TransformationRotate90,Handler::TransformationMirrorAndRotate90,Handler::TransformationRotate270};
+        QTemporaryDir dir;const auto path=dir.filePath("photo.jpg");const QSize stored(1600,1200);
+        for(int orientation=1;orientation<=9;++orientation) { // the last one is a PNG
+            const bool png=orientation==9;const int wanted=png?6:orientation;
+            QVERIFY(png?saveTurnedPng(path,photo(stored)):saveTurned(path,photo(stored),turns[orientation-1]));
+            for(const auto& arguments:{QStringList{path},QStringList{"--tier","fit","--edge","1024",path}}) {
+                const auto reply=decodeWith(arguments);
+                for(const auto& message:{reply.probe,reply.last}) {
+                    const auto facts=glancelot::detail::PictureFacts::from(message);
+                    QCOMPARE(facts.format,QString(png?"PNG":"JPEG"));QCOMPARE(facts.orientation,wanted);
+                    QCOMPARE(facts.size,wanted>4?stored.transposed():stored);
+                }
+            }
+        }
+    }
+    // The information panel shows what the decoder said, also for a photo from the cache. No process is started for it.
+    void theInformationPanelNeedsNoDecoder() {
+        Bench bench;
+        QVERIFY(bench.start({{"width",640},{"height",480},{"files",QJsonObject{{"a.jpg",QJsonObject{{"format","JPEG"},{"orientation",6}}},{"b.jpg",QJsonObject{{"format","PNG"}}}}}}));
+        for(int visit=0;visit<2;++visit)for(const bool first:{true,false}) {
+            const QString name=first?"a.jpg":"b.jpg";
+            bench.viewer->open(bench.path(name));
+            const auto& record=bench.viewer->metadataModel()->record();
+            QTRY_VERIFY_WITH_TIMEOUT(bench.done(name)&&record.valid&&record.fileName==name,kDeadline);
+            QCOMPARE(record.fileFormat,QString(first?"JPEG":"PNG"));QCOMPARE(record.orientationCode,first?6:1);
+            QCOMPARE(QSize(record.displayWidth,record.displayHeight),QSize(640,480));
+            QCOMPARE(QSize(record.storedWidth,record.storedHeight),first?QSize(480,640):QSize(640,480));
+        }
+        QCOMPARE(bench.purposes,(QStringList{"decode","decode","revision","revision"}));
+    }
+
     // 80 megapixels: the scaled one is all there is, and the status says so. No decoder is started for the whole.
     void aPhotoTooLargeForFullDetailStaysScaled_data() {
         QTest::addColumn<bool>("beside");QTest::newRow("one after the other")<<false;QTest::newRow("side by side")<<true;

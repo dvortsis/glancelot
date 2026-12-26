@@ -20,13 +20,12 @@
 #include <optional>
 #include <QDateTime>
 #include "../app/fs_source_token.hpp"
-#include "../app/gif_clear_pixels.hpp"
 #include "../app/hdr_color_range.hpp"
-#include "../app/image_formats.hpp"
 #include "../app/transfer_segment.hpp"
 #include "animation_reader.hpp"
 #include "decode_protocol.hpp"
 #include "picture_count.hpp"
+#include "picture_reader.hpp"
 #include "srgb_pixels.hpp"
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -323,14 +322,16 @@ int decodePhoto(const PhotoRequest& requested) {
     const bool signature = glancelot::detail::hasSignature(source.peek(32));
     if (!glancelot::detail::selectFormat(reader, source)) {
         if (raw) return fail("Unsupported RAW preview format.");
-        return fail(signature ? "Image decode failed: its header is damaged." : "This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
+        if (signature) return failDecode(path, initialRevision, "Image decode failed: its header is damaged.");
+        return fail("This alpha supports JPEG, PNG, GIF, WebP, TIFF, BMP, TGA, and ICO images.");
     }
     const QSize stored = reader.size();
-    if (stored.isEmpty()) return fail(raw ? "RAW preview has no valid size." : "Image decode failed: it has no valid size.");
+    if (stored.isEmpty()) return failDecode(path, initialRevision, raw ? "RAW preview has no valid size." : "Image decode failed: it has no valid size.");
     if (stored.width() > kMaxPictureSide || stored.height() > kMaxPictureSide)
         return fail(raw ? "RAW preview exceeds 32768 pixels on one side." : "Image exceeds 32768 pixels on one side.");
     const bool scales = reader.format() == "jpeg";
     const auto transformation = glancelot::detail::transformation(reader);
+    const auto facts = glancelot::detail::factsOf(reader, transformation);
     const bool turned = transformation.testFlag(QImageIOHandler::TransformationRotate90);
     const auto oriented = [turned](const QSize& size) { return turned ? size.transposed() : size; };
     const qint64 sourceBytes = bytesOf(stored);
@@ -341,11 +342,12 @@ int decodePhoto(const PhotoRequest& requested) {
     bool scaled = requested.edge > 0;
     QSize target = scaled ? fitSize(stored, requested.edge, scales) : stored;
     // Of a RAW file this is the size of the preview, the largest picture the viewer can show of it.
-    const QSize sourceSize = oriented(stored);
+    const QSize sourceSize = facts.size;
     const auto describe = [&](QJsonObject message, const QSize& size) {
         message["tier"] = QString::fromLatin1(glancelot::decodeTierName(tier).data());
         message["width"] = size.width(); message["height"] = size.height();
         message["sourceWidth"] = sourceSize.width(); message["sourceHeight"] = sourceSize.height();
+        message["format"] = facts.format; message["orientation"] = facts.orientation;
         message["final"] = !scaled;
         if (raw) message["extractUs"] = double(extractUs);
         return message;
