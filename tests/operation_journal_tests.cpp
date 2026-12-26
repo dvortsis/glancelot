@@ -316,6 +316,9 @@ private slots:
     void aPartialIsMarkedWhateverElseCannotBeRead_data();
     void aPartialIsMarkedWhateverElseCannotBeRead();
     void anOriginalThatWasAwayIsLookedAtAgain();
+    void aRecordThatBreaksTheRulesIsDamaged_data();
+    void aRecordThatBreaksTheRulesIsDamaged();
+    void oneLineThatBreaksTheRulesIsEnough();
     void aPartialThatIsNotTheLastCopyIsNotMarked_data();
     void aPartialThatIsNotTheLastCopyIsNotMarked();
 #ifdef Q_OS_WIN
@@ -1066,6 +1069,75 @@ void OperationJournalTests::aPartialIsMarkedWhateverElseCannotBeRead() {
     QCOMPARE(tally(rig.open()->reconcile()), (QList<int>{0, 0, 1, 0, 0}));       // the next start can, and settles it
     QVERIFY(rig.open()->list().at(0).reconciled);
     QVERIFY(QFile::exists(partial));
+}
+// The checksum of the line is right, but such paths are never recorded. The record is treated like any other damaged one.
+void OperationJournalTests::aRecordThatBreaksTheRulesIsDamaged_data() {
+    QTest::addColumn<QString>("what"); QTest::addColumn<QString>("step"); QTest::addColumn<QString>("key"); QTest::addColumn<QString>("value");
+    QTest::newRow("nothing changed") << "copy" << "copying" << "" << "";
+    QTest::newRow("nothing changed, sidecar") << "sidecar" << "sealed" << "" << "";
+    QTest::newRow("the partial in another folder") << "copy" << "copying" << "partial" << "%1/sub/.~gl0000000d.tmp";
+    QTest::newRow("the partial without a temporary name") << "copy" << "copying" << "partial" << "%1/other.jpg";
+    QTest::newRow("a relative target") << "copy" << "copying" << "target" << "copy.jpg";
+    QTest::newRow("no target") << "copy" << "copying" << "target" << "";
+    QTest::newRow("held in another folder") << "case" << "away" << "backup" << "%1/sub/.tmp_rename_0d";
+    QTest::newRow("held under a temporary name") << "case" << "away" << "backup" << "%1/.~gl0000000e.tmp";
+    QTest::newRow("two paths for one file") << "sidecar" << "sealed" << "target" << "%1/other.xmp";
+    QTest::newRow("another item's copy") << "sidecar" << "sealed" << "preimage" << "%1/pre-0000000000000001-0.bin";
+#ifdef Q_OS_WIN
+    QTest::newRow("a name that Windows mixes up") << "copy" << "copying" << "target" << "%1/sub./copy.jpg";
+#endif
+}
+void OperationJournalTests::aRecordThatBreaksTheRulesIsDamaged() {
+    QFETCH(QString, what); QFETCH(QString, step); QFETCH(QString, key); QFETCH(QString, value);
+    Rig rig;
+    QVERIFY(rig.crash(qPrintable(what), qPrintable(step)));
+    QVERIFY(QDir().mkpath(rig.file("sub")));
+    for (const char* name : {"sub/.~gl0000000d.tmp", "sub/.tmp_rename_0d", ".~gl0000000e.tmp", "other.jpg", "other.xmp"}) QVERIFY(writeBytes(rig.file(name), "somebody's"));
+    if (what == "copy") QVERIFY(QFile::remove(rig.file("a.jpg")));                // so a partial would be marked
+    QByteArrayList lines = bytesOf(rig.onlyRecord()).split('\n');
+    QJsonObject intent;
+    QVERIFY(detail::openLine(lines[1], &intent));
+    intent.remove("crc");
+    if (!key.isEmpty()) intent[key] = value.contains("%1") ? value.arg(rig.media()) : value;
+    lines[1] = detail::sealLine(intent).chopped(1);
+    QVERIFY(writeBytes(rig.onlyRecord(), lines.join('\n')));
+    const auto everything = [&rig] {
+        QStringList all;
+        for (QDirIterator it(rig.media(), QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories); it.hasNext();) {
+            const QString path = it.next();
+            all << QStringLiteral("%1 %2 %3").arg(path).arg(int(it.fileInfo().permissions())).arg(QString::fromLatin1(bytesOf(path).toHex().first(16)));
+        }
+        all.sort();
+        return all;
+    };
+    const QStringList before = everything(), journalBefore = entriesIn(rig.journalDir()).filter(QRegularExpression("^(op-.*gjl|pre-)"));
+    const auto journal = rig.open();
+    const OperationId id = journal->list().at(0).id;
+    QCOMPARE(journal->list().at(0).damaged, !key.isEmpty());
+    const auto report = journal->reconcile();
+    if (key.isEmpty()) { QVERIFY(report.damaged.empty()); return; }
+    QVERIFY(report.damaged == std::vector{id});
+    QCOMPARE(everything(), before);                                               // not even marked
+    QCOMPARE(entriesIn(rig.journalDir()).filter(QRegularExpression("^(op-.*gjl|pre-)")), journalBefore);
+    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Corrupt);
+    QVERIFY(journal->discard(id).code != Code::Ok);
+}
+// One such line, and the files of the others aren't touched either.
+void OperationJournalTests::oneLineThatBreaksTheRulesIsEnough() {
+    Rig rig;
+    const QString partial = interruptedCopy(rig, Original::SecondName);
+    QVERIFY(!partial.isEmpty());
+    QByteArray record = bytesOf(rig.onlyRecord());
+    QJsonObject intent;
+    QVERIFY(detail::openLine(record.split('\n').at(1), &intent));
+    intent.remove("crc");
+    intent["target"] = "copy.jpg";
+    QVERIFY(writeBytes(rig.onlyRecord(), record + detail::sealLine(intent)));
+    const auto journal = rig.open();
+    const auto report = journal->reconcile();
+    QCOMPARE(report.damaged.size(), 1u);
+    QVERIFY(std::any_of(report.backups.begin(), report.backups.end(), [&](const auto& f) { return f.backupPath == partial; }));   // still reported
+    QVERIFY(!marked(partial));
 }
 // Nothing is settled while the original can't be read: once it can, the copy turns out to be an ordinary leftover.
 void OperationJournalTests::anOriginalThatWasAwayIsLookedAtAgain() {

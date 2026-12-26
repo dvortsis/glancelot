@@ -536,7 +536,8 @@ QStringList salvage(const QString& line, const char* key) {
 }
 // Every line has its own checksum, so an intent after the damage is as good as one before it. Of a line that is damaged itself, the
 // paths that can still be made out are passed on one by one, with `sure` false: enough to look for a file, not to judge one.
-enum class Rest { Whole, Lost, Unreadable };
+// Foreign: a line breaks the path rules. It is read like a damaged one.
+enum class Rest { Whole, Lost, Foreign, Unreadable };
 Rest readPastDamage(const QString& path, qint64 from, const std::function<void(const ItemIntent&, quint64 folderVolume, bool sure)>& each) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly) || !file.seek(from)) return Rest::Unreadable;
@@ -552,8 +553,10 @@ Rest readPastDamage(const QString& path, qint64 from, const std::function<void(c
         if (good && o.value("type").toString() != QLatin1String("intent")) continue;
         ItemIntent intent;
         quint64 volume{};
-        if (good && readIntent(o, &intent, &volume)) { each(intent, volume, true); continue; }
-        if (whole || !file.atEnd()) rest = Rest::Lost;      // a torn last line was never confirmed, so nothing was changed under it
+        const bool complete = good && readIntent(o, &intent, &volume);
+        if (complete && !intentProblem(intent, path)) { each(intent, volume, true); continue; }
+        if (complete) rest = Rest::Foreign;
+        else if (rest != Rest::Foreign && (whole || !file.atEnd())) rest = Rest::Lost;      // a torn last line was never confirmed, so nothing was changed under it
         const QString text = QString::fromUtf8(line);
         const QStringList paths = salvage(text, "path");
         const auto pass = [&](const char* key, QString ItemIntent::*field) {
@@ -626,11 +629,12 @@ HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_to
             if (readRecordAt(file, item.intentAt, &o) && readIntent(o, &intent, &volume)) consider(intent, volume, true);
             else names.unreadable = true;       // it was read a moment ago
         }
-    } else if (rest == Rest::Lost) {            // later results may be missing, so every item counts
+    } else if (rest != Rest::Unreadable) {      // later results may be missing, so every item counts
         names = {};
         rest = readPastDamage(record, 0, consider);
     }
-    names.lost = cut || rest == Rest::Lost || scan.health == Health::Corrupt;     // a whole line can be missing too
+    names.foreign = rest == Rest::Foreign;
+    names.lost = cut || rest == Rest::Lost || names.foreign || scan.health == Health::Corrupt;     // a whole line can be missing too
     names.unreadable |= rest == Rest::Unreadable;
     return names;
 }
@@ -835,7 +839,7 @@ OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token ca
             const HeldNames held = heldNames(core, id, owned->scan, cancel);
             if (cancel.stop_requested()) break;
             for (const HeldName& name : held.found) {
-                if (name.partial) keepPartial(name.path, look(name.path).now);
+                if (name.partial && !held.foreign) keepPartial(name.path, look(name.path).now);
                 addFinding(report, damagedFinding(id, name, false));
             }
             if (held.away) addFinding(report, damagedFinding(id, *held.away, true));

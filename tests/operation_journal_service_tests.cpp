@@ -1843,6 +1843,35 @@ private slots:
         QCOMPARE(t.errors.value("p000.jpg"), QString(what == "cancelled" ? "Cancelled: stopped before it finished. Source preserved." : "Could not save the copy to disk. Source preserved."));
         QCOMPARE(entriesIn(t.to), QStringList{});
     }
+    // Cancelled right after the last byte. The copy goes again, so nothing is flushed for it; when it has to be kept, it is.
+    void aCancelledCopyIsOnlySavedToKeepIt_data() {
+        QTest::addColumn<bool>("kept");
+        QTest::newRow("it goes") << false;
+        QTest::newRow("it is kept") << true;
+    }
+    void aCancelledCopyIsOnlySavedToKeepIt() {
+        QFETCH(bool, kept);
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QStringList files = rig.photos(1);
+        const QByteArray bytes = bytesOf(files.at(0));
+        QStringList steps;                           // written by the copying thread, read after it is done
+        bool cancelled = false;
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::AfterChunk) { t.service.cancel(); cancelled = true; }
+            if (point == FaultPoint::ReadState && kept && cancelled && path == files.at(0)) QFile::remove(path);
+            if (point == FaultPoint::Sync) steps << "contents";
+            if (point == FaultPoint::Place) steps << "place";
+            return false;
+        });
+        QVERIFY(t.run(files, CopyMoveService::TransferMode::Copy));
+        copy_safety::setFaultHookForTesting({});
+        QCOMPARE(steps, kept ? (QStringList{"contents", "place"}) : QStringList{});
+        QCOMPARE(entriesIn(t.to), kept ? QStringList{"p000.jpg"} : QStringList{});
+        if (kept) QCOMPARE(bytesOf(t.to + "/p000.jpg"), bytes);
+        else QCOMPARE(bytesOf(files.at(0)), bytes);
+    }
     void aCrashNeverLeavesHalfACopyUnderItsName_data() {
         QTest::addColumn<QString>("mode");
         for (const char* mode : {"copy", "move"}) QTest::newRow(mode) << QString(mode);

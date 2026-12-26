@@ -1,5 +1,8 @@
 #include "operation_journal_internal.hpp"
+#include "copy_safety.hpp"
+#include "name_guard.hpp"
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <algorithm>
@@ -135,6 +138,37 @@ bool readIntent(const QJsonObject& o, ItemIntent* intent, quint64* folderVolume)
     if (folderVolume) *folderVolume = text(o, "folderVol").toULongLong(nullptr, 16);
     return true;
 }
+const char* intentProblem(const ItemIntent& intent, const QString& record) {
+    const auto folderOf = [](const QString& path) { return QDir::cleanPath(QFileInfo(path).path()); };
+    const auto nameOf = [](const QString& path) { return QFileInfo(path).fileName(); };
+    const auto absolute = [](const QString& path) { return path.isEmpty() || QDir::isAbsolutePath(path); };
+    if (intent.source.path.isEmpty() || !absolute(intent.source.path) || !absolute(intent.target) || !absolute(intent.partialPath)
+        || !absolute(intent.backupPath) || !absolute(intent.replacedPath)) return "every path must be absolute";
+    // Even a recorded operation can reach a neighbour through such a path, and so could its undo.
+    // A copy only reads its source, and so does everything that may follow a crash.
+    if (intent.kind != Kind::Copy && name_guard::ambiguous({intent.source.path})) return "a name in the path ends in a dot or a space";
+    if (name_guard::ambiguous({intent.target, intent.partialPath, intent.backupPath, intent.replacedPath})) return "a name in the path ends in a dot or a space";
+    const QString target = intent.target.isEmpty() ? intent.source.path : intent.target;
+    if (intent.kind != Kind::Trash && intent.kind != Kind::CreateFolder && intent.target.isEmpty()) return "the target is missing";
+    if (!intent.partialPath.isEmpty() && (!copy_safety::isTemporaryName(nameOf(intent.partialPath)) || folderOf(intent.partialPath) != folderOf(target)))
+        return "the partial must have a temporary name beside the target";
+    const QString original = intent.overwritten ? intent.overwritten->path : intent.source.path;
+    for (const QString& held : {intent.backupPath, intent.replacedPath})
+        if (!held.isEmpty() && (copy_safety::isTemporaryName(nameOf(held)) || folderOf(held) != folderOf(original) || held == original || held == intent.target))
+            return "an original must be held beside its own name, under a name that is never cleaned up";
+    if (inPlace(intent.kind)) {
+        if (intent.source.path != intent.target) return "an in-place write has one path";
+        const bool exists = intent.source.identity.file != 0 || intent.source.bytes != 0 || intent.source.modified != 0;
+        // By name: the settings folder may have been moved since.
+        const QString name = QStringLiteral("pre-%1-%2.bin").arg(nameOf(record).sliced(3).chopped(4)).arg(intent.index);
+        if (exists ? nameOf(intent.preimagePath) != name : !intent.preimagePath.isEmpty()) return "the preimage path doesn't fit the source";
+        if (intent.partialPath.isEmpty()) return "an in-place write needs a temporary copy to check its result against";
+        if (exists && intent.backupPath.isEmpty()) return "an in-place write needs a name to hold what it replaces";
+    } else if (!intent.preimagePath.isEmpty()) {
+        return "only in-place writes have a preimage";
+    }
+    return nullptr;
+}
 bool readOutcome(const QJsonObject& o, ItemOutcome* outcome, std::optional<BackupState>* held) {
     if (!readIndex(o, &outcome->index) || !readEnum(o, "outcome", Outcome::OriginalDisplaced, &outcome->outcome)) return false;
     outcome->undo = std::uint32_t(o.value("undo").toInteger());
@@ -150,7 +184,7 @@ quint32 Scan::unresolved() const {
 }
 
 namespace {
-bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, qint64 at) {
+bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, qint64 at, const QString& path) {
     const QString type = text(record, "type");
     if (type == QLatin1String("state")) {
         if (record.contains("state") && !readEnum(record, "state", State::Failed, &scan.state)) return false;
@@ -163,7 +197,7 @@ bool apply(Scan& scan, std::vector<quint32>& slotOf, const QJsonObject& record, 
         quint32& slot = slotOf[index];
         if (type == QLatin1String("intent")) {
             ItemIntent intent;
-            if (slot != kNoSlot || !readIntent(record, &intent)) return false;
+            if (slot != kNoSlot || !readIntent(record, &intent) || intentProblem(intent, path)) return false;
             slot = quint32(scan.items.size());
             ItemState item;
             item.index = index; item.intentAt = at;
@@ -237,7 +271,7 @@ Scan scanFile(const QString& path, const Scan* known) {
         } else if (!good) {
             if (!torn && scan.health == Health::Good) scan.health = Health::Corrupt;
             break;
-        } else if (!apply(scan, slotOf, record, at)) {
+        } else if (!apply(scan, slotOf, record, at, path)) {
             if (scan.health == Health::Good) scan.health = Health::Corrupt;
             break;
         }
