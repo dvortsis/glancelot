@@ -3,11 +3,11 @@
 - **Branch:** `claude/long-paths-2`
 - **PR:** [dvortsis/glancelot#114](https://github.com/dvortsis/glancelot/pull/114)
 - **Exact base:** `main` at `e252d4f1f785ff877b306c9a6a729c793e884b06` plus `lead/integrate-16` at `456c18783cea1eeed451c55f80cd7fab02bb67b4` (PR 106 and the dialog frame), which is merged in and wasn't on `main` yet
-- **Code tip:** `b02251a9`. **Neither it nor the merge below it has been compiled or tested.** The last tests ran at `42855b72`, before batch 16. See "Still to run"
+- **Code tip:** `32b71e20`. **Neither it nor the merge below it has been compiled or tested.** The last tests ran at `42855b72`, before batch 16. See "Still to run"
 - **Review:** the first round reviewed `53324f9c` and asked for changes ([review](https://github.com/dvortsis/glancelot/blob/claude/review-long-paths-2/docs/verification/LONG-PATHS-2-REVIEW.md)). Everything since, without what the two merges brought:
   - `git diff 53324f9c af0f7e7f`: the answer to that round
   - `git show --remerge-diff 34b7b811`: how the conflicts with batch 16 were solved. The merge of batch 15 (`42855b72`) had none
-  - `git diff 34b7b811 b02251a9`: what batch 15 and 16 made necessary
+  - `git diff 34b7b811 32b71e20`: what batch 15 and 16 made necessary
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022, long path setting of the system on (read, never changed)
 
 ## What changed
@@ -146,9 +146,9 @@ The assertions that came with batch 16 have no such run yet; the table under "St
 
 No build or test runs on the user's PC any more. All of this needs Windows, because the limits exist only there; on Linux the new tests are skipped, and a build shows only that the shared code compiles.
 
-- Build everything: the merge of batch 16 and `b02251a9` were never compiled.
+- Build everything: the merge of batch 16 and `32b71e20` were never compiled.
 - New: `long_paths_journal`, and `sortingByContent` in `long_paths`.
-- Again: `long_paths`, `long_paths_ui`, `distinct_names`, `handed_paths`, `path_writes`, `file_operations`, `file_operation_service`, `mutation`, `copy_move`, `copy_safety`, `operation_journal`, `operation_journal_service`, `asset_group`, `selection_export`, `meta_roles`, `navigation`, `directory_listing`, `folder_tree`, `dialog_frame`, `command_handlers_ui`, `translation_coverage_ui`, `contract_headers`.
+- Again: `long_paths`, `long_paths_ui`, `distinct_names`, `handed_paths`, `path_writes`, `file_operations`, `file_operation_service`, `mutation`, `copy_move`, `copy_safety`, `operation_journal`, `operation_journal_service`, `asset_group`, `selection_export`, `meta_roles`, `navigation`, `directory_listing`, `folder_tree`, `dialog_frame_ui`, `command_handlers_ui`, `translation_coverage_ui`, `contract_headers`.
 - `path_writes` compares its list with the sources. Both sides of the merge changed that list, and it was only checked by reading.
 - `long_paths_journal` starts itself again for every step of a copy. How long it takes isn't measured; its limit is 300 seconds.
 
