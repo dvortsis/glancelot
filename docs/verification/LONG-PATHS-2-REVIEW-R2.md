@@ -1,13 +1,13 @@
 # LONG-PATHS part 2: second review
 
-- **Verdict: NO BLOCKING FINDINGS BY READING, WINDOWS RUNS OPEN**
+- **Verdict: APPROVED by reading. The Windows behaviour is unverified until the Windows gate**
 - **PR:** [dvortsis/glancelot#114](https://github.com/dvortsis/glancelot/pull/114)
 - **Reviewed:** `023fe9a27994d31deffb5c2ee459829e2924cdc5` (code tip `32b71e20`), everything since `53324f9c`:
   - `git diff 53324f9c af0f7e7f`, the answer to the [first review](https://github.com/dvortsis/glancelot/blob/claude/review-long-paths-2/docs/verification/LONG-PATHS-2-REVIEW.md)
   - `git show --remerge-diff 34b7b811`, the conflicts with batch 16
   - `git diff 34b7b811 32b71e20`, new in this round
 - **Reviewer:** a fresh session that wrote none of this code and did neither earlier review
-- **Nothing was built, run or measured for this review.** The merge with batch 16 and the new code have never been compiled. This is not an approval, and no `fresh-review` status was posted
+- **What the approval rests on:** reading, and one targeted build and test run on Linux (below). The new code has never been compiled or run on Windows, and the tests of what this PR is about run only there. So this approval doesn't replace the gate, nor the runs listed below
 
 Line numbers are those of the reviewed commit unless a branch is named.
 
@@ -57,10 +57,10 @@ The look into a folder before a delete now also lists folders that a cloud servi
 | `systemPath()` and the forms built by hand | Applied once; a path that has the prefix stays as it is. Followed for drive, share, `\\?\`, `\\?\UNC\`, `\\.\` and relative paths. None reaches the interface, the settings or the journal |
 | Sorting by date taken and dimensions | Cloud-only photos stay unread |
 | Linux | The helpers return the path itself; no change in behaviour found |
-| New code read like a compiler | Includes, signatures, names, macros, linked sources: nothing found |
+| New code read like a compiler | Includes, signatures, names, macros, linked sources: nothing found. GCC has since accepted the shared part |
 | Tests | Files only inside folders of their own, no fixed sleeps, deadlines of 10 s or more, only a counting trash. The child process that is killed is always the test's own |
 
-By script: the list in `tests/path_writes_tests.cpp` agrees with the sources (45 rows, 131 places, no difference). The script is a copy of the test's rules in Python and doesn't replace the test. It also passes on both trial merges below, apart from the conflict.
+By script: the list in `tests/path_writes_tests.cpp` agrees with the sources (45 rows, 131 places, no difference). The script is a copy of the test's rules in Python; the test itself has since passed on Linux. The script also passes on both trial merges below, apart from the conflict.
 
 ## Meeting other PRs
 
@@ -71,6 +71,18 @@ Trial merges with `git merge-tree`:
 | `main` at `e252d4f1` | clean | Nothing |
 | PR 126 (COPY-DURABLE) at `fafb106d` | clean | Finding 3. Its rules for reading a record accept what this PR writes: a copy may have such a source, any other path may not. Run `long_paths_journal`, `long_paths`, `operation_journal`, `operation_journal_service`, `copy_move`, `copy_safety` and `path_writes` on the merged code. A copy has more steps then, so look at the run time of `long_paths_journal` (limit 300 s) again |
 | PR 123 (STEP-WITHOUT-LISTING) at `b0658cd1` | conflict in `src/core/navigation.cpp` | Findings 1 and 2. Then `long_paths`, `navigation`, `fs_watch` and that PR's own tests |
+
+## Linux run
+
+The lead had the reviewed commit built with GCC on a Linux test machine, without any patch, and these programs run. I read the log, which holds only the summary of `ctest`:
+
+| Program | Time | What it shows |
+|---|---|---|
+| `long_paths`, `long_paths_journal` | 0.02 s, 0.01 s | **Only that they compile.** On Linux each has a single test, which skips itself ("Only Windows has these limits"). `ctest` counts that as passed |
+| `path_writes` | 0.07 s | It really ran: the list agrees with the sources, as the script had said |
+| `copy_move`, `operation_journal_service`, `asset_group`, `meta_roles` | 1 to 22 s | They ran and passed: the shared code still behaves on Linux as these tests expect. Their Windows-only cases skip themselves; the log doesn't count them |
+
+The viewer and the decoder compiled too. So the merge with batch 16 and the new code are accepted by GCC, as far as they are compiled on Linux. The run says nothing about findings 1 to 6, about M1 to M11, or about the code inside `#ifdef` for Windows. The other programs in the list below weren't built.
 
 ## What has to run on Windows
 
@@ -98,6 +110,6 @@ M11 and M12 show that solving the conflict in the delete code kept both sides.
 
 ## Unverified
 
-- Everything under "What has to run on Windows", and a build on Linux
+- Until the Windows gate: that the code compiles with MSVC, and everything under "What has to run on Windows"
 - A share on another machine, a real cloud folder, a PC whose long path setting is off
 - The full suite and the hosted jobs: every commit has `[skip ci]`
