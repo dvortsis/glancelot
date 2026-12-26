@@ -1,4 +1,5 @@
 #include "glancelot/selection_export.hpp"
+#include "system_path.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -275,6 +276,11 @@ ExportResult exportSelection(const ExportRequest& request, std::stop_token cance
     }
 
     fs::path normalDest = request.destination.lexically_normal();
+    if (detail::ambiguousName(normalDest)) {
+        result.status = ExportStatus::Failed;
+        result.message = "A name in the destination path ends in a dot or a space.";
+        return result;
+    }
     fs::path destDir = normalDest.parent_path();
     if (destDir.empty()) destDir = ".";
 

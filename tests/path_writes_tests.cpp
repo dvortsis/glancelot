@@ -1,0 +1,165 @@
+// LONG-PATHS: no command may write, rename or remove through a path with a name that ends in a dot or a space, because Windows can
+// reach another item with it. This test reads the sources and lists every place that does one of these things. Such a place either
+// asks in the same function (name_guard, or detail::ambiguousName in the core), or stands below with the reason why it needn't.
+//
+// It failed for a new line? Ask name_guard before the call. Only if the path can't come from a person's choice, or was asked about
+// before it got here, add the line below with that reason. A changed count means: look at the lines again, then correct it.
+#include <QtTest>
+#include <QDirIterator>
+#include <QFile>
+#include <QRegularExpression>
+
+namespace {
+struct Reasoned {
+    const char* file;
+    const char* part;  // of the line; empty for every such line of the file
+    int count;
+    const char* reason;
+};
+constexpr auto kOwnFolder = "a fixed name in the app's own settings or diagnostics folder";
+constexpr auto kAskedByTransfer = "processItem refuses source and target before it gets here";
+constexpr auto kRecorded = "the path comes from a record, and recordIntents refuses to record such a path";
+constexpr auto kJournalFolder = "a fixed name in the journal's own folder";
+const Reasoned kReasoned[] = {
+    {"app/main.cpp", "", 4, "report and screenshot options; startup_intent.cpp refuses such an output path"},
+    {"app/startup_environment.cpp", "", 1, "a new folder of its own in the system's temporary folder"},
+    {"src/app/copy_move_service.cpp", "SetFileAttributesW(from.c_str(),", 2, "replaceWithoutMerge, called by replaceFileAtomically, which asks"},
+    {"src/app/copy_move_service.cpp", "MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH", 1, "replaceWithoutMerge, called by replaceFileAtomically, which asks"},
+    {"src/app/copy_move_service.cpp", "if (file_.open(", 1, kAskedByTransfer},
+    {"src/app/copy_move_service.cpp", "if (!released_) QFile::remove(path_);", 1, "TemporaryCopy removes the file it made"},
+    {"src/app/copy_move_service.cpp", "CreateFileW(winPath(source).c_str(), DELETE", 1, kAskedByTransfer},
+    {"src/app/copy_move_service.cpp", "SetFileInformationByHandle(handle,", 2, "through the handle that was checked"},
+    {"src/app/copy_move_service.cpp", "if (QFile::remove(source))", 1, kAskedByTransfer},
+    {"src/app/copy_move_service.cpp", "if (QFile::remove(path)) ++removed;", 1, "removeStaleTemporaries, in a target folder that processItem asked about"},
+    {"src/app/diagnostics.cpp", "", 17, kOwnFolder},
+    {"src/app/file_lock.hpp", "", 2, "a lock file beside the settings, a window's state or a journal record"},
+    {"src/app/file_operation_service.cpp", "DeleteItem(item.p, sink)", 1, "isTarget has just compared the item with what was checked"},
+    {"src/app/file_operation_service.cpp", "if (file.moveToTrash())", 1, "not on Windows"},
+    {"src/app/mutation_service.cpp", "::open(target.constData(), O_CREAT", 1, "not on Windows"},
+    {"src/app/mutation_service.cpp", "::rename(source.constData(), target.constData())", 1, "not on Windows"},
+    {"src/app/mutation_service.cpp", "::unlink(target.constData())", 1, "not on Windows"},
+    {"src/app/operation_journal.cpp", "", 12, kJournalFolder},
+    {"src/app/operation_journal_format.cpp", "", 2, kJournalFolder},
+    {"src/app/operation_journal_reconcile.cpp", "DeleteFileW(name.c_str())", 2, kRecorded},
+    {"src/app/operation_journal_reconcile.cpp", "SetFileAttributesW(name.c_str(),", 2, kRecorded},
+    {"src/app/operation_journal_reconcile.cpp", "::unlink(nativePath(path)", 2, "not on Windows"},
+    {"src/app/operation_journal_reconcile.cpp", "::renameat2(", 1, "not on Windows"},
+    {"src/app/operation_journal_reconcile.cpp", "CreateFileW(nativePath(path).c_str(),", 2, kRecorded},
+    {"src/app/operation_journal_reconcile.cpp", "SetFileInformationByHandle(handle,", 1, "through the handle whose content was compared"},
+    {"src/app/operation_journal_reconcile.cpp", "trash->moveToTrash(target)", 1, "the shell backend compares the item with the target"},
+    {"src/app/perf_replay.hpp", "", 2, "the report of a measuring run, which startup_intent.cpp asked about"},
+    {"src/app/settings_file.cpp", "", 4, kOwnFolder},
+    {"src/app/settings_recovery.cpp", "QDir().mkpath(directory)", 1, kOwnFolder},
+    {"src/app/settings_restore.cpp", "", 1, kOwnFolder},
+    {"src/app/viewer_controller.cpp", "file.open(QIODevice::Append)", 1, "a trace file that a developer names in the environment"},
+    {"src/app/window_slot.cpp", "", 4, kOwnFolder},
+};
+
+// One line that opens for writing, makes, renames, changes or removes something by its path.
+const QRegularExpression& writes() {
+    static const QRegularExpression pattern(QStringLiteral(
+        R"(\bQSaveFile \w+[({]|\b(QTemporaryFile|QTemporaryDir|QLockFile|QSettings)\b)"
+        R"(|\b(QIODevice|QIODeviceBase|QFile|QFileDevice)::(WriteOnly|ReadWrite|Append|Truncate)\b)"
+        R"(|\bQFile::(remove|rename|copy|link|moveToTrash|setPermissions)\()"
+        R"(|(\.|->)(mkpath|mkdir|rmdir|rmpath|removeRecursively|moveToTrash|setFileTime|setPermissions|rename|DeleteItem)\(|(?<!\bd)(\.|->)save\()" // d->save() keeps settings
+        R"(|(\.|->)remove\(\)|\bQDir\([^)]*\)\.remove\()"
+        R"(|\b(fs|filesystem)::(remove|remove_all|rename|copy|copy_file|copy_symlink|create_\w+|resize_file|permissions)\()"
+        R"(|\b(ofstream|fstream|fopen|_wfopen|freopen)\b)"
+        R"(|\b(MoveFile|ReplaceFile|CopyFile|DeleteFile|CreateDirectory|RemoveDirectory|CreateHardLink|CreateSymbolicLink|SetFileAttributes)\w*\()"
+        R"(|\bSetFile(InformationByHandle|Time)\(|\bSHFileOperation)"
+        R"(|(?<!\w)::rename\(|renameat2\(|\bSYS_renameat2,|\bunlink(at)?\(|(?<![\w.>])(rmdir|mkdir)\(|\bO_CREAT\b)"
+        R"(|\bCreateFile[W2]\(.*(\bGENERIC_WRITE\b|\bGENERIC_ALL\b|\bDELETE\b|\bFILE_(APPEND|WRITE)_\w+))"));
+    return pattern;
+}
+struct Place { int line; QString text; bool asks; };
+QString code(const QString& line) { // without its comment
+    const int comment = int(line.indexOf(QLatin1String("//")));
+    return (comment < 0 || (comment > 0 && line[comment - 1] == ':') ? line : line.left(comment)).trimmed();
+}
+QList<Place> placesIn(const QString& source) {
+    static const QRegularExpression asks(QStringLiteral(R"(\bname_guard::(ambiguous|refusal)\(|\bambiguousName\()"));
+    static const QRegularExpression type(QStringLiteral(R"(^(struct|class) )"));
+    QList<Place> found;
+    const QStringList lines = source.split('\n');
+    bool asked = false, inType = false;
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString line = code(lines[i]);
+        // In this code base a function ends with a brace in the first column, or is one line. In a class one question can't
+        // speak for all its functions, so every place there needs a reason.
+        const bool top = !lines[i].isEmpty() && !lines[i][0].isSpace();
+        if (top && type.match(line).hasMatch() && !line.endsWith(';')) inType = true;
+        if (asks.match(line).hasMatch()) asked = true;
+        QString call = line;
+        if (line.contains(QLatin1String("CreateFile")))
+            for (int next = i + 1; !call.contains(';') && next < lines.size() && next < i + 5; ++next) call += code(lines[next]);
+        if (!line.startsWith(QLatin1String("#include")) && writes().match(call).hasMatch()) found.append({i + 1, call, asked && !inType});
+        if (top && line.endsWith('}')) asked = inType = false;
+        if (top && line.startsWith('}')) asked = inType = false;
+    }
+    return found;
+}
+}
+
+class PathWritesTests final : public QObject {
+    Q_OBJECT
+private slots:
+    void sees_data() {
+        QTest::addColumn<QString>("line");
+        for (const char* line : {"QSaveFile file(path);", "file.open(QIODevice::WriteOnly)", "file.open(QIODevice::ReadWrite)", "QFile::remove(path);",
+                                 "QFile::rename(a, b);", "QFile::copy(a, b);", "file.remove();", "QDir().mkpath(path);", "dir.removeRecursively();",
+                                 "std::filesystem::remove_all(path);", "fs::rename(a, b);", "fs::copy_file(a, b);", "std::ofstream out(path);",
+                                 "MoveFileExW(a, b, 0);", "DeleteFileW(a);", "image.save(path);", "const HANDLE h = CreateFileW(p, GENERIC_WRITE, 0);",
+                                 "const HANDLE h = CreateFileW(p,\n    GENERIC_READ | DELETE, 0);", "operation->DeleteItem(item, sink);"})
+            QTest::newRow(line) << QString(line);
+    }
+    void sees() {
+        QFETCH(QString, line);
+        const auto alone = placesIn("void f() {\n    " + line + "\n}\n");
+        QCOMPARE(alone.size(), 1);
+        QVERIFY(!alone[0].asks);
+        const auto guarded = placesIn("void f() {\n    if (name_guard::ambiguous({path})) return;\n    " + line + "\n}\n");
+        QCOMPARE(guarded.size(), 1);
+        QVERIFY(guarded[0].asks);
+        // The question of another function, or one that comes later, doesn't count.
+        QVERIFY(!placesIn("void g() {\n    name_guard::ambiguous({path});\n}\nvoid f() {\n    " + line + "\n}\n")[0].asks);
+        QVERIFY(!placesIn("bool g() { return name_guard::ambiguous({path}); }\nvoid f() {\n    " + line + "\n}\n")[0].asks);
+        QVERIFY(!placesIn("void f() {\n    " + line + "\n    name_guard::ambiguous({path});\n}\n")[0].asks);
+        QVERIFY(!placesIn("struct S {\n    void g() { name_guard::ambiguous({path}); }\n    void f() {\n    " + line + "\n    }\n};\n")[0].asks);
+    }
+    void ignores() {
+        QVERIFY(placesIn("#include <QSaveFile>\n// QFile::remove(path)\nhash.remove(key);\nfile.open(QIODevice::ReadOnly);\n"
+                         "CreateFileW(p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, 0);\nint n = std::rename;\n").isEmpty());
+    }
+    void everyPlaceAsksOrHasAReason() {
+        const QString root = QStringLiteral(GLANCELOT_TEST_SOURCE_DIR);
+        QStringList problems;
+        QList<int> used(int(std::size(kReasoned)), 0);
+        int files = 0, places = 0;
+        for (const char* folder : {"/src", "/app"}) {
+            QDirIterator it(root + folder, {"*.cpp", "*.hpp", "*.h", "*.c"}, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                QFile file(it.next());
+                QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
+                ++files;
+                const QString name = file.fileName().mid(root.size() + 1);
+                for (const Place& place : placesIn(QString::fromUtf8(file.readAll()).remove('\r'))) {
+                    ++places;
+                    if (place.asks) continue;
+                    bool known = false;
+                    for (int i = 0; i < used.size() && !known; ++i)
+                        if (name == QLatin1String(kReasoned[i].file) && place.text.contains(QLatin1String(kReasoned[i].part))) { ++used[i]; known = true; }
+                    if (!known) problems << QStringLiteral("%1:%2 doesn't ask name_guard and has no reason here: %3").arg(name).arg(place.line).arg(place.text);
+                }
+            }
+        }
+        for (int i = 0; i < used.size(); ++i)
+            if (used[i] != kReasoned[i].count)
+                problems << QStringLiteral("%1 \"%2\": %3 lines, but the list says %4").arg(kReasoned[i].file, kReasoned[i].part).arg(used[i]).arg(kReasoned[i].count);
+        QVERIFY(files > 50 && places > 50); // it did read the sources
+        for (const QString& problem : problems) qWarning().noquote() << problem; // each on its own, as QtTest cuts long messages
+        QVERIFY(problems.isEmpty());
+    }
+};
+
+QTEST_GUILESS_MAIN(PathWritesTests)
+#include "path_writes_tests.moc"
