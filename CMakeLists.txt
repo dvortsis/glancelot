@@ -367,6 +367,7 @@ if(GLANCELOT_BUILD_VIEWER)
   include(cmake/BudgetSelfTest.cmake) # GATE-HERMETIC
   include(cmake/FailedOpenTests.cmake) # FAILED-OPEN-CLEAR
   include(cmake/XmpTests.cmake) # C1A
+  include(cmake/SidecarTests.cmake) # C1B; also adds src/app/sidecar_service.cpp to glancelot_platform
   include(cmake/DiagnosticsTests.cmake) # DIAG
   include(cmake/TabFileNameTests.cmake) # TAB-FILE-NAME
   include(cmake/InfoPaneTests.cmake) # INFO-PANE-FIX

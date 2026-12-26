@@ -224,7 +224,7 @@ bool Core::remove(quint64 id, std::unique_ptr<FileLock> owner, Why why) {
     return true;
 }
 Status Core::withRoom(qint64 need, int timeoutMs, const std::function<Status(qint64 spare)>& commit) {
-    struct Completed { qint64 createdMs; quint64 id; };
+    struct Completed { qint64 createdMs; quint64 id; bool sidecar{}; };
     QSet<quint64> stuck;            // can't be deleted now
     QElapsedTimer waited;
     waited.start();
@@ -244,7 +244,7 @@ Status Core::withRoom(qint64 need, int timeoutMs, const std::function<Status(qin
             if (e.health == Health::Empty) { if (!stuck.contains(id)) victims.push_back({0, id}); continue; }    // begin() never returned
             qint64 charge = e.fileBytes;
             if (e.health == Health::Good && prunable(e.summary, e.unresolved)) {
-                if (!stuck.contains(id)) completed.push_back({e.summary.createdMs, id});
+                if (!stuck.contains(id)) completed.push_back({e.summary.createdMs, id, e.summary.header.kind == Kind::SidecarWrite});
             } else if (e.health != Health::Corrupt && !terminal(e.summary.state) && !e.summary.reconciled && !ownerGone(id)) {
                 // Still growing: what it may yet use counts as used.
                 charge = std::max(charge, estimate(e.summary.header)) + std::max<qint64>(0, e.reserve - bytes.value(id));
@@ -253,15 +253,24 @@ Status Core::withRoom(qint64 need, int timeoutMs, const std::function<Status(qin
             total += charge;
         }
         std::sort(completed.begin(), completed.end(), [](const Completed& a, const Completed& b) { return std::tie(a.createdMs, a.id) < std::tie(b.createdMs, b.id); });
-        for (const Completed& c : completed) freeable += bytes.value(c.id);
+        std::size_t left[2]{};      // of all others, and of the sidecar writes
+        for (const Completed& c : completed) { freeable += bytes.value(c.id); ++left[c.sidecar]; }
         const bool possible = total - freeable + need <= limits().journalBytes;     // otherwise the history isn't dropped for nothing
-        std::size_t left = completed.size();
+        const std::size_t most[2]{std::size_t(limits().retained), std::size_t(limits().retained) * kSidecarWritesPerOther};
         qint64 after = total;
+        std::vector<Completed> spared[2];
         for (const Completed& oldest : completed) {
-            if (left <= std::size_t(limits().retained) && (!possible || after + need <= limits().journalBytes)) break;
+            if (left[oldest.sidecar] <= most[oldest.sidecar]) { spared[oldest.sidecar].push_back(oldest); continue; }
             victims.push_back(oldest);
-            --left;
+            --left[oldest.sidecar];
             after -= bytes.value(oldest.id);
+        }
+        for (const auto* group : {&spared[1], &spared[0]}) {
+            for (const Completed& oldest : *group) {
+                if (!possible || after + need <= limits().journalBytes) break;
+                victims.push_back(oldest);
+                after -= bytes.value(oldest.id);
+            }
         }
         if (victims.empty()) {
             bool stale = false;

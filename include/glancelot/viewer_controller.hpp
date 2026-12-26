@@ -12,7 +12,7 @@
 #include "glancelot/mutation_service.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/display_manager.hpp"
-namespace glancelot { class WindowClaim; }
+namespace glancelot { class SidecarService; class WindowClaim; }
 
 class ViewerController : public QObject {
     Q_OBJECT
@@ -219,6 +219,7 @@ public:
 
     // Copy / Move Service (COPY-MOVE-01 / F020 / META-07 / SYS-06)
     glancelot::CopyMoveService* copyMoveService() const;
+    glancelot::SidecarService* sidecarService() const; // C1B: src/app/sidecar_service.hpp
 
     QObject* restartReport() const;
     void setRestartReport(QObject* report); // not owned

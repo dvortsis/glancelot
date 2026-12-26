@@ -3,6 +3,9 @@
 #include "operation_journal_internal.hpp"
 #include <QFileInfo>
 #include <QStorageInfo>
+#include <algorithm>
+#include <set>
+#include <vector>
 
 namespace glancelot::mutation_journal {
 namespace {
@@ -10,10 +13,41 @@ class RealRecord final : public Record {
 public:
     RealRecord(std::shared_ptr<journal::OperationJournal> journal, std::unique_ptr<journal::Operation> operation)
         : journal_(std::move(journal)), operation_(std::move(operation)) {}
-    journal::Status intents(const std::vector<journal::ItemIntent>& batch) override { return operation_->recordIntents(batch); }
-    journal::Status outcomes(const std::vector<journal::ItemOutcome>& batch) override { return operation_->recordOutcomes(batch); }
-    journal::Status finish(journal::State state) override { return operation_->setState(state); }
+    journal::Status intents(const std::vector<journal::ItemIntent>& batch) override {
+        batch_.clear();
+        sealed_.clear();
+        const journal::Status status = operation_->recordIntents(batch);
+        if (status.code == journal::Code::Ok) batch_ = batch;
+        return status;
+    }
+    journal::Status outcomes(const std::vector<journal::ItemOutcome>& batch) override {
+        for (const journal::ItemOutcome& outcome : batch) sealed_.erase(outcome.index);
+        return operation_->recordOutcomes(batch);
+    }
+    journal::Status finish(journal::State state) override {
+        sealed_.clear();
+        return operation_->setState(state);
+    }
+    QString preimagePathFor(quint32 index) const override { return operation_->preimagePathFor(index); }
+    journal::Status seal(quint32 index) override {
+        const journal::Status status = operation_->sealPreimage(index);
+        if (status.code == journal::Code::Ok) sealed_.insert(index);
+        return status;
+    }
+    bool replaceInPlace(const journal::ItemIntent& intent, QString* error, bool* originalDisplaced) override {
+        if (originalDisplaced) *originalDisplaced = false;
+        const auto recorded = std::find_if(batch_.begin(), batch_.end(), [&](const journal::ItemIntent& i) { return i.index == intent.index; });
+        const bool same = recorded != batch_.end() && recorded->target == intent.target && recorded->partialPath == intent.partialPath
+            && recorded->backupPath == intent.backupPath;
+        if (!same || sealed_.erase(intent.index) == 0) {
+            if (error) *error = QStringLiteral("the item isn't sealed, so its file isn't replaced");
+            return false;
+        }
+        return mutation_journal::replaceInPlace(*operation_, *recorded, error, originalDisplaced);
+    }
 private:
+    std::vector<journal::ItemIntent> batch_;                // the last one that became durable
+    std::set<quint32> sealed_;                              // of that batch, and not replaced yet
     std::shared_ptr<journal::OperationJournal> journal_;    // outlives the operation
     std::unique_ptr<journal::Operation> operation_;
 };

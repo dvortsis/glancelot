@@ -37,6 +37,9 @@ void setHookForTesting(Hook hook);
 bool hook(Point point, const QString& path);
 struct Limits { qint64 operationBytes{kMaxOperationFileBytes}, journalBytes{kMaxJournalBytes}; int retained{kMaxRetainedOperations}; };
 Limits& limits();   // tests lower these before opening a journal
+// Sidecar writes have a limit of their own, this many times `retained`. Culling makes one for each key press, a thousand in an evening,
+// and they must not push the copies, moves and deletions out of the history.
+inline constexpr int kSidecarWritesPerOther = 5;
 
 inline constexpr qint64 kMaxLineBytes = 4 << 20;   // eight 32767-character paths, escaped
 
@@ -143,8 +146,8 @@ public:
                    std::shared_ptr<const Scan> scan;        // only while it needs attention or runs
                    bool sure{}; };                          // as in lastScan
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
-    // Prunes the oldest prunable operations until at most `retained` are left and `need` more bytes fit, then calls `commit` under
-    // journal.lock with what is free beyond `need`. LimitExceeded when they don't fit without deleting something still needed.
+    // Prunes the oldest prunable operations until at most `retained` are left, sidecar writes counted apart, and `need` more bytes fit,
+    // for which sidecar writes go before all others. Then it calls `commit` under journal.lock with what is free beyond `need`. LimitExceeded when they don't fit without deleting something still needed.
     Status withRoom(qint64 need, int timeoutMs, const std::function<Status(qint64 spare)>& commit);
     // The only place that deletes a record. It decides from the operation file itself. `owner` is the operation's lock.
     enum class Why { Prune, Dismiss, Discard };

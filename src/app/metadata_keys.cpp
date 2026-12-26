@@ -746,7 +746,9 @@ bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_t
             }
         }
         if (overlay && keys->overlay != generation) {
-            if (const auto rating = (*overlay)(file.path)) { keys->rating = rating; keys->state = MetaState::Ready; }
+            // A number that is no rating counts as none, as it does inside a photo.
+            const auto asked = (*overlay)(file.path);
+            if (const auto rating = asked ? ratingFrom(*asked) : std::nullopt) { keys->rating = rating; keys->state = MetaState::Ready; }
             keys->overlay = generation;
         }
         cache.store(file.key, file.size, file.modified, *keys);

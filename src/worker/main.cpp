@@ -26,6 +26,7 @@
 #include "../app/shared_file_read.hpp"
 #include "../app/transfer_segment.hpp"
 #include "decode_protocol.hpp"
+#include "sidecar_server.hpp"
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <fcntl.h>
@@ -341,6 +342,7 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QCoreApplication::setLibraryPaths({QLibraryInfo::path(QLibraryInfo::PluginsPath)}); // the plugins that ship with the app, whatever QT_PLUGIN_PATH says
     if (app.arguments().size() == 2 && app.arguments().at(1) == "--thumbnail-server") return thumbnailServer();
+    if (app.arguments().size() == 2 && app.arguments().at(1) == QLatin1String(glancelot::detail::sidecar_protocol::kArgument)) return glancelot::sidecar_server::run(); // C1B
     if (app.arguments().size() >= 2 && app.arguments().at(1) == "--source-revision") {
         if(app.arguments().size()!=3||!QDir::isAbsolutePath(app.arguments().at(2)))return fail("Expected an absolute source path.");
         reply({{"phase","revision"},{"sourceToken",fs_watch::probeSourceToken(app.arguments().at(2))}});

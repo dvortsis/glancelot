@@ -1,0 +1,112 @@
+#pragma once
+// C1B: ratings, flags and labels into XMP sidecars (docs/contracts/OPERATION-JOURNAL.md, META-05). The XMP is parsed and edited by the
+// decoder process (src/worker/sidecar_protocol.hpp); this side reads and writes the files, each write recorded in the operation journal
+// with the earlier content kept there. Without a journal nothing is written. A photo itself is never opened for writing.
+#include "xmp_engine.hpp" // Marks and Edit. Its functions are not linked into the viewer, on purpose
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <stop_token>
+#include <vector>
+
+namespace glancelot {
+namespace sidecar {
+enum class Code : std::uint8_t {
+    Written,
+    Unchanged,       // the sidecar says so already
+    WrittenOverEdit, // written, but another program saved the sidecar in the same moment. `detail` is the file that has its version
+    Unconfirmed,     // the new content is in place, but the drive reported an error when it was told to save it
+    Changed,         // a save conflict: another program changed, made or removed the sidecar since it was read. Nothing was written
+    Missing,         // the photo isn't there
+    BadPath,         // not a photo's full path, or one that ends in a dot or a space
+    NotAFile,        // the sidecar is a link or a folder
+    ReadOnly,        // the sidecar is write-protected
+    Unreadable,      // the folder or the sidecar can't be read
+    Refused,         // the sidecar can't be edited safely; `detail` is xmp::refusalName
+    Unrecorded,      // the journal can't record the change; WriteResult::why says more. Nothing was written
+    WorkerFailed,    // the worker process ended, hung or answered nonsense. Nothing was written
+    Failed,          // the disk refused. The sidecar is as it was, or `detail` says where it is
+    Cancelled,
+};
+constexpr bool landed(Code code) { return code == Code::Written || code == Code::Unchanged || code == Code::WrittenOverEdit; }
+
+struct PhotoResult {
+    QString photo;               // as it was passed
+    Code code{Code::Cancelled};  // of several sidecars, the first failure
+    QString detail{};            // for logs and tests, not for the user
+    QStringList sidecars{};      // the files that have the new marks
+    std::optional<xmp::Marks> marks{}; // what they say now, when `code` is landed()
+};
+struct WriteResult {
+    quint64 id{};
+    int written{}, unchanged{}, failed{};   // photos
+    QString why{};               // for Unrecorded: the reason that mutation_journal::unrecordedText explains
+    std::vector<PhotoResult> photos{};      // in the order they were passed
+};
+struct PhotoMarks {
+    QString photo;
+    bool known{};                // false when a sidecar is there and can't be read now
+    QStringList sidecars{};
+    xmp::Marks marks{};
+    bool hasStars{}, hasFlag{}, hasLabel{}; // otherwise what is inside the photo still counts
+    // For a RatingOverlay: -1 for a rejected photo, 0 to 5, or empty.
+    std::optional<std::int8_t> rating() const {
+        if (hasFlag && marks.flag == xmp::Flag::Reject) return std::int8_t(-1);
+        return hasStars ? std::optional(std::int8_t(marks.stars)) : std::nullopt;
+    }
+};
+struct Options {
+    QString program{};           // the decoder; empty for the one beside the app
+    int deadlineMs{15000};       // for reading or editing one sidecar
+    int listMs{30000};           // for listing a folder
+    int settleMs{150};           // how long a new edit waits for the next key press
+    int idleMs{30000};           // how long an idle worker process stays
+    int closeMs{5000};           // what queued writes get when the app closes
+};
+
+// What the user sees at once: `shown` with an edit that isn't written yet. The same rules as xmp::rewrite.
+xmp::Marks preview(xmp::Marks shown, const xmp::Edit& edit);
+// One edit with the effect of two, one after the other.
+xmp::Edit combined(xmp::Edit first, const xmp::Edit& then);
+}
+
+// GUI thread. Calls return at once, and all work with files and with the worker process runs on two threads of its own.
+//
+// For a rating key: show preview(marks, *pendingEdit(photo)) for as long as there is a pending edit. write() makes one, so the key shows
+// at once; finished() brings the marks as written, or a failure, and then the pending edit is gone and the old marks show again.
+class SidecarService final : public QObject {
+    Q_OBJECT
+public:
+    static constexpr int kMaxPhotos = 50000;   // in one write
+    static constexpr int kMaxQueued = 4096;    // writes, and as many reads
+    explicit SidecarService(QObject* parent = nullptr, sidecar::Options options = {});
+    ~SidecarService() override;                // finishQueue()
+
+    // One edit for all these photos: one operation in the journal and one finished(). Photos that share a sidecar, as RAW and JPEG do,
+    // write it once. While the last write is still waiting, another one for the same photos joins it and gets the same id, so quick key
+    // presses become one write of the last value. 0, with nothing queued, for an edit or a list that makes no sense, a full queue, or
+    // an app that is closing.
+    // A rejection keeps the stars that are only inside the photo: the service reads them.
+    quint64 write(const QStringList& photos, const xmp::Edit& edit);
+    std::optional<xmp::Edit> pendingEdit(const QString& photo) const;
+    // What the sidecars of these photos say; marksRead() brings the answer.
+    quint64 read(const QStringList& photos);
+    // The same for a worker thread, which waits for the answer; for a RatingOverlay. It may outlive the service, and then finds
+    // nothing. An empty answer when it was cancelled.
+    using Reader = std::function<std::vector<sidecar::PhotoMarks>(const QStringList& photos, std::stop_token cancel)>;
+    Reader reader() const;
+    // Writes what is queued, for at most Options::closeMs, and takes nothing more. It runs by itself when the app quits.
+    void finishQueue();
+signals:
+    void finished(const glancelot::sidecar::WriteResult& result);
+    void pendingChanged(const QStringList& photos);
+    void marksRead(quint64 id, const std::vector<glancelot::sidecar::PhotoMarks>& marks);
+private:
+    struct Private;
+    std::unique_ptr<Private> d;
+};
+}
