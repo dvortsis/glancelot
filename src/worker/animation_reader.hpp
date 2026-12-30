@@ -78,8 +78,8 @@ private:
 
 // The most that a picture of this size takes. The reader refuses larger ones than the limit.
 inline qint64 mostBytesOf(QSize size, int perPixel = 4) {
-    const qint64 bytes = qint64(size.width()) * size.height() * perPixel;
-    return size.isEmpty() || bytes > kMaxPictureBytes ? kMaxPictureBytes : bytes;
+    const qint64 pixels = qint64(size.width()) * size.height();
+    return size.isEmpty() || pixels > kMaxPictureBytes / perPixel ? kMaxPictureBytes : pixels * perPixel;
 }
 
 // About the most that a reader holds, from the first bytes and the size of its file: the canvas and the picture that it
@@ -95,6 +95,12 @@ inline qint64 mostHeldFor(const QByteArray& first, qint64 fileSize) {
     if (format == "webp" && first.size() >= 30 && first.mid(12, 4) == "VP8X" && (first[20] & 2))
         return 2 * fileSize + 2 * mostBytesOf({number(24, 3) + 1, number(27, 3) + 1});
     return format == "webp" || format == "ico" ? fileSize : 0;
+}
+
+// The same for a page: the page, its strips, and these as they are in the file.
+inline qint64 mostHeldForPage(QSize size, int perPixel, qint64 fileSize) {
+    const qint64 page = mostBytesOf(size, perPixel);
+    return 2 * page + (std::min)(page, fileSize);
 }
 
 // Answers the viewer's requests about one file, in turn. The requests ("do"), and the answers ("phase"):
@@ -139,10 +145,9 @@ private:
     };
     static QJsonObject failed() { return {{"phase", "failed"}}; }
     static bool hasPages(const QImageReader& reader) { return reader.format() == "tiff"; }
-    // What the reader takes for the page that it has come to: the page, its strips, and these as they are in the file.
+    // What the reader takes for the page that it has come to.
     static qint64 heldForPage(const Reading& reading) {
-        const qint64 page = mostBytesOf(reading.reader.size(), (std::max)(4, QImage::toPixelFormat(reading.reader.imageFormat()).bitsPerPixel() / 8));
-        return 2 * page + (std::min)(page, reading.file.size());
+        return mostHeldForPage(reading.reader.size(), (std::max)(4, QImage::toPixelFormat(reading.reader.imageFormat()).bitsPerPixel() / 8), reading.file.size());
     }
 
     QJsonObject open(std::optional<AnimationFile::Identity> expected) {
