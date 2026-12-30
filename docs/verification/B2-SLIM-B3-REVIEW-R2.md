@@ -23,7 +23,7 @@ This is what is left of the first review's finding 2. `src/app/restart_report.cp
 How it happens: an interrupted sidecar operation has 20 items that are done, each with its copy. One more item has an unclear result and no copy of its own. The engine gives that answer in at least two cases:
 
 - a new sidecar that another program has written meanwhile (`operation_journal_reconcile.cpp:527-534`);
-- a sidecar that was recorded but not sealed yet, and that somebody changed before the next start (lines 549-552).
+- a sidecar that was recorded with its batch but not begun yet, and that somebody changed before the next start (lines 549-552).
 
 | | What the person gets |
 | --- | --- |
@@ -63,7 +63,7 @@ The notes of the first round are dealt with too: what was seen is kept while a d
 
 **D. Put back can answer "unwritable" although the file has its name again.** That is what `restoreBackup` returns when the drive reported an error while the name was saved (`operation_journal_reconcile.cpp:1072`). With the code alone, the window can only say that the place can't be written to. This needs a word of its own, like "notTrashed".
 
-**E. "Only `done` above zero: everything went through" isn't always true** (`restart_report.hpp:27`). When a rename failed, its file couldn't be moved back, that was recorded, and then the program ended, the item is `displaced`. `describe` passes on `done`, `failed`, `notStarted` and `unknown` (`restart_report.cpp:314-316`), and none of them has it. The window then says that everything was done, above a row with the held file. Count it as failed.
+**E. "Only `done` above zero: everything went through" isn't always true** (`restart_report.hpp:27`). A check can fail to move a file back, record that, and then not finish, because the window was closed or another item was on a drive that is away. The item is `displaced` then, and the next check doesn't count it again (`operation_journal_reconcile.cpp:331`, `359`). `describe` passes on `done`, `failed`, `notStarted` and `unknown` (`restart_report.cpp:314-316`), and none of them has it. If all the others are done, the window then says that everything was done, next to a row with the held file. Count it as failed.
 
 **F. A list that is cut without saying so.** `restored` comes from the engine's findings, which stop at 256 and share that room with everything else that was found. `backupsNotListed` isn't passed on (`restart_report.cpp:285-286`). The header says at most 500. Files that were put back are announced only once, so a number for the rest belongs there. An ordinary interruption has one such file, so this is rare.
 
