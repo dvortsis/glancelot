@@ -317,7 +317,8 @@ Item {
         if (row.copies === 0) parts.push(qsTr("Glancelot forgets this change. Your files stay as they are."))
         else if (row.copies === 1) parts.push(fill(qsTr("The kept copy of “%1” is deleted for good. It doesn't go to the %2."), [nameOf(row), trashName]))
         else parts.push(fill(qsTr("This change has %1 kept copies. All of them are deleted for good. They don't go to the %2."), [number(row.copies), trashName]))
-        if (row.copies > 0 && row.state !== "done") parts.push(qsTr("They may be the last ones, so save a copy first if you aren't sure."))
+        if (row.copies > 0 && row.state !== "done") parts.push(row.copies === 1 ? qsTr("It may be the last one, so save a copy first if you aren't sure.")
+                                                                               : qsTr("They may be the last ones, so save a copy first if you aren't sure."))
         return parts.join(" ")
     }
 
@@ -427,7 +428,12 @@ Item {
                             width: parent.width - 2 * x
                             spacing: Theme.gapSm
                             UiIcon {
+                                objectName: "restartEntryIcon"
                                 visible: entry.isRow
+                                // Qt's software renderer draws a shape that lies wholly outside of the list's clip, so an icon that has left the
+                                // list isn't drawn. The two pixels are its empty border. By opacity, because the text keeps its place.
+                                readonly property real yInList: entry.y + content.y + y - list.contentY
+                                opacity: yInList + height > 2 && yInList < list.height - 2 ? 1 : 0
                                 name: entry.isRow && (entry.modelData.row.type === "record" || entry.modelData.row.type === "unclear") ? "alert" : "file"
                                 color: Theme.muted
                                 Layout.alignment: Qt.AlignTop
