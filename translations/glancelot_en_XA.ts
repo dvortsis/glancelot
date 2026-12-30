@@ -3840,12 +3840,8 @@
         <translation>[Shõw fîlés képt àftér àñ îñtérrûptîõñ]</translation>
     </message>
     <message>
-        <source>An interruption left a file that needs a look.</source>
-        <translation>[Añ îñtérrûptîõñ léft à fîlé thàt ñééds à lõõk.]</translation>
-    </message>
-    <message>
-        <source>An interruption left %1 files that need a look.</source>
-        <translation>[Añ îñtérrûptîõñ léft %1 fîlés thàt ñééd à lõõk.]</translation>
+        <source>An interruption left something that needs a look.</source>
+        <translation>[Añ îñtérrûptîõñ léft sõméthîñg thàt ñééds à lõõk.]</translation>
     </message>
     <message>
         <source>An interruption left a change with an unclear result.</source>
@@ -3862,6 +3858,14 @@
     <message>
         <source>Several changes to your files were cut short.</source>
         <translation>[Sévéràl çhàñgés tõ ýõûr fîlés wéré çût shõrt.]</translation>
+    </message>
+    <message>
+        <source>A change to your files was cut short.</source>
+        <translation>[A çhàñgé tõ ýõûr fîlés wàs çût shõrt.]</translation>
+    </message>
+    <message>
+        <source>A change to your files was cut short. Done: %1. Some of it may not have been done.</source>
+        <translation>[A çhàñgé tõ ýõûr fîlés wàs çût shõrt. Dõñé: %1. Sõmé õf ît màý ñõt hàvé bééñ dõñé.]</translation>
     </message>
     <message>
         <source>A change to your files was cut short. Done: %1. Not done: %2.</source>
@@ -4048,6 +4052,10 @@
         <translation>[Îñtérrûptéd: %1]</translation>
     </message>
     <message>
+        <source>Some of it may not have been done.</source>
+        <translation>[Sõmé õf ît màý ñõt hàvé bééñ dõñé.]</translation>
+    </message>
+    <message>
         <source>Can&apos;t be checked right now: %1</source>
         <translation>[Çàñ&apos;t bé çhéçkéd rîght ñõw: %1]</translation>
     </message>
@@ -4058,6 +4066,10 @@
     <message>
         <source>and %1 more</source>
         <translation>[àñd %1 mõré]</translation>
+    </message>
+    <message>
+        <source>A change couldn&apos;t be recorded, because Glancelot&apos;s list of interrupted changes was full. There is room again now.</source>
+        <translation>[A çhàñgé çõûldñ&apos;t bé réçõrdéd, béçàûsé Glàñçélõt&apos;s lîst õf îñtérrûptéd çhàñgés wàs fûll. Théré îs rõõm àgàîñ ñõw.]</translation>
     </message>
     <message>
         <source>A change couldn&apos;t be recorded, because Glancelot&apos;s list of interrupted changes is full.</source>
@@ -4298,6 +4310,10 @@
     <message>
         <source>Glancelot forgets this change. If the file is still somewhere as “%1”, nothing will say any more which file it is, and Glancelot may remove an unfinished copy later.</source>
         <translation>[Glàñçélõt fõrgéts thîs çhàñgé. Îf thé fîlé îs stîll sõméwhéré às “%1”, ñõthîñg wîll sàý àñý mõré whîçh fîlé ît îs, àñd Glàñçélõt màý rémõvé àñ ûñfîñîshéd çõpý làtér.]</translation>
+    </message>
+    <message>
+        <source>Glancelot forgets this change. If files of this change are still somewhere under temporary names, such as “%1”, nothing will say any more which files they are, and Glancelot may remove unfinished copies later.</source>
+        <translation>[Glàñçélõt fõrgéts thîs çhàñgé. Îf fîlés õf thîs çhàñgé àré stîll sõméwhéré ûñdér témpõràrý ñàmés, sûçh às “%1”, ñõthîñg wîll sàý àñý mõré whîçh fîlés théý àré, àñd Glàñçélõt màý rémõvé ûñfîñîshéd çõpîés làtér.]</translation>
     </message>
     <message>
         <source>Glancelot forgets this change. If a file was left under another name, nothing will say any more where it is.</source>

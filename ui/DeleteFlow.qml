@@ -219,12 +219,17 @@ Item {
     function closeNotice() { // the one on screen
         if (noticeText.length > 0) { noticeText = ""; noticeTimer.stop(); return }
         const offer = keptOffer
+        if (noticeOffer.activeFocus && keptNotices.length > 1) noticeClose.forceActiveFocus(Qt.TabFocusReason) // the next one may have no such button
         keptNotices = keptNotices.slice(1)
         if (keptNotice.length > 0) noticeLabel.Accessible.announce(spokenNotice)
         if (offer) offer.closed()
     }
     // The keys that press its buttons or close it do nothing else then, also where one is a shortcut, as Space is at a photo.
-    function pressesNotice(event) { return [Qt.Key_Escape, Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(event.key) && !(event.modifiers & ~Qt.KeypadModifier) }
+    function pressesNotice(event) {
+        const keys = [Qt.Key_Escape, Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].concat(notice.overflows ? [Qt.Key_Up, Qt.Key_Down] : [])
+        return keys.includes(event.key) && !(event.modifiers & ~Qt.KeypadModifier)
+    }
+    function scrollNotice(event, way) { event.accepted = notice.overflows; if (event.accepted) noticeScroller.scrollBy(way * 2 * Theme.textSmall) }
     function focusNotice(reason) {
         if (!notice.visible || !noticeClose.visible) return false
         const first = reason === Qt.BacktabFocusReason || !noticeOffer.visible ? noticeClose : noticeOffer
@@ -580,58 +585,109 @@ Item {
         readonly property bool raised: flow.noticeFloor !== null && flow.noticeFloor.visible
         readonly property real lowest: area.y + area.height - Theme.gapXxl
         readonly property real wantedY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
+        readonly property bool hasOffer: flow.keptOffer !== null && (flow.noticeText.length === 0 || noticeOffer.activeFocus)
+        readonly property bool hasClose: flow.keptNotice.length > 0 // also under a short text, so that it doesn't go while it has the keyboard
+        readonly property real buttonsWidth: (hasOffer ? noticeOffer.implicitWidth + Theme.gapSm : 0) + (hasClose ? noticeClose.implicitWidth : 0)
+        readonly property real wantedWidth: Math.min(520, Math.ceil(noticeLabel.implicitWidth))
+        readonly property real besideIcon: Math.max(0, area.width - 2 * Theme.gapMd - 2 * Theme.gapLg - noticeIcon.size - Theme.gapSm - (hasClose ? buttonsWidth + Theme.gapSm : 0))
+        // Beside an open panel the buttons would leave the text only a few letters. Then they go below it.
+        readonly property bool stacked: hasClose && besideIcon < Math.min(wantedWidth, 14 * Theme.textSmall)
+        readonly property real margin: stacked ? Theme.gapMd : Theme.gapLg
+        readonly property real room: Math.max(0, area.width - 2 * (stacked ? Theme.gapSm : Theme.gapMd) - 2 * margin)
+        readonly property real textWidth: Math.min(wantedWidth, stacked ? room : besideIcon)
+        readonly property bool iconFits: !stacked || noticeIcon.size + Theme.gapSm + buttonsWidth <= room // the text says it as well
+        // A text that is taller than the window can be scrolled, and the buttons stay in sight.
+        readonly property real tallest: Math.max(2 * Theme.textSmall, lowest - area.y - 2 * Theme.gapSm - Theme.gapXxs - (stacked ? noticeClose.implicitHeight + Theme.gapSm : 0))
+        readonly property bool overflows: noticeLabel.implicitHeight > tallest
+        readonly property bool mirrored: noticeClose.mirrored
         // One that stays never covers what is above or below it during a transfer. Where they don't all fit, it waits.
         visible: text.length > 0 && !(raised && wantedY < area.y && flow.noticeText.length === 0)
         onVisibleChanged: if (!visible && (noticeClose.activeFocus || noticeOffer.activeFocus)) flow.flowClosed() // the keyboard goes back to the photos
         x: area.x + (area.width - width) / 2
         y: Math.max(area.y, wantedY)
-        width: Math.max(0, Math.min(area.width - 2 * Theme.gapMd, noticeRow.implicitWidth + 2 * Theme.gapLg))
-        height: noticeRow.implicitHeight + 2 * Theme.gapSm + Theme.gapXxs
+        width: noticeRow.width + 2 * margin
+        height: noticeRow.height + 2 * Theme.gapSm + Theme.gapXxs
         radius: Theme.radiusCard
         color: Theme.surface
         border.width: Theme.borderWidth
         border.color: Theme.border
-        RowLayout {
+        Item { // placed by hand, because the buttons change their row
             id: noticeRow
+            readonly property real line: Math.max(noticeIcon.size, notice.hasClose ? noticeClose.implicitHeight : 0)
+            readonly property real lineY: notice.stacked ? noticeScroller.height + Theme.gapSm : 0
+            readonly property real lineHeight: notice.stacked ? line : height
+            function place(x, wide) { return notice.mirrored ? width - x - wide : x } // from the side where the text begins
             anchors.centerIn: parent
-            width: Math.min(implicitWidth, parent.width - 2 * Theme.gapLg)
-            spacing: Theme.gapSm
+            width: notice.stacked ? Math.max(notice.textWidth, Math.min(notice.room, notice.buttonsWidth + (notice.iconFits ? noticeIcon.size + Theme.gapSm : 0)))
+                                  : noticeIcon.size + Theme.gapSm + notice.textWidth + (notice.hasClose ? Theme.gapSm + notice.buttonsWidth : 0)
+            height: notice.stacked ? lineY + line : Math.max(line, noticeScroller.height)
             UiIcon {
+                id: noticeIcon
                 objectName: "deleteNoticeIcon"
+                visible: notice.iconFits
+                x: noticeRow.place(0, width)
+                y: Math.round(noticeRow.lineY + (noticeRow.lineHeight - height) / 2)
                 name: flow.shownKind === "success" ? "check" : flow.shownKind === "warning" ? "alert" : flow.shownKind
                 size: Math.round(Theme.iconSize * Theme.textScale)
                 color: flow.shownKind === "alert" ? Theme.danger : flow.shownKind === "success" ? Theme.primary : Theme.text
             }
-            Label {
-                id: noticeLabel
-                textFormat: Text.PlainText
-                text: flow.shownNotice
-                color: Theme.text
-                font.pixelSize: Theme.textSmall
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-                Layout.maximumWidth: 520
-                Accessible.role: Accessible.AlertMessage
-                Accessible.name: flow.spokenNotice
+            Flickable {
+                id: noticeScroller
+                objectName: "deleteNoticeScroller"
+                function scrollBy(step) { contentY = Math.max(0, Math.min(contentHeight - height, contentY + step)) }
+                x: noticeRow.place(notice.stacked ? 0 : noticeIcon.size + Theme.gapSm, width)
+                y: notice.stacked ? 0 : Math.round((noticeRow.height - height) / 2)
+                width: notice.textWidth
+                height: Math.min(noticeLabel.implicitHeight, notice.tallest)
+                contentWidth: width
+                contentHeight: noticeLabel.implicitHeight
+                clip: true
+                interactive: notice.overflows
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: UiScrollBar { // in the margin
+                    parent: noticeRow
+                    x: notice.mirrored ? noticeScroller.x - width : noticeScroller.x + noticeScroller.width
+                    y: noticeScroller.y
+                    height: noticeScroller.height
+                    policy: notice.overflows ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                }
+                Label {
+                    id: noticeLabel
+                    width: noticeScroller.width
+                    textFormat: Text.PlainText
+                    text: flow.shownNotice
+                    color: Theme.text
+                    font.pixelSize: Theme.textSmall
+                    wrapMode: Text.Wrap
+                    onTextChanged: noticeScroller.contentY = 0
+                    Accessible.role: Accessible.AlertMessage
+                    Accessible.name: flow.spokenNotice
+                }
             }
             UiButton {
                 id: noticeOffer
                 objectName: "deleteNoticeOffer"
-                visible: flow.keptOffer !== null && (flow.noticeText.length === 0 || activeFocus)
+                visible: notice.hasOffer
+                x: noticeRow.place(noticeRow.width - notice.buttonsWidth, width)
+                y: Math.round(noticeRow.lineY + (noticeRow.lineHeight - height) / 2)
                 variant: "outline"
                 text: flow.keptOffer ? flow.keptOffer.button : ""
                 Accessible.name: flow.keptOffer ? flow.keptOffer.spokenButton : ""
                 ignoreKeyRepeat: true
                 onClicked: if (flow.keptOffer) flow.keptOffer.chosen()
-                Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
+                Keys.onShortcutOverride: event => event.accepted = flow.pressesNotice(event)
                 Keys.onEscapePressed: event => { if (!event.isAutoRepeat) flow.closeNotice() }
+                Keys.onUpPressed: event => flow.scrollNotice(event, -1)
+                Keys.onDownPressed: event => flow.scrollNotice(event, 1)
                 Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) noticeClose.forceActiveFocus(Qt.TabFocusReason) }
                 Keys.onBacktabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(false) }
             }
-            UiButton { // also under a short text, so that it doesn't go while it has the keyboard
+            UiButton {
                 id: noticeClose
                 objectName: "deleteNoticeClose"
-                visible: flow.keptNotice.length > 0
+                visible: notice.hasClose
+                x: noticeRow.place(noticeRow.width - width, width)
+                y: Math.round(noticeRow.lineY + (noticeRow.lineHeight - height) / 2)
                 text: qsTr("Close this message")
                 iconName: "close"
                 iconOnly: true
@@ -639,6 +695,8 @@ Item {
                 onClicked: flow.closeNotice()
                 Keys.onShortcutOverride: event => event.accepted = flow.pressesNotice(event) // and nothing else
                 Keys.onEscapePressed: event => { if (!event.isAutoRepeat) flow.closeNotice() }
+                Keys.onUpPressed: event => flow.scrollNotice(event, -1)
+                Keys.onDownPressed: event => flow.scrollNotice(event, 1)
                 Keys.onSpacePressed: event => event.accepted = event.isAutoRepeat // a held Space may come as many presses and releases
                 Keys.onReleased: event => event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat
                 Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(true) }

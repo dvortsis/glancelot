@@ -99,6 +99,8 @@ QVariantMap row(const QString& type, const QString& state, const QString& name, 
                   {"canSaveCopy", type == "copy"}, {"copies", type == "copy" ? 1 : 0}, {"seen", false}, {"mark", "mark of " + name}, {"kind", "move"}};
     if (type == "copy") r["path"] = QString();
     r["otherDrive"] = false;
+    r["temporaries"] = type == "record" ? -1 : 0;
+    r["temporary"] = QString();
     for (auto it = more.begin(); it != more.end(); ++it) r[it.key()] = it.value();
     if (!more.contains("openCopies")) r["openCopies"] = state == "done" ? 0 : r["copies"].toInt();
     return r;
@@ -347,12 +349,18 @@ private slots:
         QTest::newRow("no trash there") << file << "trash" << QVariantMap{{"ok", false}, {"code", "notTrashed"}} << "“a.jpg” couldn't be moved to the" << "alert" << true;
         QTest::newRow("back, but not finished") << file << "putBack" << QVariantMap{{"ok", false}, {"code", "unconfirmed"}} << "“a.jpg” has its own name again, but" << "warning" << true;
         QTest::newRow("won't come up") << away << "hide" << QVariantMap{{"ok", true}, {"code", "ok"}} << "“a.jpg” won't come up by itself while" << "success" << false;
+        const QVariantMap copy = row("copy", "open", "a.xmp");
+        QTest::newRow("no copy saved") << copy << "save" << QVariantMap{{"ok", false}, {"code", "unwritable"}, {"verified", false}} << "No copy of “a.xmp” was saved." << "alert" << true;
+        QTest::newRow("a copy saved, not confirmed") << copy << "save" << QVariantMap{{"ok", true}, {"code", "ok"}, {"verified", false}, {"path", "b.xmp"}} << "A copy was saved as “b.xmp”, but" << "warning" << true;
     }
     void whatIsSaidAfterTheWindowClosed() {
         QFETCH(QVariantMap, kept); QFETCH(QString, action); QFETCH(QVariantMap, result); QFETCH(QString, says); QFETCH(QString, kind); QFETCH(bool, stays);
         openWith({kept});
         QTRY_VERIFY_WITH_TIMEOUT(button(action), kWait);
-        press("restart-" + action);
+        if (action == "save") {                         // as after the file dialog
+            QVERIFY(flow()->setProperty("saving", kept));
+            QVERIFY(QMetaObject::invokeMethod(flow(), "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(files.filePath("b.xmp")))));
+        } else press("restart-" + action);
         key(Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen(), kWait);
         fake->answer(result);
@@ -364,8 +372,8 @@ private slots:
     // ---- what the check at the start found ----
     void whatIsLeftIsSaidInANotice_data() {
         QTest::addColumn<int>("kept"); QTest::addColumn<int>("unclear"); QTest::addColumn<QString>("says");
-        QTest::newRow("one file") << 1 << 0 << "An interruption left a file that needs a look.";
-        QTest::newRow("files") << 3 << 0 << "An interruption left 3 files that need a look.";
+        QTest::newRow("one file") << 1 << 0 << "An interruption left something that needs a look.";
+        QTest::newRow("files") << 3 << 0 << "An interruption left 3 things that need a look.";
         QTest::newRow("one change") << 0 << 1 << "An interruption left a change with an unclear result.";
         QTest::newRow("changes") << 0 << 2 << "An interruption left 2 changes with an unclear result.";
         QTest::newRow("both") << 3 << 2 << "An interruption left 5 things that need a look.";
@@ -428,8 +436,9 @@ private slots:
     }
     void nothingLeftIsSaidOnce_data() {
         QTest::addColumn<QVariantMap>("found"); QTest::addColumn<QString>("says");
-        const auto change = [](int done, int open) {
-            return QVariantMap{{"kind", "move"}, {"folder", "/photos"}, {"done", done}, {"failed", 0}, {"notStarted", open}, {"unknown", 0}, {"unreachable", 0}, {"unknownPaths", QStringList()}};
+        const auto change = [](int done, int open, int unknown = 0, bool withFolders = false) {
+            return QVariantMap{{"kind", "move"}, {"folder", "/photos"}, {"done", done}, {"failed", 0}, {"notStarted", open}, {"unknown", unknown}, {"unreachable", 0},
+                               {"unknownPaths", QStringList()}, {"withFolders", withFolders}};
         };
         const auto report = [](const QVariantList& operations, const QStringList& back, int more = 0) {
             QVariantList restored;
@@ -438,6 +447,10 @@ private slots:
         };
         QTest::newRow("all done") << report({change(4, 0)}, {}) << "A change to your files was cut short, but everything was done.";
         QTest::newRow("in part") << report({change(37, 61)}, {}) << "A change to your files was cut short. Done: 37. Not done: 61.";
+        QTest::newRow("a folder, in part") << report({change(1, 1000, 0, true)}, {}) << "A change to your files was cut short. Done: 1. Some of it may not have been done.";
+        QTest::newRow("a folder, nothing yet") << report({change(0, 5, 0, true)}, {}) << "A change to your files was cut short. Done: 0. Not done: 5.";
+        QTest::newRow("a folder, all done") << report({change(4, 0, 0, true)}, {}) << "A change to your files was cut short, but everything was done.";
+        QTest::newRow("not all is known") << report({change(3, 0, 2)}, {}) << "A change to your files was cut short.";
         QTest::newRow("very many") << report({change(1, 1)}, {}, 7) << "Several changes to your files were cut short.";
         QTest::newRow("a file is back") << report({}, {"a.jpg"}) << "“a.jpg” has its own name again after an interruption.";
         QTest::newRow("files are back") << report({}, {"a.jpg", "b.jpg"}) << "Files that have their own names again after an interruption: 2.";
@@ -449,11 +462,54 @@ private slots:
         QVERIFY(!shown("deleteNoticeOffer") && !shown("deleteNoticeClose") && !isOpen()); // an ordinary one, which goes by itself
         QCOMPARE(fake->seen, 1);
     }
+    // The number that was recorded for a folder counts everything in it, so the window doesn't name it either.
+    void aFolderThatWasDoneInPart() {
+        fake->set({row("file", "free", "a.jpg")});
+        QVariantMap found = interrupted(1);
+        found["operations"] = QVariantList{QVariantMap{{"kind", "move"}, {"folder", "/photos"}, {"done", 1}, {"failed", 0}, {"notStarted", 1000}, {"unknown", 0}, {"unreachable", 0},
+                                                       {"unknownPaths", QStringList()}, {"withFolders", true}}};
+        found["restored"] = QVariantList();             // so many are back that none of them is named
+        found["restoredNotListed"] = 5;
+        openByNotice(found);
+        const QString all = said().join('|');
+        QVERIFY2(all.contains("Interrupted: 1 done") && all.contains("Some of it may not have been done."), qPrintable(all));
+        QVERIFY2(!all.contains("not started") && !all.contains("Everything was done"), qPrintable(all));
+        QVERIFY2(all.contains("Files that have their own names again after an interruption: 5."), qPrintable(all));
+    }
+    // Another notice that stays, before or after this one. The keyboard is always on a button that is there.
+    void escapeGoesOnToTheNextNotice_data() {
+        QTest::addColumn<bool>("first");
+        QTest::newRow("this one comes first") << true;
+        QTest::newRow("the other one comes first") << false;
+    }
+    void escapeGoesOnToTheNextNotice() {
+        QFETCH(bool, first);
+        fake->set({row("file", "free", "a.jpg")});
+        const QString ours = "An interruption left something that needs a look.", other = "Something else.";
+        const auto keep = [&] { return QMetaObject::invokeMethod(object("deleteFlow"), "keepNotice", Q_ARG(QVariant, other), Q_ARG(QVariant, QString("alert"))); };
+        if (!first) QVERIFY(keep());
+        emit fake->announced(interrupted(1));
+        QTRY_VERIFY_WITH_TIMEOUT(flow() && flow()->property("offered").toBool(), kWait);
+        if (first) QVERIFY(keep());
+        QCOMPARE(text("deleteNotice"), first ? ours : other);
+        QCOMPARE(shown("deleteNoticeOffer"), first);
+        item(first ? "deleteNoticeOffer" : "deleteNoticeClose")->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_Escape);
+        QCOMPARE(text("deleteNotice"), first ? other : ours);
+        QCoreApplication::processEvents();
+        QVERIFY(focused("deleteNoticeClose"));
+        QCOMPARE(shown("deleteNoticeOffer"), !first);
+        QCOMPARE(fake->seen, first ? 1 : 0);
+        key(Qt::Key_Space);
+        QTRY_COMPARE_WITH_TIMEOUT(text("deleteNotice"), QString(), kWait);
+        QCOMPARE(fake->seen, 1);
+    }
     // In the Both view Tab goes from the photo to "Show", to the button that closes the notice, and on to the grid.
     void tabGoesThroughTheNotice() {
         fake->set({row("file", "free", "a.jpg")});
         h->viewer.trigger("view-combined");
         QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "combinedMode"), kWait);
+        QCoreApplication::processEvents();              // the view takes the focus a little later
         emit fake->announced(interrupted(1));
         QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNoticeOffer"), kWait);
         QObject* notices = object("deleteFlow");
@@ -533,6 +589,9 @@ private slots:
         QVERIFY(said().value(0).endsWith("Deal with some of these to make room."));
         fake->set({row("record", "away", "b.jpg")});    // nothing here can make room by itself
         QTRY_VERIFY2_WITH_TIMEOUT(said().value(0).endsWith("Connecting their drives may make room."), qPrintable(said().value(0)), kWait);
+        fake->set({});
+        QTRY_VERIFY2_WITH_TIMEOUT(said().value(0).endsWith("There is room again now."), qPrintable(said().value(0)), kWait);
+        QVERIFY(!said().value(0).contains("Deal with some"));
         key(Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen(), kWait);
         emit fake->journalFull();
@@ -604,6 +663,9 @@ private slots:
         const QVariantMap version = row("copy", "done", "a.xmp");
         fake->unclear = {row("unclear", "later", "b.jpg", {{"operation", version["operation"]}})};
         openWith({version});
+        list()->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_End);
+        QTRY_COMPARE_WITH_TIMEOUT(currentName(), QString("a.xmp"), kWait);
         QTRY_COMPARE_WITH_TIMEOUT(buttons(), QStringList{"save"}, kWait);
     }
     void aFileThatCannotBeShownIsNamed() {
@@ -718,7 +780,7 @@ private slots:
         const QVariantMap copy = row("copy", "open", "a.xmp", {{"original", files.filePath("a.xmp")}});
         openWith({copy});
         QObject* save = object("restartSaveDialog");
-        QVERIFY(save && save->setProperty("options", 0x10 | 0x4));      // Qt's own dialog on every system, which can be closed from here
+        QVERIFY(save && save->setProperty("options", 0x8 | 0x4));      // Qt's own dialog on every system, which can be closed from here
         QTRY_VERIFY_WITH_TIMEOUT(button("save"), kWait);
         press("restart-save");
         QTRY_VERIFY_WITH_TIMEOUT(save->property("visible").toBool(), kWait);
@@ -761,29 +823,29 @@ private slots:
         QCOMPARE(fake->calls, QStringList{QString("discard|%1|%2|%3|safe").arg(copy["operation"].toString()).arg(copies).arg(open)});
     }
     void discardPromisesNothingAboutAFileItForgets_data() {
-        QTest::addColumn<bool>("version"); QTest::addColumn<QString>("temporary");
-        QTest::newRow("unclear, with a name") << false << "/photos/.tmp_copy_1";
-        QTest::newRow("unclear, without one") << false << "";
-        QTest::newRow("an earlier version of that change") << true << "/photos/.tmp_copy_1";
+        QTest::addColumn<QString>("kind"); QTest::addColumn<int>("temporaries"); QTest::addColumn<QString>("says");
+        const QString one = "If the file is still somewhere as “.tmp_copy_1”, nothing will say any more which file it is, and Glancelot may remove an unfinished copy later.",
+                      several = "If files of this change are still somewhere under temporary names, such as “.tmp_copy_1”, nothing will say any more which files they are, and Glancelot may remove unfinished copies later.",
+                      unknown = "If a file was left under another name, nothing will say any more where it is.";
+        QTest::newRow("no name") << "unclear" << 0 << "Your files stay as they are.";
+        for (const char* kind : {"unclear", "open", "done"}) {
+            QTest::addRow("%s, a name", kind) << kind << 1 << one;
+            QTest::addRow("%s, several names", kind) << kind << 2 << several;
+            QTest::addRow("%s, not all could be looked at", kind) << kind << -1 << unknown;
+        }
     }
     void discardPromisesNothingAboutAFileItForgets() {
-        QFETCH(bool, version); QFETCH(QString, temporary);
-        const QVariantMap change = row("unclear", "", "b.jpg", {{"path", temporary}, {"copies", version ? 1 : 0}, {"openCopies", 0}});
-        fake->unclear = {change};
-        openWith(version ? QVariantList{row("copy", "done", "a.xmp", {{"operation", change["operation"]}})} : QVariantList{});
-        if (version) {
-            list()->forceActiveFocus(Qt::TabFocusReason);
-            key(Qt::Key_End);
-            QTRY_COMPARE_WITH_TIMEOUT(currentName(), QString("a.xmp"), kWait);
-        }
+        QFETCH(QString, kind); QFETCH(int, temporaries); QFETCH(QString, says);
+        const QVariantMap names{{"temporaries", temporaries}, {"temporary", temporaries > 0 ? "/photos/.tmp_copy_1" : ""}};
+        if (kind == "unclear") fake->unclear = {row("unclear", "", "b.jpg", names)};
+        openWith(kind == "unclear" ? QVariantList{} : QVariantList{row("copy", kind, "a.xmp", names)});
         QTRY_VERIFY_WITH_TIMEOUT(button("discard"), kWait);
         press("restart-discard");
         QTRY_VERIFY_WITH_TIMEOUT(opened("restartDiscardDialog"), kWait);
         const QString question = text("restartDiscardText");
         QVERIFY2(question.contains("Glancelot forgets this change."), qPrintable(question));
-        QCOMPARE(question.contains("“.tmp_copy_1”"), !temporary.isEmpty());
-        QCOMPARE(question.contains("nothing will say any more which file it is"), !temporary.isEmpty());
-        QCOMPARE(question.contains("Your files stay as they are"), temporary.isEmpty());
+        QVERIFY2(question.endsWith(says), qPrintable(question));
+        QCOMPARE(question.contains("Your files stay as they are"), temporaries == 0);
     }
     void whatCannotBeReadNeedsASecondYes() {
         const QVariantMap record = row("record", "damaged", "", {{"path", ""}});
@@ -932,6 +994,56 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shown("restartCheckAgain"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(window.contains(sceneRect(item("restartClose"))) && window.contains(sceneRect(item("restartCheckAgain"))), kWait);
     }
+    // Beside an open panel only a narrow part of a small window is free. The text gets all of it, with the buttons below, and can be scrolled.
+    void theNoticeFitsBesideAPanel_data() {
+        QTest::addColumn<bool>("information"); QTest::addColumn<qreal>("scale"); QTest::addColumn<bool>("large");
+        for (const bool information : {true, false}) {
+            const char* panel = information ? "the information" : "the folder tree";
+            QTest::addRow("%s, 100 %%", panel) << information << 1.0 << false;
+            QTest::addRow("%s, 200 %%", panel) << information << 2.0 << false;
+            QTest::addRow("%s, 200 %%, large targets and longer texts", panel) << information << 2.0 << true;
+        }
+    }
+    void theNoticeFitsBesideAPanel() {
+        QFETCH(bool, information); QFETCH(qreal, scale); QFETCH(bool, large);
+        const bool treeBefore = h->viewer.property("treeVisible").toBool();
+        Longer longer;
+        const auto back = qScopeGuard([&] {
+            if (large) { QCoreApplication::removeTranslator(&longer); h->engine.retranslate(); }
+            h->viewer.setProperty("metadataVisible", false);
+            h->viewer.setTreeVisible(treeBefore);
+        });
+        if (large) { QVERIFY(QCoreApplication::installTranslator(&longer)); h->engine.retranslate(); }
+        h->window->resize(kSmall);
+        h->viewer.setProperty("textScale", scale);
+        h->viewer.setProperty("largeTargets", large);
+        h->viewer.setTreeVisible(!information);
+        h->viewer.setProperty("metadataVisible", information);
+        const auto area = [&] { // the part of the window that is free
+            const QVariant data = h->window->property("workspace");
+            const QVariantMap clear = (data.canConvert<QJSValue>() ? data.value<QJSValue>().toVariant() : data).toMap()["_clear"].toMap();
+            return QRectF(clear["x"].toReal(), clear["y"].toReal(), clear["width"].toReal(), clear["height"].toReal());
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(h->window->size() == kSmall && area().width() > 0 && area().width() < 400, qPrintable(QString::number(area().width())), kWait);
+        fake->set({row("file", "free", "a.jpg")});
+        emit fake->announced(interrupted(2));
+        QTRY_VERIFY_WITH_TIMEOUT(shown("deleteNoticeOffer"), kWait);
+        (void)h->window->grabWindow();
+        QQuickItem* words = item("deleteNoticeScroller");
+        for (const char* each : {"deleteNotice", "deleteNoticeScroller", "deleteNoticeOffer", "deleteNoticeClose"}) {
+            const auto where = [&] { const QRectF r = sceneRect(item(each)), a = area(); return QString("%1: %2,%3 %4x%5 in %6,%7 %8x%9").arg(each).arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()).arg(a.x()).arg(a.y()).arg(a.width()).arg(a.height()); };
+            QTRY_VERIFY2_WITH_TIMEOUT(area().contains(sceneRect(item(each))) && sceneRect(item("deleteNotice")).contains(sceneRect(item(each))), qPrintable(where()), kWait);
+        }
+        QVERIFY(sceneRect(item("deleteNoticeOffer")).top() >= sceneRect(words).bottom());
+        QVERIFY2(words->width() >= 7 * 12 * scale && words->height() >= 2 * 12 * scale, qPrintable(QString("%1x%2").arg(words->width()).arg(words->height())));
+        // The keyboard gets to the end of it.
+        const auto rest = [&] { return words->property("contentHeight").toReal() - words->property("contentY").toReal() - words->height(); };
+        item("deleteNoticeClose")->forceActiveFocus(Qt::TabFocusReason);
+        for (int presses = 0; rest() > 0.5 && presses < 60; ++presses) key(Qt::Key_Down);
+        QVERIFY2(rest() <= 0.5, qPrintable(QString::number(rest())));
+        press("deleteNoticeOffer");
+        QTRY_VERIFY_WITH_TIMEOUT(opened() && focused("restartClose"), kWait);
+    }
     // In a small window a row is often only partly in view. What has left the list isn't drawn beside or above it. The pixels are looked at,
     // from an icon that is just inside to one that is well outside, because Qt draws an item differently once its clip is empty.
     void nothingIsDrawnOutsideOfTheList_data() {
@@ -1022,7 +1134,7 @@ private slots:
         h->viewer.setRestartReport(&real);
         QCOMPARE(ask("routeAllows", "kept-files").toBool(), true);
         real.check();
-        QTRY_COMPARE_WITH_TIMEOUT(text("deleteNotice"), QString("An interruption left a file that needs a look."), 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(text("deleteNotice"), QString("An interruption left something that needs a look."), 30000);
         press("deleteNoticeOffer");
         QTRY_VERIFY_WITH_TIMEOUT(opened(), 30000);
         QTRY_COMPARE_WITH_TIMEOUT(currentName(), QString("a.jpg"), kWait);

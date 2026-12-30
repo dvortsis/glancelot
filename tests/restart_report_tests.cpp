@@ -172,6 +172,30 @@ struct Rig {
             QCOMPARE(operation->recordOutcomes(outcomes).code, Code::Ok);
         }
     }
+    // One operation of `count` moves without a clear result: the photos are at neither of their places. The first `named` had a temporary name.
+    void unclearMoves(int count, int named) const {
+        const auto journal = OperationJournal::open(journalDir(), nullptr);
+        QVERIFY(journal);
+        OperationHeader header;
+        header.kind = Kind::Move; header.itemCount = quint32(count); header.totalPathBytes = quint64(count) * 1000;
+        const auto operation = journal->begin(header, nullptr);
+        QVERIFY(operation);
+        writeBytes(file("a.jpg"), "a photo");
+        const ItemIntent any = intent(Kind::Move, "a.jpg", "b.jpg");
+        QVERIFY(QFile::remove(file("a.jpg")));
+        std::vector<ItemIntent> batch;
+        for (int n = 0; n < count; ++n) {
+            ItemIntent i = any;
+            i.index = quint32(n);
+            i.source.path = file(QStringLiteral("%1.jpg").arg(n));
+            i.target = file(QStringLiteral("new %1.jpg").arg(n));
+            if (n < named) i.partialPath = file(QStringLiteral(".~gl%1.tmp").arg(n, 8, 16, QLatin1Char('0')));
+            batch.push_back(i);
+            if (batch.size() < kMaxIntentBatch && n + 1 < count) continue;
+            QCOMPARE(operation->recordIntents(batch).code, Code::Ok);
+            batch.clear();
+        }
+    }
     // A sidecar that somebody else changed before the new content was in place. The journal keeps the earlier one.
     void unclearSidecar() const {
         writeBytes(file("a.xmp"), "rating=3");
@@ -651,6 +675,8 @@ private slots:
         QCOMPARE(row["canSaveCopy"].toBool(), true);
         QCOMPARE(row["state"].toString(), "open");
         QCOMPARE(row["copies"].toInt(), 1);
+        QCOMPARE(row["temporaries"].toInt(), 1);
+        QCOMPARE(row["temporary"].toString(), QDir::toNativeSeparators(rig.file(".~gb0000000b.tmp")));
         const QString operation = row["operation"].toString();
         const QUrl beside = r.service.suggestedCopy(row["original"].toString(), "%1 (kept copy)", "Kept copy");
         QCOMPARE(beside.toLocalFile(), rig.file("a (kept copy).xmp"));
@@ -960,6 +986,7 @@ private slots:
         QCOMPARE(first["name"].toString(), QStringLiteral("%1.xmp").arg(kItems - 1));
         QCOMPARE(first["state"].toString(), "open");
         QCOMPARE(first["copies"].toInt(), kItems);
+        QCOMPARE(first["temporaries"].toInt(), 1);
         for (const QVariant& each : r.service.kept()) QCOMPARE(each.toMap()["openCopies"].toInt(), 1);      // also on the rows of finished ones
         QCOMPARE(r.service.kept().at(1).toMap()["state"].toString(), "done");
         QCOMPARE(r.announced.at(0).at(0).toMap()["kept"].toInt(), 1);
@@ -979,7 +1006,10 @@ private slots:
         QVERIFY(r.check());
         QCOMPARE(r.service.kept().size(), (std::min)(count - 1, RestartReport::kMaxRows));
         QCOMPARE(r.service.kept().at(0).toMap()["state"].toString(), "done");
+        QCOMPARE(r.service.kept().at(0).toMap()["temporaries"].toInt(), 1);  // of the whole operation, as for the row below
         const QVariantMap row = r.unclear();
+        QCOMPARE(row["temporaries"].toInt(), 1);
+        QCOMPARE(row["temporary"].toString(), row["path"].toString());
         QCOMPARE(row["name"].toString(), QStringLiteral("%1.xmp").arg(count - 1));
         QCOMPARE(row["state"].toString(), "");
         QCOMPARE(row["copies"].toInt(), count - 1);
@@ -989,6 +1019,60 @@ private slots:
         QCOMPARE(r.answer(r.discard(row, false))["ok"].toBool(), true);
         QVERIFY(r.service.kept().isEmpty() && r.service.unclear().isEmpty());
         QCOMPARE(bytesOf(rig.file(row["name"].toString())), QByteArray("rating=5 of another program"));
+    }
+    // For the question before Discard: one name, several, none, or not known, because a long record isn't looked through whole.
+    void theTemporaryNamesOfAChange_data() {
+        constexpr int kMore = 17 * int(kMaxIntentBatch);
+        QTest::addColumn<int>("count"); QTest::addColumn<int>("named"); QTest::addColumn<int>("says");
+        QTest::newRow("one") << 1 << 1 << 1;
+        QTest::newRow("one of three") << 3 << 1 << 1;
+        QTest::newRow("two") << 2 << 2 << 2;
+        QTest::newRow("many") << 70 << 70 << 2;
+        QTest::newRow("none") << 2 << 0 << 0;
+        QTest::newRow("none found in a long record") << kMore << 0 << -1;
+        QTest::newRow("one found in a long record") << kMore << 1 << 2;
+    }
+    void theTemporaryNamesOfAChange() {
+        QFETCH(int, count); QFETCH(int, named); QFETCH(int, says);
+        Rig rig;
+        rig.unclearMoves(count, named);
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap row = r.unclear();
+        QCOMPARE(row["type"].toString(), "unclear");
+        QCOMPARE(row["name"].toString(), "0.jpg");
+        QCOMPARE(row["temporaries"].toInt(), says);
+        QCOMPARE(row["temporary"].toString(), named > 0 ? QDir::toNativeSeparators(rig.file(".~gl00000000.tmp")) : QString());
+    }
+    // How many items a move or a copy has is counted with everything in its folders, and then a folder can be done as one item.
+    void aFolderIsCountedWithWhatIsInIt_data() {
+        QTest::addColumn<QString>("name"); QTest::addColumn<bool>("moved"); QTest::addColumn<bool>("says");
+        QTest::newRow("files only") << "a.jpg" << true << false;
+        QTest::newRow("a folder") << "album" << true << true;
+        QTest::newRow("a file in a folder") << "album/b.jpg" << false << true;
+    }
+    void aFolderIsCountedWithWhatIsInIt() {
+        QFETCH(QString, name); QFETCH(bool, moved); QFETCH(bool, says);
+        Rig rig;
+        QVERIFY(QDir().mkpath(rig.file("album")) && QDir().mkpath(rig.file("to")));
+        writeBytes(rig.file("a.jpg"), "a photo");
+        writeBytes(rig.file("album/b.jpg"), "another photo");
+        {
+            const auto journal = OperationJournal::open(rig.journalDir(), nullptr);
+            QVERIFY(journal);
+            OperationHeader header;
+            header.kind = moved ? Kind::Move : Kind::Copy; header.itemCount = 5; header.totalPathBytes = 5000; header.destination = rig.file("to");
+            const auto operation = journal->begin(header, nullptr);
+            QVERIFY(operation);
+            QCOMPARE(operation->recordIntents({rig.intent(header.kind, name, "to/" + name)}).code, Code::Ok);
+            QCOMPARE(operation->recordOutcomes({ItemOutcome{0, Outcome::Done}}).code, Code::Ok);
+        }
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap one = r.report()["operations"].toList().value(0).toMap();
+        QCOMPARE(one["done"].toInt(), 1);
+        QCOMPARE(one["notStarted"].toInt(), 4);
+        QCOMPARE(one["withFolders"].toBool(), says);
     }
     // What the list has no room for is counted, and still each operation has a row.
     void whatIsNotListedIsCounted() {

@@ -26,7 +26,9 @@ struct TrashBackend;
 // check could settle, an operation with a clear result or a file that it put back, is announced once in any case. Later, what is still kept can always be looked at in `kept`. report:
 //   operations            [{kind, folder, done, failed, notStarted, unknown, unreachable, unknownPaths [..]}], at most kMaxOperations. The
 //                         four numbers are all of its items; `unreachable` is part of `unknown`.
-//                         Only `done` above zero: everything went through, and only the end of the operation wasn't recorded
+//                         Only `done` above zero: everything went through, and only the end of the operation wasn't recorded.
+//                         withFolders: the change has a folder in it, or that isn't known. `notStarted` counts everything in a folder,
+//                         and a folder can be done as one item, so with `done` above zero too it can be too high. Don't name it then
 //   operationsNotListed
 //   restored              [{name, path}], at most journal::kMaxBackupFindings, and fewer when the check found much else
 //   restoredNotListed
@@ -62,6 +64,9 @@ struct TrashBackend;
 //   copies      how many copies Discard would remove with the record: all of the operation. -1: not known now, so don't offer Discard
 //   openCopies  how many of them are of files without a clear result, listed or not. Above zero, the question must say that such a copy may
 //               be the last one. When part of the record is lost, all of them count
+//   temporaries of the operation, for the question before Discard: how many files without a clear result were recorded with a temporary
+//               name. 0, 1, or 2 for several. -1: not known, so the question must not say that the files stay as they are
+//   temporary   the path of the first of them, when there is one
 //   otherDrive  of an "away" row: a drive is at that place, but another one, or the same one with another number since it was connected
 //               again. No later check can look there until the drive is back as it was, so don't promise one
 class RestartReport : public QObject {
@@ -75,7 +80,7 @@ class RestartReport : public QObject {
     // Interrupted operations whose result stayed unclear and of which nothing is found now. Their records take up room, and only a person
     // can let go of them, with discard: a file they name may only have moved, with its folder. Rows of type "unclear": operation, kind,
     // name, seen and original as above, and path, the name such a file had, empty when there was none.
-    // copies and openCopies are as above. state is "later" when the check couldn't settle it yet.
+    // copies, openCopies, temporaries and temporary are as above. state is "later" when the check couldn't settle it yet.
     Q_PROPERTY(QVariantList unclear READ unclear NOTIFY keptChanged)
     Q_PROPERTY(bool empty READ empty NOTIFY keptChanged)        // nothing in `kept` and `unclear`, without making a copy of them
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)

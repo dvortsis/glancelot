@@ -53,7 +53,7 @@ Item {
     onBusyChanged: if (!busy) slow = false
     readonly property bool checking: !!service && service.state === "unchecked" && service.busy
     readonly property bool unusable: !!service && service.state === "unavailable"
-    property var discarding: null       // {row, unreadable, temporary}
+    property var discarding: null       // {row, unreadable}
     property var saving: null
 
     function request(why, report) {
@@ -78,7 +78,7 @@ Item {
             offer({ id: "interrupted", text: keptText(), kind: "warning", button: qsTr("Show"), spokenButton: qsTr("Show files kept after an interruption"),
                     chosen: () => show(), closed: () => { offered = false; seen(); found = null } })
         } else {
-            const open = found.operations.some(o => o.failed + o.notStarted > 0)
+            const open = found.operations.some(o => o.failed + o.notStarted + o.unknown > 0)
             notice(settledText(), open ? "warning" : "info", false)
             seen()
             found = null
@@ -86,15 +86,19 @@ Item {
     }
     function keptText() {
         const files = found.kept, changes = found.unclear
-        if (changes === 0) return files === 1 ? qsTr("An interruption left a file that needs a look.") : qsTr("An interruption left %1 files that need a look.").arg(number(files))
+        if (changes === 0 && files === 1) return qsTr("An interruption left something that needs a look.")
         if (files === 0) return changes === 1 ? qsTr("An interruption left a change with an unclear result.") : qsTr("An interruption left %1 changes with an unclear result.").arg(number(changes))
         return qsTr("An interruption left %1 things that need a look.").arg(number(files + changes))
     }
+    // How much wasn't done isn't known: a folder counts with everything in it, and is done as one item.
+    function roughly(o) { return o.withFolders && o.done > 0 && o.notStarted > 0 }
     function settledText() {
         const parts = [], restored = found.restored.length + found.restoredNotListed
-        let done = 0, open = 0
-        for (const o of found.operations) { done += o.done; open += o.failed + o.notStarted }
+        let done = 0, open = 0, unknown = 0
+        for (const o of found.operations) { done += o.done; open += o.failed + o.notStarted; unknown += o.unknown }
         if (found.operationsNotListed > 0) parts.push(qsTr("Several changes to your files were cut short."))
+        else if (unknown > 0) parts.push(qsTr("A change to your files was cut short."))
+        else if (found.operations.some(roughly)) parts.push(qsTr("A change to your files was cut short. Done: %1. Some of it may not have been done.").arg(number(done)))
         else if (open > 0) parts.push(fill(qsTr("A change to your files was cut short. Done: %1. Not done: %2."), [number(done), number(open)]))
         else if (found.operations.length > 0) parts.push(qsTr("A change to your files was cut short, but everything was done."))
         if (restored === 1 && found.restored.length === 1) parts.push(fill(qsTr("“%1” has its own name again after an interruption."), [found.restored[0].name]))
@@ -166,10 +170,11 @@ Item {
         const counts = []
         if (o.done > 0) counts.push(qsTr("%1 done").arg(number(o.done)))
         if (o.failed > 0) counts.push(qsTr("%1 failed").arg(number(o.failed)))
-        if (o.notStarted > 0) counts.push(qsTr("%1 not started").arg(number(o.notStarted)))
+        if (o.notStarted > 0 && !roughly(o)) counts.push(qsTr("%1 not started").arg(number(o.notStarted)))
         if (o.unknown > 0) counts.push(qsTr("%1 unknown").arg(number(o.unknown)))
         const lines = o.folder.length > 0 ? [o.folder] : []
-        lines.push(o.done > 0 && counts.length === 1 ? qsTr("Everything was done. Only the end wasn't recorded.") : qsTr("Interrupted: %1").arg(counts.join(", ")))
+        lines.push(o.done > 0 && counts.length === 1 && !roughly(o) ? qsTr("Everything was done. Only the end wasn't recorded.") : qsTr("Interrupted: %1").arg(counts.join(", ")))
+        if (roughly(o)) lines.push(qsTr("Some of it may not have been done."))
         if (o.unreachable > 0) lines.push(qsTr("Can't be checked right now: %1").arg(number(o.unreachable)))
         const names = Array.from(o.unknownPaths).slice(0, 5)
         if (names.length > 0) lines.push(qsTr("Unknown:") + "\n" + names.join("\n"))
@@ -177,6 +182,8 @@ Item {
         return lines.join("\n")
     }
     function introText() {
+        if (full && service && service.state === "ready" && service.empty)
+            return qsTr("A change couldn't be recorded, because Glancelot's list of interrupted changes was full. There is room again now.")
         if (full) return qsTr("A change couldn't be recorded, because Glancelot's list of interrupted changes is full.") + " "
                          + (stuck ? qsTr("All of these are about places that can't be checked right now. Connecting their drives may make room.") : qsTr("Deal with some of these to make room."))
         if (found) return qsTr("A change to your files was cut short. This is what Glancelot found.") + " "
@@ -212,7 +219,7 @@ Item {
             heading(qsTr("These have their own names again"))
             found.restored.forEach((file, i) => all.push({ kind: "text", key: "r" + i, title: file.name, text: file.path }))
             if (found.restoredNotListed > 0) note(qsTr("and %1 more").arg(number(found.restoredNotListed)))
-        }
+        } else if (found && found.restoredNotListed > 0) note(qsTr("Files that have their own names again after an interruption: %1.").arg(number(found.restoredNotListed)))
         if (found && found.operations.length > 0) {
             heading(qsTr("Interrupted changes"))
             found.operations.forEach((o, i) => all.push({ kind: "text", key: "o" + i, title: kindText(o.kind), text: operationLines(o) }))
@@ -319,8 +326,7 @@ Item {
     }
     // The question keeps the row that it is about, with the numbers that it names.
     function ask(row, unreadable) {
-        const change = row.type === "copy" ? Array.from(service.unclear).find(each => each.operation === row.operation) : row
-        discarding = { row: row, unreadable: unreadable, temporary: change ? leaf(change.path) : "" }
+        discarding = { row: row, unreadable: unreadable }
         confirmDialog.open()
     }
     function rowNow(row) {
@@ -345,7 +351,7 @@ Item {
             else say(fill(qsTr("“%1” has changed since it was listed, so nothing was done. Look at the list again."), [nameOf(row)]), true)
             return
         }
-        const doubt = result.verified === false || result.code === "unconfirmed", bad = !result.ok || doubt
+        const doubt = (result.ok && result.verified === false) || result.code === "unconfirmed", bad = !result.ok || doubt
         if (dialog.visible) say(resultText(row, result), bad)
         else notice(laterText(row, result), doubt ? "warning" : bad ? "alert" : "success", bad) // it was closed while this ran
     }
@@ -395,17 +401,19 @@ Item {
     }
     function discardText() {
         if (!discarding) return ""
-        const row = discarding.row, temporary = discarding.temporary, parts = []
+        const row = discarding.row, parts = []
         if (discarding.unreadable) parts.push(qsTr("Part of this record can't be read. It may be all that says where a file was left. If you discard it, Glancelot can't help you find that file any more."))
         if (row.copies === 1) parts.push(fill(qsTr("The kept copy of “%1” is deleted for good. It doesn't go to the %2."), [nameOf(row), trashName]))
         else if (row.copies > 1) parts.push(fill(qsTr("This change has %1 kept copies. All of them are deleted for good. They don't go to the %2."), [number(row.copies), trashName]))
         if (row.openCopies > 0) parts.push(row.copies === 1 ? qsTr("It may be the last one, so save a copy first if you aren't sure.")
                                            : row.openCopies === row.copies ? qsTr("They may be the last ones, so save a copy first if you aren't sure.")
                                                                            : qsTr("Some of them may be the last ones, so save a copy first if you aren't sure."))
-        // No promise about a file that only this record can tell.
-        if (temporary.length > 0) parts.push(fill(qsTr("Glancelot forgets this change. If the file is still somewhere as “%1”, nothing will say any more which file it is, and Glancelot may remove an unfinished copy later."), [temporary]))
-        else if (row.copies === 0 && !discarding.unreadable) parts.push(row.type === "record" ? qsTr("Glancelot forgets this change. If a file was left under another name, nothing will say any more where it is.")
-                                                                                              : qsTr("Glancelot forgets this change. Your files stay as they are."))
+        // The row says how many files of the change had a temporary name, and one of the names.
+        const name = row.temporaries > 0 ? leaf(row.temporary) : ""
+        if (row.temporaries === 1) parts.push(fill(qsTr("Glancelot forgets this change. If the file is still somewhere as “%1”, nothing will say any more which file it is, and Glancelot may remove an unfinished copy later."), [name]))
+        else if (row.temporaries > 1) parts.push(fill(qsTr("Glancelot forgets this change. If files of this change are still somewhere under temporary names, such as “%1”, nothing will say any more which files they are, and Glancelot may remove unfinished copies later."), [name]))
+        else if (row.temporaries < 0 && !discarding.unreadable) parts.push(qsTr("Glancelot forgets this change. If a file was left under another name, nothing will say any more where it is."))
+        else if (row.copies === 0 && !discarding.unreadable) parts.push(qsTr("Glancelot forgets this change. Your files stay as they are."))
         return parts.join(" ")
     }
 

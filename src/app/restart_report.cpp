@@ -137,7 +137,8 @@ struct Copies { int all{-1}, open{-1}; };
 QVariantMap row(OperationId id, const char* type, const char* state, quint32 index, const QString& original, const QString& path, Copies copies) {
     return {{"operation", idText(id)}, {"index", int(index)}, {"type", QLatin1String(type)}, {"state", QLatin1String(state)}, {"name", fileNameOf(original)},
             {"path", QDir::toNativeSeparators(path)}, {"original", QDir::toNativeSeparators(original)},
-            {"canPutBack", false}, {"canTrash", false}, {"canSaveCopy", false}, {"copies", copies.all}, {"openCopies", copies.open}, {"otherDrive", false}, {"seen", false}, {"mark", QString()}};
+            {"canPutBack", false}, {"canTrash", false}, {"canSaveCopy", false}, {"copies", copies.all}, {"openCopies", copies.open}, {"otherDrive", false}, {"seen", false}, {"mark", QString()},
+            {"temporaries", -1}, {"temporary", QString()}};
 }
 // Of a row about a file. The same words come back with an action, so that it only does what the person saw.
 const char* fileState(const BackupFinding& f, bool damaged) {
@@ -156,28 +157,37 @@ QVariantMap fileRow(const BackupFinding& f, bool damaged, Copies copies) {
     r["canTrash"] = !partial && f.state != BackupState::RecordDamaged;      // only an item of a healthy record can be acted on
     return r;
 }
-// A record that names no file that is there now, but leaves a result open. The row names a file that may still be under a hidden name, or
-// else the first one. Usually all items of an operation have such a name or none has, so a few pages are enough.
-QVariantMap unclearRow(const OperationJournal& journal, const journal::OperationSummary& s, bool later, Copies copies, const std::stop_token& cancel) {
+// The items of an operation without a clear result: the first one with a temporary name, or else the first one, and how many have such a
+// name, as `temporaries` of a row. Usually all of them have one or none has, so a few pages are enough.
+struct OpenItems { int temporaries{0}; quint32 index{}; QString original, temporary; };
+OpenItems openItems(const OperationJournal& journal, OperationId id, const std::stop_token& cancel) {
     constexpr int kMaxPages = 16;
-    QVariantMap r = row(s.id, "unclear", later ? "later" : "", 0, {}, {}, copies);
-    r["kind"] = kindName(s.header.kind);
+    OpenItems open;
+    bool all = false;
     quint32 first = 0;
-    for (int n = 0; n < kMaxPages && !cancel.stop_requested(); ++n) {
-        const auto page = journal.items(s.id, first, journal::kMaxIntentBatch, nullptr, true);
-        if (page.empty()) break;
+    for (int n = 0; n < kMaxPages && !all && !cancel.stop_requested(); ++n) {
+        journal::Status status;
+        const auto page = journal.items(id, first, journal::kMaxIntentBatch, &status, true);
         for (const auto& item : page) {
-            const QString hidden = !item.intent.backupPath.isEmpty() ? item.intent.backupPath : item.intent.partialPath;
-            if (r["original"].toString().isEmpty() || !hidden.isEmpty()) {
-                r["index"] = int(item.intent.index);
-                r["name"] = fileNameOf(item.intent.source.path);
-                r["original"] = QDir::toNativeSeparators(item.intent.source.path);
-                r["path"] = QDir::toNativeSeparators(hidden);
+            const QString& name = !item.intent.backupPath.isEmpty() ? item.intent.backupPath : item.intent.partialPath;
+            if (open.original.isEmpty() || (open.temporary.isEmpty() && !name.isEmpty())) {
+                open.index = item.intent.index;
+                open.original = item.intent.source.path;
+                open.temporary = name;
             }
-            if (!hidden.isEmpty()) return r;
+            if (!name.isEmpty() && ++open.temporaries == 2) return open;
         }
-        first = page.back().intent.index + 1;
+        if (status.code != Code::Ok) break;
+        all = page.empty();
+        if (!all) first = page.back().intent.index + 1;
     }
+    if (!all) open.temporaries = open.temporaries > 0 ? 2 : -1;
+    return open;
+}
+// A record that names no file that is there now, but leaves a result open.
+QVariantMap unclearRow(const journal::OperationSummary& s, const OpenItems& open, bool later, Copies copies) {
+    QVariantMap r = row(s.id, "unclear", later ? "later" : "", open.index, open.original, open.temporary, copies);
+    r["kind"] = kindName(s.header.kind);
     return r;
 }
 
@@ -224,11 +234,19 @@ std::optional<Piece> lookAt(const OperationJournal& journal, const journal::Oper
     count = {int(held.copies), int(held.openCopies)};
     if (damaged) piece.marks.insert(broken);
     else if (s.unknown > 0 && (settled || checked)) piece.marks.insert(open);
+    // For the question before Discard, which isn't offered beside a file or a place that is away.
+    const bool unclear = s.unknown || s.displaced, asks = held.files.empty() && !held.away;
+    const OpenItems items = asks && (unclear || damaged) ? openItems(journal, s.id, cancel) : OpenItems{asks ? 0 : -1, 0, {}, {}};
+    const auto withNames = [&items](QVariantMap r) {
+        r["temporaries"] = items.temporaries;
+        r["temporary"] = QDir::toNativeSeparators(items.temporary);
+        return r;
+    };
     for (const BackupFinding& f : held.files) piece.rows.push_back({fileRow(f, damaged, count), mark(s.id, f.index, "held", f.backupPath), {}});
     piece.notListed = int(held.notListed);
     for (const auto& c : copies) {
         if (!c.open && piece.versions.size() >= std::size_t(RestartReport::kMaxRows)) { ++piece.moreVersions; continue; }
-        QVariantMap r = row(s.id, "copy", c.open ? "open" : "done", c.index, c.original, {}, count);
+        QVariantMap r = withNames(row(s.id, "copy", c.open ? "open" : "done", c.index, c.original, {}, count));
         r["canSaveCopy"] = true;
         if (c.open) piece.rows.push_back({std::move(r), damaged ? broken : open, {}}); else piece.versions.push_back({std::move(r), {}, {}});
     }
@@ -242,7 +260,7 @@ std::optional<Piece> lookAt(const OperationJournal& journal, const journal::Oper
         if (settled) piece.rows.back().before.push_back(damaged ? broken : open);
     } else if (piece.rows.empty()) {
         if (damaged) piece.rows.push_back({record("damaged"), broken, {}});
-        else if ((s.unknown || s.displaced) && (s.reconciled || checked)) piece.unclear = Row{unclearRow(journal, s, !s.reconciled && !held.renumbered, count, cancel), open, {}};
+        else if (unclear && (s.reconciled || checked)) piece.unclear = Row{withNames(unclearRow(s, items, !s.reconciled && !held.renumbered, count)), open, {}};
     }
     if (cancel.stop_requested()) return {};
     return piece;
@@ -331,6 +349,22 @@ struct Checked {
     QVariantMap report;             // empty when there is nothing new
     Marks announced;                // what to remember once it was shown
 };
+// Whether a folder is among the items, or one that lies in a folder. A long record isn't read whole for it.
+bool withFolders(const OperationJournal& journal, const journal::OperationSummary& s, const std::stop_token& cancel) {
+    constexpr int kMaxPages = 64;
+    const QString destination = QDir::cleanPath(s.header.destination);
+    quint32 first = 0;
+    for (int n = 0; n < kMaxPages && !cancel.stop_requested(); ++n) {
+        journal::Status status;
+        const auto page = journal.items(s.id, first, journal::kMaxIntentBatch, &status);
+        if (status.code != Code::Ok) return true;
+        if (page.empty()) return false;
+        for (const auto& item : page)
+            if ((item.intent.source.kind == TargetKind::Folder && !item.intent.source.link) || QDir::cleanPath(QFileInfo(item.intent.target).path()) != destination) return true;
+        first = page.back().intent.index + 1;
+    }
+    return true;
+}
 Checked describe(const OperationJournal& journal, const OperationJournal::ReconcileReport& report, const Kept& kept, const Marks& before, const std::stop_token& cancel) {
     constexpr int kMaxPaths = 20;
     Checked checked;
@@ -368,7 +402,9 @@ Checked describe(const OperationJournal& journal, const OperationJournal::Reconc
             for (const auto& item : journal.items(r.id, 0, kMaxPaths, nullptr, true)) paths << QDir::toNativeSeparators(item.intent.source.path);
         if (listed && folder.isEmpty())
             for (const auto& item : journal.items(r.id, 0, 1, nullptr)) folder = QFileInfo(item.intent.source.path).path();
-        operations.append(QVariantMap{{"kind", listed ? kindName(s->header.kind) : QString()}, {"folder", QDir::toNativeSeparators(folder)},
+        // Only a copy or a move counts what is in a folder.
+        const bool counted = listed && (s->header.kind == journal::Kind::Copy || s->header.kind == journal::Kind::Move);
+        operations.append(QVariantMap{{"withFolders", counted && s->done > 0 && s->notStarted > 0 && withFolders(journal, *s, cancel)}, {"kind", listed ? kindName(s->header.kind) : QString()}, {"folder", QDir::toNativeSeparators(folder)},
                                       {"done", listed ? s->done : r.resolvedDone}, {"failed", listed ? s->failed : 0}, {"notStarted", listed ? s->notStarted : r.notStarted},
                                       {"unknown", unknown}, {"unreachable", r.unreachable}, {"unknownPaths", paths}});
     }
