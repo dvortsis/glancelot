@@ -13,7 +13,7 @@ Item {
     readonly property string trashName: Qt.platform.os === "windows" ? "Recycle Bin" : "Trash"
     readonly property bool modal: confirmDialog.visible || resultsDialog.visible
     // The last batch left something other than what Stop left behind, and the user hasn't closed the list of it yet.
-    readonly property bool needsAttention: resultsDialog.visible && failures.some(f => f.outcome !== "cancelled" || !!f.message)
+    readonly property bool needsAttention: (resultsDialog.visible || resultsWait) && failures.some(f => f.outcome !== "cancelled" || !!f.message)
     // "" | "planning" | "confirm" | "executing"
     property string phase: ""
     property real planId: 0
@@ -29,15 +29,27 @@ Item {
     property int done: 0
     property int total: 0
     property bool stopping: false
+    property bool held: false           // it was asked for and didn't start, so the notice says that nothing was moved
+    property bool questionOpen: false   // the question about closing the window (TransferFlow), which no dialog covers
+    property bool offerWaits: false     // for that question, or for another dialog
+    property bool resultsWait: false
+    readonly property string resultsTitle: resultsDialog.title
+    // What nobody has read yet, for that question.
+    readonly property string waitingText: offerWaits ? qsTr("Nothing was moved to the %1 yet.").arg(trashName) + " " + unrecordedText : ""
+    onQuestionOpenChanged: if (!questionOpen) Qt.callLater(showWaiting)
     property int movedCount: 0
     property var failures: []
     property string noticeText: ""
-    property string noticeKind: "info" // "info" (nothing happened, and why), "alert" (something went wrong) or "success"
+    // "info" (nothing happened, and why), "alert" (something went wrong), "warning" (it was done, with a word about it) or "success"
+    property string noticeKind: "info"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
-    property var keptTexts: []
-    readonly property string keptNotice: keptTexts.join("\n")
-    property string keptKind: "info"
+    // Several wait for their turn, the oldest first, so that none goes unread.
+    // [{text, kind}], and {spoken, group, names} for one that others of its kind join
+    property var keptNotices: []
+    readonly property string keptNotice: keptNotices.length > 0 ? keptNotices[0].text : ""
+    readonly property string keptKind: keptNotices.length > 0 ? keptNotices[0].kind : "info"
     readonly property string shownNotice: noticeText.length > 0 ? noticeText : keptNotice
+    readonly property string spokenNotice: noticeText.length > 0 || keptNotices.length === 0 ? noticeText : keptNotices[0].spoken || keptNotice
     readonly property string shownKind: noticeText.length > 0 ? noticeKind : keptKind
     property Item noticeFloor: null // while this is on screen, the notice is above it
     property bool ownTabOrder: false // the Both view has its own Tab order; elsewhere Tab and Shift+Tab follow the window's
@@ -110,7 +122,7 @@ Item {
     function request(paths, origin, folder) {
         if (!paths || paths.length === 0) return
         if (fileOperations.busy) { showNotice("Wait for the current move to the " + trashName + " to finish."); return }
-        summary = null; stopping = false; done = 0; total = 0
+        summary = null; stopping = false; held = false; offerWaits = false; done = 0; total = 0
         scope = "file"; replanning = false
         requestPaths = paths; requestOrigin = origin
         requestedCount = paths.length
@@ -144,6 +156,7 @@ Item {
     function discardPlan() {
         if (planId !== 0) fileOperations.cancel(planId)
         planId = 0
+        offerWaits = false
         if (phase !== "executing") phase = ""
     }
     // Nothing was moved, because it couldn't be recorded. The same plan is back, and now says so.
@@ -153,24 +166,49 @@ Item {
         stopping = false
         replanning = false
         done = 0
+        held = true
         summary = plan
         planId = id
         phase = stopped ? "" : "confirm"
         if (stopped) { discardPlan(); confirmDialog.close() }
         else if (confirmDialog.visible) confirmDialog.focusWithRing(secondary)
-        else Qt.callLater(() => { if (planId === id) confirmDialog.open() }) // after the question whether to stop has gone
+        else { offerWaits = true; Qt.callLater(showWaiting) } // after the question whether to stop has gone
     }
-    function showNotice(text, kind) { noticeKind = kind || "info"; noticeText = text; noticeTimer.restart() }
-    // A second one doesn't take the place of the first, which nobody may have read: the last two are shown together.
+    function dropOffer() { if (offerWaits) discardPlan() } // the window closes, and nothing was agreed to
+    function showWaiting() {
+        if (questionOpen) return
+        if (resultsWait) { resultsWait = false; resultsDialog.open() }
+        else if (offerWaits && !host.modalOpen) { offerWaits = false; confirmDialog.open() }
+    }
+    Connections {
+        target: flow.host
+        function onModalOpenChanged() { if (flow.offerWaits) Qt.callLater(flow.showWaiting) }
+    }
+    function showNotice(text, kind) {
+        noticeKind = kind || "info"
+        noticeText = text
+        noticeTimer.restart()
+        if (noticeKind === "alert" || noticeKind === "warning") noticeLabel.Accessible.announce(text)
+    }
+    // A second one doesn't take the place of the first, which nobody may have read. It is spoken now, and shown when that is closed.
     function keepNotice(text, kind) {
-        const before = keptTexts.filter(t => t !== text).slice(-1)
-        keptKind = kind === "alert" || (before.length > 0 && keptKind === "alert") ? "alert" : kind || "info"
-        keptTexts = before.concat([text])
+        if (!keptNotices.some(n => n.text === text)) keptNotices = keptNotices.concat([{ text: text, kind: kind || "info" }])
+        noticeLabel.Accessible.announce(text)
+    }
+    // One of several that differ only in a name, such as ten new folders. The next one joins the first, so that nobody closes ten of them.
+    // `group`: { id, name, say(names, whole) }, where say() puts all of them into one text, for the screen or, with the whole names, for a
+    // screen reader. `text` is about the new one only, and is what is spoken now.
+    function joinNotice(text, kind, group) {
+        const at = keptNotices.findIndex(n => n.group === group.id)
+        const names = (at < 0 ? [] : keptNotices[at].names).concat([group.name])
+        const one = { text: group.say(names, false), spoken: group.say(names, true), kind: kind, group: group.id, names: names }
+        keptNotices = at < 0 ? keptNotices.concat([one]) : keptNotices.map((n, i) => i === at ? one : n)
         noticeLabel.Accessible.announce(text)
     }
     function closeNotice() { // the one on screen
-        if (noticeText.length === 0) keptTexts = []
-        else { noticeText = ""; noticeTimer.stop() }
+        if (noticeText.length > 0) { noticeText = ""; noticeTimer.stop(); return }
+        keptNotices = keptNotices.slice(1)
+        if (keptNotice.length > 0) noticeLabel.Accessible.announce(spokenNotice)
     }
     function focusNotice(reason) {
         if (!notice.visible || !noticeClose.visible) return false
@@ -239,6 +277,7 @@ Item {
             if (confirmDialog.visible) confirmDialog.close()
             if (failed.length === 0)
                 flow.showNotice(moved === 1 ? qsTr("Moved 1 item to the %1. You can restore it from there.").arg(flow.trashName) : qsTr("Moved %1 items to the %2. You can restore them from there.").arg(moved).arg(flow.trashName), "success")
+            else if (flow.questionOpen) flow.resultsWait = true
             else resultsDialog.open()
         }
     }
@@ -256,12 +295,29 @@ Item {
         id: confirmDialog
         objectName: "deleteConfirmation"
         title: flow.title
-        message: flow.phase === "confirm" && flow.targets.length > 0 ? (flow.unrecordedText + " " + flow.scopeText(flow.summary) + ". " + deleteNote.text).trim() : ""
+        message: flow.phase === "confirm" && flow.targets.length > 0 ? (deleteUnrecorded.said + " " + flow.scopeText(flow.summary) + ". " + deleteNote.text).trim() : ""
         initialFocus: secondary
         closePolicy: flow.phase === "executing" ? Popup.NoAutoClose : Popup.CloseOnEscape
         closable: flow.phase !== "executing" // a running batch is stopped with Stop, never dismissed
         onClosed: { if (flow.phase !== "executing") flow.discardPlan(); if (!resultsDialog.visible) flow.flowClosed() }
-        contentItem: UiDialog.Body {
+        body: deleteBody
+        contentItem: ColumnLayout {
+          spacing: Theme.gapMd
+          RenameFlow.NoticeSubject {
+            id: deleteSubject
+            objectName: "deleteSubject"
+            readonly property var first: flow.namedTargets.length > 0 ? flow.namedTargets[0] : null
+            readonly property int others: flow.targets.length - 1
+            visible: flow.compactHeight && deleteUnrecorded.text.length > 0
+            name: first ? first.name : ""
+            iconName: first && first.kind === "folder" ? "folder" : "file"
+            more: others > 0 ? qsTr("and %L1 more").arg(others) : ""
+            Layout.fillWidth: true
+          }
+          UiDialog.Body {
+            id: deleteBody
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             RowLayout { // planning: immediate feedback while the worker reads the items
                 objectName: "deletePlanning"
                 visible: flow.phase === "planning"
@@ -269,17 +325,16 @@ Item {
                 UiIcon { name: "spinner"; color: Theme.muted }
                 Label { textFormat: Text.PlainText; text: qsTr("Checking the selected items…"); color: Theme.muted; font.pixelSize: Theme.textBody; Layout.fillWidth: true }
             }
-            RowLayout { // first, so that it's in sight in a short window
+            RenameFlow.UnrecordedNotice { // first, so that it's in sight in a short window
+                id: deleteUnrecorded
                 objectName: "deleteUnrecorded"
-                visible: flow.unrecordedText.length > 0
-                spacing: Theme.gapSm
-                Layout.fillWidth: true
-                UiIcon { name: "alert"; color: Theme.text; Layout.alignment: Qt.AlignTop }
-                Caption { text: flow.unrecordedText; color: Theme.text; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
+                text: flow.unrecordedText
+                held: flow.held ? qsTr("Not moved yet.") : ""
+                live: confirmDialog.opened
             }
             Rectangle { // the named items: up to five (three in short windows), then "and N more"
                 objectName: "deleteTargets"
-                visible: flow.phase === "confirm" && flow.namedTargets.length > 0
+                visible: flow.phase === "confirm" && flow.namedTargets.length > 0 && !(deleteSubject.visible && !deleteSubject.cut && deleteSubject.others === 0)
                 Layout.fillWidth: true
                 implicitHeight: names.implicitHeight + 2 * Theme.gapXs
                 radius: Theme.radiusControl
@@ -406,6 +461,7 @@ Item {
                 }
                 Caption { text: "Items already moved stay in the " + flow.trashName + "." }
             }
+          }
         }
         actions: [
             UiButton {
@@ -422,7 +478,7 @@ Item {
                 visible: flow.phase !== "executing" && !(flow.phase === "confirm" && flow.targets.length === 0)
                 variant: "danger"
                 iconName: "trash"
-                text: "Move to " + flow.trashName
+                text: flow.unrecordedText.length > 0 ? qsTr("Move anyway") : "Move to " + flow.trashName // the title says where to
                 enabled: flow.phase === "confirm" && !flow.replanning && flow.targets.length > 0
                 Layout.maximumWidth: implicitWidth
                 onClicked: flow.confirmPlan()
@@ -526,8 +582,9 @@ Item {
             spacing: Theme.gapSm
             UiIcon {
                 objectName: "deleteNoticeIcon"
-                name: flow.shownKind === "success" ? "check" : flow.shownKind
-                color: flow.shownKind === "alert" ? Theme.danger : flow.shownKind === "info" ? Theme.text : Theme.primary
+                name: flow.shownKind === "success" ? "check" : flow.shownKind === "warning" ? "alert" : flow.shownKind
+                size: Math.round(Theme.iconSize * Theme.textScale)
+                color: flow.shownKind === "alert" ? Theme.danger : flow.shownKind === "success" ? Theme.primary : Theme.text
             }
             Label {
                 id: noticeLabel
@@ -539,7 +596,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.maximumWidth: 520
                 Accessible.role: Accessible.AlertMessage
-                Accessible.name: text
+                Accessible.name: flow.spokenNotice
             }
             UiButton { // also under a short text, so that it doesn't go while it has the keyboard
                 id: noticeClose
@@ -548,13 +605,17 @@ Item {
                 text: qsTr("Close this message")
                 iconName: "close"
                 iconOnly: true
+                ignoreKeyRepeat: true // a held key closes one, not all of them
                 onClicked: flow.closeNotice()
                 Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape // it closes this, and nothing else
-                Keys.onEscapePressed: flow.closeNotice()
+                Keys.onEscapePressed: event => { if (!event.isAutoRepeat) flow.closeNotice() }
+                Keys.onSpacePressed: event => event.accepted = event.isAutoRepeat // a held Space may come as many presses and releases
+                Keys.onReleased: event => event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat
                 Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(true) }
                 Keys.onBacktabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(false) }
             }
         }
     }
-    Timer { id: noticeTimer; objectName: "deleteNoticeTimer"; interval: 6000; onTriggered: flow.noticeText = "" }
+    // A long text needs more time: about 60 ms a letter.
+    Timer { id: noticeTimer; objectName: "deleteNoticeTimer"; interval: Math.max(6000, 60 * flow.noticeText.length); onTriggered: flow.noticeText = "" }
 }

@@ -5,17 +5,56 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | | |
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b3`, PR 125 |
-| Exact base | `c6f6aabd`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
-| To see only this part | `git diff c6f6aabd HEAD` |
-| Reviewed before | `docs/verification/B2-SLIM-B3-REVIEW.md` on `claude/review-b2-slim-b3`: CHANGES REQUIRED. "Second round" below answers it |
+| Exact base | `0333e05b`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
+| To see only this part | `git diff 0333e05b HEAD` |
+| Reviewed before | `B2-SLIM-B3-REVIEW.md`, `-R2.md` and `-R3.md`, all CHANGES REQUIRED. "Fourth round" below answers the third one |
+| New since that review | The commits after the merge `8101178d`: `git diff 8101178d HEAD` |
 | State | See "Where this stands" |
 
-## Where this stands on December 29, 2026
+## Where this stands on December 30, 2026
 
-- **The second round is built and tested on Linux,** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 8 of PR 126 (they are built and tested on Linux on their own branch), and the test `aFolderWithADamagedNameCountsAsAway`.
+- **The third and fourth round have never been built.** They were written without a compiler, because nothing is built on the user's PC any more. The lead queues the run of the whole stack.
+- **The second round is built and tested on Linux** at the top of the stack (`e3b17a44`): 30 of 30 programs passed.
 - **Never built or run on Windows.**
-- **Open runs:** the lead queues them. No result for this head.
-- **Next steps, in this order:** (1) build this head on Linux by itself and run `operation_journal`, `operation_journal_service`, `restart_report`, `copy_move`, `copy_safety`, `path_writes`, `mutation`; (2) the changes X1 to X16 and X4c (decision 11), one at a time; (3) the Windows run; (4) a review of the second round. PR 126 lands first.
+- **Next steps:** the Linux run, then the faults X1 to X44 (`mut3-125.patch`, one at a time), a Windows run, and a review of the fourth round. PR 126 lands first.
+
+## Fourth round
+
+| Point | What changed | Test |
+| --- | --- | --- |
+| A test that couldn't pass | Both items are of the kind `Rename` now, which a check judges. `BatchRename` it never does | `whatAnEarlierCheckCouldNotMoveBackIsCounted` |
+| A drive with another number | It counts as the same drive only for an item's own names. A held or temporary name counts as away, and so does a folder that Discard has to search. Discard refuses with "away" then, and the row and the answer have `otherDrive`, so the window can say that the drive has to be back as it was | `anotherDriveIsInItsPlace`; `aDriveWithAnotherNumber` is unchanged |
+| "later" without an end | Such a file isn't in a row of its own any more, so it can't be called "changed" or "later". It is an "away" row, which offers neither Put back nor Move to Trash | `anotherDriveIsInItsPlace(a file with the held name is on it)` |
+| Discard and the number of copies | It takes `openCopies` too. A copy whose size can't be read isn't left out of the count: the answer is "busy" | `aKeptCopyOfEarlierContent`, `aCopyThatCannotBeCounted` |
+| Looking again | It asks no drive about an operation that isn't in use | `lookingAgainAsksNoDrive` |
+| Long paths on Windows | The listing of the journal's folder uses the prefix for long paths | None here, see "Unverified" |
+| The clock | `whatIsNotListedIsCounted` waits until the second operation has a later time | the test itself |
+
+**For the merge with `main`:** `longPath()` in `src/app/operation_journal.cpp` does what `detail::systemPath()` does there. Use that one and remove mine.
+
+**Left as it is:** the mark of a result that was seen also counts for the row of a hidden name that is away. Restricting it to the item's own names would announce every unfinished copy again when its drive is unplugged, although its result was seen, and that was point B of the second review. A file that comes back is announced in any case.
+
+**For 1.1:** "This drive is gone for good"; telling drives apart by more than their number; and a card that was formatted. On Windows formatting gives it another number, which is an everyday thing for a camera. A record that names a hidden file on it then stays, and Discard refuses.
+
+## Third round
+
+| Point | What changed | Test |
+| --- | --- | --- |
+| Copies | Every row has `copies` and `openCopies`, counted from the record and the folder, listed or not. -1 when the folder can't be listed. `discard` takes the number that the question named and answers "changed" when it differs | `openItemsComeFirst`, `aKeptCopyOfEarlierContent`, `theCopiesCannotBeListed` |
+| A | An operation with something open always has a row, whatever else it keeps, also when the list is full | `anUnclearResultBesideFinishedOnes`, `whatIsNotListedIsCounted` |
+| B | A result that was seen stays seen while its drive is away | `anUnclearResultStaysSeenWithoutItsDrive` |
+| C | The state "partly". An operation that an earlier check left open is "busy" while another window has it. The service looks again by itself, without `busy` | `itLooksAgainWhenARecordIsFree`, `itLooksAgainWhenTheJournalIsFree` |
+| D | "unconfirmed" | `puttingBackIsNotConfirmed` |
+| E | `done`, `failed`, `notStarted` and `unknown` are all items of the operation. What an earlier check couldn't move back counts as `unknown` | `whatAnEarlierCheckCouldNotMoveBackIsCounted` |
+| F | `restoredNotListed`; the header names the real limit. New too: `unclear` in the announcement | `moreFilesPutBackThanAreNamed`, `anUnclearResultBesideFinishedOnes` |
+| G | The limit of the list, and a look that stops in the middle. `aNewerLookWins` has no fault that it could notice any more: with one worker the answers come in order. It stays as a check of that order | `whatIsNotListedIsCounted`, `aLookStopsInTheMiddle` |
+| H | "busy" rows are never used again; the header explains "busy", "partial" and `away`; the comment in `operation_journal_tests.cpp` is back at its test; a drive that has another number after it was mounted again | `aDriveWithAnotherNumber` |
+
+**Known and left**
+
+- While another window checks an operation for the first time, this window can't tell it from one that runs. It isn't listed, the state is "ready", and the service looks again by itself.
+- A folder that was deleted on a drive that also has another number, and isn't mounted at the same place, looks like a drive that is away. Discard refuses then.
+- Records written before this round have no place where the volume was mounted, so for them another number still counts as another drive. No released version wrote such records.
 
 ## Second round
 
@@ -82,6 +121,10 @@ Two changes came out of the first Linux run:
 10. **An unclear row looks at no more than 16 pages of open items** for one with a hidden name.
 11. **A folder whose name in a damaged record can't be found counts as a place that is away.** The two look the same. So Discard refuses, with either answer, and "Don't show again" is what remains until 1.1. `aFolderWithADamagedNameCountsAsAway` shows it. *Alternative:* let the second confirmation go ahead.
 
+12. **What an earlier check couldn't move back is `unknown`,** not `failed`, because `unknownPaths` names the same items and the check itself counts it like that the first time.
+13. **The place where a volume is mounted decides when its number has changed,** for an item's own names only (lead decision, December 30). *Alternative:* leave the number out for Discard. Then a folder that was deleted and one on an unplugged drive would look the same in more cases.
+14. **"partly" is a state of its own** and not a second property, so a window can't overlook it.
+
 ## For (b): the window, the command, and switching it on
 
 DIALOG-FRAME (PR 103) isn't on `main` yet. It changes `ui/UiDialog.qml`, so the QML should start after it. I suggest two PRs:
@@ -92,6 +135,8 @@ DIALOG-FRAME (PR 103) isn't on `main` yet. It changes `ui/UiDialog.qml`, so the 
    - The view calls `refresh()` when it opens and after each batch. It lists `unclear` separately from `kept`.
    - It opens by itself, with one sentence that says why, when the journal is full.
    - It can be closed at any time, also while an action waits for a drive, and shows that it is waiting (`busy`).
+   - `discard` takes `copies` and `openCopies` of the row that the question was about. No Discard when `copies` is -1, which a damaged record can have too. After "unreadable" the second question uses the row as it is then.
+   - For "partly", looking again is `refresh()`. "partly", "unconfirmed", `restoredNotListed`, `unclear` and `otherDrive` need words.
    - For a place that is away it says that it can't be checked right now, without a promise about later.
 
 **COPY-DURABLE (PR 126) has to land before `install()`.**
@@ -160,9 +205,11 @@ Two tests found faults in the first version of this part, and failed until they 
 | X16: A deleted folder counts as away | `acceptUnreadableLooksOnceMore` |
 | X14: A failed trash says "unwritable" | `aDriveWithoutATrash` |
 
+**Third and fourth round: none yet.** `mut3-125.patch` has them, each with the tests of the tables above. Fourth round: X30 again, X39 (a hidden name on another drive), X40 (the last search), X41 (`openCopies`), X42 (a copy that can't be counted), X43 (looking again), X44 (a file with the held name on another drive). Third round: X20 (A), X21 (B), X22 to X24 (copies), X25 to X28 and X38 (C), X29 (D), X30 (E), X31 (F), X32 and X33 (the drive's number), X34 and X35 (the limit), X36 (the stop).
+
 ## Grant check
 
-`git diff --name-only c6f6aabd HEAD`:
+`git diff --name-only 0333e05b HEAD`:
 
 ```
 cmake/OperationJournalTests.cmake
@@ -171,6 +218,7 @@ docs/decisions/2026-12-21-b2-slim.md
 docs/handoff/B2-SLIM-B3-HANDOFF.md
 include/glancelot/operation_journal.hpp
 src/app/operation_journal.cpp
+src/app/operation_journal_format.cpp
 src/app/operation_journal_internal.hpp
 src/app/operation_journal_reconcile.cpp
 src/app/restart_report.cpp
@@ -220,13 +268,14 @@ Totals: 29 passed, 0 failed, 0 skipped, 0 blacklisted, 5975ms
 - **The whole second round on Windows,** when its test machine is ready: `restart_report`, `operation_journal`, `operation_journal_service`, `copy_move`, `mutation`, `path_writes`. What only Windows can prove here:
   - `restart_report`: `aKeptCopyOfEarlierContent` (a name that Windows can't keep apart from another is refused). Linux skips no row.
   - `operation_journal`: rows that Linux skips: `recordInUseLosesNothing` (copy; record, read shared; record, delete shared), `preimageThatCannotGoKeepsItsRecord`, `anotherProgramsEditSurvivesTheReplace` (still open; still open, delete shared), `windowsReplaceKeepsTheRecordedFileAsBackup`. Cases with other code there: `folderThatCannotBeListedCountsAsAway`, `missingNeedsProof`, `aRecordThatBreaksTheRulesIsDamaged`, `aFilePutBackIsSettledOnceItIsSaved`. `folderThatCannotBeListedCountsAsAway` and the read-only marks behave differently there.
+  - Both: a journal folder with a path of about 260 characters or more. The listing needs the prefix there, and no test has such a folder.
 - **Speed.** Target on a normal PC: the first check under 2 seconds, for one move of 20,000 files and for 500 unclear operations. Not measured. Before this round every operation read the whole journal folder twice and its record up to three times; now a look reads the folder once and each record once.
 - **A real drive that is unplugged or hangs:** the tests simulate both.
 
 ## Known and left
 
 - A drive that hangs blocks every action, also for files on other drives, until it answers or the window closes. For 1.0 the report in (b2) stays closable and shows that it is waiting (lead decision); the rest is 1.1.
-- A record whose drive never comes back can't be removed. The same goes for one without the drive's number whose folder was deleted, because that looks like a drive that is away. "This drive is gone for good" is 1.1 (lead decision).
+- A record whose drive never comes back can't be removed. The same goes for one without the drive's number whose folder was deleted, because that looks like a drive that is away, and for one that names a hidden file on a drive with another number. "This drive is gone for good" is 1.1 (lead decision).
 - Two windows that write `announced.txt` at the same time: the last one wins, and the other's entries are announced once more.
 
 ## Open questions for the lead

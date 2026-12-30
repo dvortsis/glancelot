@@ -53,7 +53,8 @@ Presence presenceOf(const QString& path);
 // backupPathFor that nothing has. Whatever has the target's name at the moment of the replace is then kept there, on every
 // system, and it is the caller's to remove: another program may have saved the file after the caller last looked at it.
 // True with a text in `error`: the new file is in place, but the drive reported an error when it was told to save it, so the caller must
-// not report it as done. On failure the target is unchanged and `error` says why. `originalDisplaced` is set only if Windows left the
+// not report it as done. With `backupPath` this also comes when it can't count as confirmed: the drive reported an error for that folder
+// before, or nobody could ask for another reason than a missing permission. On failure the target is unchanged and `error` says why. `originalDisplaced` is set only if Windows left the
 // original under the backup name and it could not be moved back (with `backupPath`, POSIX too); `error` then names that file.
 bool replaceFileAtomically(const QString& replacementPath, const QString& targetPath, QString* error = nullptr,
                            bool* originalDisplaced = nullptr, const QString& backupPath = {});
@@ -132,8 +133,8 @@ bool saveNamesIn(const QString& folder);
 
 // The folders for which the drive reported an error in this run of the program, when it was told to save the names in them. What is in
 // one or below it doesn't count as confirmed until the program is started again. A folder is recognised by what it is on its drive, so
-// the way to it (a link, another mount) makes no difference, and by its path. Only the drive's own error counts, not a folder that can't
-// be opened. For any thread but the GUI's: these look at the disk.
+// the way to it (a link, another mount) makes no difference, and by its path as long as the same drive is there. Only the drive's own
+// error counts, not a folder that can't be opened. For any thread but the GUI's: these look at the disk.
 // Whether `folder` is one of them, or is below one on the same drive. It need not exist yet.
 bool isInUnsavedFolder(const QString& folder);
 // Runs `flush`, which asks the drive about the names in `folder`, and remembers the folder when that returns true: the drive reported an
@@ -170,6 +171,7 @@ enum class FaultPoint {
     SyncFolder,  // the sync of a folder's entries, before a copy counts as done; true makes it fail
     OpenFolder,  // POSIX: right before that, when the folder is opened; true makes it fail as if too many files were open
     SyncUnsupported, // inside each of these three (no path): true makes the drive have no such command
+    AnotherDrive, // reading what a folder is, to remember it or to look it up; true makes it one on another drive
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
     BeforeOpen,  // before a new (non-Overwrite) copy is started; returning true is ignored (use it to take the name)
     Place,       // before a finished copy takes its (non-Overwrite) name; true makes that fail (use it to take the name)

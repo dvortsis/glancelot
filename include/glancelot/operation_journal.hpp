@@ -98,9 +98,12 @@ struct OperationSummary {
     quint64 revision{};             // increments on every durable change; UI drops older revisions
     qint64 createdMs{}, updatedMs{};
     bool damaged{};                 // the record is damaged, or its end is lost: `unknown` counts what it can't answer for
+    bool inUse{};                   // a window has it open now, or nobody could tell. Nothing is said about its result then
+    bool waiting{};                 // with inUse: an earlier check left it open, so it isn't an operation that runs
     bool needsAttention{};          // no window runs it and pruning never removes it: something in it is unknown, held or damaged
 };
-enum class Code : std::uint8_t { Ok, Busy, Unwritable, Corrupt, LimitExceeded, Conflict, Cancelled };
+// Unconfirmed: it was done, but it isn't settled. The next start looks at it again. Only restoreBackup answers it.
+enum class Code : std::uint8_t { Ok, Busy, Unwritable, Corrupt, LimitExceeded, Conflict, Cancelled, Unconfirmed };
 struct Status { Code code{Code::Corrupt}; QString detail; };
 
 // One backup found at startup that reconcile did not restore. Reported in the operation center; only explicit user actions
@@ -120,6 +123,9 @@ struct BackupFinding {
     QString backupPath, targetPath;
     BackupState state{BackupState::TargetOccupied};
     QString message;
+    // Only of something that is away: a drive is at its place, but with another number. It can be another drive, or, except on Windows,
+    // the same one, connected again. Nothing about the file can be checked until the drive is back as it was.
+    bool otherDrive{};
 };
 
 class Operation;   // move-only handle; holds the per-operation cross-process FileLock
@@ -134,7 +140,9 @@ public:
     // Durable header (fsync) before any intent. Null with Status on failure; the caller applies requiresJournal().
     std::unique_ptr<Operation> begin(const OperationHeader& header, Status* status);
     // Newest first. `max` bounds the finished history only: operations that need attention are always listed.
-    std::vector<OperationSummary> list(std::size_t max = kMaxRetainedOperations) const;
+    // `status`, when given, isn't Ok when the answer may leave something out, because another window holds journal.lock or the folder can't
+    // be read or written now.
+    std::vector<OperationSummary> list(std::size_t max = kMaxRetainedOperations, Status* status = nullptr) const;
     struct ItemRecord { ItemIntent intent; std::optional<ItemOutcome> outcome; };
     // One page, at most min(max, kMaxIntentBatch) records from `first`; empty past the end. Conflict for an unknown id. A Corrupt
     // operation returns its good prefix with Status Corrupt. `openOnly` leaves out every item with a clear result: only those without
@@ -157,7 +165,8 @@ public:
     };
     ReconcileReport reconcile(std::stop_token cancel = {});
     // Explicit user actions on a finding. Restore never replaces an existing file, and moves only the recorded original: Conflict,
-    // with nothing changed, for a taken name or any other file. Trash goes through TrashBackend.
+    // with nothing changed, for a taken name or any other file. Unconfirmed: the file has its name again, but the drive reported an error
+    // for that, or its other name can't be removed. Trash goes through TrashBackend.
     Status restoreBackup(OperationId operation, quint32 index);
     Status trashBackup(OperationId operation, quint32 index);
     // One reading of the journal's folder, for a look at many operations in a row; without it each call reads the folder itself. Only for
@@ -174,6 +183,8 @@ public:
         // The first name of an item without a clear result that can't be looked at now, for example because its drive isn't connected: a
         // held or temporary one, or else the item's own. There may be others.
         std::optional<BackupFinding> away;
+        bool renumbered{};                    // the drive of an item's own name has another number, so a check can't settle that item
+        quint32 copies{}, openCopies{};       // all that discard would remove, and those of items without a clear result
         bool partLost{};                      // part of the record can't be read, so it may have named files that nothing here mentions
     };
     StillHeld stillHeld(OperationId operation, Status* status, std::stop_token cancel = {}, std::size_t max = kMaxBackupFindings,
@@ -190,13 +201,15 @@ public:
     // touches nothing outside the journal, and a refusal changes nothing. Busy while a window runs it, or while the record or a copy
     // can't be opened; Conflict for a newer version's record, or while a file it names is still there under a held or temporary name,
     // because the record is the only pointer to it. Unwritable while a drive or folder that it needs can't be looked at (StillHeld::away):
-    // nothing overrides that. Corrupt when part of the record can't be read, because it may point to a file all the same.
+    // nothing overrides that. A hidden name on a drive with another number is such a place too (BackupFinding::otherDrive). Corrupt when part of the record can't be read, because it may point to a file all the same.
     // `found`, when given, lists the files that are there, or one that can't be looked at now. Only Corrupt is what
     // AcceptUnreadable overrides, after a confirmation of its own, and only when no unclaimed file with a name of ours is in a folder
     // it still names. Cancelled after a stop request while it looks; nothing is removed then.
+    // `copies` and `openCopies` are the numbers that the question named, as in StillHeld: when one of them is another by now, the answer is
+    // Conflict, `found` is empty, and nothing is removed.
     enum class DiscardConsent : std::uint8_t { Safe, AcceptUnreadable };
     Status discard(OperationId operation, DiscardConsent consent = DiscardConsent::Safe, std::vector<BackupFinding>* found = nullptr,
-                   std::stop_token cancel = {});
+                   std::stop_token cancel = {}, std::optional<quint32> copies = {}, std::optional<quint32> openCopies = {});
     Status dismiss(OperationId operation);    // terminal or reconciled only; Conflict while a backup is held or an Unknown item has a preimage; pruning also skips any Unknown item
 private:
     OperationJournal();

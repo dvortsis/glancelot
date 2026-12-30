@@ -54,7 +54,7 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
     const bool replaced = copy_safety::replaceFileAtomically(intent.partialPath, intent.target, &why, originalDisplaced, intent.backupPath);
     if (error) *error = why;
     if (!replaced) return false;
-    if (!why.isEmpty()) return true; // the drive didn't save the new file, so the original stays where it is
+    if (!why.isEmpty()) return true; // the new file isn't confirmed, so the original stays where it is
     (void)operation.removeBackup(intent.index); // a file it leaves is another program's version, which recordOutcomes records as held
     return true;
 }

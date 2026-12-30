@@ -183,15 +183,22 @@ Moved moveBack(const QString& from, const QString& to, bool folder, QString* err
     *error = systemError(code);
     return code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS ? Moved::Occupied : Moved::Failed;
 #else
-    int code = folder ? 0 : addName(from, to);
-    if (!folder && code == 0) {
+    // Folders have one name only, and two names of a file can't be told from two files where files have no number.
+    const bool oneName = folder || look(from).now.identity.file == 0;
+    int code = oneName ? 0 : addName(from, to);
+    if (!oneName && code == 0) {
         if (!confirmed()) return Moved::Unconfirmed;    // with both names, until a start that can save the first one
         hook(Point::MoveBackLinked, from);
+        // The drive may have taken long, and another program may have used the name meanwhile.
+        const Look first = look(from), second = look(to);
+        if (first.seen != Seen::Present || second.seen != Seen::Present) { *error = QStringLiteral("the file or its name can't be read any more"); return Moved::Failed; }
+        if (first.now.identity.file == 0 || second.now.identity.file == 0) { *error = QStringLiteral("it couldn't be checked whether both names are one file"); return Moved::Failed; }
+        if (first.now.identity != second.now.identity) { *error = systemError(EEXIST); return Moved::Occupied; }
         if (::unlink(nativePath(from).constData()) == 0) return Moved::Yes;
         code = errno;       // both names stay; the next start removes the extra one
     } else {
-        // Folders can't be hard-linked, and neither can files on some volumes.
-        if (folder || code == EPERM || code == EOPNOTSUPP || code == ENOSYS) code = renameNoReplace(from, to);
+        // Some volumes have no second names.
+        if (oneName || code == EPERM || code == EOPNOTSUPP || code == ENOSYS) code = renameNoReplace(from, to);
     }
     if (code == 0) return confirmed() ? Moved::Yes : Moved::Unconfirmed;
     *error = systemError(code);
@@ -295,7 +302,9 @@ private:
         ItemOutcome outcome;
         std::optional<BackupState> before;
         QJsonObject o;
-        if (!readRecordAt(file_, item.intentAt, &o) || !readIntent(o, &intent, &folder_)) return false;
+        Where where;
+        if (!readRecordAt(file_, item.intentAt, &o) || !readIntent(o, &intent, &where)) return false;
+        folder_ = where.volume;
         if (!folder_ && folderOf(intent.target) == folderOf(intent.source.path)) folder_ = intent.source.identity.volume;
         if (item.outcomeAt >= 0 && (!readRecordAt(file_, item.outcomeAt, &o) || !readOutcome(o, &outcome, &before))) return false;
         outcome.index = item.index;
@@ -404,10 +413,16 @@ private:
             if (name.seen == Seen::Unreachable) return {Held::Unreachable, {}, path, {}};
             const QString file = QFileInfo(original.path).fileName();
             const Held occupied{Held::Kept, BackupState::TargetOccupied, path, stillThere(intent, original, path)};
+            const Held alsoHas{Held::Kept, BackupState::TargetOccupied, path, QStringLiteral("%1 also has the name %2, which couldn't be removed. Glancelot tries again when it next starts.").arg(file, shown(path))};
             if (name.seen == Seen::Present) {
                 if (!extraName(path, held, original.path, name)) return occupied;
                 if (syncName(original.path) == Synced::No) return {Held::Unreachable, {}, path, {}};      // the next start looks again
-                return removeName(path) ? Held{Held::ExtraRemoved, {}, path, {}, true} : occupied;
+                // The drive may have taken long, so both names are compared once more right before one goes.
+                const Look still = look(path, original.identity.volume), own = look(original.path, original.identity.volume);
+                if (!extraName(path, still, original.path, own))
+                    return still.seen == Seen::Present && own.seen == Seen::Present ? occupied : Held{Held::Unreachable, {}, path, {}};
+                if (removeName(path)) return {Held::ExtraRemoved, {}, path, {}, true};
+                return alsoHas;
             }
             if (!isOriginal(original, held))
                 return {Held::Kept, BackupState::IdentityMismatch, path, notTheOriginal(path)};
@@ -424,6 +439,9 @@ private:
             if (moved == Moved::Yes) return {Held::Restored, BackupState::Restored, path, QStringLiteral("%1 was put back after an interrupted replace.").arg(file), true};
             if (moved == Moved::Unconfirmed) return {Held::Unreachable, {}, path, {}};     // the next start looks again
             if (moved == Moved::Occupied) return {occupied.what, occupied.state, path, occupied.message, true};
+            // It has its own name again, and only the other one couldn't go.
+            if (!before && extraName(path, look(path, original.identity.volume), original.path, look(original.path, original.identity.volume)))
+                return {alsoHas.what, alsoHas.state, path, alsoHas.message, true};
             return {Held::Kept, BackupState::RestoreFailed, path, QStringLiteral("%1 could not be put back (%2). It is kept as %3.").arg(file, error, shown(path))};
         }
         return {};
@@ -481,7 +499,7 @@ private:
                     if (source.seen == Seen::Unreachable) return tryLater();
                     return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
                 }
-                if (placed && syncName(intent.target) == Synced::No) return tryLater();
+                if (placed && !(syncName(intent.target) != Synced::No && stillPlaced(intent))) return tryLater();
                 if (!removePartial(intent, partial)) return tryLater();
                 if (!placed) return notStarted();
             }
@@ -500,6 +518,10 @@ private:
         return unknown(QStringLiteral("%1 is %2 and %3 is %4").arg(shown(intent.source.path),
             source.seen == Seen::Absent ? QStringLiteral("gone") : intact ? QStringLiteral("still there") : QStringLiteral("a different item"),
             shown(intent.target), target.seen == Seen::Absent ? QStringLiteral("not there") : QStringLiteral("there, but not proven complete")));
+    }
+    // Whether the partial is still a second name of the file at the target, right before it goes: the drive may have taken long.
+    bool stillPlaced(const ItemIntent& intent) const {
+        return extraName(intent.partialPath, lookIn(intent.partialPath, folder_), intent.target, lookIn(intent.target, folder_));
     }
     // Only a regular file with a temporary name beside the target, and never the original itself.
     bool removePartial(const ItemIntent& intent, const Look& partial) {
@@ -560,7 +582,7 @@ private:
             const bool placed = extraName(intent.partialPath, partial, intent.target, target);
             if (verdict.outcome != Outcome::Pending && !placed)
                 return unknown(QStringLiteral("something else changed the file before the new content was in place, which is still at %1").arg(shown(intent.partialPath)));
-            if (placed && syncName(intent.target) == Synced::No) return tryLater();
+            if (placed && !(syncName(intent.target) != Synced::No && stillPlaced(intent))) return tryLater();
             if (!removePartial(intent, partial)) return tryLater();
         }
         return verdict;
@@ -644,7 +666,7 @@ QStringList salvage(const QString& line, const char* key) {
 // paths that can still be made out are passed on one by one, with `sure` false: enough to look for a file, not to judge one.
 // Foreign: a line breaks the path rules. It is read like a damaged one.
 enum class Rest { Whole, Lost, Foreign, Unreadable };
-Rest readPastDamage(const QString& path, qint64 from, const std::function<void(const ItemIntent&, quint64 folderVolume, bool sure)>& each) {
+Rest readPastDamage(const QString& path, qint64 from, const std::function<void(const ItemIntent&, const Where& where, bool sure)>& each) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return Rest::Unreadable;
     if (file.size() > 2 * limits().operationBytes) return Rest::Lost;
@@ -661,9 +683,9 @@ Rest readPastDamage(const QString& path, qint64 from, const std::function<void(c
         const bool good = whole && openLine(line, &o);
         if (good && o.value("type").toString() != QLatin1String("intent")) continue;
         ItemIntent intent;
-        quint64 volume{};
-        const bool complete = good && readIntent(o, &intent, &volume);
-        if (complete && !intentProblem(intent, header, path)) { each(intent, volume, true); continue; }
+        Where where;
+        const bool complete = good && readIntent(o, &intent, &where);
+        if (complete && !intentProblem(intent, header, path)) { each(intent, where, true); continue; }
         if (complete) rest = Rest::Foreign;
         else if (rest != Rest::Foreign && (whole || !file.atEnd())) rest = Rest::Lost;      // a torn last line was never confirmed, so nothing was changed under it
         const QString text = QString::fromUtf8(line);
@@ -673,14 +695,14 @@ Rest readPastDamage(const QString& path, qint64 from, const std::function<void(c
                 ItemIntent guess;
                 guess.source.path = paths.value(0);
                 guess.*field = value;
-                each(guess, 0, false);
+                each(guess, {}, false);
             }
         };
         pass("backup", &ItemIntent::backupPath);
         pass("replaced", &ItemIntent::replacedPath);
         pass("partial", &ItemIntent::partialPath);
         pass("target", &ItemIntent::target);
-        for (const QString& value : paths) { ItemIntent guess; guess.source.path = value; each(guess, 0, false); }
+        for (const QString& value : paths) { ItemIntent guess; guess.source.path = value; each(guess, {}, false); }
     }
     return rest;
 }
@@ -699,48 +721,88 @@ bool ownName(const QString& name) {
 }
 
 namespace {
+// Absent only when the folder is gone and its drive is there. Without the volume's number, any folder above it stands for the drive.
+// `otherDrive`: a volume with another number is mounted at the same place. `seen` is about that one then. It can be the same drive, mounted
+// again, or another one, and nothing here can tell.
+struct FolderNow { Seen seen{Seen::Unreachable}; bool otherDrive{}; };
+FolderNow folderNow(const QString& folder, quint64 volume, const QString& mount) {
+    if (hook(Point::Look, folder)) return {};
+    for (QString at = folder;;) {
+        quint64 actual{};
+        const Seen seen = folderVolume(at, &actual);
+        if (seen == Seen::Present) {
+            const bool other = volume && actual != volume;
+            if (other && mountPoint(at) != mount) return {};        // the drive isn't there, and this is the folder that it was mounted in
+            return {at == folder ? Seen::Present : Seen::Absent, other};
+        }
+        const QString up = folderOf(at);
+        if (seen == Seen::Unreachable || up == at) return {};
+        at = up;
+    }
+}
+// `at`, unless that look failed only because the volume has another number. Only for an item's own names, and only for a list and Discard:
+// it says whether something is there, and not which file it is. A hidden name isn't asked like this. On another drive it can't be found, and
+// that says nothing about the file. On Windows a volume keeps its number, so another number is another drive.
+Look lookPast(Look at, const QString& path, quint64 volume, const QString& mount, bool* renumbered) {
+    if (at.seen != Seen::Unreachable || !volume || mount.isEmpty()) return at;
+    const FolderNow folder = folderNow(folderOf(path), volume, mount);
+    if (!folder.otherDrive) return at;
+    *renumbered = true;
+    if (folder.seen == Seen::Present) return look(path);
+    at.seen = folder.seen;
+    return at;
+}
 // `own`: the first item whose own name can't be looked at now.
 HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop_token& cancel, const Core::Preimages* listed, std::optional<HeldName>& own) {
     QSet<std::pair<QString, quint64>> reached;      // folders that can be read, on which volume: one look for each is enough
     HeldNames names;
     const QString record = core.operationPath(id);
     if (scan.health == Health::Unreadable) { names.unreadable = true; return names; }
-    const auto consider = [&](const ItemIntent& intent, quint64 folder, bool sure) {
+    const auto consider = [&](const ItemIntent& intent, const Where& where, bool sure) {
+        const quint64 folder = where.volume;
         if (cancel.stop_requested()) return;
         // Without the volume's number a folder that is gone looks the same as a drive that is.
         if (sure && !own && !names.away) {
-            const auto away = [&](const QString& path, quint64 volume, const auto& ask) {
+            const auto away = [&](const QString& path, quint64 volume, const QString& mount, const auto& ask) {
                 const std::pair in{folderOf(path), volume};
                 if (path.isEmpty() || reached.contains(in)) return false;
                 if (ask() != Seen::Unreachable) { reached.insert(in); return false; }
-                own = HeldName{intent.index, intent.source.path, path, false, true};
+                own = HeldName{intent.index, intent.source.path, path, false, true, folderNow(folderOf(path), volume, mount).otherDrive};
                 return true;
             };
             const quint64 from = intent.source.identity.volume;
-            const bool gone = from && away(intent.source.path, from, [&] { return look(intent.source.path, from).seen; });
-            if (!gone && folder) away(intent.target, folder, [&] { return lookIn(intent.target, folder).seen; });
+            const bool gone = from && away(intent.source.path, from, where.sourceMount, [&] { return lookPast(look(intent.source.path, from), intent.source.path, from, where.sourceMount, &names.renumbered).seen; });
+            if (!gone && folder) away(intent.target, folder, where.mount, [&] { return lookPast(lookIn(intent.target, folder), intent.target, folder, where.mount, &names.renumbered).seen; });
         }
         const TargetSnapshot& original = intent.overwritten ? *intent.overwritten : intent.source;
+        const QString& heldMount = intent.overwritten ? where.mount : where.sourceMount;
         for (const QString& path : {intent.backupPath, intent.replacedPath}) {
             if (path.isEmpty()) continue;
             // A damaged line can name anything, such as the folder that a cut path ends at. Only a file under a name of ours counts;
             // the rest is part of what can't be read, and the second look finds a file whose name was damaged.
             if (!sure && !ownName(QFileInfo(path).fileName()) && !(path == intent.replacedPath && path.contains(QLatin1String("(replaced")))) continue;
-            const Look at = look(path, original.identity.volume);
+            const quint64 volume = original.identity.volume;
+            const Look at = lookIn(path, volume);           // a file on another drive isn't the one that was recorded, whatever its name
             const Seen seen = at.seen;
             if (!sure && seen == Seen::Present && at.now.kind != TargetKind::File && !at.now.link) continue;
             if (seen == Seen::Present) names.found.push_back({intent.index, original.path, path, false});
-            else if (seen == Seen::Unreachable && !names.away) names.away = HeldName{intent.index, original.path, path, false};
+            else if (seen == Seen::Unreachable && !names.away) names.away = HeldName{intent.index, original.path, path, false, false, folderNow(folderOf(path), volume, heldMount).otherDrive};
         }
         if (intent.partialPath.isEmpty() || (!sure && !copy_safety::isTemporaryName(QFileInfo(intent.partialPath).fileName()))) return;
         const Look partial = lookIn(intent.partialPath, folder);
         const HeldName name{intent.index, intent.source.path, intent.partialPath, true};
-        if (partial.seen == Seen::Unreachable && !names.away) names.away = name;
+        if (partial.seen == Seen::Unreachable && !names.away) {
+            names.away = name;
+            names.away->otherDrive = folderNow(folderOf(intent.partialPath), folder, where.mount).otherDrive;
+        }
         if (partial.seen != Seen::Present || partial.now.kind != TargetKind::File || partial.now.link) return;
         if (sure && untouched(intent.source, look(intent.source.path, intent.source.identity.volume))) names.harmless.append(intent.partialPath);
         else names.found.push_back(name);
     };
-    const bool cut = Core::cutShort(scan, listed ? listed->value(id) : core.preimages(id).value(id));
+    bool whole = true;
+    const auto kept = listed ? listed->value(id) : core.preimages(id, &whole).value(id);
+    if (!whole) { names.unreadable = true; return names; }
+    const bool cut = Core::cutShort(scan, kept);
     Rest rest = Rest::Lost;
     if (scan.health == Health::Good && !cut && (rest = readPastDamage(record, scan.goodBytes, consider)) == Rest::Whole) {
         QFile file(record);
@@ -750,8 +812,8 @@ HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop
             if (item.outcome != Outcome::Unknown && !item.holdsOriginal()) continue;
             QJsonObject o;
             ItemIntent intent;
-            quint64 volume{};
-            if (readRecordAt(file, item.intentAt, &o) && readIntent(o, &intent, &volume)) consider(intent, volume, true);
+            Where where;
+            if (readRecordAt(file, item.intentAt, &o) && readIntent(o, &intent, &where)) consider(intent, where, true);
             else names.unreadable = true;       // it was read a moment ago
         }
     } else if (rest != Rest::Unreadable) {      // later results may be missing, so every item counts
@@ -761,6 +823,8 @@ HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop
     names.foreign = rest == Rest::Foreign;
     names.lost = cut || rest == Rest::Lost || names.foreign || scan.health == Health::Corrupt;     // a whole line can be missing too
     names.unreadable |= rest == Rest::Unreadable;
+    names.copies = quint32(kept.size());
+    names.openCopies = names.lost ? names.copies : quint32(std::count_if(kept.begin(), kept.end(), [&scan](const Core::Preimage& p) { return Core::openItem(scan, p.index); }));
     return names;
 }
 }
@@ -770,40 +834,27 @@ HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_to
     if (!names.away) names.away = std::move(own);       // a hidden name says more
     return names;
 }
-namespace {
-// Absent only when the folder is gone and its drive is there. Without the volume's number, any folder above it stands for the drive.
-Seen folderNow(const QString& folder, quint64 volume) {
-    if (hook(Point::Look, folder)) return Seen::Unreachable;
-    for (QString at = folder;;) {
-        quint64 actual{};
-        const Seen seen = folderVolume(at, &actual);
-        if (seen == Seen::Present) return volume && actual != volume ? Seen::Unreachable : at == folder ? Seen::Present : Seen::Absent;
-        const QString up = folderOf(at);
-        if (seen == Seen::Unreachable || up == at) return Seen::Unreachable;
-        at = up;
-    }
-}
-}
 std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::optional<HeldName>* away, std::stop_token cancel) {
-    QHash<QString, quint64> folders;        // with the volume's number, or 0
+    QHash<QString, std::pair<quint64, QString>> folders;        // with the volume's number, or 0, and where it was mounted
     QSet<QString> claimed;
-    const auto add = [&folders](const QString& path, quint64 volume) {
+    const auto add = [&folders](const QString& path, quint64 volume, const QString& mount) {
         if (!QDir::isAbsolutePath(path)) return;
-        quint64& known = folders[folderOf(path)];
-        if (volume) known = volume;
+        auto& known = folders[folderOf(path)];
+        if (volume) known = {volume, mount};
     };
-    if (QDir::isAbsolutePath(scan.header.destination)) folders.insert(QDir::cleanPath(scan.header.destination), 0);
-    readPastDamage(core.operationPath(id), 0, [&](const ItemIntent& i, quint64 folder, bool) {
-        for (const QString& path : {i.target, i.partialPath}) add(path, folder);
+    if (QDir::isAbsolutePath(scan.header.destination)) folders.insert(QDir::cleanPath(scan.header.destination), {});
+    readPastDamage(core.operationPath(id), 0, [&](const ItemIntent& i, const Where& where, bool) {
+        for (const QString& path : {i.target, i.partialPath}) add(path, where.volume, where.mount);
         const TargetSnapshot& original = i.overwritten ? *i.overwritten : i.source;
-        for (const QString& path : {original.path, i.backupPath, i.replacedPath}) add(path, original.identity.volume);
-        add(i.source.path, i.source.identity.volume);
+        for (const QString& path : {original.path, i.backupPath, i.replacedPath}) add(path, original.identity.volume, i.overwritten ? where.mount : where.sourceMount);
+        add(i.source.path, i.source.identity.volume, where.sourceMount);
     });
     std::vector<HeldName> found;
     for (auto each = folders.cbegin(); each != folders.cend() && !cancel.stop_requested(); ++each) {
         const QString& folder = each.key();
-        const Seen seen = folderNow(folder, each.value());
-        if (seen == Seen::Unreachable && !*away) *away = HeldName{0, {}, folder, false};
+        const FolderNow now = folderNow(folder, each.value().first, each.value().second);
+        const Seen seen = now.otherDrive ? Seen::Unreachable : now.seen;        // what is hidden on the drive that was here can't be looked for on this one
+        if (seen == Seen::Unreachable && !*away) *away = HeldName{0, {}, folder, false, false, now.otherDrive};
         if (seen != Seen::Present) continue;
         QDirIterator it(folder, {QStringLiteral(".~g*.tmp"), QStringLiteral(".tmp_rename_*")}, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
         while (!cancel.stop_requested() && it.hasNext()) {
@@ -815,7 +866,7 @@ std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& s
     // After the listing: other windows record a name before they create the file.
     for (const QString& path : harmless) claimed.insert(key(path));
     for (const quint64 other : core.ids())
-        if (other != id && !cancel.stop_requested()) readPastDamage(core.operationPath(other), 0, [&](const ItemIntent& i, quint64, bool) {
+        if (other != id && !cancel.stop_requested()) readPastDamage(core.operationPath(other), 0, [&](const ItemIntent& i, const Where&, bool) {
             for (const QString& path : {i.partialPath, i.backupPath, i.replacedPath}) if (!path.isEmpty()) claimed.insert(key(path));
         });
     std::erase_if(found, [&](const HeldName& f) { return claimed.contains(key(f.path)); });
@@ -831,14 +882,16 @@ QStringList unnamedFiles(const QString& journalDirectory, const QStringList& fil
     // Two files with one such name are both kept.
     const auto nameOf = [](const QString& path) { return QFileInfo(path).fileName().toCaseFolded(); };
     QSet<QString> named;
-    const Core::Preimages kept = core.preimages();
+    bool whole = false;
+    const Core::Preimages kept = core.preimages({}, &whole);
+    if (!whole) return {};
     for (const quint64 id : core.ids()) {
         if (stop.stop_requested()) return {};
         const QString record = core.operationPath(id);
         const Scan scan = scanFile(record);
         if (scan.health == Health::Missing) continue;       // pruned since the listing
         if ((scan.health != Health::Good && scan.health != Health::Empty) || Core::cutShort(scan, kept.value(id))) return {};
-        const Rest rest = readPastDamage(record, 0, [&named, &nameOf](const ItemIntent& intent, quint64, bool) {
+        const Rest rest = readPastDamage(record, 0, [&named, &nameOf](const ItemIntent& intent, const Where&, bool) {
             for (const QString& path : {intent.partialPath, intent.backupPath, intent.replacedPath}) if (!path.isEmpty()) named.insert(nameOf(path));
         });
         if (rest != Rest::Whole) return {};
@@ -931,6 +984,20 @@ Seen folderVolume(const QString& path, quint64* volume) {
     return S_ISDIR(info.st_mode) ? Seen::Present : Seen::Unreachable;
 #endif
 }
+QString mountPoint(const QString& folder) {
+#ifdef Q_OS_WIN
+    (void)folder;       // a volume keeps its number there
+    return {};
+#else
+    quint64 here{}, above{};
+    if (folderVolume(folder, &here) != Seen::Present) return {};
+    for (QString at = folder;;) {
+        const QString up = folderOf(at);
+        if (up == at || folderVolume(up, &above) != Seen::Present || above != here) return at;
+        at = up;
+    }
+#endif
+}
 Look look(const QString& path, quint64 volume) {
     Look at;
     if (path.isEmpty() || hook(Point::Look, path)) return at;
@@ -968,6 +1035,9 @@ bool matches(const TargetSnapshot& recorded, const MutationTarget& now, bool fol
 namespace detail {
 BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away) {
     const QString file = name.original.isEmpty() ? QStringLiteral("A file") : QFileInfo(name.original).fileName();
+    if (away && name.otherDrive)
+        return {{id}, name.index, name.path, name.original, BackupState::RecordDamaged,
+                QStringLiteral("%1 can't be checked, because another drive is in its place now, or the drive has another number since it was connected again. The drive has to be back as it was.").arg(shown(name.path)), true};
     if (name.own) return {{id}, name.index, name.path, name.original, BackupState::RecordDamaged, QStringLiteral("%1 can't be read right now.").arg(shown(name.path))};
     const QString text = away ? QStringLiteral("%1 may be kept as %2, which can't be read right now.")
         : name.partial ? QStringLiteral("An unfinished copy of %1 is still at %2. It may be all that is left of the file.")
@@ -1027,7 +1097,7 @@ OperationJournal::StillHeld OperationJournal::stillHeld(OperationId operation, S
     const HeldNames names = heldNames(core, id, scan, cancel, listed(listing));
     if (names.unreadable) return end(Code::Busy, notNow);
     StillHeld held;
-    held.partLost = names.lost;
+    held.partLost = names.lost; held.renumbered = names.renumbered; held.copies = names.copies; held.openCopies = names.openCopies;
     if (names.away) held.away = damagedFinding(id, *names.away, true);
     QFile file(core.operationPath(id));
     const bool healthy = scan.health == Health::Good && !names.lost && file.open(QIODevice::ReadOnly);
@@ -1065,13 +1135,21 @@ Status OperationJournal::restoreBackup(OperationId operation, quint32 index) {
     const bool both = name.seen == Seen::Present && extraName(h.path, h.held, original.path, name);     // it has its own name again already
     const auto keepOne = [&] {
         if (syncName(original.path) == Synced::No) return Moved::Unconfirmed;
+        const Look own = look(original.path, original.identity.volume);     // once more, because the drive may have taken long
+        if (!extraName(h.path, look(h.path, original.identity.volume), original.path, own)) {
+            if (own.seen == Seen::Present) return Moved::Occupied;
+            error = QStringLiteral("the file or its name can't be read any more");
+            return Moved::Failed;
+        }
         if (removeName(h.path)) return Moved::Yes;
         error = QStringLiteral("the file has its name again, but its other name, %1, can't be removed").arg(shown(h.path));
         return Moved::Failed;
     };
     const Moved moved = both ? keepOne() : name.seen == Seen::Present ? Moved::Occupied
         : moveBack(h.path, original.path, h.held.now.kind == TargetKind::Folder && !h.held.now.link, &error);
-    if (moved == Moved::Unconfirmed) return {Code::Unwritable, QStringLiteral("the file has its name again, but the drive reported an error when that was saved. Glancelot looks at it again when it next starts")};
+    if (moved == Moved::Unconfirmed) return {Code::Unconfirmed, QStringLiteral("the file has its name again, but the drive reported an error when that was saved. Glancelot looks at it again when it next starts")};
+    if (moved == Moved::Failed && extraName(h.path, look(h.path, original.identity.volume), original.path, look(original.path, original.identity.volume)))
+        return {Code::Unconfirmed, both ? error : QStringLiteral("the file has its name again, but its other name, %1, can't be removed").arg(shown(h.path))};
     if (moved != Moved::Yes) return {moved == Moved::Occupied ? Code::Conflict : Code::Unwritable, error};
     return h.proven ? h.record(Outcome::Pending, {})
                     : h.record(Outcome::Unknown, QStringLiteral("the file was put back, but it was changed while it was away")
@@ -1096,11 +1174,17 @@ Status OperationJournal::saveCopy(OperationId operation, quint32 index, const QS
     }
     if (!syncFile(to)) return drop(Code::Unwritable, QStringLiteral("the copy can't be synced to the disk"));
     to.close();
+    const FileIdentity copy = look(to.fileName()).now.identity;
     QString error;
     Synced saved{};
     const Moved moved = moveBack(to.fileName(), path, false, &error, [&saved](const QString& name) { return saved = syncName(name); });
-    if (moved == Moved::Unconfirmed) to.remove();       // only the temporary name, where the copy has both
-    else if (moved != Moved::Yes)
+    if (moved == Moved::Unconfirmed) {
+        // The drive may have taken long, and another program may have used the name meanwhile.
+        const Look own = look(path);
+        if (own.seen != Seen::Present || own.now.identity.file == 0 || copy.file == 0) return drop(Code::Unwritable, QStringLiteral("the drive reported an error, and the copy couldn't be checked"));
+        if (own.now.identity != copy) return drop(Code::Conflict, QStringLiteral("the name is taken"));
+        to.remove();                                    // only the temporary name, where the copy has both
+    } else if (moved != Moved::Yes)
         return drop(moved == Moved::Occupied ? Code::Conflict : Code::Unwritable, moved == Moved::Occupied ? QStringLiteral("the name is taken") : error);
     const Scan scan = scanFile(core.operationPath(operation.value));
     const auto item = std::find_if(scan.items.begin(), scan.items.end(), [index](const ItemState& i) { return i.index == index; });
@@ -1116,6 +1200,11 @@ Status OperationJournal::saveCopy(OperationId operation, quint32 index, const QS
 Status OperationJournal::trashBackup(OperationId operation, quint32 index) {
     HeldItem h = openHeld(*d->core, operation.value, index);
     if (h.status.code != Code::Ok) return h.status;
+    const TargetSnapshot& original = h.original();
+    const Look name = look(original.path, original.identity.volume);
+    if (name.seen == Seen::Unreachable) return {Code::Unwritable, QStringLiteral("the folder can't be read right now")};
+    if (extraName(h.path, h.held, original.path, name))
+        return {Code::Conflict, QStringLiteral("the file has its own name again, and this is only its other name. Glancelot looks at it again when it next starts")};
     MutationTarget target = h.held.now;
 #ifdef Q_OS_WIN
     target.path = std::filesystem::path(QDir::toNativeSeparators(h.path).toStdWString());   // the shell takes no \\?\ prefix

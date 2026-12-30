@@ -5,17 +5,44 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `bd204de1`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff bd204de1 HEAD`, which also shows batch 16 until PR 125 has it |
+| Exact base | `41816af0`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff 41816af0 HEAD`, which also shows batch 16 until PR 125 has it |
+| Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md`, CHANGES REQUIRED. "Second round" below answers it |
+| New since that review | The commits of this branch after `04627004`: `0c8d6870`, the merge `2192dc1e`, which had conflicts in `ui/RenameFlow.qml`, `ui/Main.qml` and the catalog, and what follows it |
 | State | See "Where this stands" |
 
-## Where this stands on December 29, 2026
+## Where this stands on December 30, 2026
 
-- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 8 of PR 126 (they are built and tested on Linux on their own branch). They changed `ui/TransferFlow.qml`, and rounds 4, 5 and 7 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files. Since round 7 a notice can say that it stays (`tellLater(text, keep)`); here only the new folder that could not be removed uses that.
-- **Never built or run on Windows. Never reviewed.**
-- **Open runs:** the lead queues them. No result for this head.
+- **The second round has never been built.** The round before it passed on Linux at the top of the stack (`e3b17a44`), 30 of 30 programs.
+- **What PR 126 changed here.** Its rounds changed `ui/TransferFlow.qml`, and rounds 4, 5 and 7 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files. Since round 7 a notice can say that it stays (`tellLater(text, keep)`); here only the new folder that could not be removed uses that.
+- **Never built or run on Windows.**
+- **Open runs:** the whole stack at the head of PR 129. No result for this head.
 - The changes under "Fail-before evidence" are ready as one patch for this head.
-- **Next steps, in this order:** (1) build this head on Linux by itself and run the programs under "Tests", with `asset_group_ui`, `lasting_notice_ui` and `translation_coverage_ui`; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) a review. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
+- **Next steps, in this order:** (1) the Linux run; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) a review of this round, also of `joinNotice` in `ui/DeleteFlow.qml` and `foldersUnconfirmed` in `ui/RenameFlow.qml`, which came with PR 126 and are changed here. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
+
+## Second round
+
+| Point of the review | What changed | Test |
+| --- | --- | --- |
+| What nobody has read yet | It is part of the question before the window closes. When nothing runs any more, the first close is refused and shows the text; the second one closes the window | `whatWaitsIsReadBeforeTheWindowGoes`, with a real rename that stops halfway |
+| A folder that was moved or copied in part | Its line in the results says so and why, the list doesn't claim that the files are where they were, and the window doesn't close over it | `aFolderThatStopsPartwaySaysSo`, `whatStoppedByItselfIsShownBeforeTheWindowGoes`, `whatCouldNotBeCheckedIsSaid` |
+| (1) A rename or a new folder that still waits | The question names it, and the window waits for it. When it can't run, the window stays and says why | `closingWaitsForWhatHasNotStarted` |
+| (2) The notice is spoken | In all dialogs, when it comes up in an open one. The small notice too | `theNoticeIsSpokenInAnOpenDialog`, `aCopyOnlySaysSo` |
+| (3) Late failures stay until they are closed | Also "wasn't created" | `aNewFolderGoesOnAfterEscape`, `aNewFolderIsCreatedOnAWorker` |
+| Enter | In the name field it never agrees to a notice: it goes to Cancel, and the notice is spoken again. Only "Rename anyway", "Create anyway" and "Move anyway" agree | `renameSaysWhyItCannotBeRecorded`, `aNewFolderAsksOnceForAReason` |
+| New folder | Agreed once per reason and session, then the small notice. The notice in the dialog is what the journal said last | `aNewFolderAsksOnceForAReason` |
+| A second copy that can't be recorded | No notice again for the same reason | `aCopyOnlySaysSo` |
+| No dialog opens over the closing question, or over another dialog | What comes back waits, and the question says that it does | `noDialogOpensOverAnother`, `nothingOpensOverTheQuestion`, `theQuestionStaysWhileACopyGoesOn` |
+| The reason, when something newer was asked for | All three services give the whole notice with its reason | `theReasonIsNotLost`; the trash takes no new request while it is at work, so it has no row |
+| D1 | At 540x360 with 200 % text the item, where it goes and the buttons stay in sight, and the notice scrolls | `theNoticeFitsTheSmallestWindow` |
+| D2 to D4 | "Not moved yet." and its like come first once a press has brought the notice up. The small notice has the sign of the dialogs, and more time for a long text. The title says what still runs | the tests above |
+| From PR 126 | Names in notices are shortened in the middle to 40 characters, so that three long ones don't push the button out of the smallest window. A screen reader still gets the whole names of new folders | `longNamesLeaveTheButtonInSight` |
+
+**Small things that stay:**
+
+- When the reason changes between the notice and "anyway" for the same rename or folder, the person has agreed to the earlier one.
+- A paste whose plan is still being made doesn't count as work when the window closes. Nothing has started then.
+- A press that began on "Rename" and ends after the button became "Rename anyway" counts.
 
 ## What changed
 
@@ -50,7 +77,7 @@ New: `operation_journal_ui_tests` (`operation_journal_ui`), through the shipped 
 | A late failure while the next dialog is open | `aLateFailureLeavesTheNextDialogAlone` |
 | The same name again after a failure | `theSameNameCanBeTriedAgain` |
 | Stopped halfway after Escape; behind another dialog | `aRenameThatStoppedHalfwayComesBack` |
-| New folder: once per reason, a new reason, Escape, failure | `aNewFolderAsksOnceForAReason`, `aNewReasonIsShownFirst`, `aNewFolderGoesOnAfterEscape` |
+| New folder: once per reason and session, a new reason, Escape, failure | `aNewFolderAsksOnceForAReason`, `aNewReasonIsShownFirst`, `aNewFolderGoesOnAfterEscape` |
 | Copy: only the small notice, also after a slow check | `aCopyOnlySaysSo` |
 | Move: Cancel first, cut still there, agreed once per reason | `aMoveAsksOncePerReason`, `aNewerCutIsNotReplaced` |
 | The journal fails partway | `aMoveThatStopsPartwaySaysWhy`, `trashThatStopsPartwaySaysWhy` |
@@ -68,14 +95,19 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 1. **When a press brings up the notice, the focus goes to Cancel,** for a rename and a new folder too. Otherwise the second Enter of a double press would run the change before anybody had read the notice. When the notice was there before the press, the press is the answer to it.
 2. **Closing the dialog doesn't stop a rename or a new folder.** It is one step on the disk, which can't be called back. The button says "Close" then. Alternative: keep the dialog open until it ends, which on a dead network drive could be minutes.
 3. **A rename asked for while an earlier one still runs waits for it** and says so. Escape gives it up.
-4. **The notice for a new folder stays until one was created,** also when the dialog was closed. The service accepts the second request for the same folder without asking, so the dialog must show why.
-5. **The same reason under another folder name isn't asked again** in the same dialog.
+4. **Closing the New folder dialog takes the service's offer back,** with an empty name, as an empty `planRename` does for a rename. The service would accept the same folder without asking otherwise.
+5. **A reason that was agreed to isn't asked about again** in this session, whatever the folder is called. The folder is created, and the small notice says it (lead decision).
 6. **A failed rename leaves the button on.** What was in the way may be gone.
 7. **The sentence is made in C++,** so that no QML file had to be added to the lead's list in `CMakeLists.txt`, and all four dialogs say the same.
 8. **The notice never says "try again",** because a copy, and a move that was agreed to, already runs while it is shown.
 9. **For a full journal the notice names only the reason.** What helps is the command "Show files kept after an interruption", which comes with (b2).
 10. **A rename can't be stopped, so the question offers no "Stop".** The window closes by itself once it is done (decided by the lead). After a copy, a move or a trash batch that ends before the question is answered, the window stays, as before.
 11. **The UI test target lists the sources of the monitor helper itself.** `cmake/OperationJournalTests.cmake` is included before that helper exists, and the labels need the test to be there before the last line of the root file.
+
+12. **The closing question has a third form,** "Close Glancelot?", for when nothing runs but something wasn't read. It has the same two buttons. *Alternative:* open what waits at once, which would put a dialog over the one that is open.
+13. **What comes back behind the question, waits.** A list of results or an offer opens when the question is gone, and until then the question has a line about it.
+14. **The notice and the item it is about are inline components of `ui/RenameFlow.qml`** (`UnrecordedNotice`, `NoticeSubject`), and the other two flows use them from there. A file of its own would need a line in the root `CMakeLists.txt`.
+15. **A small notice stays 60 ms for each letter,** and at least six seconds.
 
 ## Fail-before evidence
 
@@ -92,7 +124,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y7: A late result belongs to whatever dialog is open | `aLateFailureLeavesTheNextDialogAlone` |
 | Y8: The plan isn't made again after a failure | `theSameNameCanBeTriedAgain` |
 | Y9: Stopped halfway after Escape gives only a notice; it doesn't wait for another dialog | `aRenameThatStoppedHalfwayComesBack` |
-| Y10: The folder's notice goes when the dialog closes | `aNewFolderAsksOnceForAReason` |
+| Y10: What was agreed to for a new folder is forgotten | `aNewFolderAsksOnceForAReason` |
 | Y11: The small notice counts as seen when the dialog was open | `aCopyOnlySaysSo(after a slow check)` |
 | Y12: The cut isn't marked again; it is marked over a newer one | `aMoveAsksOncePerReason`; `aNewerCutIsNotReplaced` |
 | Y13: A move isn't asked about; it is asked about every time | `aMoveAsksOncePerReason` |
@@ -101,7 +133,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y16: Stop is forgotten when the plan comes back | `stopIsAnAnswerToo` |
 | Y17: A trash batch that stopped partway counts as stopped by the user | `trashThatStopsPartwaySaysWhy` |
 | Y18: The notice comes after the names | `theNoticeFitsTheSmallestWindow` |
-| Y19: The question comes up over the one about closing; it comes up after "Stop and close" | `neverTwoQuestionsAtOnce`; `stopAndCloseAsksNothingMore` |
+| Y19: The question comes up over the one about closing, or over another dialog; it comes up after "Stop and close" | `neverTwoQuestionsAtOnce`; `stopAndCloseAsksNothingMore` |
 | Y20: `renameFinished` without `stranded` | `strandedRenameIsDisplaced`, `aRenameThatStoppedHalfwayComesBack` |
 | Y21: Closing doesn't look at a rename; not at a new folder | `closingWaitsForARename` |
 | Y22: The window doesn't close when it is done; it closes although it failed | `closingWaitsForARename` |
@@ -112,18 +144,37 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y28, Y29: The waiting state, or the error, isn't announced | `aNewFolderIsCreatedOnAWorker`, `aSecondNewFolderWaitsForTheFirst` |
 | Y31, Y32: Rename's waiting state, or its error, isn't announced | `aRenameGoesOnAfterEscape`, `aLateFailureLeavesTheNextDialogAlone`; `theSameNameCanBeTriedAgain` |
 | Y33: The waiting state of Rename blinks | `aLateFailureLeavesTheNextDialogAlone` |
+| Y34, Y35: The window closes over what wasn't read; a rename that stopped halfway isn't part of that | `whatWaitsIsReadBeforeTheWindowGoes` |
+| Y36, Y39: No words of its own for a folder that stopped partway; "still where they were" below it | `aFolderThatStopsPartwaySaysSo`, `whatCouldNotBeCheckedIsSaid` |
+| Y37: The window closes over that | `whatStoppedByItselfIsShownBeforeTheWindowGoes` |
+| Y38: What waits doesn't count as work | `closingWaitsForWhatHasNotStarted` |
+| Y40: The notice isn't spoken in an open dialog | `theNoticeIsSpokenInAnOpenDialog` |
+| Y41: A late failure of a new folder goes by itself | `aNewFolderGoesOnAfterEscape` |
+| Y42, Y43: Enter in the name agrees | `renameSaysWhyItCannotBeRecorded`; `aNewFolderAsksOnceForAReason` |
+| Y44, Y45: The notice without its reason | `theReasonIsNotLost` |
+| Y46: Every copy says it again | `aCopyOnlySaysSo` |
+| Y47: The offer for a folder isn't taken back | `newFolderAsksOnceWhenItCannotBeRecorded` |
+| Y48: The item isn't kept in sight | `theNoticeFitsTheSmallestWindow` |
+| Y49, Y52: Whole names in the notice; short ones for the screen reader | `longNamesLeaveTheButtonInSight` |
+| Y51: The trash dialog opens over another one | `noDialogOpensOverAnother` |
 | Y30: The results' message leaves out the unconfirmed copies | `whatCannotBeConfirmedIsSaidInTheResults` |
 
 ## Grant check
 
-`git diff --name-only bd204de1 HEAD`, without the files of batch 16:
+`git diff --name-only 41816af0 HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
+docs/WORK-QUEUE.yaml
+docs/decisions/2026-12-21-b2-slim.md
 docs/handoff/B2-SLIM-B3-FLOWS-HANDOFF.md
+src/app/copy_move_service.cpp
+src/app/file_operation_service.cpp
 src/app/mutation_journal.hpp
 src/app/mutation_service.cpp
+tests/asset_group_ui_tests.cpp
 tests/b1_followup_ui_tests.cpp
+tests/lasting_notice_ui_tests.cpp
 tests/operation_journal_service_tests.cpp
 tests/operation_journal_ui_tests.cpp
 translations/glancelot_en_XA.ts
@@ -133,7 +184,9 @@ ui/RenameFlow.qml
 ui/TransferFlow.qml
 ```
 
-The three flows, their tests and the catalog are granted for this step; `ui/Main.qml` has the two granted lines, in the blocks of `RenameFlow` and `TransferFlow`. `cmake/OperationJournalTests.cmake` is the packet's own.
+The three flows, their tests and the catalog are granted for this step; `ui/Main.qml` has the two granted lines, in the blocks of `RenameFlow` and `TransferFlow`. `cmake/OperationJournalTests.cmake` is the packet's own. The row in the queue names them now. One line each in `copy_move_service.cpp` and `file_operation_service.cpp` gives the reason of the notice. `tests/lasting_notice_ui_tests.cpp` is COPY-DURABLE's; the new test there is for the lead's last point about PR 126. The decision file has the lead's decisions of December 30.
+
+**UI skills:** `application-interface-design` was read before the QML work of the second round.
 
 ## Test output
 
