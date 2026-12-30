@@ -93,9 +93,12 @@ void keepPartial(const QString& path, const MutationTarget& now) {
 Synced syncName(const QString& path) {
     if (const Synced folder = syncFolder(folderOf(path)); folder != Synced::Yes) return folder;
 #ifdef Q_OS_WIN
-    // One that can't be opened for writing, because it is read-only, in use or a folder, can't be flushed. The rename itself was written through.
+    // One that can't be opened for writing, because it is read-only or in use, can't be asked about. For a folder there is nothing to ask.
     const HANDLE handle = CreateFileW(nativePath(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) return Synced::Yes;
+    if (handle == INVALID_HANDLE_VALUE) {
+        const DWORD attributes = GetFileAttributesW(nativePath(path).c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) ? Synced::Yes : Synced::CannotTell;
+    }
     const bool ok = FlushFileBuffers(handle);
     const DWORD code = ok ? ERROR_SUCCESS : GetLastError();
     CloseHandle(handle);
@@ -381,6 +384,9 @@ private:
 
     Verdict byKind(const ItemState& item, const ItemIntent& intent, bool inPlace) {
         Verdict verdict = judge(item, intent, inPlace);
+        // The same rule as for the item that ran: it is done once its name is on the drive. After an error the next start looks again.
+        const QString name = intent.target.isEmpty() ? intent.source.path : intent.target;
+        if (verdict.resolved && verdict.outcome == Outcome::Done && intent.kind != Kind::Trash && syncName(name) == Synced::No) return tryLater();
         // For example after its folder was renamed: nothing looks for the hidden name again, so the report has to say it.
         if (verdict.resolved && verdict.outcome == Outcome::Unknown && !intent.backupPath.isEmpty() && look(intent.source.path, intent.source.identity.volume).seen == Seen::Absent)
             verdict.message += QStringLiteral("; if its folder was moved or renamed, look there for %1").arg(QFileInfo(intent.backupPath).fileName());

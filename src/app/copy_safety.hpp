@@ -77,20 +77,27 @@ void makeReadOnly(const QString& path);
 // Worker threads only. Tests shorten it.
 inline std::atomic<int> patienceMs{2000};
 
-// How much of a large file is written before its first flush. Tests lower it before a transfer starts.
-inline std::atomic<qint64> firstFlushBytes{4 << 20};
-// How much to write before the next flush, when writing and flushing the last `written` bytes took `ms`: about half a second's worth, since
-// Cancel waits for a flush that is running. It grows slowly and has a limit, because a drive can take in the first part of a file much
-// faster than the rest.
+// How much a transfer writes before its first flush. Tests change it before a transfer starts.
+inline std::atomic<qint64> firstFlushBytes{1 << 20};
+// How much to write before the next flush, when writing and flushing the last `written` bytes took `ms` and `last` was the step. Cancel
+// and closing wait for a flush that is running, so this is what the drive takes in within about a tenth of a second, and at least 1 MB. A
+// stick whose fast part is full can be many times slower from one flush to the next. It only grows after a whole step, and at most to
+// twice that. The end of a file is less than a step: it can show that the drive is slower, but when it is short, most of the time is what
+// any flush takes, and it says nothing.
 inline qint64 nextFlushBytes(qint64 written, qint64 ms, qint64 last) {
     constexpr qint64 least = 1 << 20, most = 32 << 20;
-    const qint64 halfASecond = written * 500 / (ms > 0 ? ms : 1);
-    const qint64 wanted = halfASecond < 2 * last ? halfASecond : 2 * last;
+    const bool wholeStep = written >= last;
+    if (!wholeStep && written < least && ms < 500) return last;
+    const qint64 worth = written * 100 / (ms > 0 ? ms : 1), limit = wholeStep ? 2 * last : last;
+    const qint64 wanted = worth < limit ? worth : limit;
     return wanted < least ? least : wanted > most ? most : wanted;
 }
 
 // Creates the one folder `path`. False when anything already stands there, unlike QDir::mkpath.
 bool createNewFolder(const QString& path);
+// Saves the names in `folder`, after something was created there. False only when the drive reported an error. Waits for the drive.
+// Windows has no such call, and nothing is done.
+bool saveNamesIn(const QString& folder);
 
 using Unnamed = std::function<QStringList(const QStringList& files, const std::stop_token& stop)>;
 // Removes leftover temporaries (isTemporaryName) in `directory` that are older than 24 hours, e.g. after a crash. Another window may

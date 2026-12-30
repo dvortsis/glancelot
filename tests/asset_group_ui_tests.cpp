@@ -627,7 +627,7 @@ private slots:
         QTest::newRow("in use, removed") << "InUse: another program is using the new copy. Source preserved." << "Another program was using the new copy, so it was removed. The original is unchanged. Try again." << true;
         QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
         QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
-        QTest::newRow("this one wasn't confirmed") << "NotConfirmed: it could not be confirmed that the copy is saved." << "It wasn't moved, because Glancelot couldn't confirm that the copy was saved. You can copy it there instead." << true;
+        QTest::newRow("this one wasn't confirmed") << "NotConfirmed: it could not be checked whether the copy is saved." << "It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead." << true;
         QTest::newRow("outdated copy left") << "ChangedCopyLeft: it changed while it was being moved." << "It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it." << true;
     }
     void whatCouldNotBeCheckedIsSaid() {
@@ -666,7 +666,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(notice.size() > 0, kWait);
         QVERIFY(!flow->property("awaitingBatch").toBool());
         QCOMPARE(notice.size(), 1);
-        QVERIFY(notice.at(0).at(0).toString().contains("can't confirm that files are saved"));
+        QVERIFY(notice.at(0).at(0).toString().contains("couldn't confirm that every file is saved"));
         QCOMPARE(flow->property("transferredCount").toInt(), 2);
         QVERIFY(!dialogOpen(h, "transferResults"));
     }

@@ -1032,6 +1032,8 @@ bool createNewFolder(const QString& path) {
 #endif
 }
 
+bool saveNamesIn(const QString& folder) { return syncFolder(folder) != Saved::No; }
+
 QString backupPathFor(const QString& targetPath) {
     // An existing ".~gb" may be the only copy of an earlier original (COPY-SAFETY-01 review N2): never reuse one.
     for (int attempt = 0; attempt < 9; ++attempt) {
@@ -1878,25 +1880,25 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         QString stopWhy;              // once set, nothing more runs, and this is the reason: an item couldn't be recorded, or a move can't be confirmed
         const QString notRecorded = QStringLiteral("NotRecorded: ") + mutation_journal::stoppedText();
         const QString cannotConfirm = QStringLiteral("CannotConfirm: this drive can't confirm that a file is saved, so nothing is moved to it. Source preserved.");
-        bool driveCannotTell = false; // it has no command to save a file, and a copy went there
+        bool unconfirmed = false; // something was copied, and nobody could say whether it is saved
         // One small notice for the whole batch, sent with the first copy that it is about.
-        auto notice = [&driveCannotTell, told = false]() mutable {
-            return driveCannotTell && !std::exchange(told, true) ? QStringLiteral("SavedUnconfirmed: copied, but this drive can't confirm that it is saved.") : QString();
+        auto notice = [&unconfirmed, told = false]() mutable {
+            return unconfirmed && !std::exchange(told, true) ? QStringLiteral("SavedUnconfirmed: copied, but it could not be confirmed that it is saved.") : QString();
         };
         // What the drive says about something new. A copy counts as finished when it reported no error; a move removes its original, so the
         // drive has to confirm it. When it never can, the rest isn't tried either: each file would be copied only to be removed again.
-        const auto isSaved = [&stopWhy, &driveCannotTell, &cannotConfirm, mode](copy_safety::Saved answer) {
-            const bool cannotTell = answer == copy_safety::Saved::CannotTell;
+        // When only this one couldn't be checked, the next one may be confirmed.
+        const auto isSaved = [&stopWhy, &unconfirmed, &cannotConfirm, mode](copy_safety::Saved answer) {
             if (mode == TransferMode::Move) {
-                if (cannotTell && stopWhy.isEmpty()) stopWhy = cannotConfirm;
+                if (answer == copy_safety::Saved::CannotTell && stopWhy.isEmpty()) stopWhy = cannotConfirm;
                 return answer == copy_safety::Saved::Yes;
             }
-            driveCannotTell |= cannotTell;
+            unconfirmed |= answer == copy_safety::Saved::CannotTell || answer == copy_safety::Saved::NotAsked;
             return answer != copy_safety::Saved::No;
         };
         const auto whyNotSaved = [&cannotConfirm](copy_safety::Saved answer) {
             return answer == copy_safety::Saved::CannotTell ? cannotConfirm
-                 : answer == copy_safety::Saved::NotAsked ? QStringLiteral("NotConfirmed: it could not be confirmed that the copy is saved. Source preserved.") : kNotSaved;
+                 : answer == copy_safety::Saved::NotAsked ? QStringLiteral("NotConfirmed: it could not be checked whether the copy is saved. Source preserved.") : kNotSaved;
         };
         const auto intentFor = [&](const QString& source, const QString& target, journal::Kind kind, const QString& partial) {
             journal::ItemIntent intent;
@@ -1958,7 +1960,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         const QString insideItself = QStringLiteral("InsideItself: a folder can't be copied or moved into itself.");
         std::vector<copy_safety::FileIdentity> entered; // the source folders on the way to the current item, outermost first
         std::optional<copy_safety::FileIdentity> createdRoot; // the folder the current top-level folder is copied into
-        qint64 flushEvery = copy_safety::firstFlushBytes; // how much of a large file is written between two flushes; follows the drive's speed
+        qint64 flushEvery = copy_safety::firstFlushBytes; // how much is written between two flushes; follows the drive's speed, from file to file
         constexpr qint64 ChunkSize = 64 * 1024;
         const auto buffer = std::make_unique<char[]>(ChunkSize); // not on the stack, which processItem's recursion shares
 
@@ -2296,6 +2298,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             qint64 bytesCopied = 0, bytesSaved = 0;
             QElapsedTimer sinceSaved;
             sinceSaved.start();
+            const auto measureFlush = [&] {
+                flushEvery = copy_safety::nextFlushBytes(bytesCopied - bytesSaved, sinceSaved.restart(), flushEvery);
+                bytesSaved = bytesCopied;
+            };
 
             while (!srcFile.atEnd()) {
                 if (state->cancelled.load()) {
@@ -2331,7 +2337,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }, Qt::QueuedConnection);
                 copy_safety::injectFault(copy_safety::FaultPoint::AfterChunk, writePath, bytesCopied);
                 // The system would take in a large file much faster than a slow drive writes it. The progress would then be ahead of the
-                // drive, and cancelling would wait for all of it. So it is flushed on the way, about twice a second.
+                // drive, and cancelling would wait for all of it. So it is flushed on the way.
                 if (bytesCopied - bytesSaved >= flushEvery && !srcFile.atEnd() && !state->cancelled.load()) {
                     const auto saved = copy_safety::injectFault(copy_safety::FaultPoint::Sync, writePath, bytesCopied) ? copy_safety::Saved::No : copy_safety::syncToDisk(*destFile);
                     if (!isSaved(saved)) {
@@ -2339,8 +2345,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         copyFailed = true;
                         break;
                     }
-                    flushEvery = copy_safety::nextFlushBytes(bytesCopied - bytesSaved, sinceSaved.restart(), flushEvery);
-                    bytesSaved = bytesCopied;
+                    measureFlush();
                 }
             }
 
@@ -2357,7 +2362,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             std::optional<copy_safety::Saved> contents;
             // Not once cancelled: the copy goes then, and a slow drive could take long.
             const auto saveContents = [&] {
-                if (!contents) contents = !complete || copy_safety::injectFault(copy_safety::FaultPoint::Sync, writePath, bytesCopied) ? copy_safety::Saved::No : copy_safety::syncToDisk(*destFile);
+                if (!contents) {
+                    contents = !complete || copy_safety::injectFault(copy_safety::FaultPoint::Sync, writePath, bytesCopied) ? copy_safety::Saved::No : copy_safety::syncToDisk(*destFile);
+                    measureFlush(); // many files are smaller than a step, and this is their only flush
+                }
                 return *contents;
             };
             // A complete copy that may be all that is left never stays under a temporary's name, which a later sweep would remove.
@@ -2599,7 +2607,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             plannedName.clear();
         }
 
-        recording.finish(state->cancelled.load() ? journal::State::Cancelled : journal::State::Completed);
+        recording.finish(state->cancelled.load() ? journal::State::Cancelled : journal::State::Completed, stopWhy); // files in a folder were recorded ahead
         state->sweepLater(targetFolders);
         state->active.store(false);
         state->paused.store(false);

@@ -201,12 +201,11 @@ Item {
         const index = list.toReveal
         if (index < 0 || index !== list.currentIndex) return
         list.forceLayout()
-        list.positionViewAtIndex(index, ListView.Contain)
         let first = index
         while (first > 0 && !reachable(entries[first - 1])) --first
         if (first === 1) first = 0
-        const head = list.itemAtIndex(first), row = list.currentItem
-        if (head && row && head.y < list.contentY && row.y + row.height - head.y <= list.height) list.contentY = head.y
+        if (first < index) list.positionViewAtIndex(first, ListView.Contain) // by index: after a long jump there is no item for it yet
+        list.positionViewAtIndex(index, ListView.Contain)
     }
     function revealButton(button) {
         const top = button.mapToItem(list.contentItem, 0, 0).y
@@ -222,9 +221,10 @@ Item {
             const rest = step > 0 ? row.y + row.height - list.contentY - list.height : list.contentY - row.y
             if (rest > 1) { list.toReveal = -1; list.contentY += step * Math.min(rest, list.closedHeight); return }
         }
-        const way = step < 0 ? -1 : 1
-        let at = Math.max(0, Math.min(entries.length - 1, list.currentIndex + step))
+        const way = step < 0 ? -1 : 1, to = Math.max(0, Math.min(entries.length - 1, list.currentIndex + step))
+        let at = to
         while (at >= 0 && at < entries.length && !reachable(entries[at])) at += way
+        if (!reachable(entries[at])) for (at = to; at >= 0 && at < entries.length && !reachable(entries[at]);) at -= way // a heading is at the very top
         if (reachable(entries[at])) choose(at, true)
     }
 
