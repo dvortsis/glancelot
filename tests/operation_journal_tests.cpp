@@ -376,6 +376,7 @@ private slots:
     void stillHeldIsBounded();
     void keptCopyCanBeSaved();
     void aSavedCopyThatIsNotConfirmedSaysSo();
+    void aSavedCopyInUseSaysSo();
     void aFilePutBackIsSettledOnceItIsSaved();
     void whatTheUserPutsBackIsSettledOnceItIsSaved();
     void aRecordIsOnTheDiskBeforeAnythingStarts();
@@ -2232,6 +2233,32 @@ void OperationJournalTests::aSavedCopyThatIsNotConfirmedSaysSo() {
     QCOMPARE(entriesIn(into), QStringList{"a.xmp"});
     QCOMPARE(bytesOf(saved), kOld);
     QCOMPARE(journal->keptCopies(id).size(), 1u);
+}
+// Another program has the copy open, so nobody can ask whether it is saved. The copy counts, and the message says so.
+void OperationJournalTests::aSavedCopyInUseSaysSo() {
+#ifndef Q_OS_WIN
+    QSKIP("a file in use can be asked about here");
+#else
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, false)};
+    const QString into = rig.file("saved"), saved = into + "/a.xmp";
+    QVERIFY(QDir().mkpath(into));
+    HANDLE open = INVALID_HANDLE_VALUE;
+    const auto closed = qScopeGuard([&] { if (open != INVALID_HANDLE_VALUE) CloseHandle(open); });
+    detail::setHookForTesting([&](Point point, const QString& path) {
+        if (point == Point::SyncFolder && QDir::cleanPath(path) == into && QFile::exists(saved) && open == INVALID_HANDLE_VALUE)
+            open = CreateFileW(cstest::nativeW(saved).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        return false;
+    });
+    const Status status = journal->saveCopy(id, 0, saved);
+    detail::setHookForTesting({});
+    QVERIFY(open != INVALID_HANDLE_VALUE);
+    QCOMPARE(status.code, Code::Ok);
+    QVERIFY2(status.detail.contains("couldn't confirm"), qPrintable(status.detail));
+    QCOMPARE(bytesOf(saved), kOld);
+    QCOMPARE(journal->keptCopies(id).size(), 1u);
+#endif
 }
 void OperationJournalTests::aFilePutBackIsSettledOnceItIsSaved() {
     Rig rig;
