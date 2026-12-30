@@ -9,6 +9,7 @@
 #include <QThread>
 #include <algorithm>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace glancelot::mutation_journal {
@@ -119,12 +120,20 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
     const auto counted = qScopeGuard([&] { if (patience && waited.isValid()) *patience = int((std::max<qint64>)(0, most - waited.elapsed())); });
     QString why;
     bool replaced = false, away = false;
+    bool again = true;                       // one more attempt, for a file that was closed before heldOpen() could ask
     for (;;) {
         why.clear();
         away = false;
         replaced = copy_safety::replaceFileAtomically(intent.partialPath, intent.target, &why, &away, intent.backupPath);
-        // The program that has it open may be saving it. So it is tried again only while it is the file that was sealed.
-        if (replaced || away || !heldOpen(intent.target) || !waits() || !isStill(intent.source)) break;
+        if (replaced || away) break;
+        if (heldOpen(intent.target) || heldOpen(intent.partialPath)) {
+            if (!waits()) break;
+            again = true;
+        } else if (!std::exchange(again, false)) {
+            break;
+        }
+        // Whoever had it open may have saved it. So it is tried again only while it is the file that was sealed.
+        if (!isStill(intent.source)) break;
     }
     if (error) *error = why;
     if (originalDisplaced) *originalDisplaced = away;

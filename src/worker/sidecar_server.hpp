@@ -131,6 +131,23 @@ inline QJsonObject resolveAll(const QJsonObject& request, Listing& listing) {
     return {{"photos", found}, {"caseSensitive", listing.caseSensitive}};
 }
 
+// What a document says. The engine knows whether it contradicts itself, but not about which mark. An edit of the label alone and one of
+// the rating alone show it: what still contradicts itself after one of them is about the other.
+inline QJsonObject saidBy(const QByteArray& document, const xmp::ReadResult& read) {
+    if (!read.conflicting) return protocol::fromRead(read, false, false);
+    const auto stays = [&document](const xmp::Edit& edit) {
+        const xmp::RewriteResult tried = xmp::rewrite(document, edit);
+        return tried.refusal != xmp::Refusal::None || xmp::read(tried.bytes).conflicting;
+    };
+    xmp::Edit label, rating;
+    label.label = QString();
+    rating.stars = read.marks.stars;
+    rating.flag = xmp::Flag::None;
+    const bool ratingInDoubt = stays(label), labelInDoubt = stays(rating);
+    const bool neither = !ratingInDoubt && !labelInDoubt; // then it can't tell
+    return protocol::fromRead(read, ratingInDoubt || neither, labelInDoubt || neither);
+}
+
 inline bool readLine(QByteArray& line) {
     line.clear();
     for (int c = 0; (c = std::getc(stdin)) != EOF;) {
@@ -168,7 +185,7 @@ inline int run() {
             if (!answer(resolveAll(request, listing), *id)) return 1;
         } else if (op == QLatin1String("read")) {
             const xmp::ReadResult read = xmp::read(document);
-            QJsonObject said = protocol::fromRead(read);
+            QJsonObject said = saidBy(document, read);
             said["refusal"] = xmp::refusalName(read.refusal);
             if (!answer(said, *id)) return 1;
         } else if (op == QLatin1String("rewrite")) {
@@ -181,7 +198,11 @@ inline int run() {
             const xmp::RewriteResult result = xmp::rewrite(document, *edit);
             const QByteArray body = result.refusal == xmp::Refusal::None && result.changed ? result.bytes : QByteArray();
             if (body.size() > protocol::kMaxBodyBytes) return 2;
-            QJsonObject said = result.refusal == xmp::Refusal::None ? protocol::fromRead(xmp::read(body.isEmpty() ? document : body)) : QJsonObject();
+            QJsonObject said;
+            if (result.refusal == xmp::Refusal::None) {
+                const QByteArray& now = body.isEmpty() ? document : body;
+                said = saidBy(now, xmp::read(now));
+            }
             said["refusal"] = xmp::refusalName(result.refusal);
             said["changed"] = result.changed;
             said["hadStars"] = hadStars;

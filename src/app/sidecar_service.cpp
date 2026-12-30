@@ -17,6 +17,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QProcess>
+#include <QSet>
 #include <QThread>
 #include <algorithm>
 #include <atomic>
@@ -392,22 +393,37 @@ std::optional<PhotoMarks> marksIn(const QJsonObject& answer) {
     said.hasStars = answer.value("hasStars").toBool();
     said.hasFlag = answer.value("hasFlag").toBool();
     said.hasLabel = answer.value("hasLabel").toBool();
-    said.conflicting = answer.value("conflicting").toBool();
+    said.starsInDoubt = said.flagInDoubt = answer.value("ratingInDoubt").toBool();
+    said.labelInDoubt = answer.value("labelInDoubt").toBool();
     return said;
 }
+// Empty when it can't be read now. An empty file may be in the middle of a save, so it doesn't count as "no marks".
+std::optional<PhotoMarks> saidBy(Session& session, const QString& sidecar) {
+    const auto content = isRemote(sidecar) || !QFileInfo(sidecar).isFile() ? std::nullopt : contentOf(sidecar);
+    if (!content || content->isEmpty()) return std::nullopt;
+    const auto answer = session.ask({{"op", "read"}, {"bytes", content->size()}}, *content, nullptr, session.options().deadlineMs);
+    return answer ? marksIn(*answer) : std::nullopt;
+}
+bool rejects(const PhotoMarks& m) { return m.marks.flag == xmp::Flag::Reject; }
+// Also the ones that a rejection hides.
+int starsOf(const PhotoMarks& m) { return m.marks.stars > 0 ? m.marks.stars : m.marks.starsBeforeReject; }
 // Whether two sidecars of one photo can't both be right. One that says nothing about a mark agrees with any.
-bool disagree(const PhotoMarks& a, const PhotoMarks& b) {
+bool starsDiffer(const PhotoMarks& a, const PhotoMarks& b) {
+    return a.hasStars && b.hasStars && starsOf(a) != starsOf(b) && !(rejects(a) && rejects(b));
+}
+bool flagsDiffer(const PhotoMarks& a, const PhotoMarks& b) {
     const auto rates = [](const PhotoMarks& m) { return m.hasStars || m.hasFlag; };
-    const auto rejects = [](const PhotoMarks& m) { return m.marks.flag == xmp::Flag::Reject; };
-    const auto stars = [](const PhotoMarks& m) { return m.marks.stars > 0 ? m.marks.stars : m.marks.starsBeforeReject; };
-    if (rates(a) && rates(b) && rejects(a) != rejects(b)) return true;  // one of them has only stars, perhaps
-    if (a.hasFlag && b.hasFlag && a.marks.flag != b.marks.flag) return true;
-    if (a.hasStars && b.hasStars && stars(a) != stars(b)) return true;
+    return (rates(a) && rates(b) && rejects(a) != rejects(b)) // one of them has only stars, perhaps
+        || (a.hasFlag && b.hasFlag && a.marks.flag != b.marks.flag);
+}
+bool labelsDiffer(const PhotoMarks& a, const PhotoMarks& b) {
     return a.hasLabel && b.hasLabel && (a.marks.label != b.marks.label || (a.marks.label == xmp::Label::Custom && a.marks.labelText != b.marks.labelText));
 }
 // Adds the photo's next sidecar. Its own IMG.CR2.xmp comes before the shared IMG.xmp.
 void add(PhotoMarks& photo, const PhotoMarks& from) {
-    photo.conflicting = photo.conflicting || from.conflicting || disagree(photo, from);
+    photo.starsInDoubt = photo.starsInDoubt || from.starsInDoubt || starsDiffer(photo, from);
+    photo.flagInDoubt = photo.flagInDoubt || from.flagInDoubt || flagsDiffer(photo, from);
+    photo.labelInDoubt = photo.labelInDoubt || from.labelInDoubt || labelsDiffer(photo, from);
     // Stars and flag belong together: a rejection hides the stars. The first sidecar that says anything about them counts.
     if (!photo.hasStars && !photo.hasFlag && (from.hasStars || from.hasFlag)) {
         photo.hasStars = from.hasStars;
@@ -440,12 +456,7 @@ std::vector<PhotoMarks> readMarks(Session& session, const QStringList& photos) {
         photo.known = found.code == Code::Written;
         for (const QString& path : found.existing) {
             auto said = read.constFind(path);
-            if (said == read.constEnd()) {
-                const auto content = isRemote(path) || !QFileInfo(path).isFile() ? std::nullopt : contentOf(path);
-                // An empty one may be in the middle of a save. No marks would be the wrong answer then.
-                const auto answer = content && !content->isEmpty() ? session.ask({{"op", "read"}, {"bytes", content->size()}}, *content, nullptr, session.options().deadlineMs) : std::nullopt;
-                said = read.insert(path, answer ? marksIn(*answer).value_or(PhotoMarks()) : PhotoMarks());
-            }
+            if (said == read.constEnd()) said = read.insert(path, saidBy(session, path).value_or(PhotoMarks()));
             photo.known = photo.known && said->known;
             if (!said->known) continue;
             photo.sidecars << path;
@@ -496,38 +507,49 @@ public:
         for (const QString& photo : photos) result_.photos.push_back({photo});
         own_.resize(result_.photos.size());
     }
-    WriteResult run() {
+    // Everything that can be written now. False when some sidecars may be in the middle of another program's save: finish() writes them,
+    // once ready() says so, and whoever calls has time for other work until then.
+    bool begin() {
         journal_ = mutation_journal::installed();
         if (!journal_) {
             result_.why = QStringLiteral("unavailable");
             for (PhotoResult& photo : result_.photos) photo.code = Code::Unrecorded;
-        } else {
-            findTargets();
-            std::vector<Item> batch;
-            qsizetype bytes = 0;
-            const auto run = [&](std::size_t target) {
-                if (session_.stop().stop_requested()) return settle(target, Code::Cancelled);
-                if (refused_) return settle(target, Code::Unrecorded);
-                if (auto item = prepare(target)) {
-                    bytes += item->bytes.size();
-                    batch.push_back(std::move(*item));
-                }
-                if (batch.size() < journal::kMaxIntentBatch && bytes < kBatchBytes) return;
-                commit(batch);
-                bytes = 0;
-            };
-            for (std::size_t i = 0; i < targets_.size(); ++i) run(i);
-            commit(batch);
-            if (!unfinished_.empty()) {             // all of them get one moment, however many there are
-                waited_ = true;
-                waitForSaves();
-                for (const std::size_t target : std::exchange(unfinished_, {})) run(target);
-                commit(batch);
-            }
-            // Without all outcomes the record stays open, and the next start finds out from the disk what happened.
-            if (record_ && !lost_)
-                record_->finish(refused_ ? journal::State::Failed : session_.stop().stop_requested() ? journal::State::Cancelled : journal::State::Completed);
+            return true;
         }
+        findTargets();
+        for (std::size_t i = 0; i < targets_.size(); ++i) take(i);
+        commit(batch_);
+        moment_.setRemainingTime(session_.options().momentMs); // for all of them together, however many there are
+        return unfinished_.empty() && dependent_.empty();
+    }
+    // Whether the empty sidecars have content again, or their moment is over.
+    bool ready() const {
+        return session_.stop().stop_requested() || moment_.hasExpired() || std::none_of(unfinished_.begin(), unfinished_.end(), [this](std::size_t target) {
+            const QFileInfo file(targets_[target].path);
+            return file.exists() && file.size() == 0;
+        });
+    }
+    // Whether one of these photos could have a sidecar that finish() still has to write. By name, so that another spelling of the
+    // folder isn't missed.
+    bool concerns(const QStringList& photos) const {
+        QSet<QString> names;
+        for (const auto* targets : {&unfinished_, &dependent_})
+            for (const std::size_t target : *targets) names.insert(QFileInfo(targets_[target].path).fileName().toCaseFolded());
+        return !names.isEmpty() && std::any_of(photos.begin(), photos.end(), [&names](const QString& photo) {
+            const QString name = QFileInfo(photo).fileName();
+            return names.contains(xmpName(name).toCaseFolded()) || names.contains(stemName(name).toCaseFolded());
+        });
+    }
+    // The rest, after waiting until it is ready(), and the result.
+    WriteResult finish() {
+        while (!ready() && pauseFor(int(std::clamp<qint64>(moment_.remainingTime(), 1, kPollMs)), session_.stop())) {}
+        waited_ = true;
+        for (const std::size_t target : std::exchange(unfinished_, {})) take(target);
+        for (const std::size_t target : std::exchange(dependent_, {})) take(target);
+        commit(batch_);
+        // Without all outcomes the record stays open, and the next start finds out from the disk what happened.
+        if (record_ && !lost_)
+            record_->finish(refused_ ? journal::State::Failed : session_.stop().stop_requested() ? journal::State::Cancelled : journal::State::Completed);
         for (std::size_t i = 0; i < result_.photos.size(); ++i) {
             PhotoResult& photo = result_.photos[i];
             PhotoMarks now;                         // what a read would say
@@ -542,7 +564,9 @@ public:
                 photo.hasStars = now.hasStars;
                 photo.hasFlag = now.hasFlag;
                 photo.hasLabel = now.hasLabel;
-                photo.conflicting = now.conflicting;
+                photo.starsInDoubt = now.starsInDoubt;
+                photo.flagInDoubt = now.flagInDoubt;
+                photo.labelInDoubt = now.labelInDoubt;
             }
             ++(photo.code == Code::Unchanged ? result_.unchanged : sidecar::landed(photo.code) ? result_.written : result_.failed);
             MetadataKeyCache::instance().invalidate(directory_scan::keyFor(photo.photo));
@@ -583,20 +607,26 @@ private:
             }
         });
     }
-    // What became of one sidecar, for every photo it describes.
+    // One sidecar: prepared, and written with its batch.
+    void take(std::size_t target) {
+        if (session_.stop().stop_requested()) return settle(target, Code::Cancelled);
+        if (refused_) return settle(target, Code::Unrecorded);
+        if (auto item = prepare(target)) {
+            bytes_ += item->bytes.size();
+            batch_.push_back(std::move(*item));
+        }
+        if (batch_.size() >= journal::kMaxIntentBatch || bytes_ >= kBatchBytes) commit(batch_);
+    }
+    // What became of one sidecar, for every photo it describes: the first failure, or what is most worth saying.
     void settle(std::size_t target, Code code, const QString& detail = {}, const QString& help = {}) {
+        const auto weight = [](Code one) { return one == Code::WrittenOverEdit ? 3 : one == Code::WrittenNotChecked ? 2 : one == Code::Written ? 1 : 0; };
         for (const int index : targets_[target].photos) {
             PhotoResult& photo = result_.photos[std::size_t(index)];
-            const bool more = sidecar::landed(code) ? photo.code == Code::Unchanged && code != Code::Unchanged : sidecar::landed(photo.code);
-            if (more || (code == Code::WrittenOverEdit && photo.code == Code::Written)) { photo.code = code; photo.detail = detail; photo.help = help; }
+            if (!sidecar::landed(photo.code) || (sidecar::landed(code) && weight(code) <= weight(photo.code))) continue;
+            photo.code = code;
+            photo.detail = detail;
+            photo.help = help;
         }
-    }
-    // Until the empty sidecars have content again, or the moment is over.
-    void waitForSaves() {
-        const QDeadlineTimer deadline(session_.options().momentMs);
-        const auto empty = [this](std::size_t target) { const QFileInfo file(targets_[target].path); return file.exists() && file.size() == 0; };
-        while (!deadline.hasExpired() && std::any_of(unfinished_.begin(), unfinished_.end(), empty))
-            if (!pauseFor(int(std::clamp<qint64>(deadline.remainingTime(), 1, kPollMs)), session_.stop())) return;
     }
 
     // Reads one sidecar and has it edited. Empty when there is nothing to write; the target is settled then.
@@ -629,11 +659,24 @@ private:
 
         QJsonObject request{{"op", "rewrite"}, {"bytes", document.size()}};
         protocol::putEdit(request, edit_);
-        const std::optional<int> inside = edit_.flag == xmp::Flag::Reject && !edit_.stars ? starsInside(target) : std::optional<int>(0);
-        if (inside.value_or(0) > 0) request["photoStars"] = *inside;
         Item item;
         item.target = index;
-        const auto answer = session_.ask(request, document, &item.bytes, session_.options().deadlineMs);
+        auto answer = session_.ask(request, document, &item.bytes, session_.options().deadlineMs);
+        // The rejection would say that there were no stars, and its end would hide the ones that the photo shows from elsewhere.
+        if (answer && edit_.flag == xmp::Flag::Reject && !edit_.stars && answer->value("changed").toBool() && !answer->value("hadStars").toBool()) {
+            const Shown shown = starsShown(index);
+            if (shown.stars == 0 && shown.sidecarUnknown) {
+                if (waited_) return none(Code::Unreadable, QStringLiteral("another sidecar"));
+                dependent_.push_back(index);
+                return std::nullopt;
+            }
+            if (shown.stars == 0 && shown.photoUnknown)
+                return none(Code::Unreadable, QStringLiteral("photo"), QCoreApplication::translate("Sidecar", "Glancelot can't read this photo now, so it can't tell which stars to keep. Check that its drive is connected and that the file is on this computer, then reject the photo again."));
+            if (shown.stars > 0) {
+                request["photoStars"] = shown.stars;
+                answer = session_.ask(request, document, &item.bytes, session_.options().deadlineMs);
+            }
+        }
         if (!answer) return none(session_.failure());
         const QString refusal = answer->value("refusal").toString();
         if (refusal.isEmpty()) return none(Code::WorkerFailed, answer->value("error").toString().left(64));
@@ -643,9 +686,6 @@ private:
         if (!said || changed == item.bytes.isEmpty()) return none(Code::WorkerFailed, QStringLiteral("an answer that makes no sense"));
         item.said = *said;
         if (!changed) { targets_[index].said = item.said; return none(Code::Unchanged); }
-        // The rejection would say that there were no stars, and its end would hide the ones inside the photo.
-        if (!inside && !answer->value("hadStars").toBool())
-            return none(Code::Unreadable, QStringLiteral("photo"), QCoreApplication::translate("Sidecar", "Glancelot can't read this photo now, so it can't tell which stars to keep. Check that its drive is connected and that the file is on this computer, then reject the photo again."));
 
         item.intent.kind = journal::Kind::SidecarWrite;
         if (before) {
@@ -660,15 +700,28 @@ private:
         item.intent.partialPath = copy_safety::temporaryPathFor(item.intent.target);
         return item;
     }
-    // The rating inside the first photo that has one. Empty when none has and one of them can't be read now.
-    std::optional<int> starsInside(const Target& target) const {
-        std::optional<int> none = 0;
-        for (const int photo : target.photos) {
-            const auto stars = starsIn(result_.photos[std::size_t(photo)].photo, session_.stop());
-            if (!stars) none.reset();
-            else if (*stars > 0) return stars;
+    // The stars that a photo of this sidecar shows now: of its first sidecar that has any, or the ones inside the photo. What this write
+    // did to its other sidecars by now changes nothing, because a rejection keeps their stars.
+    struct Shown { int stars{}; bool photoUnknown{}, sidecarUnknown{}; };
+    Shown starsShown(std::size_t target) {
+        Shown shown;
+        for (const bool first : {true, false}) {                    // the photos that show what this sidecar says come first
+            for (const int index : targets_[target].photos) {
+                const auto& own = own_[std::size_t(index)];
+                if ((own.front() == target) != first) continue;
+                PhotoMarks now;
+                const bool known = own.size() < 2 || std::all_of(own.begin(), own.end(), [&](std::size_t one) {
+                    const auto said = saidBy(session_, targets_[one].path);
+                    if (said) add(now, *said);
+                    return said.has_value();
+                });
+                if (!known) { shown.sidecarUnknown = true; continue; }
+                const auto stars = now.hasStars ? std::optional(starsOf(now)) : starsIn(result_.photos[std::size_t(index)].photo, session_.stop());
+                if (!stars) shown.photoUnknown = true;
+                else if (*stars > 0) return {*stars};
+            }
         }
-        return none;
+        return shown;
     }
 
     void refuse(const journal::Status& status, std::vector<Item>& batch) {
@@ -678,6 +731,7 @@ private:
         batch.clear();
     }
     void commit(std::vector<Item>& batch) {
+        bytes_ = 0;
         if (batch.empty()) return;
         if (!record_) {
             journal::OperationHeader header;
@@ -758,13 +812,19 @@ private:
         }
         made = false;                               // it has the sidecar's name now
         if (!why.isEmpty()) return fail(Code::Unconfirmed, journal::Outcome::Failed, why);
+        std::error_code error;
         // A file that is still held is another program's version only if it says something else. The original can be left there too, while
         // another program has it open; the journal remembers it.
         const bool held = exists && copy_safety::presenceOf(intent.backupPath) != copy_safety::Presence::Gone;
-        const auto theirs = held ? contentOf(intent.backupPath) : std::nullopt;
+        Code code = Code::Written;
+        if (held) {
+            const auto file = snapshotTarget(assets::detail::nativePath(intent.backupPath), error);
+            const auto content = contentOf(intent.backupPath);
+            if (content ? hashOf(*content) != item.readHash : file && qint64(file->bytes) != intent.source.bytes) code = Code::WrittenOverEdit;
+            else if (!content) code = Code::WrittenNotChecked;
+        }
         targets_[item.target].said = item.said;
-        settle(item.target, theirs && hashOf(*theirs) != item.readHash ? Code::WrittenOverEdit : Code::Written, held ? intent.backupPath : QString());
-        std::error_code error;
+        settle(item.target, code, held ? intent.backupPath : QString());
         const auto now = snapshotTarget(assets::detail::nativePath(intent.target), error);
         journal::ItemOutcome outcome;
         outcome.index = intent.index;
@@ -779,8 +839,12 @@ private:
     WriteResult result_;
     std::vector<std::vector<std::size_t>> own_;     // by photo: its targets, in its own order
     std::vector<Target> targets_;
-    std::vector<std::size_t> unfinished_;           // targets that another program may be saving; they come last
-    bool waited_{};                                 // and they have had their moment
+    std::vector<Item> batch_;                       // prepared, and not written yet
+    qsizetype bytes_{};                             // of new content in it
+    std::vector<std::size_t> unfinished_;           // targets that another program may be saving. finish() writes them
+    std::vector<std::size_t> dependent_;            // and those that need to know what such a one says
+    QDeadlineTimer moment_;                         // what they get
+    bool waited_{};                                 // and have had
     std::shared_ptr<mutation_journal::Journal> journal_;
     std::unique_ptr<mutation_journal::Record> record_;
     quint32 next_{};
@@ -807,6 +871,7 @@ struct Lane {
     std::mutex mutex;
     std::condition_variable wake;
     std::deque<Work> queue;
+    std::size_t works{}, photos{};                  // how much waits or runs
     std::unique_ptr<QThread> thread;
     QObject* receiver{};                            // null once the service is gone
     std::function<void(const WriteResult&)> written;
@@ -817,30 +882,74 @@ template <typename Call> void deliver(Lane& lane, Call call) {
     const std::lock_guard lock(lane.mutex);
     if (lane.receiver) QMetaObject::invokeMethod(lane.receiver, std::move(call), Qt::QueuedConnection);
 }
+struct Started {
+    std::size_t photos{};
+    std::unique_ptr<Session> session;
+    std::unique_ptr<WriteRun> run;
+};
 void serve(Lane& lane) {
     Worker worker(lane.options.program);
+    std::deque<Started> waiting;                    // writes that wait for another program's save, oldest first
+    const auto done = [&lane](std::size_t photos) {
+        const std::lock_guard lock(lane.mutex);
+        --lane.works;
+        lane.photos -= photos;
+    };
+    const auto finish = [&](Started one) {
+        auto result = one.run->finish();            // the record is closed before anyone hears of it
+        done(one.photos);
+        deliver(lane, [call = lane.written, result = std::move(result)] { call(result); });
+    };
+    // Finishes the oldest one that this is true of, if there is any.
+    const auto finishOne = [&](const auto& which) {
+        const auto found = std::find_if(waiting.begin(), waiting.end(), [&](const Started& one) { return which(*one.run); });
+        if (found == waiting.end()) return false;
+        Started one = std::move(*found);
+        waiting.erase(found);
+        finish(std::move(one));
+        return true;
+    };
     for (;;) {
-        Work work;
+        if (finishOne([](const WriteRun& run) { return run.ready(); })) continue;
+        QStringList next;
         {
             std::unique_lock lock(lane.mutex);
             const auto something = [&lane] { return lane.closing || !lane.queue.empty(); };
-            if (!lane.wake.wait_for(lock, std::chrono::milliseconds(lane.options.idleMs), something)) {
-                lock.unlock();
-                worker.quit();
-                lock.lock();
-                lane.wake.wait(lock, something);
+            const auto due = [&lane] { return !lane.queue.empty() && (lane.closing || !lane.queue.front().write || lane.queue.front().due <= Clock::now()); };
+            if (!waiting.empty()) {                 // until the next write, or the next look at the files
+                Clock::time_point until = Clock::now() + std::chrono::milliseconds(kPollMs);
+                if (!lane.queue.empty()) until = std::min(until, lane.queue.front().due);
+                if (!lane.wake.wait_until(lock, until, due)) continue;
+            } else {
+                if (!lane.wake.wait_for(lock, std::chrono::milliseconds(lane.options.idleMs), something)) {
+                    lock.unlock();
+                    worker.quit();
+                    lock.lock();
+                    lane.wake.wait(lock, something);
+                }
+                if (lane.queue.empty()) return;
+                if (lane.queue.front().write) lane.wake.wait_until(lock, lane.queue.front().due, [&lane] { return lane.closing; });
             }
-            if (lane.queue.empty()) return;
-            if (lane.queue.front().write) lane.wake.wait_until(lock, lane.queue.front().due, [&lane] { return lane.closing; });
+            next = lane.queue.front().photos;
+        }
+        // The same sidecar, so the older one goes first. Else its value would land over the newer one.
+        if (finishOne([&next](const WriteRun& run) { return run.concerns(next); })) continue;
+        Work work;
+        {
+            const std::lock_guard lock(lane.mutex); // the first one is still the same: only this thread takes any
             work = std::move(lane.queue.front());
             lane.queue.pop_front();
         }
-        Session session(worker, lane.options, *lane.replaced, lane.stop.get_token());
+        auto session = std::make_unique<Session>(worker, lane.options, *lane.replaced, lane.stop.get_token());
         if (work.write) {
-            auto result = WriteRun(session, work.id, work.photos, work.edit).run(); // the record is closed before anyone hears of it
-            deliver(lane, [call = lane.written, result = std::move(result)] { call(result); });
+            auto run = std::make_unique<WriteRun>(*session, work.id, work.photos, work.edit);
+            const bool whole = run->begin();
+            Started one{std::size_t(work.photos.size()), std::move(session), std::move(run)};
+            if (whole) finish(std::move(one));
+            else waiting.push_back(std::move(one));
         } else {
-            readAndAnswer(session, work.photos, [&](std::vector<PhotoMarks> marks) {
+            readAndAnswer(*session, work.photos, [&](std::vector<PhotoMarks> marks) {
+                done(std::size_t(work.photos.size()));
                 if (work.answer) work.answer->set_value(std::move(marks));
                 else deliver(lane, [call = lane.read, id = work.id, marks = std::move(marks)] { call(id, marks); });
             });
@@ -849,7 +958,11 @@ void serve(Lane& lane) {
 }
 // With the mutex held.
 bool push(const std::shared_ptr<Lane>& lane, Work work) {
-    if (lane->closing || lane->queue.size() >= std::size_t(SidecarService::kMaxQueued)) return false;
+    const std::size_t photos = std::size_t(work.photos.size());
+    const bool full = lane->works >= std::size_t(SidecarService::kMaxQueued) || (lane->works > 0 && lane->photos + photos > std::size_t(lane->options.maxQueuedPhotos));
+    if (lane->closing || full) return false;
+    ++lane->works;
+    lane->photos += photos;
     lane->queue.push_back(std::move(work));
     if (!lane->thread) {
         lane->thread.reset(QThread::create([lane] { serve(*lane); }));

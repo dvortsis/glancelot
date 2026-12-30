@@ -30,7 +30,8 @@ struct Record {
     virtual journal::Status seal([[maybe_unused]] quint32 index) { return {journal::Code::Unwritable, cannotSeal()}; }
     // The free function below, for this record. False, with nothing touched, unless seal(intent.index) returned Ok since the last
     // intents(), the item has no outcome yet, and `intent` names the same files as the recorded one. One seal allows one call.
-    // After a request of `stop` it waits for no other program any more. Together the items of a record wait five times patienceMs.
+    // After a request of `stop` it waits for no other program any more. Together the files that a record replaces wait five times
+    // patienceMs. A new file waits patienceMs of its own, also after that request.
     virtual bool replaceInPlace([[maybe_unused]] const journal::ItemIntent& intent, QString* error, bool* originalDisplaced,
                                 [[maybe_unused]] const std::stop_token& stop = {}) {
         if (originalDisplaced) *originalDisplaced = false;
@@ -132,10 +133,10 @@ inline bool isStill(const journal::TargetSnapshot& file) {
 // Without a backup name the target is a new file: when something has its name by now, this fails and nothing is replaced.
 // Record the item's outcome next, whatever this returns. True with a text in `error`: the new content is in place, but the drive reported
 // an error when it was told to save it. What was moved aside stays then. Don't record that as Done.
-// Another program, such as a virus scanner, may have a file open for a moment. This waits for it, `patience` milliseconds at most, which
-// it counts down (copy_safety::patienceMs without it), and only while the target is the file that was sealed. After success, a file at
-// the backup name is one that couldn't be removed: another program's version, or the original that is still in use. Its content tells
-// which.
+// Another program, such as a virus scanner, may have a file open for a moment. This waits for it, also for the new copy, `patience`
+// milliseconds at most, which it counts down (copy_safety::patienceMs without it), and only while the target is the file that was
+// sealed. After success, a file at the backup name is one that couldn't be removed: another program's version, or the original that is
+// still in use. Its content tells which.
 bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error = nullptr, bool* originalDisplaced = nullptr,
                     const std::stop_token& stop = {}, int* patience = nullptr);
 

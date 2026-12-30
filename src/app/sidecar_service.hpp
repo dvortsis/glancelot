@@ -27,14 +27,18 @@ enum class Code : std::uint8_t {
     BadPath,         // not a photo's full path, or one that ends in a dot or a space
     NotAFile,        // the sidecar is a link or a folder
     ReadOnly,        // the sidecar is write-protected
-    Unreadable,      // the folder or the sidecar can't be read, or the photo for a rejection that has to keep its stars (`help` is set)
+    Unreadable,      // the folder or a sidecar can't be read, or the photo for a rejection that has to keep its stars (`help` is set)
     Refused,         // the sidecar can't be edited safely; `detail` is xmp::refusalName
     Unrecorded,      // the journal can't record the change; WriteResult::why says more. Nothing was written
     WorkerFailed,    // the worker process ended, hung or answered nonsense. Nothing was written
     Failed,          // the disk refused. The sidecar is as it was, or `detail` says where it is
     Cancelled,
+    WrittenNotChecked, // written, but the file that was replaced is still there and can't be read, so nobody knows whether another
+                       // program saved it in the same moment. `detail` is that file
 };
-constexpr bool landed(Code code) { return code == Code::Written || code == Code::Unchanged || code == Code::WrittenOverEdit; }
+constexpr bool landed(Code code) {
+    return code == Code::Written || code == Code::Unchanged || code == Code::WrittenOverEdit || code == Code::WrittenNotChecked;
+}
 
 struct PhotoResult {
     QString photo;               // as it was passed
@@ -42,7 +46,8 @@ struct PhotoResult {
     QString detail{};            // for logs and tests, not for the user
     QStringList sidecars{};      // the files that have the new marks
     std::optional<xmp::Marks> marks{}; // what they say now, when `code` is landed(). The same as a PhotoMarks read after it
-    bool hasStars{}, hasFlag{}, hasLabel{}, conflicting{}; // about `marks`, as in PhotoMarks
+    bool hasStars{}, hasFlag{}, hasLabel{};                // about `marks`, as in PhotoMarks
+    bool starsInDoubt{}, flagInDoubt{}, labelInDoubt{};    // the same
     QString help{};              // for the user, translated: what helps when the code alone doesn't say it. Mostly empty
 };
 struct WriteResult {
@@ -57,7 +62,9 @@ struct PhotoMarks {
     QStringList sidecars{};
     xmp::Marks marks{};
     bool hasStars{}, hasFlag{}, hasLabel{}; // otherwise what is inside the photo still counts
-    bool conflicting{};          // a sidecar contradicts itself, or two of them disagree about stars, flag or label. `marks` has the first
+    // The photo's sidecars disagree about this mark, or one contradicts itself; `marks` has what the first one says. Two rejections
+    // agree, whatever stars they hide. What is inside the photo is never compared: a sidecar that says something else wins.
+    bool starsInDoubt{}, flagInDoubt{}, labelInDoubt{};
     // For a RatingOverlay: -1 for a rejected photo, 0 to 5, or empty.
     std::optional<std::int8_t> rating() const {
         if (hasFlag && marks.flag == xmp::Flag::Reject) return std::int8_t(-1);
@@ -72,6 +79,7 @@ struct Options {
     int idleMs{30000};           // how long an idle worker process stays
     int closeMs{5000};           // what queued writes get when the app closes
     int momentMs{2000};          // what the empty sidecars of one write get, all together, for the program that may be saving them
+    int maxQueuedPhotos{100000}; // in all writes that wait or run, and as many in reads. A single request is always taken
 };
 // Test-only: true makes the sync of that new sidecar fail, as a full disk does.
 using SyncFault = bool (*)(const QString& path);
@@ -89,21 +97,25 @@ xmp::Edit combined(xmp::Edit first, const xmp::Edit& then);
 // at once; finished() brings the marks as written, or a failure, and then the pending edit is gone and the old marks show again.
 //
 // An answer is never older than a write whose finished() came before it: what this app wrote while it was reading is read again.
+//
+// Writes run in the order of the calls. One with an empty sidecar, which another program may be saving, waits Options::momentMs for it,
+// and the later ones go on meanwhile, so its finished() can come after theirs. A later one for the same sidecar still waits for it.
 class SidecarService final : public QObject {
     Q_OBJECT
     // Whether a write is waiting or running. For closing: wait until it is false, or finishQueue().
     Q_PROPERTY(bool writesPending READ writesPending NOTIFY writesPendingChanged)
 public:
     static constexpr int kMaxPhotos = 50000;   // in one write
-    static constexpr int kMaxQueued = 4096;    // writes, and as many reads
+    static constexpr int kMaxQueued = 4096;    // writes that wait or run, and as many reads
     explicit SidecarService(QObject* parent = nullptr, sidecar::Options options = {});
     ~SidecarService() override;                // finishQueue()
 
     // One edit for all these photos: one operation in the journal and one finished(). Photos that share a sidecar, as RAW and JPEG do,
     // write it once. While the last write is still waiting, another one for the same photos joins it and gets the same id, so quick key
-    // presses become one write of the last value. 0, with nothing queued, for an edit or a list that makes no sense, a full queue, or
-    // an app that is closing.
-    // A rejection keeps the stars that are only inside the photo: the service reads them, and refuses the rejection if it can't.
+    // presses become one write of the last value. 0, with nothing queued, for an edit or a list that makes no sense, a full queue
+    // (kMaxQueued, Options::maxQueuedPhotos), or an app that is closing.
+    // A rejection keeps the stars that the photo shows, from another sidecar or from inside the photo: the service reads them, and
+    // refuses the rejection if it can't.
     quint64 write(const QStringList& photos, const xmp::Edit& edit);
     std::optional<xmp::Edit> pendingEdit(const QString& photo) const;
     bool writesPending() const;

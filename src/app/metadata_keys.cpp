@@ -755,7 +755,8 @@ bool loadMetaKeys(const std::vector<MetaFile>& files, MetaPass pass, std::stop_t
         if (!keys) {
             // Another pass may have read it during the wait.
             keys = cache.find(file.key, file.size, file.modified);
-            if (keys && keys->overlay && keys->overlay != generation) keys.reset();
+            if (keys && keys->overlay == generation) { done(file.key); continue; } // stored again, it could be older than an invalidation
+            if (keys && keys->overlay) keys.reset();
             if (!keys && remoteNow(file.path)) {
                 if (const auto kept = cache.find(file.key, file.size, file.modified, true)) cache.store(file.key, file.size, file.modified, *kept, since);
                 remote.insert(&file); done(file.key); continue;
