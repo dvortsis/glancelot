@@ -5,16 +5,16 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | | |
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b3`, PR 125 |
-| Exact base | `846db7cb`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
-| To see only this part | `git diff 846db7cb HEAD` |
+| Exact base | `9afd8d9d`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
+| To see only this part | `git diff 9afd8d9d HEAD` |
 | Reviewed before | `docs/verification/B2-SLIM-B3-REVIEW.md` on `claude/review-b2-slim-b3`: CHANGES REQUIRED. "Second round" below answers it |
 | State | See "Where this stands" |
 
-## Where this stands: paused on December 26, 2026
+## Where this stands on December 29, 2026
 
-- **The second round is built and tested on Linux,** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** the last round of PR 126 (built and tested on its own branch), and the test `aFolderWithADamagedNameCountsAsAway`.
+- **The second round is built and tested on Linux,** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 and 4 of PR 126 (round 3 was built and tested on its own branch, round 4 nowhere), and the test `aFolderWithADamagedNameCountsAsAway`.
 - **Never built or run on Windows.**
-- **Open runs:** none is waiting.
+- **Open runs:** none is waiting. Both test machines are off, so nothing has run since December 26.
 - **Next steps, in this order:** (1) build this head on Linux by itself and run `operation_journal`, `operation_journal_service`, `restart_report`, `copy_move`, `copy_safety`, `path_writes`, `mutation`; (2) the changes X1 to X16 and X4c (decision 11), one at a time; (3) the Windows run; (4) a review of the second round. PR 126 lands first.
 
 ## Second round
@@ -162,7 +162,7 @@ Two tests found faults in the first version of this part, and failed until they 
 
 ## Grant check
 
-`git diff --name-only 846db7cb HEAD`:
+`git diff --name-only 9afd8d9d HEAD`:
 
 ```
 cmake/OperationJournalTests.cmake
