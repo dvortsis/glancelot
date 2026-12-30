@@ -5,6 +5,7 @@
 #include <QBuffer>
 #include <QColorSpace>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QTemporaryDir>
 #include <QtEndian>
@@ -233,7 +234,7 @@ int fakeDecoder(const QByteArray& scenario) {
         if (wrong && scenario == "says nothing") return endless();
         if (what == "release" && scenario == "ends when nothing is read") return 0;
         QJsonObject answer{{"phase", "failed"}};
-        if (what == "open") {
+        if (what == "open" && scenario != "can't read the file") {
             answer = {{"phase", "opened"}, {"kind", "animation"}, {"count", kPictures}, {"size", 1}, {"changed", 1}};
         } else if (what == "release") {
             answer = {{"phase", "released"}};
@@ -349,7 +350,9 @@ private slots:
     void fileCanBeReplaced_data();
     void fileCanBeReplaced();
     void errorInTheMiddle();
+    void shorterWhileOpen();
     void errorWhileCounting();
+    void errorWhileCountingPages();
     void playsOnAfterAnError();
     void closingEndsTheProcess();
     void closingDuringAHang();
@@ -1218,6 +1221,23 @@ void AnimationStreamTests::errorInTheMiddle() {
     QVERIFY(file.failed());
 }
 
+// A read that gets only a part of what the file had is an error, too. At the end, it is right to get less than was asked for.
+void AnimationStreamTests::shorterWhileOpen() {
+    const QByteArray bytes = gif(18, kLargeCell / 4, true);
+    const QString path = write("shorter.gif", bytes);
+    const qsizetype half = bytes.size() / 2;
+    detail::AnimationFile file(path);
+    std::optional<detail::AnimationFile::Identity> identity;
+    QVERIFY(file.start(identity));
+    QVERIFY(file.seek(half));
+    QCOMPARE(file.read(2 * half), bytes.sliced(half));
+    QVERIFY(!file.failed());
+    QVERIFY(QFile::resize(path, half));
+    QVERIFY(file.seek(half - 1000));
+    QVERIFY(file.read(half).isEmpty());
+    QVERIFY(file.failed());
+}
+
 // The file is short for a moment, while the second picture is passed over in parts. The number is right all the same.
 void AnimationStreamTests::errorWhileCounting() {
     constexpr int count = 6;
@@ -1248,6 +1268,30 @@ void AnimationStreamTests::errorWhileCounting() {
     UNTIL(controller.frameCount() > 0);
     QCOMPARE(controller.frameCount(), count);
     UNTIL(shows(controller, 1));
+}
+
+// Fewer pages than the file has would be wrong for as long as it is open. So the decoder process says that it can't be read,
+// and it stays the photo that is shown.
+void AnimationStreamTests::errorWhileCountingPages() {
+    using detail::AnimationReader;
+    const auto restore = qScopeGuard([] { AnimationReader::beforeCount = nullptr; });
+    const QByteArray bytes = tiff(kPictures);
+    const QString path = write("short.tif", bytes);
+    const QJsonObject open{{"do", "open"}};
+    QCOMPARE(AnimationReader(path).answer(open).value("count").toInt(), kPictures);
+    bool cut = false;
+    AnimationReader::beforeCount = [&] { cut = QFile::resize(path, bytes.size() / 2); };
+    QCOMPARE(AnimationReader(path).answer(open).value("phase").toString(), QString("failed"));
+    QVERIFY(cut);
+
+    AnimationTestHooks::program = QCoreApplication::applicationFilePath();
+    AnimationTestHooks::arguments = {"--fake-decoder", "can't read the file"};
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(path, 1);
+    UNTIL(loaded.count() == 1);
+    QVERIFY(!controller.isActive() && controller.frameCount() == 0);
+    QCOMPARE(controller.problem(), QString("file"));
 }
 
 // The file is away for a moment. Playback stops, and then goes on with the next picture.

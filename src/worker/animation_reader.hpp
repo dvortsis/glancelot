@@ -15,6 +15,7 @@
 #include <QImageReader>
 #include <QJsonObject>
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -108,6 +109,7 @@ inline qint64 mostHeldFor(const QByteArray& first, qint64 fileSize) {
 // Any of them can be answered with failed: the file can't be read, or isn't the same one any more.
 class AnimationReader {
 public:
+    static inline std::function<void()> beforeCount; // for tests: the file is open, and its pictures are counted next
     explicit AnimationReader(QString path) : m_path(std::move(path)) {}
 
     QJsonObject answer(const QJsonObject& request) {
@@ -158,6 +160,7 @@ private:
             several = selectFormat(reading->reader, reading->file);
             if (again && !several) return failed();
             if (several && !again) {
+                if (beforeCount) beforeCount();
                 if (reading->reader.format() == "gif") { // the whole number comes later
                     while (!m_gif.done() && m_gif.count() < 2) m_gif.step(reading->file, 2);
                     several = m_gif.count() > 1;
@@ -166,7 +169,7 @@ private:
                     several = count > 1;
                 }
             }
-            if (reading->file.failed()) return failed();
+            if (reading->file.failed()) return failed(); // also because the number can be too small then
         }
         if (!several) return {{"phase", "opened"}, {"kind", "still"}};
         const bool pages = hasPages(reading->reader);
