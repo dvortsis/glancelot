@@ -1,8 +1,8 @@
 # B2-SLIM-B3 (b1) review, second round: the file dialogs
 
-**Verdict: CHANGES REQUIRED**
+**Verdict for head `23853b44`: APPROVED, by reading.** See "Follow-up" at the end. The verdict for head `49897d5d` was CHANGES REQUIRED, and the text up to there is about that head.
 
-Only tests block: one test program doesn't compile, and two cases, in two programs, call a function that has another number of arguments now. The fixes are one line each. No blocking fault was found in the product code.
+Only tests blocked: one test program doesn't compile, and two cases, in two programs, call a function that has another number of arguments now. The fixes are one line each. No blocking fault was found in the product code.
 
 | | |
 | --- | --- |
@@ -95,3 +95,35 @@ Everything that needs a build: the compiler, all tests, the sizes at 540x360, Wi
 ## To approve
 
 1 and 2, then a build and a Linux run of `operation_journal_ui`, `operation_journal_service`, `lasting_notice_ui`, `asset_group_ui`, `b1_followup_ui` and `dialog_frame_ui`. 3 is small and belongs in the same round. The others can follow, or be declined in the handoff.
+
+## Follow-up, head `23853b44`
+
+**Verdict: APPROVED, by reading.** Nothing blocks. Nothing was built or run here either.
+
+Reviewed: `git diff 49897d5d d3d8c89a`. The merge of PR 125 after it (`07b037ba`) has no resolution by hand, and `23853b44` changes only the handoff.
+
+| Point | Now | Where, and the test |
+| --- | --- | --- |
+| 1. The helper `invoke` | Closed | `operation_journal_ui_tests.cpp`: it has the default, and calls without an argument |
+| 2. Two calls with too few arguments | Closed | `executeRename` gets `true`, `tellLater` all three. The script finds no other such call |
+| 3. Cancel while files are counted | Closed | `copy_move_service.cpp:2042` ends the batch as a cancelled one; `cancelWhileCountingIsAnAnswerToo` |
+| 4. The keyboard behind the question | Closed for all four places | `focusIn` in `RenameFlow.qml`, `focusWaits` in `DeleteFlow.qml`; `theQuestionKeepsTheFocus` |
+| 5. The notice was spoken twice | Closed | `saySoon` in `RenameFlow.qml`; `theNoticeIsSpokenOnce` |
+| 6. A paste that is being checked | Closed | `stillChecking` and `onActiveChanged` in `TransferFlow.qml`; `closingWaitsForAPasteThatIsBeingChecked` |
+| 7. The emptied paste dialog | Closed | `stopAndClose` in `TransferFlow.qml`; `stopAndCloseLeavesAnOpenDialogAlone` |
+| 8. The question grows | Closed | `sayNew` in `TransferFlow.qml`; `nothingOpensOverTheQuestion` |
+
+The finding that was sent to the lead is closed too.
+
+**The two behaviours that go further:**
+
+- **A cut stays cut for every paste that was cancelled before its first item.** Right in every case that was followed. A file that was stopped or a folder that was moved in part leaves a row in the results, so the cut is spent then, as before. A newer cut or copy isn't replaced.
+- **The question turns into the one about a copy or move.** No message is lost and the window can always be closed. While the paste is checked there is "Close anyway". After the change there is "Stop and close", and "Close anyway" if stopping takes 5 s. The change counts as new buttons, so the rest of a double-click doesn't stop anything. A move that has to ask first is marked as waiting before the question goes, so the window stays and asks. When the copy ends by itself, the window stays, as it does after any copy.
+
+**One rare case is left; nothing has to be done about it.** A paste dialog says that it is still checking, a trash batch runs, "Stop and close" is pressed, and the window stays because the trash failed. If the check ends only after that and there is nothing to ask, the paste then runs. It was asked for, and the dialog with Cancel is on screen until then.
+
+**Calls and QML:** no error found. The catalog has every string of the flows once, with the two new ones, and none is unused. The new tests hold the copy on its worker, not on the thread of the UI, have no fixed sleep, wait up to 10 s, and use only their own folders. By reading, each can fail.
+
+**Not mechanical:** 3 and 6 change how a batch ends and what the closing question does. AGENTS.md asks for a new reviewer for such a fix. That look can be limited to `copy_move_service.cpp:2042-2046` and, in `TransferFlow.qml`, `stillChecking`, `offerAgain`, `stopAndClose`, `onActiveChanged`, `onTransferPlanReady` and `onBatchFinished`.
+
+**Unverified:** the compiler, all tests, Windows, the pictures and a real screen reader. The build, the Linux run of the six programs above, `copy_move` and `restart_report`, and the changes Y53 to Y62 of the handoff are still to come. The only conflict with `main` is in `docs/WORK-QUEUE.yaml`.
