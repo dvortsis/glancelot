@@ -1,6 +1,7 @@
 // C2A: which photo a mark goes to, what shows meanwhile, and what comes next (META-05). The real sidecar service, journal and decoder,
 // on generated files inside a QTemporaryDir; the viewer is a stand-in that shows a picture only when the test says so.
 #include <QtTest>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <atomic>
@@ -220,6 +221,7 @@ private slots:
         QTest::newRow("changed meanwhile") << "changed" << "Another program changed the sidecar file" << 1;
         QTest::newRow("refused by the drive") << "failed" << "The drive refused it" << 4;
         QTest::newRow("sidecar is write-protected") << "read-only" << "The sidecar file is write-protected" << 4;
+        QTest::newRow("folder is write-protected") << "read-only folder" << "wasn't saved" << 4;
         QTest::newRow("photo gone") << "gone" << "isn't there any more" << 4;
     }
     void aFailedMarkIsTakenBack() {
@@ -240,6 +242,12 @@ private slots:
         if (what == "read-only") {
             QVERIFY(QFile::setPermissions(sidecar, QFile::ReadOwner | QFile::ReadUser));
             if (QFileInfo(sidecar).isWritable()) QSKIP("this account can write a read-only file");
+        }
+        const auto open = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadUser | QFile::WriteUser | QFile::ExeUser;
+        const auto unlock = qScopeGuard([&] { QFile::setPermissions(rig.media(), open); }); // or the temporary folder stays
+        if (what == "read-only folder") {
+            QVERIFY(QFile::setPermissions(rig.media(), QFile::ReadOwner | QFile::ExeOwner | QFile::ReadUser | QFile::ExeUser));
+            if (writeBytes(rig.file("probe"), "x")) QSKIP("this account or system can write to a read-only folder");
         }
         if (what == "gone") QVERIFY(QFile::remove(photo));
         QVERIFY(rig.culling->markShown("rate-2"));

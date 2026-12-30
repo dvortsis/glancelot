@@ -1,0 +1,365 @@
+// C2A: rating and sorting through the shipped Main.qml (META-05): the keys on the canvas and in the grid, the culling bar, and what the
+// grid's tiles show. The real sidecar service, journal and decoder, on generated photos. One window for all cases.
+#include "operation_journal_internal.hpp"   // first: it brings the journal's header and, on Windows, windows.h without min and max
+#include "ui_test_support.hpp"
+#include "culling_controller.hpp"
+#include "directory_scan.hpp"
+#include "metadata_keys.hpp"
+#include "mutation_journal.hpp"
+#include "sidecar_service.hpp"
+#include <QAccessible>
+#include <QSignalSpy>
+#include <map>
+#include <memory>
+#include <optional>
+
+using namespace glancelot;
+namespace {
+constexpr int kWait = 15000;
+const QSize kLarge(1180, 780), kSmall(540, 360), kPhoto(480, 320);
+
+QByteArray contentOf(const QString& path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); }
+bool writeAll(const QString& path, const QByteArray& bytes) { QFile f(path); return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(); }
+QRectF place(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
+QQuickItem* within(QQuickItem* parent, const QString& name) {
+    for (auto* child : parent->childItems()) { if (child->objectName() == name) return child; if (auto* found = within(child, name)) return found; }
+    return nullptr;
+}
+QString spoken(QObject* item) { auto* face = QAccessible::queryAccessibleInterface(item); return face ? face->text(QAccessible::Name) : QString(); }
+// Photos whose bytes must be the same at the end.
+struct Photos : Media {
+    std::map<QString, QByteArray> bytes;
+    explicit Photos(int photos) : Media(photos, kPhoto) { for (int i = 0; i < photos; ++i) bytes[path(i)] = contentOf(path(i)); }
+    bool untouched() const { return std::all_of(bytes.begin(), bytes.end(), [](const auto& photo) { return contentOf(photo.first) == photo.second; }); }
+};
+}
+
+class CullingUiTests : public QObject {
+    Q_OBJECT
+    QTemporaryDir profile;
+    std::shared_ptr<OperationJournal> journal;
+    std::unique_ptr<Harness> h;
+    CullingController* culling{};
+
+    QString journalDir() const { return profile.filePath("journal"); }
+    void installJournal() { mutation_journal::install(mutation_journal::adapt(journal, journalDir())); }
+    QString shownPath() const { return culling->shown().value("path").toString(); }
+    int shownStars() const { return culling->shown().value("rating", -100).toInt(); }
+    QVariant marks(const QString& path, const char* what) const { return culling->marksOf(path).value(what); }
+    bool isWritten(const QString& path) const { return !h->viewer.sidecarService()->pendingEdit(path).has_value(); }
+    // What the file says, past everything the window knows.
+    int inFile(const QString& path) const {
+        const auto said = h->viewer.sidecarService()->reader()({path}, {});
+        return said.size() == 1 && said.front().known ? int(said.front().rating().value_or(-100)) : -100;
+    }
+    bool openPhotos(const Media& media, int at = 0) {
+        h->viewer.open(media.path(at));
+        if (!QTest::qWaitFor([&] { return h->viewer.imageReady() && h->viewer.fileCount() == media.count && shownPath() == media.path(at); }, kWait)) return false;
+        focusCanvas(*h);
+        return QTest::qWaitFor([&] { return h->canvas()->hasActiveFocus() && !flag(*h, "gridScope"); }, kWait);
+    }
+    bool openGrid(const Media& media, int rows) {
+        if (!openPhotos(media)) return false;
+        h->viewer.trigger("grid");
+        auto* grid = h->window->findChild<QQuickItem*>("photoGridView");
+        return grid && QTest::qWaitFor([&] {
+            return flag(*h, "gridScope") && grid->hasActiveFocus() && grid->property("count").toInt() == rows && !h->fileGrid.loading() && !h->viewer.navigating()
+                && h->fileGrid.pathAt(h->fileGrid.cursorRow()) == media.path(0);
+        }, kWait);
+    }
+    QQuickItem* tile(const QString& path) const {
+        for (auto* cell : namedAll(h->window, "photoGridCell")) if (cell->isVisible() && cell->property("path").toString() == path) return cell;
+        return nullptr;
+    }
+    bool showsOnTile(const QString& path, const char* part) const { auto* cell = tile(path); auto* item = cell ? within(cell, part) : nullptr; return item && item->isVisible(); }
+    int tileStars(const QString& path) const { auto* cell = tile(path); auto* badge = cell ? within(cell, "gridRatingBadge") : nullptr; return badge && badge->isVisible() ? badge->property("rating").toInt() : 0; }
+    QQuickItem* part(const char* name) const { return named(h->window, QString::fromLatin1(name)); }
+    QString canvasNotice() const { return h->object("deleteFlow")->property("noticeText").toString(); }
+    QString gridNotice() const { return h->object("photoGrid")->property("noticeText").toString(); }
+    void click(const char* name) const { QTest::mouseClick(h->window, Qt::LeftButton, Qt::NoModifier, sceneCenter(part(name))); }
+    void press(int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) const { QTest::keyClick(h->window, Qt::Key(key), modifiers); }
+private slots:
+    void initTestCase() {
+        QVERIFY(profile.isValid());
+        qputenv("GLANCELOT_CONFIG_DIR", profile.filePath("config").toUtf8()); QVERIFY(QDir().mkpath(profile.filePath("config")));
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        for (const char* face : {"Geist-Light", "Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"})
+            QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/geist/%1.ttf").arg(QLatin1String(face)));
+        qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
+        QAccessible::setActive(true);
+        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|PhotoGrid.qml"));
+        journal = OperationJournal::open(journalDir(), nullptr); QVERIFY(journal);
+        installJournal();
+        h = std::make_unique<Harness>(); QVERIFY(h->window);
+        culling = qobject_cast<CullingController*>(h->viewer.culling()); QVERIFY(culling);
+        h->viewer.setFilmstripVisible(false);
+        h->window->resize(kLarge); h->window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(h->window)); QVERIFY(activate(*h));
+        for (const char* key : {"0", "1", "2", "3", "4", "5", "6", "9", "N", "P", "U", "X", "Ctrl+1"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
+    }
+    void init() {
+        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|PhotoGrid.qml"));
+        if (flag(*h, "gridMode")) h->viewer.trigger("grid");
+        h->window->setProperty("focusMode", false);
+        h->viewer.setTextScale(1); h->viewer.setLargeTargets(false); h->viewer.setHighContrast(false);
+        culling->setAdvance(false);
+        h->object("deleteFlow")->setProperty("noticeText", ""); h->object("photoGrid")->setProperty("noticeText", "");
+        h->window->resize(kLarge);
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "gridMode") && h->window->size() == kLarge, kWait);
+    }
+    void cleanupTestCase() { h.reset(); mutation_journal::install(nullptr); journal.reset(); setRatingOverlay({}); qunsetenv("GLANCELOT_CONFIG_DIR"); }
+
+    void aKeyOnTheCanvasMarksThePhoto() {
+        Photos media(3); QVERIFY(openPhotos(media));
+        const auto before = journal->list().size();
+        const qreal zoom = h->canvas()->zoom();
+        press(Qt::Key_4);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 4, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(part("cullingBar")->isVisible(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(isWritten(media.path(0)), kWait);
+        QCOMPARE(inFile(media.path(0)), 4); QCOMPARE(shownStars(), 4);
+        QCOMPARE(journal->list().size(), before + 1);
+        QCOMPARE(h->viewer.filePath(), media.path(0)); // keyboard advance is off
+        press(Qt::Key_X);
+        QTRY_VERIFY_WITH_TIMEOUT(culling->shown().value("rejected").toBool(), kWait);
+        press(Qt::Key_U);
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->shown().value("rejected").toBool(), kWait);
+        press(Qt::Key_1);                              // a star, and no longer actual size
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 1, kWait); QCOMPARE(h->canvas()->zoom(), zoom);
+        press(Qt::Key_1, Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(h->canvas()->fitMode(), QString("actual"), kWait); QCOMPARE(shownStars(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(isWritten(media.path(0)), kWait);
+        QVERIFY(media.untouched());
+    }
+    // With keyboard advance, each mark is on the photo that was on the canvas when its key was pressed.
+    void twentyQuickKeys_data() { QTest::addColumn<bool>("waits"); QTest::newRow("each when its photo shows") << true; QTest::newRow("without looking") << false; }
+    void twentyQuickKeys() {
+        QFETCH(bool, waits);
+        Photos media(20); QVERIFY(openPhotos(media));
+        culling->setAdvance(true);
+        std::map<QString, int> pressed;                // the last key of each photo
+        bool wrong = false;
+        QObject scope;                                 // a mark goes to the photo on the canvas at that moment, before the next one opens
+        connect(culling, &CullingController::marked, &scope, [&](const QString& text, const QString& photo, int) { wrong = wrong || photo != shownPath(); pressed[photo] = text.left(1).toInt(); });
+        for (int i = 0; i < 20; ++i) {
+            const int stars = 1 + i % 5;
+            if (!waits) { press(Qt::Key_0 + stars); continue; }
+            QTRY_VERIFY_WITH_TIMEOUT(!shownPath().isEmpty() && !pressed.contains(shownPath()), kWait);
+            const QString photo = shownPath();
+            press(Qt::Key_0 + stars);
+            QTRY_VERIFY_WITH_TIMEOUT(pressed.contains(photo), kWait);
+            QCOMPARE(pressed.at(photo), stars); QCOMPARE(pressed.size(), std::size_t(i + 1));
+        }
+        QVERIFY(!pressed.empty()); QVERIFY(!wrong);
+        for (const auto& [photo, stars] : pressed) QTRY_VERIFY2_WITH_TIMEOUT(isWritten(photo), qPrintable(photo), kWait);
+        for (int i = 0; i < 20; ++i) {
+            const auto mine = pressed.find(media.path(i));
+            QCOMPARE(inFile(media.path(i)), mine == pressed.end() ? -100 : mine->second);
+        }
+        QVERIFY(media.untouched());
+    }
+    // The tile changes at once, and no write lists the folder again.
+    void theGridShowsAMarkWithoutANewListing() {
+        Photos media(6); QVERIFY(openGrid(media, 6));
+        QSignalSpy reset(&h->fileGrid, &QAbstractItemModel::modelReset), inserted(&h->fileGrid, &QAbstractItemModel::rowsInserted), removed(&h->fileGrid, &QAbstractItemModel::rowsRemoved), stale(&h->viewer, &ViewerController::filesInvalidated);
+        press(Qt::Key_3);
+        QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(0)), 3, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(isWritten(media.path(0)), kWait);
+        const auto role = [&](int photo) { return h->fileGrid.data(h->fileGrid.index(h->fileGrid.rowOf(media.path(photo))), DirectoryEntryModel::RatingRole).toInt(); };
+        QTRY_COMPARE_WITH_TIMEOUT(role(0), 3, kWait);  // the row itself has it too, for sorting and filters
+        // Another program's sidecar comes in the same way. When it shows, the watcher has seen our own writes as well.
+        QVERIFY(writeAll(media.dir.filePath("p2.xmp"), contentOf(QStringLiteral(GLANCELOT_XMP_SAMPLES "/lightroom-attributes-handwritten.xmp"))));
+        QTRY_COMPARE_WITH_TIMEOUT(tileStars(media.path(1)), 4, kWait);
+        QCOMPARE(reset.size() + inserted.size() + removed.size() + stale.size(), 0);
+        QVERIFY(media.untouched());
+    }
+    void theGridMarksItsSelection() {
+        Photos media(6); QVERIFY(openGrid(media, 6));
+        press(Qt::Key_Right, Qt::ShiftModifier); press(Qt::Key_Right, Qt::ShiftModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.selectedCount(), 3, kWait);
+        const QStringList chosen = h->fileGrid.selectedPaths();
+        press(Qt::Key_P);
+        for (const QString& photo : chosen) QTRY_VERIFY_WITH_TIMEOUT(showsOnTile(photo, "gridPick"), kWait);
+        QVERIFY2(gridNotice().contains("3 photos"), qPrintable(gridNotice()));
+        press(Qt::Key_6);
+        for (const QString& photo : chosen) {
+            QTRY_VERIFY_WITH_TIMEOUT(showsOnTile(photo, "gridLabel"), kWait);
+            QCOMPARE(within(tile(photo), "labelInitial")->property("text").toString(), QString("R")); // never the colour alone
+            QVERIFY2(spoken(tile(photo)).contains("Picked, Red label"), qPrintable(spoken(tile(photo))));
+            // Bottom right of the tile, and inside it.
+            const QRectF cell = place(tile(photo)), mark = place(within(tile(photo), "gridMarks"));
+            QVERIFY(cell.contains(mark)); QVERIFY(mark.center().x() > cell.center().x());
+        }
+        for (int i = 0; i < media.count; ++i) if (!chosen.contains(media.path(i))) QVERIFY(!marks(media.path(i), "picked").toBool());
+        QCOMPARE(h->fileGrid.selectedCount(), 3);
+        press(Qt::Key_6); press(Qt::Key_U);
+        for (const QString& photo : chosen) QTRY_VERIFY_WITH_TIMEOUT(!showsOnTile(photo, "gridMarks"), kWait);
+        for (const QString& photo : chosen) QTRY_VERIFY_WITH_TIMEOUT(isWritten(photo), kWait);
+        QVERIFY(media.untouched());
+    }
+    void advanceInTheGridMovesTheCursor() {
+        Photos media(4); QVERIFY(openGrid(media, 4));
+        culling->setAdvance(true);
+        const QString first = h->fileGrid.pathAt(h->fileGrid.cursorRow()); const int row = h->fileGrid.cursorRow();
+        press(Qt::Key_5);
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.cursorRow(), row + 1, kWait);
+        QCOMPARE(marks(first, "rating").toInt(), 5);
+        press(Qt::Key_2);
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.cursorRow(), row + 2, kWait);
+        QCOMPARE(marks(first, "rating").toInt(), 5); QCOMPARE(marks(h->fileGrid.pathAt(row + 1), "rating").toInt(), 2);
+        press(Qt::Key_0);                              // taking a mark away doesn't go on
+        QCOMPARE(h->fileGrid.cursorRow(), row + 2);
+    }
+    // A rating key marks only while no name is being typed and the cursor is on a photo.
+    void typingANameStaysTyping() {
+        Photos media(3); QVERIFY(QDir(media.dir.path()).mkdir("2 folder")); QVERIFY(openGrid(media, 4));
+        const auto typed = [&] { return h->object("photoGrid")->property("searchQuery").toString(); };
+        QSignalSpy marked(culling, &CullingController::marked);
+        press(Qt::Key_2);
+        QTRY_COMPARE_WITH_TIMEOUT(marked.size(), 1, kWait); QCOMPARE(typed(), QString());
+        press(Qt::Key_H);
+        QTRY_COMPARE_WITH_TIMEOUT(typed(), QString("h"), kWait);
+        press(Qt::Key_2);
+        QTRY_COMPARE_WITH_TIMEOUT(typed(), QString("h2"), kWait);
+        press(Qt::Key_Escape);
+        QTRY_COMPARE_WITH_TIMEOUT(typed(), QString(), kWait);
+        QMetaObject::invokeMethod(h->object("photoGrid"), "select", Q_ARG(QVariant, h->fileGrid.rowOf(media.dir.filePath("2 folder"))), Q_ARG(QVariant, QVariant()));
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.kindAt(h->fileGrid.cursorRow()), QString("folder"), kWait);
+        press(Qt::Key_2);
+        QTRY_COMPARE_WITH_TIMEOUT(typed(), QString("2"), kWait);
+        QCOMPARE(marked.size(), 1);
+        press(Qt::Key_Escape);
+    }
+    void theNextUnreviewed() {
+        Photos media(4); QVERIFY(openPhotos(media));
+        QVERIFY(culling->mark("flag-reject", {media.path(1)}));
+        press(Qt::Key_N);
+        QTRY_COMPARE_WITH_TIMEOUT(shownPath(), media.path(2), kWait);
+        QVERIFY(culling->mark("rate-1", {media.path(2), media.path(3)}));
+        QTRY_VERIFY_WITH_TIMEOUT(culling->progressKnown() && !culling->counting(), kWait);
+        auto* progress = part("cullingProgress"); QVERIFY(progress);
+        QTRY_COMPARE_WITH_TIMEOUT(progress->property("text").toString(), QString("3 of 4 reviewed"), kWait);
+        press(Qt::Key_N);
+        QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().contains("before it: 1"), kWait);
+        QCOMPARE(h->viewer.filePath(), media.path(2));
+        h->viewer.trigger("grid");                     // from the grid, the cursor goes there
+        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridScope") && !h->fileGrid.loading() && h->fileGrid.count() == 4 && h->fileGrid.cursorRow() >= 0, kWait);
+        QVERIFY(culling->mark("rate-0", {media.path(3)}));
+        press(Qt::Key_N);
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.pathAt(h->fileGrid.cursorRow()), media.path(3), kWait);
+        QVERIFY(flag(*h, "gridMode"));
+    }
+    void theBarWorksWithThePointer() {
+        Photos media(3); QVERIFY(openPhotos(media));
+        press(Qt::Key_U);                              // any key brings the window's controls
+        QTRY_VERIFY_WITH_TIMEOUT(part("cullingBar")->isVisible(), kWait);
+        QCOMPARE(spoken(part("cullingStar3")), QString("Rate 3 stars")); QCOMPARE(spoken(part("cullingBar")), QString("Rating and sorting"));
+        click("cullingStar3");
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 3, kWait);
+        QCOMPARE(spoken(part("cullingStar3")), QString("Remove the stars"));
+        QVERIFY(part("cullingStar1")->property("solid").toBool() && !part("cullingStar4")->property("solid").toBool());
+        click("cullingStar3");
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 0, kWait);
+        click("cullingPick");
+        QTRY_VERIFY_WITH_TIMEOUT(culling->shown().value("picked").toBool() && part("cullingPick")->property("selected").toBool(), kWait);
+        click("cullingReject");
+        QTRY_VERIFY_WITH_TIMEOUT(culling->shown().value("rejected").toBool() && !part("cullingPick")->property("selected").toBool(), kWait);
+        click("cullingReject");
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->shown().value("rejected").toBool(), kWait);
+        click("cullingLabel-green");
+        QTRY_COMPARE_WITH_TIMEOUT(culling->shown().value("labelId").toString(), QString("green"), kWait);
+        click("cullingLabel-green");
+        QTRY_COMPARE_WITH_TIMEOUT(culling->shown().value("labelId").toString(), QString(), kWait);
+        QVERIFY(h->canvas()->hasActiveFocus());        // the keys stay with the photo
+        click("cullingAdvanceButton");
+        QTRY_VERIFY_WITH_TIMEOUT(culling->advance(), kWait);
+        click("cullingStar2");
+        QTRY_COMPARE_WITH_TIMEOUT(shownPath(), media.path(1), kWait);
+        QCOMPARE(marks(media.path(0), "rating").toInt(), 2);
+        click("cullingNextUnreviewed");
+        QTRY_COMPARE_WITH_TIMEOUT(shownPath(), media.path(2), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(isWritten(media.path(0)), kWait);
+        QVERIFY(media.untouched());
+    }
+    void theBarHidesWithTheOtherControls() {
+        Photos media(2); QVERIFY(openPhotos(media));
+        auto* bar = part("cullingBar"); auto* feedback = part("cullingFeedback"); QVERIFY(bar && feedback);
+        press(Qt::Key_U); QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible(), kWait);
+        h->window->setProperty("hudVisible", false); QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), kWait);
+        h->window->setProperty("hudVisible", true); QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible(), kWait);
+        // Without any controls, a key still says what it did.
+        h->window->setProperty("focusMode", true); QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!feedback->isVisible(), kWait);
+        focusCanvas(*h);
+        press(Qt::Key_3);
+        QTRY_VERIFY_WITH_TIMEOUT(feedback->isVisible(), kWait); QCOMPARE(feedback->property("text").toString(), QString("3 stars"));
+        QTRY_VERIFY_WITH_TIMEOUT(!feedback->isVisible(), kWait); // and goes by itself
+        h->window->setProperty("focusMode", false); QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible(), kWait);
+        h->viewer.trigger("grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridMode") && !bar->isVisible(), kWait);
+    }
+    void theBarFits_data() {
+        QTest::addColumn<QSize>("size"); QTest::addColumn<double>("text"); QTest::addColumn<bool>("large"); QTest::addColumn<bool>("contrast");
+        QTest::newRow("usual") << kLarge << 1.0 << false << false;
+        QTest::newRow("smallest window") << kSmall << 1.0 << false << false;
+        QTest::newRow("smallest window, 200 % text") << kSmall << 2.0 << false << false;
+        QTest::newRow("smallest window, 200 % text, large controls, high contrast") << kSmall << 2.0 << true << true;
+    }
+    void theBarFits() {
+        QFETCH(QSize, size); QFETCH(double, text); QFETCH(bool, large); QFETCH(bool, contrast);
+        Photos media(2); QVERIFY(openPhotos(media));
+        h->viewer.setTextScale(text); h->viewer.setLargeTargets(large); h->viewer.setHighContrast(contrast); h->window->resize(size);
+        press(Qt::Key_6); press(Qt::Key_P);
+        QTRY_VERIFY_WITH_TIMEOUT(part("cullingBar")->isVisible() && h->window->contentItem()->width() == size.width(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(culling->progressKnown() && !culling->counting(), kWait);
+        h->window->grabWindow();                       // the rows are laid out
+        const QRectF bar = place(part("cullingBar")), window(QPointF(), QSizeF(size));
+        QVERIFY(window.contains(bar)); QVERIFY2(bar.height() < 0.6 * size.height(), qPrintable(QString::number(bar.height())));
+        QList<QRectF> taken;
+        for (const char* name : {"cullingStar1", "cullingStar5", "cullingPick", "cullingReject", "cullingLabel-red", "cullingLabel-yellow", "cullingLabel-green", "cullingLabel-blue", "cullingNextUnreviewed", "cullingAdvanceButton"}) {
+            auto* button = part(name); QVERIFY2(button && button->isVisible(), name);
+            const QRectF where = place(button);
+            QVERIFY2(bar.contains(where), name); QVERIFY2(where.width() >= (large ? 44 : 24) && where.height() >= (large ? 44 : 24), name);
+            QVERIFY2(!spoken(button).isEmpty(), name);
+            for (const QRectF& other : taken) QVERIFY2(!other.adjusted(0.5, 0.5, -0.5, -0.5).intersects(where), name);
+            taken << where;
+        }
+    }
+    // The shown mark goes back, and the notice names the photo.
+    void aMarkThatCantBeRecordedIsTakenBack() {
+        Photos media(2); QVERIFY(openPhotos(media));
+        mutation_journal::install(nullptr);
+        const auto again = qScopeGuard([this] { installJournal(); });
+        press(Qt::Key_5);
+        QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().contains("p1.png"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(shownStars() <= 0, kWait);
+        QVERIFY(!QFile::exists(media.dir.filePath("p1.xmp"))); QVERIFY(media.untouched());
+    }
+    void theSettingIsInBrowsing() {
+        QMetaObject::invokeMethod(h->object("settingsDialog"), "openSection", Q_ARG(QVariant, "browsing"), Q_ARG(QVariant, false));
+        QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "modalOpen"), kWait);
+        QQuickItem* row = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((row = h->object("settingsDialog")->findChild<QQuickItem*>("cullingAdvance")) && row->isVisible(), kWait);
+        QVERIFY(!row->property("checked").toBool());
+        row->forceActiveFocus(Qt::TabFocusReason); QTRY_VERIFY_WITH_TIMEOUT(row->hasActiveFocus(), kWait);
+        press(Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(culling->advance(), kWait);
+        QMetaObject::invokeMethod(h->object("settingsDialog"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
+    }
+    void theReferenceWindowHasTheNewKey() {
+        Photos media(2); QVERIFY(openPhotos(media));
+        h->viewer.trigger("reference-pin");
+        auto* canvas = h->window->findChild<ImageCanvas*>("referenceCanvas"); QVERIFY(canvas);
+        QTRY_VERIFY_WITH_TIMEOUT(canvas->window() && canvas->window()->isVisible(), kWait);
+        canvas->window()->requestActivate(); QTRY_VERIFY_WITH_TIMEOUT(canvas->hasActiveFocus() && canvas->window()->isActive(), kWait);
+        const QString fit = canvas->fitMode(); QVERIFY(fit != "actual");
+        QTest::keyClick(canvas->window(), Qt::Key_1); QCOMPARE(canvas->fitMode(), fit);
+        QTest::keyClick(canvas->window(), Qt::Key_1, Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(canvas->fitMode(), QString("actual"), kWait);
+        h->viewer.trigger("reference-close"); QVERIFY(activate(*h));
+    }
+};
+
+QTEST_MAIN(CullingUiTests)
+#include "culling_ui_tests.moc"

@@ -17,7 +17,7 @@
 1. Drag `C:\GlancelotTest\pixels\grid-800x600.png` onto the Glancelot window.
 2. Click the picture once.
 3. Maximize the window.
-4. Press **1** (Actual size). It is decided that this key becomes **Ctrl+1** in a later build; **F1** shows the current one.
+4. Press **Ctrl+1** (Actual size). In builds before the rating keys it was **1**; **F1** shows the current one.
 5. Look at the button with the percentage at the bottom. Move the mouse if the bar is hidden.
 
 **You should see:** `100%`.

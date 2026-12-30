@@ -2037,6 +2037,34 @@
         <source>Sorting by date taken…</source>
         <translation>[Sõrtîñg bý dàté tàkéñ…]</translation>
     </message>
+    <message>
+        <source>Select a photo first.</source>
+        <translation>[Séléçt à phõtõ fîrst.]</translation>
+    </message>
+    <message>
+        <source>Picked</source>
+        <translation>[Pîçkéd]</translation>
+    </message>
+    <message>
+        <source>%1 label</source>
+        <translation>[%1 làbél]</translation>
+    </message>
+    <message>
+        <source>%1: %2 photos</source>
+        <translation>[%1: %2 phõtõs]</translation>
+    </message>
+    <message>
+        <source>The next unreviewed photo is hidden here: %1</source>
+        <translation>[Thé ñéxt ûñrévîéwéd phõtõ îs hîddéñ héré: %1]</translation>
+    </message>
+    <message>
+        <source>%1 of %2 reviewed so far</source>
+        <translation>[%1 õf %2 révîéwéd sõ fàr]</translation>
+    </message>
+    <message>
+        <source>%1 of %2 reviewed</source>
+        <translation>[%1 õf %2 révîéwéd]</translation>
+    </message>
 </context>
 <context>
     <name>Rename</name>
@@ -2838,10 +2866,6 @@
         <translation>[Rését brõwsîñg?]</translation>
     </message>
     <message>
-        <source>File order, the filmstrip and the folder tree go back to their defaults.</source>
-        <translation>[Fîlé õrdér, thé fîlmstrîp àñd thé fõldér tréé gõ bàçk tõ théîr défàûlts.]</translation>
-    </message>
-    <message>
         <source>Reset browsing</source>
         <translation>[Rését brõwsîñg]</translation>
     </message>
@@ -2868,6 +2892,18 @@
     <message>
         <source>Restore defaults</source>
         <translation>[Réstõré défàûlts]</translation>
+    </message>
+    <message>
+        <source>Next photo after a mark</source>
+        <translation>[Ñéxt phõtõ àftér à màrk]</translation>
+    </message>
+    <message>
+        <source>Goes on by itself after stars, a pick, a rejection or a label. Leave it off to give one photo several marks.</source>
+        <translation>[Gõés õñ bý îtsélf àftér stàrs, à pîçk, à réjéçtîõñ õr à làbél. Léàvé ît õff tõ gîvé õñé phõtõ sévéràl màrks.]</translation>
+    </message>
+    <message>
+        <source>File order, the filmstrip, the folder tree and what happens after a mark go back to their defaults.</source>
+        <translation>[Fîlé õrdér, thé fîlmstrîp, thé fõldér tréé àñd whàt hàppéñs àftér à màrk gõ bàçk tõ théîr défàûlts.]</translation>
     </message>
 </context>
 <context>
@@ -4134,6 +4170,343 @@
     <message>
         <source>Save a copy</source>
         <translation>[Sàvé à çõpý]</translation>
+    </message>
+</context>
+<context>
+    <name>CullingBar</name>
+    <message>
+        <source>The photo is still loading. Press the key again when it shows.</source>
+        <translation>[Thé phõtõ îs stîll lõàdîñg. Préss thé kéý àgàîñ whéñ ît shõws.]</translation>
+    </message>
+    <message>
+        <source>Open a photo first.</source>
+        <translation>[Õpéñ à phõtõ fîrst.]</translation>
+    </message>
+    <message>
+        <source>Rating and sorting</source>
+        <translation>[Ràtîñg àñd sõrtîñg]</translation>
+    </message>
+    <message>
+        <source>Stars</source>
+        <translation>[Stàrs]</translation>
+    </message>
+    <message>
+        <source>Remove the stars</source>
+        <translation>[Rémõvé thé stàrs]</translation>
+    </message>
+    <message>
+        <source>Rate 1 star</source>
+        <translation>[Ràté 1 stàr]</translation>
+    </message>
+    <message>
+        <source>Rate %1 stars</source>
+        <translation>[Ràté %1 stàrs]</translation>
+    </message>
+    <message>
+        <source>Remove the pick</source>
+        <translation>[Rémõvé thé pîçk]</translation>
+    </message>
+    <message>
+        <source>Mark as pick</source>
+        <translation>[Màrk às pîçk]</translation>
+    </message>
+    <message>
+        <source>Remove the rejection</source>
+        <translation>[Rémõvé thé réjéçtîõñ]</translation>
+    </message>
+    <message>
+        <source>Mark as rejected</source>
+        <translation>[Màrk às réjéçtéd]</translation>
+    </message>
+    <message>
+        <source>Colour label</source>
+        <translation>[Çõlõûr làbél]</translation>
+    </message>
+    <message>
+        <source>R</source>
+        <comment>initial of Red</comment>
+        <translation>[R]</translation>
+    </message>
+    <message>
+        <source>Add the red label</source>
+        <translation>[Àdd thé réd làbél]</translation>
+    </message>
+    <message>
+        <source>Remove the red label</source>
+        <translation>[Rémõvé thé réd làbél]</translation>
+    </message>
+    <message>
+        <source>Y</source>
+        <comment>initial of Yellow</comment>
+        <translation>[Ý]</translation>
+    </message>
+    <message>
+        <source>Add the yellow label</source>
+        <translation>[Àdd thé ýéllõw làbél]</translation>
+    </message>
+    <message>
+        <source>Remove the yellow label</source>
+        <translation>[Rémõvé thé ýéllõw làbél]</translation>
+    </message>
+    <message>
+        <source>G</source>
+        <comment>initial of Green</comment>
+        <translation>[G]</translation>
+    </message>
+    <message>
+        <source>Add the green label</source>
+        <translation>[Àdd thé grééñ làbél]</translation>
+    </message>
+    <message>
+        <source>Remove the green label</source>
+        <translation>[Rémõvé thé grééñ làbél]</translation>
+    </message>
+    <message>
+        <source>B</source>
+        <comment>initial of Blue</comment>
+        <translation>[B]</translation>
+    </message>
+    <message>
+        <source>Add the blue label</source>
+        <translation>[Àdd thé blûé làbél]</translation>
+    </message>
+    <message>
+        <source>Remove the blue label</source>
+        <translation>[Rémõvé thé blûé làbél]</translation>
+    </message>
+    <message>
+        <source>Label: %1</source>
+        <translation>[Làbél: %1]</translation>
+    </message>
+    <message>
+        <source>%1 of %2 reviewed so far</source>
+        <translation>[%1 õf %2 révîéwéd sõ fàr]</translation>
+    </message>
+    <message>
+        <source>%1 of %2 reviewed</source>
+        <translation>[%1 õf %2 révîéwéd]</translation>
+    </message>
+    <message>
+        <source>Next unreviewed photo</source>
+        <translation>[Ñéxt ûñrévîéwéd phõtõ]</translation>
+    </message>
+    <message>
+        <source>After a mark: goes to the next photo</source>
+        <translation>[Àftér à màrk: gõés tõ thé ñéxt phõtõ]</translation>
+    </message>
+    <message>
+        <source>After a mark: stays on this photo</source>
+        <translation>[Àftér à màrk: stàýs õñ thîs phõtõ]</translation>
+    </message>
+    <message>
+        <source>Go to the next photo after a mark</source>
+        <translation>[Gõ tõ thé ñéxt phõtõ àftér à màrk]</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>[%1: %2]</translation>
+    </message>
+</context>
+<context>
+    <name>Culling</name>
+    <message>
+        <source>Red</source>
+        <translation>[Réd]</translation>
+    </message>
+    <message>
+        <source>R</source>
+        <comment>initial of Red</comment>
+        <translation>[R]</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>[Õràñgé]</translation>
+    </message>
+    <message>
+        <source>O</source>
+        <comment>initial of Orange</comment>
+        <translation>[Õ]</translation>
+    </message>
+    <message>
+        <source>Yellow</source>
+        <translation>[Ýéllõw]</translation>
+    </message>
+    <message>
+        <source>Y</source>
+        <comment>initial of Yellow</comment>
+        <translation>[Ý]</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <translation>[Grééñ]</translation>
+    </message>
+    <message>
+        <source>G</source>
+        <comment>initial of Green</comment>
+        <translation>[G]</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation>[Blûé]</translation>
+    </message>
+    <message>
+        <source>B</source>
+        <comment>initial of Blue</comment>
+        <translation>[B]</translation>
+    </message>
+    <message>
+        <source>Pink</source>
+        <translation>[Pîñk]</translation>
+    </message>
+    <message>
+        <source>Pi</source>
+        <comment>initial of Pink</comment>
+        <translation>[Pî]</translation>
+    </message>
+    <message>
+        <source>Purple</source>
+        <translation>[Pûrplé]</translation>
+    </message>
+    <message>
+        <source>Pu</source>
+        <comment>initial of Purple</comment>
+        <translation>[Pû]</translation>
+    </message>
+    <message>
+        <source>No stars</source>
+        <translation>[Ñõ stàrs]</translation>
+    </message>
+    <message>
+        <source>1 star</source>
+        <translation>[1 stàr]</translation>
+    </message>
+    <message>
+        <source>%1 stars</source>
+        <translation>[%1 stàrs]</translation>
+    </message>
+    <message>
+        <source>Picked</source>
+        <translation>[Pîçkéd]</translation>
+    </message>
+    <message>
+        <source>Rejected</source>
+        <translation>[Réjéçtéd]</translation>
+    </message>
+    <message>
+        <source>Mark removed</source>
+        <translation>[Màrk rémõvéd]</translation>
+    </message>
+    <message>
+        <source>Label removed</source>
+        <translation>[Làbél rémõvéd]</translation>
+    </message>
+    <message>
+        <source>Red label</source>
+        <translation>[Réd làbél]</translation>
+    </message>
+    <message>
+        <source>Yellow label</source>
+        <translation>[Ýéllõw làbél]</translation>
+    </message>
+    <message>
+        <source>Green label</source>
+        <translation>[Grééñ làbél]</translation>
+    </message>
+    <message>
+        <source>Blue label</source>
+        <translation>[Blûé làbél]</translation>
+    </message>
+    <message>
+        <source>Looking for the next unreviewed photo…</source>
+        <translation>[Lõõkîñg fõr thé ñéxt ûñrévîéwéd phõtõ…]</translation>
+    </message>
+    <message>
+        <source>Another program saved the sidecar file of %1 at the same moment. Your mark is saved. The other version is kept beside it as %2.</source>
+        <translation>[Àñõthér prõgràm sàvéd thé sîdéçàr fîlé õf %1 àt thé sàmé mõméñt. Ýõûr màrk îs sàvéd. Thé õthér vérsîõñ îs képt bésîdé ît às %2.]</translation>
+    </message>
+    <message>
+        <source>Another program changed the sidecar file at the same moment. The photo shows that program&apos;s marks now. Mark it again to replace them.</source>
+        <translation>[Àñõthér prõgràm çhàñgéd thé sîdéçàr fîlé àt thé sàmé mõméñt. Thé phõtõ shõws thàt prõgràm&apos;s màrks ñõw. Màrk ît àgàîñ tõ réplàçé thém.]</translation>
+    </message>
+    <message>
+        <source>The drive reported an error while saving. The photo shows what its sidecar file says now. Check the drive.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr whîlé sàvîñg. Thé phõtõ shõws whàt îts sîdéçàr fîlé sàýs ñõw. Çhéçk thé drîvé.]</translation>
+    </message>
+    <message>
+        <source>The photo isn&apos;t there any more.</source>
+        <translation>[Thé phõtõ îsñ&apos;t théré àñý mõré.]</translation>
+    </message>
+    <message>
+        <source>Its name can&apos;t have a sidecar file. Rename the photo, then mark it again.</source>
+        <translation>[Îts ñàmé çàñ&apos;t hàvé à sîdéçàr fîlé. Réñàmé thé phõtõ, théñ màrk ît àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>Its sidecar is a link or a folder, and Glancelot only writes to ordinary files.</source>
+        <translation>[Îts sîdéçàr îs à lîñk õr à fõldér, àñd Glàñçélõt õñlý wrîtés tõ õrdîñàrý fîlés.]</translation>
+    </message>
+    <message>
+        <source>The sidecar file is write-protected. Allow changes to the .xmp file, then mark the photo again.</source>
+        <translation>[Thé sîdéçàr fîlé îs wrîté-prõtéçtéd. Àllõw çhàñgés tõ thé .xmp fîlé, théñ màrk thé phõtõ àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The folder or the sidecar file can&apos;t be read. Check that the drive is connected and that you may open the folder.</source>
+        <translation>[Thé fõldér õr thé sîdéçàr fîlé çàñ&apos;t bé réàd. Çhéçk thàt thé drîvé îs çõññéçtéd àñd thàt ýõû màý õpéñ thé fõldér.]</translation>
+    </message>
+    <message>
+        <source>The sidecar file has content that Glancelot can&apos;t change safely. Change the mark in the program that made the file.</source>
+        <translation>[Thé sîdéçàr fîlé hàs çõñtéñt thàt Glàñçélõt çàñ&apos;t çhàñgé sàfélý. Çhàñgé thé màrk îñ thé prõgràm thàt màdé thé fîlé.]</translation>
+    </message>
+    <message>
+        <source>Glancelot&apos;s helper program didn&apos;t answer. Mark the photo again.</source>
+        <translation>[Glàñçélõt&apos;s hélpér prõgràm dîdñ&apos;t àñswér. Màrk thé phõtõ àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The drive refused it. Check that it has free space and that you may write to the folder, then mark the photo again.</source>
+        <translation>[Thé drîvé réfûséd ît. Çhéçk thàt ît hàs fréé spàçé àñd thàt ýõû màý wrîté tõ thé fõldér, théñ màrk thé phõtõ àgàîñ.]</translation>
+    </message>
+    <message>
+        <source>The mark for %1 wasn&apos;t saved.</source>
+        <translation>[Thé màrk fõr %1 wàsñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 and 1 other photo weren&apos;t saved.</source>
+        <translation>[Thé màrks fõr %1 àñd 1 õthér phõtõ wéréñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>The marks for %1 and %2 other photos weren&apos;t saved.</source>
+        <translation>[Thé màrks fõr %1 àñd %2 õthér phõtõs wéréñ&apos;t sàvéd.]</translation>
+    </message>
+    <message>
+        <source>No unreviewed photo after this one.</source>
+        <translation>[Ñõ ûñrévîéwéd phõtõ àftér thîs õñé.]</translation>
+    </message>
+    <message>
+        <source>No unreviewed photo after this one. Still unreviewed before it: %1.</source>
+        <translation>[Ñõ ûñrévîéwéd phõtõ àftér thîs õñé. Stîll ûñrévîéwéd béfõré ît: %1.]</translation>
+    </message>
+    <message>
+        <source>This is the last photo that isn&apos;t reviewed.</source>
+        <translation>[Thîs îs thé làst phõtõ thàt îsñ&apos;t révîéwéd.]</translation>
+    </message>
+    <message>
+        <source>Every photo here has been reviewed.</source>
+        <translation>[Évérý phõtõ héré hàs bééñ révîéwéd.]</translation>
+    </message>
+    <message>
+        <source>Going on after a mark is changed for this session. The setting could not be saved.</source>
+        <translation>[Gõîñg õñ àftér à màrk îs çhàñgéd fõr thîs séssîõñ. Thé séttîñg çõûld ñõt bé sàvéd.]</translation>
+    </message>
+    <message>
+        <source>Nothing was marked. Select at most %L1 photos at a time.</source>
+        <translation>[Ñõthîñg wàs màrkéd. Séléçt àt mõst %L1 phõtõs àt à tîmé.]</translation>
+    </message>
+    <message>
+        <source>The mark for %1 wasn&apos;t saved. Too many changes are waiting to be saved. Try again in a moment.</source>
+        <translation>[Thé màrk fõr %1 wàsñ&apos;t sàvéd. Tõõ màñý çhàñgés àré wàîtîñg tõ bé sàvéd. Trý àgàîñ îñ à mõméñt.]</translation>
+    </message>
+    <message>
+        <source>There are no photos in this folder.</source>
+        <translation>[Théré àré ñõ phõtõs îñ thîs fõldér.]</translation>
     </message>
 </context>
 </TS>

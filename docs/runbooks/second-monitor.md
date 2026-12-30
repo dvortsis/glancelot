@@ -49,7 +49,7 @@
 
 1. Drag `C:\GlancelotTest\pixels\grid-800x600.png` onto the window.
 2. Do check 1 of [Exact pixels and display scaling](pixels-and-scaling.md).
-3. Drag the window to the other monitor. Don't press **1** again.
+3. Drag the window to the other monitor. Don't press **Ctrl+1** again.
 4. Wait three seconds without moving the mouse.
 5. Take the screenshot and count again.
 6. Drag the window back to your main display.
