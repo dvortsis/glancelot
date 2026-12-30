@@ -595,9 +595,10 @@ Item {
         readonly property real margin: stacked ? Theme.gapMd : Theme.gapLg
         readonly property real room: Math.max(0, area.width - 2 * (stacked ? Theme.gapSm : Theme.gapMd) - 2 * margin)
         readonly property real textWidth: Math.min(wantedWidth, stacked ? room : besideIcon)
-        readonly property bool iconFits: !stacked || noticeIcon.size + Theme.gapSm + buttonsWidth <= room // the text says it as well
+        readonly property bool twoLines: stacked && hasOffer && buttonsWidth > room // with a long name on the button and large text
+        readonly property bool iconFits: !stacked || noticeIcon.size + Theme.gapSm + (twoLines ? noticeClose.implicitWidth : buttonsWidth) <= room // the text says it as well
         // A text that is taller than the window can be scrolled, and the buttons stay in sight.
-        readonly property real tallest: Math.max(2 * Theme.textSmall, lowest - area.y - 2 * Theme.gapSm - Theme.gapXxs - (stacked ? noticeClose.implicitHeight + Theme.gapSm : 0))
+        readonly property real tallest: Math.max(2 * Theme.textSmall, lowest - area.y - 2 * Theme.gapSm - Theme.gapXxs - (stacked ? (twoLines ? 2 : 1) * (noticeRow.line + Theme.gapSm) : 0))
         readonly property bool overflows: noticeLabel.implicitHeight > tallest
         readonly property bool mirrored: noticeClose.mirrored
         // One that stays never covers what is above or below it during a transfer. Where they don't all fit, it waits.
@@ -614,7 +615,8 @@ Item {
         Item { // placed by hand, because the buttons change their row
             id: noticeRow
             readonly property real line: Math.max(noticeIcon.size, notice.hasClose ? noticeClose.implicitHeight : 0)
-            readonly property real lineY: notice.stacked ? noticeScroller.height + Theme.gapSm : 0
+            readonly property real offerY: notice.stacked ? noticeScroller.height + Theme.gapSm : 0
+            readonly property real lineY: offerY + (notice.twoLines ? line + Theme.gapSm : 0)
             readonly property real lineHeight: notice.stacked ? line : height
             function place(x, wide) { return notice.mirrored ? width - x - wide : x } // from the side where the text begins
             anchors.centerIn: parent
@@ -668,8 +670,9 @@ Item {
                 id: noticeOffer
                 objectName: "deleteNoticeOffer"
                 visible: notice.hasOffer
-                x: noticeRow.place(noticeRow.width - notice.buttonsWidth, width)
-                y: Math.round(noticeRow.lineY + (noticeRow.lineHeight - height) / 2)
+                x: noticeRow.place(noticeRow.width - (notice.twoLines ? width : notice.buttonsWidth), width)
+                y: Math.round(noticeRow.offerY + (noticeRow.lineHeight - height) / 2)
+                width: notice.twoLines ? Math.min(implicitWidth, notice.room) : implicitWidth
                 variant: "outline"
                 text: flow.keptOffer ? flow.keptOffer.button : ""
                 Accessible.name: flow.keptOffer ? flow.keptOffer.spokenButton : ""
