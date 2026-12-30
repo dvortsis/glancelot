@@ -44,7 +44,8 @@ using IdList = std::unique_ptr<ITEMIDLIST_ABSOLUTE, FreeIdList>;
 
 // The shell gets the item itself (its ID list) and never a text that it or a program would have to take apart.
 bool reveal(const QString& path) {
-    const std::filesystem::path item(QDir::toNativeSeparators(path).toStdWString());
+    std::filesystem::path item(QDir::toNativeSeparators(path).toStdWString());
+    if (!item.has_filename()) item = item.parent_path(); // without a separator at the end; a drive stays as it is
     // The shell also takes names that aren't paths, such as "shell:...". It refuses the \\?\ form.
     const bool share = item.native().starts_with(L"\\\\") && !detail::isVerbatim(item.native());
     if (!detail::isDrive(item.native()) && !share) return false;

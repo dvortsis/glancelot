@@ -141,6 +141,7 @@ private slots:
         QTest::newRow("program")<<"tool.exe";
         QTest::newRow("archive")<<"photos.zip";
         QTest::newRow("folder with a class")<<"photos.{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+        QTest::newRow("folder with a class, slash at the end")<<"photos.{20D04FE0-3AEA-1069-A2D8-08002B30309D}/";
     }
     void nothingIsFollowedOrStarted() {
         QFETCH(QString,name);
@@ -149,7 +150,7 @@ private slots:
         if(name.startsWith("to "))QVERIFY(QFile::link(name.contains("folder")?directory:photo,item));
         else if(name.contains('{'))QVERIFY(QDir().mkdir(item));
         else QVERIFY(makeFile(item));
-        QCOMPARE(reveal(item),shown);verifySelected(name);
+        QCOMPARE(reveal(item),shown);verifySelected(name.endsWith('/')?name.chopped(1):name);
     }
     // DiagnosticsFolder's way, on a worker of its own: the apartment that is there stays, and none is left behind.
     void theCallersApartmentIsKept() {
