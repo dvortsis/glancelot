@@ -104,7 +104,11 @@ struct AnimationController::Private {
             if (!*awaited) beginPatience();
             return;
         }
-        if (!worker.mayBeLeft()) return beginPatience();
+        if (!worker.mayBeLeft()) {
+            // Closed files' pictures don't wait with it. If no other thread is free now, the next look comes soon.
+            QThreadPool::globalInstance()->tryStart([old = leftovers] { old->free(); });
+            return beginPatience();
+        }
         auto* fresh = AnimationThread::create();
         if (stream && !stream->moveTo(*fresh)) { // it has just come back
             delete fresh;

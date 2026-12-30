@@ -33,7 +33,7 @@ struct AnimationTestHooks {
     static inline std::atomic<int> patience{1000};         // ms, for a read to end before its thread is left behind
     static inline std::atomic<qint64> mostHeld{0};         // in place of AnimationThread::kMostHeld, if not 0
     static inline std::atomic<qint64> looked{0};           // how often a picture was looked up or dropped
-    static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting; -2: a file was opened
+    static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting; -2: a file was opened; -3: its pictures were counted, or the first two of a GIF
 };
 
 // What the pictures of one animation may take, in bytes.
@@ -197,10 +197,11 @@ using AnimationPictures = std::map<int, AnimationPicture>;
 constexpr qint64 kPictureCost = 1024;
 inline qint64 costOf(const AnimationPicture& picture) { return picture.image.sizeInBytes() + kPictureCost; }
 
-// The most that a picture of this size takes. The reader refuses larger ones than its limit.
+// The most that a picture of this size takes. The reader refuses larger ones than its limit, if it has one.
 inline qint64 mostBytesOf(QSize size, int perPixel = 4) {
-    const qint64 limit = qint64(QImageReader::allocationLimit()) << 20, bytes = qint64(size.width()) * size.height() * perPixel;
-    return limit > 0 && (size.isEmpty() || bytes > limit) ? limit : bytes;
+    const qint64 limit = qint64(QImageReader::allocationLimit()) << 20, most = limit > 0 ? limit : qint64(1) << 40;
+    const qint64 pixels = qint64(size.width()) * size.height();
+    return size.isEmpty() || pixels > most / perPixel ? most : pixels * perPixel;
 }
 
 // About the most that a reader holds, from the first bytes and the size of its file: the canvas and the picture that it
@@ -216,6 +217,12 @@ inline qint64 mostHeldFor(const QByteArray& first, qint64 fileSize) {
     if (format == "webp" && first.size() >= 30 && first.mid(12, 4) == "VP8X" && (first[20] & 2))
         return 2 * fileSize + 2 * mostBytesOf({number(24, 3) + 1, number(27, 3) + 1});
     return format == "webp" || format == "ico" ? fileSize : 0;
+}
+
+// The same for a page: the page, its strips, and these as they are in the file.
+inline qint64 mostHeldForPage(QSize size, int perPixel, qint64 fileSize) {
+    const qint64 page = mostBytesOf(size, perPixel);
+    return 2 * page + (std::min)(page, fileSize);
 }
 
 // One thread, and about how much the reader that works in it holds.
@@ -580,6 +587,7 @@ private:
                 several = count > 1;
                 counted = true;
             }
+            if (AnimationTestHooks::beforeRead) AnimationTestHooks::beforeRead(-3);
             if (m_reading->file.failed()) several = false; // the number can be too small
         }
         const AnimationMemory memory = animationMemory();
@@ -619,10 +627,7 @@ private:
         QImageReader& reader = reading.reader;
         const int number = m_pages ? wanted : reading.next;
         const bool there = !m_pages || reader.jumpToImage(number);
-        if (m_pages && there) { // the page, its strips, and these as they are in the file
-            const qint64 page = mostBytesOf(reader.size(), (std::max)(4, QImage::toPixelFormat(reader.imageFormat()).bitsPerPixel() / 8));
-            m_pool->held = 2 * page + (std::min)(page, reading.file.size());
-        }
+        if (m_pages && there) m_pool->held = mostHeldForPage(reader.size(), (std::max)(4, QImage::toPixelFormat(reader.imageFormat()).bitsPerPixel() / 8), reading.file.size());
         if (AnimationTestHooks::beforeRead) AnimationTestHooks::beforeRead(number);
         AnimationPicture picture;
         if (there) {
