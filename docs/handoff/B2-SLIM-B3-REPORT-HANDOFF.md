@@ -142,7 +142,7 @@ Granted for this step by the lead:
 | Z20: "Waiting for an answer" stays on after the action | `itCanBeClosedWhileADriveHangs` |
 | Z21, Z22: Home and Page Up stop at a heading; the heading above the first row stays out of sight | `everyRowOfALongListIsInReach` |
 | Z23, Z24, Z25: No question about the name in `byKind`, `byPlace`, `byContent` | `whatIsFoundFinishedIsSettledOnceItIsSaved` |
-| Z29: The question for something finished has no memory of an earlier error in its folder | `afterAnErrorItsFolderWaits(copies with their own names, two operations)` |
+| Z29: Something is settled in a folder after an error | `afterAnErrorItsFolderWaits(copies with their own names, two operations)` |
 | Z26: The icon is always drawn | `nothingIsDrawnOutsideOfTheList` |
 | Z27: The icon goes only when its whole square is outside | `nothingIsDrawnOutsideOfTheList(record, above the list)` |
 | Z28: One copy is spoken of as several | `discardAsksFirst(one copy)` |
