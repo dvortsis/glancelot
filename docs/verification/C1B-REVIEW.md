@@ -15,7 +15,7 @@
 
 ### 1. A read that overlaps a write can bring the old marks back
 
-`src/app/sidecar_service.cpp:325-387`, `:763-770`; `src/app/metadata_keys.cpp:748-754`. By reading; a test for the first case is queued on Linux.
+`src/app/sidecar_service.cpp:325-387`, `:763-770`; `src/app/metadata_keys.cpp:748-754`. The first case was shown by a test on Linux; the second is from reading.
 
 Reads and writes run on two threads, and nothing compares them.
 
@@ -69,7 +69,9 @@ It still says "not ready for review", that the newer commits were never compiled
 ## Runs
 
 - Linux, `9c1f896e`: 10 of 10 programs passed (`sidecar_write`, `xmp_engine`, `operation_journal`, `operation_journal_service`, `operation_journal_ui`, `restart_report`, `restart_report_ui`, `meta_roles`, `meta_roles_ui`, `fs_watch`).
-- The three fail-before runs and one run of the reviewer were still waiting when this was written.
+- Linux, `9c1f896e` with five tests of the reviewer added (not in the repository): all five fail, as findings 1 to 4 and one of those sent to the lead say. For finding 4 the new file was made unreadable for a moment, in place of a program that has it open on Windows.
+- The same run had `stillTrue()` always say yes: `aNewSidecarIsSeenAtOnce` fails then, as it should. The other 79 tests pass.
+- The three fail-before runs of the author were still waiting when this was written.
 
 ## Unverified
 
