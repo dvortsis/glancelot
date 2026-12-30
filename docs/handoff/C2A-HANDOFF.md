@@ -1,0 +1,132 @@
+# C2A handoff: rate, pick and label photos
+
+Marks by key and pointer on the canvas and in the grid, keyboard advance, next unreviewed, and progress for the folder. C2B adds the session tag, the filters and the file actions on the filtered set; nothing here is built for them.
+
+| | |
+| --- | --- |
+| Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
+| Exact base | `claude/c1b` at `9c1f896e9fd89b95e15bda7f93a6bf813fa239c2`, with `claude/rating-badge` at `f1e1e65637ca9f8addc8b5d1b8c80cf40d1b8abd` merged in as `e83b4c77` |
+| To see only this part | `git diff e83b4c77 HEAD` |
+| State | **Written and read, never compiled or run** (December 29, 2026). The test machines are off. Not ready for review |
+
+`claude/dialog-frame` is contained. `lead/integrate-16` itself isn't an ancestor; what it has beyond that is documents, evidence and CI, so it wasn't merged.
+
+## What changed
+
+- **`src/app/culling_controller.{hpp,cpp}`** (new), as `viewer.culling` in QML: which photo a mark goes to, what shows before the write is through, keyboard advance, the search for the next unreviewed photo, and progress. No file access on the GUI thread: sidecars are read by the service's reader, ratings inside photos by the readers of A2, both on worker threads.
+- **`src/app/command_registry.cpp`**: the C2A block, and actual size on Ctrl+1.
+- **`src/app/viewer_controller.{hpp,cpp}`**: the member, the forwarder, the connections, and one branch in the folder watcher (see "Outside the grant").
+- **`ui/CullingBar.qml`** (new): the bar on the canvas and what the keys do there. **`ui/PhotoGrid.qml`**: the keys in the grid, the pick and label on the tile, stars and marks in the details view, progress in the header. **`ui/MarkGlyph.qml`, `ui/LabelMark.qml`, `ui/MarkChips.qml`** (new): the drawn marks.
+- Settings, Browsing: "Next photo after a mark". The shortcut sheet has a category "Rating & Sorting".
+- Runbooks and `docs/F040-PLAN.md` name Ctrl+1. The pseudo-locale has the new strings; they were added by hand and run through `pseudolocalize.py`, because `lupdate` isn't available on the PC.
+
+## For the lead: root `CMakeLists.txt`
+
+In `qt_add_qml_module(glancelot …)`, the last line becomes:
+
+```cmake
+    ui/RestartReport.qml # B2-SLIM-B
+    ui/RatingBadge.qml # RATING-BADGE
+    ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml) # C2A
+```
+
+After `include(cmake/DialogFrameTests.cmake)`:
+
+```cmake
+  include(cmake/RatingBadgeTests.cmake) # RATING-BADGE
+  include(cmake/CullingTests.cmake) # C2A; also adds src/app/culling_controller.cpp to glancelot_platform
+```
+
+Without them **nothing on this branch builds**: `viewer_controller.cpp` needs the controller.
+
+## Decisions taken
+
+- **Keyboard advance is off by default.** Stars and a label are two keys for one photo, and 1 used to be actual size: a first press shouldn't also take the photo away. The bar and Settings turn it on.
+- With advance on, a mark that adds something goes on; 0, U and taking a label away stay. A second key before the next picture shows corrects the mark of the photo that is still on the canvas, and doesn't skip one.
+- A mark goes to the photo whose picture is on the canvas, or to one that couldn't be opened, so that a damaged photo can be rejected. While there is none, the key marks nothing and says so.
+- The keys set a mark, and only labels toggle. In the bar, a click on what is set takes it away.
+- In the grid, a rating key marks while the cursor is on a photo and no name is being typed. After any other first character, and on a folder or another file, digits and letters are typed as before. So a name that starts with 0 to 9, P, X, U or N can't be searched from a photo by its first character alone.
+- Several selected photos are marked together and the selection stays; advance moves the cursor only for a single photo.
+- Reviewed means stars, a pick or a rejection, in the sidecar or inside the photo. Zero stars and a label alone don't count.
+- Next unreviewed (N) follows the folder's order and the name filter and doesn't wrap. At the end it says how many are left before this photo.
+- The headers of all photos are read for progress only once culling has begun in the folder. Until then the grid's header shows no progress.
+- Beside the grid (combined view) the window's controls never hide, so there the bar comes with the pointer over the photo or a key.
+- Where a tile is too small for the rating and the marks, the rating stays; the tile's accessible name still says all of them.
+- Failures of quick marks are collected for a quarter of a second into one notice.
+- A saved binding of actual size to 1 is dropped once, if the file doesn't know `rate-1` yet: "Restore defaults" of older versions saved every default. Any other key that a user has set wins over the new commands.
+
+## Outside the grant
+
+| File | Why |
+| --- | --- |
+| `src/app/viewer_controller.cpp`, `reconcileObservation` | every written sidecar made the watcher drop the decoded photos and list the folder again. If only `.xmp` files or our own temporary files differ, the controller reads those sidecars instead |
+| `src/app/binding_validation.hpp` | the migration of the old key |
+| `src/app/settings_policy.cpp`, `settings_file.cpp` | the new setting's type, and "Reset browsing" |
+| `ui/ShortcutCheatSheet.qml` | the brief names the sheet; its categories are a list |
+| `ui/Main.qml` | besides the instance and the key: the controls don't hide while the bar is in use, and the status note sits above the bar |
+| `include/glancelot/viewer_controller.hpp` | the property |
+| `tests/window_slot_tests.cpp`, `tests/folder_tree_tests.cpp` | they used X as a free key; now V |
+| `docs/F040-PLAN.md` | names the old key |
+
+## Fail-before changes, to be run
+
+None has been run. Patch A, on `culling_controller`:
+
+| Test | Change that must make it fail |
+| --- | --- |
+| `quickKeysMarkThePhotoThatWasShown` | a second key steps again |
+| `whatAdvances` | clearing keys advance |
+| `theSettingIsKept` | the setting isn't saved |
+| `aLabelTogglesForAll` | the label goes when only one photo has it |
+| `aFailedMarkIsTakenBack`, `manyFailuresAreOneNotice` | a failure isn't reported |
+| `photosWithOneSidecarShareTheMark` | the other photo isn't asked for |
+| `aSidecarChangedOutsideIsReadAgain` | it isn't read |
+| `theNextUnreviewed` | a label counts as reviewed |
+| `movingOnEndsTheSearch` | the search goes on |
+| `progress` | it is shown before culling begins |
+| `aPickEndsARejectionInsideThePhoto` | zero stars aren't written with the pick |
+| `theDefaultKeysDontCollide` | actual size stays on 1 |
+| `aSavedOldDefaultGivesTheKeyBack` | no migration |
+
+Patch B, on `culling_ui`:
+
+| Test | Change that must make it fail |
+| --- | --- |
+| `twentyQuickKeys` | the mark goes to the photo that is loading |
+| `theGridShowsAMarkWithoutANewListing` | the watcher goes on after the sidecars |
+| `theGridMarksItsSelection` | only the first photo is marked |
+| `advanceInTheGridMovesTheCursor` | the cursor stays |
+| `typingANameStaysTyping` | the search text and the kind of file are ignored |
+| `theNextUnreviewed` | the photo that was found isn't opened |
+| `theBarWorksWithThePointer` | a click on the set star sets it again |
+| `theBarHidesWithTheOtherControls` | no feedback without the bar |
+| `theBarFits` | targets of 20 px |
+| `aMarkThatCantBeRecordedIsTakenBack` | the notice isn't shown |
+| `theSettingIsInBrowsing` | the switch does nothing |
+| `theReferenceWindowHasTheNewKey` | 1 still works there |
+
+Patch C: `aKeyOnTheCanvasMarksThePhoto`, when the bar ignores the keys. `aMarkShowsAtOnceAndIsWritten` has no prepared change yet.
+
+## Unverified
+
+- Everything above: no compiler has seen this, on Linux or on Windows.
+- Whether the process-wide rating overlay, which every `ViewerController` now installs, disturbs `meta_roles` or `rating_badge`. By reading, both set their own after creating the window.
+- Existing UI tests that press digits, N, P, U or X in the window. By reading, only the two changed above are affected.
+- The look of the bar and the chips, with real GPU rendering, 200 % text and high contrast. No screenshot exists.
+- Screen readers; a drive that is slow or disconnects; folders of tens of thousands of photos (nothing was measured).
+
+## Known limits
+
+- A sidecar that another program deletes takes the watcher's normal way, with a new listing.
+- A new `.xmp` file appears as a row of its own in the grid only at the next refresh.
+- Above 20,000 entries the folder watcher works differently, and a mark there still lists the folder again.
+
+## Next steps
+
+1. Lead: the CMake lines above.
+2. The Linux runs: the two new programs, then the neighbours, then the three patches.
+3. Fix what they show, look at screenshots of the bar and the tiles, mark the pull request ready, fresh review.
+
+## Open questions for the lead
+
+None that block. The default of keyboard advance is a product choice that the user may want to know about.
