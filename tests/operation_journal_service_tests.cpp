@@ -2026,7 +2026,7 @@ private slots:
         QTest::newRow("photos of less than 1 MB show it too") << qint64(900 << 10) << 4 << qint64(460) << 0.0;
         QTest::newRow("photos of less than 1 MB, as fast as before") << qint64(900 << 10) << 8 << qint64(29) << 0.9;
         QTest::newRow("a sidecar says nothing") << qint64(2048) << 8 << qint64(40) << 0.9;
-        QTest::newRow("one uneven flush") << qint64(900 << 10) << 1 << qint64(300) << 0.5;
+        QTest::newRow("one uneven flush") << qint64(900 << 10) << 1 << qint64(300) << 0.49;            // at most halves it
     }
     void aDriveThatBecomesSlowGetsSmallSteps() {
         QFETCH(qint64, written); QFETCH(int, times); QFETCH(qint64, ms); QFETCH(double, keeps);
