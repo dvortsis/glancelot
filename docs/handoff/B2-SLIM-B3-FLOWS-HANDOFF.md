@@ -5,8 +5,8 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `f5443e3f`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff f5443e3f HEAD`, which also shows batch 16 until PR 125 has it |
+| Exact base | `b7a3e3dc`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff b7a3e3dc HEAD`, which also shows batch 16 until PR 125 has it |
 | State | See "Where this stands" |
 
 ## Where this stands on December 29, 2026
@@ -110,7 +110,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 
 ## Grant check
 
-`git diff --name-only f5443e3f HEAD`, without the files of batch 16:
+`git diff --name-only b7a3e3dc HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
