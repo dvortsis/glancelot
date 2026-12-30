@@ -71,13 +71,33 @@ After writing a rating, invalidate the photo's `MetadataKeyCache` entry and call
 
 ## Tests
 
-`rating_badge_ui` has five cases. The brief asks for less than 60 s; it takes 13 s on Linux. CTest stops it after 300 s.
+`rating_badge_ui` has five cases. The brief asks for less than 60 s; it takes 18 s on Linux. CTest stops it after 300 s.
 
 ### Linux, after the second review
 
 - `theBadgeFitsEveryTile` now also runs right to left, in windows of 540 x 440 and 540 x 360, with grid sizes 0 to 2 and 100, 150, 175 and 200 % text. It checks which corner "Viewing" is in, and it measures the room beside the rating on the side where the mark is. The 150 % text is new left to right too.
-- Targeted Linux run on the test VM, `ddae1f6c`: queued, no result yet.
-- Fail-before: the same commit with only the changed line in `clears` taken back: queued, no result yet.
+- Targeted Linux run on the test VM, `ddae1f6c`: 7 of 7 programs passed. `input_ui` and `folder_grid` ran after the other five, one at a time.
+
+```
+1/5 Test #100: rating_badge_ui ..................   Passed   17.74 sec
+2/5 Test  #49: translation_coverage_ui ..........   Passed   20.87 sec
+3/5 Test  #95: meta_roles_ui ....................   Passed    7.56 sec
+4/5 Test  #51: command_routing ..................   Passed    6.64 sec
+5/5 Test  #57: asset_group_ui ...................   Passed   62.53 sec
+100% tests passed, 0 tests failed out of 5
+1/2 Test #12: folder_grid ......................   Passed  208.59 sec
+2/2 Test #13: input_ui .........................   Passed   70.94 sec
+100% tests passed, 0 tests failed out of 2
+```
+
+- Fail-before: the same commit with only the changed line in `clears` taken back. The left to right rows passed, and the test stopped right to left, as it should:
+
+```
+FAIL!  : RatingBadgeUiTests::theBadgeFitsEveryTile() 'whole == fits(said->implicitWidth(), said->implicitHeight())' returned FALSE. (tile 1 of size 1, window 540 x 360, text 100 %, high contrast 0, right to left: the word "Viewing" is missing)
+Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 16166ms
+```
+
+  The test stops at its first failure, so this run shows the word missing where there is room. It doesn't show the opposite case, the word on top of the rating.
 
 ### Linux, after the first review
 
@@ -128,7 +148,7 @@ The grid's neighbours, at `1d7bb22f`. Up to `4e39b68d` the QML changed only in o
 100% tests passed out of 5
 ```
 
-`folder_grid`, `fs_watch_budget` and the full suite were not run, as briefed.
+`folder_grid`, `fs_watch_budget` and the full suite were not run at that time, as briefed. `folder_grid` has since passed on Linux, see above.
 
 ### Fail-before evidence at `11f73842`, on Linux
 
