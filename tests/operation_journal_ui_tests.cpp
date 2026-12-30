@@ -955,15 +955,22 @@ private slots:
         h->window->close();
         QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);
         const auto back = qScopeGuard([this] { if (h) { transfers()->setProperty("failures", QVariantList()); transfers()->setProperty("resultsWait", false); } });
+        fake->probing.closed = true;                    // a paste that is still being checked goes with Stop
+        paste(make("p.jpg"), false);
+        QTRY_VERIFY_WITH_TIMEOUT(fake->probing.inside.load() > 0, kWait);
         // As a batch leaves it that ends behind the question.
         QVERIFY(transfers()->setProperty("failures", QVariantList{QVariantMap{{"name", "Album"}, {"path", file("Album")}, {"destination", work + "/to/Album"},
             {"error", error}, {"warning", false}, {"incomplete", true}}}) && transfers()->setProperty("batchTotal", 1) && transfers()->setProperty("resultsWait", true));
         press("closeStop");
+        fake->probing.open();
         fake->beginning.open();
         if (!stays) { QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait); return; }
         QTRY_VERIFY_WITH_TIMEOUT(isOpen("transferResults") && !isOpen("closeWhileWorking"), kWait);
         QVERIFY(h->window->isVisible());
         QVERIFY(textIn(item("transferFailures")).contains("could no longer record the change"));
+        invoke(object("transferResults"), "close");
+        QTRY_COMPARE_WITH_TIMEOUT(notice(), QString("Nothing was copied yet."), kWait);
+        QVERIFY(entriesIn(work + "/to").isEmpty());
     }
     void stopAndCloseAsksNothingMore() {
         fake->refuse("folder", false);
