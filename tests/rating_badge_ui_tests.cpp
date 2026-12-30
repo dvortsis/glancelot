@@ -219,7 +219,8 @@ private slots:
     }
     void noTileReadsAFile() {
         QTemporaryDir dir;
-        for (int i = 0; i < 400; ++i) QVERIFY(writeFile(dir.filePath(Shelf::name(i)), rated(1 + i % 5)));
+        // The photo that opens has no stars: a folder whose photos count as reviewed has all its headers read, for the progress.
+        for (int i = 0; i < 400; ++i) QVERIFY(writeFile(dir.filePath(Shelf::name(i)), rated(i ? 1 + i % 5 : 0)));
         ReadGate gate;
         Harness h; QVERIFY(showGrid(h, dir.path(), 400));
         QTRY_COMPARE_WITH_TIMEOUT(shown(tile(h, dir.filePath(Shelf::name(2)))), 3, kWait);
@@ -248,7 +249,8 @@ private slots:
         shelf.rating = [](int i) { return i % 7 == 6 ? -1 : i % 7; }; // also photos without one
         shelf.link = [](int i) { return i % 5 == 3; };
         shelf.install(dir);
-        Harness h; QVERIFY(showGrid(h, dir.path(), shelf.photos));
+        Harness h; glancelot::setRatingOverlay({}); // made-up photos have no sidecars to ask for
+        QVERIFY(showGrid(h, dir.path(), shelf.photos));
         const auto wrong = [&] {
             for (auto* cell : tiles(h)) {
                 const auto path = cell->property("path").toString(); const int own = shelf.rating(Shelf::number(path));

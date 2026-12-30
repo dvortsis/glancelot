@@ -740,9 +740,10 @@ private slots:
         QImage picture(32, 24, QImage::Format_RGB32); picture.fill(Qt::darkCyan); // one that opens: the viewer tries a damaged one again, and says so
         QVERIFY(picture.save(folder.dir.filePath("p1.jpg"), "JPEG")); folder.settle("p1.jpg");
         const QTemporaryDir config; const ConfigDir scope(config.path());
-        ReadGate gate(false, 2, 600000);
+        ReadGate gate(false, 1, 600000);
         ViewerController viewer; viewer.open(folder.dir.filePath("p1.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.imageReady() && viewer.snapshot().files.size() == 6, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait); // C2A: p1's own rating, for the culling bar. The order needs only p2 then
         viewer.setSortKey("captured"); gate.allow(2);
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.front().filename() == "p2.jpg", kWait);
         QVERIFY2(viewer.status().startsWith("Sorting by date taken"), qPrintable(viewer.status()));
@@ -753,9 +754,10 @@ private slots:
         QImage picture(32, 24, QImage::Format_RGB32); picture.fill(Qt::darkCyan);
         QVERIFY(picture.save(folder.dir.filePath("p1.jpg"), "JPEG")); folder.settle("p1.jpg");
         const QTemporaryDir config; const ConfigDir scope(config.path());
-        ReadGate gate(false, 2, 600000);
+        ReadGate gate(false, 1, 600000);
         ViewerController viewer; viewer.open(folder.dir.filePath("p1.jpg"));
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.imageReady() && viewer.snapshot().files.size() == 6, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(gate.reads(), 1, kWait); // C2A: p1's own rating, for the culling bar. The order needs only p2 then
         viewer.setSortKey("captured"); gate.allow(2);
         QTRY_VERIFY_WITH_TIMEOUT(!viewer.navigating() && viewer.snapshot().files.front().filename() == "p2.jpg", kWait);
         viewer.setBinding("next", "Escape"); const auto later = viewer.status(); QVERIFY2(!later.startsWith("Sort"), qPrintable(later));
