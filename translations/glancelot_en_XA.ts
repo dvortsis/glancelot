@@ -4060,6 +4060,10 @@
         <translation>[Thîs çhàñgé hàs %1 képt çõpîés. Àll õf thém àré délétéd fõr gõõd. Théý dõñ&apos;t gõ tõ thé %2.]</translation>
     </message>
     <message>
+        <source>It may be the last one, so save a copy first if you aren&apos;t sure.</source>
+        <translation>[Ît màý bé thé làst õñé, sõ sàvé à çõpý fîrst îf ýõû àréñ&apos;t sûré.]</translation>
+    </message>
+    <message>
         <source>They may be the last ones, so save a copy first if you aren&apos;t sure.</source>
         <translation>[Théý màý bé thé làst õñés, sõ sàvé à çõpý fîrst îf ýõû àréñ&apos;t sûré.]</translation>
     </message>

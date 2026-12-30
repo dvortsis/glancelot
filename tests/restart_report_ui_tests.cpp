@@ -500,19 +500,19 @@ private slots:
 
     // ---- discard ----
     void discardAsksFirst_data() {
-        QTest::addColumn<int>("copies"); QTest::addColumn<QString>("says");
-        QTest::newRow("one copy") << 1 << "The kept copy of “a.xmp” is deleted for good.";
-        QTest::newRow("several copies") << 4 << "This change has 4 kept copies. All of them are deleted for good.";
+        QTest::addColumn<int>("copies"); QTest::addColumn<QString>("says"); QTest::addColumn<QString>("warns");
+        QTest::newRow("one copy") << 1 << "The kept copy of “a.xmp” is deleted for good." << "It may be the last one, so save a copy first if you aren't sure.";
+        QTest::newRow("several copies") << 4 << "This change has 4 kept copies. All of them are deleted for good." << "They may be the last ones, so save a copy first if you aren't sure.";
     }
     void discardAsksFirst() {
-        QFETCH(int, copies); QFETCH(QString, says);
+        QFETCH(int, copies); QFETCH(QString, says); QFETCH(QString, warns);
         const QVariantMap copy = row("copy", "open", "a.xmp", {{"copies", copies}});
         openWith({copy});
         QTRY_VERIFY_WITH_TIMEOUT(button("discard"), kWait);
         press("restart-discard");
         QTRY_VERIFY_WITH_TIMEOUT(opened("restartDiscardDialog") && focused("restartDiscardCancel"), kWait);
         QVERIFY2(text("restartDiscardText").startsWith(says), qPrintable(text("restartDiscardText")));
-        QVERIFY(text("restartDiscardText").contains("save a copy first"));
+        QVERIFY2(text("restartDiscardText").endsWith(warns), qPrintable(text("restartDiscardText")));
         key(Qt::Key_Return);                            // the safe button has the focus
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("restartDiscardDialog"), kWait);
         QVERIFY(fake->calls.isEmpty() && isOpen());
@@ -640,6 +640,63 @@ private slots:
         (void)h->window->grabWindow();
         QTRY_VERIFY_WITH_TIMEOUT(shown("restartCheckAgain"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(window.contains(sceneRect(item("restartClose"))) && window.contains(sceneRect(item("restartCheckAgain"))), kWait);
+    }
+    // In a small window a row is often only partly in view. What has left the list isn't drawn beside or above it. The pixels are looked at,
+    // from an icon that is just inside to one that is well outside, because Qt draws an item differently once its clip is empty.
+    void nothingIsDrawnOutsideOfTheList_data() {
+        QTest::addColumn<bool>("below");
+        QTest::newRow("above the list") << false;
+        QTest::newRow("below the list") << true;
+    }
+    void nothingIsDrawnOutsideOfTheList() {
+        QFETCH(bool, below);
+        h->window->resize(kSmall);
+        QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), kSmall, kWait);
+        QVariantList rows;
+        for (int i = 0; i < 20; ++i) rows << row("file", "free", QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
+        openWith(rows);
+        QVERIFY(QMetaObject::invokeMethod(list(), "positionViewAtIndex", Q_ARG(int, 10), Q_ARG(int, 1)));  // 1: ListView.Center
+        (void)h->window->grabWindow();                  // runs the pending layout
+        // Looked up again for each step, because the list makes and removes its rows as it moves.
+        const auto icon = [&]() -> QQuickItem* {
+            for (auto* entry : namedAll(h->window, "restartEntry")) {
+                if (entry->property("index").toInt() != 10) continue;
+                QList<QQuickItem*> pending{entry};
+                while (!pending.isEmpty()) {
+                    QQuickItem* each = pending.takeFirst();
+                    if (each->objectName() == "restartEntryIcon") return each;
+                    pending << each->childItems();
+                }
+            }
+            return nullptr;
+        };
+        // Whether there is only one colour in this part of the window.
+        const auto plain = [&](const QRectF& area) {
+            const QImage image = h->window->grabWindow().convertToFormat(QImage::Format_RGB32);
+            const qreal scale = qreal(image.width()) / h->window->width();
+            const QRect part = QRectF(area.topLeft() * scale, area.size() * scale).toRect().intersected(image.rect());
+            if (part.isEmpty()) return false;
+            for (int y = part.top(); y <= part.bottom(); ++y)
+                for (int x = part.left(); x <= part.right(); ++x)
+                    if (image.pixel(x, y) != image.pixel(part.topLeft())) return false;
+            return true;
+        };
+        QVERIFY(icon() && icon()->isVisible());
+        QVERIFY(sceneRect(list()).contains(sceneRect(icon())));
+        QVERIFY(!plain(sceneRect(icon())));             // in the list it is drawn, and it can be told from the background
+        for (int out = 1; out <= 24; ++out) {           // pixels of the icon that are outside: 1 to 16, and then all of them
+            QVERIFY2(icon(), qPrintable(QString::number(out)));
+            const QRectF view = sceneRect(list()), before = sceneRect(icon());
+            const qreal by = below ? before.bottom() - (view.bottom() + out) : before.top() - (view.top() - out);
+            list()->setProperty("contentY", list()->property("contentY").toReal() + by);
+            (void)h->window->grabWindow();
+            QVERIFY2(icon(), qPrintable(QString::number(out)));     // a part of the row is still in the list
+            const QRectF now = sceneRect(icon());
+            QVERIFY(qAbs((below ? now.bottom() - view.bottom() : view.top() - now.top()) - out) < 0.01);
+            // Below the list is the empty end of the footer, above it the gap under the title.
+            const QRectF strip = below ? QRectF(now.left(), view.bottom() + 1, now.width(), 20) : QRectF(now.left(), view.top() - 8, now.width(), 7);
+            QVERIFY2(plain(strip), qPrintable(QString("%1 of 16 pixels outside").arg(out)));
+        }
     }
 
     // ---- with the real service ----
