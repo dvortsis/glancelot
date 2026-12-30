@@ -5,10 +5,10 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `41816af0`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff 41816af0 HEAD`, which also shows batch 16 until PR 125 has it |
+| Exact base | `9d4f6212`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff 9d4f6212 HEAD`, which also shows batch 16 until PR 125 has it |
 | Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md` and `-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one |
-| New since that review | The commits after `49897d5d`, without the merge of PR 125 |
+| New since that review | `git diff 49897d5d d3d8c89a`. After that only the merge of PR 125, without a conflict |
 | State | See "Where this stands" |
 
 ## Where this stands on December 30, 2026
@@ -147,7 +147,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y16: Stop is forgotten when the plan comes back | `stopIsAnAnswerToo` |
 | Y17: A trash batch that stopped partway counts as stopped by the user | `trashThatStopsPartwaySaysWhy` |
 | Y18: The notice comes after the names | `theNoticeFitsTheSmallestWindow` |
-| Y19: The question comes up over the one about closing, or over another dialog; (after "Stop and close": now Y53) | `neverTwoQuestionsAtOnce` |
+| Y19: The question comes up over the one about closing, or over another dialog | `neverTwoQuestionsAtOnce` |
 | Y20: `renameFinished` without `stranded` | `strandedRenameIsDisplaced`, `aRenameThatStoppedHalfwayComesBack` |
 | Y21: Closing doesn't look at a rename; not at a new folder | `closingWaitsForARename` |
 | Y22: The window doesn't close when it is done; it closes although it failed | `closingWaitsForARename` |
@@ -188,7 +188,7 @@ Third round:
 
 ## Grant check
 
-`git diff --name-only 41816af0 HEAD`, without the files of batch 16:
+`git diff --name-only 9d4f6212 HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
