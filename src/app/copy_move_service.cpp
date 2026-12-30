@@ -101,6 +101,7 @@ QString folderAbove(const QString& folder) {
 
 const QString kCannotWrite = QStringLiteral("Cannot open destination file for writing.");
 const QString kNotSaved = QStringLiteral("Could not save the copy to disk. Source preserved.");
+const QString kFolderNotSaved = QStringLiteral("FolderNotSaved: not moved, because the folder could not be saved to disk. Source preserved."); // of what wasn't tried any more
 
 // Whether a target's name is taken. Gone also when its folder is still to be made in a folder that opens.
 copy_safety::Presence targetPresence(const QString& targetPath) {
@@ -1914,7 +1915,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         // Confirms the names in `folder`. When the drive reports an error for a folder, the rest of a move isn't tried.
         const auto folderSaved = [&stopWhy, mode](const QString& folder) {
             const auto answer = copy_safety::syncFolder(folder);
-            if (mode == TransferMode::Move && answer == copy_safety::Saved::No && stopWhy.isEmpty()) stopWhy = kNotSaved;
+            if (mode == TransferMode::Move && answer == copy_safety::Saved::No && stopWhy.isEmpty()) stopWhy = kFolderNotSaved;
             return answer;
         };
         // A move confirms the destination folder's own name too, once, with the first thing that it puts there. Only an error counts: the
@@ -2199,7 +2200,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
 
                 state->completedItems.fetch_add(1);
                 // Nothing of it was moved, because the drive didn't confirm it: no empty folder stays behind.
-                if (!allChildrenOk && (stopWhy == cannotConfirm || stopWhy == kNotSaved) && !state->cancelled.load() && removeNewFolder()) return fail(stopWhy);
+                if (!allChildrenOk && (stopWhy == cannotConfirm || stopWhy == kFolderNotSaved) && !state->cancelled.load() && removeNewFolder()) return fail(stopWhy == cannotConfirm ? cannotConfirm : kNotSaved);
                 mutatedSources.append(src);
                 mutatedDestinations.append(destPath);
                 // A child failed, or Cancel stopped the rest: never a clean success, for a copy or a move (N-7).

@@ -380,6 +380,8 @@ private slots:
     void aSavedCopyThatIsNotConfirmedSaysSo();
     void aSavedCopyInUseSaysSo();
     void aFilePutBackIsSettledOnceItIsSaved();
+    void afterAnErrorItsFolderWaits_data();
+    void afterAnErrorItsFolderWaits();
     void whatTheUserPutsBackIsSettledOnceItIsSaved();
     void aRecordIsOnTheDiskBeforeAnythingStarts();
     void aLinkedFolderIsNotFollowed_data();
@@ -2354,6 +2356,72 @@ void OperationJournalTests::aFilePutBackIsSettledOnceItIsSaved() {
     QCOMPARE(resultOf(*journal).outcome, Outcome::Pending);
     QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
     QVERIFY(!QFile::exists(held));
+}
+// The drive reports an error for a folder once. Until the next start nothing in it is settled, and no second name goes.
+void OperationJournalTests::afterAnErrorItsFolderWaits_data() {
+    QTest::addColumn<QString>("what");
+    QTest::addColumn<bool>("together");                                           // in one operation
+    QTest::newRow("copies with both names") << "copies" << true;
+    QTest::newRow("copies with both names, two operations") << "copies" << false;
+    QTest::newRow("a copy with both names, then one with its own") << "one of each" << true;
+    QTest::newRow("originals to put back") << "originals" << true;
+    QTest::newRow("originals to put back, two operations") << "originals" << false;
+}
+void OperationJournalTests::afterAnErrorItsFolderWaits() {
+    QFETCH(QString, what); QFETCH(bool, together);
+    Rig rig;
+    const bool held = what == "originals";
+    const QStringList originals{rig.file("a.jpg"), rig.file("a.xmp")};
+    QStringList names, second;                                                    // the name that has to be saved, and the one that goes then
+    QList<QByteArray> bytes;
+    {
+        const auto journal = rig.open();
+        std::unique_ptr<Operation> operation;
+        for (int i = 0; i < 2; ++i) {
+            if (!operation || !together) {
+                OperationHeader header;
+                header.kind = held ? Kind::Rename : Kind::Copy; header.itemCount = together ? 2u : 1u;
+                operation = journal->begin(header, nullptr);
+                QVERIFY(operation);
+            }
+            const QString original = originals.at(i), other = rig.media() + QString(held ? "/.tmp_rename_0%1" : "/.~gl0000000%1.tmp").arg(i);
+            ItemIntent intent = plan(held ? "case" : "copy", rig.media(), *operation, together ? quint32(i) : 0);
+            intent.source = snapshot(original);
+            intent.target = rig.media() + (held ? QString(i ? "/A.xmp" : "/A.jpg") : QString("/new%1.jpg").arg(i));
+            (held ? intent.backupPath : intent.partialPath) = other;
+            QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+            bytes << bytesOf(original);
+            names << (held ? original : intent.target);
+            if (held) QVERIFY(QFile::rename(original, other));
+            else QVERIFY(writeBytes(intent.target, bytes.at(i)));
+            if (!held && (i == 0 || what == "copies")) {
+                std::error_code error;
+                std::filesystem::create_hard_link(QFileInfo(intent.target).filesystemFilePath(), QFileInfo(other).filesystemFilePath(), error);
+                QVERIFY2(!error, error.message().c_str());
+            }
+            if (QFile::exists(other)) second << other;
+        }
+    }
+    int asked = 0;
+    detail::setHookForTesting([&asked, folder = QDir::cleanPath(rig.media())](Point point, const QString& path) {
+        return point == Point::SyncFolder && QDir::cleanPath(path) == folder && ++asked == 1;
+    });
+    {
+        const auto journal = rig.open();
+        journal->reconcile();
+        QCOMPARE(asked, 1);
+        for (const auto& s : journal->list()) { QVERIFY(!s.reconciled); QCOMPARE(s.done, 0u); }
+        for (int i = 0; i < 2; ++i) QCOMPARE(bytesOf(names.at(i)), bytes.at(i));
+#ifdef Q_OS_WIN
+        if (held) second.clear();                                                 // it moves in one step there
+#endif
+        for (const QString& name : std::as_const(second)) QVERIFY2(QFile::exists(name), qPrintable(name));
+    }
+    const auto journal = rig.open();
+    journal->reconcile();
+    for (const auto& s : journal->list()) { QVERIFY(s.reconciled); QCOMPARE(s.done, held ? 0u : together ? 2u : 1u); }
+    for (int i = 0; i < 2; ++i) QCOMPARE(bytesOf(names.at(i)), bytes.at(i));
+    for (const QString& name : std::as_const(second)) QVERIFY2(!QFile::exists(name), qPrintable(name));
 }
 void OperationJournalTests::whatTheUserPutsBackIsSettledOnceItIsSaved() {
     Rig rig;

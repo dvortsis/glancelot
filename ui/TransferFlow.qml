@@ -195,6 +195,7 @@ Item {
         if (error.startsWith("Cannot open destination") || error.startsWith("Could not create destination"))
             return qsTr("It couldn't be written to this folder.")
         if (error.startsWith("Could not save the copy")) return qsTr("The copy couldn't be saved to the disk, so it was removed. The original is unchanged.")
+        if (error.startsWith("FolderNotSaved")) return qsTr("It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged.")
         if (error.startsWith("CannotConfirm")) return qsTr("It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead.")
         if (error.startsWith("NotConfirmed")) return qsTr("It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead.")
         if (error.startsWith("Copy verification failed")) return qsTr("The copy didn't match the original, so it was removed. The original is unchanged.")
