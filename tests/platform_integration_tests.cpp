@@ -385,6 +385,15 @@ private slots:
         QCOMPARE(reveal(file.fileName()), shown);
         verifyLaunch("xdg-open", {url}, QDir::currentPath());
     }
+    // DiagnosticsFolder's way, on a worker of its own.
+    void theWaitingWayDoesTheSame() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QVERIFY(glancelot::PlatformIntegration::revealInFileManagerAndWait(root.path()));
+        verifyReveal(root.path());
+        QVERIFY(!glancelot::PlatformIntegration::revealInFileManagerAndWait(root.filePath("missing")));
+        QVERIFY(!glancelot::PlatformIntegration::revealInFileManagerAndWait({}));
+        QVERIFY(!QFileInfo::exists(capturePath));
+    }
     void twoSlashesAtTheStartAreNoComputer() {
         QTemporaryDir root; QVERIFY(root.isValid());
         QCOMPARE(reveal('/' + root.path()), shown);

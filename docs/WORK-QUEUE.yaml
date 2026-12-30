@@ -2092,7 +2092,7 @@ tasks:
     state_note: "Decided December 22, 2026 (docs/decisions/2026-12-22-open-1.0-decisions.md): Ctrl+C copies the file, Ctrl+Shift+C its path; an old cut asks before it moves anything. Update the keys in docs/runbooks in the same PR."
   - id: OPEN-IN-FILE-MANAGER
     title: "Show in folder works with unusual names"
-    state: "ready"
+    state: "implementing"
     wave: 5
     owner: "track"
     depends: []
@@ -2100,6 +2100,8 @@ tasks:
     outcome: "Show in folder opens the right place, whatever the names of the folder and the file."
     acceptance: "Tests on Windows and Linux. Fresh review and a full gate."
     granted_files: ["agreed with the lead at the start"]
+    branch: "claude/open-in-file-manager"
+    pr: 137
   - id: ACTION-TARGET-REST
     title: "Window title and Show in folder follow the same file as Delete"
     state: "planned"
