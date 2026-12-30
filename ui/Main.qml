@@ -2518,9 +2518,15 @@ ApplicationWindow {
             background: "#191919"
             focus: true
             Accessible.name: qsTr("Reference photo %1").arg(viewer.referenceName)
+            // The main window's keys work here too. These are for the reference, and a mark would go to a photo that isn't this one.
+            Keys.onShortcutOverride: event => {
+                const ids = app.keyTable.firsts[viewer.keyStep(event.key, event.modifiers)] || []
+                event.accepted = event.key === Qt.Key_Escape || (event.key === Qt.Key_F && !(event.modifiers & Qt.ControlModifier)) || (event.key === Qt.Key_1 && !!(event.modifiers & Qt.ControlModifier))
+                                 || ids.some(id => viewer.culling.isMark(id))
+            }
             Keys.onEscapePressed: viewer.clearReference()
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_F) { fit("shrink"); event.accepted = true }
+                if (event.key === Qt.Key_F && !(event.modifiers & Qt.ControlModifier)) { fit("shrink"); event.accepted = true }
                 else if (event.key === Qt.Key_1 && (event.modifiers & Qt.ControlModifier)) { actualSize(); event.accepted = true }
             }
         }

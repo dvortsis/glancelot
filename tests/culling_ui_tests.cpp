@@ -395,10 +395,18 @@ private slots:
         // isActive() is true for it as soon as the main window is active, and then the keys still go there.
         canvas->window()->requestActivate(); QTRY_VERIFY_WITH_TIMEOUT(canvas->hasActiveFocus() && QGuiApplication::focusWindow() == canvas->window(), kWait);
         const QString fit = canvas->fitMode(); QVERIFY(fit != "actual");
-        QTest::keyClick(canvas->window(), Qt::Key_1); QCOMPARE(canvas->fitMode(), fit);
+        const QString main = h->canvas()->fitMode();
+        for (const auto key : {Qt::Key_1, Qt::Key_X, Qt::Key_6}) QTest::keyClick(canvas->window(), key);
+        QCOMPARE(canvas->fitMode(), fit);
         QTest::keyClick(canvas->window(), Qt::Key_1, Qt::ControlModifier);
         QTRY_COMPARE_WITH_TIMEOUT(canvas->fitMode(), QString("actual"), kWait);
-        QVERIFY(shownStars() <= 0 && !culling->saving()); // neither key reached the photo in the main window
+        QTest::keyClick(canvas->window(), Qt::Key_F);
+        QTRY_COMPARE_WITH_TIMEOUT(canvas->fitMode(), fit, kWait);
+        // None of these keys reached the photo in the main window.
+        QCOMPARE(h->canvas()->fitMode(), main);
+        QVERIFY(shownStars() <= 0 && !culling->shown().value("rejected").toBool() && !culling->saving());
+        QTest::keyClick(canvas->window(), Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(h->viewer.property("referenceName").toString().isEmpty(), kWait);
     }
     // The last one, because the window is gone afterwards. Closing waits for the marks, says so when it takes long,
     // and keeps the window when one couldn't be saved.
