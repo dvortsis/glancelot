@@ -44,10 +44,12 @@ Item {
     property string noticeKind: "info"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
     // Several wait for their turn, the oldest first, so that none goes unread.
-    property var keptNotices: [] // [{text, kind}]
+    // [{text, kind}], and {spoken, group, names} for one that others of its kind join
+    property var keptNotices: []
     readonly property string keptNotice: keptNotices.length > 0 ? keptNotices[0].text : ""
     readonly property string keptKind: keptNotices.length > 0 ? keptNotices[0].kind : "info"
     readonly property string shownNotice: noticeText.length > 0 ? noticeText : keptNotice
+    readonly property string spokenNotice: noticeText.length > 0 || keptNotices.length === 0 ? noticeText : keptNotices[0].spoken || keptNotice
     readonly property string shownKind: noticeText.length > 0 ? noticeKind : keptKind
     property Item noticeFloor: null // while this is on screen, the notice is above it
     property bool ownTabOrder: false // the Both view has its own Tab order; elsewhere Tab and Shift+Tab follow the window's
@@ -193,10 +195,20 @@ Item {
         if (!keptNotices.some(n => n.text === text)) keptNotices = keptNotices.concat([{ text: text, kind: kind || "info" }])
         noticeLabel.Accessible.announce(text)
     }
+    // One of several that differ only in a name, such as ten new folders. The next one joins the first, so that nobody closes ten of them.
+    // `group`: { id, name, say(names, whole) }, where say() puts all of them into one text, for the screen or, with the whole names, for a
+    // screen reader. `text` is about the new one only, and is what is spoken now.
+    function joinNotice(text, kind, group) {
+        const at = keptNotices.findIndex(n => n.group === group.id)
+        const names = (at < 0 ? [] : keptNotices[at].names).concat([group.name])
+        const one = { text: group.say(names, false), spoken: group.say(names, true), kind: kind, group: group.id, names: names }
+        keptNotices = at < 0 ? keptNotices.concat([one]) : keptNotices.map((n, i) => i === at ? one : n)
+        noticeLabel.Accessible.announce(text)
+    }
     function closeNotice() { // the one on screen
         if (noticeText.length > 0) { noticeText = ""; noticeTimer.stop(); return }
         keptNotices = keptNotices.slice(1)
-        if (keptNotice.length > 0) noticeLabel.Accessible.announce(keptNotice)
+        if (keptNotice.length > 0) noticeLabel.Accessible.announce(spokenNotice)
     }
     function focusNotice(reason) {
         if (!notice.visible || !noticeClose.visible) return false
@@ -584,7 +596,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.maximumWidth: 520
                 Accessible.role: Accessible.AlertMessage
-                Accessible.name: text
+                Accessible.name: flow.spokenNotice
             }
             UiButton { // also under a short text, so that it doesn't go while it has the keyboard
                 id: noticeClose
@@ -597,6 +609,8 @@ Item {
                 onClicked: flow.closeNotice()
                 Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape // it closes this, and nothing else
                 Keys.onEscapePressed: event => { if (!event.isAutoRepeat) flow.closeNotice() }
+                Keys.onSpacePressed: event => event.accepted = event.isAutoRepeat // a held Space may come as many presses and releases
+                Keys.onReleased: event => event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat
                 Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(true) }
                 Keys.onBacktabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(false) }
             }

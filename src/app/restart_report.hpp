@@ -48,8 +48,8 @@ struct TrashBackend;
 //                       | "damaged" (the record is) | "later" (the next check looks at it)
 //               "partial": "" | "damaged"
 //               "copy": "open" (its file has no clear result, so this may be the last copy) | "done"
-//               "record": "damaged" | "away" (a drive or folder isn't connected or can't be read; path says where, and there
-//                       may be other places) | "busy" (another window looks at it, the record is in use, or the journal's folder can't be
+//               "record": "damaged" | "away" (a drive or folder isn't connected, has another number, or can't be read; path says where,
+//                       and there may be other places) | "busy" (another window looks at it, the record is in use, or the journal's folder can't be
 //                       read or written now)
 //   kind        of a record, as above
 //   seen        it was announced and shown, or the person doesn't want to see it again
@@ -61,6 +61,8 @@ struct TrashBackend;
 //   copies      how many copies Discard would remove with the record: all of the operation. -1: not known now, so don't offer Discard
 //   openCopies  how many of them are of files without a clear result, listed or not. Above zero, the question must say that such a copy may
 //               be the last one. When part of the record is lost, all of them count
+//   otherDrive  of an "away" row: a drive is at that place, but another one, or the same one with another number since it was connected
+//               again. No later check can look there until the drive is back as it was, so don't promise one
 class RestartReport : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString state READ state NOTIFY keptChanged)
@@ -111,11 +113,12 @@ public:
     // Codes: "taken" (a file has the name), "name" (Windows can't keep it apart from another), "folder" (the journal's own), "gone" (the
     // kept copy is). Also "path", and "verified": false when the copy was saved but isn't, or can't be shown to be, what was recorded.
     Q_INVOKABLE quint64 saveCopy(const QString& operation, int index, const QUrl& target);
-    // Permanent, so only after a confirmation. `copies` is the number that the question named, from the row. When there are more or fewer by
-    // now, or the operation is gone, the code is "changed" and nothing is removed. `acceptUnreadable` only after the second one that the contract asks for, which is due when
+    // Permanent, so only after a confirmation. `copies` and `openCopies` are the numbers that the question named, from the row. When one of
+    // them is another by now, or the operation is gone, the code is "changed" and nothing is removed. `acceptUnreadable` only after the second one that the contract asks for, which is due when
     // "refused" is "unreadable". For "found" there is none: "found" lists files that only this record points to. Nor for "away": the
     // path in "found" can't be checked right now. Don't promise that it works later: a deleted folder can look like that too.
-    Q_INVOKABLE quint64 discard(const QString& operation, int copies, bool acceptUnreadable);
+    // "otherDrive" is true when the drive there has another number, as in the row.
+    Q_INVOKABLE quint64 discard(const QString& operation, int copies, int openCopies, bool acceptUnreadable);
     Q_INVOKABLE QUrl folderUrl(const QString& path) const;
     // A name beside the original: `pattern`, such as "%1 (kept copy)", with its extension; `fallback` in the home folder without an original.
     Q_INVOKABLE QUrl suggestedCopy(const QString& original, const QString& pattern, const QString& fallback) const;

@@ -649,6 +649,7 @@ private slots:
         QTest::newRow("a folder in part, after an error") << "Incomplete: FolderNotSaved: not everything in this folder was transferred." << "Not everything in this folder was moved, because the destination folder couldn't be saved to the disk. The rest is still where it was. You can copy the rest there instead. To move it there, free some space if the drive is full, then restart Glancelot." << true;
         QTest::newRow("a folder in part, the drive can't confirm") << "Incomplete: CannotConfirm: not everything in this folder was transferred." << "Not everything in this folder was moved, because this drive can't confirm that files are saved. You can copy the rest there instead." << true;
         QTest::newRow("a folder in part, the folder is unchecked") << "Incomplete: FolderNotChecked: not everything in this folder was transferred." << "Not everything in this folder was moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy the rest there instead." << true;
+        QTest::newRow("a folder in part, no longer recorded") << "Incomplete: NotRecorded: not everything in this folder was transferred." << "Not everything in this folder was moved, because Glancelot could no longer record the change." << false;
         QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
         QTest::newRow("this one wasn't confirmed") << "NotConfirmed: it could not be checked whether the copy is saved." << "It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead." << true;
         QTest::newRow("whole copy left, unchecked") << "CopyNotChecked: the copy is complete, but it could not be checked." << "The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything." << true;
@@ -726,6 +727,20 @@ private slots:
         startPaste(h, {paths.at(1)}, scene.target.path(), "markCopy");
         waitForResults(h);
         QVERIFY(!item(h, "transferUnconfirmed") || !item(h, "transferUnconfirmed")->isVisible());
+        click(h, item(h, "transferResultsClose"));
+        QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "transferResults"), kWait);
+        // An error of the drive that comes after a milder reason takes its place, also when nothing is copied after it.
+        const QString into = scene.target.filePath("another");
+        QVERIFY(QDir().mkpath(into));
+        const auto started = std::make_shared<std::atomic<int>>(0);
+        copy_safety::setFaultHookForTesting([started](copy_safety::FaultPoint point, const QString&, qint64) {
+            if (point == copy_safety::FaultPoint::Place) ++*started;
+            return (point == copy_safety::FaultPoint::SyncUnsupported && *started < 2) || (point == copy_safety::FaultPoint::SyncFolder && *started == 2);
+        });
+        startPaste(h, paths, into, "markCopy");
+        waitForResults(h);
+        QVERIFY2(flow->property("unconfirmedText").toString().contains("because the drive reported an error"), qPrintable(flow->property("unconfirmedText").toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(item(h, "transferUnconfirmed") && item(h, "transferUnconfirmed")->isVisible(), kWait);
     }
     // New folder waits for the drive on a worker. The window goes on, the dialog says what it waits for, and an error is shown in it.
     void aNewFolderIsCreatedOnAWorker_data() {
@@ -760,7 +775,7 @@ private slots:
             if (gate->hold.exchange(false)) { gate->reached.release(); gate->go.tryAcquire(1, 60000); }
             return gate->fail.load();
         });
-        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool))), finished(h.viewer.mutationService(), &MutationService::folderFinished);
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool,QVariant))), finished(h.viewer.mutationService(), &MutationService::folderFinished);
         QVERIFY(QMetaObject::invokeMethod(flow, "openNewFolder", Q_ARG(QVariant, scene.media.path())));
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "newFolderDialog"), kWait);
         item(h, "newFolderField")->setProperty("text", "Trip");
@@ -833,7 +848,7 @@ private slots:
             return first && fails;
         });
         const Announcements listening;
-        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool))), busy(flow, SIGNAL(folderBusyChanged())), finished(h.viewer.mutationService(), &MutationService::folderFinished);
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool,QVariant))), busy(flow, SIGNAL(folderBusyChanged())), finished(h.viewer.mutationService(), &MutationService::folderFinished);
         const auto create = [&](const char* name) {
             QVERIFY(QMetaObject::invokeMethod(flow, "openNewFolder", Q_ARG(QVariant, scene.media.path())));
             QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "newFolderDialog"), kWait);

@@ -1890,6 +1890,24 @@ private slots:
         QVERIFY(QFile::exists(files.at(2)));
         QCOMPARE(entriesIn(t.to), (QStringList{"p000.jpg", "p001.jpg"}));
     }
+    // The drive couldn't tell at first, and reports an error later. That is the reason to give, so it is said once more.
+    void anErrorReplacesAMilderReason() {
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QStringList files = rig.photos(3);
+        int started = 0;                             // files that are about to get their name
+        copy_safety::setFaultHookForTesting([&started](FaultPoint point, const QString&, qint64) {
+            if (point == FaultPoint::Place) ++started;
+            return (point == FaultPoint::SyncUnsupported && started < 2) || (point == FaultPoint::SyncFolder && started == 2);
+        });
+        QVERIFY(t.run(files, CopyMoveService::TransferMode::Copy));
+        QCOMPARE(t.succeeded, 2);
+        QCOMPARE(t.warnings.size(), 2);
+        QVERIFY2(t.warnings.value("p000.jpg").startsWith("SavedUnconfirmed: copied"), qPrintable(t.warnings.value("p000.jpg")));
+        QVERIFY2(t.errors.value("p001.jpg").startsWith("Could not save the copy"), qPrintable(t.errors.value("p001.jpg")));
+        QVERIFY2(t.warnings.value("p002.jpg").startsWith("SavedUnconfirmed: FolderNotSaved: "), qPrintable(t.warnings.value("p002.jpg")));
+    }
     // The answer is the same for every file, so the rest isn't copied only to be removed again. What was moved before stays moved.
     void aMoveStopsWhereNothingCanBeConfirmed_data() {
         QTest::addColumn<int>("confirmed");
@@ -2601,6 +2619,7 @@ private slots:
         QTest::addColumn<bool>("keeps");
         QTest::newRow("the folder had an error before") << "before" << true;
         QTest::newRow("the folder above had an error before") << "before, above" << true;
+        QTest::newRow("the original is gone, and the folder had an error before") << "before, gone" << true;
         QTest::newRow("nothing is wrong") << "" << false;
 #ifdef Q_OS_WIN
         QTest::newRow("the new file has an error") << "the file" << true;
@@ -2637,6 +2656,8 @@ private slots:
         QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
         QVERIFY(writeBytes(intent.partialPath, "rating=4"));
         QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+        const bool gone = what.endsWith("gone");
+        if (gone) QVERIFY(QFile::remove(sidecar));
         const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
 #ifndef Q_OS_WIN
         int flushes = 0;
@@ -2670,11 +2691,11 @@ private slots:
         QCOMPARE(open != INVALID_HANDLE_VALUE, what == "in use");
         QCOMPARE(copy_safety::isInUnsavedFolder(rig.media()), what.startsWith("before") || what == "the file");
 #else
-        QCOMPARE(flushes, 2);
+        QCOMPARE(flushes, gone ? 1 : 2);
 #endif
         QCOMPARE(bytesOf(sidecar), QByteArray("rating=4"));
-        QCOMPARE(QFile::exists(intent.backupPath), keeps);
-        if (keeps) QCOMPARE(bytesOf(intent.backupPath), QByteArray("rating=3"));
+        QCOMPARE(QFile::exists(intent.backupPath), keeps && !gone);
+        if (keeps && !gone) QCOMPARE(bytesOf(intent.backupPath), QByteArray("rating=3"));
         QCOMPARE(error.isEmpty(), !keeps);
     }
     void aLargeFileIsSavedOnTheWay_data() {

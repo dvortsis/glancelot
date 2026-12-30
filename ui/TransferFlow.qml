@@ -426,8 +426,9 @@ Item {
         }
         function onItemFinished(source, destination, success, error) {
             if (!flow.awaitingBatch) return
+            // An error of the drive is the reason to give, whether it came before or after a milder one.
+            if (/^((SavedUnconfirmed: |Incomplete: )?FolderNotSaved|Could not save the copy)/.test(error)) flow.unconfirmedAfterError = true
             if (success && error.startsWith("SavedUnconfirmed")) { // done all the same, and said once
-                flow.unconfirmedAfterError = error.startsWith("SavedUnconfirmed: FolderNotSaved")
                 flow.unconfirmed = true
                 error = ""
             }

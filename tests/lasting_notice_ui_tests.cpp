@@ -240,6 +240,73 @@ private slots:
         QVERIFY(flag(*h, "gridMode"));
         QCOMPARE(h->window->visibility() == QWindow::FullScreen, fullScreen);
     }
+    // A held Space closes one as well. Some systems send a release with each repeat, which would press the button again and again.
+    void aHeldSpaceClosesOne() {
+        show("view-grid");
+        if (QTest::currentTestFailed()) return;
+        for (const char* words : {"One.", "Two.", "Three.", "Four."}) QVERIFY(call("keepNotice", words, "info"));
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
+        close->forceActiveFocus(Qt::TabFocusReason);
+        const auto send = [&](QEvent::Type type, bool repeat) {
+            QKeyEvent event(type, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "), repeat);
+            QCoreApplication::sendEvent(h->window, &event);
+        };
+        send(QEvent::KeyPress, false);
+        for (int i = 0; i < 3; ++i) { send(QEvent::KeyRelease, true); send(QEvent::KeyPress, true); }
+        QCOMPARE(text(), QString("One."));
+        send(QEvent::KeyRelease, false);
+        QCOMPARE(text(), QString("Two."));
+        QTest::keyClick(h->window, Qt::Key_Space);
+        QCOMPARE(text(), QString("Three."));
+    }
+    // Ten new folders in a place with an error: one notice, which counts them and names the first ones.
+    void noticesOfOneKindShareOne() {
+        QObject* const names = h->object("renameFlow");
+        const QVariantMap result{{"success", true}, {"unconfirmed", true}};
+        const auto folder = [&](const QString& name) {
+            QVERIFY(names->setProperty("folderRunningName", name));
+            QVERIFY(QMetaObject::invokeMethod(names, "folderEnded", Q_ARG(QVariant, result)));
+        };
+        const Announcements listening;
+        QVERIFY(call("keepNotice", "Something else.", "alert"));
+        folder("Rome");
+        QVERIFY(closeNotice());
+        const QString one = "The folder “Rome” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot.";
+        QCOMPARE(text(), one);
+        for (const char* name : {"Bern", "100%1", "Oslo", "Bonn"}) folder(name);
+        QCOMPARE(text(), QString("5 new folders may not be saved yet: Rome, Bern, 100%1, and 2 more. The drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."));
+        QCOMPARE(named(h->window, "deleteNoticeIcon")->property("name").toString(), QString("alert"));
+        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("“Bonn”").isEmpty(), kWait);
+        QVERIFY(closeNotice());
+        QCOMPARE(text(), QString());
+        folder("Rome");                                                                  // a new one starts anew
+        QCOMPARE(text(), one);
+    }
+    // Three names as long as a name can be: the notice shortens them, so its button stays in a small window with large text. A screen reader
+    // still gets the whole ones.
+    void longNamesLeaveTheButtonInSight() {
+        show("view-grid");
+        if (QTest::currentTestFailed()) return;
+        h->window->resize(540, 360);
+        h->viewer.setTreeVisible(false);
+        h->viewer.setTextScale(2);
+        QObject* const names = h->object("renameFlow");
+        const QVariantMap result{{"success", true}, {"unconfirmed", true}};
+        const Announcements listening;
+        QStringList whole;
+        for (const QChar letter : {QLatin1Char('a'), QLatin1Char('b'), QLatin1Char('c')}) {
+            whole << QString("Begin ") + QString(180, letter) + " end";
+            QVERIFY(names->setProperty("folderRunningName", whole.last()));
+            QVERIFY(QMetaObject::invokeMethod(names, "folderEnded", Q_ARG(QVariant, result)));
+            QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
+            QVERIFY2(!text().contains(whole.last()) && text().contains(QString("Begin ") + QString(14, letter) + QChar(0x2026) + QString(15, letter) + " end"), qPrintable(text()));
+            QTRY_VERIFY_WITH_TIMEOUT(!announced.filter(whole.last()).isEmpty(), kWait);
+            const auto inside = [&] { return sceneRect(notice).top() >= 0 && sceneRect(close).bottom() <= h->window->height() && sceneRect(close).right() <= h->window->width(); };
+            QTRY_VERIFY2_WITH_TIMEOUT(close->isVisible() && inside(), qPrintable(QString("notice %1 to %2, button to %3").arg(sceneRect(notice).top()).arg(sceneRect(notice).bottom()).arg(sceneRect(close).bottom())), kWait);
+        }
+        QVERIFY(text().startsWith("3 new folders"));
+        for (const QString& name : whole) QVERIFY(flow->property("spokenNotice").toString().contains(name));
+    }
     // It never covers Pause and Cancel of the next transfer, or the bar at the top. Where they don't all fit, it waits for the end of that.
     void aNoticeThatStaysLeavesTheProgressFree_data() {
         QTest::addColumn<bool>("rightToLeft");

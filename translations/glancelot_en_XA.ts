@@ -220,6 +220,10 @@
 <context>
     <name>DeleteFlow</name>
     <message>
+        <source>Nothing was moved to the %1 yet.</source>
+        <translation>[Nõthîñg wàs mõvéd tõ thé %1 ýét.]</translation>
+    </message>
+    <message>
         <source>Move this item to the %1?</source>
         <translation>[Mõvé thîs îtém tõ thé %1?]</translation>
     </message>
@@ -236,8 +240,16 @@
         <translation>[Mõvéd %1 îtéms tõ thé %2. Ýõû çàñ réstõré thém frõm théré.]</translation>
     </message>
     <message>
+        <source>and %L1 more</source>
+        <translation>[àñd %L1 mõré]</translation>
+    </message>
+    <message>
         <source>Checking the selected items…</source>
         <translation>[Çhéçkîñg thé séléçtéd îtéms…]</translation>
+    </message>
+    <message>
+        <source>Not moved yet.</source>
+        <translation>[Nõt mõvéd ýét.]</translation>
     </message>
     <message>
         <source>link only</source>
@@ -246,6 +258,10 @@
     <message>
         <source>Moved %1 of %2 items to the %3</source>
         <translation>[Mõvéd %1 õf %2 îtéms tõ thé %3]</translation>
+    </message>
+    <message>
+        <source>Move anyway</source>
+        <translation>[Mõvé àñýwàý]</translation>
     </message>
     <message>
         <source>This item was left in place:</source>
@@ -2068,6 +2084,10 @@
         <translation>[Thé fõldér wàsñ&apos;t çréàtéd. %1]</translation>
     </message>
     <message>
+        <source>%1 new folders may not be saved yet: %2. The drive reported an error earlier. Free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[%1 ñéw fõldérs màý ñõt bé sàvéd ýét: %2. Thé drîvé répõrtéd àñ érrõr éàrlîér. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
+    </message>
+    <message>
         <source>The folder “%1” was created, but Glancelot couldn&apos;t confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot.</source>
         <translation>[Thé fõldér “%1” wàs çréàtéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt ît îs sàvéd, béçàûsé thé drîvé répõrtéd àñ érrõr éàrlîér. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
     </message>
@@ -2104,6 +2124,10 @@
         <translation>[Çàñçél]</translation>
     </message>
     <message>
+        <source>Rename anyway</source>
+        <translation>[Réñàmé àñýwàý]</translation>
+    </message>
+    <message>
         <source>Rename</source>
         <translation>[Réñàmé]</translation>
     </message>
@@ -2118,6 +2142,10 @@
     <message>
         <source>Name for the new folder</source>
         <translation>[Ñàmé fõr thé ñéw fõldér]</translation>
+    </message>
+    <message>
+        <source>Create anyway</source>
+        <translation>[Çréàté àñýwàý]</translation>
     </message>
     <message>
         <source>Create</source>
@@ -2156,6 +2184,10 @@
         <translation>[Ît çhàñgéd îñ thé méàñtîmé, sõ ît wàsñ&apos;t réñàméd. Çhéçk ît, théñ trý àgàîñ.]</translation>
     </message>
     <message>
+        <source>Not renamed yet.</source>
+        <translation>[Nõt réñàméd ýét.]</translation>
+    </message>
+    <message>
         <source>Still renaming. If you close this, it goes on.</source>
         <translation>[Stîll réñàmîñg. Îf ýõû çlõsé thîs, ît gõés õñ.]</translation>
     </message>
@@ -2168,12 +2200,20 @@
         <translation>[Çlõsé]</translation>
     </message>
     <message>
+        <source>Not created yet.</source>
+        <translation>[Nõt çréàtéd ýét.]</translation>
+    </message>
+    <message>
         <source>Still creating the folder. If you close this, it goes on.</source>
         <translation>[Stîll çréàtîñg thé fõldér. Îf ýõû çlõsé thîs, ît gõés õñ.]</translation>
     </message>
     <message>
         <source>Waiting to create the folder…</source>
         <translation>[Wàîtîñg tõ çréàté thé fõldér…]</translation>
+    </message>
+    <message>
+        <source>and %L1 more</source>
+        <translation>[àñd %L1 mõré]</translation>
     </message>
 </context>
 <context>
@@ -3312,6 +3352,10 @@
         <translation>[Çhéçkîñg thé séléçtéd îtéms…]</translation>
     </message>
     <message>
+        <source>Not moved yet.</source>
+        <translation>[Nõt mõvéd ýét.]</translation>
+    </message>
+    <message>
         <source>as %1</source>
         <translation>[às %1]</translation>
     </message>
@@ -3362,6 +3406,10 @@
     <message>
         <source>Cancel</source>
         <translation>[Çàñçél]</translation>
+    </message>
+    <message>
+        <source>Move anyway</source>
+        <translation>[Mõvé àñýwàý]</translation>
     </message>
     <message>
         <source>Move here</source>
@@ -3484,6 +3532,14 @@
         <translation>[Nõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé thé déstîñàtîõñ fõldér çõûldñ&apos;t bé sàvéd tõ thé dîsk. Thé rést îs stîll whéré ît wàs. Ýõû çàñ çõpý thé rést théré îñstéàd. Tõ mõvé ît théré, fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
     </message>
     <message>
+        <source>Not everything in this folder was moved, because Glancelot could no longer record the change.</source>
+        <translation>[Nõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
+    </message>
+    <message>
+        <source>Not everything in this folder was copied, because Glancelot could no longer record the change.</source>
+        <translation>[Nõt évérýthîñg îñ thîs fõldér wàs çõpîéd, béçàûsé Glàñçélõt çõûld ñõ lõñgér réçõrd thé çhàñgé.]</translation>
+    </message>
+    <message>
         <source>Not everything in this folder was moved.</source>
         <translation>[Ñõt évérýthîñg îñ thîs fõldér wàs mõvéd.]</translation>
     </message>
@@ -3600,8 +3656,20 @@
         <translation>[Ît wàsñ&apos;t fûllý çõpîéd, sõ thé ûñfîñîshéd çõpý wàs rémõvéd. Thé õrîgîñàl wàsñ&apos;t fõûñd.]</translation>
     </message>
     <message>
+        <source>“%1” is waiting to be renamed.</source>
+        <translation>[“%1” îs wàîtîñg tõ bé réñàméd.]</translation>
+    </message>
+    <message>
+        <source>The folder “%1” is waiting to be created.</source>
+        <translation>[Thé fõldér “%1” îs wàîtîñg tõ bé çréàtéd.]</translation>
+    </message>
+    <message>
         <source>Stopping…</source>
         <translation>[Stõppîñg…]</translation>
+    </message>
+    <message>
+        <source>Close Glancelot?</source>
+        <translation>[Çlõsé Glàñçélõt?]</translation>
     </message>
     <message>
         <source>Stop and close Glancelot?</source>
@@ -3644,6 +3712,14 @@
         <translation>[Stõp àñd çlõsé]</translation>
     </message>
     <message>
+        <source>Nothing was moved yet.</source>
+        <translation>[Nõthîñg wàs mõvéd ýét.]</translation>
+    </message>
+    <message>
+        <source>Nothing was copied yet.</source>
+        <translation>[Nõthîñg wàs çõpîéd ýét.]</translation>
+    </message>
+    <message>
         <source>“%1” is still being renamed.</source>
         <translation>[“%1” îs stîll béîñg réñàméd.]</translation>
     </message>
@@ -3654,6 +3730,14 @@
     <message>
         <source>Still working</source>
         <translation>[Stîll wõrkîñg]</translation>
+    </message>
+    <message>
+        <source>Still renaming</source>
+        <translation>[Stîll réñàmîñg]</translation>
+    </message>
+    <message>
+        <source>Still creating a folder</source>
+        <translation>[Stîll çréàtîñg à fõldér]</translation>
     </message>
     <message>
         <source>Glancelot closes as soon as this is done. If you close it now, check the name afterwards.</source>

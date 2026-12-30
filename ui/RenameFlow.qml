@@ -75,10 +75,12 @@ Item {
     property bool endedBadly: false
     // What still has to be read, and waits for the open dialog to close.
     readonly property string waitingText: strandedReports.map(r => r.text).concat(laterNotices.filter(n => n.keep).map(n => n.text)).join("\n")
-    property var laterNotices: []            // texts for when no dialog is open: { text, keep }
+    property var laterNotices: []            // texts for when no dialog is open: { text, keep, group }
 
     signal flowClosed()
-    signal noticeRequested(string text, bool keep) // about something whose dialog has closed. `keep`: it stays until it is closed
+    // About something whose dialog has closed. `keep`: it asks for something, so it stays until it is closed. `group`: undefined, or as in
+    // DeleteFlow.joinNotice()
+    signal noticeRequested(string text, bool keep, var group)
     onRenameBusyChanged: if (!renameBusy) renameSlow = false
     onFolderBusyChanged: if (!folderBusy) folderSlow = false
 
@@ -242,7 +244,7 @@ Item {
         } else if (result.stranded) { // only this text says where the item is, so it stays until the user closes it
             strandedReports = strandedReports.concat([{ path: path, folder: renameRunningIsFolder, text: renameErrorText(result.error) }])
             showStranded()
-        } else tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), renameErrorText(result.error)]), true)
+        } else tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [brief(leaf(path)), renameErrorText(result.error)]), true)
         carryOnRename()
     }
     // Nothing was renamed, because it couldn't be recorded. The service offers the same rename again, for a user who has read that.
@@ -254,7 +256,7 @@ Item {
         if (!here) {
             endedBadly = true
             mutationService.planRename("", "", "file")
-            tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), plan.unrecordedText]), true)
+            tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [brief(leaf(path)), plan.unrecordedText]), true)
             return
         }
         renamePlanId = id
@@ -272,14 +274,28 @@ Item {
         renameFailure = report.text
     }
     // About something whose dialog has closed. It waits while a dialog is open, which would cover it. Only what may be missed goes by itself.
-    function tellLater(text, keep) { laterNotices = laterNotices.concat([{ text: text, keep: keep }]); showLater() }
+    function tellLater(text, keep, group) { laterNotices = laterNotices.concat([{ text: text, keep: keep, group: group }]); showLater() }
+    // For a notice, where whole long names would push its button out of a small window.
+    function brief(name) {
+        const letters = Array.from(name) // not UTF-16 units, which would cut some letters in two
+        return letters.length <= 40 ? name : letters.slice(0, 20).join("") + "…" + letters.slice(-19).join("")
+    }
+    // `whole`: as a screen reader says it, with the whole names.
+    function foldersUnconfirmed(names, whole) {
+        const said = whole ? names : names.map(brief)
+        if (names.length === 1)
+            return host.fillText(qsTr("The folder “%1” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), said)
+        const more = names.length - 3
+        const list = said.slice(0, 3).concat(more > 0 ? [qsTr("and %L1 more").arg(more)] : []).join(", ")
+        return host.fillText(qsTr("%1 new folders may not be saved yet: %2. The drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), [names.length, list])
+    }
     function showLater() {
         if (laterNotices.length === 0 || strandedReports.length > 0 || host.modalOpen) return
         const waiting = laterNotices
         laterNotices = []
-        for (const notice of waiting.filter(n => n.keep)) noticeRequested(notice.text, true)
+        for (const notice of waiting.filter(n => n.keep)) noticeRequested(notice.text, true, notice.group)
         const others = waiting.filter(n => !n.keep).map(n => n.text).join("\n")
-        if (others.length > 0) noticeRequested(others, false)
+        if (others.length > 0) noticeRequested(others, false, undefined)
     }
     Connections {
         target: root.host
@@ -328,9 +344,9 @@ Item {
     }
     function sayProgress() { newFolderProgress.say() }
     function folderFailure(name, result, here) {
-        if (result.left) return host.fillText(qsTr("The drive reported an error, and the new folder “%1” couldn't be removed again. It may not be saved."), [name])
-        if (result.unrecorded) return host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, result.unrecordedText])
-        return (here ? qsTr("The folder wasn't created. %1").arg(result.error) : host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, result.error])).trim()
+        if (result.left) return host.fillText(qsTr("The drive reported an error, and the new folder “%1” couldn't be removed again. It may not be saved."), [brief(name)])
+        if (result.unrecorded) return host.fillText(qsTr("The folder “%1” wasn't created. %2"), [brief(name), result.unrecordedText])
+        return (here ? qsTr("The folder wasn't created. %1").arg(result.error) : host.fillText(qsTr("The folder “%1” wasn't created. %2"), [brief(name), result.error])).trim()
     }
     function folderEnded(result) {
         const here = folderRunningShown
@@ -357,7 +373,7 @@ Item {
         }
         if (result.success && folderUnsaid.length > 0) tellLater(folderUnsaid, false)
         folderUnsaid = ""
-        if (result.success && result.unconfirmed) tellLater(host.fillText(qsTr("The folder “%1” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), [name]), true)
+        if (result.success && result.unconfirmed) tellLater(foldersUnconfirmed([name], true), true, { id: "folders unconfirmed", name: name, say: root.foldersUnconfirmed })
         if (folderWaiting) startFolder()
     }
 

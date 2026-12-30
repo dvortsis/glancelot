@@ -25,6 +25,7 @@ enum class Point {
     PreimageCopied,  // the preimage file is complete and synced, its record is not written yet
     PreimageDurable, // sealPreimage is about to return Ok
     List,            // before the copies in the journal's folder are listed; true makes the listing fail
+    CopySize,        // before the size of a listed copy is read; true makes that fail
     Look,            // before a path is examined; true means its folder can't be read (an unplugged drive)
     MoveBack,        // before a held original is moved back; true makes the move fail
     AddName,         // before a file gets a second name; true makes the drive have no second names
@@ -186,7 +187,8 @@ struct Claim {
 std::unique_ptr<Claim> claim(const Core& core, quint64 id);
 // Files that only this record points to, of the items it can't show to be finished: at a held name, or a partial copy whose source
 // isn't proven untouched. Reads on past damage. Looks at the user's drives.
-struct HeldName { quint32 index{}; QString original, path; bool partial{}, own{}; };    // own: the path is the item's own, not a hidden one
+// own: the path is the item's own, not a hidden one. otherDrive: BackupFinding::otherDrive.
+struct HeldName { quint32 index{}; QString original, path; bool partial{}, own{}, otherDrive{}; };
 struct HeldNames {
     bool foreign{};                     // a line breaks the path rules, so no file of this record is touched
     std::vector<HeldName> found;
@@ -194,14 +196,14 @@ struct HeldNames {
     QStringList harmless;               // partials that are there and hold nothing of value
     bool lost{};                        // part of the record can't be read, so it may have named more
     bool unreadable{};                  // the record or the journal's folder can't be read now, so nothing above means anything
-    bool renumbered{};                  // a volume has another number than was recorded, so no check can settle its items any more
+    bool renumbered{};                  // a volume has another number than was recorded, so a check can't settle its items
     quint32 copies{}, openCopies{};     // the preimages on the disk, and those of items without a clear result
 };
 HeldNames heldNames(const Core& core, quint64 id, const Scan& scan, std::stop_token cancel = {}, const Core::Preimages* listed = nullptr);
 BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away);
 const Core::Preimages* listed(const OperationJournal::Listing* listing);    // null without a whole one
 // Files under a name that only Glancelot gives, in the folders the record can still name, that no other record mentions.
-// `away`: a folder that couldn't be searched because its drive isn't there, or can't be read now.
+// `away`: a folder that couldn't be searched because its drive isn't there, has another number, or can't be read now.
 std::vector<HeldName> unclaimedFiles(const Core& core, quint64 id, const Scan& scan, const QStringList& harmless, std::size_t max, std::optional<HeldName>* away, std::stop_token cancel = {});
 // Of these files, the ones that no record in this journal folder mentions. None at all when any record can't be read whole, because
 // it might mention one of them. Reads every record, so it is for the rare case that there is something to ask about.
