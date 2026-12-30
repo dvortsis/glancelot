@@ -34,7 +34,7 @@ Conflicts came up when PR 126 was merged forward. Two were in `onBatchFinished` 
 
 In round 4, PR 126 got a smaller form of this branch's New folder dialog. **This branch's `ui/RenameFlow.qml` was kept as it was.** The line about unconfirmed copies is below the outcome in the list of results here, and in the dialog's message, so a screen reader hears it; `whatCannotBeConfirmedIsSaidInTheResults` allows for that place.
 
-Round 5 of PR 126 changed the smaller form, and its changes are made here by hand: the waiting state doesn't blink, the waiting state and an error are announced, and the failure's words are the new ones. A failure of a dialog that was closed is said once no dialog is open; here that holds for a rename as well. If a rename that stopped halfway has to be shown first, the notice comes after it. While such a notice waits, the window doesn't close by itself (`aFailureThatStillWaitsKeepsTheWindow`).
+Round 5 of PR 126 changed the smaller form, and its changes are made here by hand: the waiting state doesn't blink, the waiting state and an error are announced, and the failure's words are the new ones. A failure of a dialog that was closed is said once no dialog is open; here that holds for a rename as well. If a rename that stopped halfway has to be shown first, the notice comes after it. **Round 6:** Rename does the same as New folder: its waiting state and its error are announced, and the waiting state doesn't blink when it goes from waiting to renaming. While such a notice waits, the window doesn't close by itself (`aFailureThatStillWaitsKeepsTheWindow`).
 
 ## Tests
 
@@ -110,6 +110,8 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y25: The window closes while a failure still waits; Y26: that is said behind an open dialog | `aFailureThatStillWaitsKeepsTheWindow` |
 | Y27: The waiting state of New folder blinks | `aSecondNewFolderWaitsForTheFirst` |
 | Y28, Y29: The waiting state, or the error, isn't announced | `aNewFolderIsCreatedOnAWorker`, `aSecondNewFolderWaitsForTheFirst` |
+| Y31, Y32: Rename's waiting state, or its error, isn't announced | `aRenameGoesOnAfterEscape`, `aLateFailureLeavesTheNextDialogAlone`; `theSameNameCanBeTriedAgain` |
+| Y33: The waiting state of Rename blinks | `aLateFailureLeavesTheNextDialogAlone` |
 | Y30: The results' message leaves out the unconfirmed copies | `whatCannotBeConfirmedIsSaidInTheResults` |
 
 ## Grant check
