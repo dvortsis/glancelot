@@ -120,6 +120,12 @@ inline quint64 pathBytes(const QString& path) { return quint64(path.toUtf8().siz
 inline journal::TargetSnapshot snapshotOf(const MutationTarget& target) {
     return {assets::detail::displayPath(target.path), target.kind, target.link, target.identity, qint64(target.bytes), target.modified};
 }
+// Whether `file` is still what a snapshot says, by its kind, identity, size and time. Reads no content.
+inline bool isStill(const journal::TargetSnapshot& file) {
+    std::error_code error;
+    const auto now = snapshotTarget(assets::detail::nativePath(file.path), error);
+    return now && now->kind == file.kind && now->link == file.link && now->identity == file.identity && qint64(now->bytes) == file.bytes && now->modified == file.modified;
+}
 
 // The replace step of an in-place write, after sealPreimage (contract, protocol step 7). What the replace moved aside goes only after
 // the replace succeeded: after a failure, the held file may be the only copy of the original, whatever has its name by then.
@@ -127,12 +133,11 @@ inline journal::TargetSnapshot snapshotOf(const MutationTarget& target) {
 // Record the item's outcome next, whatever this returns. True with a text in `error`: the new content is in place, but the drive reported
 // an error when it was told to save it. What was moved aside stays then. Don't record that as Done.
 // Another program, such as a virus scanner, may have a file open for a moment. This waits for it, `patience` milliseconds at most, which
-// it counts down (copy_safety::patienceMs without it), and only while the target is the file that was sealed. After success, a file at the backup name is
-// one that couldn't be removed: another program's version, or the original that is still in use. Its content tells which.
+// it counts down (copy_safety::patienceMs without it), and only while the target is the file that was sealed. After success, a file at
+// the backup name is one that couldn't be removed: another program's version, or the original that is still in use. Its content tells
+// which.
 bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error = nullptr, bool* originalDisplaced = nullptr,
                     const std::stop_token& stop = {}, int* patience = nullptr);
-// Whether `file` is still what a snapshot says, by its kind, identity, size and time. Reads no content.
-bool isStill(const journal::TargetSnapshot& file);
 
 // One operation as a service records it. Worker thread only. The order is the contract's: intents are durable before their items
 // run, and outcomes follow, at the latest with the next batch.

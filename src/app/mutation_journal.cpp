@@ -102,11 +102,6 @@ bool heldOpen([[maybe_unused]] const QString& path) {
     return false;
 }
 }
-bool isStill(const journal::TargetSnapshot& file) {
-    std::error_code error;
-    const auto now = snapshotTarget(assets::detail::nativePath(file.path), error);
-    return now && now->kind == file.kind && now->link == file.link && now->identity == file.identity && qint64(now->bytes) == file.bytes && now->modified == file.modified;
-}
 bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error, bool* originalDisplaced, const std::stop_token& stop, int* patience) {
     // Nothing had the name when it was recorded. What another program put there since isn't ours to replace.
     if (intent.backupPath.isEmpty()) return copy_safety::placeNewFile(intent.partialPath, intent.target, error);

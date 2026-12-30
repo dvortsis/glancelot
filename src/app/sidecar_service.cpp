@@ -623,7 +623,7 @@ private:
             if (!content) return none(Code::Unreadable);
             if (content->size() != qsizetype(before->bytes)) return unfinished(QStringLiteral("while it was read"));
             if (content->isEmpty())
-                return unfinished(QStringLiteral("empty"), QCoreApplication::translate("Sidecar", "Its sidecar file is empty. Another program may be saving it at this moment, so mark the photo again in a while. If the file stays empty, delete it: it ends in .xmp."));
+                return unfinished(QStringLiteral("empty"), QCoreApplication::translate("Sidecar", "Its sidecar file is empty. Another program may be saving it at this moment, so mark the photo again in a moment. If the file stays empty, delete it: it ends in .xmp."));
             document = *content;
         }
 
