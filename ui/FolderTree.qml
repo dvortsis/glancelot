@@ -545,7 +545,7 @@ Rectangle {
                 selectByMouse: true
                 onTextEdited: { modified = true; completeDelay.restart() }
                 onActiveFocusChanged: if (!activeFocus) { completeDelay.stop(); panel.suggestions = [] }
-                Keys.onTabPressed: event => { if (panel.suggestions.length > 0) { panel.acceptSuggestion(panel.suggestions[0]); event.accepted = true } }
+                Keys.onTabPressed: event => { event.accepted = panel.suggestions.length > 0; if (event.accepted) panel.acceptSuggestion(panel.suggestions[0]) } // else Tab goes on
                 onAccepted: { modified = false; viewer.navigateDirectory(text) }
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) { pathMenu.popup(address, Theme.gapMd, address.height); event.accepted = true }
