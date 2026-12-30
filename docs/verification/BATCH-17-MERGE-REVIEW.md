@@ -78,3 +78,10 @@ Added after the Windows gate stopped at `96c8ea1f`. `tests/long_paths_tests.cpp`
 - `long_paths_tests` linked on Windows before batch 16. Since then its sources use `mutation_journal.hpp`, which is made to work without the journal's sources.
 
 Nothing found that MSVC would refuse. Whether these tests pass on Windows is for the gate to show.
+
+## The other merges in PR 135
+
+PR 135 also carries batch 16. The remerge diff of every merge in `origin/main..c1ac7a03` was read, also of those inside the packet branches.
+
+- **`71ce8ac8`, PR 103 into batch 16: right.** The conflict was in the root `CMakeLists.txt`. Both includes are kept, `GifClearPixelsTests` and then `DialogFrameTests`, and nothing else was changed by hand. Neither depends on the other.
+- **No other hand resolution is without a review.** On the batch branch only `e89b3220` has one, reviewed above. Inside the packet branches there are three: `34b7b811` (LONG-PATHS-2-REVIEW-R2) and `13ef081c` (DIALOG-FRAME-REVIEW-R2, only the queue) are named in their reviews, and `a980ad32` lies within the diff that B2-SLIM-B2-REVIEW covers.
