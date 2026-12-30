@@ -1,11 +1,11 @@
 # D1B handoff
 
-**Paused on December 26, 2026, at the user's request. The packet isn't finished.** The code of all three parts is written. Still to do, in this order:
+**The code is written, but the present head hasn't been compiled or run.** The last tested commit is `017ae123`, on Linux. Since then only tests, one comment and a hook for tests changed. Still to do, in this order:
 
-1. Correct three tests in `tests/decode_tier_tests.cpp` that should take a photo from the cache and don't (see run 2 in "Results on Linux"). One of them is red.
+1. Run the full list on Linux again. The three corrected cache tests and the two new tests of files that become shorter have never run here.
 2. Measure the memory of the largest scaled JPEG photos, and lower the two limits if the estimate was wrong (see "Decisions taken").
-3. Try the changes that must make each test fail (see the tables). None has been tried.
-4. Merge `claude/animation-stream` again. It gets the same one-line fix as `017ae123`, in `src/app/animation_stream.hpp`; here that code is in `src/worker/animation_reader.hpp`.
+3. Try the changes that must make each test fail (see the tables).
+4. Build and run the same list on Windows.
 5. Then the review.
 
 **The viewer process no longer reads picture files with Qt's readers.** The decoder process does, for photos, animations, pages and the facts in the information panel.
@@ -16,9 +16,11 @@
 2. Animations and pages: `3871aa90`, `8ac1f116`, `0d2cfc12`. It needs part 1.
 3. The information panel, the moved functions, the build lines, the contract: `403c2bbb` and `017ae123`. It needs part 2.
 
+After that came `ad40ecf4`, which corrects three tests, and `db111871`, which takes in the two fixes of ANIMATION-STREAM for files that become shorter. Both fixes were already in the reader of the decoder process; their two tests are new here.
+
 - **Branch:** `claude/d1b`
 - **PR:** [dvortsis/glancelot#130](https://github.com/dvortsis/glancelot/pull/130), draft
-- **Exact base:** `5e8a6b330a8d8491d828dde03177e2bcf7ac0801` (`claude/animation-stream`, PR 118)
+- **Exact base:** `8b65c5b31c3ef60282bf62e127d667d5dd177b16` (`claude/animation-stream`, PR 118), merged in with `db111871`
 - **Tested commit:** `017ae1230bfa07370000228ce85bb3bede148ff9`, on Linux only
 
 ## What changed
@@ -80,7 +82,7 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 - **Animations take no place in the I/O scheduler,** as before. Holding one for the life of an animation would block other work.
 - **The limits of 268 and 134 megapixels are estimates** of what the JPEG codec holds. The measurement was prepared but not run. It has to look at the most memory that the decoder process takes (`VmHWM`) for: 268 megapixels, baseline; 134 megapixels, progressive; both in RGB and in CMYK; with a long edge of 1,024 and of 8,192; and, to compare, 67 megapixels in full.
 - **The facts travel with the pixels,** in the messages that are sent anyway, instead of in a request of their own.
-- **`MetadataParser::parse` stays, without the decoder's facts.** Its header is a shared file. The app uses `readMetadata` in `src/app/metadata_payload.hpp`. Only tests of tags call `parse`. See question 1.
+- **`MetadataParser::parse` stays, without the decoder's facts.** Its header is a shared file. The app uses `readMetadata` in `src/app/metadata_payload.hpp`. Only tests of tags call `parse`. The lead decided that it goes in a later clean-up.
 
 ## Failure and cancellation cases
 
@@ -94,6 +96,7 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 | It ends while nothing is read | Another one goes on | `processThatEndsWhileIdle` |
 | Another photo is opened during a read or a hang | At most one more read, and the process ends | `closingEndsTheProcess`, `closingDuringAHang` |
 | The file is replaced or can't be read | As in ANIMATION-STREAM | `fileCanBeReplaced`, `errorInTheMiddle`, `playsOnAfterAnError` |
+| The file becomes shorter while it is open or counted | A read error, never a smaller number of pictures. If its pages were being counted, the photo stays as a still picture | `shorterWhileOpen`, `errorWhileCounting`, `errorWhileCountingPages` |
 
 ## Tests, and the change that must make each fail
 
@@ -111,15 +114,16 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 | `aPhotoTooLargeForFullDetailThatFails` | Report the size before the failure |
 | `onlySeveralPicturesOpenAnAnimation` | Always call `animationController.load`; call it never; don't fill `singles` |
 | `picturesThatCantBeReadAreSaid` | Drop the connection to `animationProblemChanged()`; don't clear the property in `dropStream()` |
-
 | `theProbeSaysTheFormatAndTheOrientation` | Leave out `orientation`, or `format` |
 | `theInformationPanelNeedsNoDecoder` | Give the panel no facts; or don't keep them with the photo in the cache |
+
+`aPhotoTooLargeForFullDetailStaysScaled`, `onlySeveralPicturesOpenAnAnimation` and `theInformationPanelNeedsNoDecoder` visit two photos twice, by steps. After each visit they check that the first two came from a decode, and the others from the cache with only a check of the revision.
 
 `animation_stream`:
 
 | Test | Change that must fail it |
 | --- | --- |
-| `closingEndsTheProcess` | Don't call `close()` in the job of `cancel()`. The process has nothing to do then in most cases, so nothing else ends it |
+| `closingEndsTheProcess` | Keep the closed animation in memory and don't call `close()` in the job of `cancel()`. Without `close()` alone the test still passes, because the destructor of `AnimationDecoder` ends the process too. The call stays: it ends the process even if something still holds the animation |
 | `closingDuringAHang` | Ignore `m_stop` in `ask()` |
 | `decoderFails`, "stops" | Don't leave the loop in `ask()` when the process has ended (the row then takes the full deadline, so compare its time), or don't report the problem |
 | "says nothing" | Drop the deadline |
@@ -132,6 +136,8 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 | All rows: two processes, then three | Start again after the second failure without the user; or don't clear `m_broken` in `focus()` |
 | `fileCanBeReplaced`: no process is left | Don't call `close()` in `stopReading()` |
 | All rows: nothing said about the next file | Don't clear the property in `dropStream()` |
+| `shorterWhileOpen`, `errorWhileCounting` | Count a read that gets only a part as a good one |
+| `errorWhileCountingPages` | Don't look at `failed()` after counting |
 | `processThatEndsWhileIdle` | Treat a failed `release()` as a broken file |
 | `noDecoder` | Report nothing when the program can't start |
 | `ownProfile` | Skip `toSrgb` in `writeSrgb`; swap red and blue there |
@@ -206,15 +212,15 @@ Totals: 202 passed, 1 failed, 0 skipped, 0 blacklisted, 141680ms
 ```
 
 - **Cause, from reading the code:** a mistake in the new test. It opens the photos again with `open()`, which always decodes anew. Only `next()` and `previous()` take a photo from the cache. The format, orientation and sizes in the panel were right on all four visits, but none of them came from the cache.
-- **Not fixed,** because of the pause. The second visit has to use `previous()` and `next()`. So the facts of a photo from the cache are untested.
-- **The same mistake makes two other new tests weaker than their comments say:** `aPhotoTooLargeForFullDetailStaysScaled` and `onlySeveralPicturesOpenAnAnimation`. They pass, but their second visit isn't from the cache either.
+- **The same mistake was in two other new tests,** `aPhotoTooLargeForFullDetailStaysScaled` and `onlySeveralPicturesOpenAnAnimation`. They passed, but their second visit wasn't from the cache either.
+- **Corrected in all three** with `ad40ecf4`, which hasn't run yet. Until it has, the behaviour of these photos from the cache is untested.
 - **Lesson:** a test that is meant to use the cache steps with `next()` or `previous()`, and checks that no second decode was started.
 
 No program here can skip all of its tests: each `QSKIP` is in a single test function.
 
 ## Grant check
 
-`git diff --name-only 5e8a6b33..HEAD`: all files are in the row's grant, except these.
+`git diff --name-only 8b65c5b3..HEAD`: all files are in the row's grant, except these.
 
 Granted later by the lead, for part 3:
 
@@ -224,11 +230,12 @@ Granted later by the lead, for part 3:
 - `include/glancelot/animation_controller.hpp`: the property `problem`
 - `docs/contracts/DECODE-TIER.md` and `docs/SUPPORTED-CAPABILITIES.md`
 
-Not named in a grant:
-
 - `src/app/animation_stream.hpp` came with ANIMATION-STREAM, after the row was written. It holds the reading that this row moves out of `src/app/animation_controller.cpp`.
 - `src/app/metadata_payload.hpp` belongs to the parser, and `src/app/decode_cache.hpp` keeps the facts with the photo.
 - `src/app/picture_facts.hpp` is new.
+
+Not named in a grant:
+
 - `translations/glancelot_en_XA.ts` has the new strings.
 - This handoff.
 
@@ -242,6 +249,7 @@ Not named in a grant:
 
 ## Open questions for the lead
 
-1. **`include/glancelot/metadata_parser.hpp`:** remove `MetadataParser::parse`, or give it the facts as a parameter? It isn't in the grant. Proposal: remove it later, and let the tests call `readMetadata`.
-2. **`tests/distinct_names_tests.cpp` on `main`** expects the displayed size from `MetadataParser::parse(photo, 1)`. After the merge it has to call `readMetadata` with the size, or drop that check.
-3. **Merging `main`** will conflict in `metadata_parser.cpp`, `metadata_payload.hpp`, `src/worker/main.cpp` and `CMakeLists.txt`, in few lines each.
+None. For the merge with `main`:
+
+- `tests/distinct_names_tests.cpp` there expects the displayed size from `MetadataParser::parse(photo, 1)`. It has to call `readMetadata` with the size instead, as the lead decided.
+- Conflicts are likely in `metadata_parser.cpp`, `metadata_payload.hpp`, `src/worker/main.cpp` and `CMakeLists.txt`, in few lines each.
