@@ -127,6 +127,18 @@ std::optional<MetaFile> listedFile(const QString& photo) {
     file.modified = std::int64_t(entry.last_write_time(error).time_since_epoch().count());
     return error ? std::nullopt : std::optional(file);
 }
+// The grid's own way to a rating: its loader, with this service as the overlay. -9 for none.
+void letTheGridAsk(const SidecarService& service) {
+    setRatingOverlay([reader = service.reader()](const QString& path) -> std::optional<std::int8_t> {
+        const auto marks = reader({path}, {});
+        return marks.size() == 1 ? marks.front().rating() : std::nullopt;
+    });
+}
+int ratingInTheGrid(const MetaFile& file) {
+    if (!loadMetaKeys({file}, MetaPass::Window, {}, [](const QString&) {})) return -9;
+    const auto keys = knownMetaKeys(file.key, file.size, file.modified);
+    return keys && keys->rating ? int(*keys->rating) : -9;
+}
 
 // Photos in one folder and a journal beside it.
 struct Rig {
@@ -711,6 +723,40 @@ private slots:
         for (const xmp::Marks& marks : shown) { QCOMPARE(marks.stars, wanted.stars); QVERIFY(marks.flag == wanted.flag); }
         QVERIFY(client.read(photo).marks == *client.results[2].photos.at(0).marks);
         QVERIFY(!client.service.pendingEdit(photo).has_value());
+    }
+    // The same, but the other sidecar stays empty until the write gives up, or until the app closes.
+    void aWriteThatIsPartlyDoneCanEndEarly_data() {
+        QTest::addColumn<bool>("closing");
+        QTest::newRow("it gives up") << false;
+        QTest::newRow("the app closes") << true;
+    }
+    void aWriteThatIsPartlyDoneCanEndEarly() {
+        QFETCH(bool, closing);
+        Rig rig;
+        rig.install();
+        const QString a = rig.photo("a.CR2"), b = rig.photo("b.CR2"), c = rig.photo("c.CR2");
+        QVERIFY(writeBytes(rig.file("b.xmp"), ""));
+        Client client(QStringLiteral(GLANCELOT_DECODER_PATH), 0, kLong, closing ? 100 : kLong, closing ? kLong : 3000);
+        const quint64 first = client.service.write({a, b}, stars(3)), other = client.service.write({c}, stars(1));
+        QVERIFY(first != 0 && other != 0);
+        QVERIFY(client.finished(1));                 // so the first one has looked, and is done with a
+        QVERIFY(contentOf(rig.file("a.xmp")).contains("xmp:Rating=\"3\""));
+        const quint64 second = client.service.write({a}, stars(5));
+        QVERIFY(second != 0);
+        if (closing) client.service.finishQueue();
+        QVERIFY(client.finished(3));
+        const auto at = [&](quint64 id) { return std::find_if(client.results.begin(), client.results.end(), [&](const WriteResult& r) { return r.id == id; }); };
+        QVERIFY(at(first) < at(second) && at(second) != client.results.end());
+        QCOMPARE(at(first)->written, 1);
+        QCOMPARE(at(first)->failed, 1);
+        QCOMPARE(at(first)->photos.at(0).marks->stars, 3);
+        QCOMPARE(at(first)->photos.at(1).code, closing ? SidecarCode::Cancelled : SidecarCode::Changed);
+        QCOMPARE(at(second)->photos.at(0).code, closing ? SidecarCode::Cancelled : SidecarCode::Written);
+        QVERIFY(contentOf(rig.file("a.xmp")).contains(closing ? "xmp:Rating=\"3\"" : "xmp:Rating=\"5\""));
+        QCOMPARE(contentOf(rig.file("b.xmp")), QByteArray());
+        QCOMPARE(entriesIn(rig.media()), (QStringList{"a.CR2", "a.xmp", "b.CR2", "b.xmp", "c.CR2", "c.xmp"}));
+        QVERIFY(!client.service.pendingEdit(a).has_value() && !client.service.writesPending());
+        QVERIFY(rig.photosAreUntouched());
     }
     // A sidecar without stars, beside one that is being saved, which turns out to have some.
     void aRejectionWaitsForTheOtherSidecar() {
@@ -1355,15 +1401,7 @@ private slots:
         const auto file = listedFile(photo);
         QVERIFY(file.has_value());
         Client client;
-        setRatingOverlay([reader = client.service.reader()](const QString& path) -> std::optional<std::int8_t> {
-            const auto marks = reader({path}, {});
-            return marks.size() == 1 ? marks.front().rating() : std::nullopt;
-        });
-        const auto inTheGrid = [&]() -> int {
-            if (!loadMetaKeys({*file}, MetaPass::Window, {}, [](const QString&) {})) return -9;
-            const auto keys = knownMetaKeys(file->key, file->size, file->modified);
-            return keys && keys->rating ? int(*keys->rating) : -9;
-        };
+        letTheGridAsk(client.service);
         QCOMPARE(int(client.read(photo).rating().value_or(-9)), 4);
         if (pick) {
             const WriteResult result = client.write({photo}, flag(xmp::Flag::Pick));
@@ -1376,12 +1414,50 @@ private slots:
         QVERIFY(picked.marks.flag == xmp::Flag::Pick);
         QCOMPARE(int(picked.rating().value_or(-9)), 4);
         QCOMPARE(doubtsIn(picked), QString());
-        QCOMPARE(inTheGrid(), 4);
+        QCOMPARE(ratingInTheGrid(*file), 4);
         QCOMPARE(client.write({photo}, flag(xmp::Flag::Reject)).photos.at(0).marks->starsBeforeReject, 4);
-        QCOMPARE(inTheGrid(), -1);
+        QCOMPARE(ratingInTheGrid(*file), -1);
         QCOMPARE(client.write({photo}, flag(xmp::Flag::None)).written, 1);
         QCOMPARE(int(client.read(photo).rating().value_or(-9)), 4);
-        QCOMPARE(inTheGrid(), 4);
+        QCOMPARE(ratingInTheGrid(*file), 4);
+        QVERIFY(rig.photosAreUntouched());
+    }
+    // Another program has rejected the photo in one of its sidecars only. Rejected here and unmarked, it shows the stars that are left.
+    void aRejectionInOnlyOneSidecar_data() {
+        QTest::addColumn<QByteArray>("own");
+        QTest::addColumn<QByteArray>("shared");
+        QTest::addColumn<int>("inside");             // -100 for none
+        QTest::addColumn<int>("before");             // in the grid
+        QTest::addColumn<int>("after");
+        Decoder decoder;
+        xmp::Marks marks;
+        const auto made = [&](const xmp::Edit& edit) { return decoder.edited({}, edit, &marks).value_or("<not made>"); };
+        QTest::newRow("the shared one, without stars") << made(flag(xmp::Flag::Pick)) << sidecarWith("xmp:Rating=\"-1\"") << 3 << 3 << 3;
+        QTest::newRow("the own one, and the shared one has stars") << sidecarWith("xmpDM:pick=\"-1\"") << made(stars(4)) << -100 << -1 << 4;
+    }
+    void aRejectionInOnlyOneSidecar() {
+        QFETCH(QByteArray, own);
+        QFETCH(QByteArray, shared);
+        QFETCH(int, inside);
+        QFETCH(int, before);
+        QFETCH(int, after);
+        Rig rig;
+        rig.install();
+        Exif exif;
+        exif.rating = inside;
+        const QString photo = rig.photo("IMG.jpg", jpeg(QSize(9, 9), exifSegment(exif)));
+        QVERIFY(writeBytes(rig.file("IMG.jpg.xmp"), own));
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), shared));
+        const auto file = listedFile(photo);
+        QVERIFY(file.has_value());
+        Client client;
+        letTheGridAsk(client.service);
+        QCOMPARE(ratingInTheGrid(*file), before);
+        QVERIFY(client.read(photo).flagInDoubt);
+        QCOMPARE(client.write({photo}, flag(xmp::Flag::Reject)).photos.at(0).marks->starsBeforeReject, after);
+        QCOMPARE(ratingInTheGrid(*file), -1);
+        QCOMPARE(client.write({photo}, flag(xmp::Flag::None)).written, 1);
+        QCOMPARE(ratingInTheGrid(*file), after);
         QVERIFY(rig.photosAreUntouched());
     }
     // The rejection contradicts itself in a form that can't be edited. That says nothing about the label.

@@ -427,14 +427,15 @@ void add(PhotoMarks& photo, const PhotoMarks& from) {
     photo.flagInDoubt = photo.flagInDoubt || from.flagInDoubt || flagsDiffer(photo, from);
     photo.labelInDoubt = photo.labelInDoubt || from.labelInDoubt || labelsDiffer(photo, from);
     // Stars and flag come each from the first sidecar that has them. Only a rejection doesn't mix, because it hides the stars: one that
-    // comes first takes no stars from a later sidecar, and one that comes later doesn't reject a photo that has stars or a flag by then.
+    // comes first takes no stars from a later sidecar, and one that comes later doesn't reject a photo that has stars or a flag by then. Its
+    // stars count when it kept any; else the ones inside the photo do.
     if (!photo.hasStars && !photo.hasFlag && (from.hasStars || from.hasFlag)) {
         photo.hasStars = from.hasStars;
         photo.hasFlag = from.hasFlag;
         photo.marks.stars = from.marks.stars;
         photo.marks.flag = from.marks.flag;
         photo.marks.starsBeforeReject = from.marks.starsBeforeReject;
-    } else if (photo.hasFlag && !photo.hasStars && from.hasStars && !rejects(photo)) {
+    } else if (photo.hasFlag && !photo.hasStars && from.hasStars && !rejects(photo) && !(rejects(from) && starsOf(from) == 0)) {
         photo.hasStars = true;
         photo.marks.stars = starsOf(from);
     } else if (photo.hasStars && !photo.hasFlag && from.hasFlag && !rejects(from)) {
@@ -714,8 +715,8 @@ private:
         item.intent.partialPath = copy_safety::temporaryPathFor(item.intent.target);
         return item;
     }
-    // The stars that a photo of this sidecar shows now: of its first sidecar that has any, or the ones inside the photo. What this write
-    // did to its other sidecars by now changes nothing, because a rejection keeps their stars.
+    // The stars that a photo of this sidecar shows now, or has in another sidecar if a rejection hides them, or else the ones inside it.
+    // What this write did to its other sidecars by now changes nothing, because a rejection keeps their stars.
     struct Shown { int stars{}; bool photoUnknown{}, sidecarUnknown{}, workerFailed{}; };
     Shown starsShown(std::size_t target) {
         Shown shown;
@@ -724,13 +725,16 @@ private:
                 const auto& own = own_[std::size_t(index)];
                 if ((own.front() == target) != first) continue;
                 PhotoMarks now;
+                int hidden = 0;
                 const bool known = own.size() < 2 || std::all_of(own.begin(), own.end(), [&](std::size_t one) {
                     const auto said = saidBy(session_, targets_[one].path);
                     if (said) add(now, *said);
+                    if (said && said->hasStars && hidden == 0) hidden = starsOf(*said);
                     return said.has_value();
                 });
                 if (!known) { shown.sidecarUnknown = true; shown.workerFailed = shown.workerFailed || session_.failed(); continue; }
-                const auto stars = now.hasStars ? std::optional(starsOf(now)) : starsIn(result_.photos[std::size_t(index)].photo, session_.stop());
+                const auto stars = now.hasStars ? std::optional(starsOf(now)) : hidden > 0 ? std::optional(hidden)
+                    : starsIn(result_.photos[std::size_t(index)].photo, session_.stop());
                 if (!stars) shown.photoUnknown = true;
                 else if (*stars > 0) return {*stars};
             }
