@@ -347,6 +347,11 @@ std::shared_ptr<const FolderOrder> listFolder(const fs::path& directory, const S
     order->meta.resize(order->files.size());
     return order;
 }
+std::int64_t relistPause(int failures, std::int64_t took) {
+    constexpr std::int64_t afterSuccess = 60000, afterFailure = 10000;
+    if (failures <= 0) return std::clamp<std::int64_t>(took, 0, afterSuccess);
+    return std::min(afterFailure, std::max<std::int64_t>(std::int64_t{500} << std::min(failures - 1, 5), took));
+}
 namespace {
 // One file as a listing would see it, by the same rules as entries().
 enum class Seen { There, Gone, Unknown };
@@ -500,6 +505,8 @@ bool Navigator::open(const fs::path& file, std::error_code& error) {
     });
     if (cancelled()) return false;
     if (selected == files.end()) {
+        // A listing that broke off may not have reached the photo. It is there, so its folder is the one to go on in.
+        if (order->failed && takeWith(order, path)) { state_.root = path.parent_path(); return true; }
         error = std::make_error_code(std::errc::no_such_file_or_directory); return false;
     }
     if (cancelled()) return false;
@@ -705,6 +712,17 @@ void Navigator::amend(std::vector<int> gone, const std::optional<std::pair<fs::p
     const int row = indexOf(next->files.list(), state_.current);
     take(std::move(next), row);
 }
+// Shows an order that broke off before it reached `file`, with the file added as the current one, until a whole listing comes.
+// False, and nothing changed, if the file isn't there.
+bool Navigator::takeWith(const std::shared_ptr<const FolderOrder>& order, const fs::path& file) {
+    const auto look = lookAt(file);
+    if (look.seen != Seen::There) return false;
+    const auto added = file; // it may be state_.current
+    take(order, -1);
+    amend({}, std::pair(added, look.meta));
+    take(order_, indexOf(order_->files.list(), added));
+    return true;
+}
 std::optional<fs::path> Navigator::folder(int direction) { return enterFolder(direction, false); }
 std::optional<fs::path> Navigator::enterFolder(int direction, bool sortedLanding) {
     if (state_.directory.empty() || cancel_.stop_requested()) return std::nullopt;
@@ -733,6 +751,7 @@ void Navigator::refresh() {
     if (order->failed && order_ && order_->failed && order_->sort == sort_ && order_->files.size() >= order->files.size()) return;
     // A deleted current keeps its last known sort key as the anchor for deterministic next/previous.
     const int row = indexOfRenamed(order->files.list(), state_.current);
+    if (row < 0 && order->failed && !state_.current.empty() && takeWith(order, state_.current)) return;
     take(std::move(order), row);
 }
 void Navigator::setSort(const SortSpec& sort) {

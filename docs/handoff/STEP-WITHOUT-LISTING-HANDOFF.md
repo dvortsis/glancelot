@@ -7,8 +7,8 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | Branch / PR | `claude/step-without-listing`, PR 123 (draft) |
 | Base | `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15). `main` at `e252d4f1` is merged in; it has the same code. |
 | Diff without the merge | `git diff e252d4f1 claude/step-without-listing` |
-| Reviewed | `b0658cd1`, CHANGES REQUIRED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW.md` on `claude/review-step-without-listing`) |
-| Code tip | `caf7a25f`; later commits change only this document. It holds the fixes for the review (`git diff b0658cd1 caf7a25f`). **They passed a targeted run on the Linux test machine, 9 of 9 programs. On Windows they are unverified until the gate:** the user has ended builds and tests on the Windows PC. |
+| Reviewed | `b0658cd1`, CHANGES REQUIRED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW.md` on `claude/review-step-without-listing`); `caf7a25f`, APPROVED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW-R2.md` on `claude/review-step-without-listing-r2`) |
+| Code tip | The commit that adds this line. `caf7a25f` with the fixes for the first review passed a targeted run on the Linux test machine, 9 of 9 programs. **The changes since then (`git diff caf7a25f claude/step-without-listing`, see "After the second review") have been neither compiled nor run:** the test machines were off. On Windows, both rounds are unverified until the gate. |
 
 ## What the person notices
 
@@ -39,7 +39,7 @@ Written by reading only, then passed in the targeted run on the Linux test machi
 | 4. A doubt about the new folder is lost | The doubt is carried over only if the folder is the same | none: only by reading |
 | 5. An incomplete look is reused | The regular look is no longer postponed after an incomplete one | none: only by reading |
 | 6. A new photo right behind the current one | Not changed, see "Unverified and known limits" | |
-| 7. A folder that is being filled | After a listing there is a pause as long as the listing took, 10 s at most. Listing takes up at most about half of the time | `aFolderThatIsBeingFilledIsListedWithPauses` |
+| 7. A folder that is being filled | After a listing there is a pause as long as the listing took, 60 s at most (10 s in `caf7a25f`). So listing takes up at most half of the time as long as one listing takes no more than a minute; beyond that, more | `aFolderThatIsBeingFilledIsListedWithPauses` |
 | 8. A test that depends on the machine's speed | `closingWaitsOnceForADriveThatHangs` takes the fastest of up to four closings, and allows 1.9 s. Two separate waits take at least 2 s. The program's time limit is 300 s instead of 120 | |
 | 9. CLOUD-FILES | Note for that packet under "Lines for the lead" | |
 | 10. `operator[]` copies a shared list | The non-const one is gone. Two lines in `tests/thumbnail_tests.cpp` assign the whole list instead | `aSharedListIsNotCopiedForReading` |
@@ -48,6 +48,23 @@ Written by reading only, then passed in the targeted run on the Linux test machi
 Also taken over from the review's probes: `withoutEventsTheRegularLookIsEnough`, `twoWindowsOnOneFolder`, `theLastPhotoIsDeletedInALoop`.
 
 One change goes beyond the findings. The time of change that a step sees now counts like one that the watcher reports. Otherwise, a change during a running listing on a drive without events would have waited for the next step (`aChangeDuringAListingNeedsNoFurtherStep`).
+
+## After the second review
+
+The second review approved `caf7a25f` with notes. These changes follow it. Written by reading only; "Still to run" has the runs.
+
+| Note | Change | Test |
+| --- | --- | --- |
+| 1. The pause is too short for very slow listings | After a listing that succeeded, the pause is as long as the listing, up to 60 s | `thePauseBeforeTheNextListing` |
+| 2. A failed try's own time doesn't count | After a failure, the pause is the longer of 0.5, 1, 2, 4, 8, 10 s and the time the try took, but never more than 10 s. If an order breaks off during the long pause after a success, the first new try doesn't wait for that pause | the same; the last sentence has no test |
+| 3. "Loop folder" can begin again too early | Not changed. The cap of 10 s after a failure bounds how long it can happen, see "Unverified and known limits". The case in which the broken listing lacked the photo on screen is gone: the photo now keeps its place | `aPhotoThatABrokenListingMissedKeepsItsPlace` (Linux only) |
+| 4. Opening a photo that the broken listing didn't reach | `Navigator::open()` takes the broken order, with the photo added at its place, instead of failing. So the viewer is in the right folder at once, Next never opens a photo of the earlier folder, and the background listing brings the rest. A photo that isn't there, or a whole listing that lacks it, still fails as before | `aPhotoThatABrokenListingMissedOpensInItsFolder` (Linux only) |
+| 5. A test depends on the order of the file system | `aFolderThatCanBeReadAgainIsNotLeftTooEarly` writes `p0040.jpg` with nine bytes, so it comes last. The test now expects the very next photo of the whole order, not just a later name | |
+| 7. A comment in `navigation.hpp` | It says now that each step that would leave a broken folder lists it once more | |
+
+Note 6 (a listing that waits for its pause is forgotten on a change of sorting; only FAT folders of more than 20,000 entries are left) is not changed.
+
+The pause is now a function of its own, `relistPause()` in `navigation.hpp`, so that a test can check it without waiting.
 
 ## How it works
 
@@ -73,6 +90,7 @@ One change goes beyond the findings. The time of change that a step sees now cou
 10. A folder that can't be read is tried again for as long as it is open, every 10 s at the slowest. Alternative: giving up after some tries, which would leave a network drive that comes back later at "n of 500" until F5.
 11. In "Continue to next folder" mode, a step at the end of a folder that still can't be read to its end goes on to the next folder, after one more try. The base did the same. Alternative: stopping there, which would trap the person in a folder that never reads completely.
 12. The extra listing after a recent change costs one background listing for each folder that has changed within the last 3 s. Opening an older folder costs nothing more. A server whose clock is off by more than 3 s isn't recognised.
+13. A folder that can be opened but not listed at all (a Linux folder without read permission) now shows its opened photo as 1 of 1 and is tried again in the background. Before, the viewer kept the earlier folder's position.
 
 ## Lines for the lead
 
@@ -102,7 +120,7 @@ Root `CMakeLists.txt`, after `include(cmake/MetaRolesTests.cmake)`:
 
 ## Tests
 
-**Targeted run on the Linux test machine,** by the lead at `caf7a25f`, with the fixes for the review: 9 of 9 programs passed. The lead gave the times of three:
+**Targeted run on the Linux test machine,** by the lead at `caf7a25f`, with the fixes for the first review: 9 of 9 programs passed. The lead gave the times of three:
 
 ```text
 step_without_listing    66 s
@@ -110,7 +128,9 @@ fs_watch                76 s
 b1_followup_opened_ui   70 s
 ```
 
-**The results from here on are older and don't include the fixes for the review.**
+**Mutations of the fixes,** by the second reviewer at `caf7a25f`: all 14 were caught, among them the three that were still open here (`aPartialOrderIsCompletedForWhoeverComesLater`, `aChangeBetweenTwoStepsIsNotLost`, `theNextFolderFollows`). The table is in the second review.
+
+**The results from here on are older and don't include the fixes for the first review.**
 
 **Windows,** all with the product code of `269f7c87`. The PC was in use, so the times say little.
 
@@ -141,7 +161,7 @@ navigation, directory_listing, contract_headers: exit code 0
 The new test program was run against the base (without the tests of functions that the base lacks).
 
 - **Fail on the base:** `aStepListsNothing` in all 13 rows (8 listings instead of 0), `aStepReadsNoFolderForTheWatcher` (194 reads), `whatTheWatcherReportsJoinsTheOrder`, `aWatcherThatSeesNothingIsNoReasonToStayBehind` (large folder), `theEndIsOnlyTheEndIfNothingCame`, `stepsGoOnWhileTheFolderIsListed`, `aListingOfAnotherOrderIsDropped`, `whatThisAppDeletesIsOutAtOnce`, `aFileOfTheFolderOpensWithoutListing`, `closingWaitsOnceForADriveThatHangs`, `aListingThatFailedIsTriedAgain`, `anotherOrderDoesNotWaitForASlowListing`, `eachTabHasItsFolder`.
-- **Pass on the base,** because they guard what listing every time gave for free: `whatIsGoneIsPassedOver`, `manyGoneArePassedOver`, both `aNeighbour…` tests, `aChangeBetweenTwoStepsIsNotLost`, `theNextFolderFollows`, `anOrderChosenDuringAStepArrives`, `noKeyIsLostAndNoneCountsTwice`, `aFilterLimitsTheSteps`, `aListingIsTakenAlsoIfAPhotoIsOpenedMeanwhile`, `thePhotoOnScreenFindsItsNewPlace`. The mutations below show that they can fail, except `aChangeBetweenTwoStepsIsNotLost` and `theNextFolderFollows`: **those two have not been shown to fail.** The first passed with the one mutation it was run with, the second was run with none.
+- **Pass on the base,** because they guard what listing every time gave for free: `whatIsGoneIsPassedOver`, `manyGoneArePassedOver`, both `aNeighbour…` tests, `aChangeBetweenTwoStepsIsNotLost`, `theNextFolderFollows`, `anOrderChosenDuringAStepArrives`, `noKeyIsLostAndNoneCountsTwice`, `aFilterLimitsTheSteps`, `aListingIsTakenAlsoIfAPhotoIsOpenedMeanwhile`, `thePhotoOnScreenFindsItsNewPlace`. The mutations below show that they can fail, except `aChangeBetweenTwoStepsIsNotLost` and `theNextFolderFollows`: the second review has since shown that for both.
 - `aFileThatIsOpenedAsItComesIsReported` came later and wasn't run on the base. The mutation that brings back the base's behaviour makes it fail.
 
 ### Mutations
@@ -170,7 +190,7 @@ Each was switched on by itself in a copy of the code; without one, all 50 tests 
 | Lists are copied; a shared one is changed; an equal one resets the filmstrip or replaces the known one; a large one is freed on the GUI thread | `theNavigatorHandsOutOneList`; `copiesShareOneList` (2); `olderResultsReplaceNothing`; `aLargeListIsFreedElsewhere` |
 | The filmstrip's row is wrong; it isn't told where the photo is after a reset | `whatTheWatcherReportsJoinsTheOrder`; `copiesShareOneList` |
 
-**A repaired test.** `aPartialOrderIsCompletedForWhoeverComesLater` covers the `SortKeyLease` repair (note 1 of A2-REVIEW-R3). It passed in every full run here and in the lead's Linux run. With the repair taken out it failed too, but at an earlier line, before there is a lease, so **that failure proves nothing about the repair.** The cause is in the test: it gave the listing 100 ms, and if the third photo's read hadn't begun by then, nobody read it and the test waited in vain. On a busy machine that could also fail without a mutation. The test now waits until that read has begun, and then ends the listing's wait as a key press does. The app isn't affected: a lease that comes later finds the photo still in the queue and has it read. Builds on the PC had ended by then, so the new version has not run on Windows. It passed in the targeted run on the Linux test machine, without a mutation. That it fails without the repair is still to be shown.
+**A repaired test.** `aPartialOrderIsCompletedForWhoeverComesLater` covers the `SortKeyLease` repair (note 1 of A2-REVIEW-R3). It passed in every full run here and in the lead's Linux run. With the repair taken out it failed too, but at an earlier line, before there is a lease, so **that failure proves nothing about the repair.** The cause is in the test: it gave the listing 100 ms, and if the third photo's read hadn't begun by then, nobody read it and the test waited in vain. On a busy machine that could also fail without a mutation. The test now waits until that read has begun, and then ends the listing's wait as a key press does. The app isn't affected: a lease that comes later finds the photo still in the queue and has it read. Builds on the PC had ended by then, so the new version has not run on Windows. It passed in the targeted run on the Linux test machine, and the second review showed that it fails at `complete` without the repair.
 
 **Not caught:**
 
@@ -182,21 +202,29 @@ Left out: a lost watcher event was tried only as "the event and the folder's tim
 
 ## Still to run
 
-The user has ended builds and tests on the Windows PC (December 25), so these wait for the test machines:
+The user has ended builds and tests on the Windows PC (December 25), so these wait for the test machines. The lead has the patches and the exact commands.
 
-- **Linux:** the full suite; the targeted run at `caf7a25f` covered 9 programs. The fixes change `navigation.cpp`, `viewer_controller.cpp`, `fs_monitor.hpp` and `contracts.hpp`, so all programs that use them are affected. The most telling are `step_without_listing`, `fs_watch`, `b1_followup_opened_ui`, `meta_roles`, `thumbnail` and `navigation`. A test elsewhere that counts listings could notice the extra one after 3.2 s.
-- **Linux, against `b0658cd1`, to show that the new tests can fail.** Put the tip's test file on it, without `orderSettleMs`, which isn't there yet. By reading, these fail: `aListingThatBreaksOffIsDoneAgain`, `aFolderThatCantBeReadIsNotListedAtEveryStep`, `aChangeWithinOneTimeStepIsNotLost`, `aFolderThatHasJustChangedIsListedOnceMore`, `aFolderThatIsBeingFilledIsListedWithPauses`, `aListingThatFailedIsTriedAgain`, `aSharedListIsNotCopiedForReading`. So does `aChangeDuringAListingNeedsNoFurtherStep`; it covers the call of `noteStep()` in `checkOrder()`, but not the one in `takeFreshOrder()`, for a listing that ends during the step itself. `aFolderThatCanBeReadAgainIsNotLeftTooEarly` guards the fix itself: at the tip, it fails without the last `list()` in `stepKnown()`. The other three probes are expected to pass there too.
-- **Linux, to show that three earlier tests can fail:**
-  - `aPartialOrderIsCompletedForWhoeverComesLater`, also some 20 times in a row without a change. Then in `SortKeyLease::SortKeyLease` (`src/app/metadata_keys.cpp`), `if (pass_->queued || pass_->read)` becomes `if (pass_->queued)`; the test has to fail at `complete`.
-  - `aChangeBetweenTwoStepsIsNotLost`: `checkOrder()` in `src/app/viewer_controller.cpp` returns at once.
-  - `theNextFolderFollows`: in `Navigator::enterFolder` (`src/core/navigation.cpp`), `files.front()` and `files.back()` change places in the line that starts with `if (sortedLanding`.
-- **Windows:** `aNameThatChangesOnlyItsCaseKeepsItsPlace` and `currentCaseOnlyRenameRetainsNavigation`, at the tip (pass) and with `indexOfRenamed` replaced by `indexOf` in `adopt()` (fail).
+- **Linux, at the tip:** the nine programs of the targeted run.
+- **Linux, to show that the new tests can fail,** each with one thing taken away:
+
+| Taken away | Test that has to fail |
+| --- | --- |
+| `open()` takes a broken order | `aPhotoThatABrokenListingMissedOpensInItsFolder` |
+| `refresh()` keeps the photo in a broken order | `aPhotoThatABrokenListingMissedKeepsItsPlace` |
+| The 60 s after a success (10 s as before); the time of a failed try | `thePauseBeforeTheNextListing` (twice) |
+| The last try before leaving a folder | `aFolderThatCanBeReadAgainIsNotLeftTooEarly` |
+
+- **Linux, for note 5:** a folder whose broken listing returns only `p0020.jpg` and `p0037.jpg`. With one byte in `p0040.jpg` the test has to fail, with nine it has to pass.
+- **Windows:** `step_without_listing`, `fs_watch`, `navigation` and `thumbnails` at the tip. Then `aNameThatChangesOnlyItsCaseKeepsItsPlace` and `currentCaseOnlyRenameRetainsNavigation` with `indexOfRenamed` replaced by `indexOf` in `adopt()`: the first has to fail. The second goes through the watcher, so it may take the new spelling in another way; if it passes, it doesn't cover `adopt()`.
 - **Windows:** the full gate, including `folder_grid` and `fs_watch_budget`, which passed on Linux but were not run on Windows for this packet; and `perf_enum` in a short temporary folder. If the times are to be stated more exactly, also `measure()` on a quiet machine.
 
 ## Unverified and known limits
 
-- The fixes for the review on Windows: neither compiled nor run there until the gate. That includes `aNameThatChangesOnlyItsCaseKeepsItsPlace`, which only runs on Windows.
+- The changes after the second review: neither compiled nor run on any system.
+- The fixes for the first review on Windows: neither compiled nor run there until the gate. That includes `aNameThatChangesOnlyItsCaseKeepsItsPlace`, which only runs on Windows.
 - A new photo that sorts right behind the current one is passed over by the first step if nobody has reported it yet. A step only looks at the neighbour it knows. The listing that follows puts the photo behind the person; Previous reaches it. This follows from what the packet is for.
+- In "Loop folder" mode, Next can go from the end of a broken order to the first photo although the drive is back, until the background listing has the rest: at most 10 s and the time of one listing. "Stop" says for as long that the folder ends. One more try at each end would close it, but would have the person wait for a listing there each time while the folder can't be read.
+- A jump into a neighbouring folder whose listing breaks off before the photo it lands on doesn't happen, and the viewer stays where it is. The next try can work.
 - Real network drives, FAT and exFAT cards, and a Linux machine at its watch limit. The tests simulate a watcher that sees nothing, one that can't compare the folder, and listings that hang.
 - The filmstrip's picture after the list changes: only the model's signal is tested.
 - The times leave out decoding, which this packet doesn't change. All were measured on Windows.

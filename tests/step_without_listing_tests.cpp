@@ -583,11 +583,47 @@ private slots:
         viewer.setSortKey("size"); QTRY_VERIFY_WITH_TIMEOUT(entriesLeft < 0, kWait); SETTLE(viewer);
         for (int i = 0; i < 40; ++i) STEP(viewer, 1); // to the end, which has been tried in vain then
         QVERIFY2(viewer.fileCount() < 40, qPrintable(where(viewer)));
-        QVERIFY(write(folder.path(40))); // so that there is a next photo in any case
+        QVERIFY(write(folder.path(40), QByteArray(9, 'x'))); // the largest, so there is a next photo wherever the reading broke off
         viewer.setBoundaryMode("continue"); const auto before = shown(viewer);
         brokenFolder = 0;
         STEP(viewer, 1);
-        QCOMPARE(viewer.fileCount(), 41); QVERIFY2(shown(viewer) > before, qPrintable(where(viewer)));
+        QCOMPARE(viewer.fileCount(), 41);
+        const auto all = names(viewer.snapshot().files); QVERIFY(all.contains(before));
+        QCOMPARE(shown(viewer), all.value(all.indexOf(before) + 1));
+#endif
+    }
+    // The listing breaks off before it reaches the photo that is opened. The viewer still goes on in that photo's folder.
+    void aPhotoThatABrokenListingMissedOpensInItsFolder() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        Folder earlier(5), folder(40); Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.open(earlier.path(1)); SETTLE(viewer); QCOMPARE(where(viewer), at(1, 2, 5));
+        struct stat info {}; QCOMPARE(::stat(folder.root().c_str(), &info), 0);
+        entriesLeft = 0; brokenFolder = static_cast<unsigned long long>(info.st_ino); // not one entry
+        const auto whole = qScopeGuard([] { brokenFolder = 0; });
+        viewer.open(folder.path(20));
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(20, 1, 1), kWait); SETTLE(viewer);
+        STEP(viewer, 1); QCOMPARE(where(viewer), at(20, 1, 1)); // no photo of the earlier folder
+        brokenFolder = 0;
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(20, 21, 40), kWait); // without a step
+        STEP(viewer, 1); QCOMPARE(where(viewer), at(21, 22, 40));
+#endif
+    }
+    // The same when another order is chosen: the photo on screen stays in the order.
+    void aPhotoThatABrokenListingMissedKeepsItsPlace() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        Folder folder(40); Hooks hooks(Hooks::Silent); ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.open(folder.path(20)); SETTLE(viewer); QCOMPARE(viewer.fileCount(), 40);
+        struct stat info {}; QCOMPARE(::stat(folder.root().c_str(), &info), 0);
+        entriesLeft = 0; brokenFolder = static_cast<unsigned long long>(info.st_ino);
+        const auto whole = qScopeGuard([] { brokenFolder = 0; });
+        viewer.setSortKey("size");
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(20, 1, 1), kWait);
+        brokenFolder = 0;
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(20, 5, 40), kWait); // 0, 5, 10, 15 and 20 are the smallest
 #endif
     }
     // A step sees a change while a listing from before it runs, and that listing brings the same photos as before.
@@ -742,6 +778,16 @@ private slots:
         auto back = nav;
         QCOMPARE(nav.stepKnown(1), std::optional(folder.native(3))); QCOMPARE(nav.snapshot().row, 2);
         QCOMPARE(back.stepKnown(-1), std::optional(folder.native(1))); QCOMPARE(back.snapshot().row, 1);
+    }
+    void thePauseBeforeTheNextListing() {
+        const auto pause = [](int failures, int took) { return int(relistPause(failures, took)); };
+        QCOMPARE(pause(0, 0), 0); QCOMPARE(pause(0, 400), 400); QCOMPARE(pause(0, 45000), 45000); // half of the time
+        QCOMPARE(pause(0, 300000), 60000);
+        const int pauses[] = {500, 1000, 2000, 4000, 8000, 10000, 10000};
+        for (int i = 0; i < 7; ++i) QCOMPARE(pause(i + 1, 3), pauses[i]);
+        QCOMPARE(pause(1000, 3), 10000);
+        QCOMPARE(pause(1, 3000), 3000); QCOMPARE(pause(4, 3000), 4000); // a try that took long counts
+        QCOMPARE(pause(1, 45000), 10000); // but the folder is tried again soon
     }
     void aSharedListIsNotCopiedForReading() {
         Folder folder(5); std::error_code error; Navigator nav; QVERIFY(nav.open(folder.native(2), error));

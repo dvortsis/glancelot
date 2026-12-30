@@ -83,6 +83,10 @@ struct FolderOrder {
     bool recent{};                // the folder had changed just before the listing, so one more change may leave `stamp` as it is
     bool amended{};               // changed since by what a step found: another listing is due
 };
+// How many ms to wait before a folder is listed again, after a listing that took `took` ms and `failures` failed ones in a row.
+// A listing that succeeded is followed by a rest as long as itself, up to a minute. So listing a large folder that is being filled
+// takes at most half of the time, unless one listing takes over a minute. A folder that couldn't be read is tried again within 10 s.
+std::int64_t relistPause(int failures, std::int64_t took);
 // When the folder's entries last changed, in the unit of the file system (0: it can't be read). Not every file system says.
 std::uint64_t folderStamp(const std::filesystem::path& directory);
 // Null if cancelled.
@@ -103,7 +107,8 @@ public:
     // The same step through the order that is known, without listing the folder. Only the photos it would land on are looked at:
     // one that is gone is dropped from the order and passed over, one that belongs elsewhere now (it was written to, in an order
     // by date or size) is moved there. It lists the folder when many are gone, when the folder can't be reached, and at the end
-    // of a folder that has changed or wasn't read to its end; only once for a folder that can't be read.
+    // of a folder that has changed or wasn't read to its end. A folder that can't be read is listed there only once, and once
+    // more by each step that would leave it.
     // `accept` limits it to the files of a filter; if `current` is none of them, it goes to the first or last one, and past the end to
     // the neighbouring folder's natural first or last photo (NAV-05).
     using Accept = std::function<bool(const std::filesystem::path&)>;
@@ -129,6 +134,7 @@ private:
     std::optional<std::filesystem::path> enterFolder(int direction, bool sortedLanding);
     void take(std::shared_ptr<const FolderOrder> order, int row);
     int place(const std::filesystem::path& file, const FileMeta& meta) const;
+    bool takeWith(const std::shared_ptr<const FolderOrder>& order, const std::filesystem::path& file);
     void amend(std::vector<int> gone, const std::optional<std::pair<std::filesystem::path, FileMeta>>& added = {});
     NavigationSnapshot state_;     // its files are those of order_
     SortSpec sort_;

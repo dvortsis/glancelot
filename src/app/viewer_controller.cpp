@@ -260,9 +260,7 @@ struct ViewerController::Private {
     QString orderDoubt;                                // the folder that has changed, when only a listing can say how
     QString seenFolder; std::uint64_t seenStamp{};     // when the watcher last saw its folder change
     std::uint64_t askedStamp{},askedSerial{};          // for which change, and for which outdated order, a listing was asked for
-    // One listing at a time, and a pause after each: as long as it took, so that a large folder that is being filled is not listed
-    // without end, or longer and longer while the folder can't be read. A listing that is due waits for the pause to end.
-    static constexpr int kMaxOrderPauseMs=10000;
+    // One listing at a time, and a pause after each (relistPause). A listing that is due waits for the pause to end.
     QTimer orderDue{q};
     QDeadlineTimer orderPause;                         // over
     QElapsedTimer orderClock;                          // since the listing that runs began
@@ -1174,6 +1172,7 @@ struct ViewerController::Private {
         if(orderDoubt!=folder&&!changed&&!stale)return;
         orderDoubt.clear();askedSerial=known->serial;
         if(seenFolder==folder)askedStamp=seenStamp;
+        if(known->failed&&orderFailures==0&&!orderBusy)orderNow=true; // a pause that runs is the long one after a success
         refreshOrder();
     }
     void refreshOrder(bool completes=false) {
@@ -1197,7 +1196,7 @@ struct ViewerController::Private {
             orderBusy=false;
             const bool failed=!order||order->failed;
             orderFailures=failed?orderFailures+1:0;
-            orderPause.setRemainingTime(failed?std::min(kMaxOrderPauseMs,500<<std::min(orderFailures-1,5)):std::min<qint64>(kMaxOrderPauseMs,orderClock.elapsed()));
+            orderPause.setRemainingTime(glancelot::relistPause(orderFailures,orderClock.elapsed()));
             if(!failed) { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
             if(orderAgain||failed)refreshOrder(); // after the pause
             takeFreshOrder();
