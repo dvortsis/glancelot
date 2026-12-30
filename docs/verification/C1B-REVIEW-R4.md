@@ -46,3 +46,14 @@ What it says about the code is right, and the grant check lists all files. Two p
 - All test results of this head, and that the deliberate faults are really caught.
 - Everything on Windows. The row for a long path is known to wait for `main`.
 - As before: real sidecars from other programs, network drives, full disks, and the time for one key press.
+
+## d4bb6c58
+
+**Still APPROVED**, by reading (December 30, 2026). Looked at: `git diff 8635ffdaee95728161adcd188ec480fb7fb2bd39 d4bb6c589d608c45314b4f2e6fee25cb461b312c`, 2 commits and 3 files, by the same reviewer. The line numbers are those of `d4bb6c58`. Nothing is open from the notes to the lead.
+
+- **Which stars count beside a rejection** (`src/app/sidecar_service.cpp:438` and `719-742`): both rules do what decisions 5 and 6 of the handoff say. Results, reads and the grid's overlay still share `add()`. Only pairs with a rejection in at least one of the two sidecars are touched. All others mean the same as before.
+- **`aRejectionInOnlyOneSidecar`:** by reading, each row passes, and fails without its rule. The rating is checked through the grid's own loader.
+- **`aWriteThatIsPartlyDoneCanEndEarly`** covers the two ends that round 4 had only read: the write gives up, and the app closes. By reading, both rows pass on this code. They don't depend on how fast the machine is: a slow one could only make the first row check less.
+- **Compiling:** nothing found by reading that shouldn't, also with MSVC.
+- **Deliberate faults:** the updated patches apply to this head, and each new row has one that it should catch.
+- **Still open before the merge:** the runs, and with them the table of faults and the test output in the handoff. The section "Unverified" above holds for this head too.
