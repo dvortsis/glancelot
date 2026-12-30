@@ -3,16 +3,16 @@
 - **Branch:** `claude/animation-stream`
 - **PR:** [dvortsis/glancelot#118](https://github.com/dvortsis/glancelot/pull/118), draft
 - **Exact base:** `7994e8e587e177805706d8cf6a4bdd639c33dfe4` (`claude/gif-clear-pixels`, PR 113). Its reviewed tip `3826c8ee2ff0b6470a05732ff9abd172086a8499` is merged in, without conflicts
-- **Code tip:** `5145a38c0b924aa97c677edc5c967df9337d6437`
-- **State:** ready for the fourth review. See "State and next step"
+- **Code tip:** `5e833b94873b06aed451fb551b2665ee2992c792`
+- **State:** approved in the fourth review at `2b56aeb3`; the small diff after it is ready to be confirmed. See "State and next step"
 - **Session:** local, Windows 11, Qt 6.8.3, MSVC 2022
 
 ## State and next step
 
-The changes for the third review are written. At the code tip, the four targeted test programs pass on Linux. The changes listed by the second and third review were made there one at a time, and each fails a test, except three that nothing can notice (see "One thing broken at a time"). Still to do, in this order:
+The fourth review approved the branch at `2b56aeb3`. After it came two tests, one call for tests in `count()`, and corrections here. The changes listed by the second and third review were made on Linux one at a time; the runs for the two newest tests are queued. Each of the others fails a test, except one that is needed all the same: its moment is too short for a test (see "Needed, but not shown by a test"). Still to do, in this order:
 
-1. **A review of the fix diff,** `git diff 8b65c5b3..5145a38c`. Only this handoff changed after it.
-2. **The first Windows build of the second and third round,** with the same four programs.
+1. **The reviewer's look at the small diff,** `git diff 2b56aeb3..5e833b94`, and this handoff.
+2. **The first Windows build since the first review,** with the same four programs.
 3. **The include line in the root `CMakeLists.txt`,** from the lead, and then the gate.
 
 ## What changed
@@ -76,13 +76,13 @@ The test was right, and point 5 is the fix. What to do differently: a reader of 
 
 ### After the third review
 
-The review is `docs/verification/ANIMATION-STREAM-REVIEW-R3.md` on `claude/review-animation-stream-r3`. Its fix diff is `8b65c5b3` to the code tip.
+The review is `docs/verification/ANIMATION-STREAM-REVIEW-R3.md` on `claude/review-animation-stream-r3`. Its fix diff is `8b65c5b3` to `5145a38c`.
 
 1. **`errorWhileCountingPages` can fail now.** The file is whole again, with its old time, after the pages are counted and before the first is read. In the version before, the file stayed short, so the test passed without its fix, and this handoff was wrong to name it as the evidence.
 2. **A failed test of stuck reads doesn't spoil the ones after it.** `cleanup()` releases stuck reads and waits for their threads before it compares anything.
 3. **The limit for left-behind readers is described** under point 4 of the second review.
 4. **More tests for that limit and for the change of thread:** what a reader holds counts until its file is closed (`countsWhatAReaderHolds`), a second stuck read (`secondStalledRead`), a file that changes its thread (`movedFileIsReadOnce`), and pages of every size (`heldByAPage`).
-5. **Sizes are checked before they are multiplied,** in the estimate and in `emptyPicture`.
+5. **Sizes are compared by division,** in the estimate and in `emptyPicture`.
 6. **Pictures of closed files are freed sooner** when a read is stuck and no other thread may be started (`closedPicturesAreFreed`). A thread of the general pool does it if one is free, otherwise the next look a second later.
 7. **Tests for changes that nothing noticed,** from the second review's list: `readsAheadAfterStepsBack`, `largePageAmongSmallOnes`, `endWaitsForARead`, and a check at the end of `manyTinyPictures`.
 
@@ -100,7 +100,7 @@ The log of that run doesn't have the counts. At `c081427a`, before the three new
 
 #### One thing broken at a time
 
-Linux, the same code. One build holds all the changes, and a variable switches on one of them. Each line is a run of its own, of only the test function or row that it names. The runs were made at `c081427a`, those marked with * at `5145a38c`, which adds only tests. With nothing broken, the same build passes `errorWhileCounting`, `movedFileIsReadOnce` and the four tests marked with *.
+Linux, the same code. One build holds all the changes, and a variable switches on one of them. Each line is a run of its own, of only the test function or row that it names. The runs were made at `c081427a`, those marked with * at `5145a38c`, and those marked with ** at `5e833b94`. Both add only tests, the second also a call for one. With nothing broken, the same build passes `errorWhileCounting`, `movedFileIsReadOnce` and the tests marked with * and **.
 
 | Broken | Test that fails | Result |
 | --- | --- | --- |
@@ -119,7 +119,7 @@ Linux, the same code. One build holds all the changes, and a variable switches o
 | Opening a file doesn't count what its reader holds | `stalledReadsHaveALimit` and `countsWhatAReaderHolds`, GIF and WebP | One more; 0 bytes, not 3200 and 12512 |
 | Pages don't count | The same two, TIFF | One more; 0 bytes, not 4800 |
 | Closing a file doesn't set that back | `countsWhatAReaderHolds`, all three | 3200, 12512 and 4800 bytes, not 0 |
-| Sizes aren't checked first | `heldByAPage`, two rows | Another estimate |
+| Sizes aren't compared by division | `heldByAPage`, two rows | Another estimate |
 | Closed pictures aren't freed when no thread may be started | `closedPicturesAreFreed(when there may be no new thread)` | They stay |
 | The new thread doesn't free them | `closedPicturesAreFreed(by a new thread)` | They stay |
 | Nor does the next file | `stalledReadIsLeftBehind` | 160 pictures at once, not 100 |
@@ -133,14 +133,22 @@ Linux, the same code. One build holds all the changes, and a variable switches o
 | Pictures that were dropped for a step back count as read * | `readsAheadAfterStepsBack`, first part | They are never read ahead |
 | Pictures that nobody has read count as read after steps back * | `readsAheadAfterStepsBack`, second part | The same |
 | Tiny pictures of an animation that would fit are kept beyond 1024 * | `manyTinyPictures` | More are kept on the way to a later one |
+| The worker doesn't ask whether the file is closed ** | `closedWebpIsReadNoFurther` | The run is still to come |
+| An error doesn't mark the file as broken while it is counted ** | `unreadablePlaceIsTriedOnce` | The run is still to come |
 
 **One failed test no longer spoils the others.** The whole program without the limit in bytes, at `5145a38c`: 106 passed, 5 failed, none skipped. The five are the four rows in bytes and `closedPicturesAreFreed(when there may be no new thread)`, which needs the limit too. The tests after them pass.
 
-These change nothing that a test can see, because something else does the same:
+**Needed, but not shown by a test:** `cancel()` drops `m_notify`. While the controller exists, it takes only messages of the current file. The messages at the end of `read()`, `count()` and `endAt()` don't ask whether the file is closed, so after the controller's end only this line prevents a call to it. The moment is too short for a test to hit: `closedWithAMessageUnderWay` and `endsDuringAStalledRead` pass without the line.
 
-- **Messages after the end aren't cut off** (`closedWithAMessageUnderWay`, `endsDuringAStalledRead` pass). The worker also asks whether the file is closed, and the controller takes only messages of the current file.
-- **The worker doesn't ask whether the file is closed** (`endsWhileReading`, `stalledReadIsLeftBehind` pass). Every read of a closed file fails, which ends the work as well.
-- **An error doesn't mark the file as broken while it is counted** (`errorWhileCounting` passes). The next attempt finds the error.
+### After the fourth review
+
+The review is `docs/verification/ANIMATION-STREAM-REVIEW-R4.md` on `claude/review-animation-stream-r4`. It approved `2b56aeb3`. An earlier version of this handoff said of three lines that something else does the same. That was wrong: all three are needed.
+
+1. **`run()` asks whether the file is closed.** For GIF and TIFF, every read of a closed file fails. Qt's WebP reader holds the whole file in memory, so it would go on up to the picture that was wanted last. `closedWebpIsReadNoFurther` covers that now.
+2. **`count()` marks the file as broken after an error.** If the file can be opened as before and only one place in it can't be read, the worker would count up to there again and again without a pause. `unreadablePlaceIsTriedOnce` covers that now. For it, the counting calls the test hook once more; nothing else in the viewer's code changed.
+3. **`cancel()` drops `m_notify`,** see above.
+
+Linux, GCC, offscreen, through `ctest`, at `5e833b94`: the run of `animation_stream` is queued, and so are the two runs with one of the lines taken away. Their results follow here.
 
 ## Changed outside the first grant
 
