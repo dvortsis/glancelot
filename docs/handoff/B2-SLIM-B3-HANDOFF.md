@@ -7,16 +7,16 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | Branch, PR | `claude/b2-slim-b3`, PR 125 |
 | Exact base | `65bf2ecf`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
 | To see only this part | `git diff 65bf2ecf HEAD` |
-| Reviewed before | `B2-SLIM-B3-REVIEW.md`, `-R2.md` and `-R3.md`, all CHANGES REQUIRED, and `-R4.md`: APPROVED at `41816af0` by reading, and one test to correct at `9d4f6212` |
-| New since that review | `git diff 9d4f6212 HEAD`. See "After the fourth review" |
+| Reviewed before | `B2-SLIM-B3-REVIEW.md`, `-R2.md` and `-R3.md`, all CHANGES REQUIRED, and `-R4.md`: APPROVED at `41816af0` by reading, and one test to correct at `9d4f6212`. `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `aac42e8c` by reading, with a last wish |
+| New since that review | `git diff aac42e8c HEAD`, without the merge of PR 126. The last two rows of "After the fourth review" |
 | State | See "Where this stands" |
 
 ## Where this stands on December 30, 2026
 
-- **The third and fourth round have never been built.** They were written without a compiler, because nothing is built on the user's PC any more. The lead queues the run of the whole stack.
+- **The third and fourth round are built and tested on Linux** at the top of the stack (`26d86531`), apart from one wrong expectation in a test, which is corrected. **The commits since then have never been built.** A run of the whole stack is queued.
 - **The second round is built and tested on Linux** at the top of the stack (`e3b17a44`): 30 of 30 programs passed.
 - **Never built or run on Windows.**
-- **Next steps:** the Linux run, then the faults X1 to X44 (`mut3-125.patch`, one at a time), a Windows run, and the reviewer's look at the two small commits after the fourth review. PR 126 lands first.
+- **Next steps:** the Linux run, then the faults X1 to X49 (`mut3-125.patch`, one at a time), a Windows run, and the reviewer's look at the last small commit. PR 126 lands first.
 
 ## After the fourth review
 
@@ -24,6 +24,8 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | --- | --- | --- |
 | An unfinished copy on a drive with another number | It doesn't count as away while the original is as it was (lead decision). So an ordinary copy that was cut short can be discarded then. When the original has changed, or can't be told from a file on another drive, Discard still refuses | `anInterruptedCopyToADriveWithAnotherNumber` |
 | Put back and Move to Trash | They check that the folder is on the recorded drive, as the list does | `nothingIsPutBackFromAnotherDrive` |
+| The original of an interrupted change | It has to be on the recorded drive as well. On a drive with another number its size and time prove nothing, so the result is unclear | `anOriginalOnADriveWithAnotherNumber` |
+| A row that couldn't fail | "The original was on it as well" has no file numbers now | `anInterruptedCopyToADriveWithAnotherNumber` |
 | The line in the log | It says that another drive is there, and not that the folder can't be read | `anotherDriveIsInItsPlace` |
 
 **Open:**
@@ -219,7 +221,7 @@ Two tests found faults in the first version of this part, and failed until they 
 | X16: A deleted folder counts as away | `acceptUnreadableLooksOnceMore` |
 | X14: A failed trash says "unwritable" | `aDriveWithoutATrash` |
 
-**Third and fourth round: none yet.** `mut3-125.patch` has them, each with the tests of the tables above. After the fourth review: X45 (the original isn't looked at), X46 (Put back doesn't ask for the drive), X47 (the line in the log), X48 (the original on another drive counts). Fourth round: X30 again, X39 (a hidden name on another drive), X40 (the last search), X41 (`openCopies`), X42 (a copy that can't be counted), X43 (looking again), X44 (a file with the held name on another drive). Third round: X20 (A), X21 (B), X22 to X24 (copies), X25 to X28 and X38 (C), X29 (D), X30 (E), X31 (F), X32 and X33 (the drive's number), X34 and X35 (the limit), X36 (the stop).
+**Third and fourth round: none yet.** `mut3-125.patch` has them, each with the tests of the tables above. After the fourth review: X45 (the original isn't looked at), X46 (Put back doesn't ask for the drive), X47 (the line in the log), X48 and X49 (the original on another drive counts, for the list and for the check). Fourth round: X30 again, X39 (a hidden name on another drive), X40 (the last search), X41 (`openCopies`), X42 (a copy that can't be counted), X43 (looking again), X44 (a file with the held name on another drive). Third round: X20 (A), X21 (B), X22 to X24 (copies), X25 to X28 and X38 (C), X29 (D), X30 (E), X31 (F), X32 and X33 (the drive's number), X34 and X35 (the limit), X36 (the stop).
 
 ## Grant check
 
@@ -247,6 +249,8 @@ tests/restart_report_tests.cpp
 - The contract and the decision file have the wording for the lead's decisions. `cmake/OperationJournalTests.cmake` is the packet's own.
 
 ## Test output
+
+**Third and fourth round,** Linux test machine, at the top of the stack (`26d86531`): every program of this part passed, except one row of `restart_report`. `anotherDriveIsInItsPlace(a file with the held name is on it)` expected "conflict", and the right answer is "unwritable". *To do differently:* take a new expectation from the contract, not from the row beside it.
 
 **Second round,** Linux test machine (Ubuntu 24.04, GCC, Release, off screen), at the top of the stack (PR 129, `211414ac`), which contains this branch as it was then:
 
