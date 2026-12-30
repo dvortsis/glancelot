@@ -463,36 +463,38 @@ private:
             if (folder.seen == Seen::Absent) return notStarted();
             return folder.now.kind == TargetKind::Folder ? done(UndoCapability::None, folder) : unknown(QStringLiteral("a file has the folder's name"));
         }
-        const Look source = look(intent.source.path, intent.source.identity.volume);
+        // `own`: on the recorded volume. Only there it can be the recorded file, whatever its size and time say.
+        const Look own = lookIn(intent.source.path, intent.source.identity.volume);
+        const Look source = own.seen == Seen::Unreachable ? look(intent.source.path, intent.source.identity.volume) : own;
         if (intent.kind == Kind::Trash) {
             if (source.seen == Seen::Unreachable) return tryLater();
             if (source.seen == Seen::Absent) return done(UndoCapability::None, {});
-            return matches(intent.source, source.now, true) ? notStarted() : unknown(QStringLiteral("another item now has the name %1").arg(shown(intent.source.path)));
+            return own.seen == Seen::Present && matches(intent.source, own.now, true) ? notStarted() : unknown(QStringLiteral("another item now has the name %1").arg(shown(intent.source.path)));
         }
-        return byPlace(intent, source);
+        return byPlace(intent, source, own);
     }
 
     // Copy, Move, Rename.
-    Verdict byPlace(const ItemIntent& intent, Look source) {
+    Verdict byPlace(const ItemIntent& intent, Look source, Look own) {
         if (intent.overwritten || intent.kind == Kind::BatchRename) return unknown(QStringLiteral("this version doesn't judge an interrupted replace or batch rename"));
         Look target = lookIn(intent.target, folder_);
         if (target.seen == Seen::Unreachable) {     // nothing is decided, but the partial has a name of its own and may be readable
             const Look partial = lookIn(intent.partialPath, folder_);
-            if (partial.seen == Seen::Present && !untouched(intent.source, source)) keepPartial(intent.partialPath, partial.now);
+            if (partial.seen == Seen::Present && !untouched(intent.source, own)) keepPartial(intent.partialPath, partial.now);
             return tryLater();
         }
         if (intent.source.path != intent.target && intent.source.path.compare(intent.target, Qt::CaseInsensitive) == 0) {
-            if (source.seen == Seen::Present && !storedAs(intent.source.path)) source.seen = Seen::Absent;
+            if (source.seen == Seen::Present && !storedAs(intent.source.path)) source.seen = own.seen = Seen::Absent;
             if (target.seen == Seen::Present && !storedAs(intent.target)) target.seen = Seen::Absent;
         }
-        const bool intact = source.seen == Seen::Present && matches(intent.source, source.now, true);
+        const bool intact = own.seen == Seen::Present && matches(intent.source, own.now, true);
         if (!intent.partialPath.isEmpty()) {
             const Look partial = lookIn(intent.partialPath, folder_);
             if (partial.seen == Seen::Unreachable) return tryLater();
             if (partial.seen == Seen::Present) {
                 const bool placed = target.seen == Seen::Present && extraName(intent.partialPath, partial, intent.target, target);
                 // Without its source a partial copy may be all that is left of the file, so it stays.
-                if (!placed && !untouched(intent.source, source)) {
+                if (!placed && !untouched(intent.source, own)) {
                     keepPartial(intent.partialPath, partial.now);
                     if (source.seen == Seen::Unreachable) return tryLater();
                     return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
