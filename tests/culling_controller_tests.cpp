@@ -18,6 +18,7 @@
 #include "sidecar_service.hpp"
 
 using namespace glancelot;
+using journal::OperationJournal;
 using copy_safety::FaultPoint;
 using cstest::writeBytes;
 using journal::detail::Point;

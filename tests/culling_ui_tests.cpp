@@ -14,6 +14,7 @@
 #include <optional>
 
 using namespace glancelot;
+using journal::OperationJournal;
 namespace {
 constexpr int kWait = 15000;
 const QSize kLarge(1180, 780), kSmall(540, 360), kPhoto(480, 320);
@@ -321,7 +322,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(part("cullingBar")->parentItem()->property("inUse").toBool(), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(culling->progressKnown() && !culling->counting(), kWait);
         h->window->grabWindow();                       // the rows are laid out
-        const QRectF bar = place(part("cullingBar")), window(QPointF(), QSizeF(size));
+        const QRectF bar = place(part("cullingBar")), window({0, 0}, QSizeF(size));
         QVERIFY(window.contains(bar)); QVERIFY2(bar.height() < 0.6 * size.height(), qPrintable(QString::number(bar.height())));
         QList<QRectF> taken;
         for (const char* name : {"cullingStar1", "cullingStar5", "cullingPick", "cullingReject", "cullingLabel-red", "cullingLabel-yellow", "cullingLabel-green", "cullingLabel-blue", "cullingNextUnreviewed", "cullingAdvanceButton"}) {
