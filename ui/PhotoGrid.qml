@@ -1273,10 +1273,11 @@ Rectangle {
                         id: ratingSlot
                         active: cell.ratingText.length > 0
                         readonly property bool alone: item !== null && item.spot === "alone"
-                        // Whether a mark of this size in the bottom left corner stays off the rating, beside it or under it.
+                        // Whether a mark of this size in the bottom left corner stays off the rating, beside it or under it. Right to
+                        // left both change sides, so the room beside it comes from its margin, not from its x.
                         function clears(markWidth, markHeight) {
                             if (!item || item.spot === "none") return true
-                            return Theme.gapXs + markWidth + Theme.gapXxs <= item.badge.x
+                            return Theme.gapXs + markWidth + Theme.gapXxs <= preview.width - item.badge.width - item.badge.anchors.rightMargin
                                 || item.badge.y + item.badge.height + Theme.gapXxs <= preview.height - Theme.gapXs - markHeight
                         }
                         sourceComponent: Item {
