@@ -2200,12 +2200,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             if (!srcInfo.isFile()) return fail(QStringLiteral("Cannot open source file."));
 #endif
             // Before the first read; a move compares it at the end. Without it nothing could be checked, so nothing is made.
+            // The file first and then its folder, as in record(), so that whatever happens after the first look is noticed.
+            const copy_safety::FileState firstLook = copy_safety::stateOf(src);
             const QString sourceFolder = srcInfo.absolutePath();
             if (!recordedState.known || recordedFolder != sourceFolder) {
                 recordedFolder = sourceFolder;
                 recordedState = copy_safety::stateOf(sourceFolder);
             }
-            const copy_safety::Recorded before{copy_safety::stateOf(src), recordedState, false};
+            const copy_safety::Recorded before{firstLook, recordedState, false};
             const copy_safety::FileState& sourceState = before.item;
             if (!sourceState.known) return fail(unreadable);
             const auto sourceIsThere = [&] {
