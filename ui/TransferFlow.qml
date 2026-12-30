@@ -174,12 +174,12 @@ Item {
         phase = "confirm"
         if (closePhase === "stopping") { discardPlan(); return } // the window closes next
         if (!needsAgreement) { confirmPlan(true); return } // it goes on, and so does the question whether to stop
+        openConfirm() // first, so that the window doesn't close over it
         workChanged() // takes that question away
-        openConfirm()
     }
     function openConfirm() { confirmWaits = true; showConfirm() }
     function showConfirm() {
-        if (!confirmWaits || phase === "" || host.modalOpen) return
+        if (!confirmWaits || phase === "" || closeDialog.visible || (host.modalOpen && !confirmDialog.visible)) return
         confirmWaits = false
         confirmDialog.open()
     }
@@ -272,7 +272,8 @@ Item {
     property bool stopIsSlow: false // stopping has taken a while: the drive may not answer, so closing anyway is offered
     property bool closeWhenDone: false  // only a rename or a new folder was running when the question came up
     property bool closeAnyway: false
-    readonly property bool working: (!!service && service.active) || fileOperations.busy || (!!renameFlow && renameFlow.running)
+    readonly property bool stillChecking: closePhase === "asking" && closeWhenDone && phase === "planning" // a paste, so closing waits for that too
+    readonly property bool working: (!!service && service.active) || fileOperations.busy || (!!renameFlow && renameFlow.running) || stillChecking
     property int shownAs: Window.Windowed // how the window was shown before it was minimized
     Connections {
         target: flow.host
@@ -306,7 +307,8 @@ Item {
     }
     function stopAndClose() {
         closePhase = "stopping"
-        if (phase === "confirm") discardPlan() // offered again behind the question, and not agreed to
+        if (confirmDialog.visible) confirmWaits = false // it stays as it is, in case the window does
+        else if (phase !== "") discardPlan() // offered again behind the question, and not agreed to
         slowStop.restart()
         service.cancel()
         trashFlow.stopRunning()
@@ -337,6 +339,7 @@ Item {
         if (renameFlow && renameFlow.runningFolder.length > 0) all.push(host.fillText(qsTr("The folder “%1” is still being created."), [renameFlow.runningFolder]))
         if (renameFlow && renameFlow.waitingItem.length > 0) all.push(host.fillText(qsTr("“%1” is waiting to be renamed."), [renameFlow.waitingItem]))
         if (renameFlow && renameFlow.waitingFolder.length > 0) all.push(host.fillText(qsTr("The folder “%1” is waiting to be created."), [renameFlow.waitingFolder]))
+        if (stillChecking) all.push(qsTr("The items you pasted are still being checked."))
         return all.join(" ")
     }
     function closeTitle() {
@@ -350,6 +353,7 @@ Item {
     // The question, and what waits behind it: "Close anyway" would be the end of that.
     function closeText() {
         const all = closePhase === "waiting" ? [] : [questionText()]
+        if (renameFlow) all.push(renameFlow.strandedText)
         all.push(waitingText())
         if (resultsWait) all.push(resultsDialog.title + ".")
         if (trashFlow && trashFlow.resultsWait) all.push(trashFlow.resultsTitle + ".")
@@ -359,6 +363,7 @@ Item {
         const names = stillRunning()
         const transfers = !!service && service.active
         const onlyNames = names.length > 0 && !transfers && !fileOperations.busy // whatever ran beside them has ended
+        if (closeWhenDone && !renameFlow.running) return (names + " " + qsTr("Glancelot closes as soon as this is done.")).trim()
         if (closeWhenDone) return (names + " " + qsTr("Glancelot closes as soon as this is done. If you close it now, check the name afterwards.")).trim()
         let text = ""
         if (closePhase === "stopping" && !stopIsSlow) text = qsTr("Finishing the current step first.")
@@ -402,6 +407,12 @@ Item {
 
     Connections {
         target: flow.service
+        function onActiveChanged() { // a paste that was still being checked has started, so there is something to stop now
+            if (!flow.service.active || !(flow.closePhase === "waiting" || (flow.closePhase === "asking" && flow.closeWhenDone))) return
+            flow.closeWhenDone = false
+            flow.closePhase = "asking"
+            closeDialog.noteNewButtons()
+        }
         function onTransferPlanReady(id, plan) {
             if (flow.confirmedId !== 0 && plan.replaces === flow.confirmedId) { flow.offerAgain(id, plan); return }
             if (id !== flow.planId) return
@@ -410,6 +421,7 @@ Item {
             flow.summary = plan
             flow.phase = "confirm"
             flow.replanning = false
+            if (flow.closePhase === "stopping") return // nothing starts any more
             if (first && flow.alreadyHere(plan)) {
                 flow.noticeRequested(plan.rejected.length === 1 ? qsTr("It's already in this folder.") : qsTr("These items are already in this folder."))
                 flow.discardPlan() // what was cut stays cut, for pasting somewhere else
@@ -420,7 +432,7 @@ Item {
                 flow.keepBoth = true
                 if (!flow.needsAgreement) { flow.confirmPlan(true); return }
             }
-            if (!confirmDialog.visible) { flow.openConfirm(); return }
+            if (!confirmDialog.visible || closeDialog.visible) { flow.openConfirm(); return }
             // Not destructive, so the action holds the focus once it can act; a scope change leaves focus on the choice.
             if (first && flow.canConfirm && !flow.needsAgreement) confirmAction.forceActiveFocus(Qt.TabFocusReason)
         }
@@ -448,6 +460,8 @@ Item {
             if (!flow.awaitingBatch) return
             flow.awaitingBatch = false
             flow.confirmedId = 0
+            // Cancelled before it began: what was cut stays cut.
+            if (flow.cutSpent && flow.batchTotal > 0 && flow.transferredCount + flow.results.length === 0 && !flow.service.hasClipboardTargets) flow.markCut(flow.request.paths)
             flow.cutSpent = false
             if (flow.results.length > 0) flow.openResults() // a clean batch needs no word beyond the progress it showed
             else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
@@ -678,7 +692,21 @@ Item {
         title: flow.closeTitle()
         closable: !stopping
         closePolicy: stopping ? Popup.NoAutoClose : Popup.CloseOnEscape
-        onVisibleChanged: if (flow.trashFlow) flow.trashFlow.questionOpen = visible
+        onVisibleChanged: {
+            if (flow.trashFlow) flow.trashFlow.questionOpen = visible
+            if (flow.renameFlow) flow.renameFlow.questionOpen = visible
+        }
+        // It is read when it opens. After that, each line that is new is spoken.
+        property var heard: []
+        onOpened: heard = message.split("\n")
+        onMessageChanged: Qt.callLater(sayNew)
+        function sayNew() {
+            if (!opened) return
+            const lines = message.split("\n")
+            const added = lines.filter(line => !heard.includes(line))
+            heard = lines
+            if (added.length > 0) closeLabel.Accessible.announce(added.join(" "))
+        }
         onClosed: {
             slowStop.stop()
             flow.closePhase = ""
@@ -690,6 +718,7 @@ Item {
         message: flow.closeText()
         contentItem: UiDialog.Body {
             Caption {
+                id: closeLabel
                 objectName: "closeWhileWorkingText"
                 color: Theme.text
                 text: closeDialog.message

@@ -126,9 +126,10 @@ class OperationJournalUiTests : public QObject {
         while (!pending.isEmpty()) { auto* next = pending.takeFirst(); if (!next) continue; all << next; pending << next->childItems(); }
         return all;
     }
-    void invoke(QObject* target, const char* method, const QVariant& a, const QVariant& b = {}, const QVariant& c = {}) {
+    void invoke(QObject* target, const char* method, const QVariant& a = {}, const QVariant& b = {}, const QVariant& c = {}) {
         QVERIFY(target);
-        const bool ok = !b.isValid() ? QMetaObject::invokeMethod(target, method, Q_ARG(QVariant, a))
+        const bool ok = !a.isValid() ? QMetaObject::invokeMethod(target, method)
+                      : !b.isValid() ? QMetaObject::invokeMethod(target, method, Q_ARG(QVariant, a))
                       : !c.isValid() ? QMetaObject::invokeMethod(target, method, Q_ARG(QVariant, a), Q_ARG(QVariant, b))
                                      : QMetaObject::invokeMethod(target, method, Q_ARG(QVariant, a), Q_ARG(QVariant, b), Q_ARG(QVariant, c));
         QVERIFY2(ok, method);
@@ -711,6 +712,32 @@ private slots:
         QCOMPARE(trashed->load(), 0);
         QVERIFY(!isOpen("deleteResults"));
     }
+    // Cancel is on screen while the files are still being counted, before the journal is asked.
+    void cancelWhileCountingIsAnAnswerToo_data() {
+        QTest::addColumn<bool>("move"); QTest::addColumn<QString>("agreed");
+        QTest::newRow("copy") << false << "";
+        QTest::newRow("move") << true << "";
+        QTest::newRow("move, agreed to before") << true << "folder";
+    }
+    void cancelWhileCountingIsAnAnswerToo() {
+        QFETCH(bool, move); QFETCH(QString, agreed);
+        transfers()->setProperty("agreedMoveReason", agreed);
+        fake->refuse("folder", false);
+        fake->beginning.closed = true;
+        const QString photo = make("a.jpg");
+        paste(photo, move);
+        QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
+        service().cancel();
+        fake->beginning.open();
+        QTRY_VERIFY_WITH_TIMEOUT(idle() && !transfers()->property("awaitingBatch").toBool(), kWait);
+        QCoreApplication::processEvents();
+        QCOMPARE(fake->asked.load(), 1);                // it didn't start again
+        QVERIFY(!isOpen("transferConfirmation") && !isOpen("transferResults"));
+        QCOMPARE(notice(), QString());
+        QVERIFY(QFile::exists(photo) && entriesIn(work + "/to").isEmpty());
+        QCOMPARE(service().clipboardMode(), QString(move ? "cut" : "copy"));
+        QVERIFY(service().hasClipboardTargets());       // it can still be pasted
+    }
     void trashThatStopsPartwaySaysWhy() {
         *fake->stopsPartway = true;
         askToTrash({make("a.jpg")});
@@ -748,6 +775,22 @@ private slots:
         fake->probing.open();
         QTRY_VERIFY_WITH_TIMEOUT(announced.contains(said), kWait);
         QVERIFY(isOpen(dialog));
+    }
+    // Rename pressed before its check is done: the check brings the notice, and the press makes it "Not renamed yet.".
+    void theNoticeIsSpokenOnce() {
+        const Announcements listening;
+        fake->refuse("folder", true);
+        openRename(make("a.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(renames()->property("renamePlanCurrent").toBool(), kWait);
+        fake->probing.closed = true;
+        type("b");
+        enter();
+        QTRY_VERIFY_WITH_TIMEOUT(fake->probing.inside.load() > 0, kWait);
+        fake->probing.open();
+        QTRY_VERIFY_WITH_TIMEOUT(announced.contains("Not renamed yet. " + mutation_journal::unrecordedText("folder")), kWait);
+        QVERIFY(focused("renameCancel"));
+        QCoreApplication::processEvents();
+        QCOMPARE(announced.filter(mutation_journal::unrecordedNotice()).size(), 1);
     }
     // What comes back while another dialog is open waits for its end.
     void noDialogOpensOverAnother_data() {
@@ -870,6 +913,7 @@ private slots:
     }
     // A trash that comes back, because it can't be recorded, waits behind the question and is said there.
     void nothingOpensOverTheQuestion() {
+        const Announcements listening;
         askToTrash({make("c.jpg")});
         fake->beginning.closed = true;
         press("deleteConfirm");
@@ -888,6 +932,7 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(isOpen("closeWhileWorking") && !isOpen("deleteConfirmation"));
         QVERIFY2(text("closeWhileWorkingText").contains("Nothing was moved to the"), qPrintable(text("closeWhileWorkingText")));
+        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("Nothing was moved to the").isEmpty(), kWait); // the question was read before it said that
         fake->refuse({}, false);
         fake->probing.open();
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(file("b.jpg")) && !isOpen("closeWhileWorking"), kWait);
@@ -982,6 +1027,134 @@ private slots:
         if (ends == "unrecorded") QVERIFY(shown("renameUnrecorded"));
         else if (dialogOpen) QVERIFY(shown("renameError"));
         else QTRY_VERIFY_WITH_TIMEOUT(notice().contains(folder ? "Trip" : "a.jpg"), kWait); // once no dialog covers it
+    }
+    // A dialog below the question gets the focus only after it.
+    void theQuestionKeepsTheFocus_data() {
+        QTest::addColumn<QString>("what"); QTest::addColumn<QString>("shows"); QTest::addColumn<QString>("focus");
+        QTest::newRow("a rename fails") << "failed" << "renameError" << "renameField";
+        QTest::newRow("a rename can't be recorded") << "rename" << "renameUnrecorded" << "renameCancel";
+        QTest::newRow("a new folder can't be recorded") << "folder" << "newFolderUnrecorded" << "newFolderCancel";
+        QTest::newRow("a move to the trash can't be recorded") << "trash" << "deleteUnrecorded" << "deleteCancel";
+    }
+    void theQuestionKeepsTheFocus() {
+        QFETCH(QString, what); QFETCH(QString, shows); QFETCH(QString, focus);
+        const auto hold = std::make_shared<FakeJournal::Gate>();
+        hold->closed = true;
+        const auto let = qScopeGuard([hold] { hold->open(); });
+        const Hook hook([hold](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::BeforeOpen) hold->pass(); return false; });
+        paste(make("c.jpg"), false);                    // it goes on, so the question stays
+        QTRY_COMPARE_WITH_TIMEOUT(hold->inside.load(), 1, kWait);
+        fake->beginning.closed = true;
+        if (what == "trash") { askToTrash({make("a.jpg"), make("b.jpg")}); press("deleteConfirm"); }
+        else {
+            if (what == "folder") { openNewFolder(); type("Trip"); } else { openRename(make("a.jpg")); type("b"); }
+            enter();
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking") && focused("closeKeepRunning"), kWait);
+        if (what == "failed") QVERIFY(!make("b.jpg", "somebody else's").isEmpty());
+        else fake->refuse("folder", false);
+        fake->beginning.open();
+        QTRY_VERIFY_WITH_TIMEOUT(shown(shows.toUtf8().constData()), kWait);
+        QCoreApplication::processEvents();
+        QVERIFY(isOpen("closeWhileWorking") && focused("closeKeepRunning"));
+        enter();
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking") && focused(focus.toUtf8().constData()), kWait);
+        hold->open();
+        QTRY_VERIFY_WITH_TIMEOUT(idle() && QFile::exists(work + "/to/c.jpg"), kWait);
+        QVERIFY(h->window->isVisible());
+    }
+    // A paste that is still being checked. When it starts, the question becomes the one about a copy.
+    void closingWaitsForAPasteThatIsBeingChecked_data() {
+        QTest::addColumn<bool>("move");
+        QTest::newRow("a copy, which starts") << false;
+        QTest::newRow("a move, which asks first") << true;
+    }
+    void closingWaitsForAPasteThatIsBeingChecked() {
+        QFETCH(bool, move);
+        const auto hold = std::make_shared<FakeJournal::Gate>();
+        hold->closed = true;
+        const auto let = qScopeGuard([hold] { hold->open(); });
+        const Hook hook([hold](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::BeforeOpen) hold->pass(); return false; });
+        fake->beginning.closed = true;
+        openRename(make("a.jpg"));
+        type("b");
+        enter();
+        QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
+        escape();
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("renameDialog"), kWait);
+        fake->probing.closed = true;
+        paste(make("c.jpg"), move);
+        QTRY_VERIFY_WITH_TIMEOUT(fake->probing.inside.load() > 0, kWait);
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);
+        fake->beginning.open();
+        QTRY_VERIFY_WITH_TIMEOUT(renames()->property("renameRunning").toDouble() == 0, kWait);
+        QCoreApplication::processEvents();
+        QVERIFY(h->window->isVisible() && isOpen("closeWhileWorking"));
+        QVERIFY2(text("closeWhileWorkingText").contains("still being checked"), qPrintable(text("closeWhileWorkingText")));
+        if (move) fake->refuse("folder", true);
+        fake->probing.open();
+        if (move) {
+            QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking") && isOpen("transferConfirmation") && shown("transferUnrecorded"), kWait);
+            QVERIFY(h->window->isVisible() && QFile::exists(file("c.jpg")));
+            return;
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(hold->inside.load(), 1, kWait);
+        QVERIFY(isOpen("closeWhileWorking"));
+        QCOMPARE(text("closeStop"), QString("Stop and close"));
+        QVERIFY2(text("closeWhileWorkingText").contains("still being copied"), qPrintable(text("closeWhileWorkingText")));
+        hold->open();
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking") && idle(), kWait);
+        QCoreApplication::processEvents();
+        QVERIFY(h->window->isVisible() && QFile::exists(work + "/to/c.jpg"));
+    }
+    // "Stop and close" doesn't take a dialog's content away while the window is still there, and may stay.
+    void stopAndCloseLeavesAnOpenDialogAlone() {
+        make("a.jpg");
+        QVERIFY(writeBytes(work + "/to/a.jpg", "another one"));
+        paste(file("a.jpg"), false);
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("transferConfirmation") && shown("transferTargets"), kWait);
+        fake->beginning.closed = true;
+        askToTrash({make("c.jpg")});
+        press("deleteConfirm");
+        QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);
+        press("closeStop");
+        QCoreApplication::processEvents();
+        QVERIFY(isOpen("transferConfirmation"));
+        QCOMPARE(transfers()->property("phase").toString(), QString("confirm"));
+        QVERIFY(shown("transferTargets"));
+        fake->beginning.open();
+        QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
+        QCOMPARE(entriesIn(work + "/to"), QStringList{"a.jpg"});
+        QCOMPARE(trashed->load(), 0);
+    }
+    // The dialog that says where the item is can be under the question.
+    void theQuestionSaysWhereTheItemIs() {
+        const auto hold = std::make_shared<FakeJournal::Gate>();
+        hold->closed = true;
+        const auto let = qScopeGuard([hold] { hold->open(); });
+        const Hook hook([hold](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::BeforeOpen) hold->pass();
+            return point == FaultPoint::BeforeRename && !path.contains("/.tmp_rename_");
+        });
+        openRename(make("photo.jpg"));
+        type("Photo");
+        enter();
+        QTRY_VERIFY_WITH_TIMEOUT(shown("renameError") && idle(), kWait);
+        const QString left = entriesIn(work).value(0);
+        QVERIFY(left.startsWith(".tmp_rename_") && text("renameError").contains(left));
+        paste(make("c.jpg"), false);
+        QTRY_COMPARE_WITH_TIMEOUT(hold->inside.load(), 1, kWait);
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);
+        QVERIFY2(text("closeWhileWorkingText").contains(left), qPrintable(text("closeWhileWorkingText")));
+        hold->open();
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking") && idle(), kWait);
+        QVERIFY(h->window->isVisible() && isOpen("renameDialog"));
     }
     // One that still waits, for an earlier one or for its own plan, isn't dropped with the window.
     void closingWaitsForWhatHasNotStarted_data() {
@@ -1091,7 +1264,7 @@ private slots:
         type("Trip");
         enter();
         QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
-        invoke(renames(), "tellLater", QString("An earlier one failed."), true);
+        invoke(renames(), "tellLater", QString("An earlier one failed."), true, false); // it belongs to no group
         QCOMPARE(notice(), QString());
         h->window->close();
         QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);

@@ -7,18 +7,32 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
 | Exact base | `41816af0`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
 | To see only this part | `git diff 41816af0 HEAD`, which also shows batch 16 until PR 125 has it |
-| Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md`, CHANGES REQUIRED. "Second round" below answers it |
-| New since that review | The commits of this branch after `04627004`: `0c8d6870`, the merge `2192dc1e`, which had conflicts in `ui/RenameFlow.qml`, `ui/Main.qml` and the catalog, and what follows it |
+| Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md` and `-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one |
+| New since that review | The commits after `49897d5d`, without the merge of PR 125 |
 | State | See "Where this stands" |
 
 ## Where this stands on December 30, 2026
 
-- **The second round has never been built.** The round before it passed on Linux at the top of the stack (`e3b17a44`), 30 of 30 programs.
+- **The second and third round have never been built.** The round before it passed on Linux at the top of the stack (`e3b17a44`), 30 of 30 programs.
 - **What PR 126 changed here.** Its rounds changed `ui/TransferFlow.qml`, and rounds 4, 5 and 7 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files. Since round 7 a notice can say that it stays (`tellLater(text, keep)`); here only the new folder that could not be removed uses that.
 - **Never built or run on Windows.**
 - **Open runs:** the whole stack at the head of PR 129. No result for this head.
 - The changes under "Fail-before evidence" are ready as one patch for this head.
-- **Next steps, in this order:** (1) the Linux run; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) a review of this round, also of `joinNotice` in `ui/DeleteFlow.qml` and `foldersUnconfirmed` in `ui/RenameFlow.qml`, which came with PR 126 and are changed here. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
+- **Next steps, in this order:** (1) the Linux run; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) the reviewer's look at the third round. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
+
+## Third round
+
+| Point of the second review | What changed | Test |
+| --- | --- | --- |
+| 1. A program that doesn't compile | The helper `invoke` can call a function without arguments | the build |
+| 2. Two calls with too few arguments | `executeRename(true)`, as the button does it; `tellLater` with all three | `asset_group_ui`, `aFailureThatStillWaitsKeepsTheWindow` |
+| 3. Cancel while files are counted | Such a batch ends as a cancelled one. Nothing is offered or started again, and what was cut stays cut. That now holds for every paste that is cancelled before its first item | `cancelWhileCountingIsAnAnswerToo` |
+| 4. The keyboard behind the closing question | A dialog under it gets the focus when the question has closed | `theQuestionKeepsTheFocus` |
+| 5. The notice was spoken twice | All changes of one moment are spoken once, at its end | `theNoticeIsSpokenOnce` |
+| 6. A paste that is still being checked | The window waits for it and says so. When it starts, the question becomes the one about a copy or move, with "Stop and close". When it has to ask first, the window stays and it asks | `closingWaitsForAPasteThatIsBeingChecked` |
+| 7. "Stop and close" and an open paste dialog | The dialog keeps its content until the window closes. Nothing starts from it meanwhile | `stopAndCloseLeavesAnOpenDialogAlone` |
+| 8. The question grows | Each line that is new is spoken | `nothingOpensOverTheQuestion` |
+| What an open dialog under the question says about where an item is | The question says it too | `theQuestionSaysWhereTheItemIs` |
 
 ## Second round
 
@@ -41,7 +55,7 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 **Small things that stay:**
 
 - When the reason changes between the notice and "anyway" for the same rename or folder, the person has agreed to the earlier one.
-- A paste whose plan is still being made doesn't count as work when the window closes. Nothing has started then.
+- A paste whose plan is still being made doesn't count as work when the window closes and nothing else runs. Nothing has started then.
 - A press that began on "Rename" and ends after the button became "Rename anyway" counts.
 
 ## What changed
@@ -158,6 +172,19 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y49, Y52: Whole names in the notice; short ones for the screen reader | `longNamesLeaveTheButtonInSight` |
 | Y51: The trash dialog opens over another one | `noDialogOpensOverAnother` |
 | Y30: The results' message leaves out the unconfirmed copies | `whatCannotBeConfirmedIsSaidInTheResults` |
+
+Third round:
+
+| Change | Test that should fail |
+| --- | --- |
+| Y53: A cancelled batch is offered again | `cancelWhileCountingIsAnAnswerToo` |
+| Y54: The cut is spent by a paste that never began | `cancelWhileCountingIsAnAnswerToo` |
+| Y55: The notice is spoken for each change | `theNoticeIsSpokenOnce` |
+| Y56, Y57: The question doesn't wait for a paste that is being checked; it doesn't change when that starts | `closingWaitsForAPasteThatIsBeingChecked` |
+| Y58: The open paste dialog is emptied | `stopAndCloseLeavesAnOpenDialogAlone` |
+| Y59: What the question adds isn't spoken | `nothingOpensOverTheQuestion` |
+| Y60: The question doesn't say where the item is | `theQuestionSaysWhereTheItemIs` |
+| Y61, Y62: The dialog below takes the focus | `theQuestionKeepsTheFocus` |
 
 ## Grant check
 

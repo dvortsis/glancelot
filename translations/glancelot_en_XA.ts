@@ -3664,6 +3664,10 @@
         <translation>[Thé fõldér “%1” îs wàîtîñg tõ bé çréàtéd.]</translation>
     </message>
     <message>
+        <source>The items you pasted are still being checked.</source>
+        <translation>[Thé îtéms ýõû pàstéd àré stîll béîñg çhéçkéd.]</translation>
+    </message>
+    <message>
         <source>Stopping…</source>
         <translation>[Stõppîñg…]</translation>
     </message>
@@ -3738,6 +3742,10 @@
     <message>
         <source>Still creating a folder</source>
         <translation>[Stîll çréàtîñg à fõldér]</translation>
+    </message>
+    <message>
+        <source>Glancelot closes as soon as this is done.</source>
+        <translation>[Glàñçélõt çlõsés às sõõñ às thîs îs dõñé.]</translation>
     </message>
     <message>
         <source>Glancelot closes as soon as this is done. If you close it now, check the name afterwards.</source>

@@ -2039,6 +2039,11 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     if (!self) return;
                     emit self->activeChanged();
                     emit self->pausedChanged();
+                    if (self->d->cancelled.load()) { // that is an answer too, so nothing is offered. It ends like any other that was cancelled
+                        emit self->progressChanged();
+                        emit self->batchFinished(batchId, 0, 0);
+                        return;
+                    }
                     self->d->offerAgain(batchId, *plan, why);
                 }, Qt::QueuedConnection);
                 return;

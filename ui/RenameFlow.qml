@@ -75,6 +75,11 @@ Item {
     property bool endedBadly: false
     // What still has to be read, and waits for the open dialog to close.
     readonly property string waitingText: strandedReports.map(r => r.text).concat(laterNotices.filter(n => n.keep).map(n => n.text)).join("\n")
+    // What only the open dialog says: where the item is.
+    readonly property string strandedText: renameDialog.visible && renameStranded ? renameFailure : ""
+    property bool questionOpen: false        // the question about closing the window, which keeps the focus
+    property var focusLater: null            // { dialog, item }: what gets it after that
+    onQuestionOpenChanged: if (!questionOpen) Qt.callLater(giveFocusNow)
     property var laterNotices: []            // texts for when no dialog is open: { text, keep, group }
 
     signal flowClosed()
@@ -218,13 +223,22 @@ Item {
     }
     // Nothing was renamed: the notice of this plan is to be read first. It is spoken, and the rest of a double press answers nothing.
     function holdRename(plan) {
-        const before = renameUnrecorded.said
         endedBadly = true
         renameHeld = true
         renamePlan = plan
-        if (renameUnrecorded.said === before) renameUnrecorded.say()
+        renameUnrecorded.saySoon()
         renameDialog.noteNewButtons()
-        renameDialog.focusWithRing(renameCancel)
+        focusIn(renameDialog, renameCancel)
+    }
+    function focusIn(dialog, item) {
+        if (questionOpen) focusLater = { dialog: dialog, item: item }
+        else dialog.focusWithRing(item)
+    }
+    function giveFocusNow() {
+        if (questionOpen || !focusLater) return
+        const at = focusLater
+        focusLater = null
+        if (at.dialog.visible) at.dialog.focusWithRing(at.item)
     }
     function sayRename() { renameProgress.say() }
     function sayRenameFailure() { renameErrorLabel.Accessible.announce(renameFailure) }
@@ -239,7 +253,7 @@ Item {
         } else if (here) {
             renameStranded = result.stranded === true
             renameFailure = renameErrorText(result.error)
-            if (!renameField.activeFocus) renameDialog.focusWithRing(renameField)
+            if (!renameField.activeFocus) focusIn(renameDialog, renameField)
             sayRenameFailure()
         } else if (result.stranded) { // only this text says where the item is, so it stays until the user closes it
             strandedReports = strandedReports.concat([{ path: path, folder: renameRunningIsFolder, text: renameErrorText(result.error) }])
@@ -322,11 +336,10 @@ Item {
         startFolder()
     }
     function holdFolder(notice) { // as holdRename
-        const before = newFolderUnrecorded.said
         folderNotice = notice
-        if (newFolderUnrecorded.said === before) newFolderUnrecorded.say()
+        newFolderUnrecorded.saySoon()
         newFolderDialog.noteNewButtons()
-        newFolderDialog.focusWithRing(newFolderCancel)
+        focusIn(newFolderDialog, newFolderCancel)
     }
     function runFolder(parent, name) {
         const id = mutationService.startCreateFolder(parent, name)
@@ -364,7 +377,7 @@ Item {
             else if (result.unrecorded) holdFolder({ reason: result.unrecordedReason, text: result.unrecordedText })
             else {
                 newFolderFailure = folderFailure(name, result, true)
-                if (!newFolderField.activeFocus) newFolderDialog.focusWithRing(newFolderField)
+                if (!newFolderField.activeFocus) focusIn(newFolderDialog, newFolderField)
                 newFolderErrorLabel.Accessible.announce(newFolderFailure)
             }
         } else if (!result.success) {
@@ -420,7 +433,8 @@ Item {
         property bool live: false  // its dialog is open. When that opens, a screen reader reads this with its description
         readonly property string said: text.length > 0 && held.length > 0 ? held + " " + text : text
         function say() { if (said.length > 0) noticeLabel.Accessible.announce(said) }
-        onSaidChanged: if (live) say()
+        function saySoon() { Qt.callLater(say) } // once, however many things change it now
+        onSaidChanged: if (live) saySoon()
         visible: text.length > 0
         spacing: Theme.gapSm
         Layout.fillWidth: true
