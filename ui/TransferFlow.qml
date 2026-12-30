@@ -185,7 +185,7 @@ Item {
         if (error.startsWith("TooDeep")) return qsTr("Its folders are nested too deeply.")
         if (error.startsWith("Cancelled")) return qsTr("Stopped before it finished. The original is unchanged.")
         // A folder that was moved in part says what stopped the rest.
-        if (error.startsWith("Incomplete: FolderNotSaved")) return qsTr("Not everything in this folder was moved, because the destination folder couldn't be saved to the disk. The rest is still where it was.")
+        if (error.startsWith("Incomplete: FolderNotSaved")) return qsTr("Not everything in this folder was moved, because the destination folder couldn't be saved to the disk. The rest is still where it was. You can copy the rest there instead. To move it there, restart Glancelot first.")
         if (error.startsWith("Incomplete: CannotConfirm")) return qsTr("Not everything in this folder was moved, because this drive can't confirm that files are saved. You can copy the rest there instead.")
         if (error.startsWith("Incomplete: FolderNotChecked")) return qsTr("Not everything in this folder was moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy the rest there instead.")
         if (error.startsWith("Incomplete")) return resultIsMove ? qsTr("Not everything in this folder was moved.") : qsTr("Not everything in this folder was copied.")
@@ -199,7 +199,7 @@ Item {
         if (error.startsWith("Cannot open destination") || error.startsWith("Could not create destination"))
             return qsTr("It couldn't be written to this folder.")
         if (error.startsWith("Could not save the copy")) return qsTr("The copy couldn't be saved to the disk, so it was removed. The original is unchanged.")
-        if (error.startsWith("FolderNotSaved")) return qsTr("It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged.")
+        if (error.startsWith("FolderNotSaved")) return qsTr("It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, restart Glancelot first.")
         if (error.startsWith("FolderNotChecked")) return qsTr("It wasn't moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy it there instead.")
         if (error.startsWith("CannotConfirm")) return qsTr("It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead.")
         if (error.startsWith("NotConfirmed")) return qsTr("It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead.")
