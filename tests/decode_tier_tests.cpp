@@ -226,6 +226,17 @@ class DecodeTierTests : public QObject {
         }
         bool shows(const QString& name) const { return viewer->fileName()==name&&viewer->imageReady(); }
         bool done(const QString& name) const { return shows(name)&&viewer->imageFinal()&&idle(); }
+        // Four visits, 0 to 3: a.jpg, b.jpg, and both again, from the cache. Only a step takes a photo from there: open() reads it anew.
+        static constexpr int kVisits=4;
+        static QString visited(int visit) { return visit%2?QStringLiteral("b.jpg"):QStringLiteral("a.jpg"); }
+        void startVisit(int visit) { if(visit==0)viewer->open(path("a.jpg"));else if(visit%2)viewer->next();else viewer->previous(); }
+        bool arrived(int visit) const { return done(visited(visit))&&viewer->fileCount()==3&&!viewer->navigating(); }
+        // Empty if the photo came from where it should: each has been decoded once, and only its revision was looked at since.
+        QString wrongSource(int visit) const {
+            const auto expected=QStringList{"decode","decode","revision","revision"}.first(visit+1);
+            if(purposes==expected&&viewer->isLastDecodeCacheHit()==(visit>1))return {};
+            return QString("visit %1, cache hit %2, processes: %3").arg(visit).arg(viewer->isLastDecodeCacheHit()).arg(purposes.join(' '));
+        }
         // a.jpg (red, with these settings for its Full) becomes the reference while only its Fit is there; the user goes on to b.jpg.
         // b.jpg and c.jpg are blue; `next` changes them.
         bool pinFitAndLeave(QJsonObject full={},QJsonObject next={}) {
@@ -971,16 +982,16 @@ private slots:
     void theInformationPanelNeedsNoDecoder() {
         Bench bench;
         QVERIFY(bench.start({{"width",640},{"height",480},{"files",QJsonObject{{"a.jpg",QJsonObject{{"format","JPEG"},{"orientation",6}}},{"b.jpg",QJsonObject{{"format","PNG"}}}}}}));
-        for(int visit=0;visit<2;++visit)for(const bool first:{true,false}) {
-            const QString name=first?"a.jpg":"b.jpg";
-            bench.viewer->open(bench.path(name));
+        for(int visit=0;visit<Bench::kVisits;++visit) {
+            const bool first=visit%2==0;
+            bench.startVisit(visit);
             const auto& record=bench.viewer->metadataModel()->record();
-            QTRY_VERIFY_WITH_TIMEOUT(bench.done(name)&&record.valid&&record.fileName==name,kDeadline);
+            QTRY_VERIFY_WITH_TIMEOUT(bench.arrived(visit)&&record.valid&&record.fileName==Bench::visited(visit),kDeadline);
+            QCOMPARE(bench.wrongSource(visit),QString());
             QCOMPARE(record.fileFormat,QString(first?"JPEG":"PNG"));QCOMPARE(record.orientationCode,first?6:1);
             QCOMPARE(QSize(record.displayWidth,record.displayHeight),QSize(640,480));
             QCOMPARE(QSize(record.storedWidth,record.storedHeight),first?QSize(480,640):QSize(640,480));
         }
-        QCOMPARE(bench.purposes,(QStringList{"decode","decode","revision","revision"}));
     }
 
     // 80 megapixels: the scaled one is all there is, and the status says so. No decoder is started for the whole.
@@ -992,18 +1003,17 @@ private slots:
         const QString reason="the photo is too large to be shown in full detail.";
         Bench bench;DecodeLadder::instance().beside=beside;
         QVERIFY(bench.start({{"scales",true},{"files",QJsonObject{{"a.jpg",QJsonObject{{"width",10000},{"height",8000}}}}}}));
-        for(int visit=0;visit<2;++visit) { // the second one from the cache
-            bench.viewer->open(bench.path("a.jpg"));
-            QTRY_VERIFY_WITH_TIMEOUT(bench.done("a.jpg"),kDeadline);
-            QCOMPARE(bench.viewer->imageTier(),QString("fit"));
+        for(int visit=0;visit<Bench::kVisits;++visit) {
+            bench.startVisit(visit);
+            QTRY_VERIFY_WITH_TIMEOUT(bench.arrived(visit),kDeadline);
+            QCOMPARE(bench.wrongSource(visit),QString());
+            QCOMPARE(bench.viewer->imageTier(),QString(visit%2?"full":"fit"));
+            if(visit%2)continue; // b.jpg is a small one
             QCOMPARE(QSize(bench.viewer->imageWidth(),bench.viewer->imageHeight()),QSize(10000,8000));
             QCOMPARE(bench.viewer->image().size(),QSize(1024,819));
             QCOMPARE(bench.viewer->status(),"Scaled preview: "+reason);
             QVERIFY(!bench.viewer->copyImageBitmap());
             QCOMPARE(bench.viewer->status(),"Nothing was copied: "+reason);
-            bench.viewer->open(bench.path("b.jpg"));
-            QTRY_VERIFY_WITH_TIMEOUT(bench.done("b.jpg"),kDeadline);
-            QCOMPARE(bench.viewer->imageTier(),QString("full"));
         }
         for(const auto& arguments:bench.arguments)if(arguments.last().endsWith("a.jpg"))QVERIFY2(arguments.contains("fit"),qPrintable(arguments.join(' ')));
     }
@@ -1026,9 +1036,10 @@ private slots:
         Bench bench;
         QVERIFY(bench.start({{"pictures",pictures},{"width",64},{"height",48}}));
         int before=opened();
-        for(int visit=1;visit<=2;++visit)for(const char* name:{"a.jpg","b.jpg"}) { // the second time from the cache
-            bench.viewer->open(bench.path(name));
-            QTRY_VERIFY_WITH_TIMEOUT(bench.done(name),kDeadline);
+        for(int visit=0;visit<Bench::kVisits;++visit) {
+            bench.startVisit(visit);
+            QTRY_VERIFY_WITH_TIMEOUT(bench.arrived(visit),kDeadline);
+            QCOMPARE(bench.wrongSource(visit),QString());
             before+=pictures>1;
             QCOMPARE(opened(),before);
         }
