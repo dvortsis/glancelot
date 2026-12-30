@@ -33,7 +33,7 @@ struct AnimationTestHooks {
     static inline std::atomic<int> patience{1000};         // ms, for a read to end before its thread is left behind
     static inline std::atomic<qint64> mostHeld{0};         // in place of AnimationThread::kMostHeld, if not 0
     static inline std::atomic<qint64> looked{0};           // how often a picture was looked up or dropped
-    static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting; -2: a file was opened; -3: its pictures were counted, or the first two of a GIF
+    static inline std::function<void(int)> beforeRead;     // on the worker, with the number of the picture; -1: before counting; -2: a file was opened; -3: its pictures were counted, or the first two of a GIF; -4: some more of a GIF were counted
 };
 
 // What the pictures of one animation may take, in bytes.
@@ -608,6 +608,7 @@ private:
         time.start();
         do m_gif.step(m_reading->file);
         while (!m_gif.done() && time.elapsed() < 5);
+        if (AnimationTestHooks::beforeRead) AnimationTestHooks::beforeRead(-4);
         QMutexLocker lock(&m_mutex);
         m_countNext = false;
         if (m_reading->file.failed()) {

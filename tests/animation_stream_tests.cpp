@@ -195,7 +195,8 @@ struct Reads {
     static inline std::function<void()> opened, counted; // before and after the pictures of a file are counted
     static void before(int number) {
         if (number < -1) {
-            if (const auto& then = number == -2 ? opened : counted) then();
+            if (number == -2 && opened) opened();
+            if (number == -3 && counted) counted();
             return;
         }
         if (++now > 1) ++together;
@@ -291,6 +292,7 @@ private slots:
     void slowReaderIsWaitedFor();
     void otherPhotoInTheMiddle();
     void closedWithAMessageUnderWay();
+    void closedWebpIsReadNoFurther();
     void endsWhileReading();
     void endWaitsForARead();
     void stopsAtTheEndWithoutLoop();
@@ -305,6 +307,7 @@ private slots:
     void shorterWhileOpen();
     void errorWhileCounting();
     void errorWhileCountingPages();
+    void unreadablePlaceIsTriedOnce();
     void playsOnAfterAnError();
     void readsEndEarly();
     void countsLikeTheReader();
@@ -1173,6 +1176,24 @@ void AnimationStreamTests::closedWithAMessageUnderWay() {
     QVERIFY(!controller.isActive() && loaded.isEmpty() && active.isEmpty());
 }
 
+// Its reader has the whole file in memory, so no failed read stops it on the way to a later picture.
+void AnimationStreamTests::closedWebpIsReadNoFurther() {
+    AnimationTestHooks::memoryLimit = 10 * kKept;
+    Stall stall(10);
+    {
+        AnimationController controller;
+        controller.load(m_files["webp"], 1);
+        UNTIL(controller.isActive());
+        controller.pause();
+        controller.jumpToFrame(90);
+        UNTIL(int(Stall::stuck) == 1);
+        controller.clear();
+        Stall::back.release();
+    } // waits for the reader
+    QCOMPARE(int(Reads::now), 0);
+    QCOMPARE(int(Reads::last), 10);
+}
+
 void AnimationStreamTests::endsWhileReading() {
     for (int round = 0; round < 30; ++round) {
         AnimationController controller;
@@ -1428,6 +1449,37 @@ void AnimationStreamTests::errorWhileCountingPages() {
     UNTIL(loaded.count() == 1);
     QVERIFY(cut && back);
     QVERIFY(!controller.isActive() && controller.frameCount() == 0);
+}
+
+// The file can be opened as before, but one place in it can't be read. The counting comes to it once, and not again and
+// again until somebody wants another picture.
+void AnimationStreamTests::unreadablePlaceIsTriedOnce() {
+    QList<qsizetype> ends;
+    const QByteArray bytes = gif(6, kLargeCell, true, &ends);
+    const QString path = write("place.gif", bytes);
+    const QDateTime time = QFileInfo(path).fileTime(QFileDevice::FileModificationTime);
+    std::atomic<int> counted{0}, problems{0};
+    const auto restore = qScopeGuard([] { AnimationTestHooks::beforeRead = &Reads::before; });
+    AnimationTestHooks::beforeRead = [&, half = ends[0] + 1000](int number) {
+        Reads::before(number);
+        if (number == -1 && !QFile::resize(path, half)) ++problems;
+        if (number != -4) return;
+        if (!writeAgain(path, bytes, time)) ++problems;
+        ++counted;
+    };
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    Held held;
+    Reads::countHeld = true;
+    controller.load(path, 1);
+    Reads::permits.release(1);
+    UNTIL(controller.isActive());
+    controller.pause(); // playback would want the next picture
+    Reads::held = Reads::countHeld = false;
+    UNTIL(loaded.count() == 1 || counted > 1);
+    QCOMPARE(int(counted), 1);
+    QCOMPARE(int(problems), 0);
+    QCOMPARE(controller.frameCount(), 0);
 }
 
 // The file is away for a moment. Playback stops, and then goes on with the next picture.
