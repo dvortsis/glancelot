@@ -296,6 +296,7 @@ private:
             if (!open && !(displaced && (!before || held.state != *before))) break;     // already reported; only the finding is repeated
             verdict = unknown(held.message);
             if (held.state == BackupState::RestoreFailed) verdict.outcome = Outcome::OriginalDisplaced;
+            verdict.resolved = !waits(held.path);
             judged = true;
             break;
         default:        // never held, or gone since: no finding and no error
@@ -346,7 +347,7 @@ private:
     }
     void add(BackupFinding finding) { addFinding(report_, std::move(finding)); }
 
-    // After the drive reported an error for a folder, nothing more in it is settled at this start.
+    // After the drive reported an error for a folder, nothing more in it is settled in this pass.
     static QString folderKey(const QString& path) { return folderOf(path).toCaseFolded(); }     // where case counts, two folders may share one: then both wait
     bool waits(const QString& path) const { return unsaved_.contains(folderKey(path)); }
     // Whether the name of a file is on the device.
@@ -533,7 +534,7 @@ private:
     Claim& claim_;
     std::stop_token cancel_;
     OperationJournal::ReconcileReport& report_;
-    QSet<QString>& unsaved_;        // folders the drive reported an error for, by any operation of this start
+    QSet<QString>& unsaved_;        // folders the drive reported an error for, by any operation of this pass
     OperationJournal::Reconciled counts_;
     bool interrupted_, complete_{true}, gaveUp_{};
     QCryptographicHash waiting_{QCryptographicHash::Sha256};        // which items can't be read now
