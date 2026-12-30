@@ -734,7 +734,7 @@ private slots:
         type("Trip");
         enter();
         QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
-        invoke(renames(), "tellLater", QString("An earlier one failed."));
+        invoke(renames(), "tellLater", QString("An earlier one failed."), false);
         QCOMPARE(notice(), QString());
         h->window->close();
         QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);
