@@ -1,5 +1,27 @@
 # RATING-BADGE review, fix round, second reviewer: PR 122
 
+**Verdict: APPROVED** at `be484383e55a825791be7c4a8db9ca478ea8a8ad`. R2B-1 is fixed. The three notes that don't block stay open for `E6-PART2`.
+
+## Confirmation of the fix
+
+- **Reviewed:** `git diff 48127c2035e8963fdb5b09824fd615cd0f9d84bd ddae1f6c86ebb67a521873c7c4b96e421f144040 -- ui tests`. After `ddae1f6c` only the handoff changed. By reading; I ran only `pr_guard.py`, which reports 0 errors.
+- **The fix:** `clears` takes the room beside the rating from the badge's width and margin, as proposed. Left to right the value is the same as before; right to left it is the mirror image.
+- **The test:** `theBadgeFitsEveryTile` also runs right to left in the two narrow windows, with grid sizes 0 to 2 and 100, 150, 175 and 200 % text. It measures the room on the side where the mark is, checks which corner "Viewing" is in, and restores the direction. These rows include the cases of R2B-1 at 100 and 150 %. The 125 % case isn't among them; it is the same comparison.
+- **Linux log at `ddae1f6c`:** 7 of 7 programs passed, `rating_badge_ui` in 17.74 s, `input_ui` and `folder_grid` among them.
+- **Linux log with only the QML line taken back:** fails as it should, at the first case of R2B-1:
+
+```text
+FAIL!  : RatingBadgeUiTests::theBadgeFitsEveryTile() 'whole == fits(said->implicitWidth(), said->implicitHeight())' returned FALSE. (tile 1 of size 1, window 540 x 360, text 100 %, high contrast 0, right to left: the word "Viewing" is missing)
+Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 16166ms
+```
+
+  The test stops there, so no log shows a mark on top of the rating right to left. The check for it is the one that caught such overlaps left to right at `11f73842`.
+- **Still unverified:** Windows with the fixed code, which the full gate must cover, and the last section below except R2B-1.
+
+---
+
+# First pass: `f1e1e656`, CHANGES REQUIRED
+
 **Verdict: CHANGES REQUIRED** at `f1e1e65637ca9f8addc8b5d1b8c80cf40d1b8abd`, for one finding: in a right-to-left layout, "Viewing" and "No preview" are placed against the wrong side of the rating. Left to right I found nothing blocking.
 
 - **Reviewed:** `git diff 87debc08d7416e26f888ff8afa09a461ade14852 48127c2035e8963fdb5b09824fd615cd0f9d84bd`. After `48127c20` only the handoff changed.
