@@ -49,7 +49,10 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 - Several selected photos are marked together and the selection stays; advance moves the cursor only for a single photo.
 - Reviewed means stars, a pick or a rejection, in the sidecar or inside the photo. Zero stars and a label alone don't count.
 - Next unreviewed (N) follows the folder's order and the name filter and doesn't wrap. At the end it says how many are left before this photo.
-- The headers of all photos are read for progress only once culling has begun in the folder. Until then the grid's header shows no progress.
+- The headers of all photos are read for progress only once culling has begun in the folder: with the first mark or search here, or when a photo counts as reviewed from its sidecar or, for the one that is shown, from its own header. Until then the grid's header shows no progress.
+- On the canvas, advance after the last photo follows "At the end of a folder", so it can go to the next folder. In the grid it stops.
+- The details list shows the stars and marks too, or a key would seem to do nothing there. RATING-BADGE had left the badge out.
+- A rating that is only inside the photo never overrules one that the grid has read. Marks and sidecars do.
 - Beside the grid (combined view) the window's controls never hide, so there the bar comes with the pointer over the photo or a key.
 - Where a tile is too small for the rating and the marks, the rating stays; the tile's accessible name still says all of them.
 - Failures of quick marks are collected for a quarter of a second into one notice.
@@ -66,6 +69,7 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 | `ui/Main.qml` | besides the instance and the key: the controls don't hide while the bar is in use, and the status note sits above the bar |
 | `include/glancelot/viewer_controller.hpp` | the property |
 | `tests/window_slot_tests.cpp`, `tests/folder_tree_tests.cpp` | they used X as a free key; now V |
+| `tests/rating_badge_ui_tests.cpp` | the details list has the badge now |
 | `docs/F040-PLAN.md` | names the old key |
 
 ## Fail-before changes, to be run
@@ -105,12 +109,12 @@ Patch B, on `culling_ui`:
 | `theSettingIsInBrowsing` | the switch does nothing |
 | `theReferenceWindowHasTheNewKey` | 1 still works there |
 
-Patch C: `aKeyOnTheCanvasMarksThePhoto`, when the bar ignores the keys. `aMarkShowsAtOnceAndIsWritten` has no prepared change yet.
+Patch C, on both: `aKeyOnTheCanvasMarksThePhoto` when the bar ignores the keys, and `aMarkShowsAtOnceAndIsWritten` when a mark shows only once it is written. Other tests fail with them.
 
 ## Unverified
 
 - Everything above: no compiler has seen this, on Linux or on Windows.
-- Whether the process-wide rating overlay, which every `ViewerController` now installs, disturbs `meta_roles` or `rating_badge`. By reading, both set their own after creating the window.
+- The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours. By reading, `meta_roles` and `rating_badge` set their own overlay after creating the window.
 - Existing UI tests that press digits, N, P, U or X in the window. By reading, only the two changed above are affected.
 - The look of the bar and the chips, with real GPU rendering, 200 % text and high contrast. No screenshot exists.
 - Screen readers; a drive that is slow or disconnects; folders of tens of thousands of photos (nothing was measured).
@@ -124,7 +128,7 @@ Patch C: `aKeyOnTheCanvasMarksThePhoto`, when the bar ignores the keys. `aMarkSh
 ## Next steps
 
 1. Lead: the CMake lines above.
-2. The Linux runs: the two new programs, then the neighbours, then the three patches.
+2. The Linux runs: the two new programs, then the neighbours and one full offscreen run, then the three patches.
 3. Fix what they show, look at screenshots of the bar and the tiles, mark the pull request ready, fresh review.
 
 ## Open questions for the lead

@@ -619,6 +619,7 @@ QVariantMap CullingController::marksOf(const QString& path) const {
     result[QStringLiteral("labelId")] = QString::fromLatin1(label.id);
     if (rejected || found->hasStars || found->insideKnown || (found->hasFlag && found->marks.flag == xmp::Flag::Reject) || (edit && edit->stars))
         result[QStringLiteral("rating")] = rejected ? -1 : marks.stars;
+    result[QStringLiteral("onlyInside")] = !found->hasStars && !found->hasFlag && !(edit && (edit->stars || edit->flag));
     return result;
 }
 bool CullingController::isMark(const QString& command) const { return editFor(command).has_value(); }

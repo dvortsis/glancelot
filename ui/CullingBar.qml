@@ -29,17 +29,18 @@ Item {
 
     width: Math.min(flow.oneRow, room) + 2 * Theme.gapSm
     height: flow.implicitHeight + 2 * Theme.gapXs
-    x: area.x + (area.width - width) / 2
+    x: Math.round(area.x + (area.width - width) / 2)
     y: area.y + area.height - height - edge
 
     HoverHandler { id: hover } // here and not in the surface, which would lose the pointer by hiding
     function reasonForNone() { return viewer.loading ? qsTr("The photo is still loading. Press the key again when it shows.") : qsTr("Open a photo first.") }
     function mark(id) {
         if (!hasPhoto) { noticeRequested(reasonForNone(), "info"); return }
+        host.wakeHud() // the bar stays while it is used, by touch too
         if (culling.advance) host.stopSlideshow()
         culling.markShown(id) // says so itself when it can't
     }
-    function goToUnreviewed() { host.stopSlideshow(); culling.findUnreviewed(viewer.filePath) }
+    function goToUnreviewed() { host.wakeHud(); host.stopSlideshow(); culling.findUnreviewed(viewer.filePath) }
 
     Connections {
         target: viewer
@@ -97,7 +98,7 @@ Item {
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons } // nothing between the buttons pans the photo
         Flow { // one row, or more in a narrow window and with large controls
             id: flow
-            readonly property real oneRow: starRow.width + flagRow.width + labelRow.width + stepRow.width + 3 * spacing
+            readonly property real oneRow: Math.ceil(starRow.width + flagRow.width + labelRow.width + stepRow.width + 3 * spacing) + 1 // a fraction must not wrap it
             anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: Theme.gapSm; rightMargin: Theme.gapSm; topMargin: Theme.gapXs }
             spacing: Theme.gapMd
             Row {

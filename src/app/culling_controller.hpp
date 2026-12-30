@@ -50,7 +50,8 @@ public:
     bool progressKnown() const; bool counting() const; int reviewed() const; int total() const;
 
     // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
-    // ""); and "rating" (-1 to 5) when it is known here. Without it, what the grid's rating role says still holds. No file access.
+    // ""); and "rating" (-1 to 5) when it is known here. Without it, what the grid's rating role says still holds; with "onlyInside", no
+    // sidecar or mark has a say in it, and a rating that the grid has read itself is as good and may be newer. No file access.
     Q_INVOKABLE QVariantMap marksOf(const QString& path) const;
     // The commands of the block "C2A" in the registry, except next-unreviewed.
     Q_INVOKABLE bool isMark(const QString& command) const;

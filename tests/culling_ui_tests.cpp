@@ -76,6 +76,8 @@ class CullingUiTests : public QObject {
     QQuickItem* part(const char* name) const { return named(h->window, QString::fromLatin1(name)); }
     QString canvasNotice() const { return h->object("deleteFlow")->property("noticeText").toString(); }
     QString gridNotice() const { return h->object("photoGrid")->property("noticeText").toString(); }
+    // Before a test's folder goes: a write that fails afterwards would be the next test's notice.
+    bool allWritten(const Media& media) const { return QTest::qWaitFor([&] { for (int i = 0; i < media.count; ++i) if (!isWritten(media.path(i))) return false; return true; }, kWait); }
     void click(const char* name) const { QTest::mouseClick(h->window, Qt::LeftButton, Qt::NoModifier, sceneCenter(part(name))); }
     void press(int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) const { QTest::keyClick(h->window, Qt::Key(key), modifiers); }
 private slots:
@@ -211,6 +213,7 @@ private slots:
         QCOMPARE(marks(first, "rating").toInt(), 5); QCOMPARE(marks(h->fileGrid.pathAt(row + 1), "rating").toInt(), 2);
         press(Qt::Key_0);                              // taking a mark away doesn't go on
         QCOMPARE(h->fileGrid.cursorRow(), row + 2);
+        QVERIFY(allWritten(media));
     }
     // A rating key marks only while no name is being typed and the cursor is on a photo.
     void typingANameStaysTyping() {
@@ -231,6 +234,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(typed(), QString("2"), kWait);
         QCOMPARE(marked.size(), 1);
         press(Qt::Key_Escape);
+        QVERIFY(allWritten(media));
     }
     void theNextUnreviewed() {
         Photos media(4); QVERIFY(openPhotos(media));
@@ -249,7 +253,7 @@ private slots:
         QVERIFY(culling->mark("rate-0", {media.path(3)}));
         press(Qt::Key_N);
         QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.pathAt(h->fileGrid.cursorRow()), media.path(3), kWait);
-        QVERIFY(flag(*h, "gridMode"));
+        QVERIFY(flag(*h, "gridMode")); QVERIFY(allWritten(media));
     }
     void theBarWorksWithThePointer() {
         Photos media(3); QVERIFY(openPhotos(media));
@@ -280,7 +284,7 @@ private slots:
         QCOMPARE(marks(media.path(0), "rating").toInt(), 2);
         click("cullingNextUnreviewed");
         QTRY_COMPARE_WITH_TIMEOUT(shownPath(), media.path(2), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(isWritten(media.path(0)), kWait);
+        QVERIFY(allWritten(media));
         QVERIFY(media.untouched());
     }
     void theBarHidesWithTheOtherControls() {
@@ -298,6 +302,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!feedback->isVisible(), kWait); // and goes by itself
         h->window->setProperty("focusMode", false); QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible(), kWait);
         h->viewer.trigger("grid"); QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "gridMode") && !bar->isVisible(), kWait);
+        QVERIFY(allWritten(media));
     }
     void theBarFits_data() {
         QTest::addColumn<QSize>("size"); QTest::addColumn<double>("text"); QTest::addColumn<bool>("large"); QTest::addColumn<bool>("contrast");
@@ -312,6 +317,8 @@ private slots:
         h->viewer.setTextScale(text); h->viewer.setLargeTargets(large); h->viewer.setHighContrast(contrast); h->window->resize(size);
         press(Qt::Key_6); press(Qt::Key_P);
         QTRY_VERIFY_WITH_TIMEOUT(part("cullingBar")->isVisible() && h->window->contentItem()->width() == size.width(), kWait);
+        QTest::mouseMove(h->window, sceneCenter(part("cullingBar"))); // under the pointer it doesn't hide, however slow the rest is
+        QTRY_VERIFY_WITH_TIMEOUT(part("cullingBar")->parentItem()->property("inUse").toBool(), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(culling->progressKnown() && !culling->counting(), kWait);
         h->window->grabWindow();                       // the rows are laid out
         const QRectF bar = place(part("cullingBar")), window(QPointF(), QSizeF(size));
@@ -325,6 +332,8 @@ private slots:
             for (const QRectF& other : taken) QVERIFY2(!other.adjusted(0.5, 0.5, -0.5, -0.5).intersects(where), name);
             taken << where;
         }
+        if (size == kLarge) QCOMPARE(taken.back().y(), taken.front().y()); // one row where there is room
+        QVERIFY(allWritten(media));
     }
     // The shown mark goes back, and the notice names the photo.
     void aMarkThatCantBeRecordedIsTakenBack() {
@@ -332,7 +341,7 @@ private slots:
         mutation_journal::install(nullptr);
         const auto again = qScopeGuard([this] { installJournal(); });
         press(Qt::Key_5);
-        QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().contains("p1.png"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().contains("p1.png") && canvasNotice().contains("can't record this change"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(shownStars() <= 0, kWait);
         QVERIFY(!QFile::exists(media.dir.filePath("p1.xmp"))); QVERIFY(media.untouched());
     }
