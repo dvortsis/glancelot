@@ -275,7 +275,8 @@ Item {
         closeDialog.close()
         // Stop was the answer, so what it left undone needs no word. Anything else that went wrong is shown before the window goes.
         const mine = resultsDialog.visible && results.some(r => !r.error.startsWith("Cancelled") && !r.incomplete)
-        if (leaving && !mine && !trashFlow.needsAttention && !renameFlow.endedBadly) host.close()
+        const said = !renameFlow.endedBadly && renameFlow.laterNotices.length === 0 // or a failure from before the question still waits for the dialogs
+        if (leaving && !mine && !trashFlow.needsAttention && said) host.close()
     }
     function closeNow() {
         closeAnyway = true

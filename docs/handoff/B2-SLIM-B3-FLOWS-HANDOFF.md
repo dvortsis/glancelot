@@ -5,16 +5,16 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `b7a3e3dc`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff b7a3e3dc HEAD`, which also shows batch 16 until PR 125 has it |
+| Exact base | `33ca2397`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff 33ca2397 HEAD`, which also shows batch 16 until PR 125 has it |
 | State | See "Where this stands" |
 
 ## Where this stands on December 29, 2026
 
 - **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 5 of PR 126. They changed `ui/TransferFlow.qml`, and rounds 4 and 5 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files.
 - **Never built or run on Windows. Never reviewed.**
-- **Open runs:** none is waiting.
-- **Both test machines are off,** so nothing has run since December 26. The changes under "Fail-before evidence" are ready as one patch for this head.
+- **Open runs:** the lead queues them. No result since December 26.
+- The changes under "Fail-before evidence" are ready as one patch for this head.
 - **Next steps, in this order:** (1) build this head on Linux by itself and run the programs under "Tests", with `asset_group_ui` and `translation_coverage_ui`; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) a review. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
 
 ## What changed
@@ -34,7 +34,7 @@ Conflicts came up when PR 126 was merged forward. Two were in `onBatchFinished` 
 
 In round 4, PR 126 got a smaller form of this branch's New folder dialog. **This branch's `ui/RenameFlow.qml` was kept as it was.** The line about unconfirmed copies is below the outcome in the list of results here, and in the dialog's message, so a screen reader hears it; `whatCannotBeConfirmedIsSaidInTheResults` allows for that place.
 
-Round 5 of PR 126 changed the smaller form, and its changes are made here by hand: the waiting state doesn't blink, the waiting state and an error are announced, and the failure's words are the new ones. A failure of a dialog that was closed is said once no dialog is open; here that holds for a rename as well. If a rename that stopped halfway has to be shown first, the notice comes after it.
+Round 5 of PR 126 changed the smaller form, and its changes are made here by hand: the waiting state doesn't blink, the waiting state and an error are announced, and the failure's words are the new ones. A failure of a dialog that was closed is said once no dialog is open; here that holds for a rename as well. If a rename that stopped halfway has to be shown first, the notice comes after it. While such a notice waits, the window doesn't close by itself (`aFailureThatStillWaitsKeepsTheWindow`).
 
 ## Tests
 
@@ -110,7 +110,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 
 ## Grant check
 
-`git diff --name-only b7a3e3dc HEAD`, without the files of batch 16:
+`git diff --name-only 33ca2397 HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
