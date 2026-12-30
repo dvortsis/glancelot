@@ -5,9 +5,9 @@
 | | |
 | --- | --- |
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
-| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `476fb9ad08ec9b0c2d0388f2d734d14cf71a8c15` |
-| To see only this part | `git diff 476fb9ad HEAD` |
-| State | **Paused on December 26, 2026, not ready for review.** One Linux run, of the older commit `0a3b7904`: it builds, and 3 of 9 test programs fail (see "The Linux run"). The newer commits have never been compiled or run, and nothing has run on Windows |
+| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `be5bd3bcbb0c990f660f120aad7ad9cc24a54f77` |
+| To see only this part | `git diff be5bd3bc HEAD` |
+| State | **Waiting for its next test runs, not ready for review** (December 29, 2026). One Linux run, of the older commit `0a3b7904`: it builds, and 3 of 9 test programs fail (see "The Linux run"). The newer commits have never been compiled or run, and nothing has run on Windows |
 
 ## What changed
 
@@ -102,7 +102,7 @@ One run on December 26, 2026, in the Linux test container (GCC, Release, offscre
 | Red | Cause | State |
 | --- | --- | --- |
 | `sidecar_write`: `ratingsLeaveTheRestOfTheHistory`, 10 instead of 11 | A wrong number in the test. Finishing an operation prunes too, so the limit holds exactly afterwards | Corrected in `b547be66`, not run |
-| `sidecar_write`: `aRatingOutOfRangeCountsAsNone`, all 7 rows, no keys stored | Most likely the test, from reading the code: it takes the modified time from `snapshotTarget`, which counts from 1970 on Linux, while `loadMetaKeys` compares with `std::filesystem`'s file clock. The file then looks changed and its keys aren't stored | **Open.** Take the time from `std::filesystem::last_write_time` in the test |
+| `sidecar_write`: `aRatingOutOfRangeCountsAsNone`, all 7 rows, no keys stored | The test, from reading the code. It took the modified time from `snapshotTarget`, which counts from 1970 on Linux, while `loadMetaKeys` compares with `std::filesystem`'s file clock. The file then looked changed and its keys weren't stored. The app isn't affected: `loadMetaKeys` gets its times only from the folder listing, which uses the file clock too, and the times from `snapshotTarget` are only compared with each other | Corrected in `fa897afe`, not run: the test takes the time from the listing's clock |
 | `operation_journal`: `stillHeldOnlyLooks`, `discardRemovesWhatNothingElseCan(damaged)` | Not from this part: the same two failed in a run of the base at `2733158b` | The base has changed since. Look again in the next run |
 | `restart_report_ui`: `everyRowOfALongListIsInReach`, `itFitsASmallWindowWithLargeText(100 %)` | Both also failed in a run of PR 129's branch without this part | Belongs to PR 129. Look again in the next run |
 
@@ -113,11 +113,9 @@ Lessons from the two red tests of this part:
 
 ### Next steps
 
-1. Merge `claude/b2-slim-b3-report` forward (it has moved on; a trial merge had no conflicts).
-2. Correct `aRatingOutOfRangeCountsAsNone`.
-3. Run on Linux: `sidecar_write`, `xmp_engine`, `operation_journal*`, `restart_report*`, `meta_roles*`, and `fs_watch`, because `src/worker` changed.
-4. Run the fail-before table above; none of it has been run.
-5. Build and test on Windows, then a fresh review.
+1. Run on Linux: `sidecar_write`, `xmp_engine`, `operation_journal*`, `restart_report*`, `meta_roles*`, and `fs_watch`, because `src/worker` changed.
+2. Run the fail-before table above; none of it has been run. Three patches cover it.
+3. Build and test on Windows, then a fresh review.
 
 ### A test that had to change
 
@@ -142,7 +140,7 @@ Lessons from the two red tests of this part:
 
 ## Grant check
 
-`git diff --name-only 476fb9ad HEAD`:
+`git diff --name-only be5bd3bc HEAD`:
 
 - In the row: `src/worker/main.cpp`, `src/app/sidecar_service.{hpp,cpp}`, `src/app/viewer_controller.cpp`, `include/glancelot/viewer_controller.hpp`, `tests/sidecar_write_tests.cpp`, `cmake/SidecarTests.cmake`, `CMakeLists.txt`, this file.
 - Granted by the lead with the task: `src/app/metadata_keys.cpp`.
@@ -156,7 +154,7 @@ Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finis
 
 ## Unverified
 
-- All commits after `0a3b7904`, everything on Windows, and every line of the fail-before table.
+- All commits after `0a3b7904`, everything on Windows, and every line of the fail-before table. The newer code was read line by line for GCC and MSVC, which found nothing that shouldn't compile.
 - A green Linux run says nothing about the Windows branches: `isRemote` and `synced` in the service, the binary pipes of the worker, and `die()`, `fakeWorker()` and `main()` of the test. They need MSVC, in the hosted `viewer` job or the full gate.
 - Real sidecars from Lightroom, Capture One and darktable; the samples are written by hand.
 - Network drives, drives that are full, and files that are only online.

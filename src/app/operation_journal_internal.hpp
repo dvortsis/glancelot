@@ -147,7 +147,8 @@ public:
                    bool sure{}; };                          // as in lastScan
     Entry entry(quint64 id);                            // from the index when the file hasn't changed since
     // Prunes the oldest prunable operations until at most `retained` are left, sidecar writes counted apart, and `need` more bytes fit,
-    // for which sidecar writes go before all others. Then it calls `commit` under journal.lock with what is free beyond `need`. LimitExceeded when they don't fit without deleting something still needed.
+    // for which sidecar writes go before all others. Then it calls `commit` under journal.lock with what is free beyond `need`.
+    // LimitExceeded when they don't fit without deleting something still needed.
     Status withRoom(qint64 need, int timeoutMs, const std::function<Status(qint64 spare)>& commit);
     // The only place that deletes a record. It decides from the operation file itself. `owner` is the operation's lock.
     enum class Why { Prune, Dismiss, Discard };
