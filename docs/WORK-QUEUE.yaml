@@ -1953,7 +1953,7 @@ tasks:
     wave: 4
     outcome: "The engine runs in a worker mode of the decoder for read and rewrite; the viewer writes the returned bytes through the partial path and the journal as Kind::SidecarWrite with a sealed preimage; a save conflict is reported and writes nothing; which sidecar an asset group writes."
     acceptance: "tests/sidecar_write_tests.cpp: a write appears in the journal with a sealed preimage; the three kill points of the contract's Preimages group give the contract's results through the real services; with the journal unavailable the write is refused and nothing changes; a sidecar changed after it was read is not overwritten; a rating outside -1 to 5 in a sidecar from another program counts as none; a hook counts zero XMP parses in the viewer process; a worker that hangs or dies leaves the sidecar byte-identical. Fresh review and a full gate; docs/handoff/C1B-HANDOFF.md"
-    granted_files: ["src/worker/main.cpp (one mode-dispatch block; after D1A merges)", src/app/sidecar_service.*, src/worker/sidecar_server.hpp, src/worker/sidecar_protocol.hpp, "src/app/mutation_journal.{hpp,cpp} (what a record of a sidecar write needs)", "docs/contracts/OPERATION-JOURNAL.md (the size limit of a sidecar write)", "src/app/metadata_keys.cpp (the range of a sidecar rating)", "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/sidecar_write_tests.cpp, cmake/SidecarTests.cmake, "CMakeLists.txt (one include line)"]
+    granted_files: ["src/worker/main.cpp (one mode-dispatch block; after D1A merges)", src/app/sidecar_service.*, src/worker/sidecar_server.hpp, src/worker/sidecar_protocol.hpp, "src/app/mutation_journal.{hpp,cpp} (granted by the lead)", "docs/contracts/OPERATION-JOURNAL.md (granted by the lead)", "src/app/metadata_keys.cpp (the range of a sidecar rating)", "src/app/viewer_controller.{cpp,hpp} (one member and one forwarder)", tests/sidecar_write_tests.cpp, cmake/SidecarTests.cmake, "CMakeLists.txt (one include line)"]
   - id: C2
     title: Ratings, picks, labels and next-unreviewed (F025 UI, F029)
     requirements: [META-05, META-06, META-07]
@@ -2252,7 +2252,7 @@ tasks:
     pr: 113
   - id: ANIMATION-STREAM
     title: "Long animations play every picture"
-    state: "review"
+    state: "implementing"
     wave: 3
     priority: 1
     owner: "track"
@@ -2262,7 +2262,7 @@ tasks:
     requirements: ["FMT-02", "PERF-06"]
     outcome: "The first picture appears at once. The others are read ahead on a worker within a memory limit, so animations with more than 64 pictures play to their end. Nothing is decoded on the GUI thread."
     acceptance: "tests/animation_stream_tests.cpp and tests/animation_visibility_ui_tests.cpp, failing on the base. Fresh review and a full gate. docs/handoff/ANIMATION-STREAM-HANDOFF.md"
-    state_note: "Planned for integration batch 18. Limits: docs/decisions/2026-12-25-scope-and-build-rules.md."
+    state_note: "Limits: docs/decisions/2026-12-25-scope-and-build-rules.md."
   # ---------------------------------------------------------------- Wave 5
   - id: COPY-DURABLE
     title: "A copy is reported once it is safely on the drive"
