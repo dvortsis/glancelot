@@ -268,7 +268,7 @@ Round 8 at `fe32a4fe`, the programs it changes. The include line of the new prog
 operation_journal 27.9 s, operation_journal_service 57.3 s, path_writes 0.1 s, asset_group_ui 83.2 s, lasting_notice_ui 3.6 s: passed (5 of 5)
 ```
 
-`asset_group_ui` took 193 s before the tests of the notice moved, with other programs beside it. The rest of the 16 programs hasn't run at round 8. The commits after `fe32a4fe` change only documents.
+`asset_group_ui` took 193 s before the tests of the notice moved, with other programs beside it. The rest of the 16 programs hasn't run at round 8. `7b7f810d` changes how a file with both names is listed; there operation_journal (32.94 s), operation_journal_service (62.94 s) and path_writes passed again. The commits after that change only documents.
 
 Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld` (5), `aNameThatEndsInADotIsLeftAlone` (1) and `aProgramThatHasTheCopyOpen` (8); `oneRefusedNameDoesNotStopTheFolder` and the rows "name, …" exist only on Windows. `aWholeCopyThatCannotBeChecked` exists only on Windows, and `aSavedCopyInUseSaysSo` (`operation_journal`) skips itself elsewhere. The rows "through a link" of `aMoveSavesTheNameOfItsFolder` and `afterAnErrorNothingIsMovedThere` exist only on POSIX, and `aFolderThatCannotBeOpenedIsNoErrorOfTheDrive` skips itself on Windows. `aCopyThatCannotBeChecked` exists only on POSIX and skips itself for root, as in the Docker image. `distinct_names` runs only the cases about how such a name is written.
 
