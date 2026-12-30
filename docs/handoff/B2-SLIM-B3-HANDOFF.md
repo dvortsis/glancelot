@@ -5,16 +5,16 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | | |
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b3`, PR 125 |
-| Exact base | `7b7f810d`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
-| To see only this part | `git diff 7b7f810d HEAD` |
+| Exact base | `c6f6aabd`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
+| To see only this part | `git diff c6f6aabd HEAD` |
 | Reviewed before | `docs/verification/B2-SLIM-B3-REVIEW.md` on `claude/review-b2-slim-b3`: CHANGES REQUIRED. "Second round" below answers it |
 | State | See "Where this stands" |
 
 ## Where this stands on December 29, 2026
 
-- **The second round is built and tested on Linux,** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 7 of PR 126 (round 3 was built and tested on its own branch, rounds 4 to 7 nowhere), and the test `aFolderWithADamagedNameCountsAsAway`.
+- **The second round is built and tested on Linux,** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 8 of PR 126 (they are built and tested on Linux on their own branch), and the test `aFolderWithADamagedNameCountsAsAway`.
 - **Never built or run on Windows.**
-- **Open runs:** the lead queues them. No result since December 26.
+- **Open runs:** the lead queues them. No result for this head.
 - **Next steps, in this order:** (1) build this head on Linux by itself and run `operation_journal`, `operation_journal_service`, `restart_report`, `copy_move`, `copy_safety`, `path_writes`, `mutation`; (2) the changes X1 to X16 and X4c (decision 11), one at a time; (3) the Windows run; (4) a review of the second round. PR 126 lands first.
 
 ## Second round
@@ -162,7 +162,7 @@ Two tests found faults in the first version of this part, and failed until they 
 
 ## Grant check
 
-`git diff --name-only 7b7f810d HEAD`:
+`git diff --name-only c6f6aabd HEAD`:
 
 ```
 cmake/OperationJournalTests.cmake
