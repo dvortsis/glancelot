@@ -969,7 +969,7 @@ private slots:
         QVERIFY(h->window->isVisible());
         QVERIFY(textIn(item("transferFailures")).contains("could no longer record the change"));
         invoke(object("transferResults"), "close");
-        QTRY_COMPARE_WITH_TIMEOUT(notice(), QString("Nothing was copied yet."), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(notice(), QString("What you pasted last wasn't copied."), kWait);
         QVERIFY(entriesIn(work + "/to").isEmpty());
     }
     void stopAndCloseAsksNothingMore() {

@@ -3716,6 +3716,14 @@
         <translation>[Stõp àñd çlõsé]</translation>
     </message>
     <message>
+        <source>What you pasted last wasn&apos;t copied.</source>
+        <translation>[Whàt ýõû pàstéd làst wàsñ&apos;t çõpîéd.]</translation>
+    </message>
+    <message>
+        <source>What you pasted last wasn&apos;t moved.</source>
+        <translation>[Whàt ýõû pàstéd làst wàsñ&apos;t mõvéd.]</translation>
+    </message>
+    <message>
         <source>Nothing was moved yet.</source>
         <translation>[Nõthîñg wàs mõvéd ýét.]</translation>
     </message>
