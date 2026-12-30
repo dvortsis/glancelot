@@ -1040,7 +1040,9 @@ Status OperationJournal::restoreBackup(OperationId operation, quint32 index) {
     };
     const Moved moved = both ? keepOne() : name.seen == Seen::Present ? Moved::Occupied
         : moveBack(h.path, original.path, h.held.now.kind == TargetKind::Folder && !h.held.now.link, &error);
-    if (moved == Moved::Unconfirmed) return {Code::Unwritable, QStringLiteral("the file has its name again, but the drive reported an error when that was saved. Glancelot looks at it again when it next starts")};
+    if (moved == Moved::Unconfirmed) return {Code::Unconfirmed, QStringLiteral("the file has its name again, but the drive reported an error when that was saved. Glancelot looks at it again when it next starts")};
+    if (moved == Moved::Failed && extraName(h.path, look(h.path, original.identity.volume), original.path, look(original.path, original.identity.volume)))
+        return {Code::Unconfirmed, both ? error : QStringLiteral("the file has its name again, but its other name, %1, can't be removed").arg(shown(h.path))};
     if (moved != Moved::Yes) return {moved == Moved::Occupied ? Code::Conflict : Code::Unwritable, error};
     return h.proven ? h.record(Outcome::Pending, {})
                     : h.record(Outcome::Unknown, QStringLiteral("the file was put back, but it was changed while it was away")

@@ -100,7 +100,8 @@ struct OperationSummary {
     bool damaged{};                 // the record is damaged, or its end is lost: `unknown` counts what it can't answer for
     bool needsAttention{};          // no window runs it and pruning never removes it: something in it is unknown, held or damaged
 };
-enum class Code : std::uint8_t { Ok, Busy, Unwritable, Corrupt, LimitExceeded, Conflict, Cancelled };
+// Unconfirmed: it was done, but it isn't settled. The next start looks at it again. Only restoreBackup answers it.
+enum class Code : std::uint8_t { Ok, Busy, Unwritable, Corrupt, LimitExceeded, Conflict, Cancelled, Unconfirmed };
 struct Status { Code code{Code::Corrupt}; QString detail; };
 
 // One backup found at startup that reconcile did not restore. Reported in the operation center; only explicit user actions
@@ -156,7 +157,8 @@ public:
     };
     ReconcileReport reconcile(std::stop_token cancel = {});
     // Explicit user actions on a finding. Restore never replaces an existing file, and moves only the recorded original: Conflict,
-    // with nothing changed, for a taken name or any other file. Trash goes through TrashBackend.
+    // with nothing changed, for a taken name or any other file. Unconfirmed: the file has its name again, but the drive reported an error
+    // for that, or its other name can't be removed. Trash goes through TrashBackend.
     Status restoreBackup(OperationId operation, quint32 index);
     Status trashBackup(OperationId operation, quint32 index);
     // The files that an operation still keeps outside the journal, looked up now: the ones that discard refuses for. Reads only: it moves,

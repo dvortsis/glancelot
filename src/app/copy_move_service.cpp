@@ -2375,17 +2375,16 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
 
                 state->completedItems.fetch_add(1);
-                // Nothing of it was moved, because the drive didn't confirm it: no empty folder stays behind.
+                // Nothing of it was moved, because the drive or the journal stopped it: no empty folder stays behind.
                 // Without a stopWhy, this folder may still be one that nothing is moved into.
                 const QString why = mode == TransferMode::Move && !allChildrenOk && stopWhy.isEmpty() && copy_safety::isInUnsavedFolder(destPath) ? kFolderNotSaved : stopWhy;
-                const bool stopped = !allChildrenOk && !state->cancelled.load() && (why == cannotConfirm || why == kFolderNotSaved || why == kFolderNotChecked);
-                if (stopped && removeNewFolder()) return fail(why == kFolderNotSaved ? kNotSaved : why == kFolderNotChecked ? notConfirmed : cannotConfirm);
+                const bool stopped = !allChildrenOk && !state->cancelled.load() && (why == cannotConfirm || why == kFolderNotSaved || why == kFolderNotChecked || why == notRecorded);
+                if (stopped && removeNewFolder()) return fail(why == kFolderNotSaved ? kNotSaved : why == kFolderNotChecked ? notConfirmed : why == notRecorded ? notRecorded : cannotConfirm);
                 mutatedSources.append(src);
                 mutatedDestinations.append(destPath);
                 // A child failed, or Cancel stopped the rest: never a clean success, for a copy or a move (N-7).
-                // When the journal stopped, the files in here that didn't run are not reported one by one, so this says why.
-                if (!allChildrenOk) return fail(stopWhy == notRecorded ? notRecorded
-                    : QStringLiteral("Incomplete: %1not everything in this folder was transferred.").arg(stopped ? why.section(QLatin1Char(' '), 0, 0) + QLatin1Char(' ') : QString()));
+                // When something stopped the rest, the files in here that didn't run are not reported one by one, so this says why.
+                if (!allChildrenOk) return fail(QStringLiteral("Incomplete: %1not everything in this folder was transferred.").arg(stopped ? why.section(QLatin1Char(' '), 0, 0) + QLatin1Char(' ') : QString()));
                 ++successfulCount;
                 QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message = warning.isEmpty() ? notice() : warning]() {
                     if (self) emit self->itemFinished(src, destPath, true, message);

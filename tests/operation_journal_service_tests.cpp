@@ -994,27 +994,35 @@ private slots:
     }
     void aFolderSaysWhyItStopped_data() {
         QTest::addColumn<CopyMoveService::TransferMode>("mode");
-        QTest::newRow("copy") << CopyMoveService::TransferMode::Copy;
-        QTest::newRow("move to another drive") << CopyMoveService::TransferMode::Move;
+        QTest::addColumn<int>("done");
+        QTest::newRow("copy") << CopyMoveService::TransferMode::Copy << 64;
+        QTest::newRow("move to another drive") << CopyMoveService::TransferMode::Move << 64;
+        QTest::newRow("copy, before the first file") << CopyMoveService::TransferMode::Copy << 0;
+        QTest::newRow("move, before the first file") << CopyMoveService::TransferMode::Move << 0;
     }
+    // Whether some of its files are at the destination, or none: then no empty folder stays there, and nothing says that a part was done.
     void aFolderSaysWhyItStopped() {
-        QFETCH(CopyMoveService::TransferMode, mode);
+        QFETCH(CopyMoveService::TransferMode, mode); QFETCH(int, done);
         Rig rig;
         rig.install();
         Transfer t(rig);
-        const QString album = rig.file("Album");
+        const QString album = rig.file("Album"), made = t.to + "/Album";
+        const auto name = [](int i) { return QStringLiteral("/p%1.jpg").arg(i, 3, 10, QLatin1Char('0')); };
         QVERIFY(QDir().mkpath(album));
-        for (int i = 0; i < 70; ++i) writeBytes(album + QStringLiteral("/p%1.jpg").arg(i, 3, 10, QLatin1Char('0')), "photo");
-        copy_safety::setFaultHookForTesting([](FaultPoint point, const QString& path, qint64) {
-            if (point == FaultPoint::Place && path.endsWith("p063.jpg")) journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
+        for (int i = 0; i < 70; ++i) writeBytes(album + name(i), "photo");
+        if (done == 0) journal::detail::setHookForTesting([made](Point p, const QString&) { return p == Point::Append && QFileInfo::exists(made); });
+        copy_safety::setFaultHookForTesting([done](FaultPoint point, const QString& path, qint64) {
+            if (done > 0 && point == FaultPoint::Place && path.endsWith("p063.jpg")) journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
             return point == FaultPoint::BeforeRename;
         });
         QVERIFY(t.run({album}, mode));
-        QCOMPARE(t.errors.value("Album"), "NotRecorded: " + mutation_journal::stoppedText());
+        if (done > 0) QCOMPARE(t.errors.value("Album"), "Incomplete: NotRecorded: not everything in this folder was transferred.");
+        else QCOMPARE(t.errors.value("Album"), "NotRecorded: " + mutation_journal::stoppedText());
         QCOMPARE(t.failed, 1);
-        QCOMPARE(entriesIn(t.to + "/Album").size(), 64);
-        QCOMPARE(entriesIn(album).size(), mode == CopyMoveService::TransferMode::Copy ? 70 : 6);
-        for (int i = 64; i < 70; ++i) QVERIFY(QFile::exists(album + QStringLiteral("/p%1.jpg").arg(i, 3, 10, QLatin1Char('0'))));
+        QCOMPARE(QFileInfo::exists(made), done > 0);
+        if (done > 0) QCOMPARE(entriesIn(made).size(), done);
+        QCOMPARE(entriesIn(album).size(), mode == CopyMoveService::TransferMode::Copy ? 70 : 70 - done);
+        for (int i = done; i < 70; ++i) QVERIFY(QFile::exists(album + name(i)));
     }
     // The copy is complete and another file took its name, so for a moment two open records name the copy. Wherever that is interrupted,
     // the photo is still there after the next start, the pruning of old records and the sweep, and no record claims what isn't so. With the

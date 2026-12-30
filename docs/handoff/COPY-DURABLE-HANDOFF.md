@@ -8,13 +8,13 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 | Exact base | `claude/b2-slim-b2` at `b5ad5d48` (PR 106, approved in round 4), merged in |
 | To see only this packet | `git diff b5ad5d48 HEAD` |
 | Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required. Round 2 at `5511fe1c` (`COPY-DURABLE-REVIEW-R2.md` on `claude/review-copy-durable-r2`): approved. Round 3 at `846db7cb` (`COPY-DURABLE-REVIEW-R3.md` on `claude/review-copy-durable-r3`): approved by reading. Round 4 at `e95a04f3` (`COPY-DURABLE-REVIEW-R4.md` on `claude/review-copy-durable-r4`): approved by reading. Rounds 5 and 6 at `80f9ff88` (`COPY-DURABLE-REVIEW-R5.md` on `claude/review-copy-durable-r5`): changes required. Rounds 7 and 8 at `c6f6aabd` (`COPY-DURABLE-REVIEW-R6.md` on `claude/review-copy-durable-r6`): changes required, by reading |
-| Still to review | round 9: `git diff c6f6aabd HEAD` |
+| Still to review | rounds 9 and 10: `git diff c6f6aabd HEAD` |
 
 ## Where this stands on December 29, 2026
 
-- **Rounds 4 to 9 are built and tested on Linux,** see point 4. Of round 9 only the programs named there. The numbers for the flush step were calculated, not measured.
-- **Rounds 2 to 9 have never been built or run on Windows.**
-- **Next steps, in this order:** (1) the lead's include line for `cmake/LastingNoticeTests.cmake`; (2) the run with one fix taken away at a time, for rounds 2 to 9, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff c6f6aabd HEAD`; (5) the pull request becomes ready, then the full gate.
+- **Rounds 4 to 10 are built and tested on Linux,** see point 4. Of rounds 9 and 10 only the programs named there. The numbers for the flush step were calculated, not measured.
+- **Rounds 2 to 10 have never been built or run on Windows.**
+- **Next steps, in this order:** (1) the lead's include line for `cmake/LastingNoticeTests.cmake`; (2) the run with one fix taken away at a time, for rounds 2 to 10, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff c6f6aabd HEAD`; (5) the pull request becomes ready, then the full gate.
 
 ## What changed
 
@@ -155,6 +155,11 @@ Lessons for the list of red runs: a condition inside `QTRY_*` must not change an
 | 5, Windows and an error of a copied file | Remembered for the file's folder, for a new copy and for a replace |
 | 6, a third notice | Notices that stay are shown one after the other, the oldest first. Each is spoken when it comes, and again when it is its turn. A key that is held down closes only one |
 
+## Round 10: what the parts on top of this one asked for (December 30, 2026)
+
+- **A folder that was moved or copied in part says so, also when the journal stopped it:** `Incomplete: NotRecorded: ...`. Before, it was reported with the reason alone. If nothing of the folder was moved or copied, the new empty folder goes again, as after an error of the drive, and only the reason is reported.
+- **Put back has an answer of its own, `Code::Unconfirmed`,** for a file that has its name again when that isn't settled: the drive reported an error for the name, or the other name can't be removed. Before, both were `Unwritable`, the answer for a place that can't be written to. The public header has the new value at the end of the list.
+
 ### For B2-UNDO (finding 3)
 
 Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to return the `Saved` answer instead of a text, because three routes need it:
@@ -165,7 +170,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 ## Pre-handoff checklist
 
-**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 9 there are none yet,** except the failed rows of round 8, which failed on the code before it. The table after this one lists what to run.
+**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 10 there are none yet,** except the failed rows of round 8, which failed on the code before it. The table after this one lists what to run.
 
 | Change | Tests that failed |
 | --- | --- |
@@ -238,6 +243,9 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | "Put back" takes the file's own second name for another file, or removes a name before the first one is confirmed | `afterAnErrorNothingIsSettledInThisRun` |
 | The list of kept files takes a file with both names for two versions | `afterAnErrorNothingIsSettledInThisRun` |
 | Round 9: one of the three conditions of `inPlaceBeside` is left out | `anInPlaceWriteThatWasNotSavedKeepsWhatItHeld` |
+| Round 10: a folder that the journal stopped gives only the reason, or keeps its empty new folder | `aFolderSaysWhyItStopped` |
+| Round 10: Put back answers `Unwritable` after an error of the drive | `whatTheUserPutsBackIsSettledOnceItIsSaved`, `afterAnErrorNothingIsSettledInThisRun` |
+| Round 10: Put back answers `Unwritable` when the other name stays | `aSecondNameThatCannotBeRemovedIsNoOlderCopy` |
 | One of the second comparisons of two names is left out | `aNameThatIsTakenWhileTheDriveSavesItStays`, `anUnfinishedCopyStaysWhenItsNameIsTaken` |
 | `trashBackup` doesn't ask whether the file has two names | `afterAnErrorNothingIsSettledInThisRun` |
 | The notice about copies doesn't know the reason | `afterAnErrorNothingIsMovedThere`, `afterAnErrorTheNoticeSaysWhatToDo` |
@@ -250,7 +258,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | Windows only: the service doesn't send it | `aWholeCopyThatCannotBeChecked` |
 | Windows only: recovery takes a file in use for saved | `aSavedCopyInUseSaysSo` |
 
-**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`. **Granted by the lead on December 29, 2026:** the call of `keepNotice(text, kind)`, a function of its own in `ui/DeleteFlow.qml`, and in `ui/Main.qml` the settings `noticeFloor`, `ownTabOrder` and `onNoticeLeft` and the functions for Tab and Shift+Tab in the Both view. Round 6 adds no file. Round 7 changes the line of `ui/Main.qml` that shows RenameFlow's notice, asked for with finding 5, and adds no file. Round 8 adds `tests/lasting_notice_ui_tests.cpp` and `cmake/LastingNoticeTests.cmake`, asked for by the lead. Round 9 adds no file. **Outside of the grants, one line each, for the Tab key that the first run found:** the photo's handler in `ui/Main.qml` and the address field in `ui/FolderTree.qml`. No shared header, and the root `CMakeLists.txt` is not changed.
+**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`. **Granted by the lead on December 29, 2026:** the call of `keepNotice(text, kind)`, a function of its own in `ui/DeleteFlow.qml`, and in `ui/Main.qml` the settings `noticeFloor`, `ownTabOrder` and `onNoticeLeft` and the functions for Tab and Shift+Tab in the Both view. Round 6 adds no file. Round 7 changes the line of `ui/Main.qml` that shows RenameFlow's notice, asked for with finding 5, and adds no file. Round 8 adds `tests/lasting_notice_ui_tests.cpp` and `cmake/LastingNoticeTests.cmake`, asked for by the lead. Round 9 adds no file. **Outside of the grants, one line each, for the Tab key that the first run found:** the photo's handler in `ui/Main.qml` and the address field in `ui/FolderTree.qml`. No shared header, and the root `CMakeLists.txt` is not changed. Round 10 adds one value and two comments in `include/glancelot/operation_journal.hpp`, asked for by the lead.
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
@@ -303,7 +311,7 @@ Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld
 
 About `f27cf334`: that row was a fault of the test: its hook was meant to fail only the first replace, and failed the second one too. Fixed in `915fd268`, where the program passes (30.3 s).
 
-Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 9 haven't been built or run on Windows.**
+Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 10 haven't been built or run on Windows.**
 
 ```text
 mutation                    11 passed, 0 failed, 0 skipped

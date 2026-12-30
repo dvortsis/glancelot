@@ -2420,6 +2420,9 @@ void OperationJournalTests::aSecondNameThatCannotBeRemovedIsNoOlderCopy() {
         const QString said = report.backups[0].message;
         QVERIFY2(said.contains("also has the name") && !said.contains("older copy"), qPrintable(said));
         QCOMPARE(resultOf(*journal).message, said);
+        const Status status = journal->restoreBackup(report.backups[0].operation, 0);
+        QCOMPARE(status.code, Code::Unconfirmed);
+        QVERIFY2(status.detail.contains("has its name again"), qPrintable(status.detail));
     }
     QCOMPARE(bytesOf(own), photo);
     QCOMPARE(bytesOf(held), photo);
@@ -2445,7 +2448,7 @@ void OperationJournalTests::afterAnErrorNothingIsSettledInThisRun() {
     });
     const auto fail = [](const QString& folder) { glancelot::copy_safety::askAboutFolder(folder, [](bool) { return true; }); };
     if (first == "recovery") journal->reconcile();
-    else if (first == "a file put back") QCOMPARE(journal->restoreBackup(id, 0).code, Code::Unwritable);
+    else if (first == "a file put back") QCOMPARE(journal->restoreBackup(id, 0).code, Code::Unconfirmed);
     else if (first == "a copy saved from the journal") {
         const Status status = journal->saveCopy(id, 0, rig.file("b.xmp"));
         QCOMPARE(status.code, Code::Ok);
@@ -2478,7 +2481,7 @@ void OperationJournalTests::afterAnErrorNothingIsSettledInThisRun() {
     QVERIFY2(copied.detail.contains("couldn't confirm"), qPrintable(copied.detail));
     if (away) {                                                                   // it has its name again, and that isn't recorded
         const Status back = journal->restoreBackup(id, 0);
-        QCOMPARE(back.code, Code::Unwritable);
+        QCOMPARE(back.code, Code::Unconfirmed);
         QVERIFY2(back.detail.contains("has its name again"), qPrintable(back.detail));
         QCOMPARE(QFile::exists(rig.file(".~gb0000000b.tmp")), names);
     }
@@ -2588,7 +2591,7 @@ void OperationJournalTests::whatTheUserPutsBackIsSettledOnceItIsSaved() {
     const auto journal = rig.open();
     const OperationId id{brokenWrite(*journal, rig, true)};
     detail::setHookForTesting(unsaved(rig.media()));
-    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Unwritable);
+    QCOMPARE(journal->restoreBackup(id, 0).code, Code::Unconfirmed);
     detail::setHookForTesting({});
     QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
     QCOMPARE(journal->list().at(0).displaced, 1u);                                // nothing was recorded
