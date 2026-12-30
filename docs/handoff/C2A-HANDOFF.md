@@ -61,7 +61,10 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 - The bar's glyphs grow half as much as the text, so that 200 % still fits a window of 540 x 360.
 - The list's rows are as high as their text needs, and its columns grow with the text. Both were cut at 200 %, and the badges stuck out.
 - The reference window takes no marks: it has no place to show them, and the photo in the main window is another one.
-- The wait at closing offers "Keep Glancelot open", with the focus on it, and "Close anyway".
+- The wait at closing offers "Keep Glancelot open", with the focus on it, and "Close anyway", and says how many photos' marks aren't saved yet. It says "may be lost", because the app still writes for up to five seconds after the window has gone.
+- Every way out goes through the window's own closing: its button, Alt+F4, and Quit with Ctrl+Q, which used to end the app from `ViewerController::trigger`. Closing the last tab leaves the window open, as before, so it is no way out.
+- When the system ends the session (`QGuiApplication::commitDataRequest`), nothing is asked. The app holds the system up until the marks are saved, with no limit of its own, and tells Windows why (`ShutdownBlockReasonCreate`), which then shows "Saving your marks…" and lets the user choose.
+- A sidecar that is there but can't be read, as while another program saves it, is asked for again after half a second, then at doubling distances for about a minute and a half. When it answers, the grid reads that row again. At most 2048 at once: more is a drive that has gone.
 - Failures of quick marks are collected for a quarter of a second into one notice.
 - A saved binding of actual size to 1 is dropped once, if the file doesn't know `rate-1` yet: "Restore defaults" of older versions saved every default. Any other key that a user has set wins over the new commands.
 

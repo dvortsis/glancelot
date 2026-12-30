@@ -4,8 +4,9 @@ import QtQuick.Layouts
 import Glancelot
 
 // C2A: closing the window while marks are still being written. Usually they are done before anyone notices, so the window waits a
-// moment without a word. Only on a slow drive does it say what it waits for. It closes by itself; a mark that couldn't be saved keeps
-// it open, so that the notice can be read.
+// moment without a word. Only on a slow drive does it say what it waits for, and for how many photos. It closes by itself; a mark that
+// couldn't be saved keeps it open, so that the notice can be read. While the system ends the session, nothing is asked: the
+// controller holds that up itself.
 Item {
     id: flow
     required property var host
@@ -37,6 +38,7 @@ Item {
         objectName: "savingMarksPatience"
         interval: 500
         onTriggered: {
+            if (viewer.culling.sessionEnding) return
             if (flow.host.visibility === Window.Minimized) flow.host.visibility = flow.shownAs // so that it can be seen
             dialog.open()
         }
@@ -47,7 +49,9 @@ Item {
         preferredWidth: 440
         initialFocus: keepOpen
         title: qsTr("Saving your marks…")
-        message: qsTr("Glancelot closes by itself as soon as they are saved. If you close it now, the last ones may be missing.")
+        readonly property int photos: visible ? Math.max(1, viewer.culling.unsaved) : 1
+        message: (photos === 1 ? qsTr("The marks of 1 photo aren't saved yet.") : qsTr("The marks of %1 photos aren't saved yet.").arg(photos.toLocaleString(Qt.locale(), "f", 0)))
+                 + " " + qsTr("Glancelot closes by itself as soon as they are. If you close it now, they may be lost.")
         onClosed: { flow.stopWaiting(); flow.closed() }
         contentItem: UiDialog.Body {
             Label {
@@ -74,7 +78,7 @@ Item {
                 variant: "primary"
                 text: qsTr("Close anyway")
                 Layout.maximumWidth: implicitWidth
-                onClicked: { flow.closeAnyway = true; flow.host.close(); flow.closeAnyway = false }
+                onClicked: { flow.stopWaiting(); flow.closeAnyway = true; flow.host.close(); flow.closeAnyway = false }
             }
         ]
     }

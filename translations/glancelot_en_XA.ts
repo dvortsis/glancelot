@@ -4508,6 +4508,10 @@
         <source>There are no photos in this folder.</source>
         <translation>[Théré àré ñõ phõtõs îñ thîs fõldér.]</translation>
     </message>
+    <message>
+        <source>Saving your marks…</source>
+        <translation>[Sàvîñg ýõûr màrks…]</translation>
+    </message>
 </context>
 <context>
     <name>SavingMarks</name>
@@ -4516,16 +4520,24 @@
         <translation>[Sàvîñg ýõûr màrks…]</translation>
     </message>
     <message>
-        <source>Glancelot closes by itself as soon as they are saved. If you close it now, the last ones may be missing.</source>
-        <translation>[Glàñçélõt çlõsés bý îtsélf às sõõñ às théý àré sàvéd. Îf ýõû çlõsé ît ñõw, thé làst õñés màý bé mîssîñg.]</translation>
-    </message>
-    <message>
         <source>Keep Glancelot open</source>
         <translation>[Kéép Glàñçélõt õpéñ]</translation>
     </message>
     <message>
         <source>Close anyway</source>
         <translation>[Çlõsé àñýwàý]</translation>
+    </message>
+    <message>
+        <source>The marks of 1 photo aren&apos;t saved yet.</source>
+        <translation>[Thé màrks õf 1 phõtõ àréñ&apos;t sàvéd ýét.]</translation>
+    </message>
+    <message>
+        <source>The marks of %1 photos aren&apos;t saved yet.</source>
+        <translation>[Thé màrks õf %1 phõtõs àréñ&apos;t sàvéd ýét.]</translation>
+    </message>
+    <message>
+        <source>Glancelot closes by itself as soon as they are. If you close it now, they may be lost.</source>
+        <translation>[Glàñçélõt çlõsés bý îtsélf às sõõñ às théý àré. Îf ýõû çlõsé ît ñõw, théý màý bé lõst.]</translation>
     </message>
 </context>
 </TS>

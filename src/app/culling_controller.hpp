@@ -32,6 +32,8 @@ class CullingController final : public QObject {
     Q_PROPERTY(int total READ total NOTIFY progressChanged)
     // Marks are still being written, or a failure of them isn't told yet. For closing the window.
     Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
+    Q_PROPERTY(int unsaved READ unsaved NOTIFY unsavedChanged)              // the photos of those marks
+    Q_PROPERTY(bool sessionEnding READ sessionEnding NOTIFY sessionEndingChanged) // finishForSessionEnd() is waiting
 public:
     // What it needs to know of the viewer.
     struct Viewer {
@@ -50,7 +52,7 @@ public:
     QVariantMap shown() const;
     bool advance() const; void setAdvance(bool on);
     bool progressKnown() const; bool counting() const; int reviewed() const; int total() const;
-    bool saving() const;
+    bool saving() const; int unsaved() const; bool sessionEnding() const;
 
     // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
     // ""); and "rating" (-1 to 5) when it is known here. Without it, what the grid's rating role says still holds; with "onlyInside", no
@@ -73,14 +75,20 @@ public:
     void folderChanged();
     void sidecarsChanged(const QStringList& sidecars);
     void loadSettings();
-    // Asks this service's reader for the rating of every photo whose keys are read (metadata_keys.hpp).
-    static void installOverlay(const SidecarService& service);
+    // Asks the service's reader for the rating of every photo whose keys are read (metadata_keys.hpp). Where the sidecar can't be read at
+    // that moment, as while another program saves it, it is asked for again, and ratingsStale() follows.
+    void installOverlay();
+    // The system ends the session: returns when the marks are saved. The window stays alive meanwhile, and nobody is asked anything. How
+    // long that may take is up to the system, which shows on Windows what it waits for. It runs by itself on commitDataRequest().
+    Q_INVOKABLE void finishForSessionEnd();
 signals:
     void marksChanged();
     void shownChanged();
     void advanceChanged();
     void progressChanged();
     void savingChanged();               // when it ends: after notice() of a failure
+    void unsavedChanged();
+    void sessionEndingChanged();
     void ratingsStale();                // some rows of the grid need their rating read again
     // Something was marked: "3 stars", the first photo and how many there are.
     void marked(const QString& text, const QString& path, int count);

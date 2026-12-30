@@ -1871,7 +1871,7 @@ ViewerController::ViewerController(QObject* parent):QObject(parent),d((glancelot
     connect(this,&ViewerController::imageChanged,culling,&glancelot::CullingController::follow);
     connect(this,&ViewerController::filesInvalidated,culling,&glancelot::CullingController::folderChanged);
     connect(this,&ViewerController::configurationReloaded,culling,&glancelot::CullingController::loadSettings);
-    glancelot::CullingController::installOverlay(d->sidecarService);
+    culling->installOverlay();
 }
 ViewerController::~ViewerController()=default; // ~Private flushes the pending window position
 int ViewerController::windowSlot() const{return d->slot;}
@@ -2375,7 +2375,7 @@ void ViewerController::trigger(const QString& id){
     else if(id=="animation-speed-up") { d->animationController.setSpeed(d->animationController.speed() * 1.5); emit viewCommand(id); }
     else if(id=="animation-speed-down") { d->animationController.setSpeed(d->animationController.speed() / 1.5); emit viewCommand(id); }
     else if(id=="animation-toggle-loop") { d->animationController.setLoop(!d->animationController.isLoop()); emit viewCommand(id); }
-    else if(id=="quit")QCoreApplication::quit();
+    else if(id=="quit"){if(receivers(SIGNAL(viewCommand(QString)))==0)QCoreApplication::quit();else emit viewCommand(id);} // C2A: the window closes as by its button, and may wait
     else if(id=="copy-path") {
         if(receivers(SIGNAL(viewCommand(QString))) == 0) copyFilePath();
         emit viewCommand(id);

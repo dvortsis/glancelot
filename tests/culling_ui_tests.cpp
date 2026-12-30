@@ -11,6 +11,7 @@
 #include <QAccessible>
 #include <QSemaphore>
 #include <QSignalSpy>
+#include <private/qguiapplication_p.h>
 #include <map>
 #include <memory>
 #include <optional>
@@ -112,6 +113,7 @@ private slots:
         h->window->setProperty("focusMode", false);
         h->viewer.setTextScale(1); h->viewer.setLargeTargets(false); h->viewer.setHighContrast(false);
         culling->setAdvance(false);
+        if (!h->window->isVisible()) { h->window->show(); QVERIFY(QTest::qWaitForWindowExposed(h->window)); } // a test closed it
         h->object("deleteFlow")->setProperty("noticeText", ""); h->object("photoGrid")->setProperty("noticeText", "");
         h->window->resize(kLarge);
         QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "gridMode") && h->window->size() == kLarge, kWait);
@@ -412,13 +414,45 @@ private slots:
     }
     // The last one, because the window is gone afterwards. Closing waits for the marks, says so when it takes long,
     // and keeps the window when one couldn't be saved.
+    // Log-off and shutdown: the system is held up until the marks are saved, and nobody is asked, not even about a close meanwhile.
+    void theEndOfTheSessionWaitsWithoutAsking() {
+        Photos media(1); QVERIFY(openPhotos(media));
+        QSemaphore gate{0};
+        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
+        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
+            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
+            return false;
+        });
+        QSignalSpy patience(h->object("savingMarksPatience"), SIGNAL(triggered())); QVERIFY(patience.isValid());
+        press(Qt::Key_3);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 3, kWait); QVERIFY(culling->saving());
+        bool held = false, asked = false, closed = false;
+        QTimer meanwhile;
+        meanwhile.setInterval(10);
+        connect(&meanwhile, &QTimer::timeout, this, [&] {
+            if (!held) { held = culling->sessionEnding() && culling->saving(); h->window->close(); closed = !h->window->isVisible(); return; }
+            if (patience.isEmpty()) return;            // the moment at which the window would ask
+            asked = h->object("savingMarks")->property("visible").toBool();
+            meanwhile.stop();
+            gate.release(1000);
+        });
+        meanwhile.start();
+        static_cast<QGuiApplicationPrivate*>(QObjectPrivate::get(qGuiApp))->commitData(); // what the platform calls
+        QVERIFY(held); QVERIFY(!closed); QCOMPARE(patience.size(), 1); QVERIFY(!asked);
+        QVERIFY(!culling->saving()); QVERIFY(!culling->sessionEnding());
+        QCOMPARE(inFile(media.path(0)), 3); QVERIFY(media.untouched());
+        QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
+    }
     void closingWaitsForTheMarks_data() {
+        QTest::addColumn<bool>("command");
         QTest::addColumn<bool>("fails");
-        QTest::newRow("it stays open after a failure") << true;
-        QTest::newRow("it closes by itself") << false;
+        QTest::newRow("it stays open after a failure") << false << true;
+        QTest::newRow("Quit, and it closes by itself") << true << false;
     }
     void closingWaitsForTheMarks() {
-        QFETCH(bool, fails);
+        QFETCH(bool, command); QFETCH(bool, fails);
+        const auto leave = [&] { if (command) press(Qt::Key_Q, Qt::ControlModifier); else h->window->close(); };
         Photos media(2); QVERIFY(openPhotos(media));
         QSemaphore gate{0};
         const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); copy_safety::setFaultHookForTesting({}); });
@@ -432,20 +466,46 @@ private slots:
         const auto dialogOpen = [&] { return h->object("savingMarks")->property("opened").toBool(); };
         press(Qt::Key_5);
         QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait); QVERIFY(culling->saving());
-        h->window->close();
-        QVERIFY(h->window->isVisible());
+        QSignalSpy commands(&h->viewer, &ViewerController::viewCommand);
+        leave();
+        QVERIFY(h->window->isVisible()); QCOMPARE(commands.contains(QVariantList{QStringLiteral("quit")}), command);
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(h->window->findChild<QQuickItem*>("savingMarksKeepOpen")->hasActiveFocus(), kWait);
         press(Qt::Key_Escape);                         // the user stays, and nothing closes later
         QTRY_VERIFY_WITH_TIMEOUT(!h->object("savingMarks")->property("visible").toBool(), kWait);
         QVERIFY(h->window->isVisible());
-        h->window->close();
+        leave();
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(), kWait);
         gate.release(1000);
         QTRY_VERIFY_WITH_TIMEOUT(!culling->saving() && !h->object("savingMarks")->property("visible").toBool(), kWait);
         if (fails) { QVERIFY(h->window->isVisible()); QVERIFY2(canvasNotice().contains("p1.png"), qPrintable(canvasNotice())); return; }
         QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
         QCOMPARE(inFile(media.path(0)), 5); QVERIFY(media.untouched());
+    }
+    // Whoever doesn't want to wait is told what that costs.
+    void closeAnywaySaysHowManyPhotos() {
+        Photos media(2); QVERIFY(openPhotos(media));
+        QSemaphore gate{0};
+        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
+        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
+            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
+            return false;
+        });
+        const auto text = [&] { return h->object("savingMarksText")->property("text").toString(); };
+        press(Qt::Key_2);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 2, kWait);
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("savingMarks")->property("opened").toBool(), kWait);
+        QVERIFY2(text().contains("The marks of 1 photo aren't saved yet."), qPrintable(text()));
+        QCOMPARE(culling->mark("rate-4", {media.path(1)}), 1);
+        QTRY_VERIFY2_WITH_TIMEOUT(text().contains("The marks of 2 photos aren't saved yet."), qPrintable(text()), kWait);
+        click("savingMarksCloseAnyway");
+        QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
+        QVERIFY(culling->saving());
+        gate.release(1000);                            // the window is gone, and nothing opens or closes it again
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving(), kWait);
+        QCOMPARE(inFile(media.path(0)), 2); QCOMPARE(inFile(media.path(1)), 4); QVERIFY(media.untouched());
     }
 };
 

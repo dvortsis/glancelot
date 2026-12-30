@@ -3,6 +3,7 @@
 #include <QtTest>
 #include <QScopeGuard>
 #include <QTemporaryDir>
+#include <QtConcurrentRun>
 #include <algorithm>
 #include <atomic>
 #include <map>
@@ -324,6 +325,31 @@ private slots:
         rig.culling->sidecarsChanged({sidecar});
         QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);
         QCOMPARE(stale.size(), 1);
+    }
+    // Another program is in the middle of saving the sidecar when the grid reads its row, and the file watcher says nothing later.
+    void aSidecarThatIsBeingSavedIsAskedForAgain() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.jpg", photoBytes(2)), sidecar = rig.file("IMG.xmp");
+        QVERIFY(writeBytes(sidecar, sample("lightroom-attributes").first(200)));
+        rig.start();
+        rig.culling->installOverlay();
+        QSignalSpy stale(rig.culling.get(), &CullingController::ratingsStale);
+        const QFileInfo info(photo);
+        const std::vector<MetaFile> row{{photo, directory_scan::keyFor(photo), std::uintmax_t(info.size()),
+            std::int64_t(std::filesystem::last_write_time(directory_scan::nativePath(photo)).time_since_epoch().count())}};
+        const auto rating = [&]() -> int {             // what the grid gets for its row
+            auto reading = QtConcurrent::run([&row] { loadMetaKeys(row, MetaPass::Window, {}, [](const QString&) {}); });
+            if (!QTest::qWaitFor([&] { return reading.isFinished(); }, kWait)) return -200;
+            const auto keys = knownMetaKeys(row[0].key, row[0].size, row[0].modified);
+            return keys && keys->rating ? int(*keys->rating) : -100;
+        };
+        QCOMPARE(rating(), 2);                         // inside the photo: nothing better is known
+        QVERIFY(writeBytes(sidecar, sample("lightroom-attributes")));
+        QTRY_COMPARE_WITH_TIMEOUT(stale.size(), 1, kWait);
+        QCOMPARE(rating(), 4);
+        QCOMPARE(rig.rating(photo), 4);
+        QVERIFY(rig.photosAreUntouched());
     }
     // Reviewed: stars, a pick or a rejection, in the sidecar or inside the photo. A label isn't enough, and neither are zero stars.
     void theNextUnreviewed() {
