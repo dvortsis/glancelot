@@ -501,6 +501,7 @@ private slots:
         QTest::newRow("PNG, cut in its header")<<png.left(12)<<damaged;
         QTest::newRow("PNG, cut in its pixels")<<png.left(png.size()/2)<<damaged;
         QTest::newRow("GIF, signature only")<<QByteArray("GIF89a")<<damaged;
+        QTest::newRow("GIF with an empty block")<<QByteArray("GIF89a\1\0\1\0\x80\0\0\0\0\0\xFF\xFF\xFF!\xF9\0",22)<<damaged;
         QTest::newRow("TIFF without a page")<<QByteArray("II*\0\x08\0\0\0",8)+QByteArray(32,'\0')<<damaged;
         QTest::newRow("WebP without a picture")<<QByteArray("RIFF\x20\0\0\0WEBP",12)+QByteArray(24,'x')<<damaged;
         QTest::newRow("text")<<QByteArray("just some notes, not a picture")<<unknown;
