@@ -66,6 +66,7 @@ Item {
     readonly property string runningItem: renameRunning !== 0 ? leaf(renameRunningPath) : ""
     readonly property string runningFolder: folderRunning !== 0 ? folderRunningName : ""
     property bool endedBadly: false
+    property var laterNotices: []            // texts for when no dialog is open
 
     signal flowClosed()
     signal noticeRequested(string text) // about something whose dialog has closed
@@ -209,7 +210,7 @@ Item {
         } else if (result.stranded) { // only this text says where the item is, so it stays until the user closes it
             strandedReports = strandedReports.concat([{ path: path, text: renameErrorText(result.error) }])
             showStranded()
-        } else noticeRequested(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), renameErrorText(result.error)]))
+        } else tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), renameErrorText(result.error)]))
         carryOnRename()
     }
     // Nothing was renamed, because it couldn't be recorded. The service offers the same rename again, for a user who has read that.
@@ -221,7 +222,7 @@ Item {
         endedBadly = true
         if (!here) {
             mutationService.planRename("", "", "file")
-            noticeRequested(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), plan.unrecordedText]))
+            tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), plan.unrecordedText]))
             return
         }
         renamePlan = plan
@@ -238,9 +239,20 @@ Item {
         renameStranded = true
         renameFailure = report.text
     }
+    // About something whose dialog has closed. It waits while a dialog is open, which would cover it.
+    function tellLater(text) { laterNotices = laterNotices.concat([text]); showLater() }
+    function showLater() {
+        if (laterNotices.length === 0 || strandedReports.length > 0 || host.modalOpen) return
+        const text = laterNotices.join("\n")
+        laterNotices = []
+        noticeRequested(text)
+    }
     Connections {
         target: root.host
-        function onModalOpenChanged() { if (root.strandedReports.length > 0) Qt.callLater(root.showStranded) }
+        function onModalOpenChanged() {
+            if (root.strandedReports.length > 0) Qt.callLater(root.showStranded) // it opens a dialog, so the notices come after it
+            else if (root.laterNotices.length > 0) Qt.callLater(root.showLater)
+        }
     }
     function leaf(path) { return path.replace(/\/+$/, "").split("/").pop() }
     function renameErrorText(error) {
@@ -259,11 +271,18 @@ Item {
     }
     function startFolder() {
         const id = mutationService.startCreateFolder(newFolderParentDir, newFolderField.text)
-        folderWaiting = id === 0 // one whose dialog has closed is still being created
-        if (id === 0) return
+        if (id === 0) { folderWaiting = true; return } // one whose dialog has closed is still being created
         folderRunning = id
         folderRunningName = newFolderField.text
         folderRunningShown = true
+        folderWaiting = false // last, so that the dialog is busy without a gap
+        if (folderSlow) sayProgress()
+    }
+    function sayProgress() { newFolderProgress.say() }
+    function folderFailure(name, result, here) {
+        if (result.left) return host.fillText(qsTr("The drive reported an error, and the new folder “%1” couldn't be removed again. It may not be saved."), [name])
+        if (result.unrecorded) return host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, result.unrecordedText])
+        return (here ? qsTr("The folder wasn't created. %1").arg(result.error) : host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, result.error])).trim()
     }
     function folderEnded(result) {
         const here = folderRunningShown
@@ -279,13 +298,11 @@ Item {
             if (result.success) newFolderDialog.close()
             else if (result.unrecorded) newFolderDialog.focusWithRing(newFolderCancel)
             else {
-                newFolderFailure = result.error || qsTr("Failed to create folder.")
+                newFolderFailure = folderFailure(name, result, true)
                 if (!newFolderField.activeFocus) newFolderDialog.focusWithRing(newFolderField)
+                newFolderErrorLabel.Accessible.announce(newFolderFailure)
             }
-        } else if (!result.success) {
-            const why = result.unrecorded ? result.unrecordedText : result.error || qsTr("Failed to create folder.")
-            noticeRequested(host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, why]))
-        }
+        } else if (!result.success) tellLater(folderFailure(name, result, false))
         if (folderWaiting) startFolder()
     }
 
@@ -314,6 +331,7 @@ Item {
         onTriggered: {
             if (newFolderConfirm.activeFocus) newFolderDialog.focusWithRing(newFolderCancel)
             root.folderSlow = true
+            root.sayProgress()
         }
     }
     Timer { // the worker's preview follows typing without a directory read per key press
@@ -342,6 +360,7 @@ Item {
     }
     component BusyRow: RowLayout {
         property alias text: busyLabel.text
+        function say() { busyLabel.Accessible.announce(busyLabel.text) }
         spacing: Theme.gapSm
         Layout.fillWidth: true
         UiIcon { name: "spinner"; color: Theme.muted; Layout.alignment: Qt.AlignTop }
@@ -542,6 +561,8 @@ Item {
                 id: newFolderErrorLabel
                 objectName: "newFolderError"
                 visible: text.length > 0
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
                 text: root.newFolderFailure.length > 0 ? root.newFolderFailure : root.newFolderValidation.valid ? "" : root.newFolderValidation.error
                 color: Theme.danger
                 font.pixelSize: Theme.textCaption
@@ -552,6 +573,7 @@ Item {
 
             UnrecordedNotice { objectName: "newFolderUnrecorded"; text: root.folderNotice ? root.folderNotice.text : "" }
             BusyRow {
+                id: newFolderProgress
                 objectName: "newFolderProgress"
                 visible: root.folderSlow
                 text: root.folderRunningShown ? qsTr("Still creating the folder. If you close this, it goes on.") : qsTr("Waiting to create the folder…")

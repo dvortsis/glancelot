@@ -1821,11 +1821,14 @@ private slots:
         service.enqueueTransfer({source.filePath("Album")}, target.path(), move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy,
                                 CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
-        QStringList expected{"folder target", "sync a.txt", "folder Album", "folder above", "remove a.txt"};
+        QStringList expected{"folder target", "sync a.txt", "folder Album"};
 #ifdef Q_OS_WIN
         expected.insert(2, "name a.txt");
 #endif
-        if (!move) expected.resize(expected.size() - 2); // only a move needs the name of the folder that all of it goes into
+        if (move) { // only a move needs the name of the folder that all of it goes into
+            expected.insert(1, "folder above");
+            expected << "remove a.txt";
+        }
         QCOMPARE(steps, expected);
         QCOMPARE(contents(target.filePath("Album/a.txt")), QByteArray("ours"));
         QCOMPARE(QFileInfo::exists(source.filePath("Album")), !move);

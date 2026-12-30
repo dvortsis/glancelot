@@ -344,7 +344,8 @@ private slots:
         QCOMPARE(fake->asked.load(), 1);
         fake->beginning.open();
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("renameDialog"), kWait);
-        QVERIFY(notice().contains("a.jpg") && !notice().contains("c.jpg"));
+        QTRY_VERIFY_WITH_TIMEOUT(notice().contains("a.jpg"), kWait); // said once no dialog covers it
+        QVERIFY(!notice().contains("c.jpg"));
         QCOMPARE(entriesIn(work), (QStringList{"a.jpg", "b.jpg", "d.jpg", "to"}));
         QCOMPARE(bytesOf(file("d.jpg")), QByteArray("the next"));
     }
@@ -698,7 +699,7 @@ private slots:
         QVERIFY(h->window->isVisible());
         if (ends == "unrecorded") QVERIFY(shown("renameUnrecorded"));
         else if (dialogOpen) QVERIFY(shown("renameError"));
-        else QVERIFY(notice().contains(folder ? "Trip" : "a.jpg"));
+        else QTRY_VERIFY_WITH_TIMEOUT(notice().contains(folder ? "Trip" : "a.jpg"), kWait); // once no dialog covers it
     }
     void aWindowThatStaysIsNotClosedLater() {
         fake->beginning.closed = true;
