@@ -2924,6 +2924,10 @@
         <source>Done</source>
         <translation>[Dõñé]</translation>
     </message>
+    <message>
+        <source>In the grid, any other character starts a search by name. For a name that begins with one of these keys, use %1 first.</source>
+        <translation>[Îñ thé grîd, àñý õthér çhàràçtér stàrts à séàrçh bý ñàmé. Fõr à ñàmé thàt bégîñs wîth õñé õf thésé kéýs, ûsé %1 fîrst.]</translation>
+    </message>
 </context>
 <context>
     <name>ShortcutRecorder</name>

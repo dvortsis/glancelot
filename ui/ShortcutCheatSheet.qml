@@ -74,6 +74,7 @@ UiDialog {
         },
         {
             name: "Rating & Sorting", // C2A
+            takesCharacters: true,
             icon: "star",
             items: [
                 { id: "rate-1" },
@@ -136,6 +137,9 @@ UiDialog {
         }
     ]
 
+    // C2A: in the grid, typing finds a name, and these keys are taken.
+    readonly property string findNameNote: qsTr("In the grid, any other character starts a search by name. For a name that begins with one of these keys, use %1 first.")
+                                               .arg(bindingOf({ id: "filter" }) || commandLabel("filter"))
     readonly property var registry: {
         const table = ({})
         for (const command of viewer.commands) table[command.id] = command
@@ -407,6 +411,17 @@ UiDialog {
                                         color: Theme.border
                                         Layout.topMargin: 2
                                         Layout.bottomMargin: 4
+                                    }
+
+                                    Label {
+                                        objectName: "shortcutFindNameNote"
+                                        visible: modelData.takesCharacters === true && !dialog.filterText.length
+                                        textFormat: Text.PlainText
+                                        text: dialog.findNameNote
+                                        color: Theme.muted
+                                        font.pixelSize: Theme.textSmall
+                                        wrapMode: Text.Wrap
+                                        Layout.fillWidth: true
                                     }
 
                                     // Item List

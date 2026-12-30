@@ -46,7 +46,7 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 - With advance on, a mark that adds something goes on; 0, U and taking a label away stay. A second key before the next picture shows corrects the mark of the photo that is still on the canvas, and doesn't skip one.
 - A mark goes to the photo whose picture is on the canvas, or to one that couldn't be opened, so that a damaged photo can be rejected. While there is none, the key marks nothing and says so.
 - The keys set a mark, and only labels toggle. In the bar, a click on what is set takes it away.
-- In the grid, a rating key marks while the cursor is on a photo and no name is being typed. After any other first character, and on a folder or another file, digits and letters are typed as before. So a name that starts with 0 to 9, P, X, U or N can't be searched from a photo by its first character alone.
+- In the grid, a rating key marks while the cursor is on a photo and no name is being typed. After any other first character, and on a folder or another file, digits and letters are typed as before and belong to the search until it ends (the lead's decision, and it was built that way). A name that begins with a rating key is found from a photo with Ctrl+F, the filter field; the shortcut sheet says so beside those keys.
 - Several selected photos are marked together and the selection stays; advance moves the cursor only for a single photo.
 - Reviewed means stars, a pick or a rejection, in the sidecar or inside the photo. Zero stars and a label alone don't count.
 - Next unreviewed (N) follows the folder's order and the name filter and doesn't wrap. At the end it says how many are left before this photo.
@@ -80,6 +80,7 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 | `include/glancelot/viewer_controller.hpp` | the property |
 | `tests/window_slot_tests.cpp`, `tests/folder_tree_tests.cpp` | they used X as a free key; now V |
 | `tests/rating_badge_ui_tests.cpp` | the details list has the badge now; the controller reads headers and asks sidecars, see "Red tests" |
+| `ui/ShortcutCheatSheet.qml` (note under "Rating & Sorting") | says how to find a name that begins with a rating key |
 | `tests/shortcuts_help_tests.cpp`, `tests/perf_enum_ui_tests.cpp` | the sheet has 14 more rows; a test typed 2 on a photo to search for a name |
 | `tests/meta_roles_tests.cpp` | two tests count header reads, and the controller reads the one of the photo that is shown |
 | `docs/F040-PLAN.md` | names the old key |

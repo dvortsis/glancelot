@@ -242,6 +242,25 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(typed(), QString("2"), kWait);
         QCOMPARE(marked.size(), 1);
         press(Qt::Key_Escape);
+        // From a photo, a name that begins with a rating key: the filter field takes every character. The shortcut sheet says so.
+        QMetaObject::invokeMethod(h->object("photoGrid"), "select", Q_ARG(QVariant, h->fileGrid.rowOf(media.path(0))), Q_ARG(QVariant, QVariant()));
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.kindAt(h->fileGrid.cursorRow()), QString("image"), kWait);
+        press(Qt::Key_F, Qt::ControlModifier);
+        auto* field = part("gridFilterInput"); QVERIFY(field);
+        QTRY_VERIFY_WITH_TIMEOUT(field->hasActiveFocus(), kWait);
+        press(Qt::Key_2);
+        QTRY_COMPARE_WITH_TIMEOUT(field->property("text").toString(), QString("2"), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.count(), 2, kWait);    // "2 folder" and p2.png
+        press(Qt::Key_Escape);
+        QTRY_COMPARE_WITH_TIMEOUT(h->fileGrid.count(), 4, kWait);
+        QCOMPARE(marked.size(), 1);
+        h->viewer.trigger("shortcuts-help");
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("shortcutCheatSheet")->property("opened").toBool(), kWait);
+        QStringList notes;
+        for (auto* note : namedAll(h->window, "shortcutFindNameNote")) if (note->isVisible()) notes << note->property("text").toString();
+        QCOMPARE(notes.size(), 1); QVERIFY2(notes[0].contains("use Ctrl+F first"), qPrintable(notes[0]));
+        QMetaObject::invokeMethod(h->object("shortcutCheatSheet"), "close");
+        QTRY_VERIFY_WITH_TIMEOUT(!flag(*h, "modalOpen"), kWait);
         QVERIFY(allWritten(media));
     }
     void theNextUnreviewed() {
