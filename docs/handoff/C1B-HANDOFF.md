@@ -114,7 +114,7 @@ Lessons from the two red tests of this part:
 ### Next steps
 
 1. Run on Linux: `sidecar_write`, `xmp_engine`, `operation_journal*`, `restart_report*`, `meta_roles*`, and `fs_watch`, because `src/worker` changed.
-2. Run the fail-before table above; none of it has been run. Three patches cover it.
+2. Run the fail-before table above; none of it has been run. Three prepared patches have at least one change for every test in it, but not every change in it.
 3. Build and test on Windows, then a fresh review.
 
 ### A test that had to change
