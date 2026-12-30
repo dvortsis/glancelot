@@ -100,7 +100,7 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 
 ## Tests, and the change that must make each fail
 
-**None of these changes has been tried yet,** so there is no fail-before evidence. One exception: `errorWhileCounting` failed without the fix `017ae123` (see "Results on Linux").
+**None of these changes has been tried yet,** so there is no fail-before evidence. Two exceptions, both under "Results on Linux": `errorWhileCounting` failed without the fix `017ae123`. And the check that a second visit starts only a "revision" process failed in `theInformationPanelNeedsNoDecoder` when the visits used `open()`.
 
 `decode_tier`:
 
@@ -111,7 +111,7 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 | `aDamagedFileIsNotAnUnknownOne` | Damaged rows: return `false` from `hasSignature`. Unknown rows: return `true` |
 | `theProbeSaysWhetherThereAreMorePictures` | Return 1, or 2, from `oneOrSeveral`; ignore the byte order in `hasSecondPage`; don't restore the position of the source |
 | `aPhotoTooLargeForFullDetailStaysScaled` | Return `false` from `tooLargeForFull()`; drop its text from the status or the copy message |
-| `aPhotoTooLargeForFullDetailThatFails` | Report the size before the failure |
+| `aPhotoTooLargeForFullDetailThatFails` | Don't note that the photo is only shown scaled. A second decoder is started then, for the whole photo |
 | `onlySeveralPicturesOpenAnAnimation` | Always call `animationController.load`; call it never; don't fill `singles` |
 | `picturesThatCantBeReadAreSaid` | Drop the connection to `animationProblemChanged()`; don't clear the property in `dropStream()` |
 | `theProbeSaysTheFormatAndTheOrientation` | Leave out `orientation`, or `format` |
@@ -125,12 +125,10 @@ The viewer checks each answer: version, id, kind, picture number, and size again
 | --- | --- |
 | `closingEndsTheProcess` | Keep the closed animation in memory and don't call `close()` in the job of `cancel()`. Without `close()` alone the test still passes, because the destructor of `AnimationDecoder` ends the process too. The call stays: it ends the process even if something still holds the animation |
 | `closingDuringAHang` | Ignore `m_stop` in `ask()` |
-| `decoderFails`, "stops" | Don't leave the loop in `ask()` when the process has ended (the row then takes the full deadline, so compare its time), or don't report the problem |
-| "says nothing" | Drop the deadline |
+| `decoderFails`, "stops", "says nothing", "a line without end" | Let `ask()` wait until the animation is closed: drop the check that the process has ended, the deadline and the check of `kMaxControlBytes` together. The row then waits in vain. One of them alone isn't seen, because the deadline ends the wait too |
 | "another version", "answers something else", "another picture" | Drop the check of `protocol`, `id` or `number` |
 | "more pixels than there is room", "too wide", "no size" | Drop that part of the check of the size |
 | "no JSON" | Drop the checks of the parse error and of `protocol` together: each of them catches it |
-| "a line without end" | Drop the check of `kMaxControlBytes` (the row then ends with the deadline, so compare its time) |
 | "wants too much memory" | Drop the check against `kMaxPictureBytes` |
 | "stops when it is opened" | Don't report the problem in the branch for stills |
 | All rows: two processes, then three | Start again after the second failure without the user; or don't clear `m_broken` in `focus()` |
@@ -175,7 +173,7 @@ FAIL!  : AnimationStreamTests::errorWhileCounting() Compared values are not the 
 Totals: 110 passed, 1 failed, 0 skipped, 0 blacklisted, 70154ms
 ```
 
-- **Cause:** a real fault in the app, which `claude/animation-stream` has too. The file became shorter while its pictures were counted. A read then got only a part of what it asked for, and that counted as the end of the animation.
+- **Cause:** a real fault in the app, which `claude/animation-stream` had too (its fix is `1d0b0481`). The file became shorter while its pictures were counted. A read then got only a part of what it asked for, and that counted as the end of the animation.
 - **Fix:** `017ae123`. Such a read is a read error now.
 - **Lesson:** a read that gives less than it should, in front of the expected end of the file, is an error and not the end.
 - `largestPictures` passed. The whole program took 70 of its 240 seconds; the log has no time for this test alone.
