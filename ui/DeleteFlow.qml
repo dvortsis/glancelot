@@ -34,7 +34,8 @@ Item {
     property string noticeText: ""
     property string noticeKind: "info" // "info" (nothing happened, and why), "alert" (something went wrong) or "success"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
-    property string keptNotice: ""
+    property var keptTexts: []
+    readonly property string keptNotice: keptTexts.join("\n")
     property string keptKind: "info"
     readonly property string shownNotice: noticeText.length > 0 ? noticeText : keptNotice
     readonly property string shownKind: noticeText.length > 0 ? noticeKind : keptKind
@@ -143,9 +144,15 @@ Item {
         if (phase !== "executing") phase = ""
     }
     function showNotice(text, kind) { noticeKind = kind || "info"; noticeText = text; noticeTimer.restart() }
-    function keepNotice(text, kind) { keptKind = kind || "info"; keptNotice = text; noticeLabel.Accessible.announce(text) }
+    // A second one doesn't take the place of the first, which nobody may have read: the last two are shown together.
+    function keepNotice(text, kind) {
+        const before = keptTexts.filter(t => t !== text).slice(-1)
+        keptKind = kind === "alert" || (before.length > 0 && keptKind === "alert") ? "alert" : kind || "info"
+        keptTexts = before.concat([text])
+        noticeLabel.Accessible.announce(text)
+    }
     function closeNotice() { // the one on screen
-        if (noticeText.length === 0) keptNotice = ""
+        if (noticeText.length === 0) keptTexts = []
         else { noticeText = ""; noticeTimer.stop() }
     }
     function focusNotice(reason) {
@@ -499,11 +506,11 @@ Item {
         readonly property bool raised: flow.noticeFloor !== null && flow.noticeFloor.visible
         readonly property real lowest: area.y + area.height - Theme.gapXxl
         readonly property real wantedY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
-        // One that stays never covers what is below it. Where both don't fit, it waits.
-        visible: text.length > 0 && !(raised && wantedY < 0 && flow.noticeText.length === 0)
+        // One that stays never covers what is above or below it during a transfer. Where they don't all fit, it waits.
+        visible: text.length > 0 && !(raised && wantedY < area.y && flow.noticeText.length === 0)
         onVisibleChanged: if (!visible && noticeClose.activeFocus) flow.flowClosed() // the keyboard goes back to the photos
         x: area.x + (area.width - width) / 2
-        y: raised ? Math.max(0, wantedY) : wantedY
+        y: Math.max(area.y, wantedY)
         width: Math.max(0, Math.min(area.width - 2 * Theme.gapMd, noticeRow.implicitWidth + 2 * Theme.gapLg))
         height: noticeRow.implicitHeight + 2 * Theme.gapSm + Theme.gapXxs
         radius: Theme.radiusCard
@@ -540,6 +547,8 @@ Item {
                 iconName: "close"
                 iconOnly: true
                 onClicked: flow.closeNotice()
+                Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape // it closes this, and nothing else
+                Keys.onEscapePressed: flow.closeNotice()
                 Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(true) }
                 Keys.onBacktabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(false) }
             }

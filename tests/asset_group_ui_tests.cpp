@@ -644,6 +644,11 @@ private slots:
         QTest::newRow("in use, removed") << "InUse: another program is using the new copy. Source preserved." << "Another program was using the new copy, so it was removed. The original is unchanged. Try again." << true;
         QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
         QTest::newRow("not tried after an error") << "FolderNotSaved: not moved, because the folder could not be saved to disk." << "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged." << true;
+        QTest::newRow("not tried, the folder is unchecked") << "FolderNotChecked: not moved, because it could not be checked whether the folder is saved." << "It wasn't moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy it there instead." << true;
+        QTest::newRow("a folder in part, no reason") << "Incomplete: not everything in this folder was transferred." << "Not everything in this folder was moved." << true;
+        QTest::newRow("a folder in part, after an error") << "Incomplete: FolderNotSaved: not everything in this folder was transferred." << "Not everything in this folder was moved, because the destination folder couldn't be saved to the disk. The rest is still where it was." << true;
+        QTest::newRow("a folder in part, the drive can't confirm") << "Incomplete: CannotConfirm: not everything in this folder was transferred." << "Not everything in this folder was moved, because this drive can't confirm that files are saved. You can copy the rest there instead." << true;
+        QTest::newRow("a folder in part, the folder is unchecked") << "Incomplete: FolderNotChecked: not everything in this folder was transferred." << "Not everything in this folder was moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy the rest there instead." << true;
         QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
         QTest::newRow("this one wasn't confirmed") << "NotConfirmed: it could not be checked whether the copy is saved." << "It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead." << true;
         QTest::newRow("whole copy left, unchecked") << "CopyNotChecked: the copy is complete, but it could not be checked." << "The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything." << true;
@@ -764,8 +769,55 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
         QCOMPARE(notice->property("text").toString(), QString());
     }
-    // It never covers Pause and Cancel of the next transfer. Where both don't fit, it waits for the end of that.
+    // Escape on its close button closes the notice and does nothing else: the grid stays, and so does full screen.
+    void escapeClosesTheNoticeOnly_data() {
+        QTest::addColumn<bool>("fullScreen");
+        QTest::newRow("in the grid") << false;
+        QTest::newRow("in full screen") << true;
+    }
+    void escapeClosesTheNoticeOnly() {
+        QFETCH(bool, fullScreen);
+        Scene scene;
+        const Media media(2, QSize(320, 200));
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        h.window->resize(1180, 780);
+        QVERIFY(openFolder(h, media) && activate(h));
+        h.viewer.trigger("view-grid");
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), kWait);
+        if (fullScreen) {
+            h.viewer.trigger("fullscreen");
+            QTRY_COMPARE_WITH_TIMEOUT(h.window->visibility(), QWindow::FullScreen, kWait);
+        }
+        QObject* flow = h.object("deleteFlow");
+        QQuickItem *notice = item(h, "deleteNotice"), *close = item(h, "deleteNoticeClose");
+        QVERIFY(flow && notice && close);
+        const auto keep = [&](const char* text, const char* kind) { return QMetaObject::invokeMethod(flow, "keepNotice", Q_ARG(QVariant, QString(text)), Q_ARG(QVariant, QString(kind))); };
+        QVERIFY(keep("The first one.", "alert") && keep("Another one.", "info"));
+        QCOMPARE(notice->property("text").toString(), QString("The first one.\nAnother one."));     // nobody has read the first one yet
+        QCOMPARE(item(h, "deleteNoticeIcon")->property("name").toString(), QString("alert"));
+        QVERIFY(keep("The first one.", "alert") && keep("A third one.", "info"));                   // the last two, each once
+        QCOMPARE(notice->property("text").toString(), QString("The first one.\nA third one."));
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
+        close->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(close->hasActiveFocus());
+        QTest::keyClick(h.window, Qt::Key_Escape);
+        QVERIFY(!notice->isVisible());
+        QCOMPARE(notice->property("text").toString(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!close->hasActiveFocus(), kWait);
+        QVERIFY(flag(h, "gridMode"));
+        QCOMPARE(h.window->visibility() == QWindow::FullScreen, fullScreen);
+    }
+    // It never covers Pause and Cancel of the next transfer, or the bar at the top. Where they don't all fit, it waits for the end of that.
+    void aNoticeThatStaysLeavesTheProgressFree_data() {
+        QTest::addColumn<bool>("rightToLeft");
+        QTest::newRow("left to right") << false;
+        QTest::newRow("right to left") << true;
+    }
     void aNoticeThatStaysLeavesTheProgressFree() {
+        QFETCH(bool, rightToLeft);
+        const auto direction = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
+        QGuiApplication::setLayoutDirection(rightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
         Scene scene;
         const QStringList paths{scene.touch("a.bin")};
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
@@ -792,9 +844,17 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(progress->isVisible(), kWait);
         QTRY_VERIFY2_WITH_TIMEOUT(notice->isVisible() && sceneRect(notice).bottom() <= sceneRect(progress).top(),
                                   qPrintable(QString("notice %1 to %2, progress from %3").arg(sceneRect(notice).top()).arg(sceneRect(notice).bottom()).arg(sceneRect(progress).top())), kWait);
-        QVERIFY(sceneRect(notice).top() >= 0 && sceneRect(close).right() <= h.window->width());
-        QVERIFY(keep(text));                         // whether it fits depends on the font
-        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible() || (sceneRect(notice).top() >= 0 && sceneRect(notice).bottom() <= sceneRect(progress).top()), kWait);
+        QQuickItem *bar = item(h, "topBar"), *icon = item(h, "deleteNoticeIcon");
+        QVERIFY(bar && icon);
+        const auto below = [&] { return bar->isVisible() ? sceneRect(bar).bottom() : 0; };
+        QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible() && sceneRect(notice).top() >= below(), kWait);
+        QVERIFY(sceneRect(close).left() >= 0 && sceneRect(close).right() <= h.window->width());
+        QCOMPARE(sceneRect(close).center().x() < sceneRect(icon).center().x(), rightToLeft);
+        const auto fits = [&] { return sceneRect(notice).top() >= below() && sceneRect(notice).bottom() <= sceneRect(progress).top(); };
+        for (const QString& words : {text, QString("Look. ").repeated(12), QString("Look. ").repeated(18), QString("Look. ").repeated(24), QString("Look. ").repeated(30)}) {
+            QVERIFY(QMetaObject::invokeMethod(flow, "closeNotice") && keep(words));      // which of these fit depends on the font
+            QTRY_VERIFY2_WITH_TIMEOUT(!notice->isVisible() || fits(), qPrintable(QString("%1 to %2").arg(sceneRect(notice).top()).arg(sceneRect(notice).bottom())), kWait);
+        }
         QVERIFY(keep(text + " " + text + " " + text + " " + text));
         QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
         gate->go.release();
@@ -868,7 +928,7 @@ private slots:
             if (gate->hold.exchange(false)) { gate->reached.release(); gate->go.tryAcquire(1, 60000); }
             return gate->fail.load();
         });
-        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString))), finished(h.viewer.mutationService(), &MutationService::folderFinished);
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool))), finished(h.viewer.mutationService(), &MutationService::folderFinished);
         QVERIFY(QMetaObject::invokeMethod(flow, "openNewFolder", Q_ARG(QVariant, scene.media.path())));
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "newFolderDialog"), kWait);
         item(h, "newFolderField")->setProperty("text", "Trip");
@@ -891,6 +951,12 @@ private slots:
             QCOMPARE(notice.size(), fails ? 1 : 0);
             if (fails) QCOMPARE(notice.at(0).at(0).toString(), stays ? QString("The drive reported an error, and the new folder “Trip” couldn't be removed again. It may not be saved.")
                                                                      : QString("The folder “Trip” wasn't created. The drive reported an error."));
+            if (fails) {                             // one that is still there asks for something, so the notice stays
+                QTRY_VERIFY_WITH_TIMEOUT(item(h, "deleteNotice")->isVisible(), kWait);
+                QCOMPARE(item(h, "deleteNoticeClose")->isVisible(), stays);
+                QCOMPARE(h.object("deleteNoticeTimer")->property("running").toBool(), !stays);
+                QCOMPARE(item(h, "deleteNoticeIcon")->property("name").toString(), QString("alert"));
+            }
         } else if (fails) {
             QVERIFY(dialogOpen(h, "newFolderDialog"));
             QVERIFY(item(h, "newFolderError")->isVisible() && !item(h, "newFolderProgress")->isVisible());
@@ -928,7 +994,7 @@ private slots:
             return first && fails;
         });
         const Announcements listening;
-        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString))), busy(flow, SIGNAL(folderBusyChanged())), finished(h.viewer.mutationService(), &MutationService::folderFinished);
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool))), busy(flow, SIGNAL(folderBusyChanged())), finished(h.viewer.mutationService(), &MutationService::folderFinished);
         const auto create = [&](const char* name) {
             QVERIFY(QMetaObject::invokeMethod(flow, "openNewFolder", Q_ARG(QVariant, scene.media.path())));
             QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "newFolderDialog"), kWait);
