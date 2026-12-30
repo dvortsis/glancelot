@@ -745,7 +745,7 @@ private slots:
         std::error_code error;
         const QString photo = letter.path(QString(60, 'p') + ".png");
         QVERIFY2(navigator.open(native(photo), error), error.message().c_str());
-        QCOMPARE(shown(navigator.snapshot().files.at(0)), photo);
+        QCOMPARE(shown(navigator.snapshot().files[0]), photo);
         QCOMPARE(MetadataParser::parse(photo, 1).displayWidth, 30);
     }
 #else
