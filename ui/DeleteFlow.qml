@@ -223,6 +223,8 @@ Item {
         if (keptNotice.length > 0) noticeLabel.Accessible.announce(spokenNotice)
         if (offer) offer.closed()
     }
+    // The keys that press its buttons or close it do nothing else then, also where one is a shortcut, as Space is at a photo.
+    function pressesNotice(event) { return [Qt.Key_Escape, Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(event.key) && !(event.modifiers & ~Qt.KeypadModifier) }
     function focusNotice(reason) {
         if (!notice.visible || !noticeClose.visible) return false
         const first = reason === Qt.BacktabFocusReason || !noticeOffer.visible ? noticeClose : noticeOffer
@@ -635,7 +637,7 @@ Item {
                 iconOnly: true
                 ignoreKeyRepeat: true // a held key closes one, not all of them
                 onClicked: flow.closeNotice()
-                Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape // it closes this, and nothing else
+                Keys.onShortcutOverride: event => event.accepted = flow.pressesNotice(event) // and nothing else
                 Keys.onEscapePressed: event => { if (!event.isAutoRepeat) flow.closeNotice() }
                 Keys.onSpacePressed: event => event.accepted = event.isAutoRepeat // a held Space may come as many presses and releases
                 Keys.onReleased: event => event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat
