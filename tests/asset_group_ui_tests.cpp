@@ -691,7 +691,7 @@ private slots:
     // That notice asks for something, so it stays until it is closed, by mouse or keyboard. A short one in between doesn't end it.
     void aNoticeThatAsksForSomethingStays_data() {
         QTest::addColumn<QString>("view");
-        for (const char* view : {"view-grid", "view-combined"}) QTest::newRow(view) << QString(view);
+        for (const char* view : {"view-preview", "view-grid", "view-combined"}) QTest::newRow(view) << QString(view);
     }
     void aNoticeThatAsksForSomethingStays() {
         QFETCH(QString, view);
@@ -704,7 +704,7 @@ private slots:
         QVERIFY(openFolder(h, media) && activate(h));
         h.viewer.trigger(view);
         const bool both = view == "view-combined";
-        QTRY_VERIFY_WITH_TIMEOUT(flag(h, both ? "combinedMode" : "gridMode"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") == both && (both || flag(h, "gridMode") == (view == "view-grid")), kWait);
         QObject *flow = h.object("deleteFlow"), *timer = h.object("deleteNoticeTimer");
         QQuickItem *notice = item(h, "deleteNotice"), *close = item(h, "deleteNoticeClose");
         QVERIFY(flow && timer && notice && close);
@@ -748,7 +748,11 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(h.window, "focusContent"));
             QCoreApplication::processEvents();
             QVERIFY(!close->hasActiveFocus());
-            for (int i = 0; i < 100 && !close->hasActiveFocus(); ++i) QTest::keyClick(h.window, Qt::Key_Tab);
+            for (int i = 0; i < 100 && !close->hasActiveFocus(); ++i) {
+                QMetaObject::invokeMethod(h.window, "wakeHud"); // what hides by itself is on screen
+                QTest::keyClick(h.window, Qt::Key_Tab);
+                QCoreApplication::processEvents();
+            }
         }
         QVERIFY(close->hasActiveFocus());
         QCOMPARE(close->property("text").toString(), QString("Close this message"));
