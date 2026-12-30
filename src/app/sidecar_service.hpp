@@ -99,7 +99,8 @@ xmp::Edit combined(xmp::Edit first, const xmp::Edit& then);
 // An answer is never older than a write whose finished() came before it: what this app wrote while it was reading is read again.
 //
 // Writes run in the order of the calls. One with an empty sidecar, which another program may be saving, waits Options::momentMs for it,
-// and the later ones go on meanwhile, so its finished() can come after theirs. A later one for the same sidecar still waits for it.
+// and the later ones go on meanwhile, so its finished() can come after theirs. A later one that could share a sidecar with any of its
+// photos still waits for it, so for each photo the results come in the order of the calls.
 class SidecarService final : public QObject {
     Q_OBJECT
     // Whether a write is waiting or running. For closing: wait until it is false, or finishQueue().

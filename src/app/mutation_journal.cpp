@@ -118,7 +118,7 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
         return true;
     };
     const auto counted = qScopeGuard([&] { if (patience && waited.isValid()) *patience = int((std::max<qint64>)(0, most - waited.elapsed())); });
-    QString why;
+    QString why, first;                      // `first`: why it is tried once more, which says more than what comes of that
     bool replaced = false, away = false;
     bool again = true;                       // one more attempt, for a file that was closed before heldOpen() could ask
     for (;;) {
@@ -129,7 +129,10 @@ bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& in
         if (heldOpen(intent.target) || heldOpen(intent.partialPath)) {
             if (!waits()) break;
             again = true;
-        } else if (!std::exchange(again, false)) {
+        } else if (std::exchange(again, false)) {
+            first = why;
+        } else {
+            why = first;
             break;
         }
         // Whoever had it open may have saved it. So it is tried again only while it is the file that was sealed.

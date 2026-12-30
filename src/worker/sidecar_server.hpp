@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <optional>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -132,18 +133,20 @@ inline QJsonObject resolveAll(const QJsonObject& request, Listing& listing) {
 }
 
 // What a document says. The engine knows whether it contradicts itself, but not about which mark. An edit of the label alone and one of
-// the rating alone show it: what still contradicts itself after one of them is about the other.
+// the rating alone show it: what still contradicts itself after one of them is about the other. An edit that is refused shows nothing.
 inline QJsonObject saidBy(const QByteArray& document, const xmp::ReadResult& read) {
     if (!read.conflicting) return protocol::fromRead(read, false, false);
     const auto stays = [&document](const xmp::Edit& edit) {
         const xmp::RewriteResult tried = xmp::rewrite(document, edit);
-        return tried.refusal != xmp::Refusal::None || xmp::read(tried.bytes).conflicting;
+        return tried.refusal == xmp::Refusal::None ? std::optional(xmp::read(tried.bytes).conflicting) : std::nullopt;
     };
     xmp::Edit label, rating;
     label.label = QString();
     rating.stars = read.marks.stars;
     rating.flag = xmp::Flag::None;
-    const bool ratingInDoubt = stays(label), labelInDoubt = stays(rating);
+    const auto withoutLabel = stays(label), withoutRating = stays(rating);
+    const bool ratingInDoubt = withoutLabel.value_or(true);
+    const bool labelInDoubt = withoutRating.value_or(withoutLabel != std::optional(true)); // no, if it is known to be about the rating
     const bool neither = !ratingInDoubt && !labelInDoubt; // then it can't tell
     return protocol::fromRead(read, ratingInDoubt || neither, labelInDoubt || neither);
 }

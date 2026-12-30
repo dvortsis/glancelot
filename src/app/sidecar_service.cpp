@@ -20,6 +20,7 @@
 #include <QSet>
 #include <QThread>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -312,6 +313,7 @@ public:
         return answer;
     }
     Code failure() const { return stop_.stop_requested() ? Code::Cancelled : Code::WorkerFailed; }
+    bool failed() const { return failures_ > 0; }   // the last request, or it wasn't sent any more
     const std::stop_token& stop() const { return stop_; }
     const Options& options() const { return options_; }
     Replaced& replaced() const { return replaced_; }
@@ -424,13 +426,20 @@ void add(PhotoMarks& photo, const PhotoMarks& from) {
     photo.starsInDoubt = photo.starsInDoubt || from.starsInDoubt || starsDiffer(photo, from);
     photo.flagInDoubt = photo.flagInDoubt || from.flagInDoubt || flagsDiffer(photo, from);
     photo.labelInDoubt = photo.labelInDoubt || from.labelInDoubt || labelsDiffer(photo, from);
-    // Stars and flag belong together: a rejection hides the stars. The first sidecar that says anything about them counts.
+    // Stars and flag come each from the first sidecar that has them. Only a rejection doesn't mix, because it hides the stars: one that
+    // comes first takes no stars from a later sidecar, and one that comes later doesn't reject a photo that has stars or a flag by then.
     if (!photo.hasStars && !photo.hasFlag && (from.hasStars || from.hasFlag)) {
         photo.hasStars = from.hasStars;
         photo.hasFlag = from.hasFlag;
         photo.marks.stars = from.marks.stars;
         photo.marks.flag = from.marks.flag;
         photo.marks.starsBeforeReject = from.marks.starsBeforeReject;
+    } else if (photo.hasFlag && !photo.hasStars && from.hasStars && !rejects(photo)) {
+        photo.hasStars = true;
+        photo.marks.stars = starsOf(from);
+    } else if (photo.hasStars && !photo.hasFlag && from.hasFlag && !rejects(from)) {
+        photo.hasFlag = true;
+        photo.marks.flag = from.marks.flag;
     }
     if (!photo.hasLabel && from.hasLabel) {
         photo.hasLabel = true;
@@ -520,7 +529,9 @@ public:
         for (std::size_t i = 0; i < targets_.size(); ++i) take(i);
         commit(batch_);
         moment_.setRemainingTime(session_.options().momentMs); // for all of them together, however many there are
-        return unfinished_.empty() && dependent_.empty();
+        if (unfinished_.empty() && dependent_.empty()) return true;
+        for (const PhotoResult& photo : result_.photos) for (const QString& name : namesFor(photo.photo)) names_.insert(name);
+        return false;
     }
     // Whether the empty sidecars have content again, or their moment is over.
     bool ready() const {
@@ -529,15 +540,13 @@ public:
             return file.exists() && file.size() == 0;
         });
     }
-    // Whether one of these photos could have a sidecar that finish() still has to write. By name, so that another spelling of the
-    // folder isn't missed.
+    // Whether one of these photos could share a sidecar with a photo of this write, after begin() said false. Also one that is written by
+    // now: finish() says what it has, and that would be old after a later write. By name, so that another spelling of the folder isn't
+    // missed.
     bool concerns(const QStringList& photos) const {
-        QSet<QString> names;
-        for (const auto* targets : {&unfinished_, &dependent_})
-            for (const std::size_t target : *targets) names.insert(QFileInfo(targets_[target].path).fileName().toCaseFolded());
-        return !names.isEmpty() && std::any_of(photos.begin(), photos.end(), [&names](const QString& photo) {
-            const QString name = QFileInfo(photo).fileName();
-            return names.contains(xmpName(name).toCaseFolded()) || names.contains(stemName(name).toCaseFolded());
+        return std::any_of(photos.begin(), photos.end(), [this](const QString& photo) {
+            const auto names = namesFor(photo);
+            return std::any_of(names.begin(), names.end(), [this](const QString& name) { return names_.contains(name); });
         });
     }
     // The rest, after waiting until it is ready(), and the result.
@@ -583,6 +592,11 @@ private:
         PhotoMarks said{};                  // what the new content says
     };
 
+    // The two names that a sidecar of this photo can have.
+    static std::array<QString, 2> namesFor(const QString& photo) {
+        const QString name = QFileInfo(photo).fileName();
+        return {xmpName(name).toCaseFolded(), stemName(name).toCaseFolded()};
+    }
     void findTargets() {
         QStringList paths;
         for (PhotoResult& photo : result_.photos) {
@@ -666,7 +680,7 @@ private:
         if (answer && edit_.flag == xmp::Flag::Reject && !edit_.stars && answer->value("changed").toBool() && !answer->value("hadStars").toBool()) {
             const Shown shown = starsShown(index);
             if (shown.stars == 0 && shown.sidecarUnknown) {
-                if (waited_) return none(Code::Unreadable, QStringLiteral("another sidecar"));
+                if (waited_) return none(shown.workerFailed ? session_.failure() : Code::Unreadable, QStringLiteral("another sidecar"));
                 dependent_.push_back(index);
                 return std::nullopt;
             }
@@ -702,7 +716,7 @@ private:
     }
     // The stars that a photo of this sidecar shows now: of its first sidecar that has any, or the ones inside the photo. What this write
     // did to its other sidecars by now changes nothing, because a rejection keeps their stars.
-    struct Shown { int stars{}; bool photoUnknown{}, sidecarUnknown{}; };
+    struct Shown { int stars{}; bool photoUnknown{}, sidecarUnknown{}, workerFailed{}; };
     Shown starsShown(std::size_t target) {
         Shown shown;
         for (const bool first : {true, false}) {                    // the photos that show what this sidecar says come first
@@ -715,7 +729,7 @@ private:
                     if (said) add(now, *said);
                     return said.has_value();
                 });
-                if (!known) { shown.sidecarUnknown = true; continue; }
+                if (!known) { shown.sidecarUnknown = true; shown.workerFailed = shown.workerFailed || session_.failed(); continue; }
                 const auto stars = now.hasStars ? std::optional(starsOf(now)) : starsIn(result_.photos[std::size_t(index)].photo, session_.stop());
                 if (!stars) shown.photoUnknown = true;
                 else if (*stars > 0) return {*stars};
@@ -843,6 +857,7 @@ private:
     qsizetype bytes_{};                             // of new content in it
     std::vector<std::size_t> unfinished_;           // targets that another program may be saving. finish() writes them
     std::vector<std::size_t> dependent_;            // and those that need to know what such a one says
+    QSet<QString> names_;                           // while there are any: every sidecar that a photo of this write can have
     QDeadlineTimer moment_;                         // what they get
     bool waited_{};                                 // and have had
     std::shared_ptr<mutation_journal::Journal> journal_;
