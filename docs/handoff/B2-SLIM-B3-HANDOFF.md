@@ -12,7 +12,7 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 
 ## Where this stands on December 29, 2026
 
-- **The second round is built and tested on Linux,** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 and 4 of PR 126 (round 3 was built and tested on its own branch, round 4 nowhere), and the test `aFolderWithADamagedNameCountsAsAway`.
+- **The second round is built and tested on Linux,** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 6 of PR 126 (round 3 was built and tested on its own branch, rounds 4 to 6 nowhere), and the test `aFolderWithADamagedNameCountsAsAway`.
 - **Never built or run on Windows.**
 - **Open runs:** the lead queues them. No result since December 26.
 - **Next steps, in this order:** (1) build this head on Linux by itself and run `operation_journal`, `operation_journal_service`, `restart_report`, `copy_move`, `copy_safety`, `path_writes`, `mutation`; (2) the changes X1 to X16 and X4c (decision 11), one at a time; (3) the Windows run; (4) a review of the second round. PR 126 lands first.

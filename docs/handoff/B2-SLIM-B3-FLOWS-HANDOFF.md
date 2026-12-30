@@ -5,13 +5,13 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `41a3d680`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff 41a3d680 HEAD`, which also shows batch 16 until PR 125 has it |
+| Exact base | `34bb39ee`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff 34bb39ee HEAD`, which also shows batch 16 until PR 125 has it |
 | State | See "Where this stands" |
 
 ## Where this stands on December 29, 2026
 
-- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 5 of PR 126. They changed `ui/TransferFlow.qml`, and rounds 4 and 5 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files.
+- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 6 of PR 126. They changed `ui/TransferFlow.qml`, and rounds 4 and 5 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files.
 - **Never built or run on Windows. Never reviewed.**
 - **Open runs:** the lead queues them. No result since December 26.
 - The changes under "Fail-before evidence" are ready as one patch for this head.
@@ -116,7 +116,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 
 ## Grant check
 
-`git diff --name-only 41a3d680 HEAD`, without the files of batch 16:
+`git diff --name-only 34bb39ee HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
