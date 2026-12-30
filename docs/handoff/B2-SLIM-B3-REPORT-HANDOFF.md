@@ -13,14 +13,14 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 ## Where this stands on December 29, 2026
 
 - **Built and tested on Linux at `211414ac`:** 28 of 28 programs passed. **After that, and not built yet:**
-  - rounds 3 to 7 of PR 126, merged forward (round 3 was built and tested on its own branch, rounds 4 to 7 nowhere). Two conflicts here: in the contract both sentences are kept, and in `byKind` both rules hold, with one row more in `afterAnErrorItsFolderWaits`. Since round 7 an error for a folder counts until the next start, so "Check again" in the report window settles nothing more there;
+  - rounds 3 to 8 of PR 126, merged forward (they are built and tested on Linux on their own branch). Two conflicts here: in the contract both sentences are kept, and in `byKind` both rules hold, with one row more in `afterAnErrorItsFolderWaits`. Since round 7 an error for a folder counts until the next start, so "Check again" in the report window settles nothing more there;
   - `b7e0686e`: a restart asks for the name of everything that it finds finished, not only of a copy with two names, and looks again at the next start when the drive reports an error (`operation_journal_reconcile.cpp`, note 4 of the second review of PR 126). New test: `whatIsFoundFinishedIsSettledOnceItIsSaved`, six rows;
   - `4ff9bfca`: a row's icon is no longer drawn once it has left the list (new test: `nothingIsDrawnOutsideOfTheList`, four rows), and the question before Discard says "It may be the last one" for a single copy (`discardAsksFirst` compares the whole sentence now).
 - **Never built or run on Windows. Never reviewed.**
 - The changes under "Fail-before evidence" are ready as one patch for this head.
-- **Open runs:** the lead queues them. No result since December 26. The Windows run of the stack at `bbdf2112` had not happened yet.
+- **Open runs:** the lead queues them. No result for this head. The Windows run of the stack at `bbdf2112` had not happened yet.
 - **The icons outside of the list: the cause was not the one named here before.** The icons don't use the curve renderer. Qt 6.8.3's software renderer, which the tests and their pictures use, still draws a shape that lies wholly outside of its clip, and then without clipping. The app draws with the graphics card, or in safe mode with a software graphics device; both clip. So a person would see it only after forcing that renderer, which the app's safe mode undoes. The other lists of the app draw their icons in the same way, and at least those of the paste and trash dialogs show it in the pictures.
-- **Next steps, in this order:** (1) build this head on Linux, run `command_routing` first, then the 28 programs; (2) the changes under "Fail-before evidence"; (3) new pictures at 540 x 360; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review. This lands last, after PR 126, 125 and 128, because it switches recording on.
+- **Next steps, in this order:** (1) build this head on Linux, run `command_routing` first, then the 28 programs and `lasting_notice_ui`, whose include line the lead adds with PR 126; (2) the changes under "Fail-before evidence"; (3) new pictures at 540 x 360; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review. This lands last, after PR 126, 125 and 128, because it switches recording on.
 
 ## What changed
 
