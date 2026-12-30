@@ -5,10 +5,10 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `9d4f6212`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff 9d4f6212 HEAD`, which also shows batch 16 until PR 125 has it |
-| Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md` and `-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one |
-| New since that review | `git diff 49897d5d d3d8c89a`. After that only the merge of PR 125, without a conflict |
+| Exact base | `aac42e8c`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff aac42e8c HEAD`, which also shows batch 16 until PR 125 has it |
+| Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md` and `-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one. `-R3.md`: APPROVED at `23853b44` by reading |
+| New since that review | One line in `ui/TransferFlow.qml` with its test (a paste that "Stop and close" drops is named if the window stays), and the merge of PR 125, without a conflict |
 | State | See "Where this stands" |
 
 ## Where this stands on December 30, 2026
@@ -30,7 +30,7 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | 4. The keyboard behind the closing question | A dialog under it gets the focus when the question has closed | `theQuestionKeepsTheFocus` |
 | 5. The notice was spoken twice | All changes of one moment are spoken once, at its end | `theNoticeIsSpokenOnce` |
 | 6. A paste that is still being checked | The window waits for it and says so. When it starts, the question becomes the one about a copy or move, with "Stop and close". When it has to ask first, the window stays and it asks | `closingWaitsForAPasteThatIsBeingChecked` |
-| 7. "Stop and close" and an open paste dialog | The dialog keeps its content until the window closes. Nothing starts from it meanwhile | `stopAndCloseLeavesAnOpenDialogAlone` |
+| 7. "Stop and close" and an open paste dialog | The dialog keeps its content until the window closes. Nothing starts from it meanwhile. A paste without a dialog is dropped, and the window says so if it stays | `stopAndCloseLeavesAnOpenDialogAlone`, `whatStoppedByItselfIsShownBeforeTheWindowGoes` |
 | 8. The question grows | Each line that is new is spoken | `nothingOpensOverTheQuestion` |
 | What an open dialog under the question says about where an item is | The question says it too | `theQuestionSaysWhereTheItemIs` |
 
@@ -182,13 +182,14 @@ Third round:
 | Y55: The notice is spoken for each change | `theNoticeIsSpokenOnce` |
 | Y56, Y57: The question doesn't wait for a paste that is being checked; it doesn't change when that starts | `closingWaitsForAPasteThatIsBeingChecked` |
 | Y58: The open paste dialog is emptied | `stopAndCloseLeavesAnOpenDialogAlone` |
+| Y63: The dropped paste isn't named | `whatStoppedByItselfIsShownBeforeTheWindowGoes` |
 | Y59: What the question adds isn't spoken | `nothingOpensOverTheQuestion` |
 | Y60: The question doesn't say where the item is | `theQuestionSaysWhereTheItemIs` |
 | Y61, Y62: The dialog below takes the focus | `theQuestionKeepsTheFocus` |
 
 ## Grant check
 
-`git diff --name-only 9d4f6212 HEAD`, without the files of batch 16:
+`git diff --name-only aac42e8c HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake

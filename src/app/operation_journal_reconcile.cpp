@@ -790,12 +790,12 @@ HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop
         }
         if (intent.partialPath.isEmpty() || (!sure && !copy_safety::isTemporaryName(QFileInfo(intent.partialPath).fileName()))) return;
         const Look partial = lookIn(intent.partialPath, folder);
-        if (partial.seen == Seen::Absent) return;
+        if (partial.seen == Seen::Absent || (partial.seen == Seen::Unreachable && names.away)) return;
         // An unfinished copy of a file that is still as it was can go, whether it can be looked at or not.
-        const bool harmless = sure && untouched(intent.source, look(intent.source.path, intent.source.identity.volume));
+        const bool harmless = sure && untouched(intent.source, lookIn(intent.source.path, intent.source.identity.volume));
         const HeldName name{intent.index, intent.source.path, intent.partialPath, true};
         if (partial.seen == Seen::Unreachable) {
-            if (harmless || names.away) return;
+            if (harmless) return;
             names.away = name;
             names.away->otherDrive = folderNow(folderOf(intent.partialPath), folder, where.mount).otherDrive;
             return;

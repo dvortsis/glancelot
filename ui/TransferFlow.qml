@@ -307,7 +307,7 @@ Item {
     function stopAndClose() {
         closePhase = "stopping"
         if (confirmDialog.visible) confirmWaits = false // it stays as it is, in case the window does
-        else if (phase !== "") discardPlan() // offered again behind the question, and not agreed to
+        else if (phase !== "") { discardPlan(); renameFlow.tellLater(isMove ? qsTr("Nothing was moved yet.") : qsTr("Nothing was copied yet."), false) } // to read if the window stays
         slowStop.restart()
         service.cancel()
         trashFlow.stopRunning()
