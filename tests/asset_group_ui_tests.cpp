@@ -851,8 +851,9 @@ private slots:
         QVERIFY(sceneRect(close).left() >= 0 && sceneRect(close).right() <= h.window->width());
         QCOMPARE(sceneRect(close).center().x() < sceneRect(icon).center().x(), rightToLeft);
         const auto fits = [&] { return sceneRect(notice).top() >= below() && sceneRect(notice).bottom() <= sceneRect(progress).top(); };
-        for (const QString& words : {text, QString("Look. ").repeated(12), QString("Look. ").repeated(18), QString("Look. ").repeated(24), QString("Look. ").repeated(30)}) {
-            QVERIFY(QMetaObject::invokeMethod(flow, "closeNotice") && keep(words));      // which of these fit depends on the font
+        QVERIFY(keep(text));
+        for (int words = 6; words <= 60; words += 6) {                                   // a line more each time. Which of them fit depends on the font
+            QVERIFY(QMetaObject::invokeMethod(flow, "closeNotice") && keep(QString("Look. ").repeated(words)));
             QTRY_VERIFY2_WITH_TIMEOUT(!notice->isVisible() || fits(), qPrintable(QString("%1 to %2").arg(sceneRect(notice).top()).arg(sceneRect(notice).bottom())), kWait);
         }
         QVERIFY(keep(text + " " + text + " " + text + " " + text));
