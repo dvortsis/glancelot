@@ -103,7 +103,8 @@ private slots:
         if (!progress) return;
         QTRY_VERIFY_WITH_TIMEOUT(!h->object("transferFlow")->property("awaitingBatch").toBool() && !progress->isVisible(), kWait);
         flow->setProperty("noticeText", QString());
-        QVERIFY(closeNotice());
+        for (int i = 0; i < 10 && !text().isEmpty(); ++i) QVERIFY(closeNotice());
+        QCOMPARE(text(), QString());
         timer->setProperty("interval", 6000);
         QGuiApplication::setLayoutDirection(Qt::LeftToRight);
         h->viewer.setTextScale(1);
@@ -197,14 +198,30 @@ private slots:
             h->viewer.trigger("fullscreen");
             QTRY_COMPARE_WITH_TIMEOUT(h->window->visibility(), QWindow::FullScreen, kWait);
         }
+        const Announcements listening;
+        const auto icon = [&] { return named(h->window, "deleteNoticeIcon")->property("name").toString(); };
         QVERIFY(call("keepNotice", "The first one.", "alert") && call("keepNotice", "Another one.", "info"));
-        QCOMPARE(text(), QString("The first one.\nAnother one."));                       // nobody has read the first one yet
-        QCOMPARE(named(h->window, "deleteNoticeIcon")->property("name").toString(), QString("alert"));
         QVERIFY(call("keepNotice", "The first one.", "alert") && call("keepNotice", "A third one.", "info"));
-        QCOMPARE(text(), QString("The first one.\nA third one."));                       // the last two, each once
+        QCOMPARE(text(), QString("The first one."));                                     // nobody has read it yet, so the others wait
+        QCOMPARE(icon(), QString("alert"));
+        QTRY_VERIFY_WITH_TIMEOUT(announced.contains("A third one."), kWait);             // each is spoken when it comes
         QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
         close->forceActiveFocus(Qt::TabFocusReason);
         QVERIFY(close->hasActiveFocus());
+        announced.clear();
+        QTest::keyClick(h->window, Qt::Key_Escape);
+        QCOMPARE(text(), QString("Another one."));
+        QCOMPARE(icon(), QString("info"));
+        QTRY_VERIFY_WITH_TIMEOUT(announced.contains("Another one."), kWait);
+        QVERIFY(notice->isVisible() && close->hasActiveFocus());                         // the keyboard is at the next one
+        for (const int key : {int(Qt::Key_Escape), int(Qt::Key_Return)}) {               // a key that is still down closes no other one
+            QKeyEvent held(QEvent::KeyPress, key, Qt::NoModifier, QString(), true);
+            QCoreApplication::sendEvent(h->window, &held);
+        }
+        QCOMPARE(text(), QString("Another one."));
+        QTest::keyClick(h->window, Qt::Key_Return);
+        QCOMPARE(text(), QString("A third one."));                                       // each once
+        QVERIFY(notice->isVisible() && close->hasActiveFocus());
         QTest::keyClick(h->window, Qt::Key_Escape);
         QVERIFY(!notice->isVisible());
         QCOMPARE(text(), QString());
@@ -254,7 +271,7 @@ private slots:
             QVERIFY(closeNotice() && keep(QString("Look. ").repeated(words)));
             QTRY_VERIFY2_WITH_TIMEOUT(!notice->isVisible() || fits(), qPrintable(where()), kWait);
         }
-        QVERIFY(keep(real + " " + real + " " + real + " " + real));
+        QVERIFY(closeNotice() && keep(real + " " + real + " " + real + " " + real));
         QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
         gate->go.release();
         QTRY_VERIFY_WITH_TIMEOUT(!progress->isVisible(), kWait);

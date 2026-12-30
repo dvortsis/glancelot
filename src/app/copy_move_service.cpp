@@ -412,7 +412,8 @@ Saved syncToDisk(QFile& file) {
 struct UnsavedFolders {
     QMutex mutex;
     QWaitCondition answered;
-    QSet<QString> folders, asking;  // as namesOf gives them
+    QHash<QString, QString> paths;  // with the drive that was there then
+    QSet<QString> numbers, asking;
     bool all{false};                // more than can be told apart
     std::atomic<bool> any{false};   // so that nothing is looked up as long as there are none
 };
@@ -423,32 +424,49 @@ UnsavedFolders& unsavedFolders() {
 #ifdef Q_OS_WIN
 HANDLE openForIdentity(const QString& path);
 #endif
-// How `folder` is remembered: by its path, and by what it is on its drive. Some file systems give a folder another number later.
-QStringList namesOf(const QString& folder) {
+// How a folder is remembered: by its path on that drive, and by what it is there. Some file systems give a folder another number later.
+struct FolderNames {
+    QString path, drive, number;    // the last two are empty when they can't be read
+    QStringList all() const { return number.isEmpty() ? QStringList{path} : QStringList{path, number}; }
+};
+FolderNames namesOf(const QString& folder) {
     const QString real = QFileInfo(folder).canonicalFilePath();
-    QStringList names{inFlightKey(real.isEmpty() ? folder : real)};
+    FolderNames names{inFlightKey(real.isEmpty() ? folder : real), {}, {}};
+    const quint64 another = injectFault(FaultPoint::AnotherDrive, folder, 0) ? 1 : 0;
 #ifdef Q_OS_WIN
     BY_HANDLE_FILE_INFORMATION info{};
     const HANDLE handle = openForIdentity(folder);
     if (handle == INVALID_HANDLE_VALUE) return names;
-    if (GetFileInformationByHandle(handle, &info) && (info.nFileIndexHigh != 0 || info.nFileIndexLow != 0))
-        names << QStringLiteral("%1 %2").arg(info.dwVolumeSerialNumber).arg((quint64(info.nFileIndexHigh) << 32) | info.nFileIndexLow);
+    if (GetFileInformationByHandle(handle, &info)) {
+        names.drive = QString::number(info.dwVolumeSerialNumber + another);
+        if (info.nFileIndexHigh != 0 || info.nFileIndexLow != 0)
+            names.number = QStringLiteral("%1 %2").arg(names.drive).arg((quint64(info.nFileIndexHigh) << 32) | info.nFileIndexLow);
+    }
     CloseHandle(handle);
 #else
     struct stat info {};
-    if (::stat(QFile::encodeName(folder).constData(), &info) == 0) names << QStringLiteral("%1 %2").arg(quint64(info.st_dev)).arg(quint64(info.st_ino));
+    if (::stat(QFile::encodeName(folder).constData(), &info) == 0) {
+        names.drive = QString::number(quint64(info.st_dev) + another);
+        names.number = QStringLiteral("%1 %2").arg(names.drive).arg(quint64(info.st_ino));
+    }
 #endif
     return names;
 }
 bool hasOneOf(const QSet<QString>& set, const QStringList& names) {
     return std::any_of(names.begin(), names.end(), [&set](const QString& name) { return set.contains(name); });
 }
+// With the mutex held. Another drive at the same path is another folder. When either drive isn't known, the path decides.
+bool isOneOf(const UnsavedFolders& unsaved, const FolderNames& names) {
+    if (unsaved.all || unsaved.numbers.contains(names.number)) return true;
+    const auto same = unsaved.paths.constFind(names.path);
+    return same != unsaved.paths.constEnd() && (same->isEmpty() || names.drive.isEmpty() || *same == names.drive);
+}
 bool isUnsaved(const QString& folder) {
     UnsavedFolders& unsaved = unsavedFolders();
     if (!unsaved.any.load()) return false;
-    const QStringList names = namesOf(folder);
+    const FolderNames names = namesOf(folder);
     QMutexLocker locker(&unsaved.mutex);
-    return unsaved.all || hasOneOf(unsaved.folders, names);
+    return isOneOf(unsaved, names);
 }
 
 // Makes the names in `folder` durable: on POSIX, syncing a file doesn't sync the entry that names it. A folder that can't be opened
@@ -949,19 +967,27 @@ void makeReadOnly(const QString& copy) {
 namespace {
 
 #ifdef Q_OS_WIN
+// The flush of a file covers its name, so an error there counts for the folder that it is in.
+Saved rememberFolder(Saved saved, const QString& path) {
+    if (saved == Saved::No) askAboutFolder(QFileInfo(path).absolutePath(), [](bool) { return true; });
+    return saved;
+}
 // Makes a file's new name safe on the device. The flush of its contents came before it had that name. A file that can't be opened for
-// writing, because it is read-only or a virus scanner has it, can't be flushed; the rename itself was written through.
-Saved syncName(const QString& path) {
-    if (injectFault(FaultPoint::SyncName, path, 0)) return Saved::No;
+// writing, because it is read-only or a virus scanner has it, can't be flushed; the rename itself was written through. `denied` is set when
+// we aren't allowed to open it.
+Saved syncName(const QString& path, bool* denied = nullptr) {
+    if (injectFault(FaultPoint::SyncName, path, 0)) return rememberFolder(Saved::No, path);
     HANDLE file = INVALID_HANDLE_VALUE;
+    DWORD code = ERROR_SUCCESS;
     patiently([&] {
         file = CreateFileW(winPath(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-        return file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+        return code = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
     });
+    if (denied) *denied = code == ERROR_ACCESS_DENIED;
     if (file == INVALID_HANDLE_VALUE) return Saved::NotAsked;
     const Saved saved = flushHandle(file);
     CloseHandle(file);
-    return saved;
+    return rememberFolder(saved, path);
 }
 #endif
 
@@ -1009,6 +1035,15 @@ bool inPlace(Saved name, QString* error) {
     return true;
 }
 
+// The same after a replace that left the old file under a name that the caller chose. The caller removes that one when nothing is said, so
+// it is also said when the new name can't count as confirmed: after an earlier error for the folder, and when nobody could ask. Not being
+// allowed to ask is no such reason; the caller goes on then, as without the question.
+bool inPlaceBeside(Saved name, bool denied, const QString& target, QString* error) {
+    if (name != Saved::No && error && ((name == Saved::NotAsked && !denied) || isInUnsavedFolder(QFileInfo(target).absolutePath())))
+        *error = QStringLiteral("the file is in place, but it could not be checked whether it is saved");
+    return inPlace(name, error);
+}
+
 #ifdef Q_OS_WIN
 // Renames an open file, which needs the right to delete it. Never replaces anything.
 DWORD renameOpen(HANDLE file, const QString& target) {
@@ -1028,7 +1063,7 @@ bool TemporaryCopy::place(const QString& target, const std::atomic<bool>* cancel
         const DWORD code = injectFault(FaultPoint::RenameOpen, target, 0) ? ERROR_NOT_SUPPORTED : renameOpen(handle(), target);
         if (code == ERROR_SUCCESS) {
             released_ = true;
-            nameSaved_ = injectFault(FaultPoint::SyncName, target, 0) ? Saved::No : flushHandle(handle());
+            nameSaved_ = rememberFolder(injectFault(FaultPoint::SyncName, target, 0) ? Saved::No : flushHandle(handle()), target);
             placedState_ = injectFault(FaultPoint::ReadState, target, 0) ? FileState{} : stateOf(handle());
             file_.close();
             return true;
@@ -1129,20 +1164,22 @@ bool isInUnsavedFolder(const QString& folder) {
 }
 
 void askAboutFolder(const QString& folder, const std::function<bool(bool known)>& flush) {
-    const QStringList names = namesOf(folder);
+    const FolderNames folderNames = namesOf(folder);
+    const QStringList names = folderNames.all();
     UnsavedFolders& unsaved = unsavedFolders();
     QMutexLocker locker(&unsaved.mutex);
     while (hasOneOf(unsaved.asking, names)) unsaved.answered.wait(&unsaved.mutex);
-    const bool known = unsaved.all || hasOneOf(unsaved.folders, names);
+    const bool known = isOneOf(unsaved, folderNames);
     for (const QString& name : names) unsaved.asking.insert(name);
     locker.unlock();
     const bool failed = flush(known);
     locker.relock();
     for (const QString& name : names) unsaved.asking.remove(name);
     if (failed) {
-        for (const QString& name : names) unsaved.folders.insert(name);
-        unsaved.all = unsaved.all || unsaved.folders.size() > 2 * kMostUnsavedFolders; // each one has up to two names
-        if (unsaved.all) unsaved.folders.clear();
+        unsaved.paths.insert(folderNames.path, folderNames.drive);
+        if (!folderNames.number.isEmpty()) unsaved.numbers.insert(folderNames.number);
+        unsaved.all = unsaved.all || unsaved.paths.size() + unsaved.numbers.size() > 2 * kMostUnsavedFolders; // each one has up to two names
+        if (unsaved.all) { unsaved.paths.clear(); unsaved.numbers.clear(); }
         unsaved.any.store(true);
     }
     unsaved.answered.wakeAll();
@@ -1151,7 +1188,8 @@ void askAboutFolder(const QString& folder, const std::function<bool(bool known)>
 void forgetUnsavedFoldersForTesting() {
     UnsavedFolders& unsaved = unsavedFolders();
     QMutexLocker locker(&unsaved.mutex);
-    unsaved.folders.clear();
+    unsaved.paths.clear();
+    unsaved.numbers.clear();
     unsaved.all = false;
     unsaved.any.store(false);
 }
@@ -1228,11 +1266,13 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
         code = GetLastError();
     }
     if (code == ERROR_SUCCESS) {
-        const Saved name = syncName(targetPath);
+        bool denied = false;
+        const Saved name = syncName(targetPath, &denied);
         // The backup is the old target; the user asked to replace it. If it cannot be deleted now (for
         // example another program holds it), it stays as a hidden-by-name ".~gb*.tmp" file. A caller that chose
         // the name first compares what is there with what it meant to replace.
-        if (chosenBackup.isEmpty()) DeleteFileW(backup.c_str());
+        if (!chosenBackup.isEmpty()) return inPlaceBeside(name, denied, targetPath, error);
+        DeleteFileW(backup.c_str());
         return inPlace(name, error);
     }
 
@@ -1244,7 +1284,11 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
     case ERROR_CALL_NOT_IMPLEMENTED:
         if (setAside == Presence::Gone && original == Presence::Present) {
             bool displaced = false;
-            if (replaceWithoutMerge(from, to, error, chosenBackup.isEmpty() ? std::wstring() : backup, &displaced)) return inPlace(syncName(targetPath), error);
+            if (replaceWithoutMerge(from, to, error, chosenBackup.isEmpty() ? std::wstring() : backup, &displaced)) {
+                bool denied = false;
+                const Saved name = syncName(targetPath, &denied);
+                return chosenBackup.isEmpty() ? inPlace(name, error) : inPlaceBeside(name, denied, targetPath, error);
+            }
             if (displaced) {
                 if (originalDisplaced) *originalDisplaced = true;
                 if (error) *error += QStringLiteral("; the original file is kept as %1").arg(QDir::toNativeSeparators(backupPath));
@@ -1309,7 +1353,7 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
         HoldResult result = HoldResult::Unchanged;
         if (targetRead) result = holdAndReplace(replacementPath, targetPath, chosenBackup, saved);
         else if (placeNew(replacementPath, targetPath)) { result = HoldResult::Replaced; saved = syncFolder(QFileInfo(targetPath).absolutePath()); }
-        if (result == HoldResult::Replaced) return inPlace(saved, error);
+        if (result == HoldResult::Replaced) return inPlaceBeside(saved, mayNotOpen(QFileInfo(targetPath).absolutePath()), targetPath, error);
         if (result == HoldResult::Displaced) {
             if (originalDisplaced) *originalDisplaced = true;
             if (error) *error = QStringLiteral("the original file is kept as %1").arg(chosenBackup);
