@@ -5,20 +5,22 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `40cf0514`, the tip of PR 128, merged in |
-| To see only this part | `git diff 40cf0514 HEAD` |
+| Exact base | `587c02cf`, the tip of PR 128, merged in |
+| To see only this part | `git diff 587c02cf HEAD` |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
-## Where this stands: paused on December 26, 2026
+## Where this stands on December 29, 2026
 
 - **Built and tested on Linux at `211414ac`:** 28 of 28 programs passed. **After that, and not built yet:**
   - the last round of PR 126, merged forward (built and tested on its own branch);
-  - `b7e0686e`: a restart asks for the name of everything that it finds finished, not only of a copy with two names, and looks again at the next start when the drive reports an error (`operation_journal_reconcile.cpp`, note 4 of the second review of PR 126). New test: `whatIsFoundFinishedIsSettledOnceItIsSaved`, six rows.
+  - `b7e0686e`: a restart asks for the name of everything that it finds finished, not only of a copy with two names, and looks again at the next start when the drive reports an error (`operation_journal_reconcile.cpp`, note 4 of the second review of PR 126). New test: `whatIsFoundFinishedIsSettledOnceItIsSaved`, six rows;
+  - `4ff9bfca`: a row's icon is no longer drawn once it has left the list (new test: `nothingIsDrawnOutsideOfTheList`, four rows), and the question before Discard says "It may be the last one" for a single copy (`discardAsksFirst` compares the whole sentence now).
 - **Never built or run on Windows. Never reviewed.**
+- **Both test machines are off,** so nothing has run since December 26. The changes under "Fail-before evidence" are ready as one patch for this head.
 - **Open runs:** none is waiting. The Windows run of the stack at `bbdf2112` had not happened yet.
-- **Known fault, not fixed yet:** in the list, the icon of a row that is only partly in view is drawn outside of the list, over the dialog's edge and beside its Close button. It shows in the pictures at 540 x 360. Icons drawn with the curve renderer ignore a list's clipping in Qt 6.8.3.
-- **Next steps, in this order:** (1) fix the icons, with a test; (2) build this head on Linux and run the 28 programs; (3) the changes under "Fail-before evidence" and one for each place in `b7e0686e`; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review. This lands last, after PR 126, 125 and 128, because it switches recording on.
+- **The icons outside of the list: the cause was not the one named here before.** The icons don't use the curve renderer. Qt 6.8.3's software renderer, which the tests and their pictures use, still draws a shape that lies wholly outside of its clip, and then without clipping. The app draws with the graphics card, or in safe mode with a software graphics device; both clip. So a person would see it only after forcing that renderer, which the app's safe mode undoes. The other lists of the app draw their icons in the same way, and at least those of the paste and trash dialogs show it in the pictures.
+- **Next steps, in this order:** (1) build this head on Linux, run `command_routing` first, then the 28 programs; (2) the changes under "Fail-before evidence"; (3) new pictures at 540 x 360; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review. This lands last, after PR 126, 125 and 128, because it switches recording on.
 
 ## What changed
 
@@ -53,6 +55,7 @@ New: `restart_report_ui_tests` (`restart_report_ui`), through the shipped `Main.
 | Discard: Cancel first, copies counted, second question, refusals | `discardAsksFirst`, `whatCannotBeReadNeedsASecondYes`, `theQuestionStaysWithItsRow`, `discardThatIsRefusedNamesThePlace` |
 | 10,000 rows by keyboard | `everyRowOfALongListIsInReach` |
 | 540x360, 100 % and 200 % text | `itFitsASmallWindowWithLargeText` |
+| An icon that leaves the list, pixel by pixel, above and below it | `nothingIsDrawnOutsideOfTheList` |
 | A real journal: announced, put back, nothing to say at the next start | `aPhotoIsPutBackThroughTheWindow` |
 
 Added: `aFullJournalIsPassedOn` and the end of `aQuietStartSaysNothing` in `restart_report_tests`; `theReportNamesARenameThatWasKilled` in `operation_journal_service_tests` (a rename through a temporary name that is killed before its first step, and between its steps, is in the report). `reasons()` in `operation_journal_ui_tests` has the new sentence.
@@ -71,9 +74,11 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 8. **The check waits for the first picture on screen;** without one, a timer looks every two seconds whether loading has ended.
 9. **"Show in folder" uses the viewer's existing call,** which also marks the file on Windows.
 
+10. **The icon goes by its opacity,** because the text beside it keeps its place then, and by its position in the list. Alternatives: the same in `ui/UiIcon.qml`, which would cost every icon of the app a look at the list around it, for a renderer that only tests use; or a `layer`, which would cost a texture per row.
+
 ## Grant check
 
-`git diff --name-only 40cf0514 HEAD`:
+`git diff --name-only 587c02cf HEAD`:
 
 ```
 CMakeLists.txt
@@ -84,10 +89,12 @@ docs/handoff/B2-SLIM-B3-REPORT-HANDOFF.md
 include/glancelot/viewer_controller.hpp
 src/app/command_registry.cpp
 src/app/mutation_journal.hpp
+src/app/operation_journal_reconcile.cpp
 src/app/restart_report.cpp
 src/app/restart_report.hpp
 src/app/viewer_controller.cpp
 tests/operation_journal_service_tests.cpp
+tests/operation_journal_tests.cpp
 tests/operation_journal_ui_tests.cpp
 tests/restart_report_tests.cpp
 tests/restart_report_ui_tests.cpp
@@ -103,7 +110,7 @@ Granted for this step by the lead:
 - `include/glancelot/viewer_controller.hpp`, `src/app/viewer_controller.cpp`: the property `restartReport` in its frozen form, with a setter for `main.cpp`.
 - `app/main.cpp`, `ui/RestartReport.qml`, `src/app/restart_report.*`, the block in `src/app/command_registry.cpp`, the tests, `cmake/OperationJournalTests.cmake`, the catalog: queue row and earlier grants.
 
-`src/app/mutation_journal.hpp` (the sentence for a full journal) and `docs/contracts/OPERATION-JOURNAL.md` belong to the packet.
+`src/app/mutation_journal.hpp` (the sentence for a full journal), `src/app/operation_journal_reconcile.cpp` with `tests/operation_journal_tests.cpp` (note 4 of the second review of PR 126) and `docs/contracts/OPERATION-JOURNAL.md` belong to the packet.
 
 ## Fail-before evidence
 
@@ -132,6 +139,12 @@ Granted for this step by the lead:
 | Z17: No `journalFull` from a worker; not taken back in the destructor | `aFullJournalIsPassedOn` |
 | Z18: `check()` opens the journal in any case | `aQuietStartSaysNothing`, `recovery_process` |
 | Z19: The record of a rename is written after its first step | `theReportNamesARenameThatWasKilled(between its steps)` |
+| Z20: "Waiting for an answer" stays on after the action | `itCanBeClosedWhileADriveHangs` |
+| Z21, Z22: Home and Page Up stop at a heading; the heading above the first row stays out of sight | `everyRowOfALongListIsInReach` |
+| Z23, Z24, Z25: No question about the name in `byKind`, `byPlace`, `byContent` | `whatIsFoundFinishedIsSettledOnceItIsSaved` |
+| Z26: The icon is always drawn | `nothingIsDrawnOutsideOfTheList` |
+| Z27: The icon goes only when its whole square is outside | `nothingIsDrawnOutsideOfTheList(record, above the list)` |
+| Z28: One copy is spoken of as several | `discardAsksFirst(one copy)` |
 
 ## Test output
 
@@ -163,10 +176,10 @@ Red runs on the way, and why:
 - **On Windows, when its machine is ready:** the programs above. `restart_report_ui` and `operation_journal_ui` skip nothing on Linux, but they have never been compiled with MSVC. `recovery_process` starts the app itself, so it shows whether the app starts with recording switched on. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
 - **Speed on a normal PC:** the first check under 2 seconds for one move of 20,000 files and for 500 unclear operations, and how smoothly 10,000 rows scroll on a screen. On the Linux test machine, off screen, the window opens with 10,000 rows in 0.19 s, and 30 rows down with the arrow key take 0.3 s.
 - **The catalog was written by hand** in the style of the others. `lupdate` should find nothing new in the contexts "RestartReport", "Main" and "Journal".
-- **The design review isn't finished.** Pictures from a Linux run at `211414ac`, looked at so far: the report at 1280 x 800 and at 540 x 360 with 100 % and 200 % text, and the question before Discard.
-  - *Important:* the icons outside of the list, see "Where this stands".
-  - *Polish:* with 200 % text, the lines of a sentence in a row stand further apart than those of its title.
-  - *Good:* the title and Close stay in view in the smallest window, the opened row shows its actions, and the focus of Discard is on Cancel.
+- **The design review needs new pictures.** Those from the Linux run at `211414ac` are all looked at: the report at 1280 x 800 and at 540 x 360 with 100 % and 200 % text, each also with the next row open, and the question before Discard with one copy and with four.
+  - *Fixed, not seen yet:* the icons outside of the list, and the wording for a single copy.
+  - *Polish:* with 200 % text, the lines of a sentence in a row stand further apart than those of its title. The line height of 1.4 is the one that the other dialogs use.
+  - *Good:* the title and Close stay in view in the smallest window, the opened row shows its actions, the row that is open has the focus ring, and the focus of Discard is on Cancel.
   - A real screen reader wasn't used.
 - **The program under test writes to its settings folder now** once it changes a file. The tests that start it have a folder of their own; `acceptance_tests` and the window slot tests, which were still to check, don't start it.
 

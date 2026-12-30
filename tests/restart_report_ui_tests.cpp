@@ -644,16 +644,18 @@ private slots:
     // In a small window a row is often only partly in view. What has left the list isn't drawn beside or above it. The pixels are looked at,
     // from an icon that is just inside to one that is well outside, because Qt draws an item differently once its clip is empty.
     void nothingIsDrawnOutsideOfTheList_data() {
-        QTest::addColumn<bool>("below");
-        QTest::newRow("above the list") << false;
-        QTest::newRow("below the list") << true;
+        QTest::addColumn<QString>("type"); QTest::addColumn<bool>("below");     // the two icons don't fill their square in the same way
+        QTest::newRow("file, above the list") << "file" << false;
+        QTest::newRow("file, below the list") << "file" << true;
+        QTest::newRow("record, above the list") << "record" << false;
+        QTest::newRow("record, below the list") << "record" << true;
     }
     void nothingIsDrawnOutsideOfTheList() {
-        QFETCH(bool, below);
+        QFETCH(QString, type); QFETCH(bool, below);
         h->window->resize(kSmall);
         QTRY_COMPARE_WITH_TIMEOUT(h->window->size(), kSmall, kWait);
         QVariantList rows;
-        for (int i = 0; i < 20; ++i) rows << row("file", "free", QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
+        for (int i = 0; i < 20; ++i) rows << row(type, type == "file" ? "free" : "away", QString("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
         openWith(rows);
         QVERIFY(QMetaObject::invokeMethod(list(), "positionViewAtIndex", Q_ARG(int, 10), Q_ARG(int, 1)));  // 1: ListView.Center
         (void)h->window->grabWindow();                  // runs the pending layout
