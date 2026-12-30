@@ -7,7 +7,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `9c1f896e9fd89b95e15bda7f93a6bf813fa239c2`, with `claude/rating-badge` at `f1e1e65637ca9f8addc8b5d1b8c80cf40d1b8abd` merged in as `e83b4c77`, and later at `be484383` as `7c64aae4` |
 | To see only this part | `git diff e83b4c77 HEAD` |
-| State | **Written and read, never compiled or run** (December 29, 2026). The test machines are off. Not ready for review |
+| State | Built and tested on Linux, see "Runs" (December 30, 2026). Never built on Windows. Waits for C1B's next version. Not ready for review |
 
 `claude/dialog-frame` is contained. `lead/integrate-16` itself isn't an ancestor; what it has beyond that is documents, evidence and CI, so it wasn't merged.
 
@@ -17,7 +17,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 - **`src/app/command_registry.cpp`**: the C2A block, and actual size on Ctrl+1.
 - **`src/app/viewer_controller.{hpp,cpp}`**: the member, the forwarder, the connections, and one branch in the folder watcher (see "Outside the grant").
 - **`ui/CullingBar.qml`** (new): the bar on the canvas and what the keys do there. **`ui/PhotoGrid.qml`**: the keys in the grid, the pick and label on the tile, stars and marks in the details view, progress in the header. **`ui/MarkGlyph.qml`, `ui/LabelMark.qml`, `ui/MarkChips.qml`** (new): the drawn marks.
-- **`ui/SavingMarks.qml`** (new): closing the window waits while marks are being written (`viewer.culling.saving`). It closes by itself when they are saved, says so in a dialog after half a second, and stays open when one couldn't be saved, with the notice about it.
+- **`ui/SavingMarks.qml`** (new): closing the window waits while marks are being written (`viewer.culling.saving`). It closes by itself when they are saved, says for how many photos in a dialog after half a second, and stays open when one couldn't be saved, with the notice about it.
 - Settings, Browsing: "Next photo after a mark". The shortcut sheet has a category "Rating & Sorting".
 - Runbooks and `docs/F040-PLAN.md` name Ctrl+1. The pseudo-locale has the new strings; they were added by hand and run through `pseudolocalize.py`, because `lupdate` isn't available on the PC.
 
@@ -79,13 +79,15 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 | `ui/Main.qml`, `ui/SavingMarks.qml` | besides the instance and the key: the reference window's own keys, the wait at closing (asked for by the lead), the controls don't hide while the bar is in use, and the status note sits above the bar |
 | `include/glancelot/viewer_controller.hpp` | the property |
 | `tests/window_slot_tests.cpp`, `tests/folder_tree_tests.cpp` | they used X as a free key; now V |
-| `tests/rating_badge_ui_tests.cpp` | the details list has the badge now |
+| `tests/rating_badge_ui_tests.cpp` | the details list has the badge now; the controller reads headers and asks sidecars, see "Red tests" |
+| `tests/shortcuts_help_tests.cpp`, `tests/perf_enum_ui_tests.cpp` | the sheet has 14 more rows; a test typed 2 on a photo to search for a name |
+| `tests/meta_roles_tests.cpp` | two tests count header reads, and the controller reads the one of the photo that is shown |
 | `docs/F040-PLAN.md` | names the old key |
 | `ui/DeleteFlow.qml` | the notice ends above the culling bar instead of covering it |
 
 ## Fail-before changes, to be run
 
-None has been run. Patch A, on `culling_controller`:
+Each line is one change. Patch A, on `culling_controller` and the closing tests of `culling_ui`:
 
 | Test | Change that must make it fail |
 | --- | --- |
@@ -93,7 +95,8 @@ None has been run. Patch A, on `culling_controller`:
 | `whatAdvances` | clearing keys advance |
 | `theSettingIsKept` | the setting isn't saved |
 | `aLabelTogglesForAll` | the label goes when only one photo has it |
-| `aFailedMarkIsTakenBack`, `manyFailuresAreOneNotice` | a failure isn't reported |
+| `aFailedMarkIsTakenBack` | a failure isn't reported (in the first run only: every row waits for its deadline then) |
+| `manyFailuresAreOneNotice` | only the last failure is counted |
 | `photosWithOneSidecarShareTheMark` | the other photo isn't asked for |
 | `aSidecarChangedOutsideIsReadAgain` | it isn't read |
 | `theNextUnreviewed` | a label counts as reviewed |
@@ -103,6 +106,10 @@ None has been run. Patch A, on `culling_controller`:
 | `aLabelLeavesTheStarsInsideThePhoto` | a label counts as stars |
 | `theDefaultKeysDontCollide` | actual size stays on 1 |
 | `aSavedOldDefaultGivesTheKeyBack` | no migration |
+| `aSidecarThatIsBeingSavedIsAskedForAgain` | the overlay doesn't report what it couldn't read |
+| `theEndOfTheSessionWaitsWithoutAsking` | nothing listens to `commitDataRequest` |
+| `closingWaitsForTheMarks` (Quit) | the command ends the app itself |
+| `closeAnywaySaysHowManyPhotos` | the count is always 1 |
 
 Patch B, on `culling_ui`:
 
@@ -130,20 +137,26 @@ Patch C, on both: `aKeyOnTheCanvasMarksThePhoto` when the bar ignores the keys, 
 - `theSettingIsInBrowsing`: Settings gives its focus to the list of sections a moment after it opens, so the test's Space went there. Wait for a dialog's own first focus before giving it to something else.
 - `theReferenceWindowHasTheNewKey` found a defect, an old one: the reference window belongs to the main window, so the main window's shortcuts got its keys first. F and 1 changed the main window's view, and now a rating key would have marked the photo there, not the one in the window with the keys. The reference window keeps its own keys, Escape included, and marks do nothing there. The test had passed before only because the test above had left Settings open, which switches the shortcuts off. A test for a second window has to check the first one too. The two rows of `closingWaitsForTheMarks` failed only because this test had left the reference window active; it now closes it after a failure too.
 
+- `noTileReadsAFile` in `rating_badge_ui`: the photo that opened had stars inside, so the folder counted as partly reviewed and the controller read all 400 headers for the progress, while the test counted reads. The test now opens a photo without stars. The controller also looks at the open photo once more when it lists the folder, so the test waits for that first. A test that counts reads has to name everyone who may read.
+- `everyLabelIsTheRegistrysOwn` in `shortcuts_help` counts the rows of the sheet (39, now 53), and `escapeFromTypeAheadReturnsToTheSameFile` in `perf_enum_ui` typed 2 on rows that count as photos. They are other files now. Looking for the changed keys in the tests' key presses wasn't enough: also look for counts of commands.
+- `aTileShowsOnlyItsOwnPhotosRating` in `rating_badge_ui`: its photos exist only in the cache, and the controller's overlay made each rating wait for a question about a sidecar. The test takes the overlay away after creating the window. This also corrects what this handoff said before: only two of its tests set their own overlay.
+- `theStatusSaysWhenTheOrderIsWhole` and `theWholeOrderKeepsALaterStatus` in `meta_roles`: the test lets two headers through its gate, and the controller took the first one for the photo that is shown. The order now needs one read less, and the test waits for the controller's read first.
+- `quickKeysMarkThePhotoThatWasShown` stayed green without the check that it was meant for, because the stand-in for the viewer always stepped at once. It now also steps late, as the real one does.
+
 ## When C1B's changes come in
 
-C1B answers with `hasStars`, `hasFlag`, `hasLabel`, `conflicting` and `help` from its next version on. The change on this side is prepared as a patch and isn't part of this branch:
+C1B's next version says for stars, flag and label one by one whether the photo's sidecars agree (`starsInDoubt` and so on), brings `help` and the code `WrittenNotChecked`. The change on this side is prepared as a patch and isn't part of this branch:
 
 - The controller takes these fields instead of working them out, and shows `help` when there is one.
-- Photos whose sidecars contradict each other show a warning sign on the tile, in the list and in the bar, with words, and are never shown as rejected. Setting the marks again settles it.
+- Each mark stands for itself: only the one that the sidecars disagree about isn't shown. A warning sign on the tile, in the list and in the bar says so, with words, until the user sets that mark again. A rejected photo shows as rejected whatever stars its sidecars hide (`aRejectionShowsWithTwoSidecars`).
 - A label leaves the stars inside the photo as they are. This holds already, and `aLabelLeavesTheStarsInsideThePhoto` checks it.
 
 ## Unverified
 
-- Everything above: no compiler has seen this, on Linux or on Windows.
-- The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours. By reading, `meta_roles` and `rating_badge` set their own overlay after creating the window.
-- Existing UI tests that press digits, N, P, U or X in the window. By reading, only the two changed above are affected.
-- The look of the bar and the chips, with real GPU rendering, 200 % text and high contrast. No screenshot exists.
+- Windows: nothing has been built there. That includes `ShutdownBlockReasonCreate`, and how long Windows really waits at log-off.
+- The end of a session under a Linux desktop. The test calls what Qt's platform plugin calls.
+- The wider effect of a controller in every `ViewerController`: it installs the process-wide rating overlay, reads the sidecars of each opened folder through the helper process, and has the new branch in the watcher. That reaches nearly every test with a viewer, so the hosted full suite has to be green, not only the neighbours.
+- The look with real GPU rendering. The pictures come from the software renderer, with a stand-in for the photo.
 - Screen readers; a drive that is slow or disconnects; folders of tens of thousands of photos (nothing was measured).
 
 ## Known limits

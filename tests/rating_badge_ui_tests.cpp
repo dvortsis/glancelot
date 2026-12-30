@@ -1,3 +1,4 @@
+#include "culling_controller.hpp"
 #include "ui_test_support.hpp"
 #include "meta_roles_test_support.hpp"
 #include "directory_scan.hpp"
@@ -224,6 +225,9 @@ private slots:
         ReadGate gate;
         Harness h; QVERIFY(showGrid(h, dir.path(), 400));
         QTRY_COMPARE_WITH_TIMEOUT(shown(tile(h, dir.filePath(Shelf::name(2)))), 3, kWait);
+        // The culling bar's own look at the folder and at the photo that is open, whose rating it then knows.
+        const auto* culling = qobject_cast<glancelot::CullingController*>(h.viewer.culling()); QVERIFY(culling);
+        QTRY_VERIFY_WITH_TIMEOUT(culling->total() == 400 && culling->marksOf(h.viewer.filePath()).contains("rating"), kWait);
         // Hold back the view's own request, forget everything, and make every tile of the folder.
         auto* timer = requestTimer(h); QVERIFY(timer);
         QTRY_VERIFY_WITH_TIMEOUT(!timer->property("running").toBool(), kWait);
