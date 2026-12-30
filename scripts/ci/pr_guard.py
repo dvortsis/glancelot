@@ -26,6 +26,7 @@ LEGACY_TITLE_LAST_PR = 18
 STATES = {"planned", "ready", "implementing", "review", "integration", "done"}
 LEAD_ONLY = (".github/workflows/", "scripts/ci/", "scripts/lead-")
 SHIPPED_DOCS = {"README.md", "THIRD_PARTY_NOTICES.md"}  # Dockerfile and scripts/build.ps1 copy these
+SHARED_SKILLS = (".claude/skills/", ".agents/skills/")  # instructions for agents, copied from dvortsis/skills; no build reads them
 HOSTED_RUNNER = re.compile(r"^(ubuntu|windows|macos)-[\w.-]+$")
 PR_TRIGGERS = {"pull_request", "pull_request_target", "workflow_run"}
 SIZE_NOTICE = 1500
@@ -39,7 +40,7 @@ def is_docs_only(path, status="M"):
     """A docs-only pull request skips the builds: nothing here reaches a compiler or a test."""
     if path in SHIPPED_DOCS:
         return status != "D"
-    return path.startswith("docs/") or path.endswith(".md")
+    return path.startswith(("docs/", *SHARED_SKILLS)) or path.endswith(".md")
 
 
 def counts_toward_size(path):
