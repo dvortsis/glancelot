@@ -1,0 +1,89 @@
+#pragma once
+// C2A: rating and sorting photos (META-05). It says which photo a key marks, what the grid and the canvas show, which photo comes next
+// and how far the folder is. SidecarService does the writing; no file is touched on the GUI thread.
+#include "sidecar_service.hpp"
+#include <QHash>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QTimer>
+#include <QVariantMap>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace glancelot {
+// GUI thread. QML reaches it as `viewer.culling`.
+class CullingController final : public QObject {
+    Q_OBJECT
+    // Changes with every mark that is shown. Bindings that call marksOf() read it to be evaluated again.
+    Q_PROPERTY(int revision READ revision NOTIFY marksChanged)
+    // The marks of the photo on the canvas, as marksOf() gives them, with "path" and "name". Empty when no photo is there.
+    Q_PROPERTY(QVariantMap shown READ shown NOTIFY shownChanged)
+    // Keyboard advance: after a mark, go to the next photo. Saved; off until the user turns it on.
+    Q_PROPERTY(bool advance READ advance WRITE setAdvance NOTIFY advanceChanged)
+    // How many photos of the folder have stars, a pick or a rejection. Known once culling has begun in the folder and its sidecars have
+    // been read. `counting`: the ratings inside the photos are still being read, so `reviewed` can grow.
+    Q_PROPERTY(bool progressKnown READ progressKnown NOTIFY progressChanged)
+    Q_PROPERTY(bool counting READ counting NOTIFY progressChanged)
+    Q_PROPERTY(int reviewed READ reviewed NOTIFY progressChanged)
+    Q_PROPERTY(int total READ total NOTIFY progressChanged)
+public:
+    // What it needs to know of the viewer.
+    struct Viewer {
+        std::function<QString()> shown;     // the file whose picture is on the canvas, or the one that couldn't be opened; else empty
+        std::function<QString()> current;   // the photo that next and previous start from
+        std::function<bool()> settled;      // no step is under way
+        std::function<void()> next;         // to the next photo
+        std::function<QString()> folder;
+        std::function<const std::vector<std::filesystem::path>&()> files; // of the folder, in the order of next and previous
+        std::function<bool(const QString& name)> passes;                  // the name filter
+    };
+    CullingController(SidecarService& service, Viewer viewer, QObject* parent = nullptr);
+    ~CullingController() override;
+
+    int revision() const;
+    QVariantMap shown() const;
+    bool advance() const; void setAdvance(bool on);
+    bool progressKnown() const; bool counting() const; int reviewed() const; int total() const;
+
+    // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
+    // ""); and "rating" (-1 to 5) when it is known here. Without it, what the grid's rating role says still holds. No file access.
+    Q_INVOKABLE QVariantMap marksOf(const QString& path) const;
+    // The commands of the block "C2A" in the registry, except next-unreviewed.
+    Q_INVOKABLE bool isMark(const QString& command) const;
+    // Marks these photos. A label that all of them have is taken away. 0: nothing was marked. 1: they are marked. 2: they are, and keyboard
+    // advance goes on from here: it is on, and the mark added something.
+    Q_INVOKABLE int mark(const QString& command, const QStringList& photos);
+    // Marks the photo on the canvas. With `mayAdvance` and keyboard advance on, the next photo opens, unless a step from this photo is
+    // under way already: a second key before the next picture shows corrects the mark and skips nothing.
+    Q_INVOKABLE bool markShown(const QString& command, bool mayAdvance = true);
+    // Looks for the first photo after `from` without stars, pick or rejection. The answer is unreviewedFound() or noneUnreviewed(); it
+    // waits for photos whose marks aren't known yet, and doesn't come when the user moves on first. An empty `from` is the beginning.
+    Q_INVOKABLE void findUnreviewed(const QString& from);
+
+    // For the owner: the viewer's state changed; the folder changed on disk; these sidecars did; the settings were replaced.
+    void follow();
+    void folderChanged();
+    void sidecarsChanged(const QStringList& sidecars);
+    void loadSettings();
+    // Asks this service's reader for the rating of every photo whose keys are read (metadata_keys.hpp).
+    static void installOverlay(const SidecarService& service);
+signals:
+    void marksChanged();
+    void shownChanged();
+    void advanceChanged();
+    void progressChanged();
+    void ratingsStale();                // some rows of the grid need their rating read again
+    // Something was marked: "3 stars", the first photo and how many there are.
+    void marked(const QString& text, const QString& path, int count);
+    void unreviewedFound(const QString& path, const QString& from);
+    void noneUnreviewed(const QString& text);
+    void notice(const QString& text, bool alert);
+private:
+    struct Private;
+    std::unique_ptr<Private> d;
+};
+}

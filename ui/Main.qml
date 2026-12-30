@@ -972,7 +972,7 @@ ApplicationWindow {
         interval: 2400
         running: true
         onTriggered: {
-            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen)
+            if (!app.layoutEditing && !app.gridMode && !app.combinedMode && viewer.fileCount > 0 && !app.modalOpen && !app.chordPending && !topBar.hovered && !bottomHover.hovered && !app.focusWithin(topPanel) && !app.focusWithin(bottomPanel) && !filmstripPanel.keepOpen && !treePanel.keepOpen && !cullingBar.inUse)
                 app.hudVisible = false
             else restart()
         }
@@ -1315,6 +1315,19 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+        CullingBar { // C2A: above whatever else is at the bottom of the photo
+            id: cullingBar
+            readonly property bool detached: app.isDetached("preview")
+            readonly property var clear: app.combinedMode || detached ? app.paneRect("preview") : app.workspace._clear
+            readonly property real right: navigatorPanel.visible ? Math.min(clear.x + clear.width, navigatorPanel.x) : clear.x + clear.width
+            readonly property real bottom: Math.min(clear.y + clear.height, animationBar.visible ? animationBar.y : Infinity, transferHud.visible && !detached ? transferHud.y : Infinity)
+            host: app
+            area: Qt.rect(clear.x, clear.y, Math.max(0, right - clear.x), Math.max(0, bottom - clear.y))
+            allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && app.paneAvailable("preview")
+            pointed: interaction.containsMouse
+            z: 20
+            onNoticeRequested: (text, kind) => deleteFlow.showNotice(text, kind)
         }
         ChangedPhotoNotice {
             id: changedNotice
@@ -2436,7 +2449,7 @@ ApplicationWindow {
         // In the combined view only a renderer failure shows here, over the preview; the status bar carries the rest.
         readonly property var area: app.combinedMode ? app.paneRect("preview") : app.workspace._clear
         x: area.x+(area.width-width)/2
-        y: area.y+area.height-height-Theme.gapLg
+        y: (cullingBar.shown && !cullingBar.detached ? cullingBar.y-Theme.gapSm : area.y+area.height-Theme.gapLg)-height
         width: Math.max(0,Math.min(area.width-2*Theme.gapMd,statusText.implicitWidth+2*Theme.gapLg))
         height: statusText.implicitHeight + 2 * Theme.gapSm + Theme.gapXxs
         radius: Theme.radiusCard
@@ -2497,7 +2510,7 @@ ApplicationWindow {
             Keys.onEscapePressed: viewer.clearReference()
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_F) { fit("shrink"); event.accepted = true }
-                else if (event.key === Qt.Key_1) { actualSize(); event.accepted = true }
+                else if (event.key === Qt.Key_1 && (event.modifiers & Qt.ControlModifier)) { actualSize(); event.accepted = true }
             }
         }
         // A refused GPU texture admission is reported here instead of leaving a blank view; the main window is unaffected.

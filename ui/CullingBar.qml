@@ -1,0 +1,268 @@
+import QtQuick
+import QtQuick.Controls
+import Glancelot
+
+// C2A (META-05): the marks of the photo on the canvas, to see and to click, and what the rating keys do there. In the grid the keys
+// belong to PhotoGrid. The commands arrive here also while the bar is hidden, so it is always instantiated.
+Item {
+    id: bar
+    required property var host
+    required property rect area             // what no panel covers
+    property bool allowed: true             // the window's controls show, and there is a canvas
+    property bool pointed: false            // the pointer is over the photo
+    readonly property var culling: viewer.culling
+    readonly property var marks: culling.shown
+    readonly property bool hasPhoto: marks.path !== undefined && blockedStates.indexOf(host.previewState) < 0
+    readonly property var blockedStates: ["loading-folder", "no-folder", "inaccessible", "empty", "none", "folder", "unsupported"]
+    readonly property int stars: marks.rating > 0 ? marks.rating : 0
+    readonly property bool held: hover.hovered || host.focusWithin(bar)
+    readonly property real room: Math.max(0, area.width - 2 * Theme.gapMd - 2 * Theme.gapSm)
+    readonly property int mostRows: room >= 7 * target + Theme.gapMd ? 3 : 4 // stars and flags beside each other, or not
+    readonly property bool fits: room >= 5 * target && area.height >= mostRows * (target + Theme.gapMd) + 2 * edge
+    // Beside the grid the window's controls never hide, so there the bar comes with the pointer or a key.
+    readonly property bool shown: allowed && hasPhoto && fits
+                                  && (!host.combinedMode || pointed || held || feedbackTimer.running)
+    readonly property bool inUse: shown && held // the window's controls stay
+    readonly property real edge: area.height < 200 * Theme.textScale ? Theme.gapSm : Theme.gapLg
+    readonly property int target: Theme.largeTargets ? Theme.controlHeight : Theme.controlHeight - Theme.gapXs
+    signal noticeRequested(string text, string kind)
+
+    width: Math.min(flow.oneRow, room) + 2 * Theme.gapSm
+    height: flow.implicitHeight + 2 * Theme.gapXs
+    x: area.x + (area.width - width) / 2
+    y: area.y + area.height - height - edge
+
+    function reasonForNone() { return viewer.loading ? qsTr("The photo is still loading. Press the key again when it shows.") : qsTr("Open a photo first.") }
+    function mark(id) {
+        if (!hasPhoto) { noticeRequested(reasonForNone(), "info"); return }
+        if (culling.advance) host.stopSlideshow()
+        culling.markShown(id) // says so itself when it can't
+    }
+    function goToUnreviewed() { host.stopSlideshow(); culling.findUnreviewed(viewer.filePath) }
+
+    Connections {
+        target: viewer
+        function onViewCommand(id) {
+            if (bar.host.gridScope) return
+            if (id === "next-unreviewed") bar.goToUnreviewed()
+            else if (bar.culling.isMark(id)) bar.mark(id)
+        }
+    }
+    Connections {
+        target: bar.culling
+        function onMarked(text, path, count) {
+            surface.Accessible.announce(text)
+            if (bar.host.gridScope) return
+            feedback.path = path
+            feedback.text = text
+            feedbackTimer.restart()
+        }
+        function onUnreviewedFound(path) { if (!bar.host.gridScope) viewer.open(path) }
+        function onNoneUnreviewed(text) { if (!bar.host.gridScope) bar.noticeRequested(text, "info") }
+        function onNotice(text, alert) { bar.noticeRequested(text, alert ? "alert" : "info") }
+    }
+
+    component MarkButton: UiButton {
+        id: button
+        property string command: ""
+        property string glyph: ""
+        property bool solid: false
+        iconOnly: true
+        implicitWidth: bar.target
+        implicitHeight: bar.target
+        cornerRadius: Theme.radiusSmall
+        focusPolicy: Qt.TabFocus // a click leaves the keys with the photo
+        tip: command.length ? bar.host.withShortcut(text, command) : text
+        contentItem: Item {
+            MarkGlyph {
+                anchors.centerIn: parent
+                visible: button.glyph.length > 0
+                name: button.glyph
+                solid: button.solid
+                color: !button.solid ? Theme.muted : button.glyph === "reject" ? Theme.danger : Theme.text
+            }
+        }
+    }
+
+    Rectangle {
+        id: surface
+        objectName: "cullingBar"
+        anchors.fill: parent
+        visible: bar.shown
+        radius: Theme.radiusControl
+        color: Theme.surface
+        border.width: Theme.borderWidth
+        border.color: Theme.border
+        Accessible.role: Accessible.ToolBar
+        Accessible.name: qsTr("Rating and sorting")
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons } // nothing between the buttons pans the photo
+        HoverHandler { id: hover }
+        Flow { // one row, or more in a narrow window and with large controls
+            id: flow
+            readonly property real oneRow: starRow.width + flagRow.width + labelRow.width + stepRow.width + 3 * spacing
+            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: Theme.gapSm; rightMargin: Theme.gapSm; topMargin: Theme.gapXs }
+            spacing: Theme.gapMd
+            Row {
+                id: starRow
+                Accessible.role: Accessible.Grouping
+                Accessible.name: qsTr("Stars")
+                Repeater {
+                    model: 5
+                    delegate: MarkButton {
+                        required property int index
+                        readonly property bool isRating: bar.stars === index + 1
+                        objectName: "cullingStar" + (index + 1)
+                        command: isRating ? "rate-0" : "rate-" + (index + 1) // the star that ends the row takes the stars away again
+                        text: isRating ? qsTr("Remove the stars") : index === 0 ? qsTr("Rate 1 star") : qsTr("Rate %1 stars").arg(index + 1)
+                        glyph: "star"
+                        solid: index < bar.stars
+                        Accessible.checkable: true
+                        Accessible.checked: isRating
+                        onClicked: bar.mark(command)
+                    }
+                }
+            }
+            Row {
+                id: flagRow
+                MarkButton {
+                    objectName: "cullingPick"
+                    selected: bar.marks.picked === true
+                    solid: selected
+                    glyph: "pick"
+                    text: selected ? qsTr("Remove the pick") : qsTr("Mark as pick")
+                    command: selected ? "flag-none" : "flag-pick"
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    onClicked: bar.mark(command)
+                }
+                MarkButton {
+                    objectName: "cullingReject"
+                    selected: bar.marks.rejected === true
+                    solid: selected
+                    glyph: "reject"
+                    text: selected ? qsTr("Remove the rejection") : qsTr("Mark as rejected")
+                    command: selected ? "flag-none" : "flag-reject"
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    onClicked: bar.mark(command)
+                }
+            }
+            Row {
+                id: labelRow
+                Accessible.role: Accessible.Grouping
+                Accessible.name: qsTr("Colour label")
+                Repeater {
+                    model: [{ id: "red", initial: qsTr("R", "initial of Red"), set: qsTr("Add the red label"), unset: qsTr("Remove the red label") },
+                            { id: "yellow", initial: qsTr("Y", "initial of Yellow"), set: qsTr("Add the yellow label"), unset: qsTr("Remove the yellow label") },
+                            { id: "green", initial: qsTr("G", "initial of Green"), set: qsTr("Add the green label"), unset: qsTr("Remove the green label") },
+                            { id: "blue", initial: qsTr("B", "initial of Blue"), set: qsTr("Add the blue label"), unset: qsTr("Remove the blue label") }]
+                    delegate: MarkButton {
+                        id: labelButton
+                        required property var modelData
+                        objectName: "cullingLabel-" + modelData.id
+                        implicitWidth: Math.max(bar.target, ownMark.implicitWidth + 2 * Theme.gapXs)
+                        selected: bar.marks.labelId === modelData.id
+                        text: selected ? modelData.unset : modelData.set
+                        command: "label-" + modelData.id
+                        contentItem: Item {
+                            LabelMark { id: ownMark; anchors.centerIn: parent; labelId: labelButton.modelData.id; initial: labelButton.modelData.initial }
+                        }
+                        Accessible.checkable: true
+                        Accessible.checked: selected
+                        onClicked: bar.mark(command)
+                    }
+                }
+                Item { // a label from another program that has no button here
+                    readonly property bool other: ["", "red", "yellow", "green", "blue"].indexOf(bar.marks.labelId || "") < 0
+                    visible: other
+                    width: otherMark.implicitWidth + 2 * Theme.gapXs; height: bar.target
+                    LabelMark { id: otherMark; objectName: "cullingOtherLabel"; anchors.centerIn: parent; labelId: bar.marks.labelId || ""; initial: bar.marks.labelInitial || "" }
+                    HoverHandler { id: otherHover }
+                    ToolTip.visible: otherHover.hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Label: %1").arg(bar.marks.label || "")
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: qsTr("Label: %1").arg(bar.marks.label || "")
+                }
+            }
+            Row {
+                id: stepRow
+                spacing: Theme.gapXs
+                Label {
+                    objectName: "cullingProgress"
+                    visible: bar.culling.progressKnown && implicitWidth <= bar.room - 2 * bar.target - 2 * parent.spacing
+                    height: bar.target
+                    verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
+                    readonly property string reviewed: bar.culling.reviewed.toLocaleString(Qt.locale(), "f", 0)
+                    readonly property string total: bar.culling.total.toLocaleString(Qt.locale(), "f", 0)
+                    text: (bar.culling.counting ? qsTr("%1 of %2 reviewed so far") : qsTr("%1 of %2 reviewed")).arg(reviewed).arg(total)
+                    color: Theme.muted
+                    font.pixelSize: Theme.textSmall
+                    font.features: { "tnum": 1 }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+                MarkButton {
+                    objectName: "cullingNextUnreviewed"
+                    text: qsTr("Next unreviewed photo")
+                    command: "next-unreviewed"
+                    contentItem: Item { UiIcon { anchors.centerIn: parent; name: bar.host.rtl ? "chevron-left" : "chevron-right" } }
+                    onClicked: bar.goToUnreviewed()
+                }
+                MarkButton {
+                    id: advanceButton
+                    objectName: "cullingAdvanceButton"
+                    readonly property bool on: bar.culling.advance
+                    selected: on
+                    text: on ? qsTr("After a mark: goes to the next photo") : qsTr("After a mark: stays on this photo")
+                    contentItem: Item {
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: -Theme.gapXs
+                            MarkGlyph { anchors.verticalCenter: parent.verticalCenter; size: 12; solid: advanceButton.on; color: solid ? Theme.text : Theme.muted }
+                            UiIcon { anchors.verticalCenter: parent.verticalCenter; name: bar.host.rtl ? "chevron-left" : "chevron-right"; color: advanceButton.on ? Theme.text : Theme.muted }
+                        }
+                    }
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.checkable: true
+                    Accessible.checked: on
+                    Accessible.name: qsTr("Go to the next photo after a mark")
+                    onClicked: bar.culling.advance = !bar.culling.advance
+                }
+            }
+        }
+    }
+    // What a key did, where the bar doesn't say it: the bar is hidden, or it shows the next photo already.
+    Rectangle {
+        id: feedback
+        objectName: "cullingFeedback"
+        property string text: ""
+        property string path: ""
+        readonly property bool elsewhere: bar.host.pathKey(bar.marks.path || "") !== bar.host.pathKey(path)
+        readonly property bool wanted: feedbackTimer.running && !bar.host.gridScope && (!bar.shown || elsewhere)
+        width: Math.min(feedbackText.implicitWidth + 2 * Theme.gapMd, bar.area.width - 2 * Theme.gapMd)
+        height: feedbackText.implicitHeight + 2 * Theme.gapXs
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: bar.shown ? -height - Theme.gapSm : bar.height - height
+        visible: opacity > 0
+        opacity: wanted ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.durationFast } }
+        radius: Theme.radiusControl
+        color: Theme.surface
+        border.width: Theme.borderWidth
+        border.color: Theme.border
+        Accessible.ignored: true // it is announced
+        Label {
+            id: feedbackText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 2 * Theme.gapMd)
+            textFormat: Text.PlainText
+            elide: Text.ElideMiddle
+            text: feedback.elsewhere ? bar.host.fillText(qsTr("%1: %2"), [bar.host.leafName(feedback.path), feedback.text]) : feedback.text
+            color: Theme.text
+            font.pixelSize: Theme.textSmall
+        }
+        Timer { id: feedbackTimer; objectName: "cullingFeedbackTimer"; interval: 1200 }
+    }
+}

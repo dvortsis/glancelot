@@ -1,0 +1,423 @@
+// C2A: which photo a mark goes to, what shows meanwhile, and what comes next (META-05). The real sidecar service, journal and decoder,
+// on generated files inside a QTemporaryDir; the viewer is a stand-in that shows a picture only when the test says so.
+#include <QtTest>
+#include <QTemporaryDir>
+#include <algorithm>
+#include <atomic>
+#include <map>
+#include "operation_journal_internal.hpp"   // first: it sets NOMINMAX before windows.h
+#include "binding_validation.hpp"
+#include "copy_safety.hpp"
+#include "copy_safety_test_support.hpp"
+#include "culling_controller.hpp"
+#include "directory_scan.hpp"
+#include "glancelot/settings_file.hpp"
+#include "meta_roles_test_support.hpp"
+#include "mutation_journal.hpp"
+#include "sidecar_service.hpp"
+
+using namespace glancelot;
+using copy_safety::FaultPoint;
+using cstest::writeBytes;
+using journal::detail::Point;
+
+namespace {
+constexpr int kWait = 30000;
+
+QByteArray contentOf(const QString& path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); }
+QByteArray sample(const char* name) { return contentOf(QStringLiteral(GLANCELOT_XMP_SAMPLES "/%1-handwritten.xmp").arg(QLatin1String(name))); }
+QByteArray photoBytes(int rating = -100) {
+    Exif exif;
+    exif.rating = rating;
+    return jpeg(QSize(9, 9), exifSegment(exif));
+}
+
+// Photos in one folder, a journal beside it, and a viewer that steps at once and shows the picture later, as the real one does.
+struct Rig {
+    QTemporaryDir temp;
+    std::shared_ptr<OperationJournal> journal;
+    std::map<QString, QByteArray> photos;    // what may never change
+    std::vector<std::filesystem::path> files;
+    QString shown, current;
+    QString filter;                          // the names that pass contain it
+    int steps{};
+    std::unique_ptr<SidecarService> service;
+    std::unique_ptr<CullingController> culling;
+    QStringList notices, found, none;
+
+    Rig() {
+        QDir().mkpath(media());
+        QDir().mkpath(temp.filePath("config"));
+        qputenv("GLANCELOT_CONFIG_DIR", temp.filePath("config").toUtf8());
+        MetadataKeyCache::instance().clear();
+    }
+    ~Rig() {
+        culling.reset();
+        service.reset();
+        mutation_journal::install(nullptr);
+        journal::detail::setHookForTesting({});
+        copy_safety::setFaultHookForTesting({});
+        setRatingOverlay({});
+        qunsetenv("GLANCELOT_CONFIG_DIR");
+    }
+    QString media() const { return temp.filePath("photos"); }
+    QString journalDir() const { return temp.filePath("profile/journal"); }
+    QString file(const QString& name) const { return media() + "/" + name; }
+    QString photo(const QString& name, const QByteArray& bytes = photoBytes()) {
+        photos[name] = bytes;
+        if (!writeBytes(file(name), bytes)) QTest::qFail(qPrintable("can't create " + name), __FILE__, __LINE__);
+        files.push_back(directory_scan::nativePath(file(name)));
+        return file(name);
+    }
+    void install() {
+        journal = OperationJournal::open(journalDir(), nullptr);
+        mutation_journal::install(mutation_journal::adapt(journal, journalDir()));
+    }
+    void start() {
+        service = std::make_unique<SidecarService>(nullptr, sidecar::Options{QStringLiteral(GLANCELOT_DECODER_PATH), 60000, 60000, 0, 30000, 60000});
+        culling = std::make_unique<CullingController>(*service, CullingController::Viewer{
+            [this] { return shown; }, [this] { return current; }, [] { return true; }, [this] { step(); }, [this] { return media(); },
+            [this]() -> const std::vector<std::filesystem::path>& { return files; }, [this](const QString& name) { return name.contains(filter); }});
+        QObject::connect(culling.get(), &CullingController::notice, culling.get(), [this](const QString& text, bool) { notices << text; });
+        QObject::connect(culling.get(), &CullingController::unreviewedFound, culling.get(), [this](const QString& path) { found << path.section('/', -1); });
+        QObject::connect(culling.get(), &CullingController::noneUnreviewed, culling.get(), [this](const QString& text) { none << text; });
+    }
+    void step() {
+        ++steps;
+        for (std::size_t i = 0; i + 1 < files.size(); ++i)
+            if (directory_scan::keyFor(directory_scan::displayPath(files[i])) == directory_scan::keyFor(current)) {
+                current = QDir::fromNativeSeparators(directory_scan::displayPath(files[i + 1]));
+                break;
+            }
+        culling->follow();
+    }
+    void open(const QString& path) { shown = current = path; culling->follow(); }
+    void pictureArrives() { shown = current; culling->follow(); }
+    int rating(const QString& path) const { return culling->marksOf(path).value("rating", -100).toInt(); }
+    // What the file says, read past the controller.
+    std::optional<std::int8_t> written(const QString& path) const {
+        const auto marks = service->reader()({path}, {});
+        return marks.size() == 1 && marks.front().known ? marks.front().rating() : std::nullopt;
+    }
+    bool idle(const QStringList& paths) const {
+        return std::none_of(paths.begin(), paths.end(), [this](const QString& path) { return service->pendingEdit(path).has_value(); });
+    }
+    bool photosAreUntouched() const {
+        return std::all_of(photos.begin(), photos.end(), [&](const auto& p) { return contentOf(file(p.first)) == p.second; });
+    }
+};
+}
+
+class CullingControllerTests : public QObject {
+    Q_OBJECT
+private slots:
+    void aMarkShowsAtOnceAndIsWritten() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.jpg");
+        rig.start();
+        rig.open(photo);
+        QSignalSpy marked(rig.culling.get(), &CullingController::marked);
+        QVERIFY(rig.culling->markShown("rate-4"));
+        QCOMPARE(rig.rating(photo), 4);                                  // before any event ran
+        QCOMPARE(rig.culling->shown().value("rating").toInt(), 4);
+        QCOMPARE(marked.size(), 1);
+        QCOMPARE(marked.at(0).at(0).toString(), QString("4 stars"));
+        QCOMPARE(marked.at(0).at(1).toString(), photo);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({photo}), kWait);
+        QCOMPARE(rig.rating(photo), 4);                                  // and it stays when the write is through
+        QCOMPARE(rig.written(photo), std::optional<std::int8_t>(4));
+        QCOMPARE(rig.journal->list(10).size(), 1u);
+        QVERIFY(rig.culling->markShown("rate-0"));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({photo}), kWait);
+        QCOMPARE(rig.rating(photo), 0);
+        QVERIFY(!rig.culling->markShown("open"));                        // not one of its commands
+        QVERIFY(rig.notices.isEmpty());
+        QVERIFY(rig.photosAreUntouched());
+    }
+    // Each key belongs to the photo whose picture was there, and a second one before the next picture corrects it.
+    void quickKeysMarkThePhotoThatWasShown() {
+        Rig rig;
+        rig.install();
+        QStringList photos;
+        for (int i = 0; i < 20; ++i) photos << rig.photo(QStringLiteral("p%1.jpg").arg(i, 2, 10, QLatin1Char('0')));
+        rig.start();
+        rig.culling->setAdvance(true);
+        rig.open(photos.front());
+        for (int i = 0; i < 20; ++i) {
+            QCOMPARE(rig.shown, photos[i]);
+            QVERIFY(rig.culling->markShown("rate-1"));                   // a slip
+            QVERIFY(rig.culling->markShown(QStringLiteral("rate-%1").arg(1 + i % 5)));
+            if (i < 19) QCOMPARE(rig.steps, i + 1);                      // one step for the two keys; the last photo has no next
+            rig.pictureArrives();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle(photos), kWait);
+        for (int i = 0; i < 20; ++i) {
+            QCOMPARE(rig.rating(photos[i]), 1 + i % 5);
+            QCOMPARE(rig.written(photos[i]), std::optional<std::int8_t>(std::int8_t(1 + i % 5)));
+        }
+        QVERIFY(rig.photosAreUntouched());
+    }
+    void whatAdvances() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("a.jpg");
+        rig.photo("b.jpg");
+        rig.start();
+        QVERIFY(!rig.culling->advance());                                // the user turns it on
+        rig.open(photo);
+        QVERIFY(rig.culling->markShown("rate-3"));
+        QCOMPARE(rig.steps, 0);
+        rig.culling->setAdvance(true);
+        for (const char* removes : {"rate-0", "flag-none"}) { QVERIFY(rig.culling->markShown(removes)); QCOMPARE(rig.steps, 0); }
+        QVERIFY(rig.culling->markShown("flag-pick", false));             // the grid moves its own cursor
+        QCOMPARE(rig.steps, 0);
+        QVERIFY(rig.culling->markShown("flag-reject"));
+        QCOMPARE(rig.steps, 1);
+        rig.shown.clear();                                               // nothing to see: the key has no photo
+        rig.culling->follow();
+        QVERIFY(!rig.culling->markShown("rate-5"));
+        QCOMPARE(rig.steps, 1);
+    }
+    void theSettingIsKept() {
+        Rig rig;
+        rig.start();
+        rig.culling->setAdvance(true);
+        QTRY_VERIFY_WITH_TIMEOUT([] { QJsonObject o; return readSettings(o).ok() && o.value("cullingAdvance").toBool(); }(), kWait);
+        rig.culling.reset();
+        rig.start();
+        QVERIFY(rig.culling->advance());
+    }
+    void aLabelTogglesForAll() {
+        Rig rig;
+        rig.install();
+        const QString a = rig.photo("a.jpg"), b = rig.photo("b.jpg");
+        rig.start();
+        rig.open(a);
+        const auto label = [&](const QString& path) { return rig.culling->marksOf(path).value("labelId").toString(); };
+        QVERIFY(rig.culling->mark("label-green", {a}));
+        QCOMPARE(label(a), QString("green"));
+        QVERIFY(rig.culling->mark("label-green", {a, b}));               // one of them hasn't got it
+        QCOMPARE(label(a), QString("green"));
+        QCOMPARE(label(b), QString("green"));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({a, b}), kWait);
+        QCOMPARE(label(b), QString("green"));
+        QVERIFY(rig.culling->mark("label-green", {a, b}));
+        QCOMPARE(label(a), QString());
+        QCOMPARE(label(b), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({a, b}), kWait);
+        QCOMPARE(label(b), QString());
+        QVERIFY(rig.culling->mark("label-red", {a}));
+        QVERIFY(rig.culling->mark("label-blue", {a}));                   // another one replaces it
+        QCOMPARE(label(a), QString("blue"));
+    }
+    // The old mark comes back, and the notice names the file.
+    void aFailedMarkIsTakenBack_data() {
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<QString>("says");
+        QTest::addColumn<int>("rating");      // what shows afterwards
+        QTest::newRow("no journal") << "no journal" << "can't record this change" << 4;
+        QTest::newRow("changed meanwhile") << "changed" << "Another program changed the sidecar file" << 1;
+        QTest::newRow("refused by the drive") << "failed" << "The drive refused it" << 4;
+        QTest::newRow("sidecar is write-protected") << "read-only" << "The sidecar file is write-protected" << 4;
+        QTest::newRow("photo gone") << "gone" << "isn't there any more" << 4;
+    }
+    void aFailedMarkIsTakenBack() {
+        QFETCH(QString, what); QFETCH(QString, says); QFETCH(int, rating);
+        std::atomic_bool right{true};
+        Rig rig;
+        if (what != "no journal") rig.install();
+        const QString photo = rig.photo("IMG.jpg"), sidecar = rig.file("IMG.xmp");
+        QVERIFY(writeBytes(sidecar, sample("lightroom-attributes")));    // four stars
+        rig.start();
+        rig.open(photo);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);
+        if (what == "changed") {
+            const QByteArray theirs = sample("lightroom-attributes").replace("xmp:Rating=\"4\"", "xmp:Rating=\"1\"") + "\n";
+            journal::detail::setHookForTesting([&right, theirs, sidecar](Point point, const QString&) { if (point == Point::IntentsDurable) right = writeBytes(sidecar, theirs); return false; });
+        }
+        if (what == "failed") copy_safety::setFaultHookForTesting([](FaultPoint point, const QString&, qint64) { return point == FaultPoint::Replace; });
+        if (what == "read-only") {
+            QVERIFY(QFile::setPermissions(sidecar, QFile::ReadOwner | QFile::ReadUser));
+            if (QFileInfo(sidecar).isWritable()) QSKIP("this account can write a read-only file");
+        }
+        if (what == "gone") QVERIFY(QFile::remove(photo));
+        QVERIFY(rig.culling->markShown("rate-2"));
+        QCOMPARE(rig.rating(photo), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.notices.size(), 1, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), rating, kWait);
+        QVERIFY(right);
+        QVERIFY2(rig.notices[0].contains("IMG.jpg") && rig.notices[0].contains(says), qPrintable(rig.notices[0]));
+        if (what == "read-only") QVERIFY(QFile::setPermissions(sidecar, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadUser | QFile::WriteUser));
+        if (what != "gone") QVERIFY(rig.photosAreUntouched());
+    }
+    void manyFailuresAreOneNotice() {
+        Rig rig;                                                         // without a journal
+        QStringList photos;
+        for (const char* name : {"a.jpg", "b.jpg", "c.jpg"}) photos << rig.photo(name);
+        rig.start();
+        rig.open(photos[0]);
+        QVERIFY(rig.culling->mark("flag-pick", photos));
+        QVERIFY(rig.culling->marksOf(photos[2]).value("picked").toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(rig.notices.size(), 1, kWait);
+        QVERIFY2(rig.notices[0].contains("a.jpg and 2 other photos"), qPrintable(rig.notices[0]));
+        for (const QString& photo : photos) QVERIFY(!rig.culling->marksOf(photo).value("picked").toBool());
+    }
+    // RAW and JPEG with one sidecar: marking one marks both, and the grid is told to read the other's rating again.
+    void photosWithOneSidecarShareTheMark() {
+        Rig rig;
+        rig.install();
+        const QString jpg = rig.photo("IMG.jpg"), raw = rig.photo("IMG.CR2", "not really a photo");
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
+        rig.start();
+        QSignalSpy stale(rig.culling.get(), &CullingController::ratingsStale);
+        rig.open(raw);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.culling->total(), 2, kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(jpg), 4, kWait);
+        MetaKeys old;
+        old.state = MetaState::Ready;
+        MetadataKeyCache::instance().store(directory_scan::keyFor(jpg), 1, 1, old);
+        QVERIFY(rig.culling->markShown("rate-2"));
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(jpg), 2, kWait);
+        QVERIFY(!stale.isEmpty());
+        QVERIFY(!MetadataKeyCache::instance().find(directory_scan::keyFor(jpg), 1, 1).has_value());
+    }
+    // Another program rates a photo while it is open here.
+    void aSidecarChangedOutsideIsReadAgain() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.jpg"), sidecar = rig.file("IMG.xmp");
+        const QString other = rig.photo("other.jpg");
+        rig.start();
+        rig.open(photo);
+        QVERIFY(rig.culling->mark("flag-pick", {other}));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({other}) && rig.culling->progressKnown() && !rig.culling->counting(), kWait); // all has been read
+        QVERIFY(writeBytes(sidecar, sample("lightroom-attributes")));
+        QSignalSpy stale(rig.culling.get(), &CullingController::ratingsStale);
+        rig.culling->sidecarsChanged({sidecar});
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);
+        QCOMPARE(stale.size(), 1);
+    }
+    // Reviewed: stars, a pick or a rejection, in the sidecar or inside the photo. A label isn't enough, and neither are zero stars.
+    void theNextUnreviewed() {
+        Rig rig;
+        rig.install();
+        const QString first = rig.photo("a.jpg");
+        rig.photo("b-stars-inside.jpg", photoBytes(3));
+        rig.photo("c-stars.jpg");
+        QVERIFY(writeBytes(rig.file("c-stars.xmp"), sample("lightroom-attributes")));
+        rig.photo("d-rejected.jpg");
+        QVERIFY(writeBytes(rig.file("d-rejected.xmp"), sample("darktable-list")));
+        const QString plain = rig.photo("e.jpg");
+        const QString zero = rig.photo("f-zero.jpg", photoBytes(0));
+        rig.photo("g-stars-inside.jpg", photoBytes(5));
+        rig.start();
+        rig.open(first);
+        rig.culling->findUnreviewed(first);                              // nothing has been read yet
+        QTRY_COMPARE_WITH_TIMEOUT(rig.found, QStringList{"e.jpg"}, kWait);
+        rig.open(plain);
+        QVERIFY(rig.culling->mark("label-red", {zero}));
+        rig.culling->findUnreviewed(plain);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.found, (QStringList{"e.jpg", "f-zero.jpg"}), kWait);
+        rig.open(zero);
+        rig.culling->findUnreviewed(zero);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.none.size(), 1, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->counting(), kWait);
+        rig.culling->findUnreviewed(zero);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.none.size(), 2, kWait);
+        QVERIFY2(rig.none[1].contains("before it: 2"), qPrintable(rig.none[1]));
+        rig.filter = "z";                                                // the photos that the name filter hides don't count
+        rig.culling->findUnreviewed(zero);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.none.size(), 3, kWait);
+        QVERIFY2(!rig.none[2].contains("before it"), qPrintable(rig.none[2]));
+        rig.filter.clear();
+        for (const QString& photo : {first, plain, zero}) QVERIFY(rig.culling->mark("flag-pick", {photo}));
+        rig.culling->findUnreviewed({});
+        QTRY_COMPARE_WITH_TIMEOUT(rig.none.size(), 4, kWait);
+        QVERIFY2(rig.none[3].contains("Every photo"), qPrintable(rig.none[3]));
+        QCOMPARE(rig.found.size(), 2);
+    }
+    // The user moves on: a late answer mustn't pull the canvas away.
+    void movingOnEndsTheSearch() {
+        ReadGate gate(false);                                            // no header is read, so nothing is known for certain
+        Rig rig;
+        rig.install();
+        const QString a = rig.photo("a.jpg"), b = rig.photo("b.jpg");
+        rig.photo("c.jpg");
+        rig.start();
+        rig.open(a);
+        rig.culling->findUnreviewed(a);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.notices.contains("Looking for the next unreviewed photo…"), kWait);
+        QVERIFY(rig.found.isEmpty());
+        rig.open(b);
+        gate.open();
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->counting(), kWait);
+        QVERIFY(rig.found.isEmpty());
+        QVERIFY(rig.none.isEmpty());
+    }
+    void progress() {
+        Rig rig;
+        rig.install();
+        const QString a = rig.photo("a.jpg");
+        const QString b = rig.photo("b.jpg", photoBytes(2));
+        rig.photo("c.jpg");
+        rig.start();
+        rig.open(a);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.culling->total(), 3, kWait);
+        QVERIFY(!rig.culling->progressKnown());                          // nobody is culling: no header is read for a count
+        QVERIFY(rig.culling->markShown("flag-reject"));
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->progressKnown() && !rig.culling->counting(), kWait);
+        QCOMPARE(rig.culling->reviewed(), 2);
+        QVERIFY(rig.culling->markShown("flag-none"));
+        QCOMPARE(rig.culling->reviewed(), 1);
+        QVERIFY(rig.culling->mark("rate-0", {b}));                       // over the stars inside the photo
+        QCOMPARE(rig.culling->reviewed(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({a, b}), kWait);
+        QCOMPARE(rig.culling->reviewed(), 0);
+        QVERIFY(rig.photosAreUntouched());
+    }
+    // A rejection inside the photo doesn't outlast a pick here.
+    void aPickEndsARejectionInsideThePhoto() {
+        Rig rig;
+        rig.install();
+        const QByteArray packet = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                                  "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"-1\"/></rdf:RDF></x:xmpmeta>";
+        const QString photo = rig.photo("IMG.jpg", jpeg(QSize(9, 9), xmpSegment(packet)));
+        rig.start();
+        rig.open(photo);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.culling->marksOf(photo).value("rejected").toBool(), kWait);
+        QVERIFY(rig.culling->markShown("flag-pick"));
+        QVERIFY(!rig.culling->marksOf(photo).value("rejected").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({photo}), kWait);
+        QVERIFY(rig.culling->marksOf(photo).value("picked").toBool());
+        QCOMPARE(rig.rating(photo), 0);
+        QCOMPARE(rig.written(photo), std::optional<std::int8_t>(0));     // so the grid's rating role agrees
+    }
+
+    // ---- keys
+    void theDefaultKeysDontCollide() {
+        QJsonObject defaults;
+        for (const auto& command : commandRegistry()) defaults[QString::fromStdString(command.id)] = QString::fromStdString(command.defaultBinding);
+        QVERIFY(bindings::usableBindings(defaults));
+        QCOMPARE(defaults.value("actual").toString(), QString("Ctrl+1"));
+        QCOMPARE(defaults.value("rate-1").toString(), QString("1"));
+    }
+    void aSavedOldDefaultGivesTheKeyBack_data() {
+        QTest::addColumn<QJsonObject>("saved"); QTest::addColumn<QString>("star"); QTest::addColumn<QString>("actual");
+        QTest::newRow("defaults restored by an older version") << QJsonObject{{"actual", "1"}, {"fit", "F"}} << "1" << "Ctrl+1";
+        QTest::newRow("the user's own choice since") << QJsonObject{{"actual", "1"}, {"rate-1", ""}} << "" << "1";
+        QTest::newRow("another key for actual size") << QJsonObject{{"actual", "A"}} << "1" << "A";
+        QTest::newRow("the user's key wins over a new command") << QJsonObject{{"fit", "X"}} << "1" << "Ctrl+1";
+    }
+    void aSavedOldDefaultGivesTheKeyBack() {
+        QFETCH(QJsonObject, saved); QFETCH(QString, star); QFETCH(QString, actual);
+        const auto resolved = resolveCommandBindings(saved);
+        QVERIFY(resolved.valid);
+        QCOMPARE(resolved.effective.value("rate-1").toString(), star);
+        QCOMPARE(resolved.effective.value("actual").toString(), actual);
+        if (saved.contains("fit") && saved.value("fit").toString() == "X") QCOMPARE(resolved.effective.value("flag-reject").toString(), QString());
+    }
+};
+
+QTEST_GUILESS_MAIN(CullingControllerTests)
+#include "culling_controller_tests.moc"

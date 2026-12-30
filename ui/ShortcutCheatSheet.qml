@@ -73,6 +73,26 @@ UiDialog {
             ]
         },
         {
+            name: "Rating & Sorting", // C2A
+            icon: "star",
+            items: [
+                { id: "rate-1" },
+                { id: "rate-2" },
+                { id: "rate-3" },
+                { id: "rate-4" },
+                { id: "rate-5" },
+                { id: "rate-0" },
+                { id: "flag-pick" },
+                { id: "flag-reject" },
+                { id: "flag-none" },
+                { id: "label-red" },
+                { id: "label-yellow" },
+                { id: "label-green" },
+                { id: "label-blue" },
+                { id: "next-unreviewed" }
+            ]
+        },
+        {
             name: "Panes & Workspaces",
             icon: "split",
             items: [
