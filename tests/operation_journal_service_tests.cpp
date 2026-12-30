@@ -2386,7 +2386,19 @@ private slots:
         QCOMPARE(outcomes.value("a.jpg").outcome, Outcome::Done);
         QCOMPARE(outcomes.value("b.jpg").outcome, Outcome::Failed);
         QCOMPARE(outcomes.value("c.jpg").outcome, Outcome::Cancelled);
-        QVERIFY2(outcomes.value("c.jpg").message.startsWith("CannotConfirm: "), qPrintable(outcomes.value("c.jpg").message));
+        QVERIFY2(outcomes.value("c.jpg").message.startsWith(error ? "FolderNotSaved: " : "CannotConfirm: "), qPrintable(outcomes.value("c.jpg").message));
+        if (!error) return;
+
+        // The rest, into the same folder. Nothing in it is tried, and the folder still says why.
+        t.errors.clear();
+        QSignalSpy done(&t.service, &CopyMoveService::batchFinished);
+        t.service.enqueueTransfer({album}, t.to, CopyMoveService::TransferMode::Move, CopyMoveService::CollisionPolicy::Overwrite);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+        QVERIFY2(t.errors.value("album").startsWith("Incomplete: FolderNotSaved: "), qPrintable(t.errors.value("album")));
+        for (const char* name : {"b.jpg", "c.jpg"}) QVERIFY2(t.errors.value(name).startsWith("FolderNotSaved: "), qPrintable(t.errors.value(name)));
+        QCOMPARE(begun.size(), 2);
+        QCOMPARE(entriesIn(t.to + "/album"), QStringList{"a.jpg"});
+        QCOMPARE(entriesIn(album), (QStringList{"b.jpg", "c.jpg"}));
     }
     // ---- review of PR 126: what the drive has to confirm before an original goes ----
     void aMoveNeedsItsNameConfirmed() {
