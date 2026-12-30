@@ -673,7 +673,7 @@ private slots:
         QCOMPARE(flow->property("transferredCount").toInt(), 2);
         QVERIFY(!dialogOpen(h, "transferResults"));
     }
-    // Beside the list of what failed, the notice would be covered and then gone. So the list says it, and it stays until the list is closed.
+    // The list of results keeps the notice visible.
     void whatCannotBeConfirmedIsSaidInTheResults() {
         Scene scene;
         const QStringList paths{scene.touch("a.bin"), scene.touch("b.bin")};

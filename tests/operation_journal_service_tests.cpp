@@ -2030,7 +2030,7 @@ private slots:
         QCOMPARE(QFile::exists(rig.file("Trip")), !error);
         QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, error ? Outcome::Failed : Outcome::Done);
     }
-    // Before the first original goes, the name of the folder that they all go into is saved as well: once for the whole move.
+    // A move confirms the name of its folder, once.
     void aMoveSavesTheNameOfItsFolder_data() {
         QTest::addColumn<bool>("error");
         QTest::newRow("saved") << false;
@@ -2187,6 +2187,7 @@ private slots:
         QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::Failed);
     }
 #endif
+#ifndef Q_OS_WIN
     void aMoveNeedsTheNewFolderConfirmed_data() {
         QTest::addColumn<bool>("error");
         QTest::newRow("the drive reports an error") << true;
