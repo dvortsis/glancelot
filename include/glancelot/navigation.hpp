@@ -134,7 +134,7 @@ private:
     std::optional<std::filesystem::path> enterFolder(int direction, bool sortedLanding);
     void take(std::shared_ptr<const FolderOrder> order, int row);
     int place(const std::filesystem::path& file, const FileMeta& meta) const;
-    bool takeWith(const std::shared_ptr<const FolderOrder>& order, const std::filesystem::path& file);
+    bool takeWith(const std::shared_ptr<const FolderOrder>& order, const std::filesystem::path& file, bool wasOpened = false);
     void amend(std::vector<int> gone, const std::optional<std::pair<std::filesystem::path, FileMeta>>& added = {});
     NavigationSnapshot state_;     // its files are those of order_
     SortSpec sort_;

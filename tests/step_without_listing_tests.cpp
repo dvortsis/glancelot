@@ -24,26 +24,38 @@
 #include "meta_roles_test_support.hpp"
 #ifdef Q_OS_LINUX
 #include <cerrno>
+#include <cstring>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <sys/stat.h>
 // Reading the folder with this number breaks off after a few entries, as on a drive whose connection drops.
 static std::atomic<unsigned long long> brokenFolder{0};
 static std::atomic_int entriesLeft{0};
-static bool breaksOff(DIR* dir) {
+static std::atomic<const char*> leftOut{nullptr}; // the name of a photo that it doesn't reach, wherever the file system has it
+static std::atomic<const char*> unanswered{nullptr}; // the path of a file that can't be looked at any more once the reading broke off
+static bool isLeftOut(const char* name) { const char* const wanted = leftOut; return wanted && !std::strcmp(name, wanted); }
+template <class Entry> static Entry* nextEntry(DIR* dir, Entry* (*next)(DIR*)) {
     const auto wanted = brokenFolder.load();
     struct stat info {};
-    return wanted && ::fstat(::dirfd(dir), &info) == 0 && static_cast<unsigned long long>(info.st_ino) == wanted && --entriesLeft < 0;
+    if (!wanted || ::fstat(::dirfd(dir), &info) != 0 || static_cast<unsigned long long>(info.st_ino) != wanted) return next(dir);
+    Entry* entry = nullptr;
+    if (--entriesLeft >= 0) do entry = next(dir); while (entry && isLeftOut(entry->d_name));
+    if (!entry) { entriesLeft = -1; errno = EIO; }
+    return entry;
 }
 extern "C" __attribute__((visibility("default"))) struct dirent* readdir(DIR* dir) {
     static const auto next = reinterpret_cast<struct dirent* (*)(DIR*)>(::dlsym(RTLD_NEXT, "readdir"));
-    if (breaksOff(dir)) { errno = EIO; return nullptr; }
-    return next(dir);
+    return nextEntry(dir, next);
 }
 extern "C" __attribute__((visibility("default"))) struct dirent64* readdir64(DIR* dir) {
     static const auto next = reinterpret_cast<struct dirent64* (*)(DIR*)>(::dlsym(RTLD_NEXT, "readdir64"));
-    if (breaksOff(dir)) { errno = EIO; return nullptr; }
-    return next(dir);
+    return nextEntry(dir, next);
+}
+extern "C" __attribute__((visibility("default"))) int lstat(const char* path, struct stat* info) noexcept {
+    static const auto next = reinterpret_cast<int (*)(const char*, struct stat*)>(::dlsym(RTLD_NEXT, "lstat"));
+    const char* const wanted = unanswered;
+    if (wanted && brokenFolder && entriesLeft < 0 && !std::strcmp(path, wanted)) { errno = EIO; return -1; }
+    return next(path, info);
 }
 #endif
 
@@ -125,6 +137,12 @@ struct Folder {
     fs::path native(int i) const { return fs_watch::native(path(i)).make_preferred(); }
     fs::path root() const { return fs_watch::native(dir.path()).make_preferred(); }
 };
+// Gives the folder a time of change that no earlier listing has seen, however coarse the file system's clock is.
+[[maybe_unused]] void changeLater(const Folder& folder) {
+    std::error_code error; const auto time = fs::last_write_time(folder.root(), error);
+    if (!error) fs::last_write_time(folder.root(), time + std::chrono::seconds(10), error);
+    if (error) qFatal("cannot set the folder's time");
+}
 bool settled(const ViewerController& viewer) { return !viewer.navigating() && viewer.fileCount() > 0; }
 QString shown(const ViewerController& viewer) { return QFileInfo(viewer.filePath()).fileName(); }
 // Where the viewer is, in its own words: the photo, its number, and how many there are.
@@ -626,6 +644,46 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(20, 5, 40), kWait); // 0, 5, 10, 15 and 20 are the smallest
 #endif
     }
+    // A step finds the folder broken during the long pause after a listing that succeeded. The rest doesn't wait for that pause.
+    void aBrokenFolderDoesNotWaitForTheLongPause() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        Folder folder(40); Hooks hooks(Hooks::Silent); hooks.orderRestMs = 600000; ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.open(folder.path(39)); SETTLE(viewer); QCOMPARE(where(viewer), at(39, 40, 40));
+        QVERIFY(write(folder.path(40)));
+        viewer.reconcileRemovedPaths({folder.dir.filePath("other.jpg")}); // has the folder listed, and the pause begins
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.fileCount(), 41, kWait); SETTLE(viewer);
+        STEP(viewer, 1); QCOMPARE(where(viewer), at(40, 41, 41));
+        QVERIFY(write(folder.path(41))); changeLater(folder);
+        struct stat info {}; QCOMPARE(::stat(folder.root().c_str(), &info), 0);
+        entriesLeft = 0; brokenFolder = static_cast<unsigned long long>(info.st_ino);
+        const auto whole = qScopeGuard([] { brokenFolder = 0; });
+        STEP(viewer, 1); QCOMPARE(where(viewer), at(40, 1, 1)); // the step has listed the folder, in vain
+        brokenFolder = 0;
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(40, 41, 42), kWait);
+#endif
+    }
+    // The same while a listing runs that began before the step. It succeeds, but it is older than what the step has found.
+    void aBrokenFolderDoesNotWaitAfterAnOlderListing() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        Folder folder(5); SlowKeys keys; Hooks hooks(Hooks::Silent); hooks.orderRestMs = 600000; ViewerController viewer;
+        viewer.setBoundaryMode("stop"); viewer.setSortKey("captured"); viewer.open(folder.path(0)); SETTLE(viewer);
+        QCOMPARE(where(viewer), at(0, 5, 5));
+        keys.state->open = false; const auto open = qScopeGuard([state = keys.state] { state->open = true; });
+        viewer.reconcileRemovedPaths({folder.dir.filePath("other.jpg")}); // has the folder listed
+        QTRY_COMPARE_WITH_TIMEOUT(keys.state->waiting.load(), 1, kWait);  // it has read the names
+        QVERIFY(write(folder.path(5))); changeLater(folder);
+        struct stat info {}; QCOMPARE(::stat(folder.root().c_str(), &info), 0);
+        entriesLeft = 0; brokenFolder = static_cast<unsigned long long>(info.st_ino);
+        const auto whole = qScopeGuard([] { brokenFolder = 0; });
+        STEP(viewer, 1); QCOMPARE(where(viewer), at(0, 1, 1));
+        brokenFolder = 0; keys.state->open = true;
+        QTRY_COMPARE_WITH_TIMEOUT(where(viewer), at(0, 6, 6), kWait);
+#endif
+    }
     // A step sees a change while a listing from before it runs, and that listing brings the same photos as before.
     void aChangeDuringAListingNeedsNoFurtherStep() {
         Folder folder(5); SlowKeys keys; Hooks hooks(Hooks::Silent); ViewerController viewer;
@@ -778,6 +836,82 @@ private slots:
         auto back = nav;
         QCOMPARE(nav.stepKnown(1), std::optional(folder.native(3))); QCOMPARE(nav.snapshot().row, 2);
         QCOMPARE(back.stepKnown(-1), std::optional(folder.native(1))); QCOMPARE(back.snapshot().row, 1);
+    }
+    // A listing returns the other photos, but not the one on screen. That one stays where it was, in every order.
+    void aBrokenListingLeavesThePhotoAtItsPlace_data() {
+        QTest::addColumn<int>("key"); QTest::addColumn<bool>("descending");
+        const std::pair<const char*, SortKey> keys[] = {{"date taken", SortKey::Captured}, {"dimensions", SortKey::Dimensions}, {"size", SortKey::Size}, {"name", SortKey::Name}};
+        for (const auto& [text, key] : keys)
+            for (const bool descending : {false, true}) QTest::addRow("%s%s", text, descending ? ", reversed" : "") << int(key) << descending;
+    }
+    void aBrokenListingLeavesThePhotoAtItsPlace() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        QFETCH(int, key); QFETCH(bool, descending);
+        SortSpec order; order.key = SortKey(key); order.descending = descending;
+        SortSpec reversed = order; reversed.descending = !descending;
+        // Every key is the photo's number, so all four orders are the same: 1 to 10, or 10 to 1.
+        setDefaultSortKeyReader([](const std::vector<fs::path>& files, std::vector<FileMeta>& meta, std::stop_token) {
+            for (std::size_t i = 0; i < files.size(); ++i) {
+                const int number = std::atoi(files[i].filename().c_str() + 1);
+                meta[i].captured = number; meta[i].pixelWidth = std::uint32_t(number + 1); meta[i].pixelHeight = 1;
+                meta[i].capturedKnown = meta[i].dimensionsKnown = true;
+            }
+            return true;
+        });
+        const auto noReader = qScopeGuard([] { setDefaultSortKeyReader({}); });
+        Folder folder(0);
+        for (int i = 1; i <= 10; ++i) QVERIFY(write(folder.path(i), QByteArray(i + 1, 'x')));
+        const int first = descending ? 10 : 1, before = descending ? 6 : 4, after = descending ? 4 : 6;
+        std::error_code error; Navigator start; start.setBoundary(BoundaryMode::Stop); start.setSort(order);
+        QVERIFY(start.open(folder.native(first), error)); QCOMPARE(start.snapshot().row, 0);
+        Navigator middle = start;
+        QVERIFY(middle.open(folder.native(5), error)); QCOMPARE(middle.snapshot().row, descending ? 5 : 4);
+
+        const int added = descending ? 0 : 11; // at the other end
+        QVERIFY(write(folder.path(added), QByteArray(added + 1, 'x'))); changeLater(folder);
+        struct stat info {}; QCOMPARE(::stat(folder.root().c_str(), &info), 0);
+        const auto breakOff = [&](const QByteArray& name) { leftOut = name.constData(); entriesLeft = 1000; brokenFolder = static_cast<unsigned long long>(info.st_ino); };
+        const auto whole = qScopeGuard([] { brokenFolder = 0; leftOut = nullptr; });
+
+        const auto firstName = name(first).toLatin1(), fifthName = name(5).toLatin1();
+        breakOff(firstName);
+        QCOMPARE(start.stepKnown(-1), std::optional<fs::path>()); // the folder still begins here
+        QVERIFY(start.order()->failed); QCOMPARE(start.snapshot().files.size(), std::size_t(11));
+        QCOMPARE(start.snapshot().current, folder.native(first)); QCOMPARE(start.snapshot().row, 0);
+
+        breakOff(fifthName);
+        Navigator other = middle;
+        middle.refresh();
+        QVERIFY(middle.order()->failed); QCOMPARE(middle.snapshot().files.size(), std::size_t(11));
+        QCOMPARE(middle.snapshot().row, descending ? 5 : 4);
+        Navigator back = middle;
+        QCOMPARE(middle.stepKnown(1), std::optional(folder.native(after))); QCOMPARE(back.stepKnown(-1), std::optional(folder.native(before)));
+        // The same when the order is reversed at that moment.
+        breakOff(fifthName);
+        other.setSort(reversed);
+        QVERIFY(other.order()->failed); QCOMPARE(other.snapshot().files.size(), std::size_t(11));
+        QCOMPARE(other.snapshot().row, descending ? 5 : 6);
+        back = other;
+        QCOMPARE(other.stepKnown(1), std::optional(folder.native(before))); QCOMPARE(back.stepKnown(-1), std::optional(folder.native(after)));
+#endif
+    }
+    // The photo could be opened, and then the drive stops answering.
+    void aPhotoThatCanNoLongerBeLookedAtOpensInItsFolder() {
+#ifndef Q_OS_LINUX
+        QSKIP("breaks the reading off on Linux only");
+#else
+        Folder folder(5); std::error_code error; const auto path = folder.native(3);
+        struct stat info {}; QCOMPARE(::stat(folder.root().c_str(), &info), 0);
+        entriesLeft = 0; unanswered = path.c_str(); brokenFolder = static_cast<unsigned long long>(info.st_ino);
+        const auto whole = qScopeGuard([] { brokenFolder = 0; unanswered = nullptr; });
+        Navigator nav; QVERIFY(nav.open(path, error));
+        QCOMPARE(nav.snapshot().current, path); QCOMPARE(nav.snapshot().directory, folder.root()); QCOMPARE(nav.snapshot().row, 0);
+        QVERIFY(nav.orderStale()); // the rest is still to come
+        brokenFolder = 0;
+        QVERIFY(nav.adopt(listFolder(folder.root(), {}))); QCOMPARE(nav.snapshot().row, 3); QCOMPARE(nav.snapshot().files.size(), std::size_t(5));
+#endif
     }
     void thePauseBeforeTheNextListing() {
         const auto pause = [](int failures, int took) { return int(relistPause(failures, took)); };

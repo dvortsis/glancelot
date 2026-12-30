@@ -46,6 +46,7 @@ struct ControllerTestHooks {
     QStringList decoderArguments;
     int foregroundDeadlineMs{},prefetchDeadlineMs{},baselineDeadlineMs{};
     int orderSettleMs{}; // until a folder that has just changed is listed once more; 0: as in the app
+    int orderRestMs{};   // the pause after a listing that succeeded; 0: as in the app
     std::function<void(QProcess*,const QString&,const QString&)> workerStarted;
     std::function<std::optional<std::filesystem::path>(int,std::stop_token)> discover;
     std::function<void(int,int)> lookaheadState;

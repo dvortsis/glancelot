@@ -1172,7 +1172,8 @@ struct ViewerController::Private {
         if(orderDoubt!=folder&&!changed&&!stale)return;
         orderDoubt.clear();askedSerial=known->serial;
         if(seenFolder==folder)askedStamp=seenStamp;
-        if(known->failed&&orderFailures==0&&!orderBusy)orderNow=true; // a pause that runs is the long one after a success
+        // A pause that runs now is the long one after a success. A listing that waits to be taken may have the rest already.
+        if(known->failed&&orderFailures==0&&!orderBusy&&!freshOrder)orderNow=true;
         refreshOrder();
     }
     void refreshOrder(bool completes=false) {
@@ -1196,7 +1197,11 @@ struct ViewerController::Private {
             orderBusy=false;
             const bool failed=!order||order->failed;
             orderFailures=failed?orderFailures+1:0;
-            orderPause.setRemainingTime(glancelot::relistPause(orderFailures,orderClock.elapsed()));
+            auto pause=glancelot::relistPause(orderFailures,orderClock.elapsed());
+#ifdef GLANCELOT_FS_WATCH_TESTING
+            if(!failed&&testHooks&&testHooks->orderRestMs>0)pause=testHooks->orderRestMs;
+#endif
+            orderPause.setRemainingTime(pause);
             if(!failed) { freshOrder=std::move(order);freshCompletes=freshCompletes||(orderCompletes&&!orderAgain);if(!orderAgain)orderCompletes=false; }
             if(orderAgain||failed)refreshOrder(); // after the pause
             takeFreshOrder();
@@ -1226,6 +1231,7 @@ struct ViewerController::Private {
             const bool taken=freshOrder->serial==known.serial,completes=std::exchange(freshCompletes,false);
             freshOrder.reset();
             if(!taken){if(completes){orderCompletes=true;refreshOrder();}else checkOrder();} // a step has found out more since it began
+            if(known.failed&&!orderBusy){orderNow=true;refreshOrder();} // the rest of a broken order doesn't wait for the pause
             return;
         }
         if(!freshCompletes&&nav.snapshot().row>=0&&freshOrder->files.same(known.files)&&freshOrder->partial==known.partial) {

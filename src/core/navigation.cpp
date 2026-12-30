@@ -506,7 +506,7 @@ bool Navigator::open(const fs::path& file, std::error_code& error) {
     if (cancelled()) return false;
     if (selected == files.end()) {
         // A listing that broke off may not have reached the photo. It is there, so its folder is the one to go on in.
-        if (order->failed && takeWith(order, path)) { state_.root = path.parent_path(); return true; }
+        if (order->failed && takeWith(order, path, true)) { state_.root = path.parent_path(); return true; }
         error = std::make_error_code(std::errc::no_such_file_or_directory); return false;
     }
     if (cancelled()) return false;
@@ -713,10 +713,14 @@ void Navigator::amend(std::vector<int> gone, const std::optional<std::pair<fs::p
     take(std::move(next), row);
 }
 // Shows an order that broke off before it reached `file`, with the file added as the current one, until a whole listing comes.
-// False, and nothing changed, if the file isn't there.
-bool Navigator::takeWith(const std::shared_ptr<const FolderOrder>& order, const fs::path& file) {
-    const auto look = lookAt(file);
-    if (look.seen != Seen::There) return false;
+// False, and nothing changed, if the file isn't there. If it can't be looked at, that depends on whether it could just be opened.
+bool Navigator::takeWith(const std::shared_ptr<const FolderOrder>& order, const fs::path& file, bool wasOpened) {
+    auto look = lookAt(file);
+    if (look.seen == Seen::Gone || (look.seen == Seen::Unknown && !wasOpened)) return false;
+    if (file.native() == state_.current.native()) { // its header isn't read here, so the keys that are known still place it
+        look.meta.captured = anchor_.captured; look.meta.capturedKnown = anchor_.capturedKnown;
+        look.meta.pixelWidth = anchor_.pixelWidth; look.meta.pixelHeight = anchor_.pixelHeight; look.meta.dimensionsKnown = anchor_.dimensionsKnown;
+    }
     const auto added = file; // it may be state_.current
     take(order, -1);
     amend({}, std::pair(added, look.meta));

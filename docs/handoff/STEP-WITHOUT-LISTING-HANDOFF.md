@@ -7,8 +7,8 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | Branch / PR | `claude/step-without-listing`, PR 123 (draft) |
 | Base | `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15). `main` at `e252d4f1` is merged in; it has the same code. |
 | Diff without the merge | `git diff e252d4f1 claude/step-without-listing` |
-| Reviewed | `b0658cd1`, CHANGES REQUIRED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW.md` on `claude/review-step-without-listing`); `caf7a25f`, APPROVED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW-R2.md` on `claude/review-step-without-listing-r2`) |
-| Code tip | The commit that adds this line. `caf7a25f` with the fixes for the first review passed a targeted run on the Linux test machine, 9 of 9 programs. **The changes since then (`git diff caf7a25f claude/step-without-listing`, see "After the second review") have been neither compiled nor run:** the test machines were off. On Windows, both rounds are unverified until the gate. |
+| Reviewed | `b0658cd1`, CHANGES REQUIRED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW.md` on `claude/review-step-without-listing`); `caf7a25f`, APPROVED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW-R2.md` on `claude/review-step-without-listing-r2`); `9ed043c1`, CHANGES REQUIRED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW-R3.md` on `claude/review-step-without-listing-r3`) |
+| Code tip | The commit that adds this line. `caf7a25f` with the fixes for the first review passed a targeted run on the Linux test machine, 9 of 9 programs. The changes since then (`git diff caf7a25f claude/step-without-listing`) are described in "After the second review" and "After the third review"; **they have not been compiled or run yet, the runs are queued.** On Windows, everything since `b0658cd1` is unverified until the gate. |
 
 ## What the person notices
 
@@ -56,15 +56,26 @@ The second review approved `caf7a25f` with notes. These changes follow it. Writt
 | Note | Change | Test |
 | --- | --- | --- |
 | 1. The pause is too short for very slow listings | After a listing that succeeded, the pause is as long as the listing, up to 60 s | `thePauseBeforeTheNextListing` |
-| 2. A failed try's own time doesn't count | After a failure, the pause is the longer of 0.5, 1, 2, 4, 8, 10 s and the time the try took, but never more than 10 s. If an order breaks off during the long pause after a success, the first new try doesn't wait for that pause | the same; the last sentence has no test |
+| 2. A failed try's own time doesn't count | After a failure, the pause is the longer of 0.5, 1, 2, 4, 8, 10 s and the time the try took, but never more than 10 s. If an order breaks off during the long pause after a success, the first new try doesn't wait for that pause | the same; `aBrokenFolderDoesNotWaitForTheLongPause` (Linux only) for the last sentence |
 | 3. "Loop folder" can begin again too early | Not changed. The cap of 10 s after a failure bounds how long it can happen, see "Unverified and known limits". The case in which the broken listing lacked the photo on screen is gone: the photo now keeps its place | `aPhotoThatABrokenListingMissedKeepsItsPlace` (Linux only) |
-| 4. Opening a photo that the broken listing didn't reach | `Navigator::open()` takes the broken order, with the photo added at its place, instead of failing. So the viewer is in the right folder at once, Next never opens a photo of the earlier folder, and the background listing brings the rest. A photo that isn't there, or a whole listing that lacks it, still fails as before | `aPhotoThatABrokenListingMissedOpensInItsFolder` (Linux only) |
+| 4. Opening a photo that the broken listing didn't reach | `Navigator::open()` takes the broken order, with the photo added at its place, instead of failing. So the viewer is in the right folder at once, Next opens no photo of the earlier folder, and the background listing brings the rest. A photo that isn't there, or a whole listing that lacks it, still fails as before | `aPhotoThatABrokenListingMissedOpensInItsFolder` (Linux only) |
 | 5. A test depends on the order of the file system | `aFolderThatCanBeReadAgainIsNotLeftTooEarly` writes `p0040.jpg` with nine bytes, so it comes last. The test now expects the very next photo of the whole order, not just a later name | |
 | 7. A comment in `navigation.hpp` | It says now that each step that would leave a broken folder lists it once more | |
 
 Note 6 (a listing that waits for its pause is forgotten on a change of sorting; only FAT folders of more than 20,000 entries are left) is not changed.
 
 The pause is now a function of its own, `relistPause()` in `navigation.hpp`, so that a test can check it without waiting.
+
+## After the third review
+
+| Finding or note | Change | Test |
+| --- | --- | --- |
+| Blocking: by date taken or dimensions, the photo on screen moves to the end of a broken order | `takeWith()` keeps the date taken and the dimensions that were known. Time and size are the ones just read | `aBrokenListingLeavesThePhotoAtItsPlace`: date taken, dimensions, size and name, each also reversed; at the start, in the middle, and when the order is reversed at that moment (Linux only) |
+| 1. A broken order can still wait up to 60 s | When a listing is dropped because it is older than a broken order, the next one begins at once | `aBrokenFolderDoesNotWaitAfterAnOlderListing` (Linux only) |
+| 2. The look at the photo can fail | `open()` has just opened the photo, so it takes the broken order also if the look at the file gets no answer. Without its time and size, the photo is last in the orders by those until the whole listing comes. `refresh()` still refuses, and the photo keeps its last known place | `aPhotoThatCanNoLongerBeLookedAtOpensInItsFolder` (Linux only) |
+| 3. The first new try after a long pause had no test | A test hook sets that pause to ten minutes, so the test doesn't wait: without the line, the photos never come | `aBrokenFolderDoesNotWaitForTheLongPause` (Linux only) |
+| 4. Reports skip the pause while a finished listing waits | The pause is skipped only if no finished listing waits to be taken | none: only by reading |
+| 5. Opening another photo of a broken folder can shorten the list | Not changed, see "Unverified and known limits" | |
 
 ## How it works
 
@@ -220,10 +231,13 @@ The user has ended builds and tests on the Windows PC (December 25), so these wa
 
 ## Unverified and known limits
 
-- The changes after the second review: neither compiled nor run on any system.
+- The changes after the second and the third review: not compiled or run yet on any system.
 - The fixes for the first review on Windows: neither compiled nor run there until the gate. That includes `aNameThatChangesOnlyItsCaseKeepsItsPlace`, which only runs on Windows.
 - A new photo that sorts right behind the current one is passed over by the first step if nobody has reported it yet. A step only looks at the neighbour it knows. The listing that follows puts the photo behind the person; Previous reaches it. This follows from what the packet is for.
-- In "Loop folder" mode, Next can go from the end of a broken order to the first photo although the drive is back, until the background listing has the rest: at most 10 s and the time of one listing. "Stop" says for as long that the folder ends. One more try at each end would close it, but would have the person wait for a listing there each time while the folder can't be read.
+- In "Loop folder" mode, Next can go from the end of a broken order to the first photo although the drive is back, until the background listing has the rest. That takes at most 10 s and the time of one listing, plus what is left of a listing that was already running. "Stop" says for as long that the folder ends. One more try at each end would close it, but would have the person wait for a listing there each time while the folder can't be read.
+- A photo whose date taken or dimensions aren't known yet is last in those orders until a whole listing comes: one that was just opened, or the one on screen after a change from another order.
+- If the drive is gone so far that the photo can't be opened at all, `open()` still fails and the viewer keeps the earlier folder's position, as on the base.
+- Opening another photo of a broken folder lists the folder again. If that breaks off sooner than before, the list gets shorter ("150 of 300" can become "1 of 1") until the background listing has the rest. The photo itself is right.
 - A jump into a neighbouring folder whose listing breaks off before the photo it lands on doesn't happen, and the viewer stays where it is. The next try can work.
 - Real network drives, FAT and exFAT cards, and a Linux machine at its watch limit. The tests simulate a watcher that sees nothing, one that can't compare the folder, and listings that hang.
 - The filmstrip's picture after the list changes: only the model's signal is tested.
