@@ -3536,6 +3536,10 @@
         <translation>[Àñõthér prõgràm wàs ûsîñg thé ñéw çõpý, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd. Trý àgàîñ.]</translation>
     </message>
     <message>
+        <source>The copy is complete, but Glancelot couldn&apos;t check whether it was saved, and couldn&apos;t remove it. It&apos;s in “%1”. The original is unchanged. Check the copy before you delete anything.</source>
+        <translation>[Thé çõpý îs çõmplété, bût Glàñçélõt çõûldñ&apos;t çhéçk whéthér ît wàs sàvéd, àñd çõûldñ&apos;t rémõvé ît. Ît&apos;s îñ “%1”. Thé õrîgîñàl îs ûñçhàñgéd. Çhéçk thé çõpý béfõré ýõû délété àñýthîñg.]</translation>
+    </message>
+    <message>
         <source>It wasn&apos;t fully copied, and the unfinished copy couldn&apos;t be removed. Check “%1” for it.</source>
         <translation>[Ît wàsñ&apos;t fûllý çõpîéd, àñd thé ûñfîñîshéd çõpý çõûldñ&apos;t bé rémõvéd. Çhéçk “%1” fõr ît.]</translation>
     </message>

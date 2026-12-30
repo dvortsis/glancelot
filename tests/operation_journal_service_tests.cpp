@@ -156,6 +156,9 @@ struct Transfer {
     }
 };
 
+// How long a drive takes to write and flush: a cost that every flush has, and the rate.
+struct Drive { double cost, mbPerSecond; qint64 ms(qint64 bytes) const { return qRound64(cost + double(bytes) / (1 << 20) / mbPerSecond * 1000); } };
+
 // Leftovers in the target folder, a day old, and a sweep that stops right before it removes the first one until it is told to go on. The state is
 // shared with the sweep's thread, which can outlive this.
 struct Sweeping {
@@ -1907,24 +1910,51 @@ private slots:
         QCOMPARE(bytesOf(album + "/a.jpg"), QByteArray("a"));
         QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::Failed);
     }
-    // Cancel waits for a flush that is running, so what is written in between follows the drive.
-    void aSlowDriveGetsSmallSteps_data() {
-        QTest::addColumn<qint64>("written"); QTest::addColumn<qint64>("ms"); QTest::addColumn<qint64>("last"); QTest::addColumn<qint64>("next");
-        constexpr qint64 mb = 1 << 20;
-        QTest::newRow("a hard disk") << 16 * mb << qint64(160) << 16 * mb << 10 * mb;
-        QTest::newRow("a slow stick") << 4 * mb << qint64(1000) << 4 * mb << mb;
-        QTest::newRow("fast, so it grows slowly") << 4 * mb << qint64(10) << 4 * mb << 8 * mb;
-        QTest::newRow("fast, and no further") << 32 * mb << qint64(20) << 32 * mb << 32 * mb;
-        QTest::newRow("its fast part is full") << 32 * mb << qint64(1600) << 32 * mb << 2 * mb;
-        QTest::newRow("too fast to measure") << mb << qint64(0) << mb << 2 * mb;
-        QTest::newRow("less than a step doesn't show that it is fast") << 2 * mb << qint64(1) << 8 * mb << 8 * mb;
-        QTest::newRow("less than a step shows that it is slow") << 4 * mb << qint64(100) << 8 * mb << 4 * mb;
-        QTest::newRow("a small file says nothing") << qint64(2048) << qint64(20) << 16 * mb << 16 * mb;
-        QTest::newRow("unless it takes long") << qint64(2048) << qint64(800) << 16 * mb << mb;
+    // Cancel waits for a flush that is running, so what is written in between follows the drive. But every flush has a cost of its own, and a
+    // drive where that is high must not become slow by many small ones. Calculated for a drive, so no time passes here.
+    void aDriveIsNeitherSlowedNorWaitedFor_data() {
+        QTest::addColumn<double>("cost"); QTest::addColumn<double>("mbPerSecond"); QTest::addColumn<int>("mb");
+        QTest::addColumn<double>("atLeast"); QTest::addColumn<qint64>("longest");
+        // 90 % of what steps of half a second reached: 99, 94, 86 and 76 MB/s.
+        QTest::newRow("a flush costs 2 ms") << 2.0 << 100.0 << 1024 << 89.1 << qint64(500);
+        QTest::newRow("a flush costs 20 ms") << 20.0 << 100.0 << 1024 << 84.6 << qint64(500);
+        QTest::newRow("a flush costs 50 ms") << 50.0 << 100.0 << 1024 << 77.4 << qint64(500);
+        QTest::newRow("a flush costs 100 ms") << 100.0 << 100.0 << 1024 << 68.4 << qint64(500);
+        QTest::newRow("a slow stick") << 0.0 << 2.0 << 60 << 1.9 << qint64(1100);
+        QTest::newRow("a slow stick, and a flush costs 100 ms") << 100.0 << 2.0 << 60 << 1.6 << qint64(1100);
     }
-    void aSlowDriveGetsSmallSteps() {
-        QFETCH(qint64, written); QFETCH(qint64, ms); QFETCH(qint64, last); QFETCH(qint64, next);
-        QCOMPARE(copy_safety::nextFlushBytes(written, ms, last), next);
+    void aDriveIsNeitherSlowedNorWaitedFor() {
+        QFETCH(double, cost); QFETCH(double, mbPerSecond); QFETCH(int, mb); QFETCH(double, atLeast); QFETCH(qint64, longest);
+        const Drive drive{cost, mbPerSecond};
+        copy_safety::FlushStep step(1 << 20);
+        qint64 left = qint64(mb) << 20, took = 0, most = 0;
+        while (left > 0) {
+            const qint64 written = (std::min)(left, step.bytes()), ms = drive.ms(written);
+            step.measured(written, ms);
+            took += ms; most = (std::max)(most, ms); left -= written;
+        }
+        const double speed = mb * 1000.0 / double(took);
+        QVERIFY2(speed >= atLeast, qPrintable(QString("%1 MB/s").arg(speed)));
+        QVERIFY2(most <= longest, qPrintable(QString("%1 ms").arg(most)));
+    }
+    // The step of a drive that has shown that it is fast, and what comes then.
+    void aDriveThatBecomesSlowGetsSmallSteps_data() {
+        QTest::addColumn<qint64>("written"); QTest::addColumn<int>("times"); QTest::addColumn<qint64>("ms"); QTest::addColumn<bool>("becomesSmall");
+        QTest::newRow("its fast part is full") << qint64(0) << 1 << qint64(7000) << true;                  // 0: a whole step
+        QTest::newRow("photos of less than 1 MB show it too") << qint64(900 << 10) << 4 << qint64(460) << true;
+        QTest::newRow("photos of less than 1 MB, as fast as before") << qint64(900 << 10) << 8 << qint64(29) << false;
+        QTest::newRow("a sidecar says nothing") << qint64(2048) << 8 << qint64(40) << false;
+    }
+    void aDriveThatBecomesSlowGetsSmallSteps() {
+        QFETCH(qint64, written); QFETCH(int, times); QFETCH(qint64, ms); QFETCH(bool, becomesSmall);
+        const Drive drive{20, 100};
+        copy_safety::FlushStep step(1 << 20);
+        for (int i = 0; i < 12; ++i) step.measured(step.bytes(), drive.ms(step.bytes()));
+        const qint64 before = step.bytes();
+        QVERIFY2(before >= 10 << 20, qPrintable(QString::number(before)));
+        for (int i = 0; i < times; ++i) step.measured(written > 0 ? written : step.bytes(), ms);
+        if (becomesSmall) QCOMPARE(step.bytes(), qint64(1) << 20);
+        else QVERIFY2(step.bytes() >= before * 9 / 10, qPrintable(QString::number(step.bytes())));
     }
     // Many files are smaller than a step, so their only flush is the last one. The next file starts with what it showed.
     void theStepGoesOnFromFileToFile() {
@@ -1940,7 +1970,7 @@ private slots:
         copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64 bytes) {
             if (point != FaultPoint::Sync) return false;
             flushes[QFileInfo(path).fileName()] << bytes;
-            QThread::msleep(250); // sleep-ok: a slow drive, at most 8 MB in a second
+            QThread::msleep(600); // sleep-ok: a slow drive, 2 MB take more than half a second
             return false;
         });
         QVERIFY(t.run(files, CopyMoveService::TransferMode::Copy));
@@ -1981,7 +2011,9 @@ private slots:
     void aNewFolderCountsOnceItIsSaved_data() {
         QTest::addColumn<bool>("error");
         QTest::newRow("the drive reports an error") << true;
+#ifndef Q_OS_WIN                                     // there is nothing to ask there
         QTest::newRow("the drive can't tell") << false;
+#endif
     }
     void aNewFolderCountsOnceItIsSaved() {
         QFETCH(bool, error);
@@ -2000,6 +2032,38 @@ private slots:
         QCOMPARE(result.value("error").toString().isEmpty(), !error);
         QCOMPARE(QFile::exists(rig.file("Trip")), !error);
         QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, error ? Outcome::Failed : Outcome::Done);
+    }
+    // Before the first original goes, the name of the folder that they all go into is saved as well: once for the whole move.
+    void aMoveSavesTheNameOfItsFolder_data() {
+        QTest::addColumn<bool>("error");
+        QTest::newRow("saved") << false;
+        QTest::newRow("the drive reports an error") << true;
+    }
+    void aMoveSavesTheNameOfItsFolder() {
+        QFETCH(bool, error);
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QStringList files = rig.photos(2);
+        const QString above = QFileInfo(t.to).absolutePath();
+        int asked = 0;                               // by the copying thread, read after it is done
+        bool inTime = true;
+        const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::RemoveSource && asked == 0) inTime = false;
+            const bool name = point == FaultPoint::SyncFolder && QDir::cleanPath(path) == above;
+            asked += name;
+            return point == FaultPoint::BeforeRename || (name && error);
+        });
+        QVERIFY(t.run(files, CopyMoveService::TransferMode::Move));
+        QVERIFY(inTime);
+        QCOMPARE(asked, error ? 2 : 1);              // after an error the next file asks again
+        QCOMPARE(t.succeeded, error ? 0 : 2);
+        for (const QString& file : files) QCOMPARE(QFile::exists(file), error);
+        QCOMPARE(entriesIn(t.to).size(), error ? 0 : 2);
+        if (error) QCOMPARE(t.errors.value("p000.jpg"), QString("Could not save the copy to disk. Source preserved."));
+        asked = 0;
+        if (!error) { QVERIFY(t.run(rig.photos(1), CopyMoveService::TransferMode::Copy)); QCOMPARE(asked, 0); }
     }
     // Copied into with Overwrite. It was there before, so it stays, though it is as empty as one of ours.
     void aFolderThatWasThereBeforeStays() {
@@ -2097,6 +2161,35 @@ private slots:
         QVERIFY2(said.startsWith(moves ? "NotConfirmed: " : "SavedUnconfirmed: "), qPrintable(said));
         QCOMPARE(t.warnings.size(), moves ? 0 : 1);
     }
+#else
+    // Another program has the finished copy open from its new name on, so nobody can ask whether it is saved, or remove it.
+    void aWholeCopyThatCannotBeChecked() {
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        const QStringList files = rig.photos(1);
+        const QByteArray bytes = bytesOf(files.at(0));
+        const auto patience = qScopeGuard([before = copy_safety::patienceMs.load()] { copy_safety::patienceMs = before; });
+        copy_safety::patienceMs = 50;
+        HANDLE open = INVALID_HANDLE_VALUE;
+        const auto closed = qScopeGuard([&] { if (open != INVALID_HANDLE_VALUE) CloseHandle(open); });
+        const QString copy = t.to + "/p000.jpg";
+        const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::SyncName && path == copy && open == INVALID_HANDLE_VALUE)
+                open = CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(copy).utf16()), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            return point == FaultPoint::BeforeRename || point == FaultPoint::RenameOpen;       // so the copy is closed before it gets its name
+        });
+        QVERIFY(t.run(files, CopyMoveService::TransferMode::Move));
+        QVERIFY(open != INVALID_HANDLE_VALUE);
+        QCOMPARE(bytesOf(files.at(0)), bytes);
+        QCOMPARE(bytesOf(copy), bytes);
+        QCOMPARE(entriesIn(t.to), QStringList{"p000.jpg"});
+        const QString said = t.errors.value("p000.jpg");
+        QVERIFY2(said.startsWith("CopyNotChecked: "), qPrintable(said));
+        QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::Failed);
+    }
+#endif
     void aMoveNeedsTheNewFolderConfirmed_data() {
         QTest::addColumn<bool>("error");
         QTest::newRow("the drive reports an error") << true;

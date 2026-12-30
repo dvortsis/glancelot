@@ -1896,9 +1896,10 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             unconfirmed |= answer == copy_safety::Saved::CannotTell || answer == copy_safety::Saved::NotAsked;
             return answer != copy_safety::Saved::No;
         };
-        const auto whyNotSaved = [&cannotConfirm](copy_safety::Saved answer) {
+        const QString notConfirmed = QStringLiteral("NotConfirmed: it could not be checked whether the copy is saved. Source preserved.");
+        const auto whyNotSaved = [&cannotConfirm, &notConfirmed](copy_safety::Saved answer) {
             return answer == copy_safety::Saved::CannotTell ? cannotConfirm
-                 : answer == copy_safety::Saved::NotAsked ? QStringLiteral("NotConfirmed: it could not be checked whether the copy is saved. Source preserved.") : kNotSaved;
+                 : answer == copy_safety::Saved::NotAsked ? notConfirmed : kNotSaved;
         };
         const auto intentFor = [&](const QString& source, const QString& target, journal::Kind kind, const QString& partial) {
             journal::ItemIntent intent;
@@ -1960,7 +1961,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         const QString insideItself = QStringLiteral("InsideItself: a folder can't be copied or moved into itself.");
         std::vector<copy_safety::FileIdentity> entered; // the source folders on the way to the current item, outermost first
         std::optional<copy_safety::FileIdentity> createdRoot; // the folder the current top-level folder is copied into
-        qint64 flushEvery = copy_safety::firstFlushBytes; // how much is written between two flushes; follows the drive's speed, from file to file
+        copy_safety::FlushStep step(copy_safety::firstFlushBytes); // how much is written between two flushes; follows the drive, from file to file
+        bool aboveSaved = false; // the destination folder's own name is on the drive
         constexpr qint64 ChunkSize = 64 * 1024;
         const auto buffer = std::make_unique<char[]>(ChunkSize); // not on the stack, which processItem's recursion shares
 
@@ -2299,7 +2301,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             QElapsedTimer sinceSaved;
             sinceSaved.start();
             const auto measureFlush = [&] {
-                flushEvery = copy_safety::nextFlushBytes(bytesCopied - bytesSaved, sinceSaved.restart(), flushEvery);
+                step.measured(bytesCopied - bytesSaved, sinceSaved.restart());
                 bytesSaved = bytesCopied;
             };
 
@@ -2338,7 +2340,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 copy_safety::injectFault(copy_safety::FaultPoint::AfterChunk, writePath, bytesCopied);
                 // The system would take in a large file much faster than a slow drive writes it. The progress would then be ahead of the
                 // drive, and cancelling would wait for all of it. So it is flushed on the way.
-                if (bytesCopied - bytesSaved >= flushEvery && !srcFile.atEnd() && !state->cancelled.load()) {
+                if (bytesCopied - bytesSaved >= step.bytes() && !srcFile.atEnd() && !state->cancelled.load()) {
                     const auto saved = copy_safety::injectFault(copy_safety::FaultPoint::Sync, writePath, bytesCopied) ? copy_safety::Saved::No : copy_safety::syncToDisk(*destFile);
                     if (!isSaved(saved)) {
                         gaveUp = saved;
@@ -2406,6 +2408,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                     const QString name = placed ? QString() : QStringLiteral(" It is %1.").arg(QDir::toNativeSeparators(temporary->path()));
                     return fail((there && why == sourceChanged ? changedCopyLeft
                               : there && why == inUse ? QStringLiteral("CopyInUse: another program is using the new copy, so it could not be finished or removed. Source not removed.")
+                              : there && placed && (why == notConfirmed || why == cannotConfirm) ? QStringLiteral("CopyNotChecked: the copy is complete, but it could not be checked whether it is saved, and it could not be removed. Source not removed.")
                               : there ? QStringLiteral("CopyLeft: an unfinished copy could not be removed. Source not removed.")
                               : gone  ? QStringLiteral("PartialLeftSourceGone: an unfinished copy could not be removed, and the source was not found.")
                                       : QStringLiteral("PartialLeft: an unfinished copy could not be removed, and the source could not be checked.")) + name);
@@ -2498,6 +2501,13 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (copyState.size != sourceState.size) return takeBack(mismatch);
                 auto name = temporary->nameSaved();
                 if (name != copy_safety::Saved::No) name = (std::max)(name, copy_safety::syncFolder(targetDir));
+                // The folder that all of it goes into may be just as new, so before the first original goes, its own name is saved too, once.
+                // Only an error counts: that folder isn't ours, and may not be one that we can open.
+                if (mode == TransferMode::Move && name == copy_safety::Saved::Yes && !aboveSaved) {
+                    const QString folder = clean(destinationDirectory), above = QFileInfo(folder).absolutePath();
+                    aboveSaved = !isSameVolume(folder, above) || copy_safety::syncFolder(above) != copy_safety::Saved::No;
+                    if (!aboveSaved) name = copy_safety::Saved::No;
+                }
                 if (!isSaved(name)) {
                     const auto now = copy_safety::stateOf(destPath); // it may have been made read-only since
                     if (now.sameContents(copyState)) copyState = now;

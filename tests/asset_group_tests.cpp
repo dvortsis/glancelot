@@ -1808,7 +1808,8 @@ private slots:
         touch(source, "Album/a.txt", "ours");
         QStringList steps;
         FaultHookScope hook([&](FaultPoint point, const QString& path, qint64) {
-            const QString leaf = QFileInfo(path).absoluteFilePath() == QFileInfo(target.path()).absoluteFilePath() ? "target" : QFileInfo(path).fileName();
+            const QFileInfo at(path), to(target.path());
+            const QString leaf = at.absoluteFilePath() == to.absoluteFilePath() ? "target" : at.absoluteFilePath() == to.absolutePath() ? "above" : at.fileName();
             if (point == FaultPoint::Sync) steps << "sync " + leaf;
             if (point == FaultPoint::SyncName) steps << "name " + leaf; // Windows, where a folder can't be synced
             if (point == FaultPoint::SyncFolder) steps << "folder " + leaf;
@@ -1820,11 +1821,11 @@ private slots:
         service.enqueueTransfer({source.filePath("Album")}, target.path(), move ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy,
                                 CopyMoveService::CollisionPolicy::RenameBoth);
         QTRY_COMPARE_WITH_TIMEOUT(batch.count(), 1, kWait);
-        QStringList expected{"folder target", "sync a.txt", "folder Album", "remove a.txt"};
+        QStringList expected{"folder target", "sync a.txt", "folder Album", "folder above", "remove a.txt"};
 #ifdef Q_OS_WIN
         expected.insert(2, "name a.txt");
 #endif
-        if (!move) expected.removeLast();
+        if (!move) expected.resize(expected.size() - 2); // only a move needs the name of the folder that all of it goes into
         QCOMPARE(steps, expected);
         QCOMPARE(contents(target.filePath("Album/a.txt")), QByteArray("ours"));
         QCOMPARE(QFileInfo::exists(source.filePath("Album")), !move);
@@ -1983,7 +1984,7 @@ private slots:
         age(a);
         age(fresh);
         FaultHookScope hook([&](FaultPoint point, const QString&, qint64) {
-            if (point == FaultPoint::SyncFolder) { QFile::remove(a); QFile::rename(fresh, a); }
+            if (point == FaultPoint::SyncFolder && QFile::exists(fresh)) { QFile::remove(a); QFile::rename(fresh, a); } // once
             return point == FaultPoint::BeforeRename;
         });
         CopyMoveService service;

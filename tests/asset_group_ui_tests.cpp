@@ -9,7 +9,9 @@
 #include "ui_test_support.hpp"
 #include <QFutureWatcher>
 #include <QQmlComponent>
+#include <QSemaphore>
 #include <QSignalSpy>
+#include <QThread>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
@@ -628,6 +630,7 @@ private slots:
         QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
         QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
         QTest::newRow("this one wasn't confirmed") << "NotConfirmed: it could not be checked whether the copy is saved." << "It wasn't moved, because Glancelot couldn't check whether the copy was saved. You can try again, or copy it there instead." << true;
+        QTest::newRow("whole copy left, unchecked") << "CopyNotChecked: the copy is complete, but it could not be checked." << "The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything." << true;
         QTest::newRow("outdated copy left") << "ChangedCopyLeft: it changed while it was being moved." << "It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it." << true;
     }
     void whatCouldNotBeCheckedIsSaid() {
@@ -669,6 +672,100 @@ private slots:
         QVERIFY(notice.at(0).at(0).toString().contains("couldn't confirm that every file is saved"));
         QCOMPARE(flow->property("transferredCount").toInt(), 2);
         QVERIFY(!dialogOpen(h, "transferResults"));
+    }
+    // Beside the list of what failed, the notice would be covered and then gone. So the list says it, and it stays until the list is closed.
+    void whatCannotBeConfirmedIsSaidInTheResults() {
+        Scene scene;
+        const QStringList paths{scene.touch("a.bin"), scene.touch("b.bin")};
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        h.window->resize(540, 360);
+        QObject* flow = h.object("transferFlow");
+        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
+        copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString& path, qint64) {
+            return point == copy_safety::FaultPoint::SyncUnsupported || (point == copy_safety::FaultPoint::Read && path.endsWith("b.bin"));
+        });
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString)));
+        startPaste(h, paths, scene.target.path(), "markCopy");
+        waitForResults(h);
+        QCOMPARE(notice.size(), 0);
+        QQuickItem* const line = item(h, "transferUnconfirmed");
+        QVERIFY(line && line->isVisible());
+        QVERIFY(textIn(line).contains("couldn't confirm that every file is saved"));
+        // It is above the names, where the list begins, and Close stays in the window.
+        QQuickItem* const list = item(h, "transferFailures");
+        QTRY_VERIFY_WITH_TIMEOUT(line->mapToItem(list, QPointF()).y() > -1 && line->mapToItem(list, QPointF()).y() < list->height() - 16, kWait);
+        QQuickItem* const close = item(h, "transferResultsClose");
+        QVERIFY(close->mapRectToScene(QRectF(0, 0, close->width(), close->height())).bottom() <= h.window->height());
+        click(h, close);
+        QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "transferResults"), kWait);
+        // The next one starts anew.
+        copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString& path, qint64) { return point == copy_safety::FaultPoint::Read && path.endsWith("b.bin"); });
+        startPaste(h, {paths.at(1)}, scene.target.path(), "markCopy");
+        waitForResults(h);
+        QVERIFY(!item(h, "transferUnconfirmed") || !item(h, "transferUnconfirmed")->isVisible());
+    }
+    // New folder waits for the drive on a worker. The window goes on, the dialog says what it waits for, and an error is shown in it.
+    void aNewFolderIsCreatedOnAWorker_data() {
+        QTest::addColumn<bool>("closed");
+        QTest::addColumn<bool>("fails");
+        QTest::newRow("the dialog stays open") << false << false;
+        QTest::newRow("it fails, and works the second time") << false << true;
+        QTest::newRow("the dialog is closed") << true << false;
+        QTest::newRow("the dialog is closed, and it fails") << true << true;
+    }
+    void aNewFolderIsCreatedOnAWorker() {
+        QFETCH(bool, closed);
+        QFETCH(bool, fails);
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        h.window->resize(540, 360);
+        QObject* flow = h.object("renameFlow");
+        const QString made = scene.media.filePath("Trip");
+        struct Gate { QSemaphore reached, go; std::atomic<bool> hold{true}, fail{false}, onTheGuiThread{false}; };
+        const auto gate = std::make_shared<Gate>();
+        gate->fail = fails;
+        struct Hook { std::shared_ptr<Gate> gate; ~Hook() { gate->go.release(); copy_safety::setFaultHookForTesting({}); } } clear{gate};
+        copy_safety::setFaultHookForTesting([gate](copy_safety::FaultPoint point, const QString&, qint64) {
+            if (point != copy_safety::FaultPoint::SyncFolder) return false;
+            if (QThread::currentThread() == qApp->thread()) { gate->onTheGuiThread = true; return false; }
+            if (gate->hold.exchange(false)) { gate->reached.release(); gate->go.tryAcquire(1, 60000); }
+            return gate->fail.load();
+        });
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString))), finished(h.viewer.mutationService(), &MutationService::folderFinished);
+        QVERIFY(QMetaObject::invokeMethod(flow, "openNewFolder", Q_ARG(QVariant, scene.media.path())));
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "newFolderDialog"), kWait);
+        item(h, "newFolderField")->setProperty("text", "Trip");
+        QTRY_VERIFY_WITH_TIMEOUT(item(h, "newFolderConfirm")->isEnabled(), kWait);
+        click(h, item(h, "newFolderConfirm"));
+        QVERIFY(gate->reached.tryAcquire(1, kWait));
+        QVERIFY(!gate->onTheGuiThread);
+        QTRY_VERIFY_WITH_TIMEOUT(item(h, "newFolderProgress")->isVisible(), kWait);
+        QVERIFY(textIn(item(h, "newFolderProgress")).contains("Still creating the folder."));
+        QVERIFY(!item(h, "newFolderConfirm")->isEnabled() && item(h, "newFolderField")->property("readOnly").toBool());
+        QCOMPARE(item(h, "newFolderCancel")->property("text").toString(), QString("Close"));
+        if (closed) {
+            click(h, item(h, "newFolderCancel"));
+            QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "newFolderDialog"), kWait);
+        }
+        gate->go.release();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kWait);
+        if (closed) {                                // nobody is there to read it in the dialog
+            QCOMPARE(notice.size(), fails ? 1 : 0);
+            if (fails) QVERIFY2(notice.at(0).at(0).toString().startsWith("The folder “Trip” wasn't created."), qPrintable(notice.at(0).at(0).toString()));
+        } else if (fails) {
+            QVERIFY(dialogOpen(h, "newFolderDialog"));
+            QVERIFY(item(h, "newFolderError")->isVisible() && !item(h, "newFolderProgress")->isVisible());
+            QVERIFY(!item(h, "newFolderError")->property("text").toString().isEmpty());
+            QVERIFY(!QFile::exists(made));
+            gate->fail = false;
+            QVERIFY(item(h, "newFolderConfirm")->isEnabled());
+            click(h, item(h, "newFolderConfirm"));
+        }
+        if (!closed) QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "newFolderDialog"), kWait);
+        QCOMPARE(QFile::exists(made), !(closed && fails));
+        if (!closed) QCOMPARE(notice.size(), 0);
     }
     // The folder of a file in the root of a drive ends in a separator already.
     void theRootOfADriveHasOneSeparator() {

@@ -40,6 +40,7 @@ Item {
     property bool awaitingBatch: false
     property bool unconfirmed: false    // copied, but nobody could confirm that it is saved
     property bool resultIsMove: false
+    readonly property string unconfirmedText: qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals.")
     readonly property var results: failures.concat(warnings)
     // How long a plan may take before anything appears, so the usual paste shows nothing at all. Only a slow share gets this far.
     property int progressDelay: 400
@@ -192,6 +193,8 @@ Item {
         if (error.startsWith("InUse")) return qsTr("Another program was using the new copy, so it was removed. The original is unchanged. Try again.")
         if (error.startsWith("CopyUnconfirmed"))
             return qsTr("The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything.").arg(folder)
+        if (error.startsWith("CopyNotChecked"))
+            return qsTr("The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything.").arg(folder)
         if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("ChangedCopyLeft"))
             return qsTr("It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it.").arg(place)
@@ -375,8 +378,8 @@ Item {
             flow.awaitingBatch = false
             flow.confirmedId = 0
             flow.cutSpent = false
-            if (flow.unconfirmed) flow.noticeRequested(qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals."))
             if (flow.results.length > 0) resultsDialog.open() // a clean batch needs no word beyond the progress it showed
+            else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
         }
     }
 
@@ -622,7 +625,8 @@ Item {
         objectName: "transferResults"
         preferredWidth: 520
         initialFocus: closeResults
-        message: flow.resultIsMove ? qsTr("%L1 of %L2 items were moved.").arg(flow.transferredCount).arg(flow.batchTotal)
+        message: flow.unconfirmed ? outcome + " " + flow.unconfirmedText : outcome
+        readonly property string outcome: flow.resultIsMove ? qsTr("%L1 of %L2 items were moved.").arg(flow.transferredCount).arg(flow.batchTotal)
                                    : qsTr("%L1 of %L2 items were copied.").arg(flow.transferredCount).arg(flow.batchTotal)
         title: {
             const n = flow.untransferredCount
@@ -649,13 +653,24 @@ Item {
                 height: failureList.height
                 policy: failureList.contentHeight > failureList.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded // there is more to read
             }
-            header: Caption { // the whole outcome first, so a partial success reads as one
-                objectName: "transferOutcome"
+            header: ColumnLayout { // the whole outcome first, so a partial success reads as one
                 onHeightChanged: failureList.positionViewAtBeginning() // it wraps after the list has placed itself
                 width: failureList.width
-                bottomPadding: Theme.gapMd
-                text: resultsDialog.message
-                color: Theme.text
+                spacing: 0
+                Caption {
+                    objectName: "transferOutcome"
+                    bottomPadding: Theme.gapMd
+                    text: resultsDialog.outcome
+                    color: Theme.text
+                }
+                RowLayout {
+                    objectName: "transferUnconfirmed"
+                    visible: flow.unconfirmed
+                    spacing: Theme.gapSm
+                    Layout.fillWidth: true
+                    UiIcon { name: "alert"; color: Theme.text; Layout.alignment: Qt.AlignTop }
+                    Caption { text: flow.unconfirmedText; color: Theme.text; bottomPadding: Theme.gapMd }
+                }
             }
             footer: flow.untransferredCount > 0 && !flow.failures.some(f => flow.originalUncertain(f.error)) ? stillThere : null
             Component {
