@@ -701,6 +701,23 @@ private slots:
         else if (dialogOpen) QVERIFY(shown("renameError"));
         else QTRY_VERIFY_WITH_TIMEOUT(notice().contains(folder ? "Trip" : "a.jpg"), kWait); // once no dialog covers it
     }
+    // What failed before the question came up, and waited for the dialogs to close, is still said.
+    void aFailureThatStillWaitsKeepsTheWindow() {
+        fake->beginning.closed = true;
+        openNewFolder();
+        type("Trip");
+        enter();
+        QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
+        invoke(renames(), "tellLater", QString("An earlier one failed."));
+        QCOMPARE(notice(), QString());
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(isOpen("closeWhileWorking"), kWait);
+        fake->beginning.open();
+        QTRY_VERIFY_WITH_TIMEOUT(!isOpen("closeWhileWorking") && idle(), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(notice(), QString("An earlier one failed."), kWait);
+        QVERIFY(h->window->isVisible());
+        QVERIFY(QFileInfo(file("Trip")).isDir());
+    }
     void aWindowThatStaysIsNotClosedLater() {
         fake->beginning.closed = true;
         openRename(make("a.jpg"));
