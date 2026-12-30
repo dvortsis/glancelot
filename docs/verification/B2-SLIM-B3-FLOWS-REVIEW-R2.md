@@ -1,6 +1,6 @@
 # B2-SLIM-B3 (b1) review, second round: the file dialogs
 
-**Verdict for head `23853b44`: APPROVED, by reading.** See "Follow-up" at the end. The verdict for head `49897d5d` was CHANGES REQUIRED, and the text up to there is about that head.
+**Verdict for head `23853b44`: APPROVED, by reading. Points 3 and 6 still need a short look by a new reviewer before `fresh-review` is posted.** See "Follow-up" at the end. The verdict for head `49897d5d` was CHANGES REQUIRED, and the text up to there is about that head.
 
 Only tests blocked: one test program doesn't compile, and two cases, in two programs, call a function that has another number of arguments now. The fixes are one line each. No blocking fault was found in the product code.
 
@@ -98,7 +98,7 @@ Everything that needs a build: the compiler, all tests, the sizes at 540x360, Wi
 
 ## Follow-up, head `23853b44`
 
-**Verdict: APPROVED, by reading.** Nothing blocks. Nothing was built or run here either.
+**Verdict: APPROVED, by reading. Points 3 and 6 still need a short look by a new reviewer before `fresh-review` is posted** (see "Not mechanical"). Nothing blocks. Nothing was built or run here either.
 
 Reviewed: `git diff 49897d5d d3d8c89a`. The merge of PR 125 after it (`07b037ba`) has no resolution by hand, and `23853b44` changes only the handoff.
 
