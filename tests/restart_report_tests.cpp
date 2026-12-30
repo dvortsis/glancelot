@@ -78,8 +78,9 @@ struct Rig {
         QVERIFY(QFile::remove(record));
         writeBytes(record, lines);
     }
-    // The recorded drive has another number than the one that is there. `damagedLater`: a line after it can't be read.
-    void renumber(bool samePlace, bool damagedLater = false) const {
+    // The recorded drive has another number than the one that is there. `damagedLater`: a line after it can't be read. `sourceToo`: the
+    // original was on it as well.
+    void renumber(bool samePlace, bool damagedLater = false, bool sourceToo = true) const {
         const QDir folder(journalDir());
         const QString record = folder.filePath(folder.entryList({"op-*.gjl"}).at(0));
         QByteArrayList lines = bytesOf(record).split('\n');
@@ -88,7 +89,7 @@ struct Rig {
         intent.remove("crc");
         const auto other = [](const QJsonValue& number) { return journal::detail::hex(number.toString().toULongLong(nullptr, 16) + 1); };
         QJsonObject source = intent["source"].toObject();
-        source["vol"] = other(source["vol"]);
+        if (sourceToo) source["vol"] = other(source["vol"]);
         intent["source"] = source;
         intent["folderVol"] = other(intent["folderVol"]);
         if (!samePlace) intent["mount"] = "/another/place";
@@ -1279,9 +1280,51 @@ private slots:
             QCOMPARE(result["ok"].toBool(), false);
             QCOMPARE(result["refused"].toString(), "away");
             QCOMPARE(result["otherDrive"].toBool(), true);
+            QVERIFY2(result["detail"].toString().contains("another drive is in its place now"), qPrintable(result["detail"].toString()));
         }
         QCOMPARE(QDir(rig.journalDir()).entryList({"op-*.gjl"}).size(), qsizetype(1));      // the only pointer to it
-        if (there) QCOMPARE(bytesOf(i.backupPath), QByteArray("a photo"));
+        if (!there) return;
+        const auto journal = OperationJournal::open(rig.journalDir(), nullptr);
+        QVERIFY(journal);
+        bool valid = false;
+        QCOMPARE(journal->restoreBackup({row["operation"].toString().toULongLong(&valid, 16)}, 0).code, Code::Unwritable); // it isn't that file
+        QVERIFY(valid);
+        QCOMPARE(bytesOf(i.backupPath), QByteArray("a photo"));
+        QVERIFY(!QFileInfo::exists(rig.file("a.jpg")));
+    }
+    // A copy that was cut short, to a drive that comes back with another number. While the original is as it was, nothing is lost with it.
+    void anInterruptedCopyToADriveWithAnotherNumber_data() {
+        QTest::addColumn<bool>("untouched");
+        QTest::newRow("the original is as it was") << true;
+        QTest::newRow("the original has changed") << false;
+    }
+    void anInterruptedCopyToADriveWithAnotherNumber() {
+        QFETCH(bool, untouched);
+        Rig rig;
+        writeBytes(rig.file("a.jpg"), "a photo");
+        ItemIntent i = rig.intent(Kind::Copy, "a.jpg", "b.jpg");
+        i.partialPath = copy_safety::temporaryPathFor(i.target);            // the name that the program gives it
+        rig.interrupt(i, [&](Operation&, const ItemIntent& intent) {
+            writeBytes(intent.partialPath, "a ph");
+            if (untouched) return;
+            QVERIFY(QFile::remove(rig.file("a.jpg")));
+            writeBytes(rig.file("a.jpg"), "another photo");
+        });
+        rig.renumber(true, false, false);
+        bool goes = untouched;
+#ifdef Q_OS_WIN
+        goes = false;                                                       // another number is another drive there
+#endif
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap row = goes ? r.unclear() : r.only();
+        QCOMPARE(row["state"].toString(), QString(goes ? "" : "away"));
+        const QVariantMap result = r.answer(r.discard(row, false));
+        QCOMPARE(result["ok"].toBool(), goes);
+        QCOMPARE(result["refused"].toString(), QString(goes ? "" : "away"));
+        QCOMPARE(QDir(rig.journalDir()).entryList({"op-*.gjl"}).isEmpty(), goes);
+        QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray(untouched ? "a photo" : "another photo"));
+        QCOMPARE(bytesOf(i.partialPath), QByteArray("a ph"));               // Discard touches no file of the person
     }
     // Outside Windows, a drive can have another number once it was mounted again.
     void aDriveWithAnotherNumber_data() {

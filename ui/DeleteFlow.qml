@@ -32,6 +32,7 @@ Item {
     property bool held: false           // it was asked for and didn't start, so the notice says that nothing was moved
     property bool questionOpen: false   // the question about closing the window (TransferFlow), which no dialog covers
     property bool offerWaits: false     // for that question, or for another dialog
+    property bool focusWaits: false     // for that question: the open dialog gets the focus after it
     property bool resultsWait: false
     readonly property string resultsTitle: resultsDialog.title
     // What nobody has read yet, for that question.
@@ -172,12 +173,13 @@ Item {
         planId = id
         phase = stopped ? "" : "confirm"
         if (stopped) { discardPlan(); confirmDialog.close() }
-        else if (confirmDialog.visible) confirmDialog.focusWithRing(secondary)
+        else if (confirmDialog.visible) { if (questionOpen) focusWaits = true; else confirmDialog.focusWithRing(secondary) }
         else { offerWaits = true; Qt.callLater(showWaiting) } // after the question whether to stop has gone
     }
     function dropOffer() { if (offerWaits) discardPlan() } // the window closes, and nothing was agreed to
     function showWaiting() {
         if (questionOpen) return
+        if (focusWaits) { focusWaits = false; if (confirmDialog.visible) confirmDialog.focusWithRing(secondary) }
         if (resultsWait) { resultsWait = false; resultsDialog.open() }
         else if (offerWaits && !host.modalOpen) { offerWaits = false; confirmDialog.open() }
     }

@@ -638,7 +638,7 @@ HeldItem openHeld(const Core& core, quint64 id, quint32 index) {
     for (const QString& path : {h.intent.backupPath, h.intent.replacedPath}) {
         if (path.isEmpty()) continue;
         if (!withoutLinks(h.claim->scan.header.destination, path)) { h.status = {Code::Unwritable, QStringLiteral("a folder on the way is a link now")}; return h; }
-        h.held = look(path, h.original().identity.volume);
+        h.held = lookIn(path, h.original().identity.volume);
         h.path = path;
         if (h.held.seen != Seen::Absent) break;
     }
@@ -790,13 +790,18 @@ HeldNames search(const Core& core, quint64 id, const Scan& scan, const std::stop
         }
         if (intent.partialPath.isEmpty() || (!sure && !copy_safety::isTemporaryName(QFileInfo(intent.partialPath).fileName()))) return;
         const Look partial = lookIn(intent.partialPath, folder);
+        if (partial.seen == Seen::Absent) return;
+        // An unfinished copy of a file that is still as it was can go, whether it can be looked at or not.
+        const bool harmless = sure && untouched(intent.source, look(intent.source.path, intent.source.identity.volume));
         const HeldName name{intent.index, intent.source.path, intent.partialPath, true};
-        if (partial.seen == Seen::Unreachable && !names.away) {
+        if (partial.seen == Seen::Unreachable) {
+            if (harmless || names.away) return;
             names.away = name;
             names.away->otherDrive = folderNow(folderOf(intent.partialPath), folder, where.mount).otherDrive;
+            return;
         }
-        if (partial.seen != Seen::Present || partial.now.kind != TargetKind::File || partial.now.link) return;
-        if (sure && untouched(intent.source, look(intent.source.path, intent.source.identity.volume))) names.harmless.append(intent.partialPath);
+        if (partial.now.kind != TargetKind::File || partial.now.link) return;
+        if (harmless) names.harmless.append(intent.partialPath);
         else names.found.push_back(name);
     };
     bool whole = true;

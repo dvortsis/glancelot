@@ -1484,7 +1484,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(textIn(item(h, "assetCompanions")).contains("Holiday.jpg"), kWait);
         QVERIFY(textIn(item(h, "assetCompanions")).contains("Holiday.CR2.xmp"));
         QVERIFY(!item(h, "renameConfirm")->isEnabled());
-        QVERIFY(QMetaObject::invokeMethod(flow, "executeRename"));
+        QVERIFY(QMetaObject::invokeMethod(flow, "executeRename", Q_ARG(QVariant, true))); // as the button does
         QVERIFY(QFile::exists(cr2) && flow->property("modal").toBool());
         capture(h, "rename-asset-refused");
         // Back to the file: the new name renames exactly that file, and nothing else.
