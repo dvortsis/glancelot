@@ -7,8 +7,9 @@ import Glancelot
 // B2-SLIM-B: what an interruption left behind, and what can be done about it. Everything comes from src/app/restart_report.hpp, which
 // describes the rows; this file only shows them and asks. It lists what is still kept, not what was done, and promises no undo.
 //
-// It opens for three reasons: the start-up check found something ("interrupted"), the command asked ("command"), or a change couldn't be
-// recorded because the journal is full ("full", once per session). The first and the last wait until nothing else is going on.
+// It opens when the person asks for it: with the command ("command"), or with "Show" in the notice that says what the start-up check found
+// ("interrupted"). That notice stays until it is closed. When nothing is kept or unclear, a short one is enough. The window opens by itself
+// only when a change couldn't be recorded because the journal is full ("full", once per session), as soon as nothing else is going on.
 //
 // One list has everything, files that may be about a loss first. It can have 10,000 rows, so a row has a fixed height, and only the
 // current one opens and has buttons. The arrow keys go through the list, Tab goes to the buttons of the current row.
@@ -18,17 +19,27 @@ Item {
     property string trashName
     readonly property var service: viewer.restartReport
     readonly property bool modal: dialog.visible || confirmDialog.visible || saveDialog.visible
-    signal notice(string text)
+    signal notice(string text, string kind, bool keep)
+    signal offer(var what)              // a notice that stays, with a button; for DeleteFlow.offerNotice
+    signal withdraw(string id)          // and it goes, because the window has it now
     signal flowClosed()
 
     property var found: null            // the report of the start-up check, while it is shown
     property bool announcing: false     // nobody has seen it yet
     property bool full: false
     property bool fullSaid: false
-    property bool waiting: false        // something is to be shown as soon as nothing else is going on
-    readonly property bool free: !!host && host.visible && host.visibility !== Window.Minimized && !host.modalOpen && !host.slideshowOn && !host.editingText
-                                 && !host.closingWorkspace
+    property bool stuck: false          // and all that is in it waits for a drive
+    property bool waiting: false        // the window is to open as soon as nothing else is going on
+    property bool telling: false        // `found` is to be said as soon as somebody can see it
+    property bool offered: false        // the notice about it is there
+    readonly property bool calm: !!host && host.visible && host.visibility !== Window.Minimized && !host.modalOpen && !host.slideshowOn && !host.closingWorkspace
+    readonly property bool inMenu: { // a menu has the keyboard while it is open
+        for (let at = host ? host.activeFocusItem : null; at; at = at.parent) if (at === flow.Overlay.overlay) return true
+        return false
+    }
+    readonly property bool free: calm && !host.editingText && !inMenu
     readonly property bool inSight: dialog.opened && !!host && host.visible && host.visibility !== Window.Minimized
+    onCalmChanged: Qt.callLater(tell)
     onFreeChanged: Qt.callLater(showWaiting) // after the dialog that has just closed has given the focus back
     onInSightChanged: acknowledge()
 
@@ -42,12 +53,12 @@ Item {
     onBusyChanged: if (!busy) slow = false
     readonly property bool checking: !!service && service.state === "unchecked" && service.busy
     readonly property bool unusable: !!service && service.state === "unavailable"
-    property var discarding: null       // {row, unreadable}
+    property var discarding: null       // {row, unreadable, temporary}
     property var saving: null
 
     function request(why, report) {
         if (!service) return
-        if (report) { found = report; announcing = true }
+        if (report) { found = report; announcing = true; telling = true }
         if (why === "full") {
             if (fullSaid) return
             fullSaid = true
@@ -55,7 +66,40 @@ Item {
         }
         if (dialog.visible) { rebuild(); acknowledge() }
         else if (why === "command") show()
+        else if (why === "interrupted") tell()
         else { waiting = true; showWaiting() }
+    }
+    // Says what the check found, without taking the keyboard.
+    function tell() {
+        if (!telling || !calm || !service) return
+        telling = false
+        if (found.kept + found.unclear > 0) {
+            offered = true
+            offer({ id: "interrupted", text: keptText(), kind: "warning", button: qsTr("Show"), spokenButton: qsTr("Show files kept after an interruption"),
+                    chosen: () => show(), closed: () => { offered = false; seen(); found = null } })
+        } else {
+            const open = found.operations.some(o => o.failed + o.notStarted > 0)
+            notice(settledText(), open ? "warning" : "info", false)
+            seen()
+            found = null
+        }
+    }
+    function keptText() {
+        const files = found.kept, changes = found.unclear
+        if (changes === 0) return files === 1 ? qsTr("An interruption left a file that needs a look.") : qsTr("An interruption left %1 files that need a look.").arg(number(files))
+        if (files === 0) return changes === 1 ? qsTr("An interruption left a change with an unclear result.") : qsTr("An interruption left %1 changes with an unclear result.").arg(number(changes))
+        return qsTr("An interruption left %1 things that need a look.").arg(number(files + changes))
+    }
+    function settledText() {
+        const parts = [], restored = found.restored.length + found.restoredNotListed
+        let done = 0, open = 0
+        for (const o of found.operations) { done += o.done; open += o.failed + o.notStarted }
+        if (found.operationsNotListed > 0) parts.push(qsTr("Several changes to your files were cut short."))
+        else if (open > 0) parts.push(fill(qsTr("A change to your files was cut short. Done: %1. Not done: %2."), [number(done), number(open)]))
+        else if (found.operations.length > 0) parts.push(qsTr("A change to your files was cut short, but everything was done."))
+        if (restored === 1 && found.restored.length === 1) parts.push(fill(qsTr("“%1” has its own name again after an interruption."), [found.restored[0].name]))
+        else if (restored > 0) parts.push(qsTr("Files that have their own names again after an interruption: %1.").arg(number(restored)))
+        return parts.join(" ")
     }
     function showWaiting() { if (waiting && free) show() }
     function show() {
@@ -64,12 +108,16 @@ Item {
         lookAgain()
         rebuild()
         dialog.open()
+        if (offered) { offered = false; withdraw("interrupted") } // after the window has the keyboard
     }
     // Without a check yet, as in safe mode, this is the person asking for it.
-    function lookAgain() { if (service.state === "ready") service.refresh(); else service.check() }
-    // Only what was really in front of somebody counts as said.
-    function acknowledge() {
-        if (!announcing || !inSight || !service) return
+    function lookAgain() { if (service.state === "ready" || service.state === "partly") service.refresh(); else service.check() }
+    // Only what was really in front of somebody counts as said: the open window, or the notice that they closed themselves. A notice that is
+    // still there when the app closes comes again at the next start.
+    function acknowledge() { if (inSight) seen() }
+    function seen() {
+        telling = false
+        if (!announcing || !service) return
         announcing = false
         service.announcementShown()
     }
@@ -78,6 +126,7 @@ Item {
     function fill(pattern, values) { return host ? host.fillText(pattern, values) : pattern }
     function number(n) { return Number(n).toLocaleString(Qt.locale(), "f", 0) }
     function nameOf(row) { return row.name.length > 0 ? row.name : row.type === "record" || row.type === "unclear" ? qsTr("A change without a file name") : qsTr("A file without a name") }
+    function leaf(path) { return host ? host.leafName(path) : path }
     // One line for a closed row, and all of it for the open one.
     function shortText(row) {
         switch (row.type) {
@@ -90,17 +139,19 @@ Item {
         return row.state === "later" ? qsTr("Not checked yet") : qsTr("The result isn't known")
     }
     function longText(row) {
+        const hidden = Qt.platform.os !== "windows" && leaf(row.path).startsWith(".") ? " " + qsTr("Its name starts with a dot, so your file manager may hide it.") : ""
         switch (row.type) {
         case "file": return ({ free: qsTr("It was left under another name. Its own name is free, so it can be put back."),
                                occupied: qsTr("It was left under another name, and another file has its own name now."),
                                changed: qsTr("The file at this place isn't the one that was recorded, or it has been changed since. Look at it first."),
                                damaged: qsTr("It was left under another name. Part of its record can't be read, so Glancelot can't put it back. You can rename it yourself.") })[row.state]
                              || qsTr("It was left under another name. The next check looks at it.")
-        case "partial": return qsTr("This copy didn't get its own name. It may be incomplete, and it may be all that is left of the file. Open the folder and look at it first.")
+        case "partial": return qsTr("This copy didn't get its own name. It may be incomplete, and it may be all that is left of the file. Open the folder and look at it first.") + hidden
         case "copy": return row.state === "done" ? qsTr("This is what the file held before a change that went through.")
                                                  : qsTr("This is what the file held before a change with an unclear result. It may be the last copy.")
         case "record": return ({ damaged: qsTr("Part of this record can't be read. It may be about a file that was left under another name."),
-                                 away: qsTr("This place can't be checked right now, so it isn't known what is there.") })[row.state]
+                                 away: row.otherDrive ? qsTr("This place can't be checked, because another drive is there now, or the drive has another number since it was connected again. The drive has to be back as it was.")
+                                                      : qsTr("This place can't be checked right now, so it isn't known what is there.") })[row.state]
                                || qsTr("Another window is looking at this, or it's in use.")
         }
         return row.state === "later" ? qsTr("It couldn't be checked yet whether this change went through.")
@@ -126,8 +177,10 @@ Item {
         return lines.join("\n")
     }
     function introText() {
-        if (full) return qsTr("Glancelot can't record more changes, because its list of interrupted changes is full. Deal with some of these to make room.")
-        if (found) return qsTr("A change to your files was cut short. This is what Glancelot found.")
+        if (full) return qsTr("A change couldn't be recorded, because Glancelot's list of interrupted changes is full.") + " "
+                         + (stuck ? qsTr("All of these are about places that can't be checked right now. Connecting their drives may make room.") : qsTr("Deal with some of these to make room."))
+        if (found) return qsTr("A change to your files was cut short. This is what Glancelot found.") + " "
+                          + qsTr("You can open this list again with the command “Show files kept after an interruption”.")
         return ""
     }
 
@@ -137,14 +190,18 @@ Item {
         const copied = rows => Array.from(rows, row => Object.assign({}, row))
         const kept = copied(service.kept), unclear = copied(service.unclear), all = []
         // Discard takes a whole record. It isn't offered while the record is the way to a file, or can't be looked at.
-        const needed = ({})
+        // Nor while it isn't known how many copies would go with it, or while another row of it waits for the next check.
+        const needed = ({}), later = ({})
+        for (const row of unclear) if (row.state === "later") later[row.operation] = true
         for (const row of kept) if (row.type === "file" || row.type === "partial" || (row.type === "record" && row.state !== "damaged")) needed[row.operation] = true
         const add = row => all.push({ kind: "row", key: [row.operation, row.type, row.index, row.path].join("|"), row: row,
-            discard: !needed[row.operation] && (row.type === "copy" || (row.type === "record" && row.state === "damaged") || (row.type === "unclear" && row.state !== "later")) })
+            discard: !needed[row.operation] && !later[row.operation] && row.copies >= 0 && (row.type === "copy" || (row.type === "record" && row.state === "damaged") || row.type === "unclear") })
         const heading = text => all.push({ kind: "heading", key: "h" + text, text: text })
         const note = text => all.push({ kind: "note", key: "n" + text, text: text })
 
+        stuck = kept.length + unclear.length > 0 && kept.every(row => row.type === "record" && row.state === "away") && unclear.every(row => row.state === "later")
         if (introText().length > 0) note(introText())
+        if (service.state === "partly") note(qsTr("Something couldn't be read just now, so this list may not have everything. Glancelot looks again by itself."))
         if (unusable) note(qsTr("The list can't be read, because the folder with Glancelot's settings can't be used. Check that its drive is connected and that you may write to it."))
         const files = kept.filter(row => row.type !== "copy" || row.state !== "done")
         const versions = kept.filter(row => row.type === "copy" && row.state === "done")
@@ -154,6 +211,7 @@ Item {
         if (found && found.restored.length > 0) {
             heading(qsTr("These have their own names again"))
             found.restored.forEach((file, i) => all.push({ kind: "text", key: "r" + i, title: file.name, text: file.path }))
+            if (found.restoredNotListed > 0) note(qsTr("and %1 more").arg(number(found.restoredNotListed)))
         }
         if (found && found.operations.length > 0) {
             heading(qsTr("Interrupted changes"))
@@ -168,10 +226,12 @@ Item {
         if (service.state === "ready" && service.empty && !found) note(qsTr("There are no kept files."))
         put(all)
     }
-    // Shows the new list at the same place. The focus goes to the row, never to a button of the row that took the place of the last one.
+    // Shows the new list at the same place, and from its beginning until the person has moved in it. The focus goes to the row, never to a button of the row that took the place of the last one.
     function put(all) {
         const last = entries[list.currentIndex], at = Math.max(0, list.currentIndex), top = list.contentY - list.originY
         const focus = list.activeFocus || (dialog.opened && !dialog.activeFocus && !confirmDialog.visible && !saveDialog.visible)
+        if (!last) list.untouched = true
+        const atStart = list.untouched && top < 1
         let next = last ? all.findIndex(entry => entry.key === last.key) : -1
         const moved = next < 0
         if (moved) { next = nearest(all, last ? at : 0); dialog.noteNewButtons() }
@@ -180,6 +240,7 @@ Item {
         list.forceLayout()
         list.contentY = list.originY + Math.max(0, Math.min(top, list.contentHeight - list.height))
         choose(next, false)
+        if (atStart) { list.toReveal = -1; list.contentY = list.originY }
         if (focus) focusCurrent()
     }
     function reachable(entry) { return entry !== undefined && entry.kind !== "heading" }
@@ -191,6 +252,7 @@ Item {
     function choose(index, focus) {
         if (index !== list.currentIndex) dialog.noteNewButtons() // the click that chose a row can't also press one of its buttons
         list.currentIndex = index
+        if (focus) list.untouched = false
         list.toReveal = index
         reveal()
         if (focus) focusCurrent()
@@ -210,6 +272,7 @@ Item {
     function revealButton(button) {
         const top = button.mapToItem(list.contentItem, 0, 0).y
         list.toReveal = -1
+        list.untouched = false
         if (top < list.contentY) list.contentY = top
         else if (top + button.height > list.contentY + list.height) list.contentY = top + button.height - list.height
     }
@@ -245,17 +308,24 @@ Item {
         case "putBack": begin(row, service.putBack(row.operation, row.index, row.path, row.state)); break
         case "trash": begin(row, service.moveToTrash(row.operation, row.index, row.path, row.state)); break
         case "hide": begin(row, service.dontShowAgain(row.mark)); break
-        case "show": if (!viewer.revealInFileManager(row.path)) say(qsTr("The folder couldn't be opened."), true); break
+        case "show": if (!viewer.revealInFileManager(row.path)) say(fill(qsTr("“%1” couldn't be shown. It may be gone, or its folder can't be opened."), [leaf(row.path)]), true); break
         case "save":
             saving = row
             saveDialog.selectedFile = service.suggestedCopy(row.original, qsTr("%1 (kept copy)"), qsTr("Kept copy"))
             saveDialog.open()
             break
-        case "discard":
-            discarding = { row: row, unreadable: false }
-            confirmDialog.open()
-            break
+        case "discard": ask(row, false); break
         }
+    }
+    // The question keeps the row that it is about, with the numbers that it names.
+    function ask(row, unreadable) {
+        const change = row.type === "copy" ? Array.from(service.unclear).find(each => each.operation === row.operation) : row
+        discarding = { row: row, unreadable: unreadable, temporary: change ? leaf(change.path) : "" }
+        confirmDialog.open()
+    }
+    function rowNow(row) {
+        const now = Array.from(service.kept).concat(Array.from(service.unclear)).find(each => each.operation === row.operation && each.type === row.type && each.index === row.index)
+        return now ? Object.assign({}, now) : null
     }
     function begin(row, id) {
         if (id === 0) { say(qsTr("That can't be done right now."), true); return }
@@ -264,19 +334,31 @@ Item {
         pendingRow = row
         pending = id
     }
-    function say(text, bad) { statusText = text; statusBad = bad }
+    function say(text, bad) { statusText = text; statusBad = bad; statusCaption.Accessible.announce(text) }
     function ended(result) {
         const row = pendingRow
         pending = 0
         pendingRow = null
         if (result.action === "discard" && result.refused === "unreadable" && dialog.visible) {
-            discarding = { row: row, unreadable: true }
-            confirmDialog.open()
+            const now = rowNow(row) // the second question names what is true by now
+            if (now && now.copies >= 0) ask(now, true)
+            else say(fill(qsTr("“%1” has changed since it was listed, so nothing was done. Look at the list again."), [nameOf(row)]), true)
             return
         }
-        const text = resultText(row, result)
-        if (dialog.visible) say(text, !result.ok || result.verified === false)
-        else notice(text) // it was closed while this ran
+        const doubt = result.verified === false || result.code === "unconfirmed", bad = !result.ok || doubt
+        if (dialog.visible) say(resultText(row, result), bad)
+        else notice(laterText(row, result), doubt ? "warning" : bad ? "alert" : "success", bad) // it was closed while this ran
+    }
+    // Without the window it has to say which file it is about, and what was asked for.
+    function laterText(row, result) {
+        const name = nameOf(row), text = resultText(row, result)
+        if (result.ok) return result.action === "discard" ? fill(qsTr("What was kept of “%1” was discarded."), [name])
+                            : result.action === "dontShowAgain" ? fill(qsTr("“%1” won't come up by itself while its place can't be checked."), [name]) : text
+        if (result.code === "unconfirmed" || result.code === "notTrashed" || (result.code === "conflict" && result.action === "putBack")) return text // it says both
+        if (result.refused) return fill(qsTr("“%1”: %2"), [name, text])
+        const asked = ({ putBack: qsTr("“%1” wasn't put back. %2"), trash: qsTr("“%1” wasn't moved to the %3. %2"), saveCopy: qsTr("No copy of “%1” was saved. %2"),
+                         discard: qsTr("“%1” wasn't discarded. %2") })[result.action] || qsTr("“%1” is still in the list. %2")
+        return fill(asked, [name, text, trashName])
     }
     function resultText(row, result) {
         const name = nameOf(row)
@@ -286,15 +368,17 @@ Item {
             case "trash": return fill(qsTr("“%1” was moved to the %2."), [name, trashName])
             case "saveCopy": return fill(result.verified ? qsTr("The copy was saved as “%1”.")
                                                          : qsTr("A copy was saved as “%1”, but it couldn't be confirmed that it's complete. Look at it before you discard anything."), [result.path])
-            case "dontShowAgain": return qsTr("This won't come up by itself again. It stays in this list.")
+            case "dontShowAgain": return qsTr("This won't come up by itself while its place can't be checked. It stays in this list.")
             default: return qsTr("It was discarded.")
             }
         }
         if (result.refused === "found") return fill(qsTr("Nothing was discarded, because a file that belongs to this is still there: %1"), [result.found[0]])
+        if (result.refused === "away" && result.otherDrive) return fill(qsTr("Nothing was discarded, because another drive is at this place now, or the drive has another number: %1"), [result.found[0]])
         if (result.refused === "away") return fill(qsTr("Nothing was discarded, because this place can't be checked right now: %1"), [result.found[0]])
         if (result.refused === "unreadable") return qsTr("Nothing was discarded, because part of the record can't be read.")
         switch (result.code) {
         case "changed": return fill(qsTr("“%1” has changed since it was listed, so nothing was done. Look at the list again."), [name])
+        case "unconfirmed": return fill(qsTr("“%1” has its own name again, but Glancelot couldn't finish this. It stays in the list, and Glancelot looks at it again when it next starts."), [name])
         case "notTrashed": return fill(qsTr("“%1” couldn't be moved to the %2, so it stays where it is. Its drive may not have one."), [name, trashName])
         case "taken": return qsTr("A file already has that name. Choose another one.")
         case "name": return qsTr("Windows can't tell that name from another one. Choose another name.")
@@ -311,14 +395,17 @@ Item {
     }
     function discardText() {
         if (!discarding) return ""
-        const row = discarding.row
-        if (discarding.unreadable) return qsTr("Part of this record can't be read. It may be all that says where a file was left. If you discard it, Glancelot can't help you find that file any more.")
-        const parts = []
-        if (row.copies === 0) parts.push(qsTr("Glancelot forgets this change. Your files stay as they are."))
-        else if (row.copies === 1) parts.push(fill(qsTr("The kept copy of “%1” is deleted for good. It doesn't go to the %2."), [nameOf(row), trashName]))
-        else parts.push(fill(qsTr("This change has %1 kept copies. All of them are deleted for good. They don't go to the %2."), [number(row.copies), trashName]))
-        if (row.copies > 0 && row.state !== "done") parts.push(row.copies === 1 ? qsTr("It may be the last one, so save a copy first if you aren't sure.")
-                                                                               : qsTr("They may be the last ones, so save a copy first if you aren't sure."))
+        const row = discarding.row, temporary = discarding.temporary, parts = []
+        if (discarding.unreadable) parts.push(qsTr("Part of this record can't be read. It may be all that says where a file was left. If you discard it, Glancelot can't help you find that file any more."))
+        if (row.copies === 1) parts.push(fill(qsTr("The kept copy of “%1” is deleted for good. It doesn't go to the %2."), [nameOf(row), trashName]))
+        else if (row.copies > 1) parts.push(fill(qsTr("This change has %1 kept copies. All of them are deleted for good. They don't go to the %2."), [number(row.copies), trashName]))
+        if (row.openCopies > 0) parts.push(row.copies === 1 ? qsTr("It may be the last one, so save a copy first if you aren't sure.")
+                                           : row.openCopies === row.copies ? qsTr("They may be the last ones, so save a copy first if you aren't sure.")
+                                                                           : qsTr("Some of them may be the last ones, so save a copy first if you aren't sure."))
+        // No promise about a file that only this record can tell.
+        if (temporary.length > 0) parts.push(fill(qsTr("Glancelot forgets this change. If the file is still somewhere as “%1”, nothing will say any more which file it is, and Glancelot may remove an unfinished copy later."), [temporary]))
+        else if (row.copies === 0 && !discarding.unreadable) parts.push(row.type === "record" ? qsTr("Glancelot forgets this change. If a file was left under another name, nothing will say any more where it is.")
+                                                                                              : qsTr("Glancelot forgets this change. Your files stay as they are."))
         return parts.join(" ")
     }
 
@@ -349,6 +436,7 @@ Item {
         onOpened: flow.acknowledge()
         onClosed: {
             flow.found = null
+            flow.telling = false
             flow.full = false
             flow.statusText = ""
             list.currentIndex = -1
@@ -372,7 +460,8 @@ Item {
                     focus: true
                     currentIndex: -1
                     property int toReveal: -1
-                    onMovementStarted: toReveal = -1
+                    property bool untouched: true // since the window opened
+                    onMovementStarted: { toReveal = -1; untouched = false }
                     keyNavigationEnabled: false // headings are passed over
                     highlightFollowsCurrentItem: false
                     boundsBehavior: Flickable.StopAtBounds
@@ -405,6 +494,7 @@ Item {
                         height: isRow && !open ? list.closedHeight : content.implicitHeight + (padded ? 2 * Theme.gapSm : isHeading ? Theme.gapMd + Theme.gapXs : Theme.gapSm)
                         onHeightChanged: if (open) Qt.callLater(flow.reveal)
                         activeFocusOnTab: ListView.isCurrentItem && !isHeading
+                        onActiveFocusChanged: if (activeFocus) { list.untouched = false; list.toReveal = index; flow.reveal() }
                         Accessible.role: isHeading ? Accessible.Heading : Accessible.ListItem
                         Accessible.name: isRow ? flow.rowSpeech(modelData.row) : [modelData.title || "", modelData.text].filter(part => part.length > 0).join(". ")
                         Accessible.focusable: !isHeading
@@ -518,6 +608,7 @@ Item {
                 Layout.fillHeight: false
                 UiIcon { name: parent.busyText.length > 0 ? "spinner" : flow.statusBad ? "alert" : "check"; color: Theme.text; Layout.alignment: Qt.AlignTop }
                 Caption {
+                    id: statusCaption
                     objectName: "restartStatusText"
                     text: parent.shown
                     color: Theme.text
@@ -574,13 +665,14 @@ Item {
                 onClicked: {
                     const asked = flow.discarding
                     confirmDialog.close()
-                    if (asked && flow.service && flow.pending === 0) flow.begin(asked.row, flow.service.discard(asked.row.operation, asked.unreadable))
+                    if (asked && flow.service && flow.pending === 0) flow.begin(asked.row, flow.service.discard(asked.row.operation, asked.row.copies, asked.row.openCopies, asked.unreadable))
                 }
             }
         ]
     }
     FileDialog {
         id: saveDialog
+        objectName: "restartSaveDialog"
         title: qsTr("Save a copy")
         fileMode: FileDialog.SaveFile
         options: FileDialog.DontConfirmOverwrite // an existing file is never replaced, so there is nothing to confirm

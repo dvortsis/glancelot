@@ -19,7 +19,8 @@ struct TrashBackend;
 //
 // No text for the interface comes from here, only codes and names. `detail` in a result is for the log.
 //
-// announced(report) comes only from check(), and only for something new. Call announcementShown() once the person has it in front of them.
+// announced(report) comes only from check(), and only for something new. Call announcementShown() once the person has it in front of them, or
+// has closed the notice about it.
 // Until then the next start announces again what is still open: a file that is kept, a damaged record, an operation whose result is
 // unclear, also because its drive isn't connected. What was seen once isn't announced again when its drive goes and comes back. What the
 // check could settle, an operation with a clear result or a file that it put back, is announced once in any case. Later, what is still kept can always be looked at in `kept`. report:

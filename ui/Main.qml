@@ -2605,7 +2605,9 @@ ApplicationWindow {
         }
         Connections {
             target: restartReport.item
-            function onNotice(text) { deleteFlow.showNotice(text, "info") }
+            function onNotice(text, kind, keep) { if (keep) deleteFlow.keepNotice(text, kind); else deleteFlow.showNotice(text, kind) }
+            function onOffer(what) { deleteFlow.offerNotice(what) }
+            function onWithdraw(id) { deleteFlow.withdrawNotice(id) }
             function onFlowClosed() { if (!app.modalOpen) Qt.callLater(app.focusContent) }
         }
     }

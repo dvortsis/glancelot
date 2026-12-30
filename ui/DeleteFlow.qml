@@ -44,10 +44,11 @@ Item {
     property string noticeKind: "info"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
     // Several wait for their turn, the oldest first, so that none goes unread.
-    // [{text, kind}], and {spoken, group, names} for one that others of its kind join
+    // [{text, kind}], and {spoken, group, names} for one that others of its kind join, or {offer} for one with a button of its own
     property var keptNotices: []
     readonly property string keptNotice: keptNotices.length > 0 ? keptNotices[0].text : ""
     readonly property string keptKind: keptNotices.length > 0 ? keptNotices[0].kind : "info"
+    readonly property var keptOffer: keptNotices.length > 0 && keptNotices[0].offer || null
     readonly property string shownNotice: noticeText.length > 0 ? noticeText : keptNotice
     readonly property string spokenNotice: noticeText.length > 0 || keptNotices.length === 0 ? noticeText : keptNotices[0].spoken || keptNotice
     readonly property string shownKind: noticeText.length > 0 ? noticeKind : keptKind
@@ -205,14 +206,25 @@ Item {
         keptNotices = at < 0 ? keptNotices.concat([one]) : keptNotices.map((n, i) => i === at ? one : n)
         noticeLabel.Accessible.announce(text)
     }
+    // One that leads somewhere. `offer`: { id, text, kind, button, spokenButton, chosen(), closed() }. closed() is only for the person's own
+    // closing. There is one of each id.
+    function offerNotice(offer) {
+        withdrawNotice(offer.id)
+        keptNotices = keptNotices.concat([{ text: offer.text, kind: offer.kind, offer: offer }])
+        noticeLabel.Accessible.announce(offer.text)
+    }
+    function withdrawNotice(id) { keptNotices = keptNotices.filter(n => !n.offer || n.offer.id !== id) }
     function closeNotice() { // the one on screen
         if (noticeText.length > 0) { noticeText = ""; noticeTimer.stop(); return }
+        const offer = keptOffer
         keptNotices = keptNotices.slice(1)
         if (keptNotice.length > 0) noticeLabel.Accessible.announce(spokenNotice)
+        if (offer) offer.closed()
     }
     function focusNotice(reason) {
         if (!notice.visible || !noticeClose.visible) return false
-        noticeClose.forceActiveFocus(reason)
+        const first = reason === Qt.BacktabFocusReason || !noticeOffer.visible ? noticeClose : noticeOffer
+        first.forceActiveFocus(reason)
         return true
     }
     Connections {
@@ -566,7 +578,7 @@ Item {
         readonly property real wantedY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
         // One that stays never covers what is above or below it during a transfer. Where they don't all fit, it waits.
         visible: text.length > 0 && !(raised && wantedY < area.y && flow.noticeText.length === 0)
-        onVisibleChanged: if (!visible && noticeClose.activeFocus) flow.flowClosed() // the keyboard goes back to the photos
+        onVisibleChanged: if (!visible && (noticeClose.activeFocus || noticeOffer.activeFocus)) flow.flowClosed() // the keyboard goes back to the photos
         x: area.x + (area.width - width) / 2
         y: Math.max(area.y, wantedY)
         width: Math.max(0, Math.min(area.width - 2 * Theme.gapMd, noticeRow.implicitWidth + 2 * Theme.gapLg))
@@ -598,6 +610,20 @@ Item {
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: flow.spokenNotice
             }
+            UiButton {
+                id: noticeOffer
+                objectName: "deleteNoticeOffer"
+                visible: flow.keptOffer !== null && (flow.noticeText.length === 0 || activeFocus)
+                variant: "outline"
+                text: flow.keptOffer ? flow.keptOffer.button : ""
+                Accessible.name: flow.keptOffer ? flow.keptOffer.spokenButton : ""
+                ignoreKeyRepeat: true
+                onClicked: if (flow.keptOffer) flow.keptOffer.chosen()
+                Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
+                Keys.onEscapePressed: event => { if (!event.isAutoRepeat) flow.closeNotice() }
+                Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) noticeClose.forceActiveFocus(Qt.TabFocusReason) }
+                Keys.onBacktabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(false) }
+            }
             UiButton { // also under a short text, so that it doesn't go while it has the keyboard
                 id: noticeClose
                 objectName: "deleteNoticeClose"
@@ -612,7 +638,11 @@ Item {
                 Keys.onSpacePressed: event => event.accepted = event.isAutoRepeat // a held Space may come as many presses and releases
                 Keys.onReleased: event => event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat
                 Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(true) }
-                Keys.onBacktabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(false) }
+                Keys.onBacktabPressed: event => {
+                    event.accepted = flow.ownTabOrder
+                    if (event.accepted && noticeOffer.visible) noticeOffer.forceActiveFocus(Qt.BacktabFocusReason)
+                    else if (event.accepted) flow.noticeLeft(false)
+                }
             }
         }
     }
