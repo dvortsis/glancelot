@@ -731,8 +731,9 @@ private slots:
         QVERIFY(notice->isVisible());
         // Tab reaches the button, and goes on from it.
         if (both) {
-            QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("preview"))));
-            QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->hasActiveFocus(), kWait);
+            focusCanvas(h);
+            QCoreApplication::processEvents();
+            QVERIFY(h.canvas()->hasActiveFocus());
             QTest::keyClick(h.window, Qt::Key_Tab);
             QVERIFY(close->hasActiveFocus());
             QTest::keyClick(h.window, Qt::Key_Tab);
@@ -740,10 +741,12 @@ private slots:
             QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier);
             QVERIFY(close->hasActiveFocus());
             QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier);
-            QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->hasActiveFocus(), kWait);
+            QCoreApplication::processEvents();       // the window sets that focus once more, a little later
+            QVERIFY(h.canvas()->hasActiveFocus());
             QTest::keyClick(h.window, Qt::Key_Tab);
         } else {
             QVERIFY(QMetaObject::invokeMethod(h.window, "focusContent"));
+            QCoreApplication::processEvents();
             QVERIFY(!close->hasActiveFocus());
             for (int i = 0; i < 100 && !close->hasActiveFocus(); ++i) QTest::keyClick(h.window, Qt::Key_Tab);
         }
@@ -777,7 +780,7 @@ private slots:
         QVERIFY(flow && notice && close && progress);
         const QString text = h.object("transferFlow")->property("unconfirmedText").toString();
         const auto keep = [&](const QString& what) { return QMetaObject::invokeMethod(flow, "keepNotice", Q_ARG(QVariant, what), Q_ARG(QVariant, QString("info"))); };
-        QVERIFY(!text.isEmpty() && keep(text));
+        QVERIFY(!text.isEmpty() && keep("Look."));
         QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
         startPaste(h, paths, scene.target.path());
         QTRY_VERIFY_WITH_TIMEOUT(gate->reached.tryAcquire(1), kWait);
@@ -785,7 +788,9 @@ private slots:
         QTRY_VERIFY2_WITH_TIMEOUT(notice->isVisible() && sceneRect(notice).bottom() <= sceneRect(progress).top(),
                                   qPrintable(QString("notice %1 to %2, progress from %3").arg(sceneRect(notice).top()).arg(sceneRect(notice).bottom()).arg(sceneRect(progress).top())), kWait);
         QVERIFY(sceneRect(notice).top() >= 0 && sceneRect(close).right() <= h.window->width());
-        QVERIFY(keep(text + " " + text + " " + text));
+        QVERIFY(keep(text));                         // whether it fits depends on the font
+        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible() || (sceneRect(notice).top() >= 0 && sceneRect(notice).bottom() <= sceneRect(progress).top()), kWait);
+        QVERIFY(keep(text + " " + text + " " + text + " " + text));
         QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
         gate->go.release();
         QTRY_VERIFY_WITH_TIMEOUT(!progress->isVisible(), kWait);

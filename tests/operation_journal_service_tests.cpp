@@ -1943,7 +1943,7 @@ private slots:
         QStringList begun;
         const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
         copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
-            if (point == FaultPoint::AfterChunk) begun << QFileInfo(path).fileName();
+            if (point == FaultPoint::Read) begun << QFileInfo(path).fileName();
             if (point == FaultPoint::Place && gone && QFile::exists(photo)) return QFile::remove(photo); // so its copy is the last one, and stays
             if (point == FaultPoint::SyncFolder && QDir::cleanPath(path) == t.to && !std::exchange(reported, true)) return true;
             return point == FaultPoint::BeforeRename;
@@ -1951,6 +1951,7 @@ private slots:
         QVERIFY(t.run(items, moves ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy));
         QVERIFY(reported);
         QCOMPARE(t.succeeded, moves ? 0 : 2);
+        if (!folder) QVERIFY(begun.contains("p000.jpg"));
         QCOMPARE(begun.contains("p001.jpg"), !moves);
         QStringList expected = gone ? QStringList{"p000.jpg"} : QStringList{};
         if (!moves) expected << "p001.jpg" << "p002.jpg";
