@@ -147,7 +147,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y16: Stop is forgotten when the plan comes back | `stopIsAnAnswerToo` |
 | Y17: A trash batch that stopped partway counts as stopped by the user | `trashThatStopsPartwaySaysWhy` |
 | Y18: The notice comes after the names | `theNoticeFitsTheSmallestWindow` |
-| Y19: The question comes up over the one about closing, or over another dialog; it comes up after "Stop and close" | `neverTwoQuestionsAtOnce`; `stopAndCloseAsksNothingMore` |
+| Y19: The question comes up over the one about closing, or over another dialog; (after "Stop and close": now Y53) | `neverTwoQuestionsAtOnce` |
 | Y20: `renameFinished` without `stranded` | `strandedRenameIsDisplaced`, `aRenameThatStoppedHalfwayComesBack` |
 | Y21: Closing doesn't look at a rename; not at a new folder | `closingWaitsForARename` |
 | Y22: The window doesn't close when it is done; it closes although it failed | `closingWaitsForARename` |
@@ -177,7 +177,7 @@ Third round:
 
 | Change | Test that should fail |
 | --- | --- |
-| Y53: A cancelled batch is offered again | `cancelWhileCountingIsAnAnswerToo` |
+| Y53: A cancelled batch is offered again | `cancelWhileCountingIsAnAnswerToo`, `stopAndCloseAsksNothingMore` |
 | Y54: The cut is spent by a paste that never began | `cancelWhileCountingIsAnAnswerToo` |
 | Y55: The notice is spoken for each change | `theNoticeIsSpokenOnce` |
 | Y56, Y57: The question doesn't wait for a paste that is being checked; it doesn't change when that starts | `closingWaitsForAPasteThatIsBeingChecked` |

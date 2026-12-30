@@ -172,7 +172,6 @@ Item {
         planId = id
         replanning = false
         phase = "confirm"
-        if (closePhase === "stopping") { discardPlan(); return } // the window closes next
         if (!needsAgreement) { confirmPlan(true); return } // it goes on, and so does the question whether to stop
         openConfirm() // first, so that the window doesn't close over it
         workChanged() // takes that question away
