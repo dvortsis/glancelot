@@ -4,7 +4,7 @@
 
 - Reviewed head: `579cae259d7e799cc341cf921efd7fcfda12f15b` (`claude/d1b`)
 - Base: `8b65c5b31c3ef60282bf62e127d667d5dd177b16` (PR 118, reviewed separately)
-- Reviewer: fresh context, no part in the packet. By reading the code, plus the lead's Linux run of the head. I ran nothing myself that gave a result.
+- Reviewer: fresh context, no part in the packet. By reading the code, plus the lead's Linux run of the head and one Linux run of my own with extra tests.
 - 2 findings were sent to the lead. They are not described here.
 
 ## Must be fixed
@@ -35,15 +35,15 @@ The handoff says so itself. Four runs with changes are queued. Each puts many ch
 
 ## Should be fixed here
 
-- **S1. Pages of a turned TIFF aren't turned (medium, there before).** `src/worker/animation_reader.hpp:133-139` never calls `setAutoTransform(true)`; `decodePhoto` does. So for a two-page TIFF with orientation 6, the photo comes upright, and is replaced by the unturned page 1 a moment later. Info says "Rotated 90° CW". Fix: `reader.setAutoTransform(true)` in the constructor of `Reading`, with a test that compares page 1 with the photo. By reading, not run.
-- **S2. PR 118's check of sizes is needed here in two places (low).** `mostBytesOf` in `src/worker/animation_reader.hpp:80` and `emptyPicture` in `src/worker/picture_reader.hpp:200` still multiply first. A page of 2^31-1 by 2^31-1 pixels overflows. The viewer limits the number it gets, and Qt refuses the picture, so only the bookkeeping of held memory is wrong. Both functions have moved, so a merge with `c081427a` can lose the fix without a sign. Take over `mostHeldForPage` and the change in `endPatience()` too.
+- **S1. Pages of a turned TIFF aren't turned (medium, there before).** `src/worker/animation_reader.hpp:133-139` never calls `setAutoTransform(true)`; `decodePhoto` does. So for a two-page TIFF with orientation 6, the photo comes upright, and is replaced by the unturned page 1 a moment later. Info says "Rotated 90° CW". Fix: `reader.setAutoTransform(true)` in the constructor of `Reading`, with a test that compares page 1 with the photo. Shown on Linux: for a stored size of 40 x 10 with orientation 6, the photo is 10 x 40 and page 1 is 40 x 10.
+- **S2. PR 118's check of sizes is needed here in two places (low).** `mostBytesOf` in `src/worker/animation_reader.hpp:80` and `emptyPicture` in `src/worker/picture_reader.hpp:200` still multiply first. A page of 2^31-1 by 2^31-1 pixels overflows; on Linux `mostBytesOf` gave -17,179,869,180. The viewer limits the number it gets, and Qt refuses the picture, so only the bookkeeping of held memory is wrong. Both functions have moved, so a merge with `c081427a` can lose the fix without a sign. Take over `mostHeldForPage` and the change in `endPatience()` too.
 - **S3. The wrong reason when memory is short (low).** `src/app/animation_stream.hpp:178`: if the segment can't be created, the status says that the decoder stopped and the file may be damaged.
 - **S4. No message for an animation from the cache (low).** `src/app/viewer_controller.cpp:670`: such a photo has `shownPictures` 0, so if its decoder fails, nothing is said. Fix: keep `pictures` in `DecodeFacts` beside the other facts of the file. The set `singles` isn't needed then.
 - **S5. A delay isn't limited (low).** `src/app/animation_stream.hpp:187` takes any positive number. At speed 0.1, `interval()` turns a very large one into an `int` that can't hold it. Limit it to what GIF allows, 655,350 ms.
 
 ## Tests
 
-- **T1.** `theProbeSaysWhetherThereAreMorePictures` has no animated WebP. If the probe said 1 for it, such files would never play, and no test of the probe would see it. Add a row.
+- **T1.** `theProbeSaysWhetherThereAreMorePictures` has no animated WebP. If the probe said 1 for it, such files would never play, and no test of the probe would see it. Add a row. The answer is right today: `oneOrSeveral` gave 2 for one in my run.
 - **T2.** No row has a JPEG with its colours in separate scans, which the limit names.
 - **T3.** `decoderFails` gives each answer 3 seconds, and the first one includes the start of the process. On a busy Windows machine that can be too short, and the row then fails for another reason. Take 10 seconds; only two rows wait for it.
 - **T4.** `largestPictures` handles 64 pictures of 256 MiB. Look at its time and memory in the first Windows run (limit of the program: 240 seconds, 71 on Linux).
@@ -64,5 +64,5 @@ The handoff says so itself. Four runs with changes are queued. Each puts many ch
 
 - Windows: not compiled and not run. By reading I found nothing that MSVC would refuse.
 - The memory measurement and the four runs with changes: no results when this was written.
-- B1, B2 and S1 are from the code; no run has shown them.
+- B1, B2, S3, S4 and S5 are from the code; no run has shown them.
 - Smoothness of large animations, and a network drive that goes away.
