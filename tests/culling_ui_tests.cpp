@@ -57,6 +57,8 @@ class CullingUiTests : public QObject {
     }
     bool openPhotos(const Media& media, int at = 0) {
         h->viewer.open(media.path(at));
+        h->window->requestActivate();
+        if (!QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == h->window; }, kWait)) return false;
         if (!QTest::qWaitFor([&] { return h->viewer.imageReady() && h->viewer.fileCount() == media.count && shownPath() == media.path(at); }, kWait)) return false;
         focusCanvas(*h);
         return QTest::qWaitFor([&] { return h->canvas()->hasActiveFocus() && !flag(*h, "gridScope"); }, kWait);
@@ -368,14 +370,16 @@ private slots:
     void theReferenceWindowHasTheNewKey() {
         Photos media(2); QVERIFY(openPhotos(media));
         h->viewer.trigger("reference-pin");
+        const auto close = qScopeGuard([this] { h->viewer.trigger("reference-close"); h->window->requestActivate(); }); // also after a failure
         auto* canvas = h->window->findChild<ImageCanvas*>("referenceCanvas"); QVERIFY(canvas);
         QTRY_VERIFY_WITH_TIMEOUT(canvas->window() && canvas->window()->isVisible(), kWait);
-        canvas->window()->requestActivate(); QTRY_VERIFY_WITH_TIMEOUT(canvas->hasActiveFocus() && canvas->window()->isActive(), kWait);
+        // isActive() is true for it as soon as the main window is active, and then the keys still go there.
+        canvas->window()->requestActivate(); QTRY_VERIFY_WITH_TIMEOUT(canvas->hasActiveFocus() && QGuiApplication::focusWindow() == canvas->window(), kWait);
         const QString fit = canvas->fitMode(); QVERIFY(fit != "actual");
         QTest::keyClick(canvas->window(), Qt::Key_1); QCOMPARE(canvas->fitMode(), fit);
         QTest::keyClick(canvas->window(), Qt::Key_1, Qt::ControlModifier);
         QTRY_COMPARE_WITH_TIMEOUT(canvas->fitMode(), QString("actual"), kWait);
-        h->viewer.trigger("reference-close"); QVERIFY(activate(*h));
+        QVERIFY(shownStars() <= 0 && !culling->saving()); // neither key reached the photo in the main window
     }
     // The last one, because the window is gone afterwards. Closing waits for the marks, says so when it takes long,
     // and keeps the window when one couldn't be saved.
