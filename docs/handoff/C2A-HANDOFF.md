@@ -57,6 +57,9 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 - Beside the grid (combined view) the window's controls never hide, so there the bar comes with the pointer over the photo or a key.
 - Where a tile is too small for the rating and the marks, the rating stays; the tile's accessible name still says all of them.
 - With advance off, nothing on the canvas announces the keys: each button's tooltip names its key, and the shortcut sheet has its own category. No extra banner.
+- A notice and the word of a key take the place of the status note above the bar, which comes back afterwards. A renderer error always stays.
+- The bar's glyphs grow half as much as the text, so that 200 % still fits a window of 540 x 360.
+- The list's rows are as high as their text needs, and its columns grow with the text. Both were cut at 200 %, and the badges stuck out.
 - The wait at closing offers "Keep Glancelot open", with the focus on it, and "Close anyway".
 - Failures of quick marks are collected for a quarter of a second into one notice.
 - A saved binding of actual size to 1 is dropped once, if the file doesn't know `rate-1` yet: "Restore defaults" of older versions saved every default. Any other key that a user has set wins over the new commands.
@@ -74,6 +77,7 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 | `tests/window_slot_tests.cpp`, `tests/folder_tree_tests.cpp` | they used X as a free key; now V |
 | `tests/rating_badge_ui_tests.cpp` | the details list has the badge now |
 | `docs/F040-PLAN.md` | names the old key |
+| `ui/DeleteFlow.qml` | the notice ends above the culling bar instead of covering it |
 
 ## Fail-before changes, to be run
 
@@ -113,8 +117,22 @@ Patch B, on `culling_ui`:
 | `theSettingIsInBrowsing` | the switch does nothing |
 | `theReferenceWindowHasTheNewKey` | 1 still works there |
 | `closingWaitsForTheMarks` | the window doesn't ask |
+| `theListShowsTheMarksInTheRow` | the row keeps its padding |
 
 Patch C, on both: `aKeyOnTheCanvasMarksThePhoto` when the bar ignores the keys, `aMarkShowsAtOnceAndIsWritten` when a mark shows only once it is written, and the details list in `rating_badge_ui` when it has no badge. Other tests fail with them.
+
+## Red tests on the way, with their lesson
+
+- `theSettingIsInBrowsing`: Settings gives its focus to the list of sections a moment after it opens, so the test's Space went there. Wait for a dialog's own first focus before giving it to something else.
+- `theReferenceWindowHasTheNewKey`: `QWindow::isActive()` is also true for a window whose owner is active, so the keys went to the main window. It passed before only because the test above had left Settings open. Wait for `QGuiApplication::focusWindow()` before sending keys to a second window. The two rows of `closingWaitsForTheMarks` failed only because that test had left the reference window active; it now closes it after a failure too.
+
+## When C1B's changes come in
+
+C1B answers with `hasStars`, `hasFlag`, `hasLabel`, `conflicting` and `help` from its next version on. The change on this side is prepared as a patch and isn't part of this branch:
+
+- The controller takes these fields instead of working them out, and shows `help` when there is one.
+- Photos whose sidecars contradict each other show a warning sign on the tile, in the list and in the bar, with words, and are never shown as rejected. A new mark settles it.
+- A label leaves the stars inside the photo as they are. This holds already, and `aLabelLeavesTheStarsInsideThePhoto` checks it.
 
 ## Unverified
 
