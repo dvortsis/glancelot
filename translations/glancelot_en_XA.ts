@@ -2913,6 +2913,17 @@
     </message>
 </context>
 <context>
+    <name>Sidecar</name>
+    <message>
+        <source>Its sidecar file is empty. Another program may be saving it at this moment, so mark the photo again in a moment. If the file stays empty, delete it: it ends in .xmp.</source>
+        <translation>[Îts sîdéçàr fîlé îs émptý. Àñõthér prõgràm màý bé sàvîñg ît àt thîs mõméñt, sõ màrk thé phõtõ àgàîñ îñ à mõméñt. Îf thé fîlé stàýs émptý, délété ît: ît éñds îñ .xmp.]</translation>
+    </message>
+    <message>
+        <source>Glancelot can&apos;t read this photo now, so it can&apos;t tell which stars to keep. Check that its drive is connected and that the file is on this computer, then reject the photo again.</source>
+        <translation>[Glàñçélõt çàñ&apos;t réàd thîs phõtõ ñõw, sõ ît çàñ&apos;t téll whîçh stàrs tõ kéép. Çhéçk thàt îts drîvé îs çõññéçtéd àñd thàt thé fîlé îs õñ thîs çõmpûtér, théñ réjéçt thé phõtõ àgàîñ.]</translation>
+    </message>
+</context>
+<context>
     <name>Status</name>
     <message>
         <source>Settings could not be read; defaults are active.</source>
