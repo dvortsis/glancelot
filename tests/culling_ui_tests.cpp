@@ -128,7 +128,8 @@ private slots:
         press(Qt::Key_1);                              // a star, and no longer actual size
         QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 1, kWait); QCOMPARE(h->canvas()->zoom(), zoom);
         press(Qt::Key_1, Qt::ControlModifier);
-        QTRY_COMPARE_WITH_TIMEOUT(h->canvas()->fitMode(), QString("actual"), kWait); QCOMPARE(shownStars(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(h->canvas()->fitMode(), QString("actual"), kWait);
+        QCOMPARE(shownStars(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(isWritten(media.path(0)), kWait);
         QVERIFY(media.untouched());
     }
