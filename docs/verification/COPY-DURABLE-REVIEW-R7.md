@@ -99,3 +99,29 @@ All 18 files belong to the packet or were granted before. The shared header has 
 ## Next round
 
 Only what changes after this head. If that is a compile fix or the handoff, the same reviewer may confirm it.
+
+## 0333e05b
+
+**Confirmed, by reading only.** The approval above now holds for `0333e05b3be01e1cd70194113b992296c119cd35`, under the same condition: it has to compile and pass its tests on Linux and on Windows. Reviewed: `git diff 82164c66e3f9268c7fdeef56bb83e5ba2195f7ef 0333e05b3be01e1cd70194113b992296c119cd35` (13 files). I built and ran nothing. What went to the lead before was checked as well, and the result went to the lead.
+
+| Finding | State | Where |
+| --- | --- | --- |
+| 1, "could not be put back" | Closed, with a test row for it | `src/app/operation_journal_reconcile.cpp`, `lookForHeld` |
+| 2, a third exception | Closed | `docs/contracts/OPERATION-JOURNAL.md` |
+| 3, many notices to close | Closed for new folders: they share one | `ui/DeleteFlow.qml`, `joinNotice`; `ui/RenameFlow.qml`, `foldersUnconfirmed` |
+| 4, the first reason stays | Closed, in the notice and in the results | `src/app/copy_move_service.cpp`, `notice`; `ui/TransferFlow.qml`, `onItemFinished` |
+| 5, a held Space key | Closed, with a test | `ui/DeleteFlow.qml` |
+| 6, the handoff | Closed | |
+
+**The shared notice, by reading**
+
+- **The count stays right.** Each new folder adds one, also two of the same name in different places. After the notice is closed, the count starts anew.
+- **Names are safe.** The text is shown as plain text, so markup in a name is only text. A name such as "100%1" isn't filled in again.
+- **Closing** ends the whole group, by mouse or keyboard, and the next notice follows.
+- **Screen reader.** Each new folder is spoken by itself. The shared text is spoken when it is its turn, and it is the name of the notice.
+
+**One new finding, low: three very long names** (`ui/RenameFlow.qml`, `foldersUnconfirmed`). Names aren't shortened. By my estimate, three names near 255 characters in a 540x360 window with 200 % text make the notice so high that its close button is below the window. The keyboard still closes it, and a larger window shows it. **Fix:** shorten each name in the middle, for example to 40 characters.
+
+**Compile errors:** none found, in C++ and in QML. The changed signal fits on both sides, and both new strings are in `translations/glancelot_en_XA.ts`.
+
+**Is it mechanical?** All but the shared notice, which is new behaviour in about 30 lines of QML. It touches no files. By the rule for reviews, the lead decides whether that part gets a fresh reader.
