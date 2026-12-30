@@ -7,17 +7,42 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
 | Exact base | `04e73a8a`, the tip of PR 128, merged in |
 | To see only this part | `git diff 04e73a8a HEAD` |
-| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`. "Second round" below answers it |
-| New since that review | `5b3a688b`, and the merges of PR 128 `2dd9fa52` and `682d52c9`. The first of them had one conflict, in the contract: both sides are kept |
+| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round" |
+| New since the second review | `git diff d84a214d 2732b21d`, for a new reviewer. Before it, only merges of PR 128 |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
 ## Where this stands on December 30, 2026
 
-- **The second round has never been built.** The round before it passed on Linux at `e3b17a44`, with the whole stack: 30 of 30 programs.
+- **The second round was built and run on Linux** at `26d86531`, with the whole stack. All programs passed but four; see "Test output". Their causes are fixed.
+- **The third round hasn't been built yet.** A run of the whole stack at `2732b21d` is queued.
 - **Never built or run on Windows.**
 - The changes under "Fail-before evidence" and the pictures are ready as patches for this head. Neither has run.
-- **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review of the second round. This lands last, after PR 126, 125 and 128, because it switches recording on.
+- **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review of the third round. This lands last, after PR 126, 125 and 128, because it switches recording on.
+
+## Third round
+
+| Point of the second review | What changed | Test |
+| --- | --- | --- |
+| B1. The test looked at the wrong row | It goes to the row first | `discardWaitsWithTheRestOfItsChange` |
+| S1. The notice beside an open panel | Where the row is too narrow, the buttons go below the text, and a long button gets a line of its own. A text that is taller than the window can be scrolled, also with Up and Down on the buttons, while "Show" and close stay in sight | `theNoticeFitsBesideAPanel`, 540x360 with each panel, 100 % and 200 % text, large targets and longer texts |
+| S2. Escape on "Show" | The focus goes to the close button when another notice follows | `escapeGoesOnToTheNextNotice`, both orders |
+| S3. "Not done" after a folder (lead decision) | No number for what wasn't done when the change has a folder in it: "Some of it may not have been done." With files only, the number stays | `nothingLeftIsSaidOnce`, `aFolderThatWasDoneInPart`, `aFolderIsCountedWithWhatIsInIt` |
+| The question before Discard | It says what is known about the files of the change: one, several, or not known | `discardPromisesNothingAboutAFileItForgets`, `theTemporaryNamesOfAChange` |
+| N1. The full journal with an empty list | "There is room again now." | `aFullJournalOpensItOnce` |
+| N2. A copy that couldn't be saved | It has the "alert" sign after closing too | `whatIsSaidAfterTheWindowClosed` |
+| N3. The Help line | The test looks for it | `shortcuts_help` |
+| N4. The file dialog's option | The right value | `savingACopy` |
+| N5. "A file that needs a look" | "Something that needs a look" | `whatIsLeftIsSaidInANotice` |
+| N7. Files that are back and can't be listed | The window has their number | `aFolderThatWasDoneInPart` |
+| N9. Items without a known result | The short notice gives no numbers then, and never says that everything was done | `nothingLeftIsSaidOnce` |
+| From the run on Linux | At a photo, Space presses "Show" too, not only the close button | `tabGoesThroughTheNotice`, and every test that presses "Show" with Space |
+
+**Left:**
+
+- **N6.** A double-click on the close button of another notice can also close this one behind it, and then it counts as seen. The list still has everything.
+- **N8.** With several windows open each shows the notice, and closing it in one leaves it in the others.
+- **The right number for a folder** needs more than a few lines where the recording begins: the count there also has to be enough for a move that turns out to go to another drive, where every file in the folder has a record of its own. A follow-up.
 
 ## Second round
 
@@ -108,6 +133,8 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 13. **A failure that comes after the window was closed stays until it is closed.** A success goes by itself.
 14. **An open menu is noticed by the focus** in the layer of the popups, because the menus have no common place that could be asked.
 15. **Discard isn't offered** when the number of kept versions isn't known, or while another row of the same change can only be decided later.
+16. **The notice places its parts by hand,** because the buttons change their line. Alternative: two layouts, one of them hidden, with every button twice.
+17. **At most 16 pages of a record are read for the question before Discard, and 64 for whether it has a folder.** What wasn't looked at counts as not known, so the texts promise less, never more.
 
 ## Grant check
 
@@ -132,6 +159,7 @@ tests/operation_journal_tests.cpp
 tests/operation_journal_ui_tests.cpp
 tests/restart_report_tests.cpp
 tests/restart_report_ui_tests.cpp
+tests/shortcuts_help_tests.cpp
 translations/glancelot_en_XA.ts
 ui/DeleteFlow.qml
 ui/Main.qml
@@ -144,6 +172,7 @@ Granted for this step by the lead, and confirmed after the first review:
 - `ui/Main.qml`: the `Loader` (queue row), the term in `modalOpen`, the line in `commandBlockedReason`.
 - Second round: `ui/ShortcutCheatSheet.qml`, one line, and the dated line in `docs/decisions/2026-12-21-b2-slim.md`.
 - Second round, confirmed on December 30: three lines in the `Loader`'s `Connections` in `ui/Main.qml`, which pass the notice on, and the second button of the notice in `ui/DeleteFlow.qml`.
+- Third round: `tests/shortcuts_help_tests.cpp`, the number of lines in the Help sheet and a check for the new one. It follows from the line granted above.
 - `CMakeLists.txt`: `ui/RestartReport.qml` in `qt_add_qml_module`, and the journal's sources with `restart_report` in the app's target.
 - `include/glancelot/viewer_controller.hpp`, `src/app/viewer_controller.cpp`: the property `restartReport` in its frozen form, with a setter for `main.cpp`.
 - `app/main.cpp`, `ui/RestartReport.qml`, `src/app/restart_report.*`, the block in `src/app/command_registry.cpp`, the tests, `cmake/OperationJournalTests.cmake`, the catalog: queue row and earlier grants.
@@ -202,10 +231,27 @@ Granted for this step by the lead, and confirmed after the first review:
 | Z48: No words for another drive | `eachRowOffersWhatIsPossible`, `discardThatIsRefusedNamesThePlace` |
 | Z50: The file dialog has no name | `savingACopy` |
 | Z51: What was put back and isn't listed isn't counted | `filesComeFirst` |
+| Z52: A result that isn't known gets no sentence of its own | `discardPromisesNothingAboutAFileItForgets` |
+| Z53, Z54: A record that wasn't looked through whole counts as looked through; a row of an earlier version has no names | `theTemporaryNamesOfAChange`, `aKeptCopyOfEarlierContent` |
+| Z55, Z56: A folder isn't noticed; the texts don't use it | `aFolderIsCountedWithWhatIsInIt`; `nothingLeftIsSaidOnce`, `aFolderThatWasDoneInPart` |
+| Z57: The focus stays on "Show" when it goes | `escapeGoesOnToTheNextNotice` |
+| Z58, Z59: The buttons stay beside the text; the text can't be scrolled | `theNoticeFitsBesideAPanel` |
+| Z60: The full journal is said the same way with an empty list | `aFullJournalOpensItOnce` |
+| Z61: A failure to save counts as unconfirmed | `whatIsSaidAfterTheWindowClosed` |
+| Z62, Z63: No number of files that are back; numbers although a result isn't known | `aFolderThatWasDoneInPart`; `nothingLeftIsSaidOnce` |
 
 ## Test output
 
-**This head: none yet.** The head before this round, `e3b17a44`, passed 30 of 30 programs on the Linux test machine. The times below are from an earlier one (Ubuntu 24.04, GCC, Release, off screen), `211414ac`:
+**This head: none yet.** The second round ran at `26d86531`, with the whole stack: 26 of 30 programs passed. The four others, and why:
+
+| Program | Cause | To do differently |
+| --- | --- | --- |
+| `restart_report` | `anotherDriveIsInItsPlace` expected the wrong answer in one row. Fixed in PR 125 | Compare a new expectation with the contract, not with a neighbouring row |
+| `shortcuts_help` | The Help sheet has one line more | Look for tests that count when a line is added to a list |
+| `lasting_notice_ui` | The test set the focus before the view had taken it. Fixed in PR 126 | After a view command, let pending calls run before setting the focus |
+| `restart_report_ui` | It ran out of its 300 s. At a photo, Space didn't press the notice's buttons, because a shortcut took it: a fault of the product, fixed here and in PR 126. Also B1 of the second review, and the same focus problem in `tabGoesThroughTheNotice` | Test a button with the keyboard in each view that it can appear in |
+
+The rows after `itFitsASmallWindowWithLargeText` at 100 % weren't reached. The head of the first round, `e3b17a44`, passed 30 of 30 programs. The times below are from an earlier one (Ubuntu 24.04, GCC, Release, off screen), `211414ac`:
 
 ```text
 restart_report_ui 4.70 s, b1_followup_opened_ui 73.31 s, b1_followup_targets_ui 41.06 s, command_list_ui 39.77 s,
@@ -233,14 +279,14 @@ Red runs on the way, and why:
 - **On Windows, when its machine is ready:** the programs above. `restart_report_ui` and `operation_journal_ui` skip nothing on Linux, but they have never been compiled with MSVC. `recovery_process` starts the app itself, so it shows whether the app starts with recording switched on. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
 - **Speed on a normal PC:** the first check under 2 seconds for one move of 20,000 files and for 500 unclear operations, and how smoothly 10,000 rows scroll on a screen. On the Linux test machine, off screen, the window opens with 10,000 rows in 0.19 s, and 30 rows down with the arrow key take 0.3 s.
 - **The catalog was written by hand** in the style of the others. `lupdate` should find nothing new in the contexts "RestartReport", "Main" and "Journal".
-- **The design review needs new pictures.** A patch takes them: the notice, the window while it checks, with nothing kept, an unusable folder, a full journal, a damaged record and the lines for what isn't listed, and the questions before Discard, each dark, light, in high contrast, and with longer texts and large targets, at 1280 x 800 and at 540 x 360 with 200 % text; and the pictures that the review of PR 128 asks for. Longer texts stand in for en_XA. Those from the Linux run at `211414ac` are all looked at: the report at 1280 x 800 and at 540 x 360 with 100 % and 200 % text, each also with the next row open, and the question before Discard with one copy and with four.
-  - *Fixed, not seen yet:* the icons outside of the list, the wording for a single copy, and everything of the second round.
+- **The design review needs new pictures.** A patch takes them: the notice, the window while it checks, with nothing kept, an unusable folder, a full journal, a damaged record and the lines for what isn't listed, and the questions before Discard, each dark, light, in high contrast, and with longer texts and large targets, at 1280 x 800 and at 540 x 360 with 200 % text; and the pictures that the review of PR 128 asks for. Longer texts stand in for en_XA. The third round adds the notice alone, with the information and with the folder tree, in the Both view, and the two new questions. The notice above a running transfer is in the pictures for PR 126. Those from the Linux run at `211414ac` are all looked at: the report at 1280 x 800 and at 540 x 360 with 100 % and 200 % text, each also with the next row open, and the question before Discard with one copy and with four.
+  - *Fixed, not seen yet:* the icons outside of the list, the wording for a single copy, and everything of the second and third round.
   - *Polish:* with 200 % text, the lines of a sentence in a row stand further apart than those of its title. The line height of 1.4 is the one that the other dialogs use.
   - *Good:* the title and Close stay in view in the smallest window, the opened row shows its actions, the row that is open has the focus ring, and the focus of Discard is on Cancel.
   - A real screen reader wasn't used.
 - **The program under test writes to its settings folder now** once it changes a file. The tests that start it have a folder of their own; `acceptance_tests` and the window slot tests, which were still to check, don't start it.
 
-**UI skills:** `application-interface-design` was read before the QML work of the second round.
+**UI skills:** `application-interface-design` was read before the QML work of the second round, and applies to the third.
 
 ## Open questions for the lead
 
