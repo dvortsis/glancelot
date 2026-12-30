@@ -700,7 +700,8 @@ private slots:
         QVERIFY(service.startCreateFolder(rig.media(), "Trip") != 0);
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
         QVERIFY(done.at(0).at(1).toMap().value("unrecorded").toBool());
-        QCOMPARE(done.at(0).at(1).toMap().value("error").toString(), kNotice);
+        QVERIFY(done.at(0).at(1).toMap().value("error").toString().startsWith(kNotice + ' ')); // the reason follows
+        QCOMPARE(done.at(0).at(1).toMap().value("error"), done.at(0).at(1).toMap().value("unrecordedText"));
         QVERIFY(!QFile::exists(rig.file("Trip")));
         QVERIFY(service.startCreateFolder(rig.media(), "Other") != 0);          // another folder asks again
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 20000);
@@ -709,6 +710,15 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 3, 20000);
         QVERIFY(done.at(2).at(1).toMap().value("success").toBool());
         QVERIFY(QFileInfo(rig.file("Other")).isDir());
+        // Without a name it only withdraws the offer: whoever asks for that folder next is told again.
+        for (const bool withdrawn : {false, true}) {
+            if (withdrawn) QCOMPARE(service.startCreateFolder({}, {}), quint64(0));
+            done.clear();
+            QVERIFY(service.startCreateFolder(rig.media(), "Third") != 0);
+            QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 20000);
+            QVERIFY(done.at(0).at(1).toMap().value("unrecorded").toBool());
+            QVERIFY(!QFile::exists(rig.file("Third")));
+        }
     }
 
     // ---- copying and moving ----
@@ -919,6 +929,39 @@ private slots:
         QCOMPARE(done.at(0).at(2).toInt(), 1);
         QVERIFY(QFile::exists(files.at(0)));
         QVERIFY(entriesIn(t.to).isEmpty());
+    }
+    // Whoever isn't asked again still hears the reason, and what helps.
+    void theReasonIsNotLost_data() {             // the trash takes nothing newer while it is at work
+        QTest::addColumn<bool>("transfer");
+        QTest::newRow("transfer") << true;
+        QTest::newRow("rename") << false;
+    }
+    void theReasonIsNotLost() {
+        QFETCH(bool, transfer);
+        Rig rig;
+        rig.install();
+        const QStringList files = rig.photos(2);
+        CopyMoveService transfers;
+        MutationService names;
+        const QString to = rig.temp.filePath("to");
+        QVERIFY(QDir().mkpath(to));
+        QSignalSpy first(&transfers, &CopyMoveService::transferPlanReady), second(&names, &MutationService::renamePlanReady);
+        QString said;
+        connect(&transfers, &CopyMoveService::itemFinished, this, [&](const QString&, const QString&, bool, const QString& error) { said = error; });
+        connect(&names, &MutationService::renameFinished, this, [&](quint64, const QVariantList& results) { said = results.value(0).toMap().value("error").toString(); });
+        const auto plan = [&](const QString& file) {
+            return transfer ? transfers.planTransfer({file}, to, CopyMoveService::TransferMode::Move, "file") : names.planRename(file, "new.jpg", "file");
+        };
+        const quint64 id = plan(files.at(0));
+        QTRY_COMPARE_WITH_TIMEOUT(first.size() + second.size(), 1, 20000);
+        const auto back = qScopeGuard([room = mutation_journal::detail::leastRoom.load()] { mutation_journal::detail::leastRoom = room; });
+        mutation_journal::detail::leastRoom = std::numeric_limits<qint64>::max();
+        journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::Append; });
+        QVERIFY(transfer ? transfers.confirmTransfer(id, CopyMoveService::CollisionPolicy::RenameBoth, false) : names.confirmRename(id));
+        plan(files.at(1));                           // something newer, so the first one isn't offered again
+        QTRY_VERIFY_WITH_TIMEOUT(!said.isEmpty(), 20000);
+        QVERIFY2(said.endsWith(mutation_journal::unrecordedText("disk-full")), qPrintable(said));
+        QVERIFY(QFile::exists(files.at(0)));
     }
     void aMoveWithFailures() {
         Rig rig;

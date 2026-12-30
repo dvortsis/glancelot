@@ -783,10 +783,10 @@ private slots:
             QCOMPARE(notice.size(), fails ? 1 : 0);
             if (fails) QCOMPARE(notice.at(0).at(0).toString(), stays ? QString("The drive reported an error, and the new folder “Trip” couldn't be removed again. It may not be saved.")
                                                                      : QString("The folder “Trip” wasn't created. The drive reported an error."));
-            if (fails) {                             // one that is still there asks for something, so the notice stays
+            if (fails) {                             // the only word about it, so the notice stays
                 QTRY_VERIFY_WITH_TIMEOUT(item(h, "deleteNotice")->isVisible(), kWait);
-                QCOMPARE(item(h, "deleteNoticeClose")->isVisible(), stays);
-                QCOMPARE(h.object("deleteNoticeTimer")->property("running").toBool(), !stays);
+                QVERIFY(item(h, "deleteNoticeClose")->isVisible());
+                QVERIFY(!h.object("deleteNoticeTimer")->property("running").toBool());
                 QCOMPARE(item(h, "deleteNoticeIcon")->property("name").toString(), QString("alert"));
             }
         } else if (fails) {

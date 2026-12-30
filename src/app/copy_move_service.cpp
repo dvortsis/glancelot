@@ -1978,7 +1978,7 @@ bool CopyMoveService::confirmTransfer(quint64 id, CollisionPolicy collision, boo
 // Nothing was touched. Back to the confirmation once, which now says that this can't be recorded.
 void CopyMoveService::Private::offerAgain(quint64 batchId, const TransferPlan& plan, const QString& reason) {
     if (planningId || readyId) { // something newer was asked for meanwhile, so this one is over
-        const QString why = QStringLiteral("NotRecorded: ") + mutation_journal::unrecordedNotice();
+        const QString why = QStringLiteral("NotRecorded: ") + mutation_journal::unrecordedText(reason);
         for (const PlannedItem& planned : plan.items) emit q->itemFinished(planned.item.source, QString(), false, why);
         emit q->batchFinished(batchId, 0, int(plan.items.size()));
         return;

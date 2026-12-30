@@ -342,7 +342,7 @@ bool MutationService::confirmRename(quint64 id) {
         d->runningId = 0;
         if (result.value(QStringLiteral("unrecorded")).toBool() && !d->planningId && !d->readyId) {
             // Nothing was renamed. Back to the prompt once, which now says that this can't be recorded. Once something newer was
-            // asked for, it is a failure like any other.
+            // asked for, it is a failure like any other, whose error is the whole notice.
             d->ready = *plan;
             d->readyId = ++d->nextId;
             d->ready->summary.insert(QStringLiteral("id"), d->readyId);
@@ -433,7 +433,7 @@ bool recordOne(mutation_journal::Recording& recording, journal::ItemIntent inten
     header.totalPathBytes = mutation_journal::pathBytes(intent.source.path) + mutation_journal::pathBytes(intent.target) + mutation_journal::pathBytes(intent.backupPath);
     if (recording.begin(header) == Recording::Begin::Failed && journaling == Journaling::Required) {
         mutation_journal::markUnrecorded(result, recording.why());
-        result[QStringLiteral("error")] = mutation_journal::unrecordedNotice();
+        result[QStringLiteral("error")] = mutation_journal::unrecordedText(recording.why()); // the reason too, for whoever is no longer asked
         return false;
     }
     if (!recording.on()) return true;
@@ -613,6 +613,7 @@ QVariantMap MutationService::createFolder(const QString& parentDirectory, const 
 }
 
 quint64 MutationService::startCreateFolder(const QString& parentDirectory, const QString& folderName) {
+    if (folderName.isEmpty()) { d->unrecordedFolder.clear(); return 0; } // only withdraws the offer, as an empty planRename does
     if (d->folderId) return 0;
     const quint64 id = d->folderId = ++d->nextId;
     const QString wanted = clean(QDir(clean(parentDirectory)).filePath(folderName));

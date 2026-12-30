@@ -27,12 +27,14 @@ Item {
     property bool renameWaiting: false       // Rename was pressed, and the plan for this name isn't there yet
     property real renameRunning: 0           // the plan that is being carried out
     property string renameRunningPath: ""
+    property bool renameRunningIsFolder: false
     property bool renameRunningShown: false  // by the dialog that is open
     readonly property bool renameBusy: renameWaiting || renameRunningShown
     property bool renameSlow: false          // for long enough to say so
-    property string renameReasonSeen: ""     // of the notice that was on screen when Rename was pressed
+    property string renameReasonSeen: ""     // of the notice that was on screen when "Rename anyway" was pressed
+    property bool renameHeld: false          // a press has brought up the notice, or didn't count because of it: nothing was renamed
     readonly property string renameNotice: renamePlan && renamePlan.unrecorded ? renamePlan.unrecordedText : ""
-    property var strandedReports: []         // [{path, text}]: renames that stopped halfway after their dialog had closed
+    property var strandedReports: []         // [{path, folder, text}]: renames that stopped halfway after their dialog had closed
     // ASSET-GROUP: what the rename leaves behind, from a worker, and the choice. File-only every time, never remembered.
     property string renameScope: "file"
     property var renamePlan: null
@@ -52,20 +54,27 @@ Item {
     property string newFolderFailure: ""     // why the last attempt failed; the same name can be tried again
     property bool folderWaiting: false       // for an earlier folder, whose dialog has closed
     property real folderRunning: 0
+    property string folderRunningParent: ""
     property string folderRunningName: ""
     property bool folderRunningShown: false
     readonly property bool folderBusy: folderWaiting || folderRunningShown
     property bool folderSlow: false
-    property string folderReasonSeen: ""
-    // {reason, text} of the last folder that couldn't be recorded, until one is created. The service makes that folder when it's
-    // asked for again, so the notice is still there when the dialog opens again.
+    // {reason, text}: the folder in the dialog couldn't be recorded. It goes with the dialog, so what is on screen is what the
+    // journal said at the last press. As for a move, the person agrees once per reason and session; after that a small notice is enough.
     property var folderNotice: null
+    property string agreedFolderReason: ""
+    property string folderUnsaid: ""         // for that small notice, once the folder is there
 
-    // For the question before the window closes: what is running, by name, and whether something since then didn't end well.
-    readonly property bool running: renameRunning !== 0 || folderRunning !== 0
+    // For the question before the window closes: what is running or waits for its turn, by name, and whether something since then
+    // didn't end well.
+    readonly property bool running: renameRunning !== 0 || folderRunning !== 0 || renameWaiting || folderWaiting
     readonly property string runningItem: renameRunning !== 0 ? leaf(renameRunningPath) : ""
     readonly property string runningFolder: folderRunning !== 0 ? folderRunningName : ""
+    readonly property string waitingItem: renameWaiting ? leaf(renameTargetPath) : ""
+    readonly property string waitingFolder: folderWaiting ? newFolderField.text : ""
     property bool endedBadly: false
+    // What still has to be read, and waits for the open dialog to close.
+    readonly property string waitingText: strandedReports.map(r => r.text).concat(laterNotices.filter(n => n.keep).map(n => n.text)).join("\n")
     property var laterNotices: []            // texts for when no dialog is open: { text, keep }
 
     signal flowClosed()
@@ -116,6 +125,7 @@ Item {
         renameScope = "file"
         renamePlan = null
         renameStranded = false
+        renameHeld = false
         renameWaiting = false
         renameRunningShown = false
         renameField.text = fileName
@@ -149,6 +159,7 @@ Item {
         folderWaiting = false
         folderRunningShown = false
         newFolderFailure = ""
+        folderNotice = null
         newFolderField.text = suggested
         newFolderValidation = mutationService.validateTargetName(newFolderParentDir, suggested)
         newFolderDialog.open()
@@ -164,13 +175,15 @@ Item {
         planPreview()
     }
 
-    function executeRename() {
+    // `agreed`: by the button that says "Rename anyway". Enter in the name never agrees to the notice.
+    function executeRename(agreed) {
         if (renameScope === "asset") return // refused, with the reason on screen, until the operation journal lands
         if (!renameValidation.valid || renameField.text === renameInitialName) {
             renameDialog.close()
             return
         }
         if (renameBusy || renameStranded) return // a second Enter
+        if (renameNotice.length > 0 && agreed !== true) { holdRename(renamePlan); return }
         renameFailure = ""
         renameReasonSeen = renameNotice.length > 0 ? renamePlan.unrecordedReason : ""
         renameWaiting = true
@@ -182,22 +195,34 @@ Item {
         if (!renameWaiting || !renamePlanCurrent || renameRunning !== 0) return
         if (renameNotice.length > 0 && renamePlan.unrecordedReason !== renameReasonSeen) { // to be read first
             renameWaiting = false
-            renameDialog.focusWithRing(renameCancel)
+            holdRename(renamePlan)
             return
         }
         const id = renamePlanId
         renamePlanId = 0 // a plan runs once; the next attempt gets its own
         if (!mutationService.confirmRename(id)) {
             renameWaiting = false
+            endedBadly = true
             renameFailure = renameErrorText(renamePlan.error)
             sayRenameFailure()
             return
         }
         renameRunning = id
         renameRunningPath = renameTargetPath
+        renameRunningIsFolder = renameIsFolder
         renameRunningShown = true
         renameWaiting = false // last, so that the dialog is busy without a gap
         if (renameSlow) sayRename()
+    }
+    // Nothing was renamed: the notice of this plan is to be read first. It is spoken, and the rest of a double press answers nothing.
+    function holdRename(plan) {
+        const before = renameUnrecorded.said
+        endedBadly = true
+        renameHeld = true
+        renamePlan = plan
+        if (renameUnrecorded.said === before) renameUnrecorded.say()
+        renameDialog.noteNewButtons()
+        renameDialog.focusWithRing(renameCancel)
     }
     function sayRename() { renameProgress.say() }
     function sayRenameFailure() { renameErrorLabel.Accessible.announce(renameFailure) }
@@ -215,9 +240,9 @@ Item {
             if (!renameField.activeFocus) renameDialog.focusWithRing(renameField)
             sayRenameFailure()
         } else if (result.stranded) { // only this text says where the item is, so it stays until the user closes it
-            strandedReports = strandedReports.concat([{ path: path, text: renameErrorText(result.error) }])
+            strandedReports = strandedReports.concat([{ path: path, folder: renameRunningIsFolder, text: renameErrorText(result.error) }])
             showStranded()
-        } else tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), renameErrorText(result.error)]), false)
+        } else tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), renameErrorText(result.error)]), true)
         carryOnRename()
     }
     // Nothing was renamed, because it couldn't be recorded. The service offers the same rename again, for a user who has read that.
@@ -226,15 +251,14 @@ Item {
         const path = renameRunningPath
         renameRunning = 0
         renameRunningShown = false
-        endedBadly = true
         if (!here) {
+            endedBadly = true
             mutationService.planRename("", "", "file")
-            tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), plan.unrecordedText]), false)
+            tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), plan.unrecordedText]), true)
             return
         }
-        renamePlan = plan
         renamePlanId = id
-        renameDialog.focusWithRing(renameCancel)
+        holdRename(plan)
     }
     function showStranded() {
         if (strandedReports.length === 0 || host.modalOpen) return
@@ -243,10 +267,11 @@ Item {
         openRename(report.path)
         mutationService.planRename("", "", "file") // there is nothing to rename
         renamePlanId = 0
+        renameIsFolder = report.folder // the old name is gone, so nobody can look
         renameStranded = true
         renameFailure = report.text
     }
-    // About something whose dialog has closed. It waits while a dialog is open, which would cover it.
+    // About something whose dialog has closed. It waits while a dialog is open, which would cover it. Only what may be missed goes by itself.
     function tellLater(text, keep) { laterNotices = laterNotices.concat([{ text: text, keep: keep }]); showLater() }
     function showLater() {
         if (laterNotices.length === 0 || strandedReports.length > 0 || host.modalOpen) return
@@ -272,17 +297,31 @@ Item {
         return error
     }
 
-    function executeCreateFolder() {
+    // `agreed`: by the button that says "Create anyway", as for a rename.
+    function executeCreateFolder(agreed) {
         if (!newFolderValidation.valid || folderBusy) return
+        if (folderNotice && agreed !== true) { holdFolder(folderNotice); return }
         newFolderFailure = ""
-        folderReasonSeen = folderNotice ? folderNotice.reason : ""
+        if (folderNotice) agreedFolderReason = folderNotice.reason
         startFolder()
     }
-    function startFolder() {
-        const id = mutationService.startCreateFolder(newFolderParentDir, newFolderField.text)
-        if (id === 0) { folderWaiting = true; return } // one whose dialog has closed is still being created
+    function holdFolder(notice) { // as holdRename
+        const before = newFolderUnrecorded.said
+        folderNotice = notice
+        if (newFolderUnrecorded.said === before) newFolderUnrecorded.say()
+        newFolderDialog.noteNewButtons()
+        newFolderDialog.focusWithRing(newFolderCancel)
+    }
+    function runFolder(parent, name) {
+        const id = mutationService.startCreateFolder(parent, name)
+        if (id === 0) return false
         folderRunning = id
-        folderRunningName = newFolderField.text
+        folderRunningParent = parent
+        folderRunningName = name
+        return true
+    }
+    function startFolder() {
+        if (!runFolder(newFolderParentDir, newFolderField.text)) { folderWaiting = true; return } // one whose dialog has closed is still being created
         folderRunningShown = true
         folderWaiting = false // last, so that the dialog is busy without a gap
         if (folderSlow) sayProgress()
@@ -297,21 +336,27 @@ Item {
         const here = folderRunningShown
         const name = folderRunningName
         folderRunning = 0
-        if (result.unrecorded) {
-            folderNotice = { reason: result.unrecordedReason, text: result.unrecordedText }
-            if (here && result.unrecordedReason === folderReasonSeen) { startFolder(); return } // agreed to, for another name
-        } else if (result.success) folderNotice = null
+        if (result.unrecorded && agreedFolderReason.length > 0 && result.unrecordedReason === agreedFolderReason) { // agreed to before
+            if (!(here && folderNotice)) folderUnsaid = result.unrecordedText
+            runFolder(folderRunningParent, name)
+            return
+        }
         folderRunningShown = false
         if (!result.success) endedBadly = true
         if (here) {
             if (result.success) newFolderDialog.close()
-            else if (result.unrecorded) newFolderDialog.focusWithRing(newFolderCancel)
+            else if (result.unrecorded) holdFolder({ reason: result.unrecordedReason, text: result.unrecordedText })
             else {
                 newFolderFailure = folderFailure(name, result, true)
                 if (!newFolderField.activeFocus) newFolderDialog.focusWithRing(newFolderField)
                 newFolderErrorLabel.Accessible.announce(newFolderFailure)
             }
-        } else if (!result.success) tellLater(folderFailure(name, result, false), result.left === true)
+        } else if (!result.success) {
+            if (result.unrecorded) mutationService.startCreateFolder("", "") // nobody agrees to that offer any more
+            tellLater(folderFailure(name, result, false), true)
+        }
+        if (result.success && folderUnsaid.length > 0) tellLater(folderUnsaid, false)
+        folderUnsaid = ""
         if (result.success && result.unconfirmed) tellLater(host.fillText(qsTr("The folder “%1” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), [name]), true)
         if (folderWaiting) startFolder()
     }
@@ -351,15 +396,23 @@ Item {
         onTriggered: if (root.renameTargetPath.length > 0) root.planPreview()
     }
 
-    component UnrecordedNotice: RowLayout { // why this can't be recorded, and what helps
-        property alias text: noticeLabel.text
+    // Why this can't be recorded, and what helps. The one notice of the four dialogs that ask about it (DeleteFlow and TransferFlow too).
+    component UnrecordedNotice: RowLayout {
+        id: unrecorded
+        property string text
+        property string held        // "Not renamed yet.", once a press has brought the notice up
+        property bool live: false  // its dialog is open. When that opens, a screen reader reads this with its description
+        readonly property string said: text.length > 0 && held.length > 0 ? held + " " + text : text
+        function say() { if (said.length > 0) noticeLabel.Accessible.announce(said) }
+        onSaidChanged: if (live) say()
         visible: text.length > 0
         spacing: Theme.gapSm
         Layout.fillWidth: true
-        UiIcon { name: "alert"; color: Theme.text; Layout.alignment: Qt.AlignTop }
+        UiIcon { name: "alert"; size: Math.round(Theme.iconSize * Theme.textScale); color: Theme.text; Layout.alignment: Qt.AlignTop }
         Label {
             id: noticeLabel
             textFormat: Text.PlainText
+            text: unrecorded.said
             color: Theme.text
             font.pixelSize: Theme.textSmall
             font.family: Theme.fontFamily
@@ -367,6 +420,41 @@ Item {
             Layout.fillWidth: true
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
+        }
+    }
+    // What the question is about, for a short window: it stays in sight while the notice below it scrolls.
+    component NoticeSubject: ColumnLayout {
+        id: subject
+        property string name
+        property string iconName: "file"
+        property string more
+        property string place
+        readonly property bool cut: subjectName.truncated || subjectPlace.truncated // then the whole of it is in the part that scrolls
+        spacing: 0
+        RowLayout {
+            spacing: Theme.gapSm
+            Layout.fillWidth: true
+            UiIcon { name: subject.iconName; color: Theme.muted }
+            Label {
+                id: subjectName
+                textFormat: Text.PlainText
+                text: subject.name
+                elide: Text.ElideMiddle
+                color: Theme.text
+                font.pixelSize: Theme.textBody
+                Layout.fillWidth: true
+            }
+            Label { textFormat: Text.PlainText; visible: text.length > 0; text: subject.more; color: Theme.muted; font.pixelSize: Theme.textSmall }
+        }
+        Label {
+            id: subjectPlace
+            textFormat: Text.PlainText
+            visible: text.length > 0
+            text: subject.place
+            elide: Text.ElideMiddle
+            color: Theme.muted
+            font.pixelSize: Theme.textSmall
+            Layout.fillWidth: true
         }
     }
     component BusyRow: RowLayout {
@@ -392,7 +480,7 @@ Item {
         objectName: "renameDialog"
         title: root.renameIsFolder ? qsTr("Rename Folder") : qsTr("Rename File")
         readonly property string prompt: root.renameStranded ? "" : root.renameIsFolder ? qsTr("Enter a new name for this folder:") : qsTr("Enter a new name for this file:")
-        message: root.renameStranded ? root.renameFailure : root.renameNotice.length > 0 ? prompt + " " + root.renameNotice : prompt
+        message: root.renameStranded ? root.renameFailure : (prompt + " " + renameUnrecorded.said).trim()
         initialFocus: renameField
         onInitialFocusGiven: root.selectBaseName()
 
@@ -460,7 +548,13 @@ Item {
                 Layout.fillWidth: true
             }
 
-            UnrecordedNotice { objectName: "renameUnrecorded"; text: root.renameStranded ? "" : root.renameNotice }
+            UnrecordedNotice {
+                id: renameUnrecorded
+                objectName: "renameUnrecorded"
+                text: root.renameStranded ? "" : root.renameNotice
+                held: root.renameHeld ? qsTr("Not renamed yet.") : ""
+                live: renameDialog.opened
+            }
             BusyRow {
                 id: renameProgress
                 objectName: "renameProgress"
@@ -472,7 +566,7 @@ Item {
                 enabled: !root.renameBusy
                 summary: root.renamePlan
                 scope: root.renameScope
-                replanning: !root.renamePlanCurrent
+                replanning: root.renamePlanId !== 0 && !root.renamePlanCurrent // after a failure no new list is on its way
                 fileLabel: qsTr("Rename only this file")
                 assetLabel: qsTr("Rename every file in the set")
                 excludedLabel: qsTr("Keeps its name")
@@ -509,10 +603,10 @@ Item {
             UiButton {
                 id: renameConfirm
                 objectName: "renameConfirm"
-                text: qsTr("Rename")
+                text: renameUnrecorded.text.length > 0 ? qsTr("Rename anyway") : qsTr("Rename")
                 variant: "primary"
                 enabled: root.renameAllowed && !root.renameSlow
-                onClicked: root.executeRename()
+                onClicked: root.executeRename(true)
             }
         ]
     }
@@ -523,13 +617,15 @@ Item {
         objectName: "newFolderDialog"
         title: qsTr("Create New Folder")
         readonly property string prompt: qsTr("Enter a name for the new folder:")
-        message: root.folderNotice ? prompt + " " + root.folderNotice.text : prompt
+        message: (prompt + " " + newFolderUnrecorded.said).trim()
         initialFocus: newFolderField
         onInitialFocusGiven: newFolderField.selectAll()
 
         onClosed: {
             root.folderWaiting = false
             root.folderRunningShown = false
+            root.folderNotice = null
+            root.mutationService.startCreateFolder("", "") // the next one asks the journal again
             root.newFolderParentDir = ""
             root.flowClosed()
         }
@@ -585,7 +681,13 @@ Item {
                 Layout.fillWidth: true
             }
 
-            UnrecordedNotice { objectName: "newFolderUnrecorded"; text: root.folderNotice ? root.folderNotice.text : "" }
+            UnrecordedNotice {
+                id: newFolderUnrecorded
+                objectName: "newFolderUnrecorded"
+                text: root.folderNotice ? root.folderNotice.text : ""
+                held: qsTr("Not created yet.") // only a press brings it up
+                live: newFolderDialog.opened
+            }
             BusyRow {
                 id: newFolderProgress
                 objectName: "newFolderProgress"
@@ -604,10 +706,10 @@ Item {
             UiButton {
                 id: newFolderConfirm
                 objectName: "newFolderConfirm"
-                text: qsTr("Create")
+                text: root.folderNotice ? qsTr("Create anyway") : qsTr("Create")
                 variant: "primary"
                 enabled: root.newFolderValidation.valid && !root.folderSlow
-                onClicked: root.executeCreateFolder()
+                onClicked: root.executeCreateFolder(true)
             }
         ]
     }
