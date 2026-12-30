@@ -5,8 +5,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `35b365dd`, the tip of PR 128, merged in |
-| To see only this part | `git diff 35b365dd HEAD` |
+| Exact base | `19f58dbe`, the tip of PR 128, merged in |
+| To see only this part | `git diff 19f58dbe HEAD` |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
@@ -17,8 +17,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
   - `b7e0686e`: a restart asks for the name of everything that it finds finished, not only of a copy with two names, and looks again at the next start when the drive reports an error (`operation_journal_reconcile.cpp`, note 4 of the second review of PR 126). New test: `whatIsFoundFinishedIsSettledOnceItIsSaved`, six rows;
   - `4ff9bfca`: a row's icon is no longer drawn once it has left the list (new test: `nothingIsDrawnOutsideOfTheList`, four rows), and the question before Discard says "It may be the last one" for a single copy (`discardAsksFirst` compares the whole sentence now).
 - **Never built or run on Windows. Never reviewed.**
-- **Both test machines are off,** so nothing has run since December 26. The changes under "Fail-before evidence" are ready as one patch for this head.
-- **Open runs:** none is waiting. The Windows run of the stack at `bbdf2112` had not happened yet.
+- The changes under "Fail-before evidence" are ready as one patch for this head.
+- **Open runs:** the lead queues them. No result since December 26. The Windows run of the stack at `bbdf2112` had not happened yet.
 - **The icons outside of the list: the cause was not the one named here before.** The icons don't use the curve renderer. Qt 6.8.3's software renderer, which the tests and their pictures use, still draws a shape that lies wholly outside of its clip, and then without clipping. The app draws with the graphics card, or in safe mode with a software graphics device; both clip. So a person would see it only after forcing that renderer, which the app's safe mode undoes. The other lists of the app draw their icons in the same way, and at least those of the paste and trash dialogs show it in the pictures.
 - **Next steps, in this order:** (1) build this head on Linux, run `command_routing` first, then the 28 programs; (2) the changes under "Fail-before evidence"; (3) new pictures at 540 x 360; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review. This lands last, after PR 126, 125 and 128, because it switches recording on.
 
@@ -78,7 +78,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 ## Grant check
 
-`git diff --name-only 35b365dd HEAD`:
+`git diff --name-only 19f58dbe HEAD`:
 
 ```
 CMakeLists.txt
