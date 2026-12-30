@@ -577,12 +577,12 @@ QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName
     intent.source.kind = TargetKind::Folder;
     if (!recordOne(recording, std::move(intent), journaling, result, item)) return result;
     bool made = parentDir.mkdir(folderName);
-    if (!made) result[QStringLiteral("error")] = QStringLiteral("Failed to create folder: permission denied.");
+    if (!made) result[QStringLiteral("error")] = QStringLiteral("The system didn't allow it. Check that you can write to this folder.");
     // Not in a call that answers at once: it would wait for the drive, perhaps on the GUI thread.
     const bool saved = !made || journaling == Journaling::Never || copy_safety::saveNamesIn(cleanParent);
     if (!saved) {
         made = false;
-        result[QStringLiteral("error")] = QStringLiteral("Failed to create folder: the drive reported an error.");
+        result[QStringLiteral("error")] = QStringLiteral("The drive reported an error.");
     }
     if (recording.on()) {
         journal::ItemOutcome outcome;
@@ -592,7 +592,10 @@ QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName
         recording.outcome(item, std::move(outcome));
         recording.finish(journal::State::Completed);
     }
-    if (!saved) parentDir.rmdir(folderName); // our own, and only while it is empty
+    if (!saved && !parentDir.rmdir(folderName)) { // our own, and only while it is empty
+        result[QStringLiteral("left")] = true;
+        result[QStringLiteral("error")] = QStringLiteral("The drive reported an error, and the new folder couldn't be removed again.");
+    }
     if (!made) return result;
 
     result[QStringLiteral("success")] = true;

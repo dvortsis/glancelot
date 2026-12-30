@@ -7,6 +7,7 @@
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/mutation_service.hpp"
 #include "ui_test_support.hpp"
+#include <QAccessible>
 #include <QFutureWatcher>
 #include <QQmlComponent>
 #include <QSemaphore>
@@ -99,6 +100,20 @@ QString textIn(QQuickItem* root) {
     }
     return texts.join(" | ");
 }
+QStringList announced;
+// What a screen reader is told while this exists.
+struct Announcements {
+    QAccessible::UpdateHandler before;
+    Announcements() {
+        announced.clear();
+        QAccessible::setActive(true);
+        before = QAccessible::installUpdateHandler([](QAccessibleEvent* event) {
+            if (event->type() == QAccessible::Announcement) announced << static_cast<QAccessibleAnnouncementEvent*>(event)->message();
+        });
+    }
+    ~Announcements() { QAccessible::installUpdateHandler(before); QAccessible::setActive(false); }
+};
+QRectF sceneRect(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
 }
 
 class AssetGroupUiTests final : public QObject {
@@ -673,6 +688,109 @@ private slots:
         QCOMPARE(flow->property("transferredCount").toInt(), 2);
         QVERIFY(!dialogOpen(h, "transferResults"));
     }
+    // That notice asks for something, so it stays until it is closed, by mouse or keyboard. A short one in between doesn't end it.
+    void aNoticeThatAsksForSomethingStays_data() {
+        QTest::addColumn<QString>("view");
+        for (const char* view : {"view-grid", "view-combined"}) QTest::newRow(view) << QString(view);
+    }
+    void aNoticeThatAsksForSomethingStays() {
+        QFETCH(QString, view);
+        Scene scene;
+        const Media media(2, QSize(320, 200));
+        const QStringList paths{scene.touch("a.bin")};
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        h.window->resize(1180, 780);
+        QVERIFY(openFolder(h, media) && activate(h));
+        h.viewer.trigger(view);
+        const bool both = view == "view-combined";
+        QTRY_VERIFY_WITH_TIMEOUT(flag(h, both ? "combinedMode" : "gridMode"), kWait);
+        QObject *flow = h.object("deleteFlow"), *timer = h.object("deleteNoticeTimer");
+        QQuickItem *notice = item(h, "deleteNotice"), *close = item(h, "deleteNoticeClose");
+        QVERIFY(flow && timer && notice && close);
+        const auto showShort = [&] { return QMetaObject::invokeMethod(flow, "showNotice", Q_ARG(QVariant, QString("A short one.")), Q_ARG(QVariant, QString("info"))); };
+        timer->setProperty("interval", 1);
+        QVERIFY(showShort());                        // alone, it goes
+        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
+        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
+        copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::SyncUnsupported; });
+        const Announcements listening;
+        startPaste(h, paths, scene.target.path());
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
+        const QString kept = notice->property("text").toString();
+        QVERIFY2(kept.contains("couldn't confirm that every file is saved"), qPrintable(kept));
+        QVERIFY(announced.contains(kept));
+        QVERIFY(!timer->property("running").toBool());
+        QVERIFY(close->isVisible() && !close->hasActiveFocus());
+        timer->setProperty("interval", 3600000);
+        QVERIFY(showShort());
+        QCOMPARE(notice->property("text").toString(), QString("A short one."));
+        QVERIFY(close->isVisible());
+        timer->setProperty("interval", 1);           // its time is over
+        QTRY_COMPARE_WITH_TIMEOUT(notice->property("text").toString(), kept, kWait);
+        QVERIFY(notice->isVisible());
+        // Tab reaches the button, and goes on from it.
+        if (both) {
+            QVERIFY(QMetaObject::invokeMethod(h.window, "focusPane", Q_ARG(QVariant, QString("preview"))));
+            QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->hasActiveFocus(), kWait);
+            QTest::keyClick(h.window, Qt::Key_Tab);
+            QVERIFY(close->hasActiveFocus());
+            QTest::keyClick(h.window, Qt::Key_Tab);
+            QVERIFY(!close->hasActiveFocus() && !h.canvas()->hasActiveFocus());
+            QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier);
+            QVERIFY(close->hasActiveFocus());
+            QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier);
+            QTRY_VERIFY_WITH_TIMEOUT(h.canvas()->hasActiveFocus(), kWait);
+            QTest::keyClick(h.window, Qt::Key_Tab);
+        } else {
+            QVERIFY(QMetaObject::invokeMethod(h.window, "focusContent"));
+            QVERIFY(!close->hasActiveFocus());
+            for (int i = 0; i < 100 && !close->hasActiveFocus(); ++i) QTest::keyClick(h.window, Qt::Key_Tab);
+        }
+        QVERIFY(close->hasActiveFocus());
+        QCOMPARE(close->property("text").toString(), QString("Close this message"));
+        QTest::keyClick(h.window, Qt::Key_Return);
+        QVERIFY(!notice->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!close->hasActiveFocus(), kWait); // the keyboard is back at the photos
+        QVERIFY(showShort());                        // and the text doesn't come again
+        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
+        QCOMPARE(notice->property("text").toString(), QString());
+    }
+    // It never covers Pause and Cancel of the next transfer. Where both don't fit, it waits for the end of that.
+    void aNoticeThatStaysLeavesTheProgressFree() {
+        Scene scene;
+        const QStringList paths{scene.touch("a.bin")};
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        h.window->resize(540, 360);
+        h.viewer.setTreeVisible(false);
+        h.viewer.setTextScale(2);
+        struct Gate { QSemaphore reached, go; };
+        const auto gate = std::make_shared<Gate>();
+        struct Hook { std::shared_ptr<Gate> gate; ~Hook() { gate->go.release(); copy_safety::setFaultHookForTesting({}); } } clear{gate};
+        copy_safety::setFaultHookForTesting([gate](copy_safety::FaultPoint point, const QString&, qint64) {
+            if (point == copy_safety::FaultPoint::AfterChunk) { gate->reached.release(); gate->go.tryAcquire(1, 60000); }
+            return false;
+        });
+        QObject* flow = h.object("deleteFlow");
+        QQuickItem *notice = item(h, "deleteNotice"), *close = item(h, "deleteNoticeClose"), *progress = item(h, "transferHud");
+        QVERIFY(flow && notice && close && progress);
+        const QString text = h.object("transferFlow")->property("unconfirmedText").toString();
+        const auto keep = [&](const QString& what) { return QMetaObject::invokeMethod(flow, "keepNotice", Q_ARG(QVariant, what), Q_ARG(QVariant, QString("info"))); };
+        QVERIFY(!text.isEmpty() && keep(text));
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
+        startPaste(h, paths, scene.target.path());
+        QTRY_VERIFY_WITH_TIMEOUT(gate->reached.tryAcquire(1), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(progress->isVisible(), kWait);
+        QTRY_VERIFY2_WITH_TIMEOUT(notice->isVisible() && sceneRect(notice).bottom() <= sceneRect(progress).top(),
+                                  qPrintable(QString("notice %1 to %2, progress from %3").arg(sceneRect(notice).top()).arg(sceneRect(notice).bottom()).arg(sceneRect(progress).top())), kWait);
+        QVERIFY(sceneRect(notice).top() >= 0 && sceneRect(close).right() <= h.window->width());
+        QVERIFY(keep(text + " " + text + " " + text));
+        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
+        gate->go.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!progress->isVisible(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
+    }
     // The list of results keeps the notice visible.
     void whatCannotBeConfirmedIsSaidInTheResults() {
         Scene scene;
@@ -688,6 +806,7 @@ private slots:
         QSignalSpy notice(flow, SIGNAL(noticeRequested(QString)));
         startPaste(h, paths, scene.target.path(), "markCopy");
         waitForResults(h);
+        QVERIFY(h.object("transferResults")->property("message").toString().endsWith(flow->property("unconfirmedText").toString())); // a screen reader hears it
         QCOMPARE(notice.size(), 0);
         QQuickItem* const line = item(h, "transferUnconfirmed");
         QVERIFY(line && line->isVisible());
@@ -709,14 +828,17 @@ private slots:
     void aNewFolderIsCreatedOnAWorker_data() {
         QTest::addColumn<bool>("closed");
         QTest::addColumn<bool>("fails");
-        QTest::newRow("the dialog stays open") << false << false;
-        QTest::newRow("it fails, and works the second time") << false << true;
-        QTest::newRow("the dialog is closed") << true << false;
-        QTest::newRow("the dialog is closed, and it fails") << true << true;
+        QTest::addColumn<bool>("stays");
+        QTest::newRow("the dialog stays open") << false << false << false;
+        QTest::newRow("it fails, and works the second time") << false << true << false;
+        QTest::newRow("the dialog is closed") << true << false << false;
+        QTest::newRow("the dialog is closed, and it fails") << true << true << false;
+        QTest::newRow("the dialog is closed, it fails, and the folder can't be removed again") << true << true << true;
     }
     void aNewFolderIsCreatedOnAWorker() {
         QFETCH(bool, closed);
         QFETCH(bool, fails);
+        QFETCH(bool, stays);
         Scene scene;
         Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
         QVERIFY(h.window);
@@ -727,8 +849,10 @@ private slots:
         const auto gate = std::make_shared<Gate>();
         gate->fail = fails;
         struct Hook { std::shared_ptr<Gate> gate; ~Hook() { gate->go.release(); copy_safety::setFaultHookForTesting({}); } } clear{gate};
-        copy_safety::setFaultHookForTesting([gate](copy_safety::FaultPoint point, const QString&, qint64) {
+        const Announcements listening;
+        copy_safety::setFaultHookForTesting([gate, stays, inIt = made + "/theirs.txt"](copy_safety::FaultPoint point, const QString&, qint64) {
             if (point != copy_safety::FaultPoint::SyncFolder) return false;
+            if (QFile theirs(inIt); stays && theirs.open(QIODevice::WriteOnly)) theirs.write("another program's");
             if (QThread::currentThread() == qApp->thread()) { gate->onTheGuiThread = true; return false; }
             if (gate->hold.exchange(false)) { gate->reached.release(); gate->go.tryAcquire(1, 60000); }
             return gate->fail.load();
@@ -743,6 +867,7 @@ private slots:
         QVERIFY(!gate->onTheGuiThread);
         QTRY_VERIFY_WITH_TIMEOUT(item(h, "newFolderProgress")->isVisible(), kWait);
         QVERIFY(textIn(item(h, "newFolderProgress")).contains("Still creating the folder."));
+        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("Still creating the folder.").isEmpty(), kWait);
         QVERIFY(!item(h, "newFolderConfirm")->isEnabled() && item(h, "newFolderField")->property("readOnly").toBool());
         QCOMPARE(item(h, "newFolderCancel")->property("text").toString(), QString("Close"));
         if (closed) {
@@ -753,19 +878,79 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kWait);
         if (closed) {                                // nobody is there to read it in the dialog
             QCOMPARE(notice.size(), fails ? 1 : 0);
-            if (fails) QVERIFY2(notice.at(0).at(0).toString().startsWith("The folder “Trip” wasn't created."), qPrintable(notice.at(0).at(0).toString()));
+            if (fails) QCOMPARE(notice.at(0).at(0).toString(), stays ? QString("The drive reported an error, and the new folder “Trip” couldn't be removed again. It may not be saved.")
+                                                                     : QString("The folder “Trip” wasn't created. The drive reported an error."));
         } else if (fails) {
             QVERIFY(dialogOpen(h, "newFolderDialog"));
             QVERIFY(item(h, "newFolderError")->isVisible() && !item(h, "newFolderProgress")->isVisible());
-            QVERIFY(!item(h, "newFolderError")->property("text").toString().isEmpty());
+            QCOMPARE(item(h, "newFolderError")->property("text").toString(), QString("The folder wasn't created. The drive reported an error."));
+            QVERIFY(announced.contains("The folder wasn't created. The drive reported an error."));
             QVERIFY(!QFile::exists(made));
             gate->fail = false;
             QVERIFY(item(h, "newFolderConfirm")->isEnabled());
             click(h, item(h, "newFolderConfirm"));
         }
         if (!closed) QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "newFolderDialog"), kWait);
-        QCOMPARE(QFile::exists(made), !(closed && fails));
+        QCOMPARE(QFile::exists(made), stays || !(closed && fails));
         if (!closed) QCOMPARE(notice.size(), 0);
+    }
+    // A second one waits for the first, whose dialog has closed, and is then made once. If the first fails, that is said when no dialog covers it.
+    void aSecondNewFolderWaitsForTheFirst_data() {
+        QTest::addColumn<bool>("fails");
+        QTest::newRow("the first is made") << false;
+        QTest::newRow("the first fails") << true;
+    }
+    void aSecondNewFolderWaitsForTheFirst() {
+        QFETCH(bool, fails);
+        Scene scene;
+        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
+        QVERIFY(h.window);
+        QObject* flow = h.object("renameFlow");
+        struct Gate { QSemaphore reached, go; std::atomic<int> asked{0}; };
+        const auto gate = std::make_shared<Gate>();
+        struct Hook { std::shared_ptr<Gate> gate; ~Hook() { gate->go.release(10); copy_safety::setFaultHookForTesting({}); } } clear{gate};
+        copy_safety::setFaultHookForTesting([gate, fails](copy_safety::FaultPoint point, const QString&, qint64) {
+            if (point != copy_safety::FaultPoint::SyncFolder || QThread::currentThread() == qApp->thread()) return false;
+            const bool first = gate->asked++ == 0;
+            gate->reached.release();
+            gate->go.tryAcquire(1, 60000);
+            return first && fails;
+        });
+        const Announcements listening;
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString))), busy(flow, SIGNAL(folderBusyChanged())), finished(h.viewer.mutationService(), &MutationService::folderFinished);
+        const auto create = [&](const char* name) {
+            QVERIFY(QMetaObject::invokeMethod(flow, "openNewFolder", Q_ARG(QVariant, scene.media.path())));
+            QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "newFolderDialog"), kWait);
+            item(h, "newFolderField")->setProperty("text", name);
+            QTRY_VERIFY_WITH_TIMEOUT(item(h, "newFolderConfirm")->isEnabled(), kWait);
+            click(h, item(h, "newFolderConfirm"));
+            QTRY_VERIFY_WITH_TIMEOUT(item(h, "newFolderProgress")->isVisible(), kWait);
+        };
+        create("First");
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(gate->reached.tryAcquire(1), kWait);
+        click(h, item(h, "newFolderCancel"));
+        QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "newFolderDialog"), kWait);
+        create("Second");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(textIn(item(h, "newFolderProgress")).contains("Waiting to create the folder"));
+        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("Waiting to create the folder").isEmpty(), kWait);
+        QCOMPARE(gate->asked.load(), 1);
+        busy.clear();
+        gate->go.release();
+        QTRY_VERIFY_WITH_TIMEOUT(gate->reached.tryAcquire(1), kWait);
+        QCOMPARE(finished.size(), 1);
+        QCOMPARE(busy.size(), 0);                    // busy from the one to the other without a gap
+        QVERIFY(item(h, "newFolderProgress")->isVisible() && !item(h, "newFolderConfirm")->isEnabled());
+        QVERIFY(textIn(item(h, "newFolderProgress")).contains("Still creating the folder."));
+        QVERIFY(dialogOpen(h, "newFolderDialog"));
+        QCOMPARE(notice.size(), 0);
+        gate->go.release();
+        QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "newFolderDialog"), kWait);
+        QTRY_COMPARE_WITH_TIMEOUT(notice.size(), fails ? 1 : 0, kWait);
+        if (fails) QVERIFY2(notice.at(0).at(0).toString().startsWith("The folder “First” wasn't created."), qPrintable(notice.at(0).at(0).toString()));
+        QCOMPARE(gate->asked.load(), 2);
+        QCOMPARE(QDir(scene.media.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name), fails ? QStringList{"Second"} : (QStringList{"First", "Second"}));
     }
     // The folder of a file in the root of a drive ends in a separator already.
     void theRootOfADriveHasOneSeparator() {

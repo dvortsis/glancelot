@@ -7,14 +7,14 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 | Branch, PR | `claude/copy-durable`, PR 126 |
 | Exact base | `claude/b2-slim-b2` at `b5ad5d48` (PR 106, approved in round 4), merged in |
 | To see only this packet | `git diff b5ad5d48 HEAD` |
-| Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required. Round 2 at `5511fe1c` (`COPY-DURABLE-REVIEW-R2.md` on `claude/review-copy-durable-r2`): approved. Round 3 at `846db7cb` (`COPY-DURABLE-REVIEW-R3.md` on `claude/review-copy-durable-r3`): approved by reading |
-| Still to review | only round 4: `git diff 846db7cb HEAD` |
+| Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required. Round 2 at `5511fe1c` (`COPY-DURABLE-REVIEW-R2.md` on `claude/review-copy-durable-r2`): approved. Round 3 at `846db7cb` (`COPY-DURABLE-REVIEW-R3.md` on `claude/review-copy-durable-r3`): approved by reading. Round 4 at `e95a04f3` (`COPY-DURABLE-REVIEW-R4.md` on `claude/review-copy-durable-r4`): approved by reading |
+| Still to review | only round 5: `git diff e95a04f3 HEAD` |
 
 ## Where this stands on December 29, 2026
 
-- **Round 4 is written and has never been built or run,** because the test machines are off. The numbers for the flush step were calculated, not measured.
-- Round 3 (`a7fd96f8`) was built on Linux, and all eleven programs of point 4 passed there. **Rounds 2 to 4 have never been built or run on Windows.**
-- **Next steps, in this order:** (1) build and run the programs of point 4 on Linux, and fix what that finds; (2) the run with one fix taken away at a time, for rounds 2 to 4, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff 846db7cb HEAD`; (5) the pull request becomes ready, then the full gate.
+- **Rounds 4 and 5 are written and have never been built or run.** The numbers for the flush step were calculated, not measured.
+- Round 3 (`a7fd96f8`) was built on Linux, and all eleven programs of point 4 passed there. **Rounds 2 to 5 have never been built or run on Windows.**
+- **Next steps, in this order:** (1) build and run the programs of point 4 on Linux, and fix what that finds; (2) the run with one fix taken away at a time, for rounds 2 to 5, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff e95a04f3 HEAD`; (5) the pull request becomes ready, then the full gate.
 
 ## What changed
 
@@ -85,7 +85,26 @@ Speed on a drive that writes 100 MB/s, for 1 GB, and the longest single flush. *
 | 0, at 2 MB/s | | | 2 MB/s | 1.0 s |
 | 100 ms, at 2 MB/s | | | 1.7 MB/s | 0.6 s |
 
-When a drive becomes many times slower in the middle of a file, one flush takes that much longer, once. In the model, from 60 to 3 MB/s, it was about 4 to 6 seconds; the next ones took half a second.
+When a drive becomes many times slower in the middle of a file, one flush takes that much longer, once; the next ones take half a second. In the model that one took 4 to 6 seconds from 60 to 3 MB/s, and up to about 11 seconds from 100 to 3 MB/s where a flush costs 100 ms. The limit is a step of 32 MB. The lead accepts this without a smaller limit (December 29, 2026).
+
+## Round 5: the notes of the fourth review
+
+| Note | What was done |
+| --- | --- |
+| 1, the longest flush | Corrected above |
+| 2, a failure behind the next dialog | A failure of a New folder dialog that was closed is said once no dialog is open |
+| 3, the waiting state blinks | `folderWaiting` changes last |
+| 4, screen readers | The waiting state, the error and the line about unconfirmed copies are announced |
+| 5, the failure's words | "The folder “Trip” wasn't created. The drive reported an error." If it couldn't be removed again, the text says that it is there and may not be saved |
+| 6, the contract | Says that Windows has no call for the folder's name |
+| 7, closing the window while a folder is created | Not changed: the end of the program can then wait up to 5 seconds for the drive, without asking first |
+| 8, two missing tests | "one uneven flush" in `aDriveThatBecomesSlowGetsSmallSteps`, and `aSecondNewFolderWaitsForTheFirst` |
+
+Also in this round:
+
+- **A move stops when a folder can't be confirmed because the drive reports an error.** The rest is `Cancelled` with the same reason, and an empty new folder is removed. A copy goes on with the next item.
+- **The name of the folder that a move goes into** is also confirmed when the destination was reached through a link, and for a moved folder without files.
+- **The plain notice about unconfirmed copies stays until it is closed** (lead decision, December 29, 2026). It has a close button that Tab reaches in every view. A short notice may show in between; then the text comes back. While a transfer runs, the notice is above its progress. If both don't fit, it waits for the end of that.
 
 ### For B2-UNDO (finding 3)
 
@@ -97,7 +116,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 ## Pre-handoff checklist
 
-**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 4 there are none yet.** The table after this one lists what to run.
+**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 5 there are none yet.** The table after this one lists what to run.
 
 | Change | Tests that failed |
 | --- | --- |
@@ -117,7 +136,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 `oneLineThatBreaksTheRulesIsEnough` hasn't been run in either form.
 
-**To run for rounds 2 to 4,** each with the test that should fail. `oneLineThatBreaksTheRulesIsEnough` belongs to the last row of the table above:
+**To run for rounds 2 to 5,** each with the test that should fail. `oneLineThatBreaksTheRulesIsEnough` belongs to the last row of the table above:
 
 | Change | Test |
 | --- | --- |
@@ -144,10 +163,18 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | New folder doesn't use the worker | `aNewFolderIsCreatedOnAWorker` |
 | The results don't have the line, or the notice is sent as well | `whatCannotBeConfirmedIsSaidInTheResults` |
 | The dialog doesn't know `CopyNotChecked` | `whatCouldNotBeCheckedIsSaid(whole copy left, unchecked)` |
+| Round 5: a move goes on after an error for a folder, or an empty new folder stays then | `anErrorInTheFolderEndsAMove`, `aMoveSavesTheNameOfItsFolder`, `aFolderThatCannotBeConfirmedLeavesNothing` |
+| A link's own folder is asked about; a folder without files doesn't ask | `aMoveSavesTheNameOfItsFolder` |
+| One uneven flush decides the step | `aDriveThatBecomesSlowGetsSmallSteps(one uneven flush)` |
+| Nobody is told that a new folder couldn't be removed | `aNewFolderCountsOnceItIsSaved`, `aNewFolderIsCreatedOnAWorker` |
+| The notice goes like the others; its close button isn't in the Tab order of the Both view | `aNoticeThatAsksForSomethingStays` |
+| The notice covers the progress; it shows where it doesn't fit | `aNoticeThatStaysLeavesTheProgressFree` |
+| The failure is said behind the next dialog; the waiting state blinks | `aSecondNewFolderWaitsForTheFirst` |
+| Nothing is announced | `aNewFolderIsCreatedOnAWorker`, `whatCannotBeConfirmedIsSaidInTheResults`, `aNoticeThatAsksForSomethingStays` |
 | Windows only: the service doesn't send it | `aWholeCopyThatCannotBeChecked` |
 | Windows only: recovery takes a file in use for saved | `aSavedCopyInUseSaysSo` |
 
-**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. No shared header and no CMake.
+**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`: the call that the lead granted, and, because the notice needs them, two settings (what it stays above, and the Both view's Tab order) and the Tab and Shift+Tab handlers of the Both view. No shared header and no CMake.
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
@@ -168,11 +195,11 @@ file_operation_service, copy_move, copy_safety, mutation, path_writes, distinct_
 
 `meta_roles`, the twelfth program, last passed at `f27cf334`; round 3 doesn't touch what it tests.
 
-Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld` (5), `aNameThatEndsInADotIsLeftAlone` (1) and `aProgramThatHasTheCopyOpen` (8); `oneRefusedNameDoesNotStopTheFolder` and the rows "name, …" exist only on Windows. `aWholeCopyThatCannotBeChecked` exists only on Windows, and `aSavedCopyInUseSaysSo` (`operation_journal`) skips itself elsewhere. `aCopyThatCannotBeChecked` exists only on POSIX and skips itself for root, as in the Docker image. `distinct_names` runs only the cases about how such a name is written.
+Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld` (5), `aNameThatEndsInADotIsLeftAlone` (1) and `aProgramThatHasTheCopyOpen` (8); `oneRefusedNameDoesNotStopTheFolder` and the rows "name, …" exist only on Windows. `aWholeCopyThatCannotBeChecked` exists only on Windows, and `aSavedCopyInUseSaysSo` (`operation_journal`) skips itself elsewhere. The rows "through a link" of `aMoveSavesTheNameOfItsFolder` exist only on POSIX. `aCopyThatCannotBeChecked` exists only on POSIX and skips itself for root, as in the Docker image. `distinct_names` runs only the cases about how such a name is written.
 
 About `f27cf334`: that row was a fault of the test: its hook was meant to fail only the first replace, and failed the second one too. Fixed in `915fd268`, where the program passes (30.3 s).
 
-Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 4 haven't been built or run on Windows.**
+Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 5 haven't been built or run on Windows.**
 
 ```text
 mutation                    11 passed, 0 failed, 0 skipped
@@ -208,11 +235,15 @@ An earlier, quieter run of the first version gave 2.06 and 3.65 ms for 60 KB wit
 9. **A flush step takes about 0.1 s, and longer only where a flush costs much by itself:** twice that cost is added, up to a second in all. To see the cost, every fourth whole step is doubled, unless it took more than half a second. *Alternatives:* 0.5 s for every drive, which is simpler, but Cancel then waits that long everywhere, and a drive that suddenly becomes slow holds it longer; or 0.1 s for every drive, which made some drives many times slower.
 10. **For the folder that a move goes into, only an error counts.** That folder isn't ours, and it may be one that can't be opened to ask.
 11. **The line about unconfirmed copies scrolls with the list,** so that Close stays in the window at 540x360.
+12. **The notice that stays has a function of its own,** `keepNotice`, instead of a third argument of `showNotice`. Tests call `showNotice` with two arguments, and Qt finds a function of a component only by its exact number of them.
+13. **The close button is also there under a short notice** and closes what is on screen, so it never disappears while it has the keyboard.
+14. **After an error for any folder a move stops,** not only for the folder above the destination. *Alternative:* only for that one.
+15. **What a stopped move didn't try** has the same text as the item that failed, "The copy couldn't be saved to the disk, so it was removed." *Alternative:* a text of its own.
 
 ## Unverified
 
 - **The flush step on real drives.** Its numbers come from the model. Worth measuring: an SSD, a hard disk, a USB stick and a network drive, each with one file of 1 GB.
-- **The new texts and the waiting state of New folder** haven't been looked at on a screen, nor heard with a screen reader.
+- **The new texts, the notice that stays and the waiting state of New folder** haven't been looked at on a screen, nor heard with a screen reader.
 
 - **Still to run on Windows,** when its test machine is ready: all twelve programs of point 4, and the times above. The Windows rows of the tests ("name, …") have never run since round 1. `copy_move` needs `GLANCELOT_CROSS_VOLUME_DIR` for `testOverwriteMoveCrossVolume`.
 - **Linux:** what flushing the folder costs there isn't measured. The order of the flushes is checked through the fault hook, not with `strace`.

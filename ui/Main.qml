@@ -142,7 +142,10 @@ ApplicationWindow {
         const go = () => { if (!app.combinedMode) return; if (name === "grid") photoGrid.focusGrid(); else canvas.forceActiveFocus(Qt.TabFocusReason) }
         go(); Qt.callLater(go)
     }
-    function focusAfterPreview() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
+    // Tab in the Both view: photo, its message, a notice that stays, the divider, grid.
+    function focusAfterPreview() { if (isDetached("preview") || !deleteFlow.focusNotice(Qt.TabFocusReason)) focusAfterNotice() }
+    function focusAfterNotice() { if (splitHandle.visible) splitHandle.forceActiveFocus(Qt.TabFocusReason); else focusPane("grid") }
+    function focusBeforeNotice() { if (!changedNotice.focusText(Qt.BacktabFocusReason)) focusPane("preview") }
     onInputFocusItemChanged: {
         if (inputFocusItem) {
             const host = Object.keys(detachedHosts).find(hostHasKeys)
@@ -1634,7 +1637,7 @@ ApplicationWindow {
             else if (step !== undefined) { commit(ratio + (split.gridFirst ? step : -step)); event.accepted = true }
         }
         Keys.onTabPressed: event => { app.focusPane("grid"); event.accepted = true }
-        Keys.onBacktabPressed: event => { if (!changedNotice.focusText(Qt.BacktabFocusReason)) app.focusPane("preview"); event.accepted = true }
+        Keys.onBacktabPressed: event => { if (!deleteFlow.focusNotice(Qt.BacktabFocusReason)) app.focusBeforeNotice(); event.accepted = true }
         Rectangle { // the divider itself; a grip and the focus ring appear when it can be used
             x: splitHandle.horizontal ? (parent.width - width) / 2 : 0
             y: splitHandle.horizontal ? 0 : (parent.height - height) / 2
@@ -2247,6 +2250,9 @@ ApplicationWindow {
         id: deleteFlow
         objectName: "deleteFlow"
         host: app
+        noticeFloor: transferHud
+        ownTabOrder: app.combinedMode
+        onNoticeLeft: forward => { if (forward) app.focusAfterNotice(); else app.focusBeforeNotice() }
         anchors.fill: parent
         z: 25
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
@@ -2273,7 +2279,9 @@ ApplicationWindow {
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
-        onNoticeRequested: text => deleteFlow.showNotice(text, "info") // refusals, and that copies couldn't be confirmed
+        onNoticeRequested: text => { // a refusal, or that copies couldn't be confirmed, which stays
+            if (text === unconfirmedText) deleteFlow.keepNotice(text, "info"); else deleteFlow.showNotice(text, "info")
+        }
     }
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud
