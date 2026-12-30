@@ -196,6 +196,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | A file that has its name again is settled without asking | `aFileThatHasItsNameAgainIsSettledOnceItIsSaved` |
 | A folder that can't be opened counts as an error, is remembered, or doesn't stop the move | `aFolderThatCannotBeOpenedIsNoErrorOfTheDrive` |
 | Two ask about one folder at the same time; there is no limit | `aFolderIsAskedAboutByOneAtATime`, `thereIsALimitForTheFolders` |
+| A folder is known only by its path, or only by its number | `aFolderIsKnownByItsNumberAndItsPath` |
 | A folder that was moved in part gives no reason | `aMoveThatStopsInTheMiddleOfAFolder`, `whatCouldNotBeCheckedIsSaid` |
 | Escape does something else, or nothing; the second notice replaces the first | `escapeClosesTheNoticeOnly` |
 | The notice covers the bar at the top | `aNoticeThatStaysLeavesTheProgressFree` |
