@@ -1171,7 +1171,7 @@ namespace {
 enum class HoldResult { Replaced, Unchanged, Displaced };
 // Sets the target aside as `backup` and gives the replacement its name. Neither step overwrites anything. Exchanging the two names in
 // one step would leave the original under the temporary name for a moment, where a crash or a cleanup could cost it.
-// `saved` is what the drive said about both steps, the worse answer of the two: it may report an error only once.
+// `saved` is what the drive said about both steps, the worse answer of the two.
 HoldResult holdAndReplace(const QString& replacement, const QString& target, const QString& backup, Saved& saved) {
     if (presenceOf(backup) != Presence::Gone) return HoldResult::Unchanged;
     // rename(2), not a second name and an unlink: that could unlink a version another program put there in between. The name is a random
@@ -2328,14 +2328,16 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
 
                 state->completedItems.fetch_add(1);
                 // Nothing of it was moved, because the drive didn't confirm it: no empty folder stays behind.
-                const bool stopped = !allChildrenOk && !state->cancelled.load() && (stopWhy == cannotConfirm || stopWhy == kFolderNotSaved || stopWhy == kFolderNotChecked);
-                if (stopped && removeNewFolder()) return fail(stopWhy == kFolderNotSaved ? kNotSaved : stopWhy == kFolderNotChecked ? notConfirmed : cannotConfirm);
+                // Without a stopWhy, this folder may still be one that nothing is moved into.
+                const QString why = mode == TransferMode::Move && !allChildrenOk && stopWhy.isEmpty() && copy_safety::isInUnsavedFolder(destPath) ? kFolderNotSaved : stopWhy;
+                const bool stopped = !allChildrenOk && !state->cancelled.load() && (why == cannotConfirm || why == kFolderNotSaved || why == kFolderNotChecked);
+                if (stopped && removeNewFolder()) return fail(why == kFolderNotSaved ? kNotSaved : why == kFolderNotChecked ? notConfirmed : cannotConfirm);
                 mutatedSources.append(src);
                 mutatedDestinations.append(destPath);
                 // A child failed, or Cancel stopped the rest: never a clean success, for a copy or a move (N-7).
                 // When the journal stopped, the files in here that didn't run are not reported one by one, so this says why.
                 if (!allChildrenOk) return fail(stopWhy == notRecorded ? notRecorded
-                    : QStringLiteral("Incomplete: %1not everything in this folder was transferred.").arg(stopped ? stopWhy.section(QLatin1Char(' '), 0, 0) + QLatin1Char(' ') : QString()));
+                    : QStringLiteral("Incomplete: %1not everything in this folder was transferred.").arg(stopped ? why.section(QLatin1Char(' '), 0, 0) + QLatin1Char(' ') : QString()));
                 ++successfulCount;
                 QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message = warning.isEmpty() ? notice() : warning]() {
                     if (self) emit self->itemFinished(src, destPath, true, message);
