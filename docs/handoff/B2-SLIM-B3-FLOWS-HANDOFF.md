@@ -11,7 +11,7 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 
 ## Where this stands on December 29, 2026
 
-- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 5 of PR 126. They changed `ui/TransferFlow.qml`, and rounds 4 and 5 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files.
+- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 6 of PR 126. They changed `ui/TransferFlow.qml`, and rounds 4 and 5 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files.
 - **Never built or run on Windows. Never reviewed.**
 - **Open runs:** the lead queues them. No result since December 26.
 - The changes under "Fail-before evidence" are ready as one patch for this head.
