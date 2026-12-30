@@ -2501,8 +2501,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (copyState.size != sourceState.size) return takeBack(mismatch);
                 auto name = temporary->nameSaved();
                 if (name != copy_safety::Saved::No) name = (std::max)(name, copy_safety::syncFolder(targetDir));
-                // The folder that all of it goes into may be just as new, so before the first original goes, its own name is saved too, once.
-                // Only an error counts: that folder isn't ours, and may not be one that we can open.
+                // A move confirms the destination folder's name once. Only an error counts: that folder isn't ours, and may not be one that
+                // we can open.
                 if (mode == TransferMode::Move && name == copy_safety::Saved::Yes && !aboveSaved) {
                     const QString folder = clean(destinationDirectory), above = QFileInfo(folder).absolutePath();
                     aboveSaved = !isSameVolume(folder, above) || copy_safety::syncFolder(above) != copy_safety::Saved::No;
