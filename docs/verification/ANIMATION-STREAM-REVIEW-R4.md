@@ -81,3 +81,17 @@ The runs that the third review asked for on Linux are there, except the program 
 - How close the estimate is to the memory that a reader really takes.
 - The program on one busy core, and its end during a stuck read.
 - A real network share and a real window on a screen.
+
+## 5e833b94
+
+**The code and the two tests are approved by reading. The handoff still has to be corrected:** this commit doesn't touch it, so finding 1 is only half closed.
+
+Reviewed: `git diff 2b56aeb3 5e833b94`, two files. Nothing has run yet, neither the tests nor a version with the lines taken out.
+
+- **`src/app/animation_stream.hpp:611`:** one more call for tests, behind the counting step. In the viewer nothing is set there, so nothing changes. This isn't a test or a document, but the second test needs it.
+- **`closedWebpIsReadNoFurther`** (`tests/animation_stream_tests.cpp:1180`) covers line 541. With it, picture 10 is the last one read. Without it, the reader goes on towards picture 90, and the comparison of the last picture fails. The controller's end waits for the reader, so nothing depends on speed.
+- **`unreadablePlaceIsTriedOnce`** (`:1456`) covers line 616, which was 615. With it, the counting fails once, and `loaded` comes without a number of pictures. Without it, the worker opens the file again, reads the next picture and counts a second time, and the comparison with 1 fails. The hook is taken back only after the controller has ended.
+- **Rules:** no fixed sleeps, and the deadlines are 20 seconds. I see no compile error for GCC or MSVC.
+- **Windows:** the second test also shortens and rewrites a file that is open, so it belongs to point 2 of "Only Windows can show".
+
+**Still to do in the handoff:** lines 12 and 139 to 143 give the old explanations, and line 6 names the old code tip. The new tests and their runs, with and without the two lines, are missing.
