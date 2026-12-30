@@ -137,8 +137,11 @@ private slots:
         Harness h; QVERIFY(showGrid(h, dir.path(), 80));
         auto* panel = h.object("photoGrid");
         int checked = 0, word = 0, eye = 0, none = 0, beside = 0, under = 0, underPlain = 0, alone = 0, nowhere = 0, shortened = 0; qreal narrowest = 1000, lowest = 1000;
-        for (const bool contrast : {false, true}) for (const qreal scale : {1.0, 1.75, 2.0}) for (const QSize size : {QSize(1200, 800), QSize(1200, 440), QSize(540, 440), QSize(540, 360)}) for (int bucket = 0; bucket < 5; ++bucket) {
-            if (contrast && (bucket % 2 || scale == 1.75 || size.height() == 440)) continue;
+        const auto restore = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
+        for (const bool mirrored : {false, true}) for (const bool contrast : {false, true}) for (const qreal scale : {1.0, 1.5, 1.75, 2.0}) for (const QSize size : {QSize(1200, 800), QSize(1200, 440), QSize(540, 440), QSize(540, 360)}) for (int bucket = 0; bucket < 5; ++bucket) {
+            if (contrast && (bucket % 2 || scale == 1.5 || scale == 1.75 || size.height() == 440)) continue;
+            if (mirrored && (contrast || bucket > 2 || size.width() > 540)) continue; // right to left: the narrow windows, where the marks are close
+            QGuiApplication::setLayoutDirection(mirrored ? Qt::RightToLeft : Qt::LeftToRight); QTRY_COMPARE_WITH_TIMEOUT(flag(h, "rtl"), mirrored, kWait);
             h.viewer.setHighContrast(contrast); h.viewer.setTextScale(scale); h.window->resize(size); panel->setProperty("bucketIndex", bucket);
             QTRY_VERIFY_WITH_TIMEOUT(h.window->size() == size && qFuzzyCompare(h.viewer.textScale(), scale) && h.viewer.highContrast() == contrast, kWait);
             QTRY_COMPARE_WITH_TIMEOUT(panel->property("compact").toBool(), size.height() < 800, kWait);
@@ -153,7 +156,7 @@ private slots:
                 auto* cell = tile(h, dir.filePath(Shelf::name(current))); QVERIFY(cell);
                 auto* thumb = within(cell, "gridThumb" + QString::number(current)); QVERIFY(thumb);
                 const QRectF photo = place(thumb), frame = photo.adjusted(-0.01, -0.01, 0.01, 0.01); narrowest = std::min(narrowest, photo.width()); lowest = std::min(lowest, photo.height());
-                const QString at = QString("tile %1 of size %2, window %3 x %4, text %5 %, high contrast %6: ").arg(current).arg(bucket).arg(size.width()).arg(size.height()).arg(scale * 100).arg(contrast);
+                const QString at = QString("tile %1 of size %2, window %3 x %4, text %5 %, high contrast %6%7: ").arg(current).arg(bucket).arg(size.width()).arg(size.height()).arg(scale * 100).arg(contrast).arg(mirrored ? ", right to left" : "");
                 const auto text = [](const QRectF& r) { return QString("(%1, %2, %3 x %4) ").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()); };
                 const int own = shelf.rating(current); auto* mark = badge(cell); QCOMPARE(mark != nullptr, own != 0);
                 const bool drawn = mark && mark->isVisible(); QRectF box;
@@ -174,9 +177,11 @@ private slots:
                         for (auto* part : mark->childItems()) if (part->isVisible()) QVERIFY2(box.contains(place(part)), qPrintable(at + "the badge " + text(box) + "cuts " + text(place(part))));
                     }
                 } else QVERIFY2(type->isVisible() == typed, qPrintable(at + "the file type of an unrated photo"));
-                // Whether a mark of this size in the bottom left corner fits the photo and stays off the rating.
+                // Whether a mark of this size in the bottom left corner fits the photo and stays off the rating. Right to left it is the
+                // bottom right corner, and the rating is at the left.
+                const qreal free = mirrored ? photo.right() - box.right() : box.x() - photo.x(); // beside the rating
                 const auto fits = [&](qreal width, qreal height) {
-                    return width + 8 <= thumb->width() && height + 4 <= thumb->height() && (!drawn || 4 + width + 2 <= mark->x() || mark->y() + mark->height() + 2 <= thumb->height() - 4 - height);
+                    return width + 8 <= thumb->width() && height + 4 <= thumb->height() && (!drawn || 4 + width + 2 <= free + 0.001 || mark->y() + mark->height() + 2 <= thumb->height() - 4 - height);
                 };
                 const auto clear = [&](QQuickItem* other) {
                     if (!other->isVisible()) return QString();
@@ -187,6 +192,8 @@ private slots:
                 for (auto* other : {type, link}) { const QString wrong = clear(other); QVERIFY2(wrong.isEmpty(), qPrintable(wrong)); }
                 auto* tag = within(cell, "gridViewingTag"); QVERIFY2(tag, qPrintable(at)); auto* said = within(tag, "gridViewingWord");
                 { const QString wrong = clear(tag); QVERIFY2(wrong.isEmpty(), qPrintable(wrong)); }
+                const qreal edge = mirrored ? photo.right() - place(tag).right() : place(tag).x() - photo.x(); // the corner it sits in
+                if (tag->isVisible()) QVERIFY2(qAbs(edge - 4) < 0.01, qPrintable(at + "the tag " + text(place(tag)) + "is in the wrong corner of " + text(photo)));
                 const bool whole = tag->isVisible() && said->isVisible(); ++(whole ? word : tag->isVisible() ? eye : none);
                 QVERIFY2(whole == fits(said->implicitWidth(), said->implicitHeight()), qPrintable(at + "the word \"Viewing\" is " + (whole ? "shown" : "missing")));
                 QVERIFY2(tag->isVisible() == (whole || fits(16, 16)), qPrintable(at + "the eye is " + (tag->isVisible() ? "shown" : "missing")));
