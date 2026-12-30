@@ -992,7 +992,8 @@ OperationJournal::StillHeld OperationJournal::stillHeld(OperationId operation, S
             const TargetSnapshot& original = intent.overwritten ? *intent.overwritten : intent.source;
             const Look at = look(name.path, original.identity.volume), own = look(original.path, original.identity.volume);
             const auto say = [&finding](BackupState state, const QString& message) { finding.state = state; finding.message = message; };
-            if (!item->holdsOriginal()) finding.message = QStringLiteral("%1 is kept as %2. Glancelot looks at it again when it next starts.").arg(QFileInfo(original.path).fileName(), shown(name.path));
+            // A file with both names is not two versions: the next start takes the second name away.
+            if (!item->holdsOriginal() || (own.seen == Seen::Present && at.seen == Seen::Present && extraName(name.path, at, original.path, own))) finding.message = QStringLiteral("%1 is kept as %2. Glancelot looks at it again when it next starts.").arg(QFileInfo(original.path).fileName(), shown(name.path));
             else if (own.seen == Seen::Present) say(BackupState::TargetOccupied, stillThere(intent, original, name.path));
             else if (at.seen == Seen::Present && !isOriginal(original, at)) say(BackupState::IdentityMismatch, notTheOriginal(name.path));
             else say(BackupState::RestoreFailed, nameIsFree(original, name.path));

@@ -2344,7 +2344,12 @@ void OperationJournalTests::afterAnErrorNothingIsSettledInThisRun() {
     QCOMPARE(journal->list().at(0).displaced, 1u);
     // A file can get its own name beside the other one. Where it can't have two, it stays under the other one.
     QCOMPARE(bytesOf(rig.file("a.xmp")), away && !names ? QByteArray("<missing>") : kOld);
-    if (away) QCOMPARE(bytesOf(rig.file(".~gb0000000b.tmp")), kOld);
+    if (away) {
+        QCOMPARE(bytesOf(rig.file(".~gb0000000b.tmp")), kOld);
+        const auto kept = journal->stillHeld(id, nullptr).files;                  // with both names there is nothing to do for the person
+        QCOMPARE(kept.size(), 1u);
+        QCOMPARE(kept.at(0).state, names ? BackupState::RecordDamaged : BackupState::RestoreFailed);
+    }
     const Status copied = journal->saveCopy(id, 0, rig.file("c.xmp"));
     QCOMPARE(copied.code, Code::Ok);
     QVERIFY2(copied.detail.contains("couldn't confirm"), qPrintable(copied.detail));

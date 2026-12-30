@@ -136,6 +136,7 @@ Also in this round: a second notice that stays doesn't replace the first one. Th
 
 - **An original in a folder that waits gets its own name back at once** (lead decision, December 29, 2026), beside the other name it is kept under. Nothing is settled, and it keeps both names until the next start. Where the drive has no second names, and for a folder, it waits for the next start.
 - **"Put back" knows a file that has both names.** It said that the name is taken. Now it says that the file has its name again and that the drive reported an error, or it removes the other name once the first one is confirmed.
+- **The list of kept files doesn't call it an older copy.** A file with both names is listed as one that the next start looks at, without an action.
 - **Windows: a read-only file can lose one of two names.** The attribute stays as it is. Before, the second name stayed there and was reported.
 - **The text for what a stopped move didn't try** now also says that copying works and that Glancelot has to be restarted before anything can be moved there.
 - **The tests of the notice have a program of their own,** `lasting_notice_ui`, with one window for all cases, because `asset_group_ui` came close to 200 seconds. **For the lead:** `include(cmake/LastingNoticeTests.cmake) # COPY-DURABLE` beside `AssetGroupTests` in the root `CMakeLists.txt`.
@@ -223,6 +224,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | Round 8: Tab does nothing on the photo without the filmstrip, or in the address field without a suggestion | `aNoticeThatAsksForSomethingStays` |
 | An original in a folder that waits is moved there, or doesn't get its name beside the other one | `afterAnErrorItsFolderWaits`, `afterAnErrorNothingIsSettledInThisRun` |
 | "Put back" takes the file's own second name for another file, or removes a name before the first one is confirmed | `afterAnErrorNothingIsSettledInThisRun` |
+| The list of kept files takes a file with both names for two versions | `afterAnErrorNothingIsSettledInThisRun` |
 | Windows only: a read-only file keeps its second name | `afterAnErrorItsFolderWaits(read-only originals to put back)` |
 | Windows only: the service doesn't send it | `aWholeCopyThatCannotBeChecked` |
 | Windows only: recovery takes a file in use for saved | `aSavedCopyInUseSaysSo` |
