@@ -8,7 +8,7 @@ Written for: the lead and the fresh-context reviewer. Implementer: a Claude Code
 | Base | `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15). `main` at `e252d4f1` is merged in; it has the same code. |
 | Diff without the merge | `git diff e252d4f1 claude/step-without-listing` |
 | Reviewed | `b0658cd1`, CHANGES REQUIRED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW.md` on `claude/review-step-without-listing`); `caf7a25f`, APPROVED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW-R2.md` on `claude/review-step-without-listing-r2`); `9ed043c1`, CHANGES REQUIRED (`docs/verification/STEP-WITHOUT-LISTING-REVIEW-R3.md` on `claude/review-step-without-listing-r3`) |
-| Code tip | The commit that adds this line. `caf7a25f` with the fixes for the first review passed a targeted run on the Linux test machine, 9 of 9 programs. The changes since then (`git diff caf7a25f claude/step-without-listing`) are described in "After the second review" and "After the third review"; **they have not been compiled or run yet, the runs are queued.** On Windows, everything since `b0658cd1` is unverified until the gate. |
+| Code tip | `a548ce1a`; later commits change only this document. It passed a targeted run on the Linux test machine, 11 of 11 programs, and the mutation run (see "Tests"). The changes since `caf7a25f`, which the second review approved, are described in "After the second review" and "After the third review". On Windows, everything since `b0658cd1` is unverified until the gate. |
 
 ## What the person notices
 
@@ -51,7 +51,7 @@ One change goes beyond the findings. The time of change that a step sees now cou
 
 ## After the second review
 
-The second review approved `caf7a25f` with notes. These changes follow it. Written by reading only; "Still to run" has the runs.
+The second review approved `caf7a25f` with notes. These changes follow it. They were first built and run together with the changes after the third review.
 
 | Note | Change | Test |
 | --- | --- | --- |
@@ -71,10 +71,10 @@ The pause is now a function of its own, `relistPause()` in `navigation.hpp`, so 
 | Finding or note | Change | Test |
 | --- | --- | --- |
 | Blocking: by date taken or dimensions, the photo on screen moves to the end of a broken order | `takeWith()` keeps the date taken and the dimensions that were known. Time and size are the ones just read | `aBrokenListingLeavesThePhotoAtItsPlace`: date taken, dimensions, size and name, each also reversed; at the start, in the middle, and when the order is reversed at that moment (Linux only) |
-| 1. A broken order can still wait up to 60 s | When a listing is dropped because it is older than a broken order, the next one begins at once | `aBrokenFolderDoesNotWaitAfterAnOlderListing` (Linux only) |
+| 1. A broken order can still wait up to 60 s | When a listing is dropped because it is older than a broken order, the next one begins at once. Not with `hurryOrder()`, as the review has it: that starts only a listing that is already waiting for its pause, and here there may be none | `aBrokenFolderDoesNotWaitAfterAnOlderListing` (Linux only) |
 | 2. The look at the photo can fail | `open()` has just opened the photo, so it takes the broken order also if the look at the file gets no answer. Without its time and size, the photo is last in the orders by those until the whole listing comes. `refresh()` still refuses, and the photo keeps its last known place | `aPhotoThatCanNoLongerBeLookedAtOpensInItsFolder` (Linux only) |
 | 3. The first new try after a long pause had no test | A test hook sets that pause to ten minutes, so the test doesn't wait: without the line, the photos never come | `aBrokenFolderDoesNotWaitForTheLongPause` (Linux only) |
-| 4. Reports skip the pause while a finished listing waits | The pause is skipped only if no finished listing waits to be taken | none: only by reading |
+| 4. Reports skip the pause while a finished listing waits | The pause is skipped only if no finished listing waits to be taken | none; checked by reading only |
 | 5. Opening another photo of a broken folder can shorten the list | Not changed, see "Unverified and known limits" | |
 
 ## How it works
@@ -102,6 +102,9 @@ The pause is now a function of its own, `relistPause()` in `navigation.hpp`, so 
 11. In "Continue to next folder" mode, a step at the end of a folder that still can't be read to its end goes on to the next folder, after one more try. The base did the same. Alternative: stopping there, which would trap the person in a folder that never reads completely.
 12. The extra listing after a recent change costs one background listing for each folder that has changed within the last 3 s. Opening an older folder costs nothing more. A server whose clock is off by more than 3 s isn't recognised.
 13. A folder that can be opened but not listed at all (a Linux folder without read permission) now shows its opened photo as 1 of 1 and is tried again in the background. Before, the viewer kept the earlier folder's position.
+
+14. A photo that could be opened is shown in its folder even if the look at the file then gets no answer. Alternative: refusing it, which would leave Next in the earlier folder.
+15. `ControllerTestHooks` has `orderRestMs`, the pause after a listing that succeeded. It is compiled only into the test build of the controller, like the hook beside it. Alternative: a test that waits for eight seconds of real time.
 
 ## Lines for the lead
 
@@ -131,13 +134,43 @@ Root `CMakeLists.txt`, after `include(cmake/MetaRolesTests.cmake)`:
 
 ## Tests
 
-**Targeted run on the Linux test machine,** by the lead at `caf7a25f`, with the fixes for the first review: 9 of 9 programs passed. The lead gave the times of three:
+**Targeted run on the Linux test machine** at `a548ce1a`, with all fixes: 11 of 11 programs passed.
 
 ```text
-step_without_listing    66 s
-fs_watch                76 s
-b1_followup_opened_ui   70 s
+1/9 Test #95: meta_roles_ui ....................   Passed    7.73 sec
+2/9 Test  #8: thumbnails .......................   Passed    4.20 sec
+3/9 Test #26: fs_watch_ui ......................   Passed    2.66 sec
+4/9 Test  #4: directory_listing ................   Passed    1.65 sec
+5/9 Test  #3: navigation .......................   Passed    0.17 sec
+6/9 Test #96: step_without_listing .............   Passed   66.84 sec
+7/9 Test #60: b1_followup_opened_ui ............   Passed   71.60 sec
+8/9 Test #45: tabs_recovery ....................   Passed   55.41 sec
+9/9 Test #87: failed_open_ui ...................   Passed  191.17 sec
+100% tests passed, 0 tests failed out of 9
+1/2 Test #23: fs_watch .........................   Passed   77.82 sec
+2/2 Test #94: meta_roles .......................   Passed   16.87 sec
+100% tests passed, 0 tests failed out of 2
 ```
+
+At `caf7a25f`, with the fixes for the first review only, 9 of 9 had passed.
+
+**Mutations of the changes after the second and third review,** on the Linux test machine at `a548ce1a`. Each has one thing taken away. All failed as they should, at the check meant for it. The whole test program passed in the same build with nothing taken away (70 s).
+
+| Taken away | Test that failed |
+| --- | --- |
+| `open()` takes a broken order | `aPhotoThatABrokenListingMissedOpensInItsFolder` |
+| `refresh()` keeps the photo in a broken order | `aPhotoThatABrokenListingMissedKeepsItsPlace` |
+| The 60 s after a success (10 s as before); the time of a failed try | `thePauseBeforeTheNextListing` (twice) |
+| The last try before leaving a folder | `aFolderThatCanBeReadAgainIsNotLeftTooEarly` |
+| The known date taken and dimensions | `aBrokenListingLeavesThePhotoAtItsPlace`, the four rows for these keys |
+| The size of the photo that is added | the same, the two rows by size |
+| The first new try skips the long pause | `aBrokenFolderDoesNotWaitForTheLongPause` |
+| The next listing begins at once after an older one was dropped | `aBrokenFolderDoesNotWaitAfterAnOlderListing` |
+| `open()` accepts a photo that gives no answer | `aPhotoThatCanNoLongerBeLookedAtOpensInItsFolder` |
+
+The rows of `aBrokenListingLeavesThePhotoAtItsPlace` failed at their first check, the step back from the first photo. So the checks behind it (a photo in the middle, and the reversal) pass, but weren't seen to fail. The rows by name didn't fail with either mutation, because a name needs no key.
+
+For note 5 of the second review, the broken listing returned only `p0020.jpg` and `p0037.jpg`: with one byte in `p0040.jpg` the test failed, with nine it passed.
 
 **Mutations of the fixes,** by the second reviewer at `caf7a25f`: all 14 were caught, among them the three that were still open here (`aPartialOrderIsCompletedForWhoeverComesLater`, `aChangeBetweenTwoStepsIsNotLost`, `theNextFolderFollows`). The table is in the second review.
 
@@ -213,26 +246,14 @@ Left out: a lost watcher event was tried only as "the event and the folder's tim
 
 ## Still to run
 
-The user has ended builds and tests on the Windows PC (December 25), so these wait for the test machines. The lead has the patches and the exact commands.
+The user has ended builds and tests on the Windows PC (December 25), so these wait for the Windows test machine. The lead has the patches and the exact commands.
 
-- **Linux, at the tip:** the nine programs of the targeted run.
-- **Linux, to show that the new tests can fail,** each with one thing taken away:
-
-| Taken away | Test that has to fail |
-| --- | --- |
-| `open()` takes a broken order | `aPhotoThatABrokenListingMissedOpensInItsFolder` |
-| `refresh()` keeps the photo in a broken order | `aPhotoThatABrokenListingMissedKeepsItsPlace` |
-| The 60 s after a success (10 s as before); the time of a failed try | `thePauseBeforeTheNextListing` (twice) |
-| The last try before leaving a folder | `aFolderThatCanBeReadAgainIsNotLeftTooEarly` |
-
-- **Linux, for note 5:** a folder whose broken listing returns only `p0020.jpg` and `p0037.jpg`. With one byte in `p0040.jpg` the test has to fail, with nine it has to pass.
 - **Windows:** `step_without_listing`, `fs_watch`, `navigation` and `thumbnails` at the tip. Then `aNameThatChangesOnlyItsCaseKeepsItsPlace` and `currentCaseOnlyRenameRetainsNavigation` with `indexOfRenamed` replaced by `indexOf` in `adopt()`: the first has to fail. The second goes through the watcher, so it may take the new spelling in another way; if it passes, it doesn't cover `adopt()`.
 - **Windows:** the full gate, including `folder_grid` and `fs_watch_budget`, which passed on Linux but were not run on Windows for this packet; and `perf_enum` in a short temporary folder. If the times are to be stated more exactly, also `measure()` on a quiet machine.
 
 ## Unverified and known limits
 
-- The changes after the second and the third review: not compiled or run yet on any system.
-- The fixes for the first review on Windows: neither compiled nor run there until the gate. That includes `aNameThatChangesOnlyItsCaseKeepsItsPlace`, which only runs on Windows.
+- On Windows, the fixes for all three reviews are neither compiled nor run until the test machine or the gate has done it. The tests that break a listing off run on Linux only, so on Windows those paths are compiled but not tested. Not run yet at all: `aNameThatChangesOnlyItsCaseKeepsItsPlace`, which only runs on Windows.
 - A new photo that sorts right behind the current one is passed over by the first step if nobody has reported it yet. A step only looks at the neighbour it knows. The listing that follows puts the photo behind the person; Previous reaches it. This follows from what the packet is for.
 - In "Loop folder" mode, Next can go from the end of a broken order to the first photo although the drive is back, until the background listing has the rest. That takes at most 10 s and the time of one listing, plus what is left of a listing that was already running. "Stop" says for as long that the folder ends. One more try at each end would close it, but would have the person wait for a listing there each time while the folder can't be read.
 - A photo whose date taken or dimensions aren't known yet is last in those orders until a whole listing comes: one that was just opened, or the one on screen after a change from another order.
