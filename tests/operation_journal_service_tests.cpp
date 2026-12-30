@@ -1960,7 +1960,11 @@ private slots:
         else if (folder) QCOMPARE(bytesOf(album + "/a.jpg"), QByteArray("a"));
         else QCOMPARE(bytesOf(photo), bytes);
         QVERIFY(QFile::exists(items.at(1)) && QFile::exists(items.at(2)));
-        if (moves) QCOMPARE(t.errors.value("p002.jpg"), QString("Could not save the copy to disk. Source preserved."));
+        if (moves) {                                 // what wasn't tried has no copy that could have been removed
+            const QString tried = t.errors.value(QFileInfo(items.at(0)).fileName());
+            if (!gone) QCOMPARE(tried, QString("Could not save the copy to disk. Source preserved."));
+            for (const char* name : {"p001.jpg", "p002.jpg"}) QVERIFY2(t.errors.value(name).startsWith("FolderNotSaved: "), qPrintable(t.errors.value(name)));
+        }
     }
     // Cancel waits for a flush that is running, so what is written in between follows the drive. But every flush has a cost of its own, and a
     // drive where that is high must not become slow by many small ones. Calculated for a drive, so no time passes here.
@@ -2136,11 +2140,16 @@ private slots:
         QCOMPARE(t.succeeded, error ? 0 : 2);
         for (const QString& item : items) QCOMPARE(QFile::exists(item), error);
         QCOMPARE(entriesIn(t.to).size(), error ? 0 : 2);
-        if (error) for (const QString& item : items) QCOMPARE(t.errors.value(QFileInfo(item).fileName()), QString("Could not save the copy to disk. Source preserved."));
+        if (error) {
+            QCOMPARE(t.errors.value(QFileInfo(items.at(0)).fileName()), QString("Could not save the copy to disk. Source preserved."));
+            const QString notTried = t.errors.value(QFileInfo(items.at(1)).fileName());
+            QVERIFY2(notTried.startsWith("FolderNotSaved: "), qPrintable(notTried));
+        }
         if (error && !folders) {
             const auto recorded = read(*rig.journal).at(0).items;
             QCOMPARE(recorded.at(0).outcome->outcome, Outcome::Failed);
             QCOMPARE(recorded.at(1).outcome->outcome, Outcome::Cancelled);
+            QCOMPARE(recorded.at(1).outcome->message, t.errors.value(QFileInfo(items.at(1)).fileName()));
         }
         asked = 0;
         if (!error && !folders) { QVERIFY(t.run(rig.photos(1), CopyMoveService::TransferMode::Copy)); QCOMPARE(asked, 0); }

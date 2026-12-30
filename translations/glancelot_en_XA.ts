@@ -3504,6 +3504,10 @@
         <translation>[Thé çõpý çõûldñ&apos;t bé sàvéd tõ thé dîsk, sõ ît wàs rémõvéd. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
     </message>
     <message>
+        <source>It wasn&apos;t moved, because the destination folder couldn&apos;t be saved to the disk. The original is unchanged.</source>
+        <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé thé déstîñàtîõñ fõldér çõûldñ&apos;t bé sàvéd tõ thé dîsk. Thé õrîgîñàl îs ûñçhàñgéd.]</translation>
+    </message>
+    <message>
         <source>It wasn&apos;t moved, because this drive can&apos;t confirm that files are saved. You can copy it there instead.</source>
         <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé thîs drîvé çàñ&apos;t çõñfîrm thàt fîlés àré sàvéd. Ýõû çàñ çõpý ît théré îñstéàd.]</translation>
     </message>

@@ -8,13 +8,13 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 | Exact base | `claude/b2-slim-b2` at `b5ad5d48` (PR 106, approved in round 4), merged in |
 | To see only this packet | `git diff b5ad5d48 HEAD` |
 | Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required. Round 2 at `5511fe1c` (`COPY-DURABLE-REVIEW-R2.md` on `claude/review-copy-durable-r2`): approved. Round 3 at `846db7cb` (`COPY-DURABLE-REVIEW-R3.md` on `claude/review-copy-durable-r3`): approved by reading. Round 4 at `e95a04f3` (`COPY-DURABLE-REVIEW-R4.md` on `claude/review-copy-durable-r4`): approved by reading |
-| Still to review | only round 5: `git diff e95a04f3 HEAD` |
+| Still to review | only rounds 5 and 6: `git diff e95a04f3 HEAD` |
 
 ## Where this stands on December 29, 2026
 
-- **Rounds 4 and 5 are written and have never been built or run.** The numbers for the flush step were calculated, not measured.
-- Round 3 (`a7fd96f8`) was built on Linux, and all eleven programs of point 4 passed there. **Rounds 2 to 5 have never been built or run on Windows.**
-- **Next steps, in this order:** (1) build and run the programs of point 4 on Linux, and fix what that finds; (2) the run with one fix taken away at a time, for rounds 2 to 5, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff e95a04f3 HEAD`; (5) the pull request becomes ready, then the full gate.
+- **Rounds 4 to 6 are written and have never been built or run.** The numbers for the flush step were calculated, not measured.
+- Round 3 (`a7fd96f8`) was built on Linux, and all eleven programs of point 4 passed there. **Rounds 2 to 6 have never been built or run on Windows.**
+- **Next steps, in this order:** (1) build and run the programs of point 4 on Linux, and fix what that finds; (2) the run with one fix taken away at a time, for rounds 2 to 6, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff e95a04f3 HEAD`; (5) the pull request becomes ready, then the full gate.
 
 ## What changed
 
@@ -102,9 +102,14 @@ When a drive becomes many times slower in the middle of a file, one flush takes 
 
 Also in this round:
 
-- **A move stops when a folder can't be confirmed because the drive reports an error.** The rest is `Cancelled` with the same reason, and an empty new folder is removed. A copy goes on with the next item.
+- **A move stops when a folder can't be confirmed because the drive reports an error.** The rest is `Cancelled`, and an empty new folder is removed. A copy goes on with the next item.
 - **The name of the folder that a move goes into** is also confirmed when the destination was reached through a link, and for a moved folder without files.
 - **The plain notice about unconfirmed copies stays until it is closed** (lead decision, December 29, 2026). It has a close button that Tab reaches in every view. A short notice may show in between; then the text comes back. While a transfer runs, the notice is above its progress. If both don't fit, it waits for the end of that.
+
+## Round 6: the lead's answers to round 5 (December 29, 2026)
+
+- **What a stopped move didn't try has a reason and a text of its own,** `FolderNotSaved`: "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged." Only a move stops this way. The item that met the error keeps its own text.
+- **Recovery follows the same rule:** after an error for a folder, a start settles nothing more in it, and the next start asks again. It holds for all operations that the start looks at.
 
 ### For B2-UNDO (finding 3)
 
@@ -116,7 +121,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 ## Pre-handoff checklist
 
-**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 5 there are none yet.** The table after this one lists what to run.
+**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 6 there are none yet.** The table after this one lists what to run.
 
 | Change | Tests that failed |
 | --- | --- |
@@ -136,7 +141,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 `oneLineThatBreaksTheRulesIsEnough` hasn't been run in either form.
 
-**To run for rounds 2 to 5,** each with the test that should fail. `oneLineThatBreaksTheRulesIsEnough` belongs to the last row of the table above:
+**To run for rounds 2 to 6,** each with the test that should fail. `oneLineThatBreaksTheRulesIsEnough` belongs to the last row of the table above:
 
 | Change | Test |
 | --- | --- |
@@ -171,10 +176,13 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | The notice covers the progress; it shows where it doesn't fit | `aNoticeThatStaysLeavesTheProgressFree` |
 | The failure is said behind the next dialog; the waiting state blinks | `aSecondNewFolderWaitsForTheFirst` |
 | Nothing is announced | `aNewFolderIsCreatedOnAWorker`, `whatCannotBeConfirmedIsSaidInTheResults`, `aNoticeThatAsksForSomethingStays` |
+| Round 6: recovery asks a second time, or forgets the folder with the next operation, or settles an item that had nothing to ask | `afterAnErrorItsFolderWaits` |
+| What wasn't tried has the text of a removed copy | `anErrorInTheFolderEndsAMove`, `aMoveSavesTheNameOfItsFolder` |
+| The dialog doesn't know `FolderNotSaved` | `whatCouldNotBeCheckedIsSaid(not tried after an error)` |
 | Windows only: the service doesn't send it | `aWholeCopyThatCannotBeChecked` |
 | Windows only: recovery takes a file in use for saved | `aSavedCopyInUseSaysSo` |
 
-**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`: the call that the lead granted, and, because the notice needs them, two settings (what it stays above, and the Both view's Tab order) and the Tab and Shift+Tab handlers of the Both view. No shared header and no CMake.
+**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`. **Granted by the lead on December 29, 2026:** the call of `keepNotice(text, kind)`, a function of its own in `ui/DeleteFlow.qml`, and in `ui/Main.qml` the settings `noticeFloor`, `ownTabOrder` and `onNoticeLeft` and the functions for Tab and Shift+Tab in the Both view. Round 6 adds no file. No shared header and no CMake.
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
@@ -201,7 +209,7 @@ Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld
 
 About `f27cf334`: that row was a fault of the test: its hook was meant to fail only the first replace, and failed the second one too. Fixed in `915fd268`, where the program passes (30.3 s).
 
-Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 5 haven't been built or run on Windows.**
+Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 6 haven't been built or run on Windows.**
 
 ```text
 mutation                    11 passed, 0 failed, 0 skipped
@@ -240,7 +248,8 @@ An earlier, quieter run of the first version gave 2.06 and 3.65 ms for 60 KB wit
 12. **The notice that stays has a function of its own,** `keepNotice`, instead of a third argument of `showNotice`. Tests call `showNotice` with two arguments, and Qt finds a function of a component only by its exact number of them.
 13. **The close button is also there under a short notice** and closes what is on screen, so it never disappears while it has the keyboard.
 14. **After an error for any folder a move stops,** not only for the folder above the destination. *Alternative:* only for that one.
-15. **What a stopped move didn't try** has the same text as the item that failed, "The copy couldn't be saved to the disk, so it was removed." *Alternative:* a text of its own.
+15. **What a stopped move didn't try** has a text of its own (lead decision, December 29, 2026).
+16. **After an error in recovery every item of that folder waits,** also one that had nothing to ask the drive. *Alternative:* only those that ask.
 
 ## Unverified
 
