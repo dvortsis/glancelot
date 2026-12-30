@@ -37,6 +37,10 @@ public:
     // `remote`: the file can't be read again now, so what forgetFolder() set aside still counts.
     std::optional<MetaKeys> find(const QString& pathKey, std::uintmax_t size, std::int64_t modified, bool remote = false) const;
     void store(const QString& pathKey, std::uintmax_t size, std::int64_t modified, const MetaKeys& keys);
+    // For what an invalidate() may overtake, such as a sidecar's rating: note stamp() before reading. False, with nothing stored, when
+    // the photo was invalidated since, so what was read may be the state before the change.
+    std::uint64_t stamp() const;
+    bool store(const QString& pathKey, std::uintmax_t size, std::int64_t modified, const MetaKeys& keys, std::uint64_t readSince);
     void forgetFolder(const QString& folderKey); // every file directly in it, at once and without a walk; for an explicit refresh
     void invalidate(const QString& pathKey);
     void clear();

@@ -168,19 +168,25 @@ inline int run() {
             if (!answer(resolveAll(request, listing), *id)) return 1;
         } else if (op == QLatin1String("read")) {
             const xmp::ReadResult read = xmp::read(document);
-            if (!answer({{"refusal", xmp::refusalName(read.refusal)}, {"marks", protocol::fromMarks(read.marks)}, {"hasStars", read.hasStars},
-                       {"hasFlag", read.hasFlag}, {"hasLabel", read.hasLabel}}, *id)) return 1;
+            QJsonObject said = protocol::fromRead(read);
+            said["refusal"] = xmp::refusalName(read.refusal);
+            if (!answer(said, *id)) return 1;
         } else if (op == QLatin1String("rewrite")) {
             auto edit = protocol::toEdit(request);
             if (!edit) { answer({{"error", "request"}}, *id); return 2; }
+            const bool hadStars = xmp::read(document).hasStars;
             // Otherwise the end of the rejection would write 0 stars, which hides the ones inside the photo.
             const auto photoStars = protocol::whole(request.value("photoStars"), 1, 5);
-            if (photoStars && edit->flag == xmp::Flag::Reject && !edit->stars && !xmp::read(document).hasStars) edit->stars = int(*photoStars);
+            if (photoStars && edit->flag == xmp::Flag::Reject && !edit->stars && !hadStars) edit->stars = int(*photoStars);
             const xmp::RewriteResult result = xmp::rewrite(document, *edit);
             const QByteArray body = result.refusal == xmp::Refusal::None && result.changed ? result.bytes : QByteArray();
             if (body.size() > protocol::kMaxBodyBytes) return 2;
-            if (!answer({{"refusal", xmp::refusalName(result.refusal)}, {"changed", result.changed}, {"marks", protocol::fromMarks(result.after)},
-                       {"bytes", qint64(body.size())}}, *id, body)) return 1;
+            QJsonObject said = result.refusal == xmp::Refusal::None ? protocol::fromRead(xmp::read(body.isEmpty() ? document : body)) : QJsonObject();
+            said["refusal"] = xmp::refusalName(result.refusal);
+            said["changed"] = result.changed;
+            said["hadStars"] = hadStars;
+            said["bytes"] = qint64(body.size());
+            if (!answer(said, *id, body)) return 1;
         } else {
             answer({{"error", "request"}}, *id);
             return 2;
