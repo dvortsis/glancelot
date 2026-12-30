@@ -46,11 +46,11 @@ Item {
     property bool folderRunningShown: false
     readonly property bool folderBusy: folderWaiting || folderRunningShown
     property bool folderSlow: false
-    property var laterNotices: []            // texts for when no dialog is open
+    property var laterNotices: []            // texts for when no dialog is open: { text, keep }
     onFolderBusyChanged: if (!folderBusy) folderSlow = false
 
     signal flowClosed()
-    signal noticeRequested(string text)
+    signal noticeRequested(string text, bool keep) // `keep`: it asks for something, so it stays until it is closed
 
     Connections {
         target: viewer
@@ -176,12 +176,14 @@ Item {
         return (here ? qsTr("The folder wasn't created. %1").arg(result.error) : host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, result.error])).trim()
     }
     // About something whose dialog has closed. It waits while a dialog is open, which would cover it.
-    function tellLater(text) { laterNotices = laterNotices.concat([text]); showLater() }
+    function tellLater(text, keep) { laterNotices = laterNotices.concat([{ text: text, keep: keep }]); showLater() }
     function showLater() {
         if (laterNotices.length === 0 || host.modalOpen) return
-        const text = laterNotices.join("\n")
+        const waiting = laterNotices
         laterNotices = []
-        noticeRequested(text)
+        for (const notice of waiting.filter(n => n.keep)) noticeRequested(notice.text, true)
+        const others = waiting.filter(n => !n.keep).map(n => n.text).join("\n")
+        if (others.length > 0) noticeRequested(others, false)
     }
     Connections {
         target: root.host
@@ -197,7 +199,7 @@ Item {
             newFolderFailure = folderFailure(name, result, true)
             newFolderField.forceActiveFocus(Qt.TabFocusReason)
             newFolderErrorLabel.Accessible.announce(newFolderFailure)
-        } else if (!result.success) tellLater(folderFailure(name, result, false))
+        } else if (!result.success) tellLater(folderFailure(name, result, false), result.left === true)
         if (folderWaiting) startFolder()
     }
 

@@ -89,9 +89,9 @@ void keepPartial(const QString& path, const MutationTarget& now) {
     if (now.kind == TargetKind::File && !now.link && copy_safety::isTemporaryName(QFileInfo(path).fileName()) && linkCount(path) < 2) copy_safety::makeReadOnly(path);
 }
 
-// Whether the new name of a file is on the device.
-Synced syncName(const QString& path) {
-    if (const Synced folder = syncFolder(folderOf(path)); folder != Synced::Yes) return folder;
+// Whether the new name of a file is on the device. `reported` is set when the drive reported an error.
+Synced askForName(const QString& path, bool* reported) {
+    if (const Synced folder = syncFolder(folderOf(path), reported); folder != Synced::Yes) return folder;
 #ifdef Q_OS_WIN
     // One that can't be opened for writing, because it is read-only or in use, can't be asked about. For a folder there is nothing to ask.
     const HANDLE handle = CreateFileW(nativePath(path).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -102,9 +102,24 @@ Synced syncName(const QString& path) {
     const bool ok = FlushFileBuffers(handle);
     const DWORD code = ok ? ERROR_SUCCESS : GetLastError();
     CloseHandle(handle);
-    if (!ok) return code == ERROR_INVALID_FUNCTION || code == ERROR_NOT_SUPPORTED || code == ERROR_CALL_NOT_IMPLEMENTED ? Synced::CannotTell : Synced::No;
+    if (!ok) {
+        *reported = code != ERROR_INVALID_FUNCTION && code != ERROR_NOT_SUPPORTED && code != ERROR_CALL_NOT_IMPLEMENTED;
+        return *reported ? Synced::No : Synced::CannotTell;
+    }
 #endif
     return Synced::Yes;
+}
+// The same, and No without asking when the drive reported an error for the folder, or for one above it, since the program was started.
+Synced syncName(const QString& path) {
+    const QString folder = folderOf(path);
+    Synced answer = Synced::No;
+    if (copy_safety::isInUnsavedFolder(folder)) return answer;
+    copy_safety::askAboutFolder(folder, [&](bool known) {
+        bool reported = false;
+        if (!known) answer = askForName(path, &reported);
+        return reported;
+    });
+    return answer;
 }
 // No folder between the operation's destination and `path` is a link. The operation made those folders itself, so a link there came later
 // and leads somewhere else. The destination itself may be one, or be below one.
@@ -221,8 +236,8 @@ QString nameIsFree(const TargetSnapshot& original, const QString& path) {
 // One pass over one operation whose owner is gone.
 class Pass {
 public:
-    Pass(const Core& core, quint64 id, Claim& claim, std::stop_token cancel, OperationJournal::ReconcileReport& report, QSet<QString>& unsaved)
-        : core_(core), id_(id), claim_(claim), cancel_(std::move(cancel)), report_(report), unsaved_(unsaved),
+    Pass(const Core& core, quint64 id, Claim& claim, std::stop_token cancel, OperationJournal::ReconcileReport& report)
+        : core_(core), id_(id), claim_(claim), cancel_(std::move(cancel)), report_(report),
           interrupted_(!claim.scan.reconciled && (!terminal(claim.scan.state) || claim.scan.unresolved() > 0)), file_(core.operationPath(id)) {
         counts_.id = {id};
     }
@@ -301,7 +316,11 @@ private:
             break;
         default:        // never held, or gone since: no finding and no error
             if (open && !direct) { verdict = unknown(QStringLiteral("a folder on the way to %1 is a link now, so nothing there was looked at").arg(shown(intent.target))); judged = true; }
-            else if (open || displaced) decide();
+            else if (open || displaced) {
+                decide();
+                // It was put back, or was never away. Its name has to be saved in the first case, and nothing tells the two apart.
+                if (verdict.resolved && verdict.outcome == Outcome::Pending && !intent.backupPath.isEmpty() && syncName(original.path) == Synced::No) verdict = tryLater();
+            }
             break;
         }
         // The replace is known not to have landed, so other content at the name is someone else's and not a result to undo.
@@ -347,15 +366,8 @@ private:
     }
     void add(BackupFinding finding) { addFinding(report_, std::move(finding)); }
 
-    // After the drive reported an error for a folder, nothing more in it is settled in this pass.
-    static QString folderKey(const QString& path) { return folderOf(path).toCaseFolded(); }     // where case counts, two folders may share one: then both wait
-    bool waits(const QString& path) const { return unsaved_.contains(folderKey(path)); }
-    // Whether the name of a file is on the device.
-    Synced saved(const QString& path) {
-        const Synced answer = waits(path) ? Synced::No : syncName(path);
-        if (answer == Synced::No) unsaved_.insert(folderKey(path));
-        return answer;
-    }
+    // After the drive reported an error for a folder, nothing more in it or below is settled until the program is started again.
+    static bool waits(const QString& path) { return copy_safety::isInUnsavedFolder(folderOf(path)); }
     // One look for each folder is enough; items of one folder come together.
     bool reached(const QString& folder) {
         if (folder != lastFolder_) { lastFolder_ = folder; lastDirect_ = withoutLinks(claim_.scan.header.destination, folder + QStringLiteral("/x")); }
@@ -374,16 +386,16 @@ private:
             const Held occupied{Held::Kept, BackupState::TargetOccupied, path, stillThere(intent, original, path)};
             if (name.seen == Seen::Present) {
                 if (!extraName(path, held, original.path, name)) return occupied;
-                if (saved(original.path) == Synced::No) return {Held::Unreachable, {}, path, {}};      // the next start looks again
+                if (syncName(original.path) == Synced::No) return {Held::Unreachable, {}, path, {}};      // the next start looks again
                 return removeName(path) ? Held{Held::ExtraRemoved, {}, path, {}, true} : occupied;
             }
             if (!isOriginal(original, held))
                 return {Held::Kept, BackupState::IdentityMismatch, path, notTheOriginal(path)};
             if (before && *before != BackupState::RestoreFailed)
                 return {Held::Kept, BackupState::RestoreFailed, path, nameIsFree(original, path)};
+            if (!before && waits(original.path)) return {Held::Unreachable, {}, path, {}};      // it stays under this name until then
             QString error = QStringLiteral("it was tried before");
-            const Moved moved = before ? Moved::Failed : moveBack(path, original.path, original.kind == TargetKind::Folder && !original.link, &error,
-                                                                          [this](const QString& name) { return saved(name); });
+            const Moved moved = before ? Moved::Failed : moveBack(path, original.path, original.kind == TargetKind::Folder && !original.link, &error);
             if (moved == Moved::Yes) return {Held::Restored, BackupState::Restored, path, QStringLiteral("%1 was put back after an interrupted replace.").arg(file), true};
             if (moved == Moved::Unconfirmed) return {Held::Unreachable, {}, path, {}};     // the next start looks again
             if (moved == Moved::Occupied) return {occupied.what, occupied.state, path, occupied.message, true};
@@ -442,7 +454,7 @@ private:
                     if (source.seen == Seen::Unreachable) return tryLater();
                     return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
                 }
-                if (placed && saved(intent.target) == Synced::No) return tryLater();
+                if (placed && syncName(intent.target) == Synced::No) return tryLater();
                 if (!removePartial(intent, partial)) return tryLater();
                 if (!placed) return notStarted();
             }
@@ -521,7 +533,7 @@ private:
             const bool placed = extraName(intent.partialPath, partial, intent.target, target);
             if (verdict.outcome != Outcome::Pending && !placed)
                 return unknown(QStringLiteral("something else changed the file before the new content was in place, which is still at %1").arg(shown(intent.partialPath)));
-            if (placed && saved(intent.target) == Synced::No) return tryLater();
+            if (placed && syncName(intent.target) == Synced::No) return tryLater();
             if (!removePartial(intent, partial)) return tryLater();
         }
         return verdict;
@@ -532,7 +544,6 @@ private:
     Claim& claim_;
     std::stop_token cancel_;
     OperationJournal::ReconcileReport& report_;
-    QSet<QString>& unsaved_;        // folders the drive reported an error for, by any operation of this pass
     OperationJournal::Reconciled counts_;
     bool interrupted_, complete_{true}, gaveUp_{};
     QCryptographicHash waiting_{QCryptographicHash::Sha256};        // which items can't be read now
@@ -941,7 +952,6 @@ BackupFinding damagedFinding(quint64 id, const HeldName& name, bool away) {
 
 OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token cancel) {
     ReconcileReport report;
-    QSet<QString> unsaved;
     Core& core = *d->core;
     for (const quint64 id : core.ids()) {
         if (cancel.stop_requested()) break;
@@ -969,7 +979,7 @@ OperationJournal::ReconcileReport OperationJournal::reconcile(std::stop_token ca
         const Scan& scan = owned->scan;
         const bool interrupted = !scan.reconciled && (!terminal(scan.state) || scan.unresolved() > 0);
         const bool holds = std::any_of(scan.items.begin(), scan.items.end(), [](const ItemState& item) { return item.holdsOriginal(); });
-        if (interrupted || holds) Pass(core, id, *owned, cancel, report, unsaved).run();
+        if (interrupted || holds) Pass(core, id, *owned, cancel, report).run();
     }
     return report;
 }

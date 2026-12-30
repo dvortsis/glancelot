@@ -103,7 +103,9 @@ bool readRecordAt(QFile& file, qint64 offset, QJsonObject* record);
 // ---- files -----------------------------------------------------------------------------------------------------------
 bool syncFile(QFile& file);
 enum class Synced { Yes, CannotTell, No };   // CannotTell: there is no such command here. No error was reported
-Synced syncFolder(const QString& folder);   // POSIX: makes a new name durable. Windows: nothing to do
+// POSIX: makes a new name durable. Windows: nothing to do. `reported` is set when the drive reported an error, and not when the folder
+// couldn't be opened.
+Synced syncFolder(const QString& folder, bool* reported = nullptr);
 // The append-only operation file. A failed write is cut off again, so it can't become damage in the middle of the file; when
 // that isn't certain, or a sync failed, the log takes nothing more and the operation ends as interrupted.
 class Log {
