@@ -31,9 +31,9 @@ At `caf7a25f`, `refresh()` left `row` at -1 and `anchor_` as it was, and `place(
 1. The person presses Previous. At the start of a folder that has changed, `stepKnown()` lists it (line 623).
 2. The listing breaks off before it reaches the photo on screen.
 3. The photo is put last, and the loop goes on from there: `here = last`, `at = last - 1`.
-4. The viewer opens the photo next to the end of the folder. It should say that the folder begins here, as it did at `caf7a25f`.
+4. The viewer opens the last of the photos that were read. It should say that the folder begins here, as it did at `caf7a25f`.
 
-**Scenario B, a wrong end.** The photo in the middle is on screen, the order by date taken is reversed, and that listing breaks off before the photo. It shows as "n of n". Next then says that the folder ends. In "Loop folder" mode it goes to the first photo, and in "Continue to the next folder" mode it leaves the folder if the one further try fails too. At `caf7a25f`, Next opened the right neighbour of those that are known. The same happens in the middle of a folder when 32 or more photos are gone and the listing that follows breaks off.
+**Scenario B, after a change of order.** A photo from the middle is on screen, the order by date taken is reversed, and that listing breaks off before the photo. It shows as "n of n". Previous opens the last of the photos that were read, at once and without another try. Next lists the folder once more; if that breaks off too, it says that the folder ends, begins again ("Loop folder") or leaves the folder ("Continue to the next folder"). At `caf7a25f`, both opened the right neighbour among the photos that were read. The same wrong end comes in the middle of a folder when 32 or more photos are gone and the listing that follows breaks off.
 
 **Fix.** `takeWith()` keeps the keys that are known of the photo on screen:
 
@@ -52,7 +52,7 @@ This matches decision 5 of the handoff: a photo keeps its place until its header
 
 - A sort key reader that gives each photo its number as the date taken; order by date taken; open `p0000.jpg`, which is 1 of 40.
 - Write `p0040.jpg`, and let the listing leave out `p0000.jpg` and then break off.
-- `stepKnown(-1)` returns nothing, and `p0000.jpg` is still current, in row 0. At `9ed043c1` it returns the photo before the last.
+- `stepKnown(-1)` returns nothing, and `p0000.jpg` is still current, in row 0. At `9ed043c1` it returns `p0040.jpg`, the latest one.
 - One row more for the order by size, with a photo in the middle and a step in each direction.
 
 ## Notes, not blocking
