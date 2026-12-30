@@ -11,11 +11,11 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 
 ## Where this stands on December 29, 2026
 
-- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 7 of PR 126. They changed `ui/TransferFlow.qml`, and rounds 4, 5 and 7 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files. Since round 7 a notice can say that it stays (`tellLater(text, keep)`); here only the new folder that could not be removed uses that.
+- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 8 of PR 126 (they are built and tested on Linux on their own branch). They changed `ui/TransferFlow.qml`, and rounds 4, 5 and 7 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files. Since round 7 a notice can say that it stays (`tellLater(text, keep)`); here only the new folder that could not be removed uses that.
 - **Never built or run on Windows. Never reviewed.**
-- **Open runs:** the lead queues them. No result since December 26.
+- **Open runs:** the lead queues them. No result for this head.
 - The changes under "Fail-before evidence" are ready as one patch for this head.
-- **Next steps, in this order:** (1) build this head on Linux by itself and run the programs under "Tests", with `asset_group_ui` and `translation_coverage_ui`; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) a review. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
+- **Next steps, in this order:** (1) build this head on Linux by itself and run the programs under "Tests", with `asset_group_ui`, `lasting_notice_ui` and `translation_coverage_ui`; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) a review. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
 
 ## What changed
 
