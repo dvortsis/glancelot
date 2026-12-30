@@ -9,7 +9,7 @@
 | Earlier reviews | `C1B-REVIEW.md`, `C1B-REVIEW-R2.md` |
 | How | By reading, by a fresh reviewer. Nothing was built or run for this round. The Linux run at `aea7322f` is the author's |
 
-One finding blocks, A below. The fix is small. Smaller points went to the lead and aren't described here. The line numbers are those of `aea7322f`.
+One finding blocks, A below. The fix is small. One finding was sent to the lead. The line numbers are those of `aea7322f`.
 
 ## The findings of round 2
 
