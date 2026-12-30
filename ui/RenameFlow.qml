@@ -180,21 +180,27 @@ Item {
     // Starts what Rename was pressed for, once its plan is there and an earlier rename has ended.
     function carryOnRename() {
         if (!renameWaiting || !renamePlanCurrent || renameRunning !== 0) return
-        renameWaiting = false
         if (renameNotice.length > 0 && renamePlan.unrecordedReason !== renameReasonSeen) { // to be read first
+            renameWaiting = false
             renameDialog.focusWithRing(renameCancel)
             return
         }
         const id = renamePlanId
         renamePlanId = 0 // a plan runs once; the next attempt gets its own
         if (!mutationService.confirmRename(id)) {
+            renameWaiting = false
             renameFailure = renameErrorText(renamePlan.error)
+            sayRenameFailure()
             return
         }
         renameRunning = id
         renameRunningPath = renameTargetPath
         renameRunningShown = true
+        renameWaiting = false // last, so that the dialog is busy without a gap
+        if (renameSlow) sayRename()
     }
+    function sayRename() { renameProgress.say() }
+    function sayRenameFailure() { renameErrorLabel.Accessible.announce(renameFailure) }
     function renameEnded(result) {
         const here = renameRunningShown
         const path = renameRunningPath
@@ -207,6 +213,7 @@ Item {
             renameStranded = result.stranded === true
             renameFailure = renameErrorText(result.error)
             if (!renameField.activeFocus) renameDialog.focusWithRing(renameField)
+            sayRenameFailure()
         } else if (result.stranded) { // only this text says where the item is, so it stays until the user closes it
             strandedReports = strandedReports.concat([{ path: path, text: renameErrorText(result.error) }])
             showStranded()
@@ -323,6 +330,7 @@ Item {
         onTriggered: {
             if (renameConfirm.activeFocus) renameDialog.focusWithRing(renameCancel) // a button loses the focus when it's disabled
             root.renameSlow = true
+            root.sayRename()
         }
     }
     Timer {
@@ -439,6 +447,8 @@ Item {
                 id: renameErrorLabel
                 objectName: "renameError"
                 visible: text.length > 0
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
                 text: root.renameFailure.length > 0 ? root.renameFailure : root.renameValidation.valid ? "" : root.renameValidation.error
                 color: Theme.danger
                 font.pixelSize: Theme.textCaption
@@ -449,6 +459,7 @@ Item {
 
             UnrecordedNotice { objectName: "renameUnrecorded"; text: root.renameStranded ? "" : root.renameNotice }
             BusyRow {
+                id: renameProgress
                 objectName: "renameProgress"
                 visible: root.renameSlow
                 text: root.renameRunningShown ? qsTr("Still renaming. If you close this, it goes on.") : qsTr("Waiting to rename…")

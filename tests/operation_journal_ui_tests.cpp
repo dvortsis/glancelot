@@ -7,6 +7,7 @@
 #include "mutation_journal.hpp"
 #include "glancelot/copy_move_service.hpp"
 #include "glancelot/mutation_service.hpp"
+#include <QAccessible>
 #include <QElapsedTimer>
 #include <QPointer>
 #include <algorithm>
@@ -76,6 +77,19 @@ struct Hook {
     ~Hook() { copy_safety::setFaultHookForTesting({}); }
 };
 QRectF sceneRect(QQuickItem* item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); }
+QStringList announced;
+// What a screen reader is told while this exists.
+struct Announcements {
+    QAccessible::UpdateHandler before;
+    Announcements() {
+        announced.clear();
+        QAccessible::setActive(true);
+        before = QAccessible::installUpdateHandler([](QAccessibleEvent* event) {
+            if (event->type() == QAccessible::Announcement) announced << static_cast<QAccessibleAnnouncementEvent*>(event)->message();
+        });
+    }
+    ~Announcements() { QAccessible::installUpdateHandler(before); QAccessible::setActive(false); }
+};
 QByteArray bytesOf(const QString& path) { QFile file(path); return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("<missing>"); }
 } // namespace
 
@@ -282,12 +296,14 @@ private slots:
     }
     void aRenameGoesOnAfterEscape() {
         QFETCH(QString, ends);
+        const Announcements listening;
         fake->beginning.closed = true;
         openRename(make("a.jpg"));
         type("b");
         enter();
         QTRY_COMPARE_WITH_TIMEOUT(fake->beginning.inside.load(), 1, kWait);
         QTRY_VERIFY_WITH_TIMEOUT(shown("renameProgress"), kWait);   // it takes long, so the dialog says what closing does
+        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("Still renaming.").isEmpty(), kWait);
         QCOMPARE(text("renameCancel"), QString("Close"));
         QVERIFY(!item("renameConfirm")->isEnabled());
         escape();
@@ -328,6 +344,7 @@ private slots:
         QCOMPARE(entriesIn(work), (QStringList{"a.jpg", "to"}));
     }
     void aLateFailureLeavesTheNextDialogAlone() {
+        const Announcements listening;
         fake->beginning.closed = true;
         openRename(make("a.jpg"));
         type("b");
@@ -342,14 +359,22 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(renames()->property("renamePlanCurrent").toBool() && renames()->property("renameWaiting").toBool(), kWait);
         QVERIFY(QFile::exists(file("c.jpg")));
         QCOMPARE(fake->asked.load(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(shown("renameProgress"), kWait);
+        QVERIFY(textIn(item("renameProgress")).contains("Waiting to rename"));
+        QTRY_VERIFY_WITH_TIMEOUT(!announced.filter("Waiting to rename").isEmpty(), kWait);
+        announced.clear();
+        QSignalSpy busy(renames(), SIGNAL(renameBusyChanged()));
         fake->beginning.open();
         QTRY_VERIFY_WITH_TIMEOUT(!isOpen("renameDialog"), kWait);
+        QCOMPARE(busy.size(), 1);                       // from waiting to renaming without a gap
+        QCOMPARE(announced.filter("Still renaming.").size(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(notice().contains("a.jpg"), kWait); // said once no dialog covers it
         QVERIFY(!notice().contains("c.jpg"));
         QCOMPARE(entriesIn(work), (QStringList{"a.jpg", "b.jpg", "d.jpg", "to"}));
         QCOMPARE(bytesOf(file("d.jpg")), QByteArray("the next"));
     }
     void theSameNameCanBeTriedAgain() {
+        const Announcements listening;
         fake->beginning.closed = true;
         openRename(make("a.jpg"));
         type("b");
@@ -358,6 +383,7 @@ private slots:
         QVERIFY(!make("b.jpg", "somebody else's").isEmpty());
         fake->beginning.open();
         QTRY_VERIFY_WITH_TIMEOUT(shown("renameError") && text("renameError").contains("already exists"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(announced.contains(text("renameError")), kWait);
         QVERIFY(isOpen("renameDialog") && item("renameConfirm")->isEnabled() && !item("renameField")->property("readOnly").toBool());
         QTRY_VERIFY_WITH_TIMEOUT(focused("renameField"), kWait);
         QVERIFY(QFile::remove(file("b.jpg")));
