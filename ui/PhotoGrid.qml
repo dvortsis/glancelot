@@ -889,7 +889,7 @@ Rectangle {
         cellWidth: width / panel.columns
         // Bound rows as well as columns, including cache/partially visible rows. A very tall
         // viewport grows the cells instead of submitting hundreds of simultaneous previews.
-        cellHeight: panel.detailsLayout ? Theme.rowHeight + Theme.gapSm : panel.compact
+        cellHeight: panel.detailsLayout ? Math.max(Theme.rowHeight, Math.ceil(Theme.textBody * 1.5)) + Theme.gapSm : panel.compact
                     ? (height >= 200 ? Math.floor(height / Math.max(2, Math.floor(height / Math.min(panel.currentBucketSize, cellWidth * 0.6 + 40))))
                                      : Math.max(100, height))
                     : Math.max(Math.floor(panel.currentBucketSize * 0.9), Math.min(Math.floor(panel.currentBucketSize * 1.4), cellWidth * 0.75 + 46),
@@ -1126,6 +1126,8 @@ Rectangle {
             width: grid.cellWidth - Theme.gapSm
             height: grid.cellHeight - Theme.gapSm
             padding: Theme.gapSm
+            topPadding: panel.details ? 0 : Theme.gapSm // the list centres its line in the whole row, so that badges fit
+            bottomPadding: topPadding
             focusPolicy: Qt.NoFocus
             Accessible.role: Accessible.ListItem
             Accessible.name: kind === "folder" ? name + ", folder" + (isLink ? ", link" : "")
@@ -1375,13 +1377,13 @@ Rectangle {
                     }
                     Label {
                         textFormat: Text.PlainText
-                        Layout.preferredWidth: 84; horizontalAlignment: Text.AlignRight
+                        Layout.preferredWidth: Math.round(84 * Theme.textScale); horizontalAlignment: Text.AlignRight
                         text: cell.kind === "folder" ? "" : panel.sizeText(cell.size)
                         color: Theme.muted; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }
                     }
                     Label {
                         textFormat: Text.PlainText
-                        Layout.preferredWidth: panel.width >= 520 ? 150 : 0; visible: panel.width >= 520
+                        Layout.preferredWidth: visible ? Math.round(150 * Theme.textScale) : 0; visible: panel.width >= 520 * Theme.textScale
                         text: cell.modified ? Qt.formatDateTime(cell.modified, "yyyy-MM-dd HH:mm") : ""
                         color: Theme.muted; font.pixelSize: Theme.textSmall; font.features: { "tnum": 1 }
                     }

@@ -24,7 +24,10 @@ Item {
                                   && (!host.combinedMode || pointed || held || feedbackTimer.running)
     readonly property bool inUse: shown && held // the window's controls stay
     readonly property real edge: area.height < 200 * Theme.textScale ? Theme.gapSm : Theme.gapLg
-    readonly property int target: Theme.largeTargets ? Theme.controlHeight : Theme.controlHeight - Theme.gapXs
+    readonly property int glyphSize: Math.round(Theme.iconSize * (1 + Math.max(0, Theme.textScale - 1) / 2)) // half as much as the text, to fit
+    readonly property int target: (Theme.largeTargets ? Theme.controlHeight : Theme.controlHeight - Theme.gapXs) + glyphSize - Theme.iconSize
+    readonly property bool saying: feedback.visible
+    readonly property real noticeFloor: feedback.visible ? y + feedback.y : shown ? y : Infinity // where a notice has to end
     signal noticeRequested(string text, string kind)
 
     width: Math.min(flow.oneRow, room) + 2 * Theme.gapSm
@@ -78,6 +81,7 @@ Item {
         MarkGlyph {
             anchors.centerIn: parent
             visible: button.glyph.length > 0
+            size: bar.glyphSize
             name: button.glyph
             solid: button.solid
             color: !button.solid ? Theme.muted : button.glyph === "reject" ? Theme.danger : Theme.text
@@ -189,6 +193,7 @@ Item {
                     objectName: "cullingProgress"
                     visible: bar.culling.progressKnown && implicitWidth <= bar.room - 2 * bar.target - 2 * parent.spacing
                     height: bar.target
+                    leftPadding: Theme.gapXs; rightPadding: Theme.gapXs // in line with the marks above it in a narrow window
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     readonly property string reviewed: bar.culling.reviewed.toLocaleString(Qt.locale(), "f", 0)
@@ -204,7 +209,7 @@ Item {
                     objectName: "cullingNextUnreviewed"
                     text: qsTr("Next unreviewed photo")
                     command: "next-unreviewed"
-                    iconName: bar.host.rtl ? "chevron-left" : "chevron-right"
+                    UiIcon { anchors.centerIn: parent; size: bar.glyphSize; name: bar.host.rtl ? "chevron-left" : "chevron-right" }
                     onClicked: bar.goToUnreviewed()
                 }
                 MarkButton {
@@ -215,8 +220,8 @@ Item {
                     Row {
                         anchors.centerIn: parent
                         spacing: -Theme.gapXs
-                        MarkGlyph { anchors.verticalCenter: parent.verticalCenter; size: 12; solid: advanceButton.selected; color: solid ? Theme.text : Theme.muted }
-                        UiIcon { anchors.verticalCenter: parent.verticalCenter; name: bar.host.rtl ? "chevron-left" : "chevron-right"; color: advanceButton.selected ? Theme.text : Theme.muted }
+                        MarkGlyph { anchors.verticalCenter: parent.verticalCenter; size: bar.glyphSize - Theme.gapXs; solid: advanceButton.selected; color: solid ? Theme.text : Theme.muted }
+                        UiIcon { anchors.verticalCenter: parent.verticalCenter; size: bar.glyphSize; name: bar.host.rtl ? "chevron-left" : "chevron-right"; color: advanceButton.selected ? Theme.text : Theme.muted }
                     }
                     Accessible.role: Accessible.CheckBox
                     Accessible.checkable: true

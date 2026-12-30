@@ -10,6 +10,8 @@ Item {
     property bool solid: true
     property color color: Theme.text
     property int size: Theme.iconSize
+    readonly property string cross: solid ? " M5.5 3.9 L7.2 2.2 L9.3 4.3 L11.4 2.2 L13.1 3.9 L11 6 L13.1 8.1 L11.4 9.8 L9.3 7.7 L7.2 9.8 L5.5 8.1 L7.6 6 Z"
+                                          : " M7.4 3.9 L11.6 8.1 M11.6 3.9 L7.4 8.1" // an outlined cross would be a blot at this size
     readonly property string flag: "M2.4 0.9 H15.1 V11.1 H4 V15.1 H2.4 Z"
     implicitWidth: size
     implicitHeight: size
@@ -28,7 +30,7 @@ Item {
             PathSvg {
                 path: glyph.name === "star" ? "M8 0.7 L10.1 5.5 L15.3 6.1 L11.5 9.5 L12.5 14.7 L8 12.1 L3.5 14.7 L4.5 9.5 L0.7 6.1 L5.9 5.5 Z"
                     : glyph.name === "pick" ? glyph.flag
-                    : glyph.flag + " M5.5 3.9 L7.2 2.2 L9.3 4.3 L11.4 2.2 L13.1 3.9 L11 6 L13.1 8.1 L11.4 9.8 L9.3 7.7 L7.2 9.8 L5.5 8.1 L7.6 6 Z"
+                    : glyph.flag + glyph.cross
             }
         }
     }

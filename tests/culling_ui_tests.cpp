@@ -349,7 +349,26 @@ private slots:
         press(Qt::Key_5);
         QTRY_VERIFY_WITH_TIMEOUT(canvasNotice().contains("p1.png") && canvasNotice().contains("can't record this change"), kWait);
         QTRY_VERIFY_WITH_TIMEOUT(shownStars() <= 0, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(place(part("deleteNotice")).bottom() <= place(part("cullingBar")).top(), kWait); // the bar stays usable
+        QVERIFY(!part("statusToast")->isVisible());
         QVERIFY(!QFile::exists(media.dir.filePath("p1.xmp"))); QVERIFY(media.untouched());
+    }
+    // The list has the marks too, inside their row at every text size.
+    void theListShowsTheMarksInTheRow() {
+        Photos media(3); QVERIFY(openGrid(media, 3));
+        auto* grid = h->object("photoGrid"); grid->setProperty("details", true);
+        const auto restore = qScopeGuard([&] { grid->setProperty("details", false); });
+        for (const char* id : {"rate-4", "flag-pick", "label-green"}) QVERIFY(culling->mark(id, {media.path(0)}));
+        for (const double text : {1.0, 2.0}) {
+            h->viewer.setTextScale(text);
+            const auto inside = [&](const char* name) {
+                auto* row = tile(media.path(0)); auto* mark = row ? within(row, name) : nullptr;
+                return mark && mark->isVisible() && place(row).contains(place(mark));
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(inside("gridMarks"), kWait);
+            QTRY_VERIFY_WITH_TIMEOUT(inside("gridRatingBadge"), kWait);
+        }
+        QVERIFY(allWritten(media));
     }
     void theSettingIsInBrowsing() {
         QMetaObject::invokeMethod(h->object("settingsDialog"), "openSection", Q_ARG(QVariant, "browsing"), Q_ARG(QVariant, false));

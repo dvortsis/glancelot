@@ -5,7 +5,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | | |
 | --- | --- |
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
-| Exact base | `claude/c1b` at `9c1f896e9fd89b95e15bda7f93a6bf813fa239c2`, with `claude/rating-badge` at `f1e1e65637ca9f8addc8b5d1b8c80cf40d1b8abd` merged in as `e83b4c77` |
+| Exact base | `claude/c1b` at `9c1f896e9fd89b95e15bda7f93a6bf813fa239c2`, with `claude/rating-badge` at `f1e1e65637ca9f8addc8b5d1b8c80cf40d1b8abd` merged in as `e83b4c77`, and later at `be484383` as `7c64aae4` |
 | To see only this part | `git diff e83b4c77 HEAD` |
 | State | **Written and read, never compiled or run** (December 29, 2026). The test machines are off. Not ready for review |
 
@@ -17,6 +17,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 - **`src/app/command_registry.cpp`**: the C2A block, and actual size on Ctrl+1.
 - **`src/app/viewer_controller.{hpp,cpp}`**: the member, the forwarder, the connections, and one branch in the folder watcher (see "Outside the grant").
 - **`ui/CullingBar.qml`** (new): the bar on the canvas and what the keys do there. **`ui/PhotoGrid.qml`**: the keys in the grid, the pick and label on the tile, stars and marks in the details view, progress in the header. **`ui/MarkGlyph.qml`, `ui/LabelMark.qml`, `ui/MarkChips.qml`** (new): the drawn marks.
+- **`ui/SavingMarks.qml`** (new): closing the window waits while marks are being written (`viewer.culling.saving`). It closes by itself when they are saved, says so in a dialog after half a second, and stays open when one couldn't be saved, with the notice about it.
 - Settings, Browsing: "Next photo after a mark". The shortcut sheet has a category "Rating & Sorting".
 - Runbooks and `docs/F040-PLAN.md` name Ctrl+1. The pseudo-locale has the new strings; they were added by hand and run through `pseudolocalize.py`, because `lupdate` isn't available on the PC.
 
@@ -55,6 +56,8 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 - A rating that is only inside the photo never overrules one that the grid has read. Marks and sidecars do.
 - Beside the grid (combined view) the window's controls never hide, so there the bar comes with the pointer over the photo or a key.
 - Where a tile is too small for the rating and the marks, the rating stays; the tile's accessible name still says all of them.
+- With advance off, nothing on the canvas announces the keys: each button's tooltip names its key, and the shortcut sheet has its own category. No extra banner.
+- The wait at closing offers "Keep Glancelot open", with the focus on it, and "Close anyway".
 - Failures of quick marks are collected for a quarter of a second into one notice.
 - A saved binding of actual size to 1 is dropped once, if the file doesn't know `rate-1` yet: "Restore defaults" of older versions saved every default. Any other key that a user has set wins over the new commands.
 
@@ -66,7 +69,7 @@ Without them **nothing on this branch builds**: `viewer_controller.cpp` needs th
 | `src/app/binding_validation.hpp` | the migration of the old key |
 | `src/app/settings_policy.cpp`, `settings_file.cpp` | the new setting's type, and "Reset browsing" |
 | `ui/ShortcutCheatSheet.qml` | the brief names the sheet; its categories are a list |
-| `ui/Main.qml` | besides the instance and the key: the controls don't hide while the bar is in use, and the status note sits above the bar |
+| `ui/Main.qml`, `ui/SavingMarks.qml` | besides the instance and the key: the wait at closing (asked for by the lead), the controls don't hide while the bar is in use, and the status note sits above the bar |
 | `include/glancelot/viewer_controller.hpp` | the property |
 | `tests/window_slot_tests.cpp`, `tests/folder_tree_tests.cpp` | they used X as a free key; now V |
 | `tests/rating_badge_ui_tests.cpp` | the details list has the badge now |
@@ -89,6 +92,7 @@ None has been run. Patch A, on `culling_controller`:
 | `movingOnEndsTheSearch` | the search goes on |
 | `progress` | it is shown before culling begins |
 | `aPickEndsARejectionInsideThePhoto` | zero stars aren't written with the pick |
+| `aLabelLeavesTheStarsInsideThePhoto` | a label counts as stars |
 | `theDefaultKeysDontCollide` | actual size stays on 1 |
 | `aSavedOldDefaultGivesTheKeyBack` | no migration |
 
@@ -108,8 +112,9 @@ Patch B, on `culling_ui`:
 | `aMarkThatCantBeRecordedIsTakenBack` | the notice isn't shown |
 | `theSettingIsInBrowsing` | the switch does nothing |
 | `theReferenceWindowHasTheNewKey` | 1 still works there |
+| `closingWaitsForTheMarks` | the window doesn't ask |
 
-Patch C, on both: `aKeyOnTheCanvasMarksThePhoto` when the bar ignores the keys, and `aMarkShowsAtOnceAndIsWritten` when a mark shows only once it is written. Other tests fail with them.
+Patch C, on both: `aKeyOnTheCanvasMarksThePhoto` when the bar ignores the keys, `aMarkShowsAtOnceAndIsWritten` when a mark shows only once it is written, and the details list in `rating_badge_ui` when it has no badge. Other tests fail with them.
 
 ## Unverified
 

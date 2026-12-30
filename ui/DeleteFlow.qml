@@ -32,6 +32,7 @@ Item {
     property int movedCount: 0
     property var failures: []
     property string noticeText: ""
+    property real noticeBottom: Infinity // C2A: the top of what else is at the bottom of the photo
     property string noticeKind: "info" // "info" (nothing happened, and why), "alert" (something went wrong) or "success"
     // Folders where every requested item was on a read-only volume; the grid disables its action there.
     property var readOnlyFolders: ({})
@@ -481,7 +482,7 @@ Item {
         readonly property var area: flow.host ? flow.host.workspace._clear : ({ x: 0, y: 0, width: flow.width, height: flow.height })
         visible: text.length > 0
         x: area.x + (area.width - width) / 2
-        y: area.y + area.height - height - Theme.gapXxl
+        y: Math.max(area.y, Math.min(area.y + area.height - Theme.gapXxl, flow.noticeBottom - Theme.gapSm) - height)
         width: Math.max(0, Math.min(area.width - 2 * Theme.gapMd, noticeRow.implicitWidth + 2 * Theme.gapLg))
         height: noticeRow.implicitHeight + 2 * Theme.gapSm + Theme.gapXxs
         radius: Theme.radiusCard

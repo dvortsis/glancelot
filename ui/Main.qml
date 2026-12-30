@@ -2263,6 +2263,7 @@ ApplicationWindow {
         host: app
         anchors.fill: parent
         z: 25
+        noticeBottom: cullingBar.detached ? Infinity : cullingBar.noticeFloor
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
     }
     RenameFlow { // RENAME-01 (F018) in-browser rename and new folder dialogs
@@ -2469,8 +2470,10 @@ ApplicationWindow {
         readonly property bool defaultHint: viewer.status === "Open a photo to begin."
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
-        visible: (app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
-                 || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint)))
+        // C2A: what a key did, or a notice above the bar, has this place meanwhile.
+        readonly property bool stepsAside: canvas.rendererError.length === 0 && !cullingBar.detached && (cullingBar.saying || (cullingBar.shown && deleteFlow.noticeText.length > 0))
+        visible: !stepsAside && ((app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
+                 || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint))))
         Label {
             textFormat: Text.PlainText
             id: statusText
