@@ -2,10 +2,9 @@
 
 - Branch `claude/rating-badge`, draft PR #122. Exact base: `bc17add8c1cc0dc0358b5f927f4221a4e841f683` (integration batch 15), which is now in `main` through PR #117.
 - The branch merges into `main` at `e252d4f1` without conflicts, and `pr_guard.py --base origin/main` reports 0 errors.
-- Code tip: `48127c2035e8963fdb5b09824fd615cd0f9d84bd`. It holds the fixes for the review of `87debc08` (`docs/verification/RATING-BADGE-REVIEW.md` on `claude/review-rating-badge`). The QML is the same as at `11f73842`; only the badge test changed after it.
-- Fix diff for the reviewer: `git diff 87debc08d7416e26f888ff8afa09a461ade14852 48127c2035e8963fdb5b09824fd615cd0f9d84bd`.
-- Linux: tested, see "Tests". **Windows: unverified until the gate.** The last code tested there is `4e39b68d`, and the measurements below are from that code or earlier.
-- **State: paused by the user on December 26, 2026.** See "Next step" at the end.
+- Code tip: `ddae1f6c86ebb67a521873c7c4b96e421f144040`. It fixes R2B-1 of the second review (`docs/verification/RATING-BADGE-REVIEW-R2.md` on `claude/review-rating-badge-r2`). The fixes for the first review (`docs/verification/RATING-BADGE-REVIEW.md` on `claude/review-rating-badge`) are in `48127c20`.
+- Fix diff for the reviewer: `git diff 48127c2035e8963fdb5b09824fd615cd0f9d84bd ddae1f6c86ebb67a521873c7c4b96e421f144040 -- ui tests`.
+- Linux: see "Tests". **Windows: unverified until the gate.** The last code tested there is `4e39b68d`, and the measurements below are from that code or earlier.
 
 ## What the user gets
 
@@ -56,6 +55,10 @@ The rating takes the first of these places that lies inside the photo:
 
 "Viewing" and "No preview" at the bottom left keep clear of the rating. Where the words don't fit beside or under it, they shrink to an eye or a warning sign, and where even that doesn't fit they are hidden. "Preview unavailable" in the middle of the tile stays. "No preview" also shrinks where it was wider than the photo.
 
+In a right-to-left layout everything on the tile changes sides: the rating is then at the top left, "Viewing" at the bottom right.
+
+**For C2A** (`claude/c2a`, built on `f1e1e656`): a plain merge of this branch is enough. `git merge-tree` finds no conflict, and nothing has to be carried over by hand. What changes for it is one line in `ratingSlot.clears` in `ui/PhotoGrid.qml`, with its comment, and `theBadgeFitsEveryTile`. A mark at the bottom right that needs the room beside the rating must take it from the badge's margin too, never from its `x`.
+
 **For C2**
 
 - The pick flag is the same flag without the cross, in `Theme.text`. On the 16-unit grid its path is `M2.4 0.9 H15.1 V11.1 H4 V15.1 H2.4 Z`. The rejected flag adds the cross as a second subpath with `OddEvenFill`. They are one pair; only the rejected one is shown now.
@@ -70,7 +73,13 @@ After writing a rating, invalidate the photo's `MetadataKeyCache` entry and call
 
 `rating_badge_ui` has five cases. The brief asks for less than 60 s; it takes 13 s on Linux. CTest stops it after 300 s.
 
-### Linux, after the review
+### Linux, after the second review
+
+- `theBadgeFitsEveryTile` now also runs right to left, in windows of 540 x 440 and 540 x 360, with grid sizes 0 to 2 and 100, 150, 175 and 200 % text. It checks which corner "Viewing" is in, and it measures the room beside the rating on the side where the mark is. The 150 % text is new left to right too.
+- Targeted Linux run on the test VM, `ddae1f6c`: queued, no result yet.
+- Fail-before: the same commit with only the changed line in `clears` taken back: queued, no result yet.
+
+### Linux, after the first review
 
 - Targeted Linux run on the test VM, `9aa80772`: 5 of 5 programs passed, as reported by the lead. I haven't seen that run's output.
 - Targeted Linux run on the test VM, `11f73842`:
@@ -264,6 +273,14 @@ Making a page of 78 new tiles (nothing but creating and dropping them). This was
 1. Icons drawn with `Shape` have slightly jagged edges on D3D11 at 100 % display scaling, everywhere in the app, because the window asks for no multisampling. This badge shares that. It could be a small packet of its own.
 2. At 200 % text the file-type badge keeps its height of 20 px, which is smaller than its text. This was so before.
 
+## Left for E6-PART2
+
+From the second review, all three outside this fix:
+
+- **R2B-2:** in a grid beside other panes or in its own window, a link can lose its visible rating at 150 % text too. The tile's tooltip doesn't say the rating. The review proposes to drop the word "Link" first, or to add the rating to the tooltip.
+- **R2B-3:** "Viewing" lies over "No preview" when the preview of the current photo failed; both use the bottom left corner. This was so before the packet. It takes more than a line or two: hiding the failure badge there would break `gridBadgesAreLabelledAndDoNotOverlap` in `input_ui`, which expects it on the current photo, and stacking the two needs a rule for short tiles.
+- **R2B-4:** the file type and the link badge can overlap on narrow tiles from 125 % text. This was so before the packet too.
+
 ## Unverified
 
 - Windows with the code after the review. The gate decides.
@@ -275,6 +292,6 @@ Making a page of 78 new tiles (nothing but creating and dropping them). This was
 
 ## Next step
 
-1. The reviewer of `87debc08` confirms the fix diff, including the reviewer's own sweep.
+1. A reviewer confirms the fix diff.
 2. The lead adds the two lines to the root `CMakeLists.txt` when the packet is integrated.
 3. The full Windows gate runs on the integrated head.
