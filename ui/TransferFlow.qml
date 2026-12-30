@@ -39,6 +39,7 @@ Item {
     property bool awaitingBatch: false
     property bool unconfirmed: false    // copied, but nobody could confirm that it is saved
     property bool resultIsMove: false
+    readonly property string unconfirmedText: qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals.")
     readonly property var results: failures.concat(warnings)
     // How long a plan may take before anything appears, so the usual paste shows nothing at all. Only a slow share gets this far.
     property int progressDelay: 400
@@ -161,6 +162,8 @@ Item {
         if (error.startsWith("InUse")) return qsTr("Another program was using the new copy, so it was removed. The original is unchanged. Try again.")
         if (error.startsWith("CopyUnconfirmed"))
             return qsTr("The copy in “%1” couldn't be confirmed, so nothing was removed. Check it before you delete anything.").arg(folder)
+        if (error.startsWith("CopyNotChecked"))
+            return qsTr("The copy is complete, but Glancelot couldn't check whether it was saved, and couldn't remove it. It's in “%1”. The original is unchanged. Check the copy before you delete anything.").arg(folder)
         if (error.startsWith("CopyLeft")) return qsTr("It wasn't fully copied, and the unfinished copy couldn't be removed. Check “%1” for it.").arg(place)
         if (error.startsWith("ChangedCopyLeft"))
             return qsTr("It changed after you confirmed, so it was left in place. An older copy couldn't be removed. Check “%1” for it.").arg(place)
@@ -305,8 +308,8 @@ Item {
         function onBatchFinished(id, succeeded, failed) {
             if (!flow.awaitingBatch) return
             flow.awaitingBatch = false
-            if (flow.unconfirmed) flow.noticeRequested(qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals."))
             if (flow.results.length > 0) resultsDialog.open() // a clean batch needs no word beyond the progress it showed
+            else if (flow.unconfirmed) flow.noticeRequested(flow.unconfirmedText) // the dialog has a line for it, which stays
         }
     }
 
@@ -606,6 +609,18 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 model: flow.results
                 ScrollBar.vertical: UiScrollBar {}
+                header: flow.unconfirmed ? unconfirmedLine : null // scrolls with the names, so Close stays in a small window
+                Component {
+                    id: unconfirmedLine
+                    RowLayout {
+                        objectName: "transferUnconfirmed"
+                        width: failureList.width - Theme.gapSm
+                        spacing: Theme.gapSm
+                        onHeightChanged: failureList.positionViewAtBeginning() // it wraps after the list has placed itself
+                        UiIcon { name: "alert"; color: Theme.text; Layout.alignment: Qt.AlignTop }
+                        Caption { text: flow.unconfirmedText; color: Theme.text; bottomPadding: Theme.gapMd }
+                    }
+                }
                 delegate: ColumnLayout {
                     required property var modelData
                     width: failureList.width - Theme.gapSm

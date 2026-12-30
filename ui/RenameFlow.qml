@@ -39,8 +39,17 @@ Item {
     // State for New Folder Dialog
     property string newFolderParentDir: ""
     property var newFolderValidation: ({ valid: false, error: "" })
+    property string newFolderFailure: ""     // why the last attempt failed; the same name can be tried again
+    property bool folderWaiting: false       // for an earlier folder, whose dialog has closed
+    property real folderRunning: 0
+    property string folderRunningName: ""
+    property bool folderRunningShown: false
+    readonly property bool folderBusy: folderWaiting || folderRunningShown
+    property bool folderSlow: false
+    onFolderBusyChanged: if (!folderBusy) folderSlow = false
 
     signal flowClosed()
+    signal noticeRequested(string text)
 
     Connections {
         target: viewer
@@ -110,6 +119,9 @@ Item {
 
         newFolderParentDir = parentDirectory.replace(/\\/g, "/")
         const suggested = mutationService.suggestNewFolderName(newFolderParentDir)
+        folderWaiting = false
+        folderRunningShown = false
+        newFolderFailure = ""
         newFolderField.text = suggested
         newFolderValidation = mutationService.validateTargetName(newFolderParentDir, suggested)
         newFolderDialog.open()
@@ -143,18 +155,45 @@ Item {
     }
 
     function executeCreateFolder() {
-        if (!newFolderValidation.valid) return
-        const res = mutationService.createFolder(newFolderParentDir, newFolderField.text)
-        if (res && res.success) {
-            newFolderDialog.close()
-        } else {
-            newFolderValidation = { valid: false, error: res && res.error ? res.error : qsTr("Failed to create folder.") }
-        }
+        if (!newFolderValidation.valid || folderBusy) return
+        newFolderFailure = ""
+        startFolder()
+    }
+    // On a worker, because it waits for the drive. It goes on when the dialog closes, and then a failure is shown as a notice.
+    function startFolder() {
+        const id = mutationService.startCreateFolder(newFolderParentDir, newFolderField.text)
+        folderWaiting = id === 0 // one whose dialog has closed is still being created
+        if (id === 0) return
+        folderRunning = id
+        folderRunningName = newFolderField.text
+        folderRunningShown = true
+    }
+    function folderEnded(result) {
+        const here = folderRunningShown
+        const name = folderRunningName
+        folderRunning = 0
+        folderRunningShown = false
+        const why = result.success ? "" : result.error || qsTr("Failed to create folder.")
+        if (here && result.success) newFolderDialog.close()
+        else if (here) {
+            newFolderFailure = why
+            newFolderField.forceActiveFocus(Qt.TabFocusReason)
+        } else if (!result.success) noticeRequested(host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, why]))
+        if (folderWaiting) startFolder()
     }
 
     Connections {
         target: root.mutationService
         function onRenamePlanReady(id, plan) { if (id === root.renamePlanId) root.renamePlan = plan }
+        function onFolderFinished(id, result) { if (id === root.folderRunning) root.folderEnded(result) }
+    }
+    Timer {
+        interval: 400
+        running: root.folderBusy
+        onTriggered: {
+            if (newFolderConfirm.activeFocus) newFolderCancel.forceActiveFocus(Qt.TabFocusReason) // a button loses the focus when it's disabled
+            root.folderSlow = true
+        }
     }
     Timer { // the worker's preview follows typing without a directory read per key press
         id: previewDelay
@@ -285,11 +324,14 @@ Item {
     // 2. New Folder Dialog
     UiDialog {
         id: newFolderDialog
+        objectName: "newFolderDialog"
         title: qsTr("Create New Folder")
         width: Math.min(480, host ? host.width - Theme.gapXl * 2 : 480)
         anchors.centerIn: parent
 
         onClosed: {
+            root.folderWaiting = false
+            root.folderRunningShown = false
             root.newFolderParentDir = ""
             root.flowClosed()
         }
@@ -309,9 +351,12 @@ Item {
 
             UiTextField {
                 id: newFolderField
+                objectName: "newFolderField"
                 Layout.fillWidth: true
                 Accessible.name: qsTr("Name for the new folder")
+                readOnly: root.folderBusy
                 onTextChanged: {
+                    root.newFolderFailure = ""
                     if (root.mutationService && root.newFolderParentDir.length > 0) {
                         root.newFolderValidation = root.mutationService.validateTargetName(root.newFolderParentDir, text)
                     }
@@ -333,8 +378,9 @@ Item {
             Label {
                 textFormat: Text.PlainText
                 id: newFolderErrorLabel
-                visible: !root.newFolderValidation.valid && root.newFolderValidation.error.length > 0
-                text: root.newFolderValidation.error
+                objectName: "newFolderError"
+                visible: text.length > 0
+                text: root.newFolderFailure.length > 0 ? root.newFolderFailure : root.newFolderValidation.valid ? "" : root.newFolderValidation.error
                 color: Theme.danger
                 font.pixelSize: Theme.textCaption
                 font.family: Theme.fontFamily
@@ -343,20 +389,41 @@ Item {
             }
 
             RowLayout {
+                objectName: "newFolderProgress"
+                visible: root.folderSlow
+                spacing: Theme.gapSm
+                Layout.fillWidth: true
+                UiIcon { name: "spinner"; color: Theme.muted; Layout.alignment: Qt.AlignTop }
+                Label {
+                    textFormat: Text.PlainText
+                    text: root.folderRunningShown ? qsTr("Still creating the folder. If you close this, it goes on.") : qsTr("Waiting to create the folder…")
+                    color: Theme.muted
+                    font.pixelSize: Theme.textSmall
+                    font.family: Theme.fontFamily
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+            }
+
+            RowLayout {
                 spacing: Theme.gapSm
                 Layout.alignment: Qt.AlignRight
                 Layout.topMargin: Theme.gapSm
 
                 UiButton {
-                    text: qsTr("Cancel")
+                    id: newFolderCancel
+                    objectName: "newFolderCancel"
+                    text: root.folderSlow && root.folderRunningShown ? qsTr("Close") : qsTr("Cancel")
                     variant: "quiet"
                     onClicked: newFolderDialog.close()
                 }
 
                 UiButton {
+                    id: newFolderConfirm
+                    objectName: "newFolderConfirm"
                     text: qsTr("Create")
                     variant: "primary"
-                    enabled: root.newFolderValidation.valid
+                    enabled: root.newFolderValidation.valid && !root.folderSlow
                     onClicked: root.executeCreateFolder()
                 }
             }
