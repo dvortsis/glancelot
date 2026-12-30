@@ -62,3 +62,16 @@ None found that blocks. Looked for: focus that is lost, a message that is lost o
 - A real screen reader, right-to-left on a real screen, and high contrast.
 
 The skills application-interface-design and design-review were available and used.
+
+## The answers to these notes, December 30, 2026
+
+All four verdicts stay **APPROVED**, again by reading only.
+
+| Pull request | Head | Read | Result |
+| --- | --- | --- | --- |
+| 125 | `266a9711` | `git diff f92bd2d7 266a9711` | The finding about the tests is closed. The change in `src/app/operation_journal_reconcile.cpp:466-500` does what its handoff says. With the same drive and the same number it gives the same results as before. The new rows of `anOriginalOnADriveWithAnotherNumber` should pass, and each can fail. Two non-blocking notes were sent to the lead |
+| 126 | `65bf2ecf` | Unchanged | |
+| 128 | `1019b2bb` | `git show 1019b2bb` | Note 2 is closed: "What you pasted last wasn't copied." or "moved.", in the catalog as well, and the test expects it |
+| 129 | `03fc03ad` | `git diff 2732b21d 03fc03ad` | Nothing else came in: the code, test and catalog lines are those of the two commits above, and the rest is handoffs. Note 1 stays |
+
+Unverified: the build and every test at these heads, on Linux and on Windows.
