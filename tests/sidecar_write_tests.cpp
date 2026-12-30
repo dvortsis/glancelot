@@ -10,6 +10,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include "operation_journal_internal.hpp"   // first: it sets NOMINMAX before windows.h
 #include "../src/worker/sidecar_protocol.hpp"
@@ -122,7 +123,7 @@ struct Rig {
     }
     QString photo(const QString& name, const QByteArray& bytes = "not really a photo") {
         photos[name] = bytes;
-        writeBytes(file(name), bytes);
+        if (!writeBytes(file(name), bytes)) QTest::qFail(qPrintable("can't create " + name), __FILE__, __LINE__);
         return file(name);
     }
     bool photosAreUntouched() const {
@@ -271,7 +272,7 @@ private slots:
         Rig rig;
         rig.install();
         const QString sidecar = rig.file("a.xmp");
-        writeBytes(sidecar, "rating=3");
+        QVERIFY(writeBytes(sidecar, "rating=3"));
         OperationHeader header;
         header.kind = Kind::SidecarWrite; header.itemCount = 1; header.totalPathBytes = 2000;
         const auto record = mutation_journal::installed()->begin(header, nullptr);
@@ -318,7 +319,7 @@ private slots:
         Rig rig;
         mutation_journal::install(std::make_shared<Fake>());
         const QString photo = rig.photo("IMG.CR2");
-        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
         Client client;
         const WriteResult result = client.write({photo, rig.photo("NEW.CR2")}, stars(2));
         QCOMPARE(result.failed, 2);
@@ -333,7 +334,7 @@ private slots:
         const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
         const QByteArray before = sample("lightroom-attributes");
         QVERIFY(before.contains("xmp:Rating=\"4\""));
-        writeBytes(sidecar, before);
+        QVERIFY(writeBytes(sidecar, before));
         Client client;
         const WriteResult result = client.write({photo}, stars(2));
         QCOMPARE(result.photos.size(), 1u);
@@ -375,7 +376,7 @@ private slots:
         Rig rig;
         rig.install();
         const QString photo = rig.photo("IMG.CR2");
-        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
         Client client;
         const WriteResult result = client.write({photo}, stars(4));
         QCOMPARE(result.unchanged, 1);
@@ -387,7 +388,7 @@ private slots:
         Rig rig;
         rig.install();
         const QString photo = rig.photo("IMG.CR2");
-        writeBytes(rig.file("IMG.xmp"), "<x:xmpmeta><cut off");
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), "<x:xmpmeta><cut off"));
         Client client;
         const WriteResult result = client.write({photo}, stars(4));
         QCOMPARE(result.photos.at(0).code, SidecarCode::Refused);
@@ -402,7 +403,7 @@ private slots:
         rig.install();
         const QString folder = rig.photo("a.CR2"), locked = rig.photo("b.CR2");
         QVERIFY(QDir().mkpath(rig.file("a.xmp")));
-        writeBytes(rig.file("b.xmp"), sample("lightroom-attributes"));
+        QVERIFY(writeBytes(rig.file("b.xmp"), sample("lightroom-attributes")));
         QVERIFY(QFile::setPermissions(rig.file("b.xmp"), QFile::ReadOwner | QFile::ReadUser));
         const bool writable = QFileInfo(rig.file("b.xmp")).isWritable(); // for an administrator on Linux
         Client client;
@@ -419,7 +420,7 @@ private slots:
         Rig rig;
         rig.install();
         const QString photo = rig.photo("a.CR2");
-        writeBytes(rig.file("elsewhere"), sample("lightroom-attributes"));
+        QVERIFY(writeBytes(rig.file("elsewhere"), sample("lightroom-attributes")));
         QVERIFY(QFile::link(rig.file("elsewhere"), rig.file("a.xmp")));
         Client client;
         QCOMPARE(client.write({photo}, stars(2)).photos.at(0).code, SidecarCode::NotAFile);
@@ -442,7 +443,7 @@ private slots:
         rig.photo("IMG.CR2");
         const QString sidecar = rig.file("IMG.xmp");
         const QByteArray before = exists ? sample("lightroom-attributes") : QByteArray("<missing>");
-        if (exists) writeBytes(sidecar, before);
+        if (exists) QVERIFY(writeBytes(sidecar, before));
         QVERIFY(rig.killed({when}));
         const bool done = when == "after the replace";
         rig.install();
@@ -476,10 +477,10 @@ private slots:
         QFETCH(QString, what);
         Rig rig;
         const QString photo = rig.photo("IMG.CR2"), other = rig.photo("NEW.CR2");
-        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
         if (what == "no folder") {                   // a file where the folder should be; permissions wouldn't stop an administrator
             QVERIFY(QDir().mkpath(QFileInfo(rig.journalDir()).path()));
-            writeBytes(rig.journalDir(), "in the way");
+            QVERIFY(writeBytes(rig.journalDir(), "in the way"));
         }
         if (what != "none installed") rig.install();
         std::atomic_int appends{0};
@@ -580,7 +581,7 @@ private slots:
         const QByteArray before = sample("lightroom-attributes");
         const QDateTime then = QDateTime::fromSecsSinceEpoch(1700000000);     // whole seconds, so that it can be set again exactly
         const auto setTime = [&] { QFile f(sidecar); return f.open(QIODevice::ReadWrite) && f.setFileTime(then, QFileDevice::FileModificationTime); };
-        if (existed) { writeBytes(sidecar, before); QVERIFY(setTime()); }
+        if (existed) { QVERIFY(writeBytes(sidecar, before)); QVERIFY(setTime()); }
         QByteArray theirs = before;
         theirs.replace("xmp:Rating=\"4\"", "xmp:Rating=\"1\"");
         if (change == "another size") theirs += "\n";
@@ -607,7 +608,7 @@ private slots:
         Rig rig;
         rig.install();
         const QString photo = rig.photo("IMG.CR2"), sidecar = rig.file("IMG.xmp");
-        writeBytes(sidecar, sample("lightroom-attributes"));
+        QVERIFY(writeBytes(sidecar, sample("lightroom-attributes")));
         copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) { if (point == FaultPoint::Replace) writeBytes(sidecar, "theirs"); return false; });
         Client client;
         const WriteResult result = client.write({photo}, stars(2));
@@ -620,7 +621,7 @@ private slots:
         Rig rig;
         rig.install();
         const QString photo = rig.photo("IMG.CR2");
-        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
         copy_safety::setFaultHookForTesting([](FaultPoint point, const QString&, qint64) { return point == FaultPoint::Replace; });
         Client client;
         const WriteResult result = client.write({photo, rig.photo("NEW.CR2")}, stars(2));
@@ -655,8 +656,8 @@ private slots:
         Rig rig;
         rig.install();
         const QString photo = rig.photo("IMG.CR2");
-        writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes"));
-        writeBytes(rig.file("other.xmp"), "somebody else's");
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), sample("lightroom-attributes")));
+        QVERIFY(writeBytes(rig.file("other.xmp"), "somebody else's"));
         qputenv("GLANCELOT_FAKE_WORKER", mode.toUtf8());
         const bool absent = mode == "isn't there";
         Client client(absent ? rig.temp.filePath("no-such-program") : QCoreApplication::applicationFilePath(), 0, mode == "hangs" ? 3000 : kLong);
@@ -673,7 +674,7 @@ private slots:
         Rig rig;
         rig.install();
         const QString photo = rig.photo("IMG.CR2");
-        writeBytes(rig.file("IMG.xmp"), "old");
+        QVERIFY(writeBytes(rig.file("IMG.xmp"), "old"));
         qputenv("GLANCELOT_FAKE_WORKER", "good");
         Client client(QCoreApplication::applicationFilePath());
         QCOMPARE(client.write({photo}, stars(2)).written, 1);
@@ -685,7 +686,7 @@ private slots:
         QStringList photos;
         for (int i = 0; i < 8; ++i) {
             photos << rig.photo(QStringLiteral("p%1.CR2").arg(i));
-            writeBytes(rig.file(QStringLiteral("p%1.xmp").arg(i)), "old");
+            QVERIFY(writeBytes(rig.file(QStringLiteral("p%1.xmp").arg(i)), "old"));
         }
         const QString log = rig.temp.filePath("starts");
         qputenv("GLANCELOT_FAKE_WORKER", "hangs");
@@ -747,7 +748,7 @@ private slots:
         QStringList all = files;
         rig.photo(photo);
         for (const QString& name : files) {
-            if (name.endsWith(".xmp")) writeBytes(rig.file(name), sample("lightroom-attributes"));
+            if (name.endsWith(".xmp")) QVERIFY(writeBytes(rig.file(name), sample("lightroom-attributes")));
             else rig.photo(name);
         }
         Client client;
@@ -768,7 +769,7 @@ private slots:
         Rig rig;
         rig.install();
         QVERIFY(QDir().mkpath(rig.file("album")));
-        writeBytes(rig.file("a.xmp"), sample("lightroom-attributes"));
+        QVERIFY(writeBytes(rig.file("a.xmp"), sample("lightroom-attributes")));
         Client client;
         const WriteResult result = client.write({rig.file("album"), rig.file("gone.CR2"), rig.file("a.xmp"), "relative.CR2"}, stars(1));
         QCOMPARE(result.photos.at(0).code, SidecarCode::Missing);
@@ -784,7 +785,7 @@ private slots:
         rig.install();
         QStringList photos;
         for (int i = 0; i < 150; ++i) photos << rig.photo(QStringLiteral("p%1.CR2").arg(i, 3, 10, QLatin1Char('0')));
-        writeBytes(rig.file("p003.xmp"), "<broken");
+        QVERIFY(writeBytes(rig.file("p003.xmp"), "<broken"));
         QVERIFY(QFile::remove(photos.at(5)));
         rig.photos.erase("p005.CR2");
         photos << rig.photo("p007.jpg");             // shares p007.xmp
@@ -913,9 +914,9 @@ private slots:
     void whatSidecarsSay() {
         Rig rig;
         const QStringList photos{rig.photo("none.CR2"), rig.photo("four.CR2"), rig.photo("nine.CR2"), rig.photo("rejected.CR2")};
-        writeBytes(rig.file("four.xmp"), sample("lightroom-attributes"));
-        writeBytes(rig.file("nine.xmp"), sample("lightroom-attributes").replace("xmp:Rating=\"4\"", "xmp:Rating=\"9\""));
-        writeBytes(rig.file("rejected.xmp"), sample("darktable-list"));
+        QVERIFY(writeBytes(rig.file("four.xmp"), sample("lightroom-attributes")));
+        QVERIFY(writeBytes(rig.file("nine.xmp"), sample("lightroom-attributes").replace("xmp:Rating=\"4\"", "xmp:Rating=\"9\"")));
+        QVERIFY(writeBytes(rig.file("rejected.xmp"), sample("darktable-list")));
         Client client;
         std::vector<PhotoMarks> said;
         connect(&client.service, &SidecarService::marksRead, &client.service, [&](quint64, const std::vector<PhotoMarks>& marks) { said = marks; });
@@ -935,7 +936,7 @@ private slots:
         QStringList photos;
         for (int i = 0; i < 40; ++i) {
             photos << rig.photo(QStringLiteral("p%1.CR2").arg(i, 3, 10, QLatin1Char('0')));
-            writeBytes(rig.file(QStringLiteral("p%1.xmp").arg(i, 3, 10, QLatin1Char('0'))), "old");
+            QVERIFY(writeBytes(rig.file(QStringLiteral("p%1.xmp").arg(i, 3, 10, QLatin1Char('0'))), "old"));
         }
         const QString log = rig.temp.filePath("starts");
         qputenv("GLANCELOT_FAKE_WORKER", "good");
@@ -952,12 +953,12 @@ private slots:
     void aNewSidecarIsSeenAtOnce() {
         Rig rig;
         const QString first = rig.photo("a.CR2"), second = rig.photo("b.CR2");
-        writeBytes(rig.file("a.xmp"), sample("lightroom-attributes"));
+        QVERIFY(writeBytes(rig.file("a.xmp"), sample("lightroom-attributes")));
         Client client;
         QCOMPARE(client.read(first).rating(), std::optional<std::int8_t>(4));   // the folder is listed now
-        writeBytes(rig.file("b.xmp"), sample("lightroom-attributes"));
+        QVERIFY(writeBytes(rig.file("b.xmp"), sample("lightroom-attributes")));
         QCOMPARE(client.read(second).rating(), std::optional<std::int8_t>(4));
-        writeBytes(rig.file("b.CR2.xmp"), sample("darktable-list"));            // the photo's own comes first
+        QVERIFY(writeBytes(rig.file("b.CR2.xmp"), sample("darktable-list")));   // the photo's own comes first
         QCOMPARE(client.read(second).rating(), std::optional<std::int8_t>(-1));
         QVERIFY(QFile::remove(rig.file("b.CR2.xmp")));
         QCOMPARE(client.read(second).rating(), std::optional<std::int8_t>(4));
@@ -975,12 +976,17 @@ private slots:
         Exif exif;
         exif.rating = 2;
         const QString photo = rig.photo("IMG.jpg", jpeg(QSize(9, 9), exifSegment(exif))), key = directory_scan::keyFor(photo);
+        // As the folder's listing has them. snapshotTarget() counts the time from another year on Linux, and the file would look changed.
         std::error_code error;
-        const auto now = snapshotTarget(assets::detail::nativePath(photo), error);
-        QVERIFY(now.has_value());
+        const std::filesystem::directory_entry listed(assets::detail::nativePath(photo), error);
+        QVERIFY(!error);
+        const std::uintmax_t bytes = listed.file_size(error);
+        QVERIFY(!error);
+        const auto modified = std::int64_t(listed.last_write_time(error).time_since_epoch().count());
+        QVERIFY(!error);
         setRatingOverlay([overlay](const QString&) { return std::optional(std::int8_t(overlay)); });
-        QVERIFY(loadMetaKeys({{photo, key, now->bytes, now->modified}}, MetaPass::Window, {}, [](const QString&) {}));
-        const auto keys = knownMetaKeys(key, now->bytes, now->modified);
+        QVERIFY(loadMetaKeys({{photo, key, bytes, modified}}, MetaPass::Window, {}, [](const QString&) {}));
+        const auto keys = knownMetaKeys(key, bytes, modified);
         QVERIFY(keys.has_value());
         QCOMPARE(keys->rating, std::optional(std::int8_t(shown)));
     }
