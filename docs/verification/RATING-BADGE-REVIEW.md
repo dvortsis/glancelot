@@ -1,8 +1,55 @@
 # RATING-BADGE review: PR 122
 
-**Verdict so far: CHANGES REQUIRED.** One finding needs a fix: at 200 % text in a low window, the badge hangs out of the photo into the file name. I measured it on Windows, so it doesn't depend on the open runs. In what I could check, the rest holds: the data, the 100 to 150 % text sizes, clicks and the accessible names.
+**Verdict: APPROVED** at `f1e1e65637ca9f8addc8b5d1b8c80cf40d1b8abd` (round 2). F-1 is fixed and all four notes of round 1 are dealt with. The approval rests on reading the fix and on the Linux logs. Nothing has run on Windows since the fix; the full Windows gate must cover that.
 
-**The review isn't complete.** Testing on the user's PC ended before the four neighbouring suites had run, and nothing has run on Linux. An approval needs the runs under "Still to run".
+## Round 2: the fixes
+
+- **Reviewed:** `git diff 87debc08d7416e26f888ff8afa09a461ade14852 48127c2035e8963fdb5b09824fd615cd0f9d84bd`. Only the handoff changed after `48127c20`.
+- **How:** by reading, on the lead's request. I built and ran nothing in this round. I read the logs of the Linux runs myself, except the one at `9aa80772`: its log is empty.
+
+| Round 1 | Now |
+| --- | --- |
+| **F-1** the badge leaves a short photo | Fixed. The rating has three places, and each one is taken only if the badge fits inside the photo in width and height: beside the other badges, under them, or in the top row in place of the file type. With no room it isn't drawn, and only the tile's name says it. So the badge can't leave the photo at any size, and my sweep over window sizes isn't needed |
+| **N-1** behaviour without a test | All seven changes are now caught |
+| **N-2** the badge over "No preview" | "No preview" shrinks to its icon, or gives way. The test compares the two on every tile |
+| **N-3** the eye disappears although it fits | Fixed. "Viewing" and "No preview" use one rule, which also counts the room below the rating |
+| **N-4** the test's time limit | The CMake file and the handoff both say 300 s |
+| A sidecar rating of 7 | The tile ignores every number outside -1 to 5, in the badge and in its name |
+
+- **Binding loops:** none from reading. The place of the rating depends on the sizes of the other badges, never on whether they are shown. The test still fails on any QML warning from the two files.
+- **Cost for unrated photos:** a few more bindings on each tile and no new items. Not measured.
+- **Merge:** `git merge-tree` with `main` at `feed893e` has no conflicts. `main` hasn't changed `PhotoGrid.qml`, `UiIcon.qml` or `Theme.qml` since the base.
+- **Test rules:** no fixed sleeps, deadlines of 15 s, 14 s on Linux.
+
+Linux, from the logs:
+
+```text
+11f73842   translation_coverage_ui, command_routing, asset_group_ui, meta_roles_ui, rating_badge_ui: passed
+           32 changes to the QML: 30 caught, 2 not
+48127c20   1/2 Test #100: rating_badge_ui ..................   Passed   13.69 sec
+           Rating: 373 times beside the other badges, 36 under them (1 without a link), 11 without the file type, 12 nowhere
+           the 2 that were missed, and F-1 again: 3 caught
+```
+
+The QML is the same at both commits.
+
+**Notes, none blocking:**
+
+- **R2-1. At 175 % text and more, a linked photo in a very short tile shows no rating at all.** It then looks unrated, while the link badge keeps its word. In a photo area of 105 x 45, dropping the word "Link" would leave about 77 px for a badge of 44. Settings stops at 150 %, where my sweep in round 1 always found a place, so this belongs to `E6-PART2`.
+- **R2-2. "Viewing" and "No preview" can still touch the file type on very short tiles**, by 1 px at 150 % text and more at 200 %. This was so before the packet, and the new test doesn't compare them. Also for `E6-PART2`.
+- **R2-3. `underPlain > 0` rests on one tile.** The handoff fears that it fails on Windows. I expect it to hold: in round 1, Windows measured 53.2 px for the file type and 44 px for the badge at that window width, which leaves 39.8 px in the top row.
+
+**For the gate:** `input_ui` and `folder_grid` also look at the tile's badges or failed previews and haven't run on the fixed code. From reading, their checks still hold.
+
+**C2A** (`claude/c2a`) builds on this branch. I didn't review it, and nothing here speaks against a badge in the details list. Its rows should pass the checked value (`stars`), keep the badge silent for screen readers, and set `drawn` for the software renderer. `theBadgeFitsEveryTile` doesn't cover those rows.
+
+**Still open:** the full Windows gate on the integrated head, with the two CMake lines. Not verified by anyone yet: a real screen, display scaling, a real screen reader, hover, and the cost of the fix.
+
+---
+
+# Round 1: `87debc08`, CHANGES REQUIRED
+
+What follows is the first round as it was written on December 25. Its open runs are done or no longer needed, as described above.
 
 - **Reviewer:** a fresh-context local Opus subagent on the lead's Windows PC. I implemented none of this packet.
 - **Reviewed:** `git diff bc17add8c1cc0dc0358b5f927f4221a4e841f683 87debc08d7416e26f888ff8afa09a461ade14852` on `claude/rating-badge`.
