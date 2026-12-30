@@ -23,15 +23,19 @@ struct TrashBackend;
 // Until then the next start announces again what is still open: a file that is kept, a damaged record, an operation whose result is
 // unclear, also because its drive isn't connected. What was seen once isn't announced again when its drive goes and comes back. What the
 // check could settle, an operation with a clear result or a file that it put back, is announced once in any case. Later, what is still kept can always be looked at in `kept`. report:
-//   operations            [{kind, folder, done, failed, notStarted, unknown, unreachable, unknownPaths [..]}], at most kMaxOperations.
+//   operations            [{kind, folder, done, failed, notStarted, unknown, unreachable, unknownPaths [..]}], at most kMaxOperations. The
+//                         four numbers are all of its items; `unreachable` is part of `unknown`.
 //                         Only `done` above zero: everything went through, and only the end of the operation wasn't recorded
 //   operationsNotListed
-//   restored              [{name, path}], at most kMaxRows
+//   restored              [{name, path}], at most journal::kMaxBackupFindings, and fewer when the check found much else
+//   restoredNotListed
 //   kept                  how many things are kept now that may be about a lost file, whether listed or not
+//   unclear               how many operations have an unclear result and nothing that is kept: the rows of `unclear` below
 //   versions              how many earlier versions of files whose change went through
 //   kind is "trash", "copy", "move", "rename", "folder" or "sidecar"; empty when the record no longer says
 //
-// kept: what is still kept now, one row each. First everything that may be about a lost file, all of it up to kMaxKept; then, as far as
+// kept: what is still kept now, one row each. First everything that may be about a lost file, all of it up to kMaxKept, but at least one row
+// of each operation; then, as far as
 // kMaxRows leaves room, earlier versions of files whose change went through. What isn't listed is counted: filesNotListed of the first
 // kind, versionsNotListed of the second.
 //   operation   opaque text for the calls below
@@ -42,9 +46,11 @@ struct TrashBackend;
 //               "record"  a record that may point to a file, but can't be read whole, or whose drive is away
 //   state       "file": "free" (can be put back) | "occupied" (another file has its name) | "changed" (not the file that was recorded)
 //                       | "damaged" (the record is) | "later" (the next check looks at it)
+//               "partial": "" | "damaged"
 //               "copy": "open" (its file has no clear result, so this may be the last copy) | "done"
-//               "record": "damaged" | "away" (a drive or folder isn't connected or can't be read; path says where) | "busy" (another window
-//                       looks at it, or the record is in use)
+//               "record": "damaged" | "away" (a drive or folder isn't connected or can't be read; path says where, and there
+//                       may be other places) | "busy" (another window looks at it, the record is in use, or the journal's folder can't be
+//                       read or written now)
 //   kind        of a record, as above
 //   seen        it was announced and shown, or the person doesn't want to see it again
 //   mark        for dontShowAgain; empty for a "done" copy, which is never announced
@@ -52,17 +58,21 @@ struct TrashBackend;
 //   path        where the file is now; empty for a copy
 //   original    its full original path; may be empty
 //   canPutBack, canTrash, canSaveCopy
-//   copies      how many copies Discard would remove with the record
+//   copies      how many copies Discard would remove with the record: all of the operation. -1: not known now, so don't offer Discard
+//   openCopies  how many of them are of files without a clear result, listed or not. Above zero, the question must say that such a copy may
+//               be the last one. When part of the record is lost, all of them count
 class RestartReport : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QString state READ state NOTIFY keptChanged)     // "unchecked" | "ready" | "unavailable": the journal's folder can't be used
+    Q_PROPERTY(QString state READ state NOTIFY keptChanged)
+    // "unchecked" | "ready" | "partly": checked, but something couldn't be read just now, so the lists may leave something out. It looks again by
+    // itself, without `busy` | "unavailable": the journal's folder can't be used
     Q_PROPERTY(QVariantList kept READ kept NOTIFY keptChanged)
     Q_PROPERTY(int filesNotListed READ filesNotListed NOTIFY keptChanged)
     Q_PROPERTY(int versionsNotListed READ versionsNotListed NOTIFY keptChanged)
     // Interrupted operations whose result stayed unclear and of which nothing is found now. Their records take up room, and only a person
     // can let go of them, with discard: a file they name may only have moved, with its folder. Rows of type "unclear": operation, kind,
     // name, seen and original as above, and path, the name such a file had, empty when there was none.
-    // state is "later" when the check couldn't settle it yet.
+    // copies and openCopies are as above. state is "later" when the check couldn't settle it yet.
     Q_PROPERTY(QVariantList unclear READ unclear NOTIFY keptChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 public:
@@ -87,9 +97,11 @@ public:
     Q_INVOKABLE void refresh();                                 // only looks again at what is kept
     Q_INVOKABLE void announcementShown();
     // Each answers with finished(id, result); 0, and no answer, while another one runs or for an operation that can't exist.
-    // result: action, ok, code ("ok", "busy", "unwritable", "conflict", "damaged", "full", "cancelled", "unavailable", or a closer word below), detail.
+    // result: action, ok, code ("ok", "busy", "unwritable", "conflict", "damaged", "full", "cancelled", "unavailable", "unconfirmed", or a closer word below), detail.
     // `kept` is up to date when it comes.
     // `path` and `state` are the row's. When they no longer fit, nothing is done and the code is "changed".
+    // Put back answers "unconfirmed" when the file has its own name again, but the drive reported an error or the other name is still there. It
+    // stays in the list, and the next start looks at it again.
     // Move to Trash answers "notTrashed" when the file stays where it is, for example because its drive has no trash.
     Q_INVOKABLE quint64 putBack(const QString& operation, int index, const QString& path, const QString& state);
     Q_INVOKABLE quint64 moveToTrash(const QString& operation, int index, const QString& path, const QString& state);
@@ -99,15 +111,18 @@ public:
     // Codes: "taken" (a file has the name), "name" (Windows can't keep it apart from another), "folder" (the journal's own), "gone" (the
     // kept copy is). Also "path", and "verified": false when the copy was saved but isn't, or can't be shown to be, what was recorded.
     Q_INVOKABLE quint64 saveCopy(const QString& operation, int index, const QUrl& target);
-    // Permanent, so only after a confirmation. `acceptUnreadable` only after the second one that the contract asks for, which is due when
+    // Permanent, so only after a confirmation. `copies` is the number that the question named, from the row. When there are more or fewer by
+    // now, or the operation is gone, the code is "changed" and nothing is removed. `acceptUnreadable` only after the second one that the contract asks for, which is due when
     // "refused" is "unreadable". For "found" there is none: "found" lists files that only this record points to. Nor for "away": the
     // path in "found" can't be checked right now. Don't promise that it works later: a deleted folder can look like that too.
-    Q_INVOKABLE quint64 discard(const QString& operation, bool acceptUnreadable);
+    Q_INVOKABLE quint64 discard(const QString& operation, int copies, bool acceptUnreadable);
     Q_INVOKABLE QUrl folderUrl(const QString& path) const;
     // A name beside the original: `pattern`, such as "%1 (kept copy)", with its extension; `fallback` in the home folder without an original.
     Q_INVOKABLE QUrl suggestedCopy(const QString& original, const QString& pattern, const QString& fallback) const;
     // Test-only: how many jobs of any service haven't ended, also of one that is gone.
     static inline std::atomic<int> jobsForTesting{0};
+    static inline int maxKept{kMaxKept};
+    static inline int lookAgainMs{5000};                        // twice as long each time, up to twelve times this. Tests shorten it
 signals:
     void keptChanged();
     void busyChanged();

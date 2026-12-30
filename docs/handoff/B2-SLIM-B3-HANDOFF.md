@@ -5,17 +5,38 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | | |
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b3`, PR 125 |
-| Exact base | `c6f6aabd`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
-| To see only this part | `git diff c6f6aabd HEAD` |
-| Reviewed before | `docs/verification/B2-SLIM-B3-REVIEW.md` on `claude/review-b2-slim-b3`: CHANGES REQUIRED. "Second round" below answers it |
+| Exact base | `82164c66`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
+| To see only this part | `git diff 82164c66 HEAD` |
+| Reviewed before | `B2-SLIM-B3-REVIEW.md` and `B2-SLIM-B3-REVIEW-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one |
+| New since that review | The commits after the merge `69f6334d`: `git diff 69f6334d HEAD` |
 | State | See "Where this stands" |
 
-## Where this stands on December 29, 2026
+## Where this stands on December 30, 2026
 
-- **The second round is built and tested on Linux,** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 to 8 of PR 126 (they are built and tested on Linux on their own branch), and the test `aFolderWithADamagedNameCountsAsAway`.
+- **The third round has never been built.** It was written without a compiler, because nothing is built on the user's PC any more. The lead queues the run of the whole stack.
+- **The second round is built and tested on Linux** at the top of the stack (`e3b17a44`): 30 of 30 programs passed.
 - **Never built or run on Windows.**
-- **Open runs:** the lead queues them. No result for this head.
-- **Next steps, in this order:** (1) build this head on Linux by itself and run `operation_journal`, `operation_journal_service`, `restart_report`, `copy_move`, `copy_safety`, `path_writes`, `mutation`; (2) the changes X1 to X16 and X4c (decision 11), one at a time; (3) the Windows run; (4) a review of the second round. PR 126 lands first.
+- **Next steps:** the Linux run, then the faults X1 to X38 (`mut3-125.patch`, one at a time), a Windows run, and a review of the third round. PR 126 lands first.
+
+## Third round
+
+| Point | What changed | Test |
+| --- | --- | --- |
+| Copies | Every row has `copies` and `openCopies`, counted from the record and the folder, listed or not. -1 when the folder can't be listed. `discard` takes the number that the question named and answers "changed" when it differs | `openItemsComeFirst`, `aKeptCopyOfEarlierContent`, `theCopiesCannotBeListed` |
+| A | An operation with something open always has a row, whatever else it keeps, also when the list is full | `anUnclearResultBesideFinishedOnes`, `whatIsNotListedIsCounted` |
+| B | A result that was seen stays seen while its drive is away | `anUnclearResultStaysSeenWithoutItsDrive` |
+| C | The state "partly". An operation that an earlier check left open is "busy" while another window has it. The service looks again by itself, without `busy` | `itLooksAgainWhenARecordIsFree`, `itLooksAgainWhenTheJournalIsFree` |
+| D | "unconfirmed" | `puttingBackIsNotConfirmed` |
+| E | `done`, `failed`, `notStarted` and `unknown` are all items of the operation. What an earlier check couldn't move back counts as `unknown` | `whatAnEarlierCheckCouldNotMoveBackIsCounted` |
+| F | `restoredNotListed`; the header names the real limit. New too: `unclear` in the announcement | `moreFilesPutBackThanAreNamed`, `anUnclearResultBesideFinishedOnes` |
+| G | The limit of the list, and a look that stops in the middle. `aNewerLookWins` has no fault that it could notice any more: with one worker the answers come in order. It stays as a check of that order | `whatIsNotListedIsCounted`, `aLookStopsInTheMiddle` |
+| H | "busy" rows are never used again; the header explains "busy", "partial" and `away`; the comment in `operation_journal_tests.cpp` is back at its test; a drive that has another number after it was mounted again | `aDriveWithAnotherNumber` |
+
+**Known and left**
+
+- While another window checks an operation for the first time, this window can't tell it from one that runs. It isn't listed, the state is "ready", and the service looks again by itself.
+- A folder that was deleted on a drive that also has another number, and isn't mounted at the same place, looks like a drive that is away. Discard refuses then.
+- Records written before this round have no place where the volume was mounted, so for them another number still counts as another drive. No released version wrote such records.
 
 ## Second round
 
@@ -81,6 +102,10 @@ Two changes came out of the first Linux run:
 9. **The scan of a record is used again** when its size and time are the same, for looking only.
 10. **An unclear row looks at no more than 16 pages of open items** for one with a hidden name.
 11. **A folder whose name in a damaged record can't be found counts as a place that is away.** The two look the same. So Discard refuses, with either answer, and "Don't show again" is what remains until 1.1. `aFolderWithADamagedNameCountsAsAway` shows it. *Alternative:* let the second confirmation go ahead.
+
+12. **What an earlier check couldn't move back is `unknown`,** not `failed`, because `unknownPaths` names the same items and the check itself counts it like that the first time.
+13. **The place where a volume is mounted decides when its number has changed.** *Alternative:* leave the number out for Discard. Then a folder that was deleted and one on an unplugged drive would look the same in more cases, and Discard would go ahead for both. Another drive that is mounted at the same place passes too; only the journal's own files are removed then.
+14. **"partly" is a state of its own** and not a second property, so a window can't overlook it.
 
 ## For (b): the window, the command, and switching it on
 
@@ -160,9 +185,11 @@ Two tests found faults in the first version of this part, and failed until they 
 | X16: A deleted folder counts as away | `acceptUnreadableLooksOnceMore` |
 | X14: A failed trash says "unwritable" | `aDriveWithoutATrash` |
 
+**Third round: none yet.** `mut3-125.patch` has them, each with the tests of the table above: X20 (A), X21 (B), X22 to X24 (copies), X25 to X28 and X38 (C), X29 (D), X30 (E), X31 (F), X32 and X33 (the drive's number), X34 and X35 (the limit), X36 (the stop).
+
 ## Grant check
 
-`git diff --name-only c6f6aabd HEAD`:
+`git diff --name-only 82164c66 HEAD`:
 
 ```
 cmake/OperationJournalTests.cmake
@@ -171,6 +198,7 @@ docs/decisions/2026-12-21-b2-slim.md
 docs/handoff/B2-SLIM-B3-HANDOFF.md
 include/glancelot/operation_journal.hpp
 src/app/operation_journal.cpp
+src/app/operation_journal_format.cpp
 src/app/operation_journal_internal.hpp
 src/app/operation_journal_reconcile.cpp
 src/app/restart_report.cpp

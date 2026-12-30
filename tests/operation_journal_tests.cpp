@@ -2954,7 +2954,6 @@ void OperationJournalTests::lastPartialIsNotDiscarded() {
     QCOMPARE(journal->discard(id).code, Code::Ok);
 }
 
-// The second answer still looks for what the lost part may have named, and never overrides anything but what can't be read.
 // Nobody can tell a folder's name that is damaged from a folder on a drive that is away.
 void OperationJournalTests::discardWaitsForAFolderThatItCannotFind() {
     Rig rig;
@@ -2975,6 +2974,7 @@ void OperationJournalTests::discardWaitsForAFolderThatItCannotFind() {
     QVERIFY(lists(*journal, id.value));
     QCOMPARE(journal->keptCopies(id).size(), 1u);
 }
+// The second answer still looks for what the lost part may have named, and never overrides anything but what can't be read.
 void OperationJournalTests::acceptUnreadableLooksOnceMore() {
     constexpr auto accept = OperationJournal::DiscardConsent::AcceptUnreadable;
     Rig rig;

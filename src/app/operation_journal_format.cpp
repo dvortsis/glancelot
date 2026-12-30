@@ -94,12 +94,14 @@ QByteArray headerLine(quint64 id, const OperationHeader& header, qint64 now) {
     o["v"] = kSchemaVersion; o["type"] = "header"; o["id"] = hex(id); o["t"] = now;
     return sealLine(o);
 }
-QByteArray intentLine(const ItemIntent& intent, quint64 folderVolume) {
+QByteArray intentLine(const ItemIntent& intent, const Where& where) {
     QJsonObject o{{"type", "intent"}, {"i", qint64(intent.index)}, {"kind", int(intent.kind)}, {"source", snapshotJson(intent.source)}};
     put(o, "target", intent.target); put(o, "partial", intent.partialPath); put(o, "backup", intent.backupPath);
     put(o, "replaced", intent.replacedPath); put(o, "preimage", intent.preimagePath); put(o, "requestedBy", intent.requestedBy);
     if (intent.overwritten) o["overwritten"] = snapshotJson(*intent.overwritten);
-    if (folderVolume) o["folderVol"] = hex(folderVolume);
+    if (where.volume) o["folderVol"] = hex(where.volume);
+    put(o, "mount", where.mount);
+    if (where.sourceMount != where.mount) o["sourceMount"] = where.sourceMount;
     return sealLine(o);
 }
 QByteArray preimageLine(quint32 index, const QByteArray& sha256, qint64 bytes, const QByteArray& result) {
@@ -131,13 +133,16 @@ bool readHeader(const QJsonObject& o, OperationHeader* h) {
     if (o.contains("undoOf")) h->undoOf = OperationId{text(o, "undoOf").toULongLong(nullptr, 16)};
     return true;
 }
-bool readIntent(const QJsonObject& o, ItemIntent* intent, quint64* folderVolume) {
+bool readIntent(const QJsonObject& o, ItemIntent* intent, Where* where) {
     if (!readIndex(o, &intent->index) || !readEnum(o, "kind", Kind::BatchRename, &intent->kind)
         || !readSnapshot(o.value("source").toObject(), &intent->source)) return false;
     intent->target = text(o, "target"); intent->partialPath = text(o, "partial"); intent->backupPath = text(o, "backup");
     intent->replacedPath = text(o, "replaced"); intent->preimagePath = text(o, "preimage"); intent->requestedBy = text(o, "requestedBy");
     if (o.contains("overwritten") && !readSnapshot(o.value("overwritten").toObject(), &intent->overwritten.emplace())) return false;
-    if (folderVolume) *folderVolume = text(o, "folderVol").toULongLong(nullptr, 16);
+    if (where) {
+        *where = {text(o, "folderVol").toULongLong(nullptr, 16), text(o, "mount"), {}};
+        where->sourceMount = o.contains("sourceMount") ? text(o, "sourceMount") : where->mount;
+    }
     return true;
 }
 namespace {
