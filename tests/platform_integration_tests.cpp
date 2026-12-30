@@ -10,6 +10,18 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QSaveFile>
+#include <QUrl>
+#include <optional>
+
+namespace {
+// Asks as the window does and waits for the answer; nothing when it was cancelled or didn't come.
+std::optional<bool> reveal(const QString& path) {
+    const auto answer = glancelot::PlatformIntegration::revealInFileManager(path);
+    if (!QTest::qWaitFor([&] { return answer.isFinished(); }, 10000) || answer.isCanceled()) return std::nullopt;
+    return answer.result();
+}
+const std::optional shown(true), notShown(false);
+} // namespace
 
 #ifdef Q_OS_WIN
 class PlatformIntegrationTests : public QObject {
@@ -30,13 +42,44 @@ class PlatformIntegrationTests : public QObject {
     static QString systemProgram(UINT(WINAPI* folder)(LPWSTR,UINT),const QString& relative) {
         wchar_t buffer[MAX_PATH+1]{};folder(buffer,MAX_PATH+1);return QString::fromWCharArray(buffer)+relative;
     }
-    static QString explorer(){return systemProgram(&GetSystemWindowsDirectoryW,"\\explorer.exe");}
     static QString powershell(){return systemProgram(&GetSystemDirectoryW,"\\WindowsPowerShell\\v1.0\\powershell.exe");}
     void verifyShell() {
         const auto& capture=platform_fixture::state().shell;
         QCOMPARE(capture.calls,1);QCOMPARE(capture.count,UINT(1));QCOMPARE(capture.flags,DWORD(0));
         QVERIFY(platform_fixture::samePath(capture.folder,directory));QCOMPARE(capture.children.size(),1);
         QVERIFY(platform_fixture::samePath(capture.children.first(),photo));
+        verifyOnlyTheShell();
+    }
+    // The last name is compared as text: Qt looks for a target behind everything that ends in .lnk, folders included.
+    static bool sameItem(const QString& a,const QString& b) {
+        const QString x=QDir::fromNativeSeparators(a),y=QDir::fromNativeSeparators(b);
+        const auto i=x.lastIndexOf('/'),j=y.lastIndexOf('/');
+        return i>0&&j>0&&x.mid(i).compare(y.mid(j),Qt::CaseInsensitive)==0&&platform_fixture::samePath(x.left(i),y.left(j));
+    }
+    void verifyOpened(const QString& folder) {
+        const auto& capture=platform_fixture::state().execute;
+        QCOMPARE(capture.calls,1);QCOMPARE(platform_fixture::state().shell.calls,0);
+        QVERIFY2(sameItem(capture.folder,folder),qPrintable(capture.folder));
+        QCOMPARE(capture.verb,QString("open"));QCOMPARE(capture.className,QString("Folder")); // nothing but the verb for folders
+        QCOMPARE(capture.mask,ULONG(SEE_MASK_IDLIST|SEE_MASK_CLASSNAME|SEE_MASK_NOASYNC|SEE_MASK_FLAG_NO_UI));
+        QVERIFY(!capture.file);QVERIFY(!capture.parameters);QCOMPARE(capture.show,int(SW_SHOWNORMAL));
+        verifyOnlyTheShell();
+    }
+    // The item is marked in its folder and not opened.
+    void verifySelected(const QString& name) {
+        const auto& capture=platform_fixture::state().shell;
+        QCOMPARE(platform_fixture::state().execute.calls,0);QCOMPARE(capture.calls,1);QCOMPARE(capture.children.size(),1);
+        QVERIFY2(capture.children.first().endsWith("\\"+name,Qt::CaseInsensitive),qPrintable(capture.children.first()));
+        verifyOnlyTheShell();
+    }
+    // No program is started, and the shell is asked on a thread of its own with a COM apartment of its own.
+    void verifyOnlyTheShell() {
+        const auto& capture=platform_fixture::state();
+        QVERIFY(capture.launches.isEmpty());QVERIFY(capture.thread!=0);QVERIFY(capture.thread!=GetCurrentThreadId());
+        QVERIFY(capture.apartment==APTTYPE_STA||capture.apartment==APTTYPE_MAINSTA);
+    }
+    static bool makeFile(const QString& path) {
+        QFile file(path);return file.open(QIODevice::WriteOnly)&&file.write("generated")==9;
     }
     void verifyApartmentUninitialized() {
         const HRESULT result=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
@@ -60,35 +103,64 @@ private slots:
         capture.terminalExecutable="C:/controlled Windows Terminal/wt.exe";
     }
     void invalidPathsNeverLaunch() {
-        QVERIFY(!glancelot::PlatformIntegration::revealInFileManager(""));
-        QVERIFY(!glancelot::PlatformIntegration::revealInFileManager(sandbox.filePath("missing.png")));
+        QCOMPARE(reveal(""),notShown);
+        QCOMPARE(reveal(sandbox.filePath("missing.png")),notShown);
         QVERIFY(!glancelot::PlatformIntegration::openTerminal(""));
         QVERIFY(!glancelot::PlatformIntegration::openTerminal(sandbox.filePath("missing")));
         QVERIFY(platform_fixture::state().launches.isEmpty());QCOMPARE(platform_fixture::state().shell.calls,0);
+        QCOMPARE(platform_fixture::state().execute.calls,0);
     }
-    void revealDirectoryNativeArgumentRoundtrip() {
-        QVERIFY(glancelot::PlatformIntegration::revealInFileManager(directory));verify(explorer(),{native(directory)});
-        QCOMPARE(platform_fixture::state().shell.calls,0);
+    void revealOpensAFolder() {QCOMPARE(reveal(directory),shown);verifyOpened(directory);}
+    void revealSelectsAFile() {QCOMPARE(reveal(photo),shown);verifyShell();}
+    void aFailureIsReportedAndNothingElseIsTried() {
+        platform_fixture::state().shell.result=E_FAIL;platform_fixture::state().execute.result=FALSE;
+        QCOMPARE(reveal(photo),notShown);verifyShell();
+        platform_fixture::state().shell={};
+        QCOMPARE(reveal(directory),notShown);verifyOpened(directory);
     }
-    void revealFileNativeSuccessBalancesNewSta() {
-        verifyApartmentUninitialized();QVERIFY(glancelot::PlatformIntegration::revealInFileManager(photo));verifyShell();
-        QVERIFY(platform_fixture::state().launches.isEmpty());verifyApartmentUninitialized();
+    void unusualNames_data() {
+        QTest::addColumn<QString>("name");
+        for(const char* name:{"a, b,,c","two  spaces","100% %20 %TEMP%","take #1","you & me","-select","--trip=1,2","\u5199\u771f \u00e9t\u00e9",
+                              "trip.lnk","trip.exe","trip.zip"})QTest::newRow(name)<<QString::fromUtf8(name);
     }
-    void revealFileNativeSuccessBalancesExistingSta() {
-        {
-            const HRESULT result=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
-            struct Balance {HRESULT result;~Balance(){if(SUCCEEDED(result))CoUninitialize();}} balance{result};
-            QCOMPARE(result,HRESULT(S_OK));QVERIFY(glancelot::PlatformIntegration::revealInFileManager(photo));verifyShell();
-            QVERIFY(platform_fixture::state().launches.isEmpty());
-            const HRESULT nested=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
-            if(SUCCEEDED(nested))CoUninitialize();QCOMPARE(nested,HRESULT(S_FALSE));
-        }
+    void unusualNames() {
+        QFETCH(QString,name);
+        QTemporaryDir root(sandbox.filePath("names-XXXXXX"));QVERIFY(root.isValid());
+        const QString folder=root.filePath(name),file=QDir(folder).filePath(name+".png");
+        QVERIFY(QDir().mkdir(folder)&&makeFile(file));
+        QCOMPARE(reveal(folder),shown);verifyOpened(folder);
+        platform_fixture::state().execute={};
+        QCOMPARE(reveal(file),shown);verifySelected(name+".png");
+        QVERIFY2(sameItem(platform_fixture::state().shell.folder,folder),qPrintable(platform_fixture::state().shell.folder));
+    }
+    // A file that leads somewhere else, or that could be started, is only ever marked.
+    void nothingIsFollowedOrStarted_data() {
+        QTest::addColumn<QString>("name");
+        QTest::newRow("shortcut to a folder")<<"to folder.lnk";
+        QTest::newRow("shortcut to a file")<<"to file.lnk";
+        QTest::newRow("program")<<"tool.exe";
+        QTest::newRow("archive")<<"photos.zip";
+        QTest::newRow("folder with a class")<<"photos.{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+    }
+    void nothingIsFollowedOrStarted() {
+        QFETCH(QString,name);
+        QTemporaryDir root(sandbox.filePath("links-XXXXXX"));QVERIFY(root.isValid());
+        const QString item=root.filePath(name);
+        if(name.startsWith("to "))QVERIFY(QFile::link(name.contains("folder")?directory:photo,item));
+        else if(name.contains('{'))QVERIFY(QDir().mkdir(item));
+        else QVERIFY(makeFile(item));
+        QCOMPARE(reveal(item),shown);verifySelected(name);
+    }
+    // DiagnosticsFolder's way, on a worker of its own: the apartment that is there stays, and none is left behind.
+    void theCallersApartmentIsKept() {
         verifyApartmentUninitialized();
-    }
-    void revealFileNativeFailureFallsBackToCapturedExplorer() {
-        platform_fixture::state().shell.result=E_FAIL;
-        QVERIFY(glancelot::PlatformIntegration::revealInFileManager(photo));verifyShell();
-        verify(explorer(),{"/select,",native(photo)});verifyApartmentUninitialized();
+        QVERIFY(glancelot::PlatformIntegration::revealInFileManagerAndWait(directory));verifyApartmentUninitialized();
+        const HRESULT result=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+        struct Balance {HRESULT result;~Balance(){if(SUCCEEDED(result))CoUninitialize();}} balance{result};
+        QCOMPARE(result,HRESULT(S_OK));
+        QVERIFY(glancelot::PlatformIntegration::revealInFileManagerAndWait(photo));QCOMPARE(platform_fixture::state().shell.calls,1);
+        const HRESULT nested=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+        if(SUCCEEDED(nested))CoUninitialize();QCOMPARE(nested,HRESULT(S_FALSE));
     }
     void terminalDirectoryAndFileParentRoundtrip_data() {
         QTest::addColumn<bool>("file");QTest::newRow("directory")<<false;QTest::newRow("file")<<true;
@@ -175,7 +247,7 @@ class PlatformIntegrationTests : public QObject {
     bool hadPath{}, hadTerminal{}, hadCapture{};
     QString capturePath;
     void verifyLaunch(const QString& launcher, const QStringList& arguments, const QString& cwd) {
-        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(capturePath), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(capturePath), 10000);
         QFile file(capturePath); QVERIFY(file.open(QIODevice::ReadOnly));
         const auto json = QJsonDocument::fromJson(file.readAll()).object(); file.close();
         QCOMPARE(json.value("launcher").toString(), launcher);
@@ -185,7 +257,9 @@ class PlatformIntegrationTests : public QObject {
     }
     void verifyReveal(const QString& path) {
         const QFileInfo info(path);
-        verifyLaunch("xdg-open", {info.isDir() ? info.absoluteFilePath() : info.absolutePath()}, QDir::currentPath());
+        const QString folder = info.isDir() ? info.absoluteFilePath() : info.absolutePath();
+        const QString encoded = QString::fromLatin1(QUrl::toPercentEncoding(folder, "/;'$()&,"));
+        verifyLaunch("xdg-open", {"file://" + encoded}, QDir::currentPath());
     }
 #endif
 private slots:
@@ -211,8 +285,8 @@ private slots:
     }
 
     void revealInvalidOrMissingPathReturnsFalse() {
-        QVERIFY(!glancelot::PlatformIntegration::revealInFileManager(""));
-        QVERIFY(!glancelot::PlatformIntegration::revealInFileManager("C:/nonexistent_file_path_12345.png"));
+        QCOMPARE(reveal(""), notShown);
+        QCOMPARE(reveal("C:/nonexistent_file_path_12345.png"), notShown);
 #ifndef Q_OS_WIN
         QVERIFY(!QFileInfo::exists(capturePath));
 #endif
@@ -230,7 +304,7 @@ private slots:
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
         QVERIFY(QFileInfo(tempDir.path()).isDir());
-        QVERIFY(glancelot::PlatformIntegration::revealInFileManager(tempDir.path()));
+        QCOMPARE(reveal(tempDir.path()), shown);
 #ifndef Q_OS_WIN
         verifyReveal(tempDir.path());
 #endif
@@ -250,7 +324,7 @@ private slots:
         QVERIFY(tempDir.isValid());
         const QString dirPath = tempDir.path();
         QVERIFY(QFileInfo(dirPath).isDir());
-        QVERIFY(glancelot::PlatformIntegration::revealInFileManager(dirPath));
+        QCOMPARE(reveal(dirPath), shown);
 #ifndef Q_OS_WIN
         verifyReveal(dirPath);
 #endif
@@ -260,7 +334,7 @@ private slots:
         tempFile.close();
         const QString filePath = tempFile.fileName();
         QVERIFY(QFileInfo(filePath).isFile());
-        QVERIFY(glancelot::PlatformIntegration::revealInFileManager(filePath));
+        QCOMPARE(reveal(filePath), shown);
 #ifndef Q_OS_WIN
         verifyReveal(filePath);
 #endif
@@ -278,12 +352,44 @@ private slots:
         QVERIFY(fi.isDir());
 
         // Validate reveal on directory containing spaces and unicode characters
-        QVERIFY(glancelot::PlatformIntegration::revealInFileManager(subPath));
+        QCOMPARE(reveal(subPath), shown);
 #ifndef Q_OS_WIN
         verifyReveal(subPath);
 #endif
     }
 #ifndef Q_OS_WIN
+    // The names as they have to stand in the URL, written out by hand.
+    void unusualNames_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("inUrl");
+        const auto row = [](const char* label, const char* name, const char* inUrl) { QTest::newRow(label) << QString::fromUtf8(name) << QString(inUrl); };
+        row("commas and spaces", "a, b,,c", "a,%20b,,c");
+        row("percent", "100% %20 sure", "100%25%20%2520%20sure");
+        row("hash and question mark", "take #1 ?", "take%20%231%20%3F");
+        row("ampersand", "you & me", "you%20&%20me");
+        row("leading dash", "-select", "-select");
+        row("quotes", "say \"hi\", it's", "say%20%22hi%22,%20it's");
+        row("other letters", "\u5199\u771f \u00e9t\u00e9", "%E5%86%99%E7%9C%9F%20%C3%A9t%C3%A9");
+        row("lnk", "trip.lnk", "trip.lnk");
+        row("exe", "trip.exe", "trip.exe");
+    }
+    void unusualNames() {
+        QFETCH(QString, name);
+        QFETCH(QString, inUrl);
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString folder = root.filePath(name), url = "file://" + root.path() + '/' + inUrl;
+        QVERIFY(QDir().mkdir(folder));
+        QFile file(folder + '/' + name + ".png"); QVERIFY(file.open(QIODevice::WriteOnly)); file.close();
+        QCOMPARE(reveal(folder), shown);
+        verifyLaunch("xdg-open", {url}, QDir::currentPath());
+        QCOMPARE(reveal(file.fileName()), shown);
+        verifyLaunch("xdg-open", {url}, QDir::currentPath());
+    }
+    void twoSlashesAtTheStartAreNoComputer() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QCOMPARE(reveal('/' + root.path()), shown);
+        verifyLaunch("xdg-open", {"file://" + root.path()}, QDir::currentPath());
+    }
     void terminalFileParentAndLiteralPath() {
         QTemporaryDir root; QVERIFY(root.isValid());
         const auto name = QString::fromUtf8("space ' ; $() \u2602 \u00e9");
@@ -293,7 +399,7 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly)); file.close();
         QVERIFY(glancelot::PlatformIntegration::openTerminal(file.fileName()));
         verifyLaunch("x-terminal-emulator", {}, directory);
-        QVERIFY(glancelot::PlatformIntegration::revealInFileManager(file.fileName()));
+        QCOMPARE(reveal(file.fileName()), shown);
         verifyReveal(file.fileName());
     }
     void terminalOverrideAndMissingLaunchers() {
@@ -311,7 +417,7 @@ private slots:
         QVERIFY(QFile::remove(launchers.filePath("x-terminal-emulator")));
         QVERIFY(QFile::remove(launchers.filePath("xdg-open")));
         QVERIFY(!glancelot::PlatformIntegration::openTerminal(folder.path()));
-        QVERIFY(!glancelot::PlatformIntegration::revealInFileManager(folder.path()));
+        QCOMPARE(reveal(folder.path()), notShown);
         QVERIFY(!QFileInfo::exists(capturePath));
     }
 #endif
