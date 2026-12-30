@@ -109,7 +109,7 @@ Also in this round:
 ## Round 6: the lead's answers to round 5 (December 29, 2026)
 
 - **What a stopped move didn't try has a reason and a text of its own,** `FolderNotSaved`: "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged." Only a move stops this way. The item that met the error keeps its own text.
-- **Recovery follows the same rule:** after an error for a folder, a start settles nothing more in it, and the next start asks again. It holds for all operations that the start looks at.
+- **Recovery follows the same rule:** after an error for a folder, that pass settles nothing more in it, and the next pass asks again. It holds for all operations that the pass looks at.
 
 ### For B2-UNDO (finding 3)
 
@@ -176,7 +176,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | The notice covers the progress; it shows where it doesn't fit | `aNoticeThatStaysLeavesTheProgressFree` |
 | The failure is said behind the next dialog; the waiting state blinks | `aSecondNewFolderWaitsForTheFirst` |
 | Nothing is announced | `aNewFolderIsCreatedOnAWorker`, `whatCannotBeConfirmedIsSaidInTheResults`, `aNoticeThatAsksForSomethingStays` |
-| Round 6: recovery asks a second time, or forgets the folder with the next operation, or settles an item that had nothing to ask | `afterAnErrorItsFolderWaits` |
+| Round 6: recovery settles something in a folder after an error | `afterAnErrorItsFolderWaits` |
 | What wasn't tried has the text of a removed copy | `anErrorInTheFolderEndsAMove`, `aMoveSavesTheNameOfItsFolder` |
 | The dialog doesn't know `FolderNotSaved` | `whatCouldNotBeCheckedIsSaid(not tried after an error)` |
 | Windows only: the service doesn't send it | `aWholeCopyThatCannotBeChecked` |
