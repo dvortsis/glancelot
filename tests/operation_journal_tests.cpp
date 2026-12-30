@@ -2355,7 +2355,7 @@ void OperationJournalTests::afterAnErrorNothingIsSettledInThisRun() {
     QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
     QCOMPARE(entriesIn(rig.media()).filter(".~g"), QStringList{});
 }
-// The drive reports an error for a folder once. In that pass nothing more in it is settled, and no second name goes.
+// After an error for a folder, nothing more in it is settled, and no second name goes.
 void OperationJournalTests::afterAnErrorItsFolderWaits_data() {
     QTest::addColumn<QString>("what");
     QTest::addColumn<bool>("together");                                           // in one operation
