@@ -43,6 +43,17 @@ struct ByIndex {
     bool operator()(const ItemState& item, qint64 index) const { return item.index < index; }
     bool operator()(qint64 index, const ItemState& item) const { return index < item.index; }
 };
+// QDirIterator does this by itself, the standard library doesn't.
+std::filesystem::path longPath(const QString& folder) {
+#ifdef Q_OS_WIN
+    const QString native = QDir::toNativeSeparators(QDir::cleanPath(folder));
+    if (native.startsWith(QLatin1String("\\\\?\\"))) return native.toStdWString();
+    if (native.startsWith(QLatin1String("\\\\"))) return (QLatin1String("\\\\?\\UNC\\") + native.mid(2)).toStdWString();
+    return (QLatin1String("\\\\?\\") + native).toStdWString();
+#else
+    return QDir(folder).filesystemPath();
+#endif
+}
 const QString kJournalFull = QStringLiteral("the journal is full, and everything in it is still needed");
 }
 
@@ -84,20 +95,25 @@ Core::Preimages Core::preimages(std::optional<quint64> only, bool* whole) const 
     if (hook(Point::List, dir)) error = std::make_error_code(std::errc::io_error);
     // Not a QDirIterator, which can't say that it had to stop.
     std::filesystem::directory_iterator it, end;
-    if (!error) it = std::filesystem::directory_iterator(QDir(dir).filesystemPath(), error);
+    if (!error) it = std::filesystem::directory_iterator(longPath(dir), error);
+    bool all = true;
     while (!error && it != end) {
         const QString file = QFileInfo(it->path()).fileName();
-        std::error_code gone;                       // between the listing and the look
-        if (file.startsWith(start) && file.endsWith(QLatin1String(".bin")) && it->is_regular_file(gone)) {
-            const auto bytes = it->file_size(gone);         // the size comes with the listing; asking for each file takes seconds
+        if (file.startsWith(start) && file.endsWith(QLatin1String(".bin"))) {
+            std::error_code unread;
+            const bool regular = it->is_regular_file(unread);
+            auto bytes = regular && !unread ? it->file_size(unread) : 0;        // the size comes with the listing; asking for each file takes seconds
+            if (regular && hook(Point::CopySize, dir + QLatin1Char('/') + file)) unread = std::make_error_code(std::errc::io_error);
             const QString name = file.chopped(4);
             bool ok = false;
             const qint64 index = name.mid(21).toUInt(&ok);          // pre-<16 hex>-<index>
-            if (!gone) found[name.mid(4, 16).toULongLong(nullptr, 16)].push_back({ok ? index : -1, qint64(bytes)});
+            if (regular && !unread) found[name.mid(4, 16).toULongLong(nullptr, 16)].push_back({ok ? index : -1, qint64(bytes)});
+            // One that went away between the listing and this look is no copy any more. Any other is there and wasn't counted.
+            else if (unread && unread != std::errc::no_such_file_or_directory) all = false;
         }
         it.increment(error);
     }
-    if (whole) *whole = !error;
+    if (whole) *whole = !error && all;
     return found;
 }
 bool Core::openItem(const Scan& scan, qint64 index) {
@@ -519,7 +535,7 @@ Status OperationJournal::dismiss(OperationId operation) {
     if (!owner || !core.mayRemove(operation.value, scan, Core::Why::Dismiss)) return conflict("the operation is unfinished, or it still keeps a file or its earlier content");
     return core.remove(operation.value, std::move(owner), Core::Why::Dismiss) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
-Status OperationJournal::discard(OperationId operation, DiscardConsent consent, std::vector<BackupFinding>* found, std::stop_token cancel, std::optional<quint32> copies) {
+Status OperationJournal::discard(OperationId operation, DiscardConsent consent, std::vector<BackupFinding>* found, std::stop_token cancel, std::optional<quint32> copies, std::optional<quint32> openCopies) {
     Core& core = *d->core;
     const quint64 id = operation.value;
     if (found) found->clear();
@@ -554,7 +570,7 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
         if (!others.empty()) return refuse(others);
         if (unsearched) return away(*unsearched);
     }
-    if (copies && *copies != held.copies) return conflict("it keeps another number of copies");
+    if ((copies && *copies != held.copies) || (openCopies && *openCopies != held.openCopies)) return conflict("it keeps another number of copies");
     return core.remove(id, std::move(owner), Core::Why::Discard) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
 std::vector<OperationJournal::KeptCopy> OperationJournal::keptCopies(OperationId operation, std::size_t max, const Listing* listing) const {

@@ -123,6 +123,9 @@ struct BackupFinding {
     QString backupPath, targetPath;
     BackupState state{BackupState::TargetOccupied};
     QString message;
+    // Only of something that is away: a drive is at its place, but with another number. It can be another drive, or, except on Windows,
+    // the same one, connected again. Nothing about the file can be checked until the drive is back as it was.
+    bool otherDrive{};
 };
 
 class Operation;   // move-only handle; holds the per-operation cross-process FileLock
@@ -180,7 +183,7 @@ public:
         // The first name of an item without a clear result that can't be looked at now, for example because its drive isn't connected: a
         // held or temporary one, or else the item's own. There may be others.
         std::optional<BackupFinding> away;
-        bool renumbered{};                    // a drive has another number since it was mounted again, so no check can settle its items
+        bool renumbered{};                    // the drive of an item's own name has another number, so a check can't settle that item
         quint32 copies{}, openCopies{};       // all that discard would remove, and those of items without a clear result
         bool partLost{};                      // part of the record can't be read, so it may have named files that nothing here mentions
     };
@@ -198,15 +201,15 @@ public:
     // touches nothing outside the journal, and a refusal changes nothing. Busy while a window runs it, or while the record or a copy
     // can't be opened; Conflict for a newer version's record, or while a file it names is still there under a held or temporary name,
     // because the record is the only pointer to it. Unwritable while a drive or folder that it needs can't be looked at (StillHeld::away):
-    // nothing overrides that. Corrupt when part of the record can't be read, because it may point to a file all the same.
+    // nothing overrides that. A hidden name on a drive with another number is such a place too (BackupFinding::otherDrive). Corrupt when part of the record can't be read, because it may point to a file all the same.
     // `found`, when given, lists the files that are there, or one that can't be looked at now. Only Corrupt is what
     // AcceptUnreadable overrides, after a confirmation of its own, and only when no unclaimed file with a name of ours is in a folder
     // it still names. Cancelled after a stop request while it looks; nothing is removed then.
-    // `copies` is how many copies the question named: when there are more or fewer, the answer is Conflict, `found` is empty, and
-    // nothing is removed.
+    // `copies` and `openCopies` are the numbers that the question named, as in StillHeld: when one of them is another by now, the answer is
+    // Conflict, `found` is empty, and nothing is removed.
     enum class DiscardConsent : std::uint8_t { Safe, AcceptUnreadable };
     Status discard(OperationId operation, DiscardConsent consent = DiscardConsent::Safe, std::vector<BackupFinding>* found = nullptr,
-                   std::stop_token cancel = {}, std::optional<quint32> copies = {});
+                   std::stop_token cancel = {}, std::optional<quint32> copies = {}, std::optional<quint32> openCopies = {});
     Status dismiss(OperationId operation);    // terminal or reconciled only; Conflict while a backup is held or an Unknown item has a preimage; pruning also skips any Unknown item
 private:
     OperationJournal();

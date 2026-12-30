@@ -109,7 +109,7 @@ struct Copies { int all{-1}, open{-1}; };
 QVariantMap row(OperationId id, const char* type, const char* state, quint32 index, const QString& original, const QString& path, Copies copies) {
     return {{"operation", idText(id)}, {"index", int(index)}, {"type", QLatin1String(type)}, {"state", QLatin1String(state)}, {"name", fileNameOf(original)},
             {"path", QDir::toNativeSeparators(path)}, {"original", QDir::toNativeSeparators(original)},
-            {"canPutBack", false}, {"canTrash", false}, {"canSaveCopy", false}, {"copies", copies.all}, {"openCopies", copies.open}, {"seen", false}, {"mark", QString()}};
+            {"canPutBack", false}, {"canTrash", false}, {"canSaveCopy", false}, {"copies", copies.all}, {"openCopies", copies.open}, {"otherDrive", false}, {"seen", false}, {"mark", QString()}};
 }
 // Of a row about a file. The same words come back with an action, so that it only does what the person saw.
 const char* fileState(const BackupFinding& f, bool damaged) {
@@ -209,6 +209,7 @@ std::optional<Piece> lookAt(const OperationJournal& journal, const journal::Oper
         const QString& path = held.away->backupPath;
         piece.waiting = true;
         piece.rows.push_back({record("away", held.away->index, held.away->targetPath, path), mark(s.id, held.away->index, "away", path), {mark(s.id, held.away->index, "held", path)}});
+        piece.rows.back().value["otherDrive"] = held.away->otherDrive;
         // The result itself was seen, and that its drive is gone now is nothing new about it.
         if (settled) piece.rows.back().before.push_back(damaged ? broken : open);
     } else if (piece.rows.empty()) {
@@ -387,7 +388,7 @@ struct RestartReport::Private {
         QObject::connect(&again, &QTimer::timeout, q, [this] {
             wait = std::min(wait * 2, lookAgainMs * 12);
             // Not `busy`: nobody asked for it, and the window's buttons stay as they are.
-            run([opener = opener, shared = shared, cancel = stop.get_token()] { return lookNow(*opener, *shared, cancel); },
+            run([opener = opener, shared = shared, cancel = stop.get_token()] { return lookNow(*opener, *shared, cancel, {false, 0}); }, // what was in use, and no other drive
                 [this, request = ++newest](Looked looked) { take(std::move(looked), request, true); }, true);
         });
     }
@@ -585,17 +586,18 @@ quint64 RestartReport::saveCopy(const QString& operation, int index, const QUrl&
         return status;
     });
 }
-quint64 RestartReport::discard(const QString& operation, int copies, bool acceptUnreadable) {
+quint64 RestartReport::discard(const QString& operation, int copies, int openCopies, bool acceptUnreadable) {
     const auto id = Private::parse(operation);
     if (!id) return 0;
-    return d->act("discard", *id, [id = *id, copies, acceptUnreadable](OperationJournal& journal, QVariantMap& result, const std::stop_token& cancel) {
+    return d->act("discard", *id, [id = *id, copies, openCopies, acceptUnreadable](OperationJournal& journal, QVariantMap& result, const std::stop_token& cancel) {
         using Consent = OperationJournal::DiscardConsent;
         std::vector<BackupFinding> found;
-        const journal::Status status = journal.discard(id, acceptUnreadable ? Consent::AcceptUnreadable : Consent::Safe, &found, cancel, quint32(copies));   // -1 fits nothing
+        const journal::Status status = journal.discard(id, acceptUnreadable ? Consent::AcceptUnreadable : Consent::Safe, &found, cancel, quint32(copies), quint32(openCopies));   // -1 fits nothing
         const bool there = status.code == Code::Conflict && !found.empty();
         if (status.code == Code::Conflict && !there) result.insert(QStringLiteral("code"), QStringLiteral("changed"));      // gone, or it keeps more or fewer copies
         result.insert(QStringLiteral("refused"), status.code == Code::Corrupt ? QStringLiteral("unreadable") : status.code == Code::Unwritable && !found.empty() ? QStringLiteral("away")
             : there ? QStringLiteral("found") : QString());
+        result.insert(QStringLiteral("otherDrive"), std::any_of(found.begin(), found.end(), [](const BackupFinding& f) { return f.otherDrive; }));
         QStringList paths;
         for (const BackupFinding& f : found) if (paths.size() < 20) paths << QDir::toNativeSeparators(f.backupPath);
         result.insert(QStringLiteral("found"), paths);

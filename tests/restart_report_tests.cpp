@@ -78,6 +78,26 @@ struct Rig {
         QVERIFY(QFile::remove(record));
         writeBytes(record, lines);
     }
+    // The recorded drive has another number than the one that is there. `damagedLater`: a line after it can't be read.
+    void renumber(bool samePlace, bool damagedLater = false) const {
+        const QDir folder(journalDir());
+        const QString record = folder.filePath(folder.entryList({"op-*.gjl"}).at(0));
+        QByteArrayList lines = bytesOf(record).split('\n');
+        QJsonObject intent;
+        QVERIFY(journal::detail::openLine(lines[1], &intent));
+        intent.remove("crc");
+        const auto other = [](const QJsonValue& number) { return journal::detail::hex(number.toString().toULongLong(nullptr, 16) + 1); };
+        QJsonObject source = intent["source"].toObject();
+        source["vol"] = other(source["vol"]);
+        intent["source"] = source;
+        intent["folderVol"] = other(intent["folderVol"]);
+        if (!samePlace) intent["mount"] = "/another/place";
+        lines[1] = journal::detail::sealLine(intent).chopped(1);
+        QByteArray all = lines.join('\n');
+        if (damagedLater) all += "{\"type\":\"outc\n" + lines[0] + '\n';
+        QVERIFY(QFile::remove(record));
+        writeBytes(record, all);
+    }
     // A photo is away under another name, and something else has its own by now.
     QString held(const QString& name) const {
         writeBytes(file(name), "the photo " + name.toUtf8());
@@ -176,7 +196,7 @@ struct Report {
     bool refresh() { service.refresh(); return idle(); }
     quint64 putBack(const QVariantMap& row) { return service.putBack(row["operation"].toString(), row["index"].toInt(), row["path"].toString(), row["state"].toString()); }
     quint64 trashIt(const QVariantMap& row) { return service.moveToTrash(row["operation"].toString(), row["index"].toInt(), row["path"].toString(), row["state"].toString()); }
-    quint64 discard(const QVariantMap& row, bool accept) { return service.discard(row["operation"].toString(), row["copies"].toInt(), accept); }
+    quint64 discard(const QVariantMap& row, bool accept) { return service.discard(row["operation"].toString(), row["copies"].toInt(), row["openCopies"].toInt(), accept); }
     QVariantMap unclear() const { return service.unclear().size() == 1 ? service.unclear().at(0).toMap() : QVariantMap{}; }
     QVariantMap report() const { return announced.isEmpty() ? QVariantMap{} : announced.last().at(0).toMap(); }
     QVariantMap only() const { return service.kept().size() == 1 ? service.kept().at(0).toMap() : QVariantMap{}; }
@@ -615,8 +635,8 @@ private slots:
         QCOMPARE(code(0, rig.file("third.")), "name");
 #endif
         // Nothing goes when the question named another number of copies.
-        for (const int copies : {0, 2, -1}) {
-            result = r.answer(r.service.discard(operation, copies, false));
+        for (const QPoint& named : {QPoint(0, 0), QPoint(0, 1), QPoint(2, 1), QPoint(-1, -1), QPoint(1, 0), QPoint(1, 2)}) {
+            result = r.answer(r.service.discard(operation, named.x(), named.y(), false));       // all of them, and the open ones
             QCOMPARE(result["ok"].toBool(), false);
             QCOMPARE(result["code"].toString(), "changed");
             QCOMPARE(result["refused"].toString(), "");
@@ -624,7 +644,7 @@ private slots:
         }
         result = r.answer(r.discard(r.only(), false));
         QCOMPARE(result["ok"].toBool(), true);
-        QCOMPARE(r.answer(r.service.discard(operation, 1, false))["code"].toString(), "changed");       // it is gone
+        QCOMPARE(r.answer(r.service.discard(operation, 1, 1, false))["code"].toString(), "changed");       // it is gone
         QVERIFY(r.service.kept().isEmpty());
         QCOMPARE(bytesOf(rig.file("a.xmp")), QByteArray("rating=5 of another program"));
     }
@@ -694,7 +714,7 @@ private slots:
         QString why;
         std::thread([&] { why = mutation_journal::cannotRecord(); }).join();
         QCOMPARE(why, "folder");
-        QCOMPARE(r.answer(r.service.discard("1", 0, false))["code"].toString(), "unavailable");
+        QCOMPARE(r.answer(r.service.discard("1", 0, 0, false))["code"].toString(), "unavailable");
         QVERIFY(QFile::remove(rig.journalDir()));                           // it comes back without a restart
         QVERIFY(r.check());
         QCOMPARE(r.service.state(), "ready");
@@ -782,7 +802,7 @@ private slots:
         r.service.check();
         QVERIFY(reached.tryAcquire(1, 30000));
         r.service.refresh();
-        QVERIFY(r.service.discard("1", 0, false) != 0);                        // a second worker would start here
+        QVERIFY(r.service.discard("1", 0, 0, false) != 0);                        // a second worker would start here
         go.release(1000);
         QVERIFY(r.idle());
         const QMutexLocker lock(&mutex);
@@ -934,6 +954,8 @@ private slots:
     void whatIsNotListedIsCounted() {
         Rig rig;
         rig.held("first.jpg");
+        const qint64 begun = QDateTime::currentMSecsSinceEpoch();
+        QTRY_VERIFY_WITH_TIMEOUT(QDateTime::currentMSecsSinceEpoch() > begun, 10000);      // two of the same millisecond have no order
         rig.heldPhotos(15, true);
         RestartReport::maxKept = 10;
         Report r(rig);
@@ -984,10 +1006,10 @@ private slots:
         {
             const auto journal = OperationJournal::open(rig.journalDir(), nullptr);
             OperationHeader header;
-            header.kind = Kind::BatchRename; header.itemCount = 2; header.totalPathBytes = 2000;
+            header.kind = Kind::Rename; header.itemCount = 2; header.totalPathBytes = 2000;  // a batch rename is never judged, so it wouldn't wait
             const auto operation = journal->begin(header, nullptr);
             QVERIFY(operation);
-            ItemIntent first = rig.intent(Kind::BatchRename, "a.jpg", "A.jpg"), second = first;
+            ItemIntent first = rig.intent(Kind::Rename, "a.jpg", "A.jpg"), second = first;
             first.backupPath = rig.file(".tmp_rename_0a");
             std::error_code error;
             second.index = 1;
@@ -1124,6 +1146,104 @@ private slots:
         QCOMPARE(r.service.state(), "ready");
         QCOMPARE(r.only()["type"].toString(), "copy");
     }
+    // The size of one copy can't be read. It is there all the same, so nobody knows how many there are, and nothing goes.
+    void aCopyThatCannotBeCounted() {
+        Rig rig;
+        rig.unclearSidecar();
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap before = r.only();
+        const auto copies = [&rig] { return QDir(rig.journalDir()).entryList({"pre-*.bin"}).size(); };
+        QCOMPARE(copies(), qsizetype(1));
+        journal::detail::setHookForTesting([](Point p, const QString&) { return p == Point::CopySize; });
+        for (const int named : {0, 1}) QCOMPARE(r.answer(r.service.discard(before["operation"].toString(), named, named, true))["code"].toString(), "busy");
+        QCOMPARE(copies(), qsizetype(1));
+        QCOMPARE(r.only()["copies"].toInt(), -1);
+        journal::detail::setHookForTesting({});
+        QVERIFY(r.refresh());
+        QCOMPARE(r.only()["copies"].toInt(), 1);
+    }
+    // While one record is in use the service looks again by itself, and asks no drive about the others.
+    void lookingAgainAsksNoDrive() {
+        QSemaphore lists;
+        std::atomic<int> asked{0};
+        Rig rig;
+        rig.held("a.jpg");
+        const qint64 begun = QDateTime::currentMSecsSinceEpoch();
+        QTRY_VERIFY_WITH_TIMEOUT(QDateTime::currentMSecsSinceEpoch() > begun, 10000);
+        rig.held("bb.jpg");
+        RestartReport::lookAgainMs = 50;
+        auto r = std::make_unique<Report>(rig);
+        QVERIFY(r->check());
+        QCOMPARE(r->service.kept().size(), 2);
+        const QVariantMap newest = r->service.kept().at(0).toMap();
+        QCOMPARE(newest["name"].toString(), "bb.jpg");
+        FileLock other(rig.lockOf(newest));
+        QVERIFY(other.acquire(0));
+        QVERIFY(r->refresh());
+        QCOMPARE(r->service.state(), "partly");
+        journal::detail::setHookForTesting([&lists, &asked, media = QDir::cleanPath(rig.temp.filePath("photos"))](Point p, const QString& path) {
+            if (p == Point::List) lists.release();
+            if (p == Point::Look && path.startsWith(media)) ++asked;
+            return false;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(lists.available() >= 3, 30000);
+        QCOMPARE(asked.load(), 0);
+        QCOMPARE(r->service.kept().size(), 2);
+        other.release();
+        QTRY_COMPARE_WITH_TIMEOUT(r->service.state(), QString("ready"), 30000);
+        QVERIFY(asked.load() > 0);                                          // about that one
+        QCOMPARE(r->service.kept().at(0).toMap()["name"].toString(), "bb.jpg");
+        QCOMPARE(r->service.kept().at(0).toMap()["state"].toString(), "occupied");
+        r.reset();                                                          // before what the hook uses
+        QTRY_COMPARE_WITH_TIMEOUT(RestartReport::jobsForTesting.load(), 0, 30000);
+    }
+    // Another drive is at the place of the one that was used, or the same one has another number now.
+    void anotherDriveIsInItsPlace_data() {
+        QTest::addColumn<QString>("what");
+        QTest::newRow("a held file, not on this drive") << "held";
+        QTest::newRow("a file with the held name is on it") << "there";
+        QTest::newRow("an unfinished copy, not on this drive") << "partial";
+        QTest::newRow("a damaged record") << "damaged";
+    }
+    void anotherDriveIsInItsPlace() {
+        QFETCH(QString, what);
+        const bool damaged = what == "damaged", there = what == "there";
+        Rig rig;
+        writeBytes(rig.file("a.jpg"), "a photo");
+        ItemIntent i = rig.intent(there || what == "held" ? Kind::Rename : Kind::Move, "a.jpg", "b.jpg");
+        if (there || what == "held") i.backupPath = rig.file(".tmp_rename_0a");
+        if (what == "partial") i.partialPath = rig.file(".~gl0000000a.tmp");
+        rig.interrupt(i, [&](Operation&, const ItemIntent& intent) {
+            QVERIFY(there ? QFile::rename(rig.file("a.jpg"), intent.backupPath) : QFile::remove(rig.file("a.jpg")));
+        });
+        rig.renumber(true, damaged);
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap row = r.only();
+        QCOMPARE(row["type"].toString(), "record");
+#ifndef Q_OS_WIN
+        if (damaged) {                                                      // its own names count as the same drive, a hidden one doesn't
+            QCOMPARE(row["state"].toString(), "damaged");
+            QCOMPARE(r.answer(r.discard(row, false))["refused"].toString(), "unreadable");
+        } else
+#endif
+        {
+            QCOMPARE(row["state"].toString(), "away");
+            QCOMPARE(row["otherDrive"].toBool(), true);
+            QCOMPARE(row["canTrash"].toBool() || row["canPutBack"].toBool(), false);
+            if (!damaged) QCOMPARE(row["path"].toString(), QDir::toNativeSeparators(what == "partial" ? i.partialPath : i.backupPath));
+        }
+        for (const bool accept : {false, true}) {
+            if (damaged && !accept) continue;
+            const QVariantMap result = r.answer(r.discard(row, accept));
+            QCOMPARE(result["ok"].toBool(), false);
+            QCOMPARE(result["refused"].toString(), "away");
+            QCOMPARE(result["otherDrive"].toBool(), true);
+        }
+        QCOMPARE(QDir(rig.journalDir()).entryList({"op-*.gjl"}).size(), qsizetype(1));      // the only pointer to it
+        if (there) QCOMPARE(bytesOf(i.backupPath), QByteArray("a photo"));
+    }
     // Outside Windows, a drive can have another number once it was mounted again.
     void aDriveWithAnotherNumber_data() {
         QTest::addColumn<bool>("samePlace");
@@ -1138,21 +1258,7 @@ private slots:
         Rig rig;
         writeBytes(rig.file("a.jpg"), "a photo");
         rig.interrupt(rig.intent(Kind::Move, "a.jpg", "b.jpg"), [&](Operation&, const ItemIntent&) { QVERIFY(QFile::remove(rig.file("a.jpg"))); });
-        const QDir folder(rig.journalDir());
-        const QString record = folder.filePath(folder.entryList({"op-*.gjl"}).at(0));
-        QByteArrayList lines = bytesOf(record).split('\n');
-        QJsonObject intent;
-        QVERIFY(journal::detail::openLine(lines[1], &intent));
-        intent.remove("crc");
-        const auto other = [](const QJsonValue& number) { return journal::detail::hex(number.toString().toULongLong(nullptr, 16) + 1); };
-        QJsonObject source = intent["source"].toObject();
-        source["vol"] = other(source["vol"]);
-        intent["source"] = source;
-        intent["folderVol"] = other(intent["folderVol"]);
-        if (!samePlace) intent["mount"] = "/another/place";
-        lines[1] = journal::detail::sealLine(intent).chopped(1);
-        QVERIFY(QFile::remove(record));
-        writeBytes(record, lines.join('\n'));
+        rig.renumber(samePlace);
         Report r(rig);
         QVERIFY(r.check());
         const QVariantMap row = samePlace ? r.unclear() : r.only();
