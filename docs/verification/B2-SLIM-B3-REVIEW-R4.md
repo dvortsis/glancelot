@@ -1,6 +1,6 @@
 # B2-SLIM-B3 (a) review, fourth round: what an interruption left behind
 
-**Verdict: APPROVED**
+**Verdict for head `9d4f6212`: CHANGES REQUIRED, for one test.** See "9d4f6212" at the end. The verdict for `41816af0` was APPROVED, and the text up to that section is about that head.
 
 | | |
 | --- | --- |
@@ -63,3 +63,27 @@ No fixed sleep was added, no deadline is under 10 seconds, and every folder is m
 - Everything here is by reading. This head has never been compiled, on Linux or on Windows, and has no hosted checks.
 - The prepared faults X1 to X44: not run. AGENTS.md asks for their results before a handoff.
 - A real drive with another number, a real unplugged drive, and two real windows.
+
+## 9d4f6212
+
+**Verdict: CHANGES REQUIRED, for the end of one test. The product code is right as it is.**
+
+Reviewed: `git diff 41816af0 9d4f6212`, one commit, by reading only. Nothing was built or run.
+
+**Blocking: `anotherDriveIsInItsPlace`, row "there", can't pass** (`tests/restart_report_tests.cpp:1247-1254`). Its new end expects `Unwritable` from `restoreBackup`, but correct code answers `Conflict`, "this item holds no file":
+
+- The record gets its other number before the first check. That check can't settle the item, so it leaves without recording a result.
+- `restoreBackup` acts only on an item for which an earlier check recorded that a file is held. So it refuses before it looks at the drive (`operation_journal_reconcile.cpp:630`).
+
+The prepared fault X46 isn't covered for the same reason: the answer is `Conflict` with it and without it.
+
+**Fix:** a case of its own. Hold a photo with `rig.held("a.jpg")`, let a `check()` record it, call `rig.renumber(true)`, and then expect `Unwritable` from `restoreBackup`, with both files as they were. With X46 that answer is `Conflict`. The lines from `if (!there) return;` on can go.
+
+| Rest of the commit | Result |
+| --- | --- |
+| Product code, both files | Right. No compile error found. The details went to the lead |
+| Note 2 above, the log line | Closed: the finding's own message is used, and the test asks for it |
+| `anInterruptedCopyToADriveWithAnotherNumber`, 2 rows | Each can fail, and each should pass on Linux and Windows |
+| The other rows of `anotherDriveIsInItsPlace` | Should pass |
+
+A correction of this test alone is mechanical, so the same reviewer may confirm it.
