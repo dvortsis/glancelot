@@ -7,7 +7,7 @@
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
 | Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837` |
 | To see only this part | `git diff 4ff9bfca HEAD` |
-| State | the fixes of the third review are in; the runs at `98e332e2` are queued |
+| State | approved by reading at `8635ffda`; two small additions since; the runs at `a942bc58` are queued |
 
 ## What changed
 
@@ -64,7 +64,7 @@
 
 `tests/sidecar_write_tests.cpp` (`sidecar_write`): a real journal and the real decoder, in a `QTemporaryDir`. The program starts itself as a viewer that is killed, and as a decoder that misbehaves. It has counting stand-ins for `xmp::read` and `xmp::rewrite` and doesn't link the engine; `cleanup()` checks after every test that the count is 0.
 
-(The table of changes that must fail follows with the runs at `98e332e2`.)
+(The table of changes that must fail follows with the runs at `a942bc58`.)
 
 (The runs follow here.)
 
@@ -78,8 +78,8 @@
 2. **Only the last queued write is joined.** Two photos can share a sidecar, so joining across another photo's write would change the order.
 3. **The conflict check compares contents,** not only size and time: a rating can change without changing either.
 4. **An edit goes into every sidecar that belongs to the photo** (`IMG.CR2.xmp` and `IMG.xmp`), as ASSET-GROUP and the engine say. Photos that share one write it once. A sidecar that may belong to another photo is left alone and the photo gets its own.
-5. **For reading, stars, flag and label come each from the first sidecar that has them.** Only a rejection doesn't mix with the stars of another sidecar, because it hides stars: a first sidecar that rejects takes none from the second, and a rejection in the second one doesn't reject a photo that has stars or a flag from the first. Such a pair is in doubt. The grid's overlay asks the same reader, so both agree.
-6. **A rejection keeps the stars inside the photo,** which would otherwise be hidden by a 0 when the rejection ends. The service reads them with `readMetaKeys`, the reader that the grid uses in the viewer process, which also looks at the XMP packet inside a photo. So "no XMP is parsed in the viewer" is true for sidecars and for the engine, and the counter of the tests sees only the engine. Stars from the photo's other sidecar come first, because they are what it shows. When neither is known, the rejection is refused with a text. A photo that can be read but is damaged has no stars and can be rejected.
+5. **For reading, stars, flag and label come each from the first sidecar that has them.** Only a rejection doesn't mix with the stars of another sidecar, because it hides stars: a first sidecar that rejects takes none from the second, and a rejection in the second one doesn't reject a photo that has stars or a flag from the first. The stars that the second one kept with its rejection count; when it kept none, the ones inside the photo do. Such a pair is in doubt. The grid's overlay asks the same reader, so both agree.
+6. **A rejection keeps the stars inside the photo,** which would otherwise be hidden by a 0 when the rejection ends. The service reads them with `readMetaKeys`, the reader that the grid uses in the viewer process, which also looks at the XMP packet inside a photo. So "no XMP is parsed in the viewer" is true for sidecars and for the engine, and the counter of the tests sees only the engine. Stars from the photo's other sidecar come first, because they are what it shows, or would show without a rejection that hides them. When neither is known, the rejection is refused with a text. A photo that can be read but is damaged has no stars and can be rejected.
 7. **A write-protected sidecar is refused on every system.** Linux would allow the replacement.
 8. **A drive that reports an error while saving** makes the item Failed in the journal and `Unconfirmed` in the result, never Done.
 9. **After three failures of the worker in a row the rest of the operation is given up,** so a hanging worker costs three deadlines and not one for each photo.
