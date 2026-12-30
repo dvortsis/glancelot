@@ -27,7 +27,7 @@ In `qt_add_qml_module(glancelot …)`, the last line becomes:
 ```cmake
     ui/RestartReport.qml # B2-SLIM-B
     ui/RatingBadge.qml # RATING-BADGE
-    ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml) # C2A
+    ui/CullingBar.qml ui/MarkGlyph.qml ui/MarkChips.qml ui/LabelMark.qml ui/SavingMarks.qml) # C2A
 ```
 
 After `include(cmake/DialogFrameTests.cmake)`:

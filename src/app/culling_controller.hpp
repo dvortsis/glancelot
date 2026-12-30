@@ -30,6 +30,8 @@ class CullingController final : public QObject {
     Q_PROPERTY(bool counting READ counting NOTIFY progressChanged)
     Q_PROPERTY(int reviewed READ reviewed NOTIFY progressChanged)
     Q_PROPERTY(int total READ total NOTIFY progressChanged)
+    // Marks are still being written, or a failure of them isn't told yet. For closing the window.
+    Q_PROPERTY(bool saving READ saving NOTIFY savingChanged)
 public:
     // What it needs to know of the viewer.
     struct Viewer {
@@ -48,6 +50,7 @@ public:
     QVariantMap shown() const;
     bool advance() const; void setAdvance(bool on);
     bool progressKnown() const; bool counting() const; int reviewed() const; int total() const;
+    bool saving() const;
 
     // "picked" and "rejected" (bool); "label" (its name for the user, or ""), "labelInitial" and "labelId" ("red" and so on, "custom", or
     // ""); and "rating" (-1 to 5) when it is known here. Without it, what the grid's rating role says still holds; with "onlyInside", no
@@ -77,6 +80,7 @@ signals:
     void shownChanged();
     void advanceChanged();
     void progressChanged();
+    void savingChanged();               // when it ends: after notice() of a failure
     void ratingsStale();                // some rows of the grid need their rating read again
     // Something was marked: "3 stars", the first photo and how many there are.
     void marked(const QString& text, const QString& path, int count);

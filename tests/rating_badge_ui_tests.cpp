@@ -313,6 +313,7 @@ private slots:
         int rejected = 0, starred = 0;
         for (auto* cell : tiles(h)) {
             const int own = shelf.rating(Shelf::number(cell->property("path").toString())); rejected += own < 0; starred += own > 0; QCOMPARE(badge(cell) ? badge(cell)->property("rating").toInt() : 0, own);
+            if (own) QVERIFY(QQmlProperty(badge(cell), "Accessible.ignored", qmlContext(badge(cell))).read().toBool()); // the row says it already
             QVERIFY2(spoken(cell).contains("Rejected") == (own < 0) && spoken(cell).contains(QString("Rated %1 of 5").arg(own)) == (own > 0), qPrintable(spoken(cell)));
         }
         QVERIFY(rejected > 0 && starred > 0);

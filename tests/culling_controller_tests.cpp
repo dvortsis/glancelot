@@ -120,7 +120,9 @@ private slots:
         rig.start();
         rig.open(photo);
         QSignalSpy marked(rig.culling.get(), &CullingController::marked);
+        QVERIFY(!rig.culling->saving());
         QVERIFY(rig.culling->markShown("rate-4"));
+        QVERIFY(rig.culling->saving());
         QCOMPARE(rig.rating(photo), 4);                                  // before any event ran
         QCOMPARE(rig.culling->shown().value("rating").toInt(), 4);
         QCOMPARE(marked.size(), 1);
@@ -128,6 +130,7 @@ private slots:
         QCOMPARE(marked.at(0).at(1).toString(), photo);
         QTRY_VERIFY_WITH_TIMEOUT(rig.idle({photo}), kWait);
         QCOMPARE(rig.rating(photo), 4);                                  // and it stays when the write is through
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
         QCOMPARE(rig.written(photo), std::optional<std::int8_t>(4));
         QCOMPARE(rig.journal->list(10).size(), 1u);
         QVERIFY(rig.culling->markShown("rate-0"));
@@ -268,9 +271,24 @@ private slots:
         rig.open(photos[0]);
         QVERIFY(rig.culling->mark("flag-pick", photos));
         QVERIFY(rig.culling->marksOf(photos[2]).value("picked").toBool());
-        QTRY_COMPARE_WITH_TIMEOUT(rig.notices.size(), 1, kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.culling->saving(), kWait);
+        QCOMPARE(rig.notices.size(), 1);                                 // told before the window may close
         QVERIFY2(rig.notices[0].contains("a.jpg and 2 other photos"), qPrintable(rig.notices[0]));
         for (const QString& photo : photos) QVERIFY(!rig.culling->marksOf(photo).value("picked").toBool());
+    }
+    // A label says nothing about the stars that a camera or a program wrote into the photo.
+    void aLabelLeavesTheStarsInsideThePhoto() {
+        Rig rig;
+        rig.install();
+        const QString photo = rig.photo("IMG.jpg", photoBytes(4));
+        rig.start();
+        rig.open(photo);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.rating(photo), 4, kWait);
+        QVERIFY(rig.culling->markShown("label-red"));
+        QCOMPARE(rig.rating(photo), 4);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.idle({photo}), kWait);
+        QCOMPARE(rig.rating(photo), 4);
+        QCOMPARE(rig.culling->marksOf(photo).value("labelId").toString(), QString("red"));
     }
     // RAW and JPEG with one sidecar: marking one marks both, and the grid is told to read the other's rating again.
     void photosWithOneSidecarShareTheMark() {

@@ -2,12 +2,14 @@
 // grid's tiles show. The real sidecar service, journal and decoder, on generated photos. One window for all cases.
 #include "operation_journal_internal.hpp"   // first: it brings the journal's header and, on Windows, windows.h without min and max
 #include "ui_test_support.hpp"
+#include "copy_safety.hpp"
 #include "culling_controller.hpp"
 #include "directory_scan.hpp"
 #include "metadata_keys.hpp"
 #include "mutation_journal.hpp"
 #include "sidecar_service.hpp"
 #include <QAccessible>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <map>
 #include <memory>
@@ -91,18 +93,19 @@ private slots:
         qmlRegisterType<ImageCanvas>("Glancelot", 1, 0, "ImageCanvas");
         qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(GLANCELOT_TEST_SOURCE_DIR "/ui/Theme.qml")), "Glancelot", 1, 0, "Theme");
         QAccessible::setActive(true);
-        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|PhotoGrid.qml"));
+        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
         journal = OperationJournal::open(journalDir(), nullptr); QVERIFY(journal);
         installJournal();
         h = std::make_unique<Harness>(); QVERIFY(h->window);
         culling = qobject_cast<CullingController*>(h->viewer.culling()); QVERIFY(culling);
         h->viewer.setFilmstripVisible(false);
+        qGuiApp->setQuitOnLastWindowClosed(false);
         h->window->resize(kLarge); h->window->show();
         QVERIFY(QTest::qWaitForWindowExposed(h->window)); QVERIFY(activate(*h));
         for (const char* key : {"0", "1", "2", "3", "4", "5", "6", "9", "N", "P", "U", "X", "Ctrl+1"}) WAIT_FIRST_KEY(*h, QString::fromLatin1(key));
     }
     void init() {
-        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|PhotoGrid.qml"));
+        QTest::failOnWarning(QRegularExpression("CullingBar.qml|MarkGlyph.qml|MarkChips.qml|LabelMark.qml|SavingMarks.qml|PhotoGrid.qml"));
         if (flag(*h, "gridMode")) h->viewer.trigger("grid");
         h->window->setProperty("focusMode", false);
         h->viewer.setTextScale(1); h->viewer.setLargeTargets(false); h->viewer.setHighContrast(false);
@@ -352,6 +355,10 @@ private slots:
         QQuickItem* row = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((row = h->object("settingsDialog")->findChild<QQuickItem*>("cullingAdvance")) && row->isVisible(), kWait);
         QVERIFY(!row->property("checked").toBool());
+        // The dialog gives its focus to the list of sections a moment after it opens, and that must not come between.
+        auto* nav = h->window->findChild<QQuickItem*>("settingsNav"); QVERIFY(nav);
+        const auto inNav = [&] { for (auto* at = h->window->activeFocusItem(); at; at = at->parentItem()) if (at == nav) return true; return false; };
+        QTRY_VERIFY_WITH_TIMEOUT(h->object("settingsDialog")->property("opened").toBool() && inNav(), kWait);
         row->forceActiveFocus(Qt::TabFocusReason); QTRY_VERIFY_WITH_TIMEOUT(row->hasActiveFocus(), kWait);
         press(Qt::Key_Space);
         QTRY_VERIFY_WITH_TIMEOUT(culling->advance(), kWait);
@@ -369,6 +376,43 @@ private slots:
         QTest::keyClick(canvas->window(), Qt::Key_1, Qt::ControlModifier);
         QTRY_COMPARE_WITH_TIMEOUT(canvas->fitMode(), QString("actual"), kWait);
         h->viewer.trigger("reference-close"); QVERIFY(activate(*h));
+    }
+    // The last one, because the window is gone afterwards. Closing waits for the marks, says so when it takes long,
+    // and keeps the window when one couldn't be saved.
+    void closingWaitsForTheMarks_data() {
+        QTest::addColumn<bool>("fails");
+        QTest::newRow("it stays open after a failure") << true;
+        QTest::newRow("it closes by itself") << false;
+    }
+    void closingWaitsForTheMarks() {
+        QFETCH(bool, fails);
+        Photos media(2); QVERIFY(openPhotos(media));
+        QSemaphore gate{0};
+        const auto calm = qScopeGuard([] { journal::detail::setHookForTesting({}); copy_safety::setFaultHookForTesting({}); });
+        const auto release = qScopeGuard([&] { gate.release(1000); }); // before the hook goes
+        // Holds the write's thread as a drive that doesn't answer does.
+        journal::detail::setHookForTesting([&gate](journal::detail::Point point, const QString&) {
+            if (point == journal::detail::Point::IntentsDurable) gate.tryAcquire(1, 4 * kWait);
+            return false;
+        });
+        if (fails) copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::Replace; });
+        const auto dialogOpen = [&] { return h->object("savingMarks")->property("opened").toBool(); };
+        press(Qt::Key_5);
+        QTRY_COMPARE_WITH_TIMEOUT(shownStars(), 5, kWait); QVERIFY(culling->saving());
+        h->window->close();
+        QVERIFY(h->window->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(h->window->findChild<QQuickItem*>("savingMarksKeepOpen")->hasActiveFocus(), kWait);
+        press(Qt::Key_Escape);                         // the user stays, and nothing closes later
+        QTRY_VERIFY_WITH_TIMEOUT(!h->object("savingMarks")->property("visible").toBool(), kWait);
+        QVERIFY(h->window->isVisible());
+        h->window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(), kWait);
+        gate.release(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!culling->saving() && !h->object("savingMarks")->property("visible").toBool(), kWait);
+        if (fails) { QVERIFY(h->window->isVisible()); QVERIFY2(canvasNotice().contains("p1.png"), qPrintable(canvasNotice())); return; }
+        QTRY_VERIFY_WITH_TIMEOUT(!h->window->isVisible(), kWait);
+        QCOMPARE(inFile(media.path(0)), 5); QVERIFY(media.untouched());
     }
 };
 

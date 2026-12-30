@@ -459,6 +459,7 @@ ApplicationWindow {
     }
     onClosing: close => {
         if(!transferFlow.mayClose()) { close.accepted=false; return } // files are being moved: ask first
+        if(!savingMarks.mayClose()) { close.accepted=false; return } // C2A
         closingWorkspace=true;paneMigrationRestore.stop();paneMigrationStates=({})
         for(const id of Object.keys(detachedHosts)) {
             for(const item of paneItems(id)) item.parent=app.contentItem
@@ -506,7 +507,7 @@ ApplicationWindow {
     function paneState(id) { return workspace._state[id] }
 
     readonly property bool editingText: inputFocusItem !== null && typeof inputFocusItem.selectAll === "function" && typeof inputFocusItem.text === "string"
-    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
+    property bool modalOpen: monitorSettings.opened || monitorSettings.visible || settingsDialog.opened || settingsDialog.visible || settingsDialog.asking || openDialog.visible || deleteFlow.modal || shortcutsCheatSheet.opened || shortcutsCheatSheet.visible || (renameFlow && renameFlow.modal) || (exportFlow.status === Loader.Ready && exportFlow.item.modal) || transferFlow.modal || savingMarks.modal || treePanel.modal || (restartReport.status === Loader.Ready && restartReport.item.modal)
     property real pointerX: width / 2
     property real pointerY: height / 2
     property real wheelRemainder: 0
@@ -2287,6 +2288,13 @@ ApplicationWindow {
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
         onNoticeRequested: text => deleteFlow.showNotice(text, "info") // TransferFlow sends only refusals here
+    }
+    SavingMarks { // C2A: the window waits for marks that are being written
+        id: savingMarks
+        host: app
+        shownAs: transferFlow.shownAs
+        anchors.fill: parent
+        onClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
     }
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud

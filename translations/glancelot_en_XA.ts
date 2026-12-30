@@ -4509,4 +4509,23 @@
         <translation>[Théré àré ñõ phõtõs îñ thîs fõldér.]</translation>
     </message>
 </context>
+<context>
+    <name>SavingMarks</name>
+    <message>
+        <source>Saving your marks…</source>
+        <translation>[Sàvîñg ýõûr màrks…]</translation>
+    </message>
+    <message>
+        <source>Glancelot closes by itself as soon as they are saved. If you close it now, the last ones may be missing.</source>
+        <translation>[Glàñçélõt çlõsés bý îtsélf às sõõñ às théý àré sàvéd. Îf ýõû çlõsé ît ñõw, thé làst õñés màý bé mîssîñg.]</translation>
+    </message>
+    <message>
+        <source>Keep Glancelot open</source>
+        <translation>[Kéép Glàñçélõt õpéñ]</translation>
+    </message>
+    <message>
+        <source>Close anyway</source>
+        <translation>[Çlõsé àñýwàý]</translation>
+    </message>
+</context>
 </TS>

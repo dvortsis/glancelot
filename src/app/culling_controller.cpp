@@ -178,7 +178,7 @@ struct CullingController::Private {
     QString leaving;                            // the photo that keyboard advance has already left, while its picture still shows
     QString shownKey;
     QVariantMap shownMarks;
-    bool advanceOn{};
+    bool advanceOn{}, saving{};
 
     Private(CullingController* owner, SidecarService& writes, Viewer hooks) : q(owner), service(writes), viewer(std::move(hooks)) {
         link->receiver = owner;
@@ -482,7 +482,14 @@ struct CullingController::Private {
         }
         readAgain(again);
         if (landed) emit q->ratingsStale();
+        followSaving();
         // pendingChanged() follows at once and tells the views.
+    }
+    void followSaving() {
+        const bool now = !sent.isEmpty() || !failures.empty();
+        if (now == saving) return;
+        saving = now;
+        emit q->savingChanged();
     }
     void fail(Failure failure) {
         if (failures.empty()) failures.push_back(std::move(failure));
@@ -514,6 +521,7 @@ struct CullingController::Private {
                            : others == 1 ? QCoreApplication::translate("Culling", "The marks for %1 and 1 other photo weren't saved.").arg(first.name)
                                          : QCoreApplication::translate("Culling", "The marks for %1 and %2 other photos weren't saved.").arg(first.name, QString::number(others));
         emit q->notice(what + QLatin1Char(' ') + remedy(first), true);
+        followSaving();
     }
 
     // ---- the next photo without a mark
@@ -578,6 +586,7 @@ QVariantMap CullingController::shown() const { return d->shownMarks; }
 bool CullingController::advance() const { return d->advanceOn; }
 bool CullingController::progressKnown() const { return d->engaged && d->listing && d->sidecarsDone; }
 bool CullingController::counting() const { return d->engaged && !d->insideDone; }
+bool CullingController::saving() const { return d->saving; }
 int CullingController::reviewed() const { return d->reviewed; }
 int CullingController::total() const { return d->listing ? int(d->listing->keys.size()) : 0; }
 
@@ -655,6 +664,7 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
     xmp::Edit withStars = *edit;
     if (!withStars.stars) withStars.stars = 0;
     write(overruled, withStars);
+    d->followSaving();
     if (!queued) {
         emit notice(QCoreApplication::translate("Culling", "The mark for %1 wasn't saved. Too many changes are waiting to be saved. Try again in a moment.").arg(nameOf(photos.front())), true);
         return 0;
