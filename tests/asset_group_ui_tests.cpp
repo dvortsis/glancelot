@@ -727,6 +727,20 @@ private slots:
         startPaste(h, {paths.at(1)}, scene.target.path(), "markCopy");
         waitForResults(h);
         QVERIFY(!item(h, "transferUnconfirmed") || !item(h, "transferUnconfirmed")->isVisible());
+        click(h, item(h, "transferResultsClose"));
+        QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "transferResults"), kWait);
+        // An error of the drive that comes after a milder reason takes its place, also when nothing is copied after it.
+        const QString into = scene.target.filePath("another");
+        QVERIFY(QDir().mkpath(into));
+        const auto started = std::make_shared<std::atomic<int>>(0);
+        copy_safety::setFaultHookForTesting([started](copy_safety::FaultPoint point, const QString&, qint64) {
+            if (point == copy_safety::FaultPoint::Place) ++*started;
+            return (point == copy_safety::FaultPoint::SyncUnsupported && *started < 2) || (point == copy_safety::FaultPoint::SyncFolder && *started == 2);
+        });
+        startPaste(h, paths, into, "markCopy");
+        waitForResults(h);
+        QVERIFY2(flow->property("unconfirmedText").toString().contains("because the drive reported an error"), qPrintable(flow->property("unconfirmedText").toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(item(h, "transferUnconfirmed") && item(h, "transferUnconfirmed")->isVisible(), kWait);
     }
     // New folder waits for the drive on a worker. The window goes on, the dialog says what it waits for, and an error is shown in it.
     void aNewFolderIsCreatedOnAWorker_data() {
@@ -761,7 +775,7 @@ private slots:
             if (gate->hold.exchange(false)) { gate->reached.release(); gate->go.tryAcquire(1, 60000); }
             return gate->fail.load();
         });
-        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool))), finished(h.viewer.mutationService(), &MutationService::folderFinished);
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool,QVariant))), finished(h.viewer.mutationService(), &MutationService::folderFinished);
         QVERIFY(QMetaObject::invokeMethod(flow, "openNewFolder", Q_ARG(QVariant, scene.media.path())));
         QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "newFolderDialog"), kWait);
         item(h, "newFolderField")->setProperty("text", "Trip");
@@ -834,7 +848,7 @@ private slots:
             return first && fails;
         });
         const Announcements listening;
-        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool))), busy(flow, SIGNAL(folderBusyChanged())), finished(h.viewer.mutationService(), &MutationService::folderFinished);
+        QSignalSpy notice(flow, SIGNAL(noticeRequested(QString,bool,QVariant))), busy(flow, SIGNAL(folderBusyChanged())), finished(h.viewer.mutationService(), &MutationService::folderFinished);
         const auto create = [&](const char* name) {
             QVERIFY(QMetaObject::invokeMethod(flow, "openNewFolder", Q_ARG(QVariant, scene.media.path())));
             QTRY_VERIFY_WITH_TIMEOUT(dialogOpen(h, "newFolderDialog"), kWait);

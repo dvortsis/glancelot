@@ -46,11 +46,12 @@ Item {
     property bool folderRunningShown: false
     readonly property bool folderBusy: folderWaiting || folderRunningShown
     property bool folderSlow: false
-    property var laterNotices: []            // texts for when no dialog is open: { text, keep }
+    property var laterNotices: []            // texts for when no dialog is open: { text, keep, group }
     onFolderBusyChanged: if (!folderBusy) folderSlow = false
 
     signal flowClosed()
-    signal noticeRequested(string text, bool keep) // `keep`: it asks for something, so it stays until it is closed
+    // `keep`: it asks for something, so it stays until it is closed. `group`: undefined, or as in DeleteFlow.joinNotice()
+    signal noticeRequested(string text, bool keep, var group)
 
     Connections {
         target: viewer
@@ -176,14 +177,19 @@ Item {
         return (here ? qsTr("The folder wasn't created. %1").arg(result.error) : host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, result.error])).trim()
     }
     // About something whose dialog has closed. It waits while a dialog is open, which would cover it.
-    function tellLater(text, keep) { laterNotices = laterNotices.concat([{ text: text, keep: keep }]); showLater() }
+    function tellLater(text, keep, group) { laterNotices = laterNotices.concat([{ text: text, keep: keep, group: group }]); showLater() }
+    function foldersUnconfirmed(names) {
+        const more = names.length - 3
+        const list = names.slice(0, 3).concat(more > 0 ? [qsTr("and %L1 more").arg(more)] : []).join(", ")
+        return host.fillText(qsTr("%1 new folders may not be saved yet: %2. The drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), [names.length, list])
+    }
     function showLater() {
         if (laterNotices.length === 0 || host.modalOpen) return
         const waiting = laterNotices
         laterNotices = []
-        for (const notice of waiting.filter(n => n.keep)) noticeRequested(notice.text, true)
+        for (const notice of waiting.filter(n => n.keep)) noticeRequested(notice.text, true, notice.group)
         const others = waiting.filter(n => !n.keep).map(n => n.text).join("\n")
-        if (others.length > 0) noticeRequested(others, false)
+        if (others.length > 0) noticeRequested(others, false, undefined)
     }
     Connections {
         target: root.host
@@ -200,7 +206,8 @@ Item {
             newFolderField.forceActiveFocus(Qt.TabFocusReason)
             newFolderErrorLabel.Accessible.announce(newFolderFailure)
         } else if (!result.success) tellLater(folderFailure(name, result, false), result.left === true)
-        if (result.success && result.unconfirmed) tellLater(host.fillText(qsTr("The folder “%1” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), [name]), true)
+        if (result.success && result.unconfirmed) tellLater(host.fillText(qsTr("The folder “%1” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), [name]), true,
+                                                            { id: "folders unconfirmed", name: name, say: root.foldersUnconfirmed })
         if (folderWaiting) startFolder()
     }
 

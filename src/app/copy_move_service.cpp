@@ -1244,7 +1244,9 @@ bool replaceFileAtomically(const QString& replacementPath, const QString& target
             if (error) *error = windowsError(GetLastError());
             return false;
         }
-        return inPlace(syncName(targetPath), error);
+        bool denied = false;
+        const Saved name = syncName(targetPath, &denied);
+        return chosenBackup.isEmpty() ? inPlace(name, error) : inPlaceBeside(name, denied, targetPath, error);
     }
 
     // ReplaceFileW keeps the replaced file's attributes, DACL and streams. With a backup name every partial
@@ -2048,22 +2050,24 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         const QString notRecorded = QStringLiteral("NotRecorded: ") + mutation_journal::stoppedText();
         const QString cannotConfirm = QStringLiteral("CannotConfirm: this drive can't confirm that a file is saved, so nothing is moved to it. Source preserved.");
         bool unconfirmed = false; // something was copied, and nobody could say whether it is saved
-        bool afterError = false;  // because the drive reported an error for that folder before
-        // One small notice for the whole batch, sent with the first copy that it is about.
-        auto notice = [&unconfirmed, &afterError, told = false]() mutable {
-            if (!unconfirmed || std::exchange(told, true)) return QString();
+        bool afterError = false;  // the drive reported an error, now or for that folder before
+        // One small notice for the whole batch, sent with the first copy that it is about, and once more when an error of the drive comes later.
+        auto notice = [&unconfirmed, &afterError, told = 0]() mutable {
+            const int now = !unconfirmed ? 0 : afterError ? 2 : 1;
+            if (now <= std::exchange(told, (std::max)(told, now))) return QString();
             return afterError ? QStringLiteral("SavedUnconfirmed: FolderNotSaved: copied, but the drive reported an error for the folder.")
                               : QStringLiteral("SavedUnconfirmed: copied, but it could not be confirmed that it is saved.");
         };
         // What the drive says about something new. A copy counts as finished when it reported no error; a move removes its original, so the
         // drive has to confirm it. When it never can, the rest isn't tried either: each file would be copied only to be removed again.
         // When only this one couldn't be checked, the next one may be confirmed.
-        const auto isSaved = [&stopWhy, &unconfirmed, &cannotConfirm, mode](copy_safety::Saved answer) {
+        const auto isSaved = [&stopWhy, &unconfirmed, &afterError, &cannotConfirm, mode](copy_safety::Saved answer) {
             if (mode == TransferMode::Move) {
                 if (answer == copy_safety::Saved::CannotTell && stopWhy.isEmpty()) stopWhy = cannotConfirm;
                 return answer == copy_safety::Saved::Yes;
             }
             unconfirmed |= answer == copy_safety::Saved::CannotTell || answer == copy_safety::Saved::NotAsked;
+            afterError |= answer == copy_safety::Saved::No;
             return answer != copy_safety::Saved::No;
         };
         const QString notConfirmed = QStringLiteral("NotConfirmed: it could not be checked whether the copy is saved. Source preserved.");
