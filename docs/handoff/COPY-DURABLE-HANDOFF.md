@@ -46,7 +46,7 @@ Recovery now also saves its results before it goes on.
 
 | Note | What was done |
 | --- | --- |
-| 1, Cancel on slow drives | The step starts at 1 MB and is about 0.1 s of the measured speed. Each file's last flush is measured too, and the next file goes on with the result. It grows only after a whole step; a short end of a file doesn't count, because most of its time is what any flush takes. At a steady 1 MB/s Cancel waits about a second. After a sudden slowdown one flush can take longer: up to about fifty times slower stays within the five seconds that closing waits |
+| 1, Cancel on slow drives | The step starts at 1 MB and is about 0.1 s of the measured speed. Each file's last flush is measured too, and the next file goes on with the result. It grows only after a whole step; a short end of a file doesn't count, because most of its time is what any flush takes. At a steady 1 MB/s Cancel waits about a second. After a sudden slowdown one flush can take longer. Round 4 changed the step again; see there for how long |
 | 1, closing during such a flush | `closingWhileTheDriveDoesNotAnswer`: closing gives up after five seconds and the program ends. The item has no result, the original is there, and the next start removes the unfinished copy, or reports both files when the copy was finished |
 | 2, an item that couldn't be checked | In the contract. A copy is done, with the small notice. In a move only that item fails, its original stays, and the message says that it can be tried again (lead decision, December 26, 2026) |
 | 3, recovery on Windows | A file that can't be opened counts as "can't tell". For a folder there is nothing to ask |
