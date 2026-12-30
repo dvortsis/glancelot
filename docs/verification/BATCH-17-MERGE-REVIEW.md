@@ -1,6 +1,6 @@
 # Review of the merge in integration batch 17
 
-**Verdict: APPROVED.** Nothing to change.
+**Verdict: APPROVED,** with the fix in `c1ac7a03`. The first version of this review said that nothing had to change. That was wrong: it missed a line that only Windows compiles, and the Windows build stopped there. See "Code that only Windows compiles".
 
 | | |
 | --- | --- |
@@ -46,3 +46,35 @@ Both packets change four files: `fs_monitor.hpp`, `metadata_keys.cpp`, `viewer_c
 - The batch's Linux run was still queued when this review was requested, and its result isn't part of this review.
 - Long paths behave differently only on Windows, so the Windows gate has to show it. `long_paths` opens photos at long paths, which now runs through PR 123's order, and it watches one such photo. No test steps from one photo to the next in such a folder, so `lookAt()` on a step and `nextImage()` with a long path were checked by reading only. A test for that would be a good follow-up; it isn't a reason to hold the batch.
 - ABOUT-PAGE's handoff says that its fixes after the review were neither built nor tested. This batch's runs may be the first to do so.
+
+## Code that only Windows compiles
+
+Added after the Windows gate stopped at `96c8ea1f`. `tests/long_paths_tests.cpp` (PR 114) called `files.at(0)`, and `SharedFiles` (PR 123) has no `at()`. Again by reading only, at `c1ac7a03`.
+
+**The fix is right.** `git diff 96c8ea1f c1ac7a03` changes that one line to `files[0]`. `[0]` isn't range-checked, but the list can't be empty there: the line before it ends the test unless `open()` succeeded, and `open()` succeeds only with the photo in the order. It is the only photo in that folder, so it is at 0.
+
+**What the stopped build shows.** Its log has 1,529 of 1,680 steps and this one error.
+
+- MSVC compiled every source file in `src` and `app` in at least one target, with the headers they use. That includes all their Windows branches.
+- It read `long_paths_tests.cpp` to the end and reported nothing else in it.
+- `long_paths_ui_tests.cpp`, which only Windows builds, compiled.
+- Two of the packet tests, `rating_badge_ui` and `about_page_ui`, compiled as well.
+
+**What it didn't reach,** and what reading shows:
+
+| File | Result |
+| --- | --- |
+| `long_paths_journal_tests.cpp` | The main risk: almost all of it is for Windows only, and no compiler had seen it. Each call into the journal, `mutation_journal`, `copy_safety`, `readTarget`, the services and the test header matches its declaration after batch 16. No problem found |
+| `step_without_listing_tests.cpp` | Built on Windows earlier in PR 123, at `f52c15a9`. Read in full, with the parts added since. No problem found |
+| `path_writes_tests.cpp` | No Windows branch. It compiled and passed in the batch's Linux gate |
+| 10 other test files, and the two fuzz programs, which this build leaves out | Not changed since batch 16, which MSVC built. The changed headers that three of them include (`decode_tier`, `format_fixture`, `xmp_engine`) compiled in other targets |
+
+**The changed interfaces.** The Windows branches in `src`, `app`, `include` and `tests` were searched for `SharedFiles`, `NavigationSnapshot`, `Navigator`, `FolderOrder`, `FileMeta`, the `fs_watch` types and removed names. Only four test files use the photo list there: `long_paths`, `distinct_names`, `step_without_listing` and `window_slot`. They use `size()`, `[]`, a range `for`, a function that takes `SharedFiles`, and `current`, which all exist. Nothing uses `ambiguousEnd()`.
+
+**Linking** is mostly open, because the build linked the viewer and the decoder but no test program. The source lists were compared instead:
+
+- `long_paths_journal_tests` has the same list as `operation_journal_service_tests`, which linked on Windows in batch 16.
+- `long_paths_ui_tests` has the same list as `command_handlers_ui_tests`, apart from the export service that the latter tests itself.
+- `long_paths_tests` linked on Windows before batch 16. Since then its sources use `mutation_journal.hpp`, which is made to work without the journal's sources.
+
+Nothing found that MSVC would refuse. Whether these tests pass on Windows is for the gate to show.
