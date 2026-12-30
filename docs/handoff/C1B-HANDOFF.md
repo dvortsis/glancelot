@@ -46,7 +46,7 @@
 | Test | Change that must make it fail |
 | --- | --- |
 | `aRecordRefusesWhatIsNotSealed` | the default `seal` returns Ok; the default `replaceInPlace` returns true; `RealRecord::replaceInPlace` without the `sealed_` check; without the comparison of the paths; `find` instead of `erase` in `sealed_` |
-| `aJournalThatCantSealWritesNothing` | `write()` ignores the status of `seal` |
+| `aJournalThatCantSealWritesNothing` | the temporary copy isn't removed after a refused seal. Ignoring the status of `seal` alone isn't enough: `replaceInPlace` refuses too |
 | `aWriteIsRecordedWithTheEarlierContent` | no `preimagePath` in the intent; undo `None`; the partial copy isn't renamed but copied and left |
 | `aNewSidecar` | undo `RestorePreimage` for a new file |
 | `nothingToChangeNeedsNoRecord` | `prepare()` doesn't return for `changed == false` |
@@ -54,7 +54,7 @@
 | `whatIsNoOrdinaryFileStays`, `aLinkedSidecarIsNotFollowed` | without the checks for the kind and link, or for write protection, in `prepare()` |
 | `killed` | replace before `seal`; outcomes recorded before the replace |
 | `withoutAJournalNothingIsWritten` | the status of `intents` is ignored; a missing journal is treated as "write without a record" |
-| `aJournalThatStopsPartwayStopsTheWrites` | `refused_` isn't looked at in `run()` |
+| `aJournalThatStopsPartwayStopsTheWrites` | `refuse()` doesn't set `refused_`, so the next batch is recorded and written |
 | `aLostOutcomeIsFoundAtTheNextStart` | `finish` is called although `lost_` is set |
 | `ratingsLeaveTheRestOfTheHistory` | sidecar writes are counted with the others; they have no limit; when the size limit needs room, the oldest operation of any kind goes first |
 | `aChangedSidecarIsNotOverwritten` | the snapshot is taken after the content is read; on Windows, for "same size and time", without the checksum comparison; `placeNewFile` replaced by a plain rename for "appeared at the last moment" |
@@ -114,7 +114,7 @@ Lessons from the two red tests of this part:
 ### Next steps
 
 1. Run on Linux: `sidecar_write`, `xmp_engine`, `operation_journal*`, `restart_report*`, `meta_roles*`, and `fs_watch`, because `src/worker` changed.
-2. Run the fail-before table above; none of it has been run. Three prepared patches have at least one change for every test in it, but not every change in it.
+2. Run the fail-before table above; none of it has been run. Three prepared patches have at least one change for every test in it except `theFakeWorkerIsGoodOtherwise`, which is the control, but not every change in it.
 3. Build and test on Windows, then a fresh review.
 
 ### A test that had to change
