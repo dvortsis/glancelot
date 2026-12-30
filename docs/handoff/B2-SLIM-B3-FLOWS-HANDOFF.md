@@ -107,6 +107,10 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 | Y22: The window doesn't close when it is done; it closes although it failed | `closingWaitsForARename` |
 | Y23: "Keep Glancelot open" doesn't last | `aWindowThatStaysIsNotClosedLater` |
 | Y24: "Close anyway" is refused; the service waits without a limit | `closeAnywayEndsInTime` |
+| Y25: The window closes while a failure still waits; Y26: that is said behind an open dialog | `aFailureThatStillWaitsKeepsTheWindow` |
+| Y27: The waiting state of New folder blinks | `aSecondNewFolderWaitsForTheFirst` |
+| Y28, Y29: The waiting state, or the error, isn't announced | `aNewFolderIsCreatedOnAWorker`, `aSecondNewFolderWaitsForTheFirst` |
+| Y30: The results' message leaves out the unconfirmed copies | `whatCannotBeConfirmedIsSaidInTheResults` |
 
 ## Grant check
 
