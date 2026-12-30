@@ -26,6 +26,7 @@ enum class Point {
     PreimageDurable, // sealPreimage is about to return Ok
     Look,            // before a path is examined; true means its folder can't be read (an unplugged drive)
     MoveBack,        // before a held original is moved back; true makes the move fail
+    AddName,         // before a file gets a second name; true makes the drive have no second names
     MoveBackLinked,  // POSIX: the original name exists again, the held name is not unlinked yet
     OutcomeDurable,  // reconcile has recorded outcomes and has not removed the preimages it no longer needs
     MakeRoom,        // the whole journal is about to be measured
