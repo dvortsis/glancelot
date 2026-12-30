@@ -7,7 +7,6 @@
 #include <QTimer>
 #include <QMutex>
 #include <QMutexLocker>
-#include <QFileInfo>
 #include <QColorSpace>
 #include <QPointer>
 #include <algorithm>
@@ -274,7 +273,7 @@ void AnimationController::load(const QString& filePath, quint64 generation) {
         d->currentGeneration = generation;
     }
 
-    if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
+    if (filePath.isEmpty() || !detail::fileStamp(filePath).file) {
         clear();
         emit loaded(d->currentGeneration);
         return;

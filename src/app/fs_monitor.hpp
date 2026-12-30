@@ -24,6 +24,12 @@ struct Observation {
     Revision imageBefore,imageAfter;
     QString renamedImage,renamedDirectory;
 };
+// Whether Qt can watch `path`. It has no way to watch a very long one, and for a name that ends in a dot or a space it would watch
+// the neighbour. Such a folder is only looked at every two seconds, as every folder is besides its events.
+inline bool watchable(const QString& path) {
+    const auto exact=native(path);
+    return !glancelot::detail::ambiguousName(exact)&&!glancelot::detail::tooLongForCommands(exact);
+}
 struct MonitorOptions {
     bool registerNative{true};
     bool manualBaseline{};
@@ -135,6 +141,7 @@ class Monitor {
                 const auto currentImage=scope.image.isEmpty()?Revision{}:probe(native(scope.image));
                 if(currentImage.known)wanted<<scope.image;
                 wanted.removeDuplicates();
+                wanted.removeIf([](const QString& path){return !watchable(path);});
                 const bool nativeEnabled=state->options.registerNative&&
                     (!state->options.registrationGate||state->options.registrationGate->load());
                 auto registered=watcher.files()+watcher.directories();

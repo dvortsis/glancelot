@@ -30,6 +30,7 @@
 #include "settings_retry.hpp"
 #include "glancelot/platform_integration.hpp"
 #include "name_guard.hpp"
+#include "shared_file_read.hpp"
 #include "glancelot/metadata_model.hpp"
 #include "glancelot/metadata_parser.hpp"
 #include <QtConcurrent/QtConcurrentRun>
@@ -293,7 +294,7 @@ struct ViewerController::Private {
     // The tab route: the target's image when it still exists, otherwise its folder (whose result may end unavailable).
     void goToTarget(const TabRecord& target) {
         const AutomaticMove automatic(this);
-        if(!target.image.isEmpty()&&QFileInfo::exists(target.image)){q->open(target.image);emit q->photoOpened(path,false);}
+        if(!target.image.isEmpty()&&glancelot::detail::fileStamp(target.image).file){q->open(target.image);emit q->photoOpened(path,false);}
         else {q->navigateDirectory(target.folder);settleNavigation=navigationGeneration;}
     }
     void retryTarget() { const TabRecord target{pendingFolder,pendingImage};settleOn(target);emit q->tabsChanged();goToTarget(target); }
@@ -1520,11 +1521,16 @@ struct ViewerController::Private {
             if(refinementPending){continueInFull(Step::Refine);return;} // the Fit is on screen; only its worker would not end
             fail(QCoreApplication::translate("Status","Opening this photo timed out. Its drive may be slow or disconnected. Open it again, or choose another photo."),false,true);
         };
-        handlers.processError=[this,refine,scaled,awaited](QProcess::ProcessError error){
+        handlers.processError=[this,file,refine,scaled,awaited](QProcess::ProcessError error){
             if(refine){if(refinementPending)endRefinement(noFull());return;}
             if(refinementPending)return; // exited() follows and goes on
             if(scaled&&error!=QProcess::FailedToStart){continueInFull(Step::FullInstead);return;}
-            if(awaited()) fail(error==QProcess::FailedToStart ? QCoreApplication::translate("Status","A part of Glancelot is missing (glancelot-decoder), so photos can't be opened. Install Glancelot again.") : stoppedReason());
+            // A second try, after the late first look at the folder, has nothing new to say. But no exited() follows, so end it
+            // here, or its deadline would replace the reason on screen.
+            if(error==QProcess::FailedToStart&&!awaited()&&!quietDecode){retire(decodeClient);return;}
+            // Windows takes about 32,000 characters for a program and its arguments.
+            if(awaited()&&error==QProcess::FailedToStart&&file.size()>30000) fail(QCoreApplication::translate("Status","The path of this photo is too long. Shorten the name of a folder above it, then open it again."));
+            else if(awaited()) fail(error==QProcess::FailedToStart ? QCoreApplication::translate("Status","A part of Glancelot is missing (glancelot-decoder), so photos can't be opened. Install Glancelot again.") : stoppedReason());
         };
         handlers.exited=[this,token,file,refine,scaled,awaited](int code,QProcess::ExitStatus exit) {
             notifyIoStatsChanged();
@@ -1916,8 +1922,8 @@ void ViewerController::restoreWindow(){
             }
         }
         // The saved image is only trusted inside a listable, link-free folder, like every other open.
-        if(!image.empty()&&isSupportedImage(image)&&fs::is_regular_file(image,ec)&&childFolders(image.parent_path(),cancellation).accessible) destination=image;
-        else if(folder.empty()||!fs::is_directory(folder,ec)) message="Your last folder for this window is unavailable: "+folderText+". Open a photo to continue; the saved location is kept.";
+        if(!image.empty()&&isSupportedImage(image)&&fs::is_regular_file(glancelot::detail::systemPath(image),ec)&&childFolders(image.parent_path(),cancellation).accessible) destination=image;
+        else if(folder.empty()||!fs::is_directory(glancelot::detail::systemPath(folder),ec)) message="Your last folder for this window is unavailable: "+folderText+". Open a photo to continue; the saved location is kept.";
         else if(!childFolders(folder,cancellation).accessible) message="Your last folder for this window cannot be read (no access, or it is a link): "+folderText+". The saved location is kept.";
         else {
             const auto files=imageFiles(folder,cancellation);
