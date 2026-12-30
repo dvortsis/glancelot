@@ -2357,7 +2357,7 @@ void OperationJournalTests::aFilePutBackIsSettledOnceItIsSaved() {
     QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
     QVERIFY(!QFile::exists(held));
 }
-// The drive reports an error for a folder once. Until the next start nothing in it is settled, and no second name goes.
+// The drive reports an error for a folder once. In that pass nothing more in it is settled, and no second name goes.
 void OperationJournalTests::afterAnErrorItsFolderWaits_data() {
     QTest::addColumn<QString>("what");
     QTest::addColumn<bool>("together");                                           // in one operation
@@ -2366,11 +2366,12 @@ void OperationJournalTests::afterAnErrorItsFolderWaits_data() {
     QTest::newRow("a copy with both names, then one with its own") << "one of each" << true;
     QTest::newRow("originals to put back") << "originals" << true;
     QTest::newRow("originals to put back, two operations") << "originals" << false;
+    QTest::newRow("an original to put back, then one whose name is taken") << "taken" << true;
 }
 void OperationJournalTests::afterAnErrorItsFolderWaits() {
     QFETCH(QString, what); QFETCH(bool, together);
     Rig rig;
-    const bool held = what == "originals";
+    const bool taken = what == "taken", held = taken || what == "originals";
     const QStringList originals{rig.file("a.jpg"), rig.file("a.xmp")};
     QStringList names, second;                                                    // the name that has to be saved, and the one that goes then
     QList<QByteArray> bytes;
@@ -2399,7 +2400,10 @@ void OperationJournalTests::afterAnErrorItsFolderWaits() {
                 std::filesystem::create_hard_link(QFileInfo(intent.target).filesystemFilePath(), QFileInfo(other).filesystemFilePath(), error);
                 QVERIFY2(!error, error.message().c_str());
             }
-            if (QFile::exists(other)) second << other;
+            if (taken && i == 1) {
+                bytes.last() = "somebody else's";
+                QVERIFY(writeBytes(original, bytes.last()));
+            } else if (QFile::exists(other)) second << other;
         }
     }
     int asked = 0;
@@ -2416,9 +2420,14 @@ void OperationJournalTests::afterAnErrorItsFolderWaits() {
         if (held) second.clear();                                                 // it moves in one step there
 #endif
         for (const QString& name : std::as_const(second)) QVERIFY2(QFile::exists(name), qPrintable(name));
+        if (taken) QVERIFY(!bytesOf(rig.onlyRecord()).contains("\"final\""));
     }
     const auto journal = rig.open();
     journal->reconcile();
+    if (taken) {
+        QVERIFY(bytesOf(rig.onlyRecord()).contains("\"final\""));
+        QCOMPARE(bytesOf(rig.file(".tmp_rename_01")), kOld);
+    }
     for (const auto& s : journal->list()) { QVERIFY(s.reconciled); QCOMPARE(s.done, held ? 0u : together ? 2u : 1u); }
     for (int i = 0; i < 2; ++i) QCOMPARE(bytesOf(names.at(i)), bytes.at(i));
     for (const QString& name : std::as_const(second)) QVERIFY2(!QFile::exists(name), qPrintable(name));
