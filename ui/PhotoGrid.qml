@@ -83,6 +83,11 @@ Rectangle {
     readonly property int targetWidth: compact ? Math.max(96, Math.floor(currentBucketSize * 0.85)) : (currentBucketSize + 16)
     readonly property int columns: detailsLayout ? 1 : Math.max(1, Math.min(24, Math.floor(grid.width / targetWidth)))
     readonly property int count: grid.count
+    // Qt's software renderer paints a Shape that lies wholly outside a clip, so ratings and link icons there are hidden. No other
+    // renderer needs that, and then nothing here follows the scrolling.
+    property int renderer: GraphicsInfo.api // not readonly: the tests play another one
+    readonly property bool softwareDrawn: renderer === GraphicsInfo.Software
+    function inView(top, height) { return top + height - Theme.gapXs > grid.contentY && top + Theme.gapXs < grid.contentY + grid.height }
     readonly property int thumbEdge: currentBucketSize >= 220 ? 512 : 256
     // DirectoryEntryModel::SelectMode (the model is a context property, so its enum type is not registered)
     readonly property int modeReplace: 0
@@ -1051,10 +1056,14 @@ Rectangle {
             required property var size
             required property var modified
             required property bool isCurrent
+            required property var rating // -1 to 5; undefined until it is known, and for a photo without one
             readonly property bool selected: isSelected
             readonly property bool image: kind === "image"
             property bool previewFailed: false // set by the tile's image (it lives in the tile component, absent in details mode)
             readonly property string extension: panel.fileExtension(name)
+            // 0: nothing to show. Another program's file can hold any number, and only -1 to 5 mean something.
+            readonly property int stars: image && rating >= -1 && rating <= 5 ? rating : 0
+            readonly property string ratingText: !stars ? "" : stars < 0 ? qsTr("Rejected") : qsTr("Rated %1 of 5").arg(stars)
             objectName: "photoGridCell"
             Component.onCompleted: ++panel.liveDelegateCount
             Component.onDestruction: --panel.liveDelegateCount
@@ -1065,7 +1074,7 @@ Rectangle {
             Accessible.role: Accessible.ListItem
             Accessible.name: kind === "folder" ? name + ", folder" + (isLink ? ", link" : "")
                            : kind === "file" ? name + ", " + (extension.length ? extension + " file" : "file") + ", not a supported photo" + (isLink ? ", link" : "")
-                           : name + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
+                           : name + (ratingText.length ? ", " + ratingText : "") + (isCurrent ? ", current photo" : "") + (isLink ? ", link" : "")
             Accessible.description: kind === "folder" ? "Press Enter or double-click to open the folder."
                                   : kind === "file" ? qsTr("Glancelot opens %1 files.").arg(viewer.photoFormats.names)
                                   : (previewFailed ? "Preview unavailable. " : "") + "Press Enter or double-click to open."
@@ -1147,8 +1156,10 @@ Rectangle {
                     // F014 badges from data the grid already has: the photo type, and a failed preview. Words, not colour
                     // alone; they sit on the left edge so the link badge (right) and the "Viewing" tag (bottom) stay clear.
                     Rectangle {
+                        id: typeBadge
                         objectName: "gridTypeBadge"
-                        visible: cell.image && cell.extension.length > 0 && preview.width >= 96
+                        readonly property bool wanted: cell.image && cell.extension.length > 0 && preview.width >= 96
+                        visible: wanted && !ratingSlot.alone
                         anchors { left: parent.left; top: parent.top; margins: Theme.gapXs }
                         width: typeLabel.implicitWidth + 2 * Theme.gapXs
                         height: Theme.iconSize + Theme.gapXs
@@ -1159,9 +1170,12 @@ Rectangle {
                         Accessible.ignored: true // the extension is already in the cell's description
                         Label { textFormat: Text.PlainText; id: typeLabel; anchors.centerIn: parent; text: cell.extension; color: Theme.text; font.pixelSize: Theme.textCaption; font.weight: Font.Medium; font.letterSpacing: 0.4 }
                     }
-                    Rectangle {
+                    Rectangle { // without its words where they have no room, and gone where the rating needs even the icon's place
+                        id: errorBadge
                         objectName: "gridErrorBadge"
-                        visible: cell.previewFailed
+                        readonly property real wordy: errorIcon.width + Theme.gapXxs + errorWord.implicitWidth + 2 * Theme.gapXs
+                        readonly property bool brief: cell.previewFailed && (preview.width < 96 || wordy > preview.width - 2 * Theme.gapXs || !ratingSlot.clears(wordy, height))
+                        visible: cell.previewFailed && (!brief || ratingSlot.clears(errorIcon.width + 2 * Theme.gapXs, height))
                         anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
                         width: errorRow.implicitWidth + 2 * Theme.gapXs
                         height: Theme.iconSize + Theme.gapXs
@@ -1173,11 +1187,12 @@ Rectangle {
                             id: errorRow
                             anchors.centerIn: parent
                             spacing: Theme.gapXxs
-                            UiIcon { name: "alert"; size: 12; lineWidth: 2; color: Theme.danger }
-                            Label { textFormat: Text.PlainText; text: qsTr("No preview"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
+                            UiIcon { id: errorIcon; name: "alert"; size: 12; lineWidth: 2; color: Theme.danger }
+                            Label { id: errorWord; objectName: "gridErrorWord"; textFormat: Text.PlainText; text: qsTr("No preview"); visible: !errorBadge.brief; color: Theme.text; font.pixelSize: Theme.textCaption }
                         }
                     }
                     Rectangle { // link badge
+                        id: linkBadge
                         objectName: "gridLinkBadge"
                         visible: cell.isLink
                         anchors { right: parent.right; top: parent.top; margins: Theme.gapXs }
@@ -1191,21 +1206,72 @@ Rectangle {
                             id: linkRow
                             anchors.centerIn: parent
                             spacing: Theme.gapXxs
-                            UiIcon { name: "link"; size: 12; lineWidth: 2; color: Theme.text }
+                            UiIcon { name: "link"; size: 12; lineWidth: 2; color: Theme.text; visible: !panel.softwareDrawn || !cell.isLink || panel.inView(cell.y + cell.padding + linkBadge.y, linkBadge.height) }
                             Label { textFormat: Text.PlainText; text: qsTr("Link"); visible: preview.width >= 96; color: Theme.text; font.pixelSize: Theme.textCaption }
                         }
                     }
-                    Label { // tag
-                        textFormat: Text.PlainText
+                    // F014 rating, top right: beside the other badges; else under them; else in the top row without the file
+                    // type, which the name says too. It never leaves the photo: with no room at all, only the tile's
+                    // accessible name says it. Unrated photos, most of them, get no badge at all.
+                    Loader {
+                        id: ratingSlot
+                        active: cell.ratingText.length > 0
+                        readonly property bool alone: item !== null && item.spot === "alone"
+                        // Whether a mark of this size in the bottom left corner stays off the rating, beside it or under it.
+                        function clears(markWidth, markHeight) {
+                            if (!item || item.spot === "none") return true
+                            return Theme.gapXs + markWidth + Theme.gapXxs <= item.badge.x
+                                || item.badge.y + item.badge.height + Theme.gapXxs <= preview.height - Theme.gapXs - markHeight
+                        }
+                        sourceComponent: Item {
+                            property alias badge: ratingBadge
+                            readonly property real beside: cell.isLink ? linkBadge.width + Theme.gapXs : 0
+                            readonly property real room: width - Theme.gapXs - beside // in the top row, without the file type
+                            readonly property real under: typeBadge.height + Theme.gapXs + Theme.gapXxs
+                            readonly property bool high: Theme.gapXs + ratingBadge.height <= height
+                            readonly property string spot: high && ratingBadge.width <= room - (typeBadge.wanted ? typeBadge.width + 2 * Theme.gapXs : 0) ? "beside"
+                                : under + ratingBadge.height <= height && Theme.gapXs + ratingBadge.width <= width ? "under"
+                                : high && ratingBadge.width <= room ? "alone" : "none"
+                            width: preview.width; height: preview.height
+                            RatingBadge {
+                                id: ratingBadge
+                                visible: parent.spot !== "none"
+                                anchors { right: parent.right; top: parent.top }
+                                anchors.rightMargin: Theme.gapXs + (parent.spot === "under" ? 0 : parent.beside)
+                                anchors.topMargin: parent.spot === "under" ? parent.under : Theme.gapXs
+                                rating: cell.stars
+                                description: cell.ratingText
+                                drawn: !panel.softwareDrawn || panel.inView(cell.y + cell.padding + y, height)
+                            }
+                        }
+                    }
+                    // The tag of the photo being viewed: the word, or an eye where the word has no room of its own.
+                    Loader {
+                        active: cell.isCurrent
                         anchors { left: parent.left; bottom: parent.bottom; margins: Theme.gapXs }
-                        visible: cell.isCurrent
-                        text: qsTr("Viewing")
-                        leftPadding: Theme.gapXs + Theme.gapXxs; rightPadding: leftPadding
-                        topPadding: Theme.gapXxs; bottomPadding: Theme.gapXxs
-                        font.pixelSize: Theme.textCaption
-                        font.weight: Font.Medium
-                        color: Theme.textOnPrimary
-                        background: Rectangle { color: Theme.primary; radius: Theme.radiusSmall }
+                        sourceComponent: Rectangle {
+                            objectName: "gridViewingTag"
+                            readonly property bool brief: word.implicitWidth > preview.width - 2 * Theme.gapXs || word.implicitHeight > preview.height - Theme.gapXs
+                                || !ratingSlot.clears(word.implicitWidth, word.implicitHeight)
+                            width: brief ? eye.width + 2 * Theme.gapXxs : word.implicitWidth
+                            height: brief ? eye.height + 2 * Theme.gapXxs : word.implicitHeight
+                            visible: !brief || ratingSlot.clears(width, height) // the rating stays
+                            color: Theme.primary
+                            radius: Theme.radiusSmall
+                            Label {
+                                id: word
+                                objectName: "gridViewingWord"
+                                textFormat: Text.PlainText
+                                visible: !parent.brief
+                                text: qsTr("Viewing")
+                                leftPadding: Theme.gapXs + Theme.gapXxs; rightPadding: leftPadding
+                                topPadding: Theme.gapXxs; bottomPadding: Theme.gapXxs
+                                font.pixelSize: Theme.textCaption
+                                font.weight: Font.Medium
+                                color: Theme.textOnPrimary
+                            }
+                            UiIcon { id: eye; anchors.centerIn: parent; visible: parent.brief; name: "eye"; size: 12; lineWidth: 2; color: Theme.textOnPrimary }
+                        }
                     }
                 }
                 Label {
