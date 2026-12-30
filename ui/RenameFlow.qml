@@ -46,6 +46,7 @@ Item {
     property bool folderRunningShown: false
     readonly property bool folderBusy: folderWaiting || folderRunningShown
     property bool folderSlow: false
+    property var laterNotices: []            // texts for when no dialog is open
     onFolderBusyChanged: if (!folderBusy) folderSlow = false
 
     signal flowClosed()
@@ -162,23 +163,41 @@ Item {
     // On a worker, because it waits for the drive. It goes on when the dialog closes, and then a failure is shown as a notice.
     function startFolder() {
         const id = mutationService.startCreateFolder(newFolderParentDir, newFolderField.text)
-        folderWaiting = id === 0 // one whose dialog has closed is still being created
-        if (id === 0) return
+        if (id === 0) { folderWaiting = true; return } // one whose dialog has closed is still being created
         folderRunning = id
         folderRunningName = newFolderField.text
         folderRunningShown = true
+        folderWaiting = false // last, so that the dialog is busy without a gap
+        if (folderSlow) sayProgress()
+    }
+    function sayProgress() { newFolderProgressLabel.Accessible.announce(newFolderProgressLabel.text) }
+    function folderFailure(name, result, here) {
+        if (result.left) return host.fillText(qsTr("The drive reported an error, and the new folder “%1” couldn't be removed again. It may not be saved."), [name])
+        return (here ? qsTr("The folder wasn't created. %1").arg(result.error) : host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, result.error])).trim()
+    }
+    // About something whose dialog has closed. It waits while a dialog is open, which would cover it.
+    function tellLater(text) { laterNotices = laterNotices.concat([text]); showLater() }
+    function showLater() {
+        if (laterNotices.length === 0 || host.modalOpen) return
+        const text = laterNotices.join("\n")
+        laterNotices = []
+        noticeRequested(text)
+    }
+    Connections {
+        target: root.host
+        function onModalOpenChanged() { if (root.laterNotices.length > 0) Qt.callLater(root.showLater) }
     }
     function folderEnded(result) {
         const here = folderRunningShown
         const name = folderRunningName
         folderRunning = 0
         folderRunningShown = false
-        const why = result.success ? "" : result.error || qsTr("Failed to create folder.")
         if (here && result.success) newFolderDialog.close()
         else if (here) {
-            newFolderFailure = why
+            newFolderFailure = folderFailure(name, result, true)
             newFolderField.forceActiveFocus(Qt.TabFocusReason)
-        } else if (!result.success) noticeRequested(host.fillText(qsTr("The folder “%1” wasn't created. %2"), [name, why]))
+            newFolderErrorLabel.Accessible.announce(newFolderFailure)
+        } else if (!result.success) tellLater(folderFailure(name, result, false))
         if (folderWaiting) startFolder()
     }
 
@@ -193,6 +212,7 @@ Item {
         onTriggered: {
             if (newFolderConfirm.activeFocus) newFolderCancel.forceActiveFocus(Qt.TabFocusReason) // a button loses the focus when it's disabled
             root.folderSlow = true
+            root.sayProgress()
         }
     }
     Timer { // the worker's preview follows typing without a directory read per key press
@@ -380,6 +400,8 @@ Item {
                 id: newFolderErrorLabel
                 objectName: "newFolderError"
                 visible: text.length > 0
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
                 text: root.newFolderFailure.length > 0 ? root.newFolderFailure : root.newFolderValidation.valid ? "" : root.newFolderValidation.error
                 color: Theme.danger
                 font.pixelSize: Theme.textCaption
@@ -395,6 +417,7 @@ Item {
                 Layout.fillWidth: true
                 UiIcon { name: "spinner"; color: Theme.muted; Layout.alignment: Qt.AlignTop }
                 Label {
+                    id: newFolderProgressLabel
                     textFormat: Text.PlainText
                     text: root.folderRunningShown ? qsTr("Still creating the folder. If you close this, it goes on.") : qsTr("Waiting to create the folder…")
                     color: Theme.muted

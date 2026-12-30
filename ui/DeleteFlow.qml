@@ -33,6 +33,14 @@ Item {
     property var failures: []
     property string noticeText: ""
     property string noticeKind: "info" // "info" (nothing happened, and why), "alert" (something went wrong) or "success"
+    // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
+    property string keptNotice: ""
+    property string keptKind: "info"
+    readonly property string shownNotice: noticeText.length > 0 ? noticeText : keptNotice
+    readonly property string shownKind: noticeText.length > 0 ? noticeKind : keptKind
+    property Item noticeFloor: null // while this is on screen, the notice is above it
+    property bool ownTabOrder: false // the Both view has its own Tab order; elsewhere Tab and Shift+Tab follow the window's
+    signal noticeLeft(bool forward) // the keyboard leaves the close button there
     // Folders where every requested item was on a read-only volume; the grid disables its action there.
     property var readOnlyFolders: ({})
     readonly property bool compactHeight: host ? host.height < 480 : false
@@ -135,6 +143,16 @@ Item {
         if (phase !== "executing") phase = ""
     }
     function showNotice(text, kind) { noticeKind = kind || "info"; noticeText = text; noticeTimer.restart() }
+    function keepNotice(text, kind) { keptKind = kind || "info"; keptNotice = text; noticeLabel.Accessible.announce(text) }
+    function closeNotice() { // the one on screen
+        if (noticeText.length === 0) keptNotice = ""
+        else { noticeText = ""; noticeTimer.stop() }
+    }
+    function focusNotice(reason) {
+        if (!notice.visible || !noticeClose.visible) return false
+        noticeClose.forceActiveFocus(reason)
+        return true
+    }
     Connections {
         target: viewer
         function onViewCommand(id) {
@@ -473,13 +491,19 @@ Item {
         }
     }
 
-    Rectangle { // short notice on the unobstructed part of the window; it never takes focus
+    Rectangle { // notice on the unobstructed part of the window; it never takes focus by itself
+        id: notice
         objectName: "deleteNotice"
-        readonly property string text: flow.noticeText
+        readonly property string text: flow.shownNotice
         readonly property var area: flow.host ? flow.host.workspace._clear : ({ x: 0, y: 0, width: flow.width, height: flow.height })
-        visible: text.length > 0
+        readonly property bool raised: flow.noticeFloor !== null && flow.noticeFloor.visible
+        readonly property real lowest: area.y + area.height - Theme.gapXxl
+        readonly property real wantedY: (raised ? Math.min(lowest, flow.noticeFloor.y - Theme.gapSm) : lowest) - height
+        // One that stays never covers what is below it. Where both don't fit, it waits.
+        visible: text.length > 0 && !(raised && wantedY < 0 && flow.noticeText.length === 0)
+        onVisibleChanged: if (!visible && noticeClose.activeFocus) flow.flowClosed() // the keyboard goes back to the photos
         x: area.x + (area.width - width) / 2
-        y: area.y + area.height - height - Theme.gapXxl
+        y: raised ? Math.max(0, wantedY) : wantedY
         width: Math.max(0, Math.min(area.width - 2 * Theme.gapMd, noticeRow.implicitWidth + 2 * Theme.gapLg))
         height: noticeRow.implicitHeight + 2 * Theme.gapSm + Theme.gapXxs
         radius: Theme.radiusCard
@@ -493,12 +517,13 @@ Item {
             spacing: Theme.gapSm
             UiIcon {
                 objectName: "deleteNoticeIcon"
-                name: flow.noticeKind === "success" ? "check" : flow.noticeKind
-                color: flow.noticeKind === "alert" ? Theme.danger : flow.noticeKind === "info" ? Theme.text : Theme.primary
+                name: flow.shownKind === "success" ? "check" : flow.shownKind
+                color: flow.shownKind === "alert" ? Theme.danger : flow.shownKind === "info" ? Theme.text : Theme.primary
             }
             Label {
+                id: noticeLabel
                 textFormat: Text.PlainText
-                text: flow.noticeText
+                text: flow.shownNotice
                 color: Theme.text
                 font.pixelSize: Theme.textSmall
                 wrapMode: Text.Wrap
@@ -507,7 +532,18 @@ Item {
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: text
             }
+            UiButton { // also under a short text, so that it doesn't go while it has the keyboard
+                id: noticeClose
+                objectName: "deleteNoticeClose"
+                visible: flow.keptNotice.length > 0
+                text: qsTr("Close this message")
+                iconName: "close"
+                iconOnly: true
+                onClicked: flow.closeNotice()
+                Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(true) }
+                Keys.onBacktabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(false) }
+            }
         }
     }
-    Timer { id: noticeTimer; interval: 6000; onTriggered: flow.noticeText = "" }
+    Timer { id: noticeTimer; objectName: "deleteNoticeTimer"; interval: 6000; onTriggered: flow.noticeText = "" }
 }

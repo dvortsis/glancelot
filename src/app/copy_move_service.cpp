@@ -89,6 +89,16 @@ bool isSameVolume(const QString& pathA, const QString& pathB) {
 #endif
 }
 
+// The folder that holds the name of `folder`. When `folder` was reached through a link, that is where the real folder is.
+QString folderAbove(const QString& folder) {
+#ifdef Q_OS_WIN
+    return QFileInfo(clean(folder)).absolutePath(); // nothing is asked about it there
+#else
+    const QString real = QFileInfo(folder).canonicalFilePath();
+    return QFileInfo(real.isEmpty() ? clean(folder) : real).absolutePath();
+#endif
+}
+
 const QString kCannotWrite = QStringLiteral("Cannot open destination file for writing.");
 const QString kNotSaved = QStringLiteral("Could not save the copy to disk. Source preserved.");
 
@@ -1877,7 +1887,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         }
         struct Entry { Recording::Item item; QString target, partial; };
         QHash<QString, Entry> ahead;  // recorded and not started yet, by source
-        QString stopWhy;              // once set, nothing more runs, and this is the reason: an item couldn't be recorded, or a move can't be confirmed
+        QString stopWhy;              // once set, nothing more runs, and this is the reason: an item couldn't be recorded, or a move wasn't confirmed
         const QString notRecorded = QStringLiteral("NotRecorded: ") + mutation_journal::stoppedText();
         const QString cannotConfirm = QStringLiteral("CannotConfirm: this drive can't confirm that a file is saved, so nothing is moved to it. Source preserved.");
         bool unconfirmed = false; // something was copied, and nobody could say whether it is saved
@@ -1900,6 +1910,20 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         const auto whyNotSaved = [&cannotConfirm, &notConfirmed](copy_safety::Saved answer) {
             return answer == copy_safety::Saved::CannotTell ? cannotConfirm
                  : answer == copy_safety::Saved::NotAsked ? notConfirmed : kNotSaved;
+        };
+        // Confirms the names in `folder`. When the drive reports an error for a folder, the rest of a move isn't tried.
+        const auto folderSaved = [&stopWhy, mode](const QString& folder) {
+            const auto answer = copy_safety::syncFolder(folder);
+            if (mode == TransferMode::Move && answer == copy_safety::Saved::No && stopWhy.isEmpty()) stopWhy = kNotSaved;
+            return answer;
+        };
+        // A move confirms the destination folder's own name too, once, with the first thing that it puts there. Only an error counts: the
+        // folder above isn't ours, and may not be one that we can open. `name` is the answer for the new thing in the destination.
+        auto destinationSaved = [&, aboveSaved = false](copy_safety::Saved name) mutable {
+            if (mode != TransferMode::Move || aboveSaved || name != copy_safety::Saved::Yes) return name;
+            const QString above = folderAbove(destinationDirectory);
+            aboveSaved = !isSameVolume(clean(destinationDirectory), above) || folderSaved(above) != copy_safety::Saved::No;
+            return aboveSaved ? name : copy_safety::Saved::No;
         };
         const auto intentFor = [&](const QString& source, const QString& target, journal::Kind kind, const QString& partial) {
             journal::ItemIntent intent;
@@ -1962,7 +1986,6 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         std::vector<copy_safety::FileIdentity> entered; // the source folders on the way to the current item, outermost first
         std::optional<copy_safety::FileIdentity> createdRoot; // the folder the current top-level folder is copied into
         copy_safety::FlushStep step(copy_safety::firstFlushBytes); // how much is written between two flushes; follows the drive, from file to file
-        bool aboveSaved = false; // the destination folder's own name is on the drive
         constexpr qint64 ChunkSize = 64 * 1024;
         const auto buffer = std::make_unique<char[]>(ChunkSize); // not on the stack, which processItem's recursion shares
 
@@ -2143,7 +2166,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // Takes our own folder back while it is empty: rmdir takes no other. One that was there before stays.
                 const auto removeNewFolder = [&] { return created && QDir().rmdir(destPath); };
                 // What is copied into it is only as safe as the folder's own name.
-                if (const auto saved = copy_safety::syncFolder(QFileInfo(destPath).absolutePath()); !isSaved(saved)) {
+                if (const auto saved = destinationSaved(folderSaved(QFileInfo(destPath).absolutePath())); !isSaved(saved)) {
                     settle(journal::Outcome::Failed, whyNotSaved(saved)); // before the folder goes, as for a file
                     removeNewFolder();
                     return fail(whyNotSaved(saved));
@@ -2175,8 +2198,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 }
 
                 state->completedItems.fetch_add(1);
-                // Nothing of it was moved, because the drive can't confirm it: no empty folder stays behind.
-                if (!allChildrenOk && stopWhy == cannotConfirm && !state->cancelled.load() && removeNewFolder()) return fail(cannotConfirm);
+                // Nothing of it was moved, because the drive didn't confirm it: no empty folder stays behind.
+                if (!allChildrenOk && (stopWhy == cannotConfirm || stopWhy == kNotSaved) && !state->cancelled.load() && removeNewFolder()) return fail(stopWhy);
                 mutatedSources.append(src);
                 mutatedDestinations.append(destPath);
                 // A child failed, or Cancel stopped the rest: never a clean success, for a copy or a move (N-7).
@@ -2392,7 +2415,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         settle(journal::Outcome::Unknown, message); // keeps the record, and with it the name: the sweep leaves a recorded file alone
                         return fail(message);
                     }
-                    copy_safety::syncFolder(targetDir);
+                    folderSaved(targetDir);
                 }
                 return fail(copyUnconfirmed);
             };
@@ -2500,14 +2523,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (!copyState.known) return fail(copyUnconfirmed); // unreadable isn't a mismatch
                 if (copyState.size != sourceState.size) return takeBack(mismatch);
                 auto name = temporary->nameSaved();
-                if (name != copy_safety::Saved::No) name = (std::max)(name, copy_safety::syncFolder(targetDir));
-                // A move confirms the destination folder's name once. Only an error counts: that folder isn't ours, and may not be one that
-                // we can open.
-                if (mode == TransferMode::Move && name == copy_safety::Saved::Yes && !aboveSaved) {
-                    const QString folder = clean(destinationDirectory), above = QFileInfo(folder).absolutePath();
-                    aboveSaved = !isSameVolume(folder, above) || copy_safety::syncFolder(above) != copy_safety::Saved::No;
-                    if (!aboveSaved) name = copy_safety::Saved::No;
-                }
+                if (name != copy_safety::Saved::No) name = (std::max)(name, folderSaved(targetDir));
+                name = destinationSaved(name);
                 if (!isSaved(name)) {
                     const auto now = copy_safety::stateOf(destPath); // it may have been made read-only since
                     if (now.sameContents(copyState)) copyState = now;
