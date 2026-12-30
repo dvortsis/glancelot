@@ -1827,7 +1827,7 @@ private slots:
         copy_safety::setFaultHookForTesting([](FaultPoint point, const QString&, qint64) { return point == FaultPoint::SyncUnsupported || point == FaultPoint::BeforeRename; });
         QVERIFY(t.run(files.first(2), CopyMoveService::TransferMode::Copy));
         QCOMPARE(t.succeeded, 2);
-        QVERIFY2(t.warnings.value("p000.jpg").startsWith("SavedUnconfirmed: "), qPrintable(t.warnings.value("p000.jpg")));
+        QVERIFY2(t.warnings.value("p000.jpg").startsWith("SavedUnconfirmed: copied"), qPrintable(t.warnings.value("p000.jpg")));
         QCOMPARE(t.warnings.size(), 1);              // said once for all of them
         QCOMPARE(bytesOf(t.to + "/p000.jpg"), bytesOf(files.at(0)));
         for (const auto& item : read(*rig.journal).at(0).items) QCOMPARE(item.outcome->outcome, Outcome::Done);
@@ -2262,7 +2262,7 @@ private slots:
         renames = false;                             // a copy says that it couldn't be confirmed
         QVERIFY(t.run(files, CopyMoveService::TransferMode::Copy));
         QCOMPARE(t.succeeded, 2);
-        QVERIFY2(t.warnings.value("p000.jpg").startsWith("SavedUnconfirmed: "), qPrintable(t.warnings.value("p000.jpg")));
+        QVERIFY2(t.warnings.value("p000.jpg").startsWith("SavedUnconfirmed: FolderNotSaved: "), qPrintable(t.warnings.value("p000.jpg")));
 
         const QString into = std::exchange(t.to, rig.temp.filePath("another"));     // elsewhere nothing changes
         QVERIFY(QDir().mkpath(t.to));
@@ -2357,6 +2357,8 @@ private slots:
         QVERIFY(!copy_safety::isInUnsavedFolder(folder + "/below"));
         copy_safety::askAboutFolder(folder, [&](bool before) { known = before; return false; });
         QVERIFY(!known);
+        copy_safety::askAboutFolder(folder, [](bool) { return true; });           // both have an error now, and neither takes the other's place
+        QVERIFY(copy_safety::isInUnsavedFolder(folder + "/below"));
         another = false;
         QVERIFY(copy_safety::isInUnsavedFolder(folder + "/below"));
     }
@@ -2581,9 +2583,10 @@ private slots:
         QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
         QVERIFY(writeBytes(intent.partialPath, "rating=4"));
         QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
-        int flushes = 0;
         const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
-#ifdef Q_OS_WIN
+#ifndef Q_OS_WIN
+        int flushes = 0;
+#else
         const auto patience = qScopeGuard([before = copy_safety::patienceMs.load()] { copy_safety::patienceMs = before; });
         copy_safety::patienceMs = 50;
         HANDLE open = INVALID_HANDLE_VALUE;

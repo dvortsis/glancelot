@@ -184,6 +184,17 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
         QCOMPARE(text(), QString());
     }
+    // After an error a restart helps, so the notice says it.
+    void afterAnErrorTheNoticeSaysWhatToDo() {
+        show("view-grid");
+        if (QTest::currentTestFailed()) return;
+        copy_safety::askAboutFolder(files.path(), [](bool) { return true; });
+        startPaste();
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
+        QCOMPARE(text(), QString("Copied, but Glancelot couldn't confirm that every file is saved, because the drive reported an error. Check the copies before you delete the originals. Free some space if the drive is full, then restart Glancelot."));
+        QVERIFY(close->isVisible());
+    }
     // Escape on its close button closes the notice and does nothing else: the grid stays, and so does full screen.
     void escapeClosesTheNoticeOnly_data() {
         QTest::addColumn<bool>("fullScreen");

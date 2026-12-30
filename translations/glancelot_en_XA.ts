@@ -3432,6 +3432,10 @@
         <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk whéthér thé çõpý wàs sàvéd. Ýõû çàñ trý àgàîñ, õr çõpý ît théré îñstéàd.]</translation>
     </message>
     <message>
+        <source>Copied, but Glancelot couldn&apos;t confirm that every file is saved, because the drive reported an error. Check the copies before you delete the originals. Free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[Çõpîéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt évérý fîlé îs sàvéd, béçàûsé thé drîvé répõrtéd àñ érrõr. Çhéçk thé çõpîés béfõré ýõû délété thé õrîgîñàls. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
+    </message>
+    <message>
         <source>Copied, but Glancelot couldn&apos;t confirm that every file is saved. Check the copies before you delete the originals.</source>
         <translation>[Çõpîéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt évérý fîlé îs sàvéd. Çhéçk thé çõpîés béfõré ýõû délété thé õrîgîñàls.]</translation>
     </message>

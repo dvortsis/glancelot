@@ -385,6 +385,8 @@ private slots:
     void afterAnErrorItsFolderWaits();
     void aNameThatIsTakenWhileTheDriveSavesItStays_data();
     void aNameThatIsTakenWhileTheDriveSavesItStays();
+    void anUnfinishedCopyStaysWhenItsNameIsTaken_data();
+    void anUnfinishedCopyStaysWhenItsNameIsTaken();
     void aSecondNameThatCannotBeRemovedIsNoOlderCopy();
     void afterAnErrorNothingIsSettledInThisRun_data();
     void afterAnErrorNothingIsSettledInThisRun();
@@ -2354,6 +2356,42 @@ void OperationJournalTests::aNameThatIsTakenWhileTheDriveSavesItStays() {
     QVERIFY(taken);
     QCOMPARE(bytesOf(own), QByteArray("another program's"));
     QCOMPARE(bytesOf(held), kOld);
+}
+// The same for the temporary name of a copy or of an in-place write.
+void OperationJournalTests::anUnfinishedCopyStaysWhenItsNameIsTaken_data() {
+    QTest::addColumn<QString>("what");
+    for (const char* what : {"copy", "sidecar"}) QTest::newRow(what) << QString(what);
+}
+void OperationJournalTests::anUnfinishedCopyStaysWhenItsNameIsTaken() {
+    QFETCH(QString, what);
+    Rig rig;
+    ItemIntent intent;
+    const QByteArray bytes = what == "copy" ? bytesOf(rig.file("a.jpg")) : kNew;
+    {
+        const auto journal = rig.open();
+        const auto operation = beginOne(*journal, what == "copy" ? Kind::Copy : Kind::SidecarWrite);
+        QVERIFY(operation);
+        intent = plan(what, rig.media(), *operation);
+        QCOMPARE(operation->recordIntents({intent}).code, Code::Ok);
+        QVERIFY(writeBytes(intent.partialPath, bytes));
+        if (what == "sidecar") QCOMPARE(operation->sealPreimage(0).code, Code::Ok);
+        QVERIFY(QFile::remove(intent.source.path));                               // so the copy is all that is left
+        std::error_code error;
+        std::filesystem::create_hard_link(QFileInfo(intent.partialPath).filesystemFilePath(), QFileInfo(intent.target).filesystemFilePath(), error);
+        QVERIFY2(!error, error.message().c_str());
+    }
+    bool taken = false;
+    detail::setHookForTesting([&, folder = QDir::cleanPath(rig.media())](Point point, const QString& path) {
+        if (!taken && point == Point::SyncFolder && QDir::cleanPath(path) == folder)
+            taken = QFile::remove(intent.target) && writeBytes(intent.target, "another program's");
+        return false;
+    });
+    for (int start = 0; start < 2; ++start) {
+        rig.open()->reconcile();
+        QVERIFY(taken);
+        QCOMPARE(bytesOf(intent.target), QByteArray("another program's"));
+        QCOMPARE(bytesOf(intent.partialPath), bytes);
+    }
 }
 // It is the same file, so the report says that. The next start tries it again.
 void OperationJournalTests::aSecondNameThatCannotBeRemovedIsNoOlderCopy() {

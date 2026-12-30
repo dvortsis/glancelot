@@ -12,7 +12,7 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 
 ## Where this stands on December 29, 2026
 
-- **Rounds 4 to 9 are built and tested on Linux,** see point 4. The numbers for the flush step were calculated, not measured.
+- **Rounds 4 to 9 are built and tested on Linux,** see point 4. Of round 9 only the programs named there. The numbers for the flush step were calculated, not measured.
 - **Rounds 2 to 9 have never been built or run on Windows.**
 - **Next steps, in this order:** (1) the lead's include line for `cmake/LastingNoticeTests.cmake`; (2) the run with one fix taken away at a time, for rounds 2 to 9, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff c6f6aabd HEAD`; (5) the pull request becomes ready, then the full gate.
 
@@ -147,9 +147,9 @@ Lessons for the list of red runs: a condition inside `QTRY_*` must not change an
 
 | Finding | What was done |
 | --- | --- |
-| With the lead | An in-place write also leaves what it held when the folder had an error before, or couldn't be opened (lead decision). Two names of a file are compared once more right before one is removed. A file's other name can't be moved to the trash. After an error, a further New folder is created with a notice that stays (lead decision). The contract names the two cases in which an original moves in one step |
+| With the lead | The rules for a folder with an earlier error also hold for in-place writes, for a file with two names and for a further New folder (lead decisions). The contract has them, with the two exceptions for an original that moves in one step |
 | 1, another drive at the same place | The path counts only while the same volume is there. The volume number was read already, so this costs no further call |
-| 2, a full disk | It stays remembered (lead decision). The texts say to free some space if the drive is full, and to restart |
+| 2, a full disk | It stays remembered (lead decision). The texts of a move, of a copy and of New folder say to free some space if the drive is full, and to restart |
 | 3, a quick Tab in the address field | Left as it is (lead decision) |
 | 4, "An older copy" | The report says that the file also has another name, which couldn't be removed, and that the next start tries again |
 | 5, Windows and an error of a copied file | Remembered for the file's folder, for a new copy and for a replace |
@@ -237,9 +237,10 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | An original in a folder that waits is moved there, or doesn't get its name beside the other one | `afterAnErrorItsFolderWaits`, `afterAnErrorNothingIsSettledInThisRun` |
 | "Put back" takes the file's own second name for another file, or removes a name before the first one is confirmed | `afterAnErrorNothingIsSettledInThisRun` |
 | The list of kept files takes a file with both names for two versions | `afterAnErrorNothingIsSettledInThisRun` |
-| Round 9: an in-place write removes what it held after an earlier error, or when the folder couldn't be opened; or it keeps it without a permission to open the folder | `anInPlaceWriteThatWasNotSavedKeepsWhatItHeld` |
-| The two names aren't compared again: in recovery, after "Put back", or when the other name is taken away again | `aNameThatIsTakenWhileTheDriveSavesItStays` |
-| A file's other name goes to the trash | `afterAnErrorNothingIsSettledInThisRun` |
+| Round 9: one of the three conditions of `inPlaceBeside` is left out | `anInPlaceWriteThatWasNotSavedKeepsWhatItHeld` |
+| One of the second comparisons of two names is left out | `aNameThatIsTakenWhileTheDriveSavesItStays`, `anUnfinishedCopyStaysWhenItsNameIsTaken` |
+| `trashBackup` doesn't ask whether the file has two names | `afterAnErrorNothingIsSettledInThisRun` |
+| The notice about copies doesn't know the reason | `afterAnErrorNothingIsMovedThere`, `afterAnErrorTheNoticeSaysWhatToDo` |
 | Nobody is told that a new folder couldn't be confirmed | `aNewFolderCountsOnceItIsSaved`, `aNewFolderIsCreatedOnAWorker`, `aSecondNewFolderWaitsForTheFirst` |
 | Another drive at the same place counts as the same folder | `aFolderOfAnotherDriveIsAnotherFolder` |
 | A second name that can't be removed is called an older copy | `aSecondNameThatCannotBeRemovedIsNoOlderCopy` |

@@ -39,7 +39,10 @@ Item {
     property bool awaitingBatch: false
     property bool unconfirmed: false    // copied, but nobody could confirm that it is saved
     property bool resultIsMove: false
-    readonly property string unconfirmedText: qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals.")
+    property bool unconfirmedAfterError: false // because the drive reported an error for that folder
+    readonly property string unconfirmedText: unconfirmedAfterError
+        ? qsTr("Copied, but Glancelot couldn't confirm that every file is saved, because the drive reported an error. Check the copies before you delete the originals. Free some space if the drive is full, then restart Glancelot.")
+        : qsTr("Copied, but Glancelot couldn't confirm that every file is saved. Check the copies before you delete the originals.")
     readonly property var results: failures.concat(warnings)
     // How long a plan may take before anything appears, so the usual paste shows nothing at all. Only a slow share gets this far.
     property int progressDelay: 400
@@ -127,6 +130,7 @@ Item {
         transferredCount = 0
         someIncomplete = false
         unconfirmed = false
+        unconfirmedAfterError = false
         resultIsMove = wasMove
         awaitingBatch = true // the next batch to finish is this one: confirmTransfer refuses while another runs
         // A cut is spent once pasted, but only that cut: a newer Ctrl+X while this plan was checked keeps its own mark.
@@ -298,7 +302,11 @@ Item {
         }
         function onItemFinished(source, destination, success, error) {
             if (!flow.awaitingBatch) return
-            if (success && error.startsWith("SavedUnconfirmed")) { flow.unconfirmed = true; error = "" } // done all the same, and said once
+            if (success && error.startsWith("SavedUnconfirmed")) { // done all the same, and said once
+                flow.unconfirmedAfterError = error.startsWith("SavedUnconfirmed: FolderNotSaved")
+                flow.unconfirmed = true
+                error = ""
+            }
             const pasted = !!flow.batchItems[source]
             const incomplete = error.startsWith("Incomplete")
             if (pasted) {

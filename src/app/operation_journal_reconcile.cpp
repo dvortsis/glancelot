@@ -488,7 +488,7 @@ private:
                     if (source.seen == Seen::Unreachable) return tryLater();
                     return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
                 }
-                if (placed && syncName(intent.target) == Synced::No) return tryLater();
+                if (placed && !(syncName(intent.target) != Synced::No && stillPlaced(intent))) return tryLater();
                 if (!removePartial(intent, partial)) return tryLater();
                 if (!placed) return notStarted();
             }
@@ -507,6 +507,10 @@ private:
         return unknown(QStringLiteral("%1 is %2 and %3 is %4").arg(shown(intent.source.path),
             source.seen == Seen::Absent ? QStringLiteral("gone") : intact ? QStringLiteral("still there") : QStringLiteral("a different item"),
             shown(intent.target), target.seen == Seen::Absent ? QStringLiteral("not there") : QStringLiteral("there, but not proven complete")));
+    }
+    // Whether the partial is still a second name of the file at the target, right before it goes: the drive may have taken long.
+    bool stillPlaced(const ItemIntent& intent) const {
+        return extraName(intent.partialPath, lookIn(intent.partialPath, folder_), intent.target, lookIn(intent.target, folder_));
     }
     // Only a regular file with a temporary name beside the target, and never the original itself.
     bool removePartial(const ItemIntent& intent, const Look& partial) {
@@ -567,7 +571,7 @@ private:
             const bool placed = extraName(intent.partialPath, partial, intent.target, target);
             if (verdict.outcome != Outcome::Pending && !placed)
                 return unknown(QStringLiteral("something else changed the file before the new content was in place, which is still at %1").arg(shown(intent.partialPath)));
-            if (placed && syncName(intent.target) == Synced::No) return tryLater();
+            if (placed && !(syncName(intent.target) != Synced::No && stillPlaced(intent))) return tryLater();
             if (!removePartial(intent, partial)) return tryLater();
         }
         return verdict;

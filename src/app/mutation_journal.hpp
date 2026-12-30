@@ -94,7 +94,7 @@ inline journal::TargetSnapshot snapshotOf(const MutationTarget& target) {
 // Without a backup name the target is a new file: when something has its name by now, this fails and nothing is replaced.
 // Record the item's outcome next, whatever this returns. True with a text in `error`: the new content is in place, but it can't
 // count as saved: the drive reported an error, now or before for that folder, or nobody could ask. What was moved aside stays then. Don't
-// record that as Done.
+// record that as Done. Without a backup name nothing is moved aside, and only an error that is reported now gives a text.
 bool replaceInPlace(journal::Operation& operation, const journal::ItemIntent& intent, QString* error = nullptr, bool* originalDisplaced = nullptr);
 
 // One operation as a service records it. Worker thread only. The order is the contract's: intents are durable before their items

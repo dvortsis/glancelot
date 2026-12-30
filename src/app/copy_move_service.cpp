@@ -412,7 +412,7 @@ Saved syncToDisk(QFile& file) {
 struct UnsavedFolders {
     QMutex mutex;
     QWaitCondition answered;
-    QHash<QString, QString> paths;  // with the drive that was there then
+    QMultiHash<QString, QString> paths; // each with the drive that was there then
     QSet<QString> numbers, asking;
     bool all{false};                // more than can be told apart
     std::atomic<bool> any{false};   // so that nothing is looked up as long as there are none
@@ -458,8 +458,8 @@ bool hasOneOf(const QSet<QString>& set, const QStringList& names) {
 // With the mutex held. Another drive at the same path is another folder. When either drive isn't known, the path decides.
 bool isOneOf(const UnsavedFolders& unsaved, const FolderNames& names) {
     if (unsaved.all || unsaved.numbers.contains(names.number)) return true;
-    const auto same = unsaved.paths.constFind(names.path);
-    return same != unsaved.paths.constEnd() && (same->isEmpty() || names.drive.isEmpty() || *same == names.drive);
+    const QStringList drives = unsaved.paths.values(names.path);
+    return !drives.isEmpty() && (names.drive.isEmpty() || drives.contains(names.drive) || drives.contains(QString()));
 }
 bool isUnsaved(const QString& folder) {
     UnsavedFolders& unsaved = unsavedFolders();
@@ -1176,7 +1176,7 @@ void askAboutFolder(const QString& folder, const std::function<bool(bool known)>
     locker.relock();
     for (const QString& name : names) unsaved.asking.remove(name);
     if (failed) {
-        unsaved.paths.insert(folderNames.path, folderNames.drive);
+        if (!unsaved.paths.contains(folderNames.path, folderNames.drive)) unsaved.paths.insert(folderNames.path, folderNames.drive);
         if (!folderNames.number.isEmpty()) unsaved.numbers.insert(folderNames.number);
         unsaved.all = unsaved.all || unsaved.paths.size() + unsaved.numbers.size() > 2 * kMostUnsavedFolders; // each one has up to two names
         if (unsaved.all) { unsaved.paths.clear(); unsaved.numbers.clear(); }
@@ -2048,9 +2048,12 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
         const QString notRecorded = QStringLiteral("NotRecorded: ") + mutation_journal::stoppedText();
         const QString cannotConfirm = QStringLiteral("CannotConfirm: this drive can't confirm that a file is saved, so nothing is moved to it. Source preserved.");
         bool unconfirmed = false; // something was copied, and nobody could say whether it is saved
+        bool afterError = false;  // because the drive reported an error for that folder before
         // One small notice for the whole batch, sent with the first copy that it is about.
-        auto notice = [&unconfirmed, told = false]() mutable {
-            return unconfirmed && !std::exchange(told, true) ? QStringLiteral("SavedUnconfirmed: copied, but it could not be confirmed that it is saved.") : QString();
+        auto notice = [&unconfirmed, &afterError, told = false]() mutable {
+            if (!unconfirmed || std::exchange(told, true)) return QString();
+            return afterError ? QStringLiteral("SavedUnconfirmed: FolderNotSaved: copied, but the drive reported an error for the folder.")
+                              : QStringLiteral("SavedUnconfirmed: copied, but it could not be confirmed that it is saved.");
         };
         // What the drive says about something new. A copy counts as finished when it reported no error; a move removes its original, so the
         // drive has to confirm it. When it never can, the rest isn't tried either: each file would be copied only to be removed again.
@@ -2069,8 +2072,9 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                  : answer == copy_safety::Saved::NotAsked ? notConfirmed : kNotSaved;
         };
         // Confirms the names in `folder`. When the drive reports an error for a folder, or did so before, the rest of a move isn't tried.
-        const auto folderSaved = [&stopWhy, mode](const QString& folder, bool lastCopy = false) {
+        const auto folderSaved = [&stopWhy, &afterError, mode](const QString& folder, bool lastCopy = false) {
             const auto answer = copy_safety::syncFolder(folder, mode == TransferMode::Copy || lastCopy);
+            afterError |= answer == copy_safety::Saved::NotAsked && copy_safety::isInUnsavedFolder(folder);
             if (mode == TransferMode::Move && answer == copy_safety::Saved::No && stopWhy.isEmpty()) stopWhy = kFolderNotSaved;
             return answer;
         };
