@@ -82,7 +82,7 @@ The review is `docs/verification/ANIMATION-STREAM-REVIEW-R3.md` on `claude/revie
 2. **A failed test of stuck reads doesn't spoil the ones after it.** `cleanup()` releases stuck reads and waits for their threads before it compares anything.
 3. **The limit for left-behind readers is described** under point 4 of the second review.
 4. **More tests for that limit and for the change of thread:** what a reader holds counts until its file is closed (`countsWhatAReaderHolds`), a second stuck read (`secondStalledRead`), a file that changes its thread (`movedFileIsReadOnce`), and pages of every size (`heldByAPage`).
-5. **Sizes are checked before they are multiplied,** in the estimate and in `emptyPicture`. The second has no test of its own.
+5. **Sizes are checked before they are multiplied,** in the estimate and in `emptyPicture`.
 6. **Pictures of closed files are freed sooner** when a read is stuck and no other thread may be started (`closedPicturesAreFreed`). A thread of the general pool does it if one is free, otherwise the next look a second later.
 7. **Tests for changes that nothing noticed,** from the second review's list: `readsAheadAfterStepsBack`, `largePageAmongSmallOnes`, `endWaitsForARead`, and a check at the end of `manyTinyPictures`.
 
@@ -96,7 +96,7 @@ Linux, GCC, offscreen, through `ctest`, at `5145a38c` with both include lines:
 100% tests passed, 0 tests failed out of 4
 ```
 
-The log of that run doesn't have the counts. At `c081427a`, before the three newest tests, they were 113, 18, 3 and 108 passed, none skipped.
+The log of that run doesn't have the counts. At `c081427a`, before the three newest tests, they were 113, 18, 3 and 108 passed, none skipped. `animation_stream` has 111 now.
 
 #### One thing broken at a time
 
@@ -119,7 +119,7 @@ Linux, the same code. One build holds all the changes, and a variable switches o
 | Opening a file doesn't count what its reader holds | `stalledReadsHaveALimit` and `countsWhatAReaderHolds`, GIF and WebP | One more; 0 bytes, not 3200 and 12512 |
 | Pages don't count | The same two, TIFF | One more; 0 bytes, not 4800 |
 | Closing a file doesn't set that back | `countsWhatAReaderHolds`, all three | 3200, 12512 and 4800 bytes, not 0 |
-| Sizes are multiplied first | `heldByAPage`, two rows, and `stalledReadsHaveALimit(in bytes, a page of a wrong size)` | A wrong estimate; one more is left behind |
+| Sizes aren't checked first | `heldByAPage`, two rows | Another estimate |
 | Closed pictures aren't freed when no thread may be started | `closedPicturesAreFreed(when there may be no new thread)` | They stay |
 | The new thread doesn't free them | `closedPicturesAreFreed(by a new thread)` | They stay |
 | Nor does the next file | `stalledReadIsLeftBehind` | 160 pictures at once, not 100 |
