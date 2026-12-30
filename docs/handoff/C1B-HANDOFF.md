@@ -5,8 +5,8 @@
 | | |
 | --- | --- |
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
-| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `be5bd3bcbb0c990f660f120aad7ad9cc24a54f77` |
-| To see only this part | `git diff be5bd3bc HEAD` |
+| Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837` |
+| To see only this part | `git diff 4ff9bfca HEAD` |
 | State | **Waiting for its next test runs, not ready for review** (December 29, 2026). One Linux run, of the older commit `0a3b7904`: it builds, and 3 of 9 test programs fail (see "The Linux run"). The newer commits have never been compiled or run, and nothing has run on Windows |
 
 ## What changed
@@ -140,7 +140,7 @@ Lessons from the two red tests of this part:
 
 ## Grant check
 
-`git diff --name-only be5bd3bc HEAD`:
+`git diff --name-only 4ff9bfca HEAD`:
 
 - In the row: `src/worker/main.cpp`, `src/app/sidecar_service.{hpp,cpp}`, `src/app/viewer_controller.cpp`, `include/glancelot/viewer_controller.hpp`, `tests/sidecar_write_tests.cpp`, `cmake/SidecarTests.cmake`, `CMakeLists.txt`, this file.
 - Granted by the lead with the task: `src/app/metadata_keys.cpp`.
