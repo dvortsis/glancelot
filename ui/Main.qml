@@ -1320,10 +1320,10 @@ ApplicationWindow {
             id: cullingBar
             readonly property bool detached: app.isDetached("preview")
             readonly property var clear: app.combinedMode || detached ? app.paneRect("preview") : app.workspace._clear
-            readonly property real right: navigatorPanel.visible ? Math.min(clear.x + clear.width, navigatorPanel.x) : clear.x + clear.width
-            readonly property real bottom: Math.min(clear.y + clear.height, animationBar.visible ? animationBar.y : Infinity, transferHud.visible && !detached ? transferHud.y : Infinity)
+            readonly property real clearRight: navigatorPanel.visible ? Math.min(clear.x + clear.width, navigatorPanel.x) : clear.x + clear.width
+            readonly property real clearBottom: Math.min(clear.y + clear.height, animationBar.visible ? animationBar.y : Infinity, transferHud.visible && !detached ? transferHud.y : Infinity)
             host: app
-            area: Qt.rect(clear.x, clear.y, Math.max(0, right - clear.x), Math.max(0, bottom - clear.y))
+            area: Qt.rect(clear.x, clear.y, Math.max(0, clearRight - clear.x), Math.max(0, clearBottom - clear.y))
             allowed: app.hudVisible && !app.gridMode && !app.focusMode && !app.layoutEditing && !app.slideshowOn && app.paneAvailable("preview")
             pointed: interaction.containsMouse
             z: 20

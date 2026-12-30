@@ -207,7 +207,7 @@ struct CullingController::Private {
         auto found = photos.find(key);
         if (found == photos.end()) {
             const int row = listing ? listing->rows.value(key, -1) : -1;
-            found = photos.insert(key, {});
+            found = photos.insert(key, Photo{});
             found->path = row < 0 ? path : listing->paths[std::size_t(row)];
         }
         return *found;
@@ -631,7 +631,7 @@ int CullingController::mark(const QString& command, const QStringList& photos) {
         return 0;
     }
     d->engage();
-    if (edit->label && std::all_of(photos.begin(), photos.end(), [&](const QString& path) { return d->effective(d->entry(path)).labelText == *edit->label; }))
+    if (edit->label && std::all_of(photos.begin(), photos.end(), [&](const QString& path) { return command.mid(6) == QLatin1String(nameOf(d->effective(d->entry(path))).id); }))
         edit->label = QString();
     QStringList plain, overruled;
     std::vector<std::pair<QString, QString>> inside;

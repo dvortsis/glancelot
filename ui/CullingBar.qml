@@ -32,6 +32,7 @@ Item {
     x: area.x + (area.width - width) / 2
     y: area.y + area.height - height - edge
 
+    HoverHandler { id: hover } // here and not in the surface, which would lose the pointer by hiding
     function reasonForNone() { return viewer.loading ? qsTr("The photo is still loading. Press the key again when it shows.") : qsTr("Open a photo first.") }
     function mark(id) {
         if (!hasPhoto) { noticeRequested(reasonForNone(), "info"); return }
@@ -73,14 +74,12 @@ Item {
         cornerRadius: Theme.radiusSmall
         focusPolicy: Qt.TabFocus // a click leaves the keys with the photo
         tip: command.length ? bar.host.withShortcut(text, command) : text
-        contentItem: Item {
-            MarkGlyph {
-                anchors.centerIn: parent
-                visible: button.glyph.length > 0
-                name: button.glyph
-                solid: button.solid
-                color: !button.solid ? Theme.muted : button.glyph === "reject" ? Theme.danger : Theme.text
-            }
+        MarkGlyph {
+            anchors.centerIn: parent
+            visible: button.glyph.length > 0
+            name: button.glyph
+            solid: button.solid
+            color: !button.solid ? Theme.muted : button.glyph === "reject" ? Theme.danger : Theme.text
         }
     }
 
@@ -96,7 +95,6 @@ Item {
         Accessible.role: Accessible.ToolBar
         Accessible.name: qsTr("Rating and sorting")
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons } // nothing between the buttons pans the photo
-        HoverHandler { id: hover }
         Flow { // one row, or more in a narrow window and with large controls
             id: flow
             readonly property real oneRow: starRow.width + flagRow.width + labelRow.width + stepRow.width + 3 * spacing
@@ -164,9 +162,7 @@ Item {
                         selected: bar.marks.labelId === modelData.id
                         text: selected ? modelData.unset : modelData.set
                         command: "label-" + modelData.id
-                        contentItem: Item {
-                            LabelMark { id: ownMark; anchors.centerIn: parent; labelId: labelButton.modelData.id; initial: labelButton.modelData.initial }
-                        }
+                        LabelMark { id: ownMark; anchors.centerIn: parent; labelId: labelButton.modelData.id; initial: labelButton.modelData.initial }
                         Accessible.checkable: true
                         Accessible.checked: selected
                         onClicked: bar.mark(command)
@@ -207,26 +203,23 @@ Item {
                     objectName: "cullingNextUnreviewed"
                     text: qsTr("Next unreviewed photo")
                     command: "next-unreviewed"
-                    contentItem: Item { UiIcon { anchors.centerIn: parent; name: bar.host.rtl ? "chevron-left" : "chevron-right" } }
+                    iconName: bar.host.rtl ? "chevron-left" : "chevron-right"
                     onClicked: bar.goToUnreviewed()
                 }
                 MarkButton {
                     id: advanceButton
                     objectName: "cullingAdvanceButton"
-                    readonly property bool on: bar.culling.advance
-                    selected: on
-                    text: on ? qsTr("After a mark: goes to the next photo") : qsTr("After a mark: stays on this photo")
-                    contentItem: Item {
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: -Theme.gapXs
-                            MarkGlyph { anchors.verticalCenter: parent.verticalCenter; size: 12; solid: advanceButton.on; color: solid ? Theme.text : Theme.muted }
-                            UiIcon { anchors.verticalCenter: parent.verticalCenter; name: bar.host.rtl ? "chevron-left" : "chevron-right"; color: advanceButton.on ? Theme.text : Theme.muted }
-                        }
+                    selected: bar.culling.advance
+                    text: selected ? qsTr("After a mark: goes to the next photo") : qsTr("After a mark: stays on this photo")
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: -Theme.gapXs
+                        MarkGlyph { anchors.verticalCenter: parent.verticalCenter; size: 12; solid: advanceButton.selected; color: solid ? Theme.text : Theme.muted }
+                        UiIcon { anchors.verticalCenter: parent.verticalCenter; name: bar.host.rtl ? "chevron-left" : "chevron-right"; color: advanceButton.selected ? Theme.text : Theme.muted }
                     }
                     Accessible.role: Accessible.CheckBox
                     Accessible.checkable: true
-                    Accessible.checked: on
+                    Accessible.checked: selected
                     Accessible.name: qsTr("Go to the next photo after a mark")
                     onClicked: bar.culling.advance = !bar.culling.advance
                 }
