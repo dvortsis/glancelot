@@ -18,6 +18,15 @@ Totals: 6 passed, 1 failed, 0 skipped, 0 blacklisted, 16166ms
   The test stops there, so no log shows a mark on top of the rating right to left. The check for it is the one that caught such overlaps left to right at `11f73842`.
 - **Still unverified:** Windows with the fixed code, which the full gate must cover, and the last section below except R2B-1.
 
+## Test fix in integration batch 17
+
+**APPROVED:** `git diff e2a2b5fc 96c8ea1f`, which changes only `tests/rating_badge_ui_tests.cpp`. By reading; I ran nothing.
+
+- **The cause is right.** The test's photos exist only in the grid's made-up listing, so the viewer sees an empty folder and has no photo. With STEP-WITHOUT-LISTING it lists a folder that had just changed once more after 3.2 s (`kOrderSettleMs`). For an unchanged folder it says nothing, but only if it has a photo in it (`snapshot().row >= 0` in `takeFreshOrder`). Here it has none, so it reports `stateChanged`, and `followViewer` sets the grid's current photo to an empty path. The red logs agree: "current 0, preview status 1", at the second and fourth tile of the same window size. It fails only if the report falls between setting the mark and the check, which is why one of two runs alone passed.
+- **The test proves as much as before.** It checks sizes and places. `disconnect` cuts only the viewer's state from the grid model: its sort, its folder and its current photo, none of which changes from there in this test. The QML still follows the viewer's text size and contrast. Only this one case is affected, and its `QVERIFY` fails if the wiring is ever built differently. The shipped wiring keeps its own tests. The new message only describes a failed wait.
+- **It can't happen to a person.** In the app, `followViewer` is the only code that sets the grid's current photo, always from the viewer's own path, and every change of that path is followed by `stateChanged`. Listing the folder again doesn't clear the path of an open photo. So the mark and the viewer's photo differ only while one report is being handled.
+- **Runs at `96c8ea1f`:** alone, 3 of 3 passed on Linux (16.4 to 17.3 s). The run beside other tests had not finished when I wrote this. Windows is left to the full gate.
+
 ---
 
 # First pass: `f1e1e656`, CHANGES REQUIRED
