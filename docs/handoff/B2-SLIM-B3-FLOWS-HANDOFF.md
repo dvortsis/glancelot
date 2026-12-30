@@ -9,11 +9,12 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | To see only this part | `git diff 34854b09 HEAD`, which also shows batch 16 until PR 125 has it |
 | State | See "Where this stands" |
 
-## Where this stands: paused on December 26, 2026
+## Where this stands on December 29, 2026
 
 - **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** the last round of PR 126. Its two new texts in `ui/TransferFlow.qml` met this branch's changes, and the conflict was solved by hand.
 - **Never built or run on Windows. Never reviewed.**
 - **Open runs:** none is waiting.
+- **Both test machines are off,** so nothing has run since December 26. The changes under "Fail-before evidence" are ready as one patch for this head.
 - **Next steps, in this order:** (1) build this head on Linux by itself and run the programs under "Tests", with `asset_group_ui` and `translation_coverage_ui`; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) a review. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
 
 ## What changed
@@ -144,7 +145,11 @@ This branch by itself wasn't built.
   - `asset_group`: rows that Linux skips: `aSourceOpenForWritingIsKept`, `aSourceBeingReadIsStillRemovedAtOnce`, `aShortcutIsAnOrdinaryFile`, `anUnreadableShortcutTakesNothingFromItsTarget`, `aFolderIsNeverPutIntoItself(drive)`.
   - No row of the three UI programs is skipped on Linux.
 - **The catalog was written by hand** in the style of the others. `lupdate` should find nothing new in the contexts "RenameFlow" and "Journal".
-- **The pictures are only partly checked.** From a Linux run at `211414ac`: the unrecorded move at 1280 x 800, and "New folder" at 540 x 360 with 200 % text. In both the notice is in sight, the buttons are whole and Cancel has the focus. The pictures of the other three notices are made, and nobody has looked at them. A real screen reader wasn't used.
+- **The pictures are looked at.** From a Linux run at `211414ac`: the unrecorded move at 1280 x 800, and "New folder", rename, paste (as a move) and trash at 540 x 360 with 200 % text.
+  - *Good:* in all of them the notice is in sight, the buttons are whole, and there is a bar where the text goes on below. For "New folder", paste and trash the focus is on Cancel; for rename it is in the name.
+  - *Important, but only in tests:* under the paste and trash dialogs a file icon from the list of items shows beside the buttons, although the list has scrolled it away. Qt 6.8.3's software renderer, which the tests use, draws a shape without clipping once it lies wholly outside of the clip. The app draws with the graphics card, or in safe mode with a software graphics device, and both clip. These lists were there before this branch and aren't changed here. PR 129 avoids it in its own list.
+  - *Polish:* at 200 % text the lines of the notice stand further apart in the paste and trash dialogs than in the rename dialog, because only their label has a line height of 1.4.
+  - A real screen reader wasn't used.
 - PR 114 (long paths) also changes `ui/DeleteFlow.qml` and the rename. The changes here are small there, but a conflict is likely.
 
 ## Open questions for the lead
