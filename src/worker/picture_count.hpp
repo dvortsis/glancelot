@@ -4,9 +4,10 @@
 #include <QByteArray>
 #include <QIODevice>
 #include <QImageReader>
-#include <QtEndian>
+#include <QSet>
 #include <algorithm>
 #include <limits>
+#include <vector>
 
 namespace glancelot::detail {
 
@@ -72,26 +73,58 @@ private:
     bool m_done = false;
 };
 
-// Whether a TIFF file has a second page. Counting them all takes one read for each, which is slow on a network share.
-inline bool hasSecondPage(QIODevice& source) {
-    const qint64 position = source.pos();
-    const QByteArray header = bytesAt(source, 0, 16);
-    bool second = false;
-    if (header.size() == 16) {
-        const bool big = header.startsWith("MM"), wide = header[big ? 3 : 2] == 43; // BigTIFF
-        const auto number = [big](const QByteArray& bytes, int count) {
-            quint64 value = 0;
-            for (int i = 0; i < count && i < bytes.size(); ++i) value |= quint64(uchar(bytes[i])) << 8 * (big ? count - 1 - i : i);
-            return value;
-        };
-        const int offset = wide ? 8 : 4, entry = wide ? 20 : 12, count = wide ? 8 : 2; // bytes
-        const qint64 first = qint64(number(header.mid(offset), offset));
-        const quint64 entries = number(bytesAt(source, first, count), count);
-        if (entries > 0 && entries <= 4096) second = number(bytesAt(source, first + count + qint64(entries) * entry, offset), offset) != 0;
+// Finds the pages of a TIFF file, one with each step: two small reads. QImageReader::imageCount, and every jump to a page,
+// go through all of them at once, which takes long for a long document on a slow drive.
+class TiffPages {
+public:
+    static constexpr int kMost = 65535; // more aren't shown
+    int count() const { return int(m_at.size()); }
+    bool done() const { return m_done; }
+    qint64 at(int page) const { return m_at[size_t(page)]; } // where its directory is
+    // The place of the source stays as it is.
+    void step(QIODevice& source) {
+        const qint64 position = source.pos();
+        look(source);
+        source.seek(position);
     }
-    source.seek(position);
-    return second;
-}
+    // For the header of a file that starts with this page.
+    QByteArray headerFor(int page) const {
+        QByteArray out(offsetSize(), '\0');
+        for (int i = 0; i < out.size(); ++i) out[m_big ? out.size() - 1 - i : i] = char(quint64(at(page)) >> 8 * i);
+        return out;
+    }
+    int offsetSize() const { return m_wide ? 8 : 4; } // also its place in the header
+
+private:
+    quint64 number(const QByteArray& bytes) const {
+        quint64 value = 0;
+        for (int i = 0; i < bytes.size(); ++i) value |= quint64(uchar(bytes[i])) << 8 * (m_big ? bytes.size() - 1 - i : i);
+        return value;
+    }
+    void look(QIODevice& source) {
+        if (m_done) return;
+        if (m_at.empty()) {
+            const QByteArray header = bytesAt(source, 0, 16);
+            m_big = header.startsWith("MM");
+            m_wide = header.size() == 16 && header[m_big ? 3 : 2] == 43; // BigTIFF
+            m_next = qint64(number(header.mid(offsetSize(), offsetSize())));
+        }
+        const quint64 entries = m_next > 0 && !m_seen.contains(m_next) && count() < kMost ? number(bytesAt(source, m_next, m_wide ? 8 : 2)) : 0;
+        if (entries == 0 || entries > 4096) { // libtiff refuses more
+            m_done = true;
+            return;
+        }
+        m_at.push_back(m_next);
+        m_seen.insert(m_next); // some files lead back to an earlier page
+        m_next = qint64(number(bytesAt(source, m_next + (m_wide ? 8 : 2) + qint64(entries) * (m_wide ? 20 : 12), offsetSize())));
+        m_done = m_next <= 0;
+    }
+
+    std::vector<qint64> m_at;
+    QSet<qint64> m_seen;
+    qint64 m_next = 0;
+    bool m_big = false, m_wide = false, m_done = false;
+};
 
 // 1, or 2 for two or more, for a reader that selectFormat set up for this source. It takes little more than the first
 // picture's part of the file. The other pictures of an icon are the same one in other sizes, and Qt reads one of an APNG.
@@ -102,7 +135,11 @@ inline int oneOrSeveral(const QImageReader& reader, QIODevice& source) {
         while (!pictures.done() && pictures.count() < 2) pictures.step(source, 2);
         return pictures.count() > 1 ? 2 : 1;
     }
-    if (format == "tiff") return hasSecondPage(source) ? 2 : 1;
+    if (format == "tiff") {
+        TiffPages pages;
+        while (!pages.done() && pages.count() < 2) pages.step(source);
+        return pages.count() > 1 ? 2 : 1;
+    }
     return format == "webp" && reader.imageCount() > 1 ? 2 : 1;
 }
 

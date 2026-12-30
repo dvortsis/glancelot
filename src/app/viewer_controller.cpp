@@ -171,7 +171,7 @@ struct ViewerController::Private {
     glancelot::detail::PictureFacts shownFacts; // of its file
     int shownPictures{};                  // in its file: 1, or 2 for two or more; 0: not known
     QString animationStatus;              // what the status said about pictures that can't be shown
-    QSet<QString> singles;                // contentsOf() of files that have one picture
+    qint64 shownHeld{};                   // what its codec keeps while it decodes
     quint64 shownGeneration{};
     quint64 shownRevision{};              // changes whenever the pixels may show other contents of the file
     enum class CopyRequest { None, Waiting, Dropped } copyRequest{}; // "Copy image" asked for while the photo is still scaled
@@ -660,7 +660,7 @@ struct ViewerController::Private {
         return {cacheKey(file),RawPreviewExtractor::isRawExtension(file)?DecodeTier::Preview:DecodeTier::Full};
     }
     static glancelot::detail::DecodeFacts facts(const glancelot::detail::DecodeClient::Result& result) {
-        return {result.sourceSize,{{"tagged",result.message.value("tagged").toBool()},{"description",result.message.value("color").toString()}},glancelot::detail::PictureFacts::from(result.message)};
+        return {result.sourceSize,{{"tagged",result.message.value("tagged").toBool()},{"description",result.message.value("color").toString()}},glancelot::detail::PictureFacts::from(result.message),result.pictures,result.held};
     }
     // An animation or a document can't show the next picture. The one on screen stays, and the status says why.
     void animationProblemChanged() {
@@ -668,19 +668,15 @@ struct ViewerController::Private {
         const auto said=std::exchange(animationStatus,{});
         if(!problem.isEmpty()) {
             if(!animationController.isActive()&&shownPictures!=2)return; // nobody said that there are others
-            animationStatus=status=problem=="file"
+            animationStatus=status=problem=="memory"
+                ? QCoreApplication::translate("Status","There isn't enough free memory for the other pictures in this file. Close other programs, then open it again.")
+                : problem=="file"
                 ? QCoreApplication::translate("Status","The other pictures in this file can't be read. It may have changed, or its drive may be disconnected. Open it again.")
                 : QCoreApplication::translate("Status","The other pictures in this file can't be shown, because the decoder stopped. The file may be damaged. Try another copy of the file.");
         }
         else if(animationController.isActive()&&!said.isEmpty()&&status==said)status=firstTierStatus; // they go on
         else return;
         emit q->stateChanged();
-    }
-    // The contents of files that have one picture, for photos that come from the cache: no decoder looks at those again.
-    void notePictures(const QString& contents,int pictures) {
-        if(contents.isEmpty()||pictures!=1)return;
-        if(singles.size()>=4096)singles.clear();
-        singles.insert(contents);
     }
     // Whether the photo can be decoded as a whole. A larger one, of a format that scales, is shown at the size of the window only.
     static bool wholeAllowed(const QSize& whole) {
@@ -849,11 +845,10 @@ struct ViewerController::Private {
         handlers.timedOut=[this]{cancelLookahead();};
         handlers.processError=[this](QProcess::ProcessError){cancelLookahead();};
         handlers.exited=[this](int,QProcess::ExitStatus){cancelLookahead();};
-        handlers.fits=[this](qint64 bytes,quint64 allowance) {
-            return quint64(bytes) * glancelot::detail::DecodeClient::kBuffersPerDecode + quint64(image.sizeInBytes()) + quint64(cache.bytes()) <= allowance;
+        handlers.fits=[this](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+            return need.total() + quint64(image.sizeInBytes()) + quint64(cache.bytes()) <= allowance;
         };
-        handlers.decoded=[this,key,file](glancelot::detail::DecodeClient::Result result) {
-            notePictures(contentsOf(file,result.sourceToken),result.pictures);
+        handlers.decoded=[this,key](glancelot::detail::DecodeClient::Result result) {
             if (!result.pixels.isNull() && cache.insert(key, std::move(result.pixels), result.sourceToken, facts(result))) notifyCacheChanged();
             prefetchClient.acknowledge();
             cancelLookahead();
@@ -1166,18 +1161,19 @@ struct ViewerController::Private {
         if(!detailRefused||retryDetail()||status==lowMemory())return;
         detailStatus=status=lowMemory();emit q->stateChanged();
     }
-    static constexpr quint64 kBuffers=glancelot::detail::DecodeClient::kBuffersPerDecode;
     // The memory for a step that shows the photo the user opened, and for a decode that runs beside one or for a photo that
     // is not on screen (startEarlyFull, decodeHeld). Those go first in the queue, but must not press other programs.
-    static quint64 openAllowance() { return glancelot::detail::DecodeLadder::instance().allowance(glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Foreground)); }
-    static quint64 strictAllowance() { return glancelot::detail::DecodeLadder::instance().allowance(glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Prefetch)); }
-    // What handlers.fits asks, before there is a worker: the buffers of the whole photo beside the one on screen.
-    bool wholeFits(QSize whole,quint64 allowance) const {
-        return quint64(whole.width())*quint64(whole.height())*4*kBuffers+quint64(image.sizeInBytes())<=allowance;
+    static quint64 openAllowance(qint64 held) { return glancelot::detail::DecodeLadder::instance().allowance(glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Foreground,held)); }
+    static quint64 strictAllowance(qint64 held=0) { return glancelot::detail::DecodeLadder::instance().allowance(glancelot::detail::DecodeClient::memoryAllowance(JobPriority::Prefetch,held)); }
+    // What handlers.fits asks, before there is a worker: the whole photo beside the one on screen. What the codec of a pinned
+    // photo keeps isn't known here, so that comes with the probe.
+    bool wholeFits(QSize whole,quint64 allowance,qint64 held=0) const {
+        const glancelot::detail::DecodeClient::Need need{qint64(whole.width())*whole.height()*4,held};
+        return need.total()+quint64(image.sizeInBytes())<=allowance;
     }
     bool retryDetail() {
         if(!detailRefused||loading||decoding())return false;
-        if(!wholeFits(shownSource,openAllowance()))return false;
+        if(!wholeFits(shownSource,openAllowance(shownHeld),shownHeld))return false;
         detailRefused=false;detailRetrying=refinementPending=true;detailRetry.stop();
         decode(path,generation,true,Step::Refine);
         return true;
@@ -1234,10 +1230,10 @@ struct ViewerController::Private {
         request.tier=wholeKey(file).tier;
         const auto over=[this](bool lost){if(lost)heldLost.insert(heldRevision);retire(heldClient,[this]{afterHeld();});};
         glancelot::detail::DecodeClient::Handlers handlers;
-        handlers.fits=[this](qint64 bytes,quint64) {
-            const quint64 allowance=strictAllowance();
-            const qint64 others=(decodeClient.active()?decodeClient.admitted():0)+(fullClient.active()?fullClient.admitted():0);
-            const quint64 needed=quint64(bytes+others)*kBuffers+quint64(image.sizeInBytes());
+        handlers.fits=[this](const glancelot::detail::DecodeClient::Need& need,quint64) {
+            const quint64 allowance=strictAllowance(need.held);
+            const quint64 others=(decodeClient.active()?decodeClient.need().total():0)+(fullClient.active()?fullClient.need().total():0);
+            const quint64 needed=need.total()+others+quint64(image.sizeInBytes());
             if(needed>allowance)return false;
             if(needed+quint64(cache.bytes())>allowance){cache.clear();notifyCacheChanged();}
             return true;
@@ -1292,10 +1288,10 @@ struct ViewerController::Private {
     void startWantedSoon() {
         QTimer::singleShot(unsettledMs(),q,[this,token=generation]{if(token==generation&&!loading&&unsettledMs()==0)startHeld(true);});
     }
-    void show(QImage pixels,DecodeTier tier,int bucket,const glancelot::detail::DecodeFacts& about,const QString& sourceToken,const QString& contents,int pictures) {
+    void show(QImage pixels,DecodeTier tier,int bucket,const glancelot::detail::DecodeFacts& about,const QString& sourceToken,const QString& contents) {
         if(shownGeneration!=generation||shownToken.isEmpty()||shownToken!=sourceToken||!better(tier,bucket))++shownRevision;
-        image=std::move(pixels);shownTier=tier;shownBucket=bucket;shownSource=about.sourceSize;shownColour=about.colour;shownFacts=about.file;
-        shownPath=path;shownToken=sourceToken;shownContents=contents;shownPictures=pictures;shownGeneration=generation;refinementPending=bucket>0;
+        image=std::move(pixels);shownTier=tier;shownBucket=bucket;shownSource=about.sourceSize;shownColour=about.colour;shownFacts=about.file;shownPictures=about.pictures;shownHeld=about.held;
+        shownPath=path;shownToken=sourceToken;shownContents=contents;shownGeneration=generation;refinementPending=bucket>0;
     }
     // One decode at a time: the whole photo starts when the worker of the step before is gone.
     void continueInFull(Step step) {
@@ -1353,8 +1349,7 @@ struct ViewerController::Private {
         // Two tiers of one proven revision are one photo, so they agree on its size.
         if (refine&&!result.sourceToken.isEmpty()&&result.sourceToken==shownToken&&about.sourceSize!=shownSource) { endRefinement(noFull()); return; }
         const auto contents=contentsOf(path,result);
-        notePictures(contentsOf(path,result.sourceToken),result.pictures);
-        show(std::move(result.pixels),result.tier,result.edge,about,result.sourceToken,contents,result.pictures);
+        show(std::move(result.pixels),result.tier,result.edge,about,result.sourceToken,contents);
         // Pixels that are too large to keep leave a good Fit of the same revision in place; an unproven revision leaves nothing.
         cache.insert({source,result.tier,result.edge},image,result.sourceToken,about);
         if (result.sourceToken.isEmpty()) cache.removeSource(source);
@@ -1397,8 +1392,8 @@ struct ViewerController::Private {
             if(earlyStep)over();
             else if(token==generation&&!earlyFull&&!loading&&imageReady&&navigationReady)scheduleLookahead();
         };
-        handlers.fits=[this,fit=decodeClient.admitted()](qint64 bytes,quint64) {
-            return quint64(bytes+fit)*kBuffers+quint64(image.sizeInBytes())+quint64(cache.bytes())<=strictAllowance();
+        handlers.fits=[this,fit=decodeClient.need().total()](const glancelot::detail::DecodeClient::Need& need,quint64) {
+            return need.total()+fit+quint64(image.sizeInBytes())+quint64(cache.bytes())<=strictAllowance(need.held);
         };
         handlers.decoded=[this,file,token](glancelot::detail::DecodeClient::Result result) {
             fullClient.stopDeadline();fullClient.acknowledge();
@@ -1475,7 +1470,7 @@ struct ViewerController::Private {
             using glancelot::detail::DecodeLadder;
             if(!wholeAllowed(photo.sourceSize)){scaledOnly=token;return false;} // neither now nor beside it
             // A photo that has to be decoded only once is, unless there is memory for the scaled one and none for the whole.
-            if(!DecodeLadder::pays(photo))return !photo.scales||photo.size==photo.sourceSize||wholeFits(photo.sourceSize,openAllowance());
+            if(!DecodeLadder::pays(photo))return !photo.scales||photo.size==photo.sourceSize||wholeFits(photo.sourceSize,openAllowance(photo.held),photo.held);
             if(DecodeLadder::instance().beside) { // later in any case: the Fit gets its memory and its answer first
                 earlyWanted=token;
                 earlyTimer.start(unsettledMs());
@@ -1556,12 +1551,12 @@ struct ViewerController::Private {
             if (awaited()) fail(exit==QProcess::CrashExit || code!=0 ? stoppedReason() : unexpectedReason());
             else if (imageReady && navigationReady) { scheduleLookahead(); }
         };
-        // Include decoder source/converted buffers, shared transfer and parent copy.
-        handlers.fits=[this](qint64 bytes,quint64 allowance) {
-            probedBytes=bytes;
+        // Include decoder source/converted buffers, what the codec keeps, shared transfer and parent copy.
+        handlers.fits=[this](const glancelot::detail::DecodeClient::Need& need,quint64 allowance) {
+            probedBytes=need.bytes+need.held;
             allowance=glancelot::detail::DecodeLadder::instance().allowance(allowance);
-            const quint64 needed=quint64(bytes)*kBuffers+quint64(image.sizeInBytes());
-            if(heldClient.active()&&needed+quint64(heldClient.admitted())*kBuffers>allowance)return false; // failed() makes room
+            const quint64 needed=need.total()+quint64(image.sizeInBytes());
+            if(heldClient.active()&&needed+heldClient.need().total()>allowance)return false; // failed() makes room
             if (needed+quint64(cache.bytes())>allowance) { cache.clear();notifyCacheChanged(); if (needed>allowance) return false; }
             return true;
         };
@@ -1579,7 +1574,7 @@ struct ViewerController::Private {
             }
             const auto hitStart=glancelot::perf::detail::begin();
             const auto contents=contentsOf(path,sourceToken);
-            show(reused,hit.tier,hit.sizeBucket,about,sourceToken,contents,singles.contains(contents)?1:0);lastDecodeCacheHit=true;loading=false;imageReady=true;
+            show(reused,hit.tier,hit.sizeBucket,about,sourceToken,contents);lastDecodeCacheHit=true;loading=false;imageReady=true;
             firstTierStatus=status="Cached · display profile not yet managed";notePosition(path);reportDroppedCopy();
             glancelot::perf::detail::finish(glancelot::perf::Stage::Decode,token,hitStart,
                 glancelot::perf::Flag::CacheHit,std::uint64_t(image.sizeInBytes()));

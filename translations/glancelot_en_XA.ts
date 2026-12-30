@@ -2925,6 +2925,10 @@
         <translation>[thé phõtõ îs tõõ làrgé tõ bé shõwñ îñ fûll détàîl.]</translation>
     </message>
     <message>
+        <source>There isn&apos;t enough free memory for the other pictures in this file. Close other programs, then open it again.</source>
+        <translation>[Théré îsñ&apos;t éñõûgh fréé mémõrý fõr thé õthér pîçtûrés îñ thîs fîlé. Çlõsé õthér prõgràms, théñ õpéñ ît àgàîñ.]</translation>
+    </message>
+    <message>
         <source>The other pictures in this file can&apos;t be read. It may have changed, or its drive may be disconnected. Open it again.</source>
         <translation>[Thé õthér pîçtûrés îñ thîs fîlé çàñ&apos;t bé réàd. Ît màý hàvé çhàñgéd, õr îts drîvé màý bé dîsçõññéçtéd. Õpéñ ît àgàîñ.]</translation>
     </message>

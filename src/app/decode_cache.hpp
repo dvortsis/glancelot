@@ -21,6 +21,8 @@ struct DecodeFacts {
     QSize sourceSize;               // display-oriented size of the whole photo; empty when unknown
     QVariantMap colour;             // ViewerController::imageColour
     PictureFacts file;              // for the information panel
+    int pictures{};                 // in the file: 1, or 2 for two or more; 0: not known
+    qint64 held{};                  // what its codec keeps while it decodes (DecodeClient::Probe)
 };
 // EN-05: the controller's decoded-image cache. Entries are verified immutable
 // RGBA pixels keyed by fs_watch::key and tier, and bound to the worker's source token;

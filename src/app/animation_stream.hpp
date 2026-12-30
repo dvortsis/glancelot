@@ -53,6 +53,7 @@ struct AnimationTestHooks {
     static inline std::atomic<int> deadline{15000};        // ms, for one answer of the decoder process: as long as a photo may take
     static inline std::atomic<int> processes{0};           // that run now
     static inline std::atomic<int> started{0};             // all of them
+    static inline std::atomic<bool> noRoom{false};         // there is no memory for the segment of a picture
 };
 
 // What the pictures of one animation may take, in bytes.
@@ -103,13 +104,15 @@ using AnimationPictures = std::map<int, AnimationPicture>;
 
 // What a picture takes: its pixels, and about what is needed to keep track of it.
 constexpr qint64 kPictureCost = 1024;
+constexpr int kMostDelay = 655350; // ms, the longest that a GIF can ask for; a WebP file can ask for hours
 inline qint64 costOf(const AnimationPicture& picture) { return picture.image.sizeInBytes() + kPictureCost; }
 
 // Why there are no more pictures.
 enum class AnimationProblem {
     None,
     File,   // it can't be read, or isn't the same one any more
-    Decoder // the decoder process stopped, took too long, or gave an answer that makes no sense
+    Decoder, // the decoder process stopped, took too long, or gave an answer that makes no sense
+    Memory   // there isn't enough for the picture
 };
 
 // What the decoder process answers.
@@ -125,6 +128,7 @@ struct AnimationCounted {
 };
 struct AnimationRead {
     bool end = false; // there is no such picture
+    int count = 0;    // how many there are, then
     std::optional<qint64> held;
     AnimationPicture picture;
 };
@@ -169,22 +173,32 @@ public:
     }
     // Keep: with its pixels. A picture without them is damaged, or wasn't to be kept.
     std::optional<AnimationRead> read(int number, bool keep) {
-        QJsonObject answer = ask({{"do", "read"}, {"number", number}, {"keep", keep}});
+        const QJsonObject request{{"do", "read"}, {"number", number}, {"keep", keep}};
+        QJsonObject answer = ask(request);
+        // The process still looks for this page. Each answer comes within the deadline and has found more of them.
+        for (int found = 0; answer.value("phase").toString() == "wait"; answer = ask(request)) {
+            const int count = answer.value("count").toInt();
+            if (count <= found || count > number) return lost();
+            found = count;
+        }
         if (answer.value("phase").toString() == "room") {
             const qint64 bytes = answer.value("bytes").toInteger();
             m_segment.reset(); // the process has let go of it
             if (!keep || bytes <= 0 || bytes > kMaxPictureBytes) return lost();
             m_segment = std::make_unique<TransferSegment>(newTransferKey());
-            if (!m_segment->create(bytes)) return lost();
+            if (AnimationTestHooks::noRoom || !m_segment->create(bytes)) return lost(AnimationProblem::Memory);
             answer = ask({{"do", "room"}, {"key", m_segment->key()}});
         }
         if (answer.isEmpty()) return std::nullopt;
         AnimationRead read;
         read.end = answer.value("phase").toString() == "end";
-        if (read.end) return read;
+        if (read.end) {
+            read.count = answer.value("count").toInt(number);
+            return read.count >= 0 && read.count <= number ? std::optional(read) : lost();
+        }
         if (answer.value("phase").toString() != "picture" || answer.value("number").toInt(-1) != number) return lost();
         if (answer.contains("held")) read.held = heldIn(answer);
-        if (const int delay = answer.value("delay").toInt(); delay > 0) read.picture.delay = delay;
+        if (const int delay = answer.value("delay").toInt(); delay > 0) read.picture.delay = (std::min)(delay, kMostDelay);
         if (!keep || answer.value("damaged").toBool()) return read;
         const int width = answer.value("width").toInt(), height = answer.value("height").toInt();
         if (!m_segment || width <= 0 || height <= 0 || width > kMaxPictureSide || height > kMaxPictureSide || qint64(width) * height * 4 > (std::min)(m_segment->size(), kMaxPictureBytes)) return lost();
@@ -195,8 +209,10 @@ public:
     // Closes the file until the next read. False if the process has ended.
     bool release() { return !ask({{"do", "release"}}).isEmpty() || running(); }
     AnimationProblem problem() const { return m_problem; }
-    // Whether the process that opened the file is still there. It may have ended while nobody asked it anything.
-    bool running() { return m_process && m_process->state() != QProcess::NotRunning && !m_process->waitForFinished(0); }
+    // Whether the process that opened the file is still there, and quiet. It may have ended while nobody asked it anything.
+    bool running() {
+        return m_process && m_process->state() != QProcess::NotRunning && !m_process->waitForFinished(0) && m_process->bytesAvailable() <= kMaxControlBytes;
+    }
     void end() {
         if (m_process) {
             if (m_process->state() != QProcess::NotRunning) {
@@ -254,9 +270,9 @@ private:
         lost();
         return {};
     }
-    std::nullopt_t lost() {
+    std::nullopt_t lost(AnimationProblem why = AnimationProblem::Decoder) {
         end();
-        m_problem = m_stop ? AnimationProblem::None : AnimationProblem::Decoder;
+        m_problem = m_stop ? AnimationProblem::None : why;
         return std::nullopt;
     }
 
@@ -397,6 +413,14 @@ public:
         ++m_turn; // what waits in the other pool does nothing
         if (m_running) post();
         return true;
+    }
+    // Ends the process if it has stopped, or writes, while nothing is read. The next read starts another one.
+    void check() {
+        QMutexLocker lock(&m_mutex);
+        if (!m_entered || m_running || m_stop) return;
+        m_pool->start([self = shared_from_this()] {
+            if (self->m_open && !self->m_decoder.running()) self->close();
+        });
     }
     // While nobody sees the animation, nothing is read.
     void watch(bool watched) {
@@ -653,7 +677,7 @@ private:
         }
         auto read = m_decoder.read(number, keep);
         if (!read) return stopReading();
-        if (read->end) return endAt(number);
+        if (read->end) return endAt(read->count);
         if (read->held) m_pool->held = *read->held;
         m_next = number + 1;
         if (!keep) return;

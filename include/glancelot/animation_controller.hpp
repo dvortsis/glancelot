@@ -21,7 +21,8 @@ class AnimationController : public QObject {
     Q_PROPERTY(bool visible READ isVisible WRITE setVisible NOTIFY visibleChanged)
     Q_PROPERTY(QString frameLabel READ frameLabel NOTIFY frameLabelChanged)
     Q_PROPERTY(int currentDelayMs READ currentDelayMs NOTIFY currentFrameChanged)
-    // Why no more pictures can be shown: "file" if it can't be read, "decoder" if the decoder process stopped. Empty if they can.
+    // Why no more pictures can be shown: "file" if it can't be read, "decoder" if the decoder process stopped,
+    // "memory" if there isn't enough. Empty if they can.
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
 
 public:

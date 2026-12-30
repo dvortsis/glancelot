@@ -56,6 +56,12 @@ public:
     static constexpr quint64 kPrefetchAllowance=kBuffersPerDecode*quint64(kMaxPixelBytes);
     static constexpr quint64 kOpenAllowance=(kBuffersPerDecode+1)*quint64(kMaxPixelBytes);
 
+    // What a decode takes: the pixels of its picture, once in each buffer, and what the codec keeps beside them.
+    struct Need {
+        qint64 bytes{},held{};
+        quint64 total() const { return quint64(bytes)*kBuffersPerDecode+quint64(held); }
+    };
+
     // One worker launch. workerArguments() is the one place that maps a request to argv.
     struct Request {
         QString file;
@@ -73,6 +79,7 @@ public:
         QSize size;           // of the tier that was asked for, as displayed
         QSize sourceSize;     // of the whole photo, as displayed (of the whole preview for a RAW file)
         bool scales{};        // the codec scales while it decodes, so a smaller tier costs less than the whole photo
+        qint64 held{};        // what the codec keeps of the file in any tier
     };
     struct Result {
         QImage pixels;        // an owned sRGB copy of the transfer segment; null if that copy failed
@@ -82,6 +89,7 @@ public:
         int edge{};           // its bucket; 0: not scaled, so this is the last tier of the photo
         QSize sourceSize;     // see Probe
         int pictures{};       // 1, or 2 for two or more: an animation or pages. 0: not known
+        qint64 held{};        // see Probe
     };
     // Every handler runs only for the current request: same generation, same process. After a handler that
     // can end the session (failed, timedOut, revision, decoded, processError, exited) the client touches
@@ -92,7 +100,7 @@ public:
         // A scaled tier only: true to have the same worker decode the whole photo instead. The memory check, the lease and the
         // transfer segment that follow are then for the whole photo. No request is ever lowered.
         std::function<bool(const Probe&)> raiseToFull;
-        std::function<bool(qint64 bytes,quint64 allowance)> fits;   // memory headroom for a probe; false fails it
+        std::function<bool(const Need&,quint64 allowance)> fits;    // memory headroom for a probe; false fails it
         std::function<void(DecodeFailure,const QString& detail)> failed;
         std::function<void()> timedOut;
         std::function<void(QProcess::ProcessError)> processError;
@@ -120,14 +128,16 @@ public:
     bool owns(const QProcess* candidate) const { return candidate&&candidate==process; }
     QPointer<QProcess> runningProcess() const { return process; }
     quint64 generation() const { return request.generation; }
-    qint64 admitted() const { return admittedBytes; }
+    qint64 admitted() const { return admittedBytes+admittedHeld; } // its share of the scheduler's memory
+    Need need() const { return {admittedBytes,admittedHeld}; }     // of the admitted decode; nothing if there is none
 
     static QString defaultProgram();
     static QStringList workerArguments(const Request& request);
     struct MemoryFigures { quint64 total,available,committable; }; // physical, physical free now, commit left to this process
-    static quint64 memoryAllowance(JobPriority priority);
+    // Held: the cap is for the pictures, so what a codec keeps beside them comes on top of it, as far as the PC has it.
+    static quint64 memoryAllowance(JobPriority priority,qint64 held=0);
     // Without figures (not Windows) only the cap applies.
-    static quint64 memoryAllowance(JobPriority priority,const std::optional<MemoryFigures>& memory);
+    static quint64 memoryAllowance(JobPriority priority,const std::optional<MemoryFigures>& memory,qint64 held=0);
 #ifdef GLANCELOT_FS_WATCH_TESTING
     static inline std::optional<MemoryFigures> testMemory; // replaces the PC's own figures
 #endif
@@ -153,7 +163,7 @@ private:
     bool copying{};                    // the worker is done and its pixels are on the way out of the transfer segment
     std::function<void()> ended;       // the worker's exit, held until the copy is delivered
     QThreadPool copyThread;
-    qint64 admittedBytes{};
+    qint64 admittedBytes{},admittedHeld{};
     DecodeTier admittedTier{DecodeTier::Full};
     int admittedEdge{};
     QSize admittedSource;

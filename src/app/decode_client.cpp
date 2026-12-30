@@ -53,9 +53,9 @@ QStringList DecodeClient::workerArguments(const Request& request) {
     return request.leadingArguments+QStringList{request.file};
 }
 
-quint64 DecodeClient::memoryAllowance(JobPriority priority,const std::optional<MemoryFigures>& memory) {
+quint64 DecodeClient::memoryAllowance(JobPriority priority,const std::optional<MemoryFigures>& memory,qint64 held) {
     const bool opened=priority==JobPriority::Foreground;
-    const quint64 cap=opened?kOpenAllowance:kPrefetchAllowance;
+    const quint64 cap=(opened?kOpenAllowance:kPrefetchAllowance)+quint64(held);
     if(!memory)return cap;
     quint64 room=memory->available*4/10;
     // Windows frees physical memory for a program that needs it (standby pages, other programs' idle ones), so little free
@@ -64,7 +64,7 @@ quint64 DecodeClient::memoryAllowance(JobPriority priority,const std::optional<M
     return std::min(cap,room);
 }
 
-quint64 DecodeClient::memoryAllowance(JobPriority priority) {
+quint64 DecodeClient::memoryAllowance(JobPriority priority,qint64 held) {
     std::optional<MemoryFigures> memory;
 #ifdef Q_OS_WIN
     MEMORYSTATUSEX status{};status.dwLength=sizeof(status);
@@ -73,7 +73,7 @@ quint64 DecodeClient::memoryAllowance(JobPriority priority) {
 #ifdef GLANCELOT_FS_WATCH_TESTING
     if(testMemory)memory=testMemory;
 #endif
-    return memoryAllowance(priority,memory);
+    return memoryAllowance(priority,memory,held);
 }
 
 std::optional<QString> DecodeClient::responseSourceToken(const QJsonObject& message) {
@@ -116,7 +116,7 @@ void DecodeClient::start(Request next,Handlers nextHandlers) {
         deadline.stop(); // nothing is left to time out, whether or not the caller is waiting for this session
         const auto finish=[this,candidate,code,exit] {
             lease.reset();
-            process=nullptr;transfer.reset();admittedBytes=0;candidate->deleteLater();
+            process=nullptr;transfer.reset();admittedBytes=admittedHeld=0;candidate->deleteLater();
             const auto keep=handlers;
             if(keep->exited)keep->exited(code,exit);
         };
@@ -135,7 +135,7 @@ void DecodeClient::cancel(std::function<void()> released) {
             std::move(transfer));
     }
     else lease.reset();
-    transfer.reset();admittedBytes=0;output.clear();
+    transfer.reset();admittedBytes=admittedHeld=0;output.clear();
 }
 
 void DecodeClient::acknowledge() {
@@ -188,7 +188,7 @@ void DecodeClient::readOutput(QProcess* candidate) {
                 fail(DecodeFailure::InvalidGeometry);return;
             }
             // The worker finished writing before it sent this message, so there is nothing to lock (see transfer_segment.hpp).
-            Result result{{},*source,message,admittedTier,admittedEdge,admittedSource,pictures};
+            Result result{{},*source,message,admittedTier,admittedEdge,admittedSource,pictures,admittedHeld};
             const auto copy=[segment=transfer,width,height,stride] {
                 return QImage(static_cast<const uchar*>(segment->constData()),width,height,stride,QImage::Format_RGBA8888).copy();
             };
@@ -220,7 +220,8 @@ void DecodeClient::deliver(Result result) {
 bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     const qint64 width=message.value("width").toInteger(),height=message.value("height").toInteger();
     qint64 bytes=message.value("bytes").toInteger();
-    if(transfer||width<=0||height<=0||width>kMaxEdge||height>kMaxEdge||bytes!=width*height*4||bytes>kMaxPixelBytes) {
+    const qint64 held=message.value("held").toInteger();
+    if(transfer||width<=0||height<=0||width>kMaxEdge||height>kMaxEdge||bytes!=width*height*4||bytes>kMaxPixelBytes||held<0||held>kMaxHeldBytes) {
         fail(DecodeFailure::InvalidAllocation);return false;
     }
     const auto whole=sourceSize(message);
@@ -231,7 +232,7 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
     auto tier=request.tier;int edge=request.edge;
     bool raised=false;
     if(edge>0&&keep->raiseToFull) {
-        const bool raise=keep->raiseToFull(Probe{QSize(int(width),int(height)),*whole,message.value("scales").toBool()});
+        const bool raise=keep->raiseToFull(Probe{QSize(int(width),int(height)),*whole,message.value("scales").toBool(),held});
         if(!owns(candidate))return false; // the handler ended this session
         raised=raise;
     }
@@ -241,13 +242,13 @@ bool DecodeClient::probe(QProcess* candidate,const QJsonObject& message) {
         if(tier==DecodeTier::Fit)tier=DecodeTier::Full;
         edge=0;
     }
-    const bool fits=!keep->fits||keep->fits(bytes,memoryAllowance(request.priority));
+    const bool fits=!keep->fits||keep->fits(Need{bytes,held},memoryAllowance(request.priority,held));
     if(!owns(candidate))return false; // so is a refusal: it belongs to the session that asked
     if(!fits){fail(DecodeFailure::Headroom);return false;}
-    auto admission=admitIoJob(request.priority,bytes,request.file);
+    auto admission=admitIoJob(request.priority,bytes+held,request.file);
     if(!current(candidate))return false;
     if(!admission){fail(DecodeFailure::Admission);return false;}
-    lease=std::move(admission);admittedBytes=bytes;
+    lease=std::move(admission);admittedBytes=bytes;admittedHeld=held;
     if(ioChanged)ioChanged();
     if(!owns(candidate))return false;
     transfer=std::make_unique<TransferSegment>(newTransferKey());

@@ -52,6 +52,8 @@ struct AnimationController::Private {
     bool visible{true};
     qint64 hiddenAt{0}, hiddenFor{0};
 
+    QTimer check; // of the decoder process, which mostly waits
+
     // Closed files whose reading hasn't ended yet: the first one that is waited for, and the last one.
     using Passed = std::shared_ptr<const std::atomic<bool>>;
     QTimer patience;
@@ -59,7 +61,8 @@ struct AnimationController::Private {
 
     QString problem;
     void report(AnimationProblem why) {
-        const QString now = why == AnimationProblem::None ? QString() : why == AnimationProblem::File ? QStringLiteral("file") : QStringLiteral("decoder");
+        const QString now = why == AnimationProblem::None ? QString() : why == AnimationProblem::File ? QStringLiteral("file")
+            : why == AnimationProblem::Memory ? QStringLiteral("memory") : QStringLiteral("decoder");
         if (std::exchange(problem, now) != now) emit q->problemChanged();
     }
 
@@ -68,6 +71,9 @@ struct AnimationController::Private {
         playbackTimer.setTimerType(Qt::PreciseTimer);
         playbackTimer.setSingleShot(true);
         QObject::connect(&playbackTimer, &QTimer::timeout, [this]() { showNext(); });
+        check.setInterval(1000);
+        check.setTimerType(Qt::VeryCoarseTimer);
+        QObject::connect(&check, &QTimer::timeout, [this]() { stream->check(); });
         patience.setSingleShot(true);
         QObject::connect(&patience, &QTimer::timeout, [this]() { endPatience(); });
     }
@@ -89,12 +95,14 @@ struct AnimationController::Private {
             QMetaObject::invokeMethod(q, [this, mine] { if (mine == serial) update(); }, Qt::QueuedConnection);
         });
         stream->start();
+        check.start();
     }
 
     // True if there was a problem, so problemChanged is due.
     bool dropStream() {
         ++serial;
         playbackTimer.stop();
+        check.stop();
         wanted.reset();
         begun = started = loadedSent = false;
         const bool hadProblem = !std::exchange(problem, {}).isEmpty();

@@ -57,23 +57,10 @@ inline QByteArray bytesAt(QIODevice& source, qint64 at, qint64 count) {
     return bytes.size() == count ? bytes : QByteArray();
 }
 
-// A BMP file whose rows start at the top has a negative height, which Qt's reader gives as the picture's size. This is
-// the same file with the height as a positive number: a picture upside down, which readImage puts right.
-class TopRowFirstBmp final : public QIODevice {
+// The source with some of its bytes replaced. It lives as long as the source at most, and is read in place of it.
+class PatchedSource : public QIODevice {
 public:
-    static constexpr qint64 kHeight = 22; // its place in the file
-    // The file's height, or nothing if it isn't one of these files or no positive number stands for it.
-    static std::optional<qint32> height(const QByteArray& first) {
-        if (first.size() < kHeight + 4 || qFromLittleEndian<quint32>(first.constData() + 14) < 40) return std::nullopt; // the older header has no sign
-        const qint32 value = qFromLittleEndian<qint32>(first.constData() + kHeight);
-        if (value >= 0 || value == std::numeric_limits<qint32>::min()) return std::nullopt;
-        return -value;
-    }
-    // Lives as long as the source, and is read in place of it.
-    TopRowFirstBmp(QIODevice& source, qint32 height) : QIODevice(&source), m_source(source) {
-        qToLittleEndian(height, m_height);
-        open(QIODevice::ReadOnly);
-    }
+    PatchedSource(QIODevice& source, qint64 at, QByteArray bytes) : QIODevice(&source), m_source(source), m_at(at), m_bytes(std::move(bytes)) { open(QIODevice::ReadOnly); }
     qint64 size() const override { return m_source.size(); }
     bool seek(qint64 position) override {
         m_position = position;
@@ -83,7 +70,7 @@ public:
 protected:
     qint64 readData(char* data, qint64 most) override {
         const qint64 count = m_source.seek(m_position) ? m_source.read(data, most) : -1;
-        for (qint64 at = (std::max)(m_position, kHeight); at < (std::min)(m_position + count, kHeight + 4); ++at) data[at - m_position] = m_height[at - kHeight];
+        for (qint64 at = (std::max)(m_position, m_at); at < (std::min)(m_position + count, m_at + m_bytes.size()); ++at) data[at - m_position] = m_bytes[at - m_at];
         if (count > 0) m_position += count;
         return count;
     }
@@ -91,8 +78,31 @@ protected:
 
 private:
     QIODevice& m_source;
+    const qint64 m_at;
+    const QByteArray m_bytes;
     qint64 m_position = 0;
-    char m_height[4];
+};
+
+// A BMP file whose rows start at the top has a negative height, which Qt's reader gives as the picture's size. This is
+// the same file with the height as a positive number: a picture upside down, which readImage puts right.
+class TopRowFirstBmp final : public PatchedSource {
+public:
+    static constexpr qint64 kHeight = 22; // its place in the file
+    // The file's height, or nothing if it isn't one of these files or no positive number stands for it.
+    static std::optional<qint32> height(const QByteArray& first) {
+        if (first.size() < kHeight + 4 || qFromLittleEndian<quint32>(first.constData() + 14) < 40) return std::nullopt; // the older header has no sign
+        const qint32 value = qFromLittleEndian<qint32>(first.constData() + kHeight);
+        if (value >= 0 || value == std::numeric_limits<qint32>::min()) return std::nullopt;
+        return -value;
+    }
+    TopRowFirstBmp(QIODevice& source, qint32 height) : PatchedSource(source, kHeight, littleEndian(height)) {}
+
+private:
+    static QByteArray littleEndian(qint32 value) {
+        QByteArray out(4, '\0');
+        qToLittleEndian(value, out.data());
+        return out;
+    }
 };
 
 // Sets the reader up for the source, with the format its first bytes give, so that no other format's reader sees the

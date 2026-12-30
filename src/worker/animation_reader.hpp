@@ -107,15 +107,19 @@ inline qint64 mostHeldForPage(QSize size, int perPixel, qint64 fileSize) {
 //   open {size, changed}      opened {kind, count, held, size, changed}. The size and time of change are what an earlier answer
 //                             said: another file isn't opened then. The kind is "still", "animation" or "pages". The count is
 //                             0 while it isn't known, and it and the kind are only looked for the first time.
-//   count {}                  count {count, done}: goes on counting for a few milliseconds
+//   count {}                  count {count, done}: goes on counting for a few milliseconds, or for one page
 //   read {number, keep}       picture {number, delay, held, width, height}, with its pixels in the segment if it is to be kept
-//                             and isn't "damaged". Or end: there are no more. Or room {bytes}: the segment is too small.
+//                             and isn't "damaged". Or end {count}: there are no more; the count is only given for pages.
+//                             Or wait {count}: this page isn't found yet, so ask again; the count grows each time. Or room
+//                             {bytes}: the segment is too small.
 //   room {key}                the answer to the read before, with this segment
 //   release {}                released: the file is closed until something is read
 // Any of them can be answered with failed: the file can't be read, or isn't the same one any more.
 class AnimationReader {
 public:
-    static inline std::function<void()> beforeCount; // for tests: the file is open, and its pictures are counted next
+    // For tests: called before the next page is looked for, with the number of those that were found.
+    static inline std::function<void(int)> beforeStep;
+    static inline int countAtOnce = 50; // ms, to have the number of nearly all documents when they open
     explicit AnimationReader(QString path) : m_path(std::move(path)) {}
 
     QJsonObject answer(const QJsonObject& request) {
@@ -139,15 +143,27 @@ private:
     struct Reading { // the reader ends first
         AnimationFile file;
         QBuffer copy;
+        std::unique_ptr<PatchedSource> page; // the file as one that starts with the page to read
         QImageReader reader;
         int next = 0; // the picture that a reader which only goes forward comes to
-        explicit Reading(const QString& path) : file(path) {}
+        explicit Reading(const QString& path) : file(path) { reader.setAutoTransform(true); } // as for a photo
     };
     static QJsonObject failed() { return {{"phase", "failed"}}; }
     static bool hasPages(const QImageReader& reader) { return reader.format() == "tiff"; }
     // What the reader takes for the page that it has come to.
     static qint64 heldForPage(const Reading& reading) {
         return mostHeldForPage(reading.reader.size(), (std::max)(4, QImage::toPixelFormat(reading.reader.imageFormat()).bitsPerPixel() / 8), reading.file.size());
+    }
+
+    void lookForPage(Reading& reading) {
+        if (beforeStep) beforeStep(m_pages.count());
+        m_pages.step(reading.file);
+    }
+    void showPage(Reading& reading, int number) {
+        auto page = std::make_unique<PatchedSource>(reading.file, m_pages.offsetSize(), m_pages.headerFor(number));
+        reading.reader.setDevice(page.get());
+        reading.reader.setFormat("tiff");
+        reading.page = std::move(page);
     }
 
     QJsonObject open(std::optional<AnimationFile::Identity> expected) {
@@ -165,10 +181,17 @@ private:
             several = selectFormat(reading->reader, reading->file);
             if (again && !several) return failed();
             if (several && !again) {
-                if (beforeCount) beforeCount();
+                m_gif = {};
+                m_pages = {};
                 if (reading->reader.format() == "gif") { // the whole number comes later
                     while (!m_gif.done() && m_gif.count() < 2) m_gif.step(reading->file, 2);
                     several = m_gif.count() > 1;
+                } else if (hasPages(reading->reader)) { // that of a long document, too
+                    QElapsedTimer time;
+                    time.start();
+                    while (!m_pages.done() && (m_pages.count() < 2 || time.elapsed() < countAtOnce)) lookForPage(*reading);
+                    several = m_pages.count() > 1;
+                    if (m_pages.done()) count = m_pages.count();
                 } else {
                     count = pictureCount(reading->reader);
                     several = count > 1;
@@ -178,7 +201,12 @@ private:
         }
         if (!several) return {{"phase", "opened"}, {"kind", "still"}};
         const bool pages = hasPages(reading->reader);
-        if (pages && reading->reader.jumpToImage(0)) held = heldForPage(*reading);
+        if (pages) {
+            if (m_pages.count() == 0) lookForPage(*reading); // this process hasn't seen the file before
+            if (m_pages.count() == 0) return failed();
+            showPage(*reading, 0);
+            held = heldForPage(*reading);
+        }
         m_reading = std::move(reading);
         return {{"phase", "opened"}, {"kind", pages ? "pages" : "animation"}, {"count", count}, {"held", held}, {"size", expected->size}, {"changed", expected->changed}};
     }
@@ -186,13 +214,18 @@ private:
         const GifPictureCount before = m_gif;
         QElapsedTimer time;
         time.start();
-        do m_gif.step(m_reading->file);
-        while (!m_gif.done() && time.elapsed() < 5);
+        const bool pages = hasPages(m_reading->reader);
+        const auto done = [&] { return pages ? m_pages.done() : m_gif.done(); };
+        do {
+            if (pages) lookForPage(*m_reading);
+            else m_gif.step(m_reading->file);
+        } while (!done() && time.elapsed() < 5);
         if (m_reading->file.failed()) {
-            m_gif = before; // it takes a failed read for the end of the file
+            m_gif = before; // both take a failed read for the end of the file
+            m_pages = {};
             return failed();
         }
-        return {{"phase", "count"}, {"count", (std::max)(m_gif.count(), m_reading->next)}, {"done", m_gif.done()}};
+        return {{"phase", "count"}, {"count", pages ? m_pages.count() : (std::max)(m_gif.count(), m_reading->next)}, {"done", done()}};
     }
     QJsonObject read(int number, bool keep) {
         Reading& reading = *m_reading;
@@ -200,13 +233,23 @@ private:
         const bool pages = hasPages(reader);
         if (number < 0 || (!pages && number != reading.next)) return failed();
         QJsonObject answer{{"phase", "picture"}, {"number", number}};
-        int delay = 0;
-        QImage image;
-        if (!pages || reader.jumpToImage(number)) {
-            if (pages) answer["held"] = heldForPage(reading);
-            delay = reader.nextImageDelay();
-            image = number == 0 ? readFirstPicture(reader, reading.copy) : readPage(reader);
+        if (pages) {
+            QElapsedTimer time;
+            time.start();
+            while (m_pages.count() <= number && !m_pages.done()) {
+                lookForPage(reading);
+                if (time.elapsed() >= 500) break;
+            }
+            if (reading.file.failed()) {
+                m_pages = {};
+                return failed();
+            }
+            if (m_pages.count() <= number) return {{"phase", m_pages.done() ? "end" : "wait"}, {"count", m_pages.count()}};
+            showPage(reading, number);
+            answer["held"] = heldForPage(reading);
         }
+        int delay = reader.nextImageDelay();
+        QImage image = number == 0 ? readFirstPicture(reader, reading.copy) : readPage(reader);
         if (reading.file.failed() || !reader.device()) return failed();
         if (image.isNull() && reader.format() == "gif") return {{"phase", "end"}};
         if (const int later = reader.nextImageDelay(); later > 0) delay = later;
@@ -246,6 +289,7 @@ private:
     const QString m_path;
     std::unique_ptr<Reading> m_reading;
     GifPictureCount m_gif;
+    TiffPages m_pages;
     std::unique_ptr<TransferSegment> m_segment;
     QImage m_image; // waits for a segment
     QJsonObject m_answer;

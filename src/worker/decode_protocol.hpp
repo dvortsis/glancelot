@@ -14,6 +14,8 @@ inline constexpr int kDecodeProtocolVersion = 3;
 inline constexpr int kMaxPictureSide = 32768;
 inline constexpr qint64 kMaxPictureBytes = 256LL * 1024 * 1024;
 inline constexpr qsizetype kMaxControlBytes = 65536;
+// What a codec may keep of a file beside the pictures: the coefficients of a whole JPEG file (jpegHeld in main.cpp).
+inline constexpr qint64 kMaxHeldBytes = 5 * kMaxPictureBytes;
 
 // The long edges a Fit decode may ask for: the powers of two from kFitBucketMinEdge to kFitBucketMaxEdge.
 constexpr bool isFitBucket(int edge) {

@@ -83,6 +83,84 @@ void sendThumbnailError(qint64 id, const QString& message) {
     send({{"id", double(id)}, {"phase", "error"}, {"error", message}});
 }
 
+using glancelot::detail::kMaxPictureBytes;
+using glancelot::detail::kMaxPictureSide;
+qint64 bytesOf(const QSize& size) { return qint64(size.width()) * size.height() * 4; }
+
+// The largest source that a decode may start from, by the size of its pixels. A scaled one has a limit per kind of format: a
+// codec that scales while it decodes never holds the whole picture, the others do. The first is for 268 megapixels, more than
+// any camera has. A JPEG file that the codec has to keep as a whole (jpegHeld) takes up to 8 bytes per pixel for that, so its
+// limit is half of it.
+constexpr qint64 kFitMaxSourceBytesScaling = 4 * kMaxPictureBytes, kFitMaxSourceBytesBuffered = 2 * kMaxPictureBytes;
+constexpr qint64 kFitMaxSourceBytesWhole = kMaxPictureBytes;
+qint64 maxSourceBytes(glancelot::DecodeTier tier, bool scales, bool buffered) {
+    if (tier != glancelot::DecodeTier::Fit) return kMaxPictureBytes;
+    return !scales ? kFitMaxSourceBytesWhole : buffered ? kFitMaxSourceBytesBuffered : kFitMaxSourceBytesScaling;
+}
+
+// What the codec keeps of a JPEG file that it collects as a whole before it gives any pixels: a progressive one, or one with
+// its colours in scans of their own. 0 for the others. The markers in front of the first scan say so: two bytes for each
+// value of each colour, in whole blocks. A file with anything unusual there counts as one, with the most that it can be.
+qint64 jpegHeld(QIODevice& source, const QSize& stored) {
+    using glancelot::detail::bytesAt;
+    const qint64 most = 2 * bytesOf(stored); // four colours of full size
+    const auto look = [&]() -> qint64 {
+        int colours = 0;
+        bool progressive = false;
+        qint64 at = 2, held = most;
+        for (int segments = 0; segments < 4096; ++segments) {
+            const QByteArray head = bytesAt(source, at, 4);
+            if (head.isEmpty() || uchar(head[0]) != 0xFF) return most;
+            const int marker = uchar(head[1]);
+            if (marker == 0xFF) { // any number of these may stand in front of a marker
+                ++at;
+                continue;
+            }
+            if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { // these have no length
+                at += 2;
+                continue;
+            }
+            if (marker == 0xDA) {
+                const QByteArray first = bytesAt(source, at + 4, 1);
+                return progressive || colours == 0 || first.isEmpty() || uchar(first[0]) < colours ? held : 0;
+            }
+            const bool frame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+            if (frame) {
+                const QByteArray start = bytesAt(source, at + 4, 6); // depth, height, width, number of colours
+                if (start.isEmpty()) return most;
+                progressive = marker != 0xC0 && marker != 0xC1 && marker != 0xC9;
+                colours = uchar(start[5]);
+                const QByteArray parts = bytesAt(source, at + 10, 3 * colours); // of each: name, blocks across and down, table
+                int across = 1, down = 1, blocks = 0;
+                for (qsizetype part = 1; part < parts.size(); part += 3) {
+                    const int wide = uchar(parts[part]) >> 4, high = uchar(parts[part]) & 15;
+                    across = (std::max)(across, wide);
+                    down = (std::max)(down, high);
+                    blocks += wide * high;
+                }
+                const auto groups = [](int side, int blocksInOne) { return (qint64(side) + 8 * blocksInOne - 1) / (8 * blocksInOne); };
+                held = blocks > 0 ? groups(stored.width(), across) * groups(stored.height(), down) * blocks * 128 : most;
+            } else if (marker != 0xC4 && marker != 0xCC && marker != 0xDB && marker != 0xDD && marker != 0xFE && (marker < 0xE0 || marker > 0xEF)) {
+                return most;
+            }
+            at += 2 + (std::max)(2, int(qFromBigEndian<quint16>(head.constData() + 2)));
+        }
+        return most;
+    };
+    const qint64 position = source.pos();
+    const qint64 held = look();
+    source.seek(position);
+    return (std::min)(held, glancelot::detail::kMaxHeldBytes);
+}
+
+// The same limits for thumbnails, whose pictures are scaled as well.
+bool thumbnailMayStart(const QImageReader& reader, QIODevice& source, const QSize& stored) {
+    if (stored.isEmpty() || stored.width() > kMaxPictureSide || stored.height() > kMaxPictureSide) return false;
+    const bool scales = reader.format() == "jpeg";
+    const bool buffered = scales && bytesOf(stored) > kFitMaxSourceBytesBuffered && jpegHeld(source, stored) > 0;
+    return bytesOf(stored) <= maxSourceBytes(glancelot::DecodeTier::Fit, scales, buffered);
+}
+
 QImage makeThumbnail(const QString& path, int edge, QString& error) {
     if (glancelot::RawPreviewExtractor::isRawExtension(path)) {
         const auto rawResult = glancelot::RawPreviewExtractor::extractPreview(path);
@@ -97,7 +175,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
         reader.setAutoTransform(true);
         if (!glancelot::detail::selectFormat(reader, buffer)) { error = "Unsupported preview format."; return {}; }
         const QSize stored = reader.size();
-        if (!stored.isValid() || stored.width() > 32768 || stored.height() > 32768) { error = "Invalid or unsupported preview dimensions."; return {}; }
+        if (!thumbnailMayStart(reader, buffer, stored)) { error = "Invalid or unsupported preview dimensions."; return {}; }
         const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
         if (factor < 1.0)
             reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
@@ -123,7 +201,7 @@ QImage makeThumbnail(const QString& path, int edge, QString& error) {
     // Scale in the stored orientation; the EXIF transform is applied after decoding, so the final
     // aspect ratio is correct even when the orientation swaps the axes.
     const QSize stored = reader.size();
-    if (!stored.isValid() || stored.width() > 32768 || stored.height() > 32768) { error = "Invalid or unsupported image dimensions."; return {}; }
+    if (!thumbnailMayStart(reader, source, stored)) { error = "Invalid or unsupported image dimensions."; return {}; }
     const double factor = (std::min)(1.0, double(edge) / (std::max)(stored.width(), stored.height()));
     if (factor < 1.0)
         reader.setScaledSize(QSize((std::max)(1, int(std::lround(stored.width() * factor))), (std::max)(1, int(std::lround(stored.height() * factor)))));
@@ -188,55 +266,6 @@ std::optional<PhotoRequest> photoRequest(const QStringList& arguments) {
         if (number && glancelot::detail::isFitBucket(edge)) return PhotoRequest{arguments[1] == "fit" ? DecodeTier::Fit : DecodeTier::Preview, edge, arguments[4]};
     }
     return std::nullopt;
-}
-
-using glancelot::detail::kMaxPictureBytes;
-using glancelot::detail::kMaxPictureSide;
-qint64 bytesOf(const QSize& size) { return qint64(size.width()) * size.height() * 4; }
-
-// The largest source that a decode may start from, by the size of its pixels. Fit has a limit per kind of format: a codec
-// that scales while it decodes never holds the whole picture, the others do. The first is for 268 megapixels, more than any
-// camera has. A JPEG file that the codec has to keep as a whole (jpegIsBuffered) takes up to 8 bytes per pixel for that, so
-// its limit is half of it.
-constexpr qint64 kFitMaxSourceBytesScaling = 4 * kMaxPictureBytes, kFitMaxSourceBytesBuffered = 2 * kMaxPictureBytes;
-constexpr qint64 kFitMaxSourceBytesWhole = kMaxPictureBytes;
-qint64 maxSourceBytes(glancelot::DecodeTier tier, bool scales, bool buffered) {
-    if (tier != glancelot::DecodeTier::Fit) return kMaxPictureBytes;
-    return !scales ? kFitMaxSourceBytesWhole : buffered ? kFitMaxSourceBytesBuffered : kFitMaxSourceBytesScaling;
-}
-
-// Whether the codec collects a whole JPEG file before it gives any pixels: a progressive one, and one with its colours in
-// scans of their own. The markers in front of the first scan say so. A file with anything unusual there counts as one.
-bool jpegIsBuffered(QIODevice& source) {
-    using glancelot::detail::bytesAt;
-    const auto look = [&source]() -> bool {
-        int colours = 0;
-        qint64 at = 2;
-        for (int segments = 0; segments < 4096; ++segments) {
-            const QByteArray head = bytesAt(source, at, 4);
-            if (head.isEmpty() || uchar(head[0]) != 0xFF) return true;
-            const int marker = uchar(head[1]);
-            if (marker == 0xFF) { // any number of these may stand in front of a marker
-                ++at;
-                continue;
-            }
-            if (marker == 0xDA) {
-                const QByteArray first = bytesAt(source, at + 4, 1);
-                return colours == 0 || first.isEmpty() || uchar(first[0]) < colours;
-            }
-            if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) { // a frame
-                const QByteArray frame = bytesAt(source, at + 4, 6); // depth, height, width, number of colours
-                if (frame.isEmpty() || (marker != 0xC0 && marker != 0xC1 && marker != 0xC9)) return true;
-                colours = uchar(frame[5]);
-            }
-            at += 2 + (std::max)(2, int(qFromBigEndian<quint16>(head.constData() + 2)));
-        }
-        return true;
-    };
-    const qint64 position = source.pos();
-    const bool buffered = look();
-    source.seek(position);
-    return buffered;
 }
 
 // The JPEG codec scales by whole eighths. It takes the next larger ones and rounds the size up; Qt does the rest.
@@ -335,7 +364,8 @@ int decodePhoto(const PhotoRequest& requested) {
     const bool turned = transformation.testFlag(QImageIOHandler::TransformationRotate90);
     const auto oriented = [turned](const QSize& size) { return turned ? size.transposed() : size; };
     const qint64 sourceBytes = bytesOf(stored);
-    if (sourceBytes > maxSourceBytes(requested.tier, scales, scales && sourceBytes > kMaxPictureBytes && jpegIsBuffered(source)))
+    const qint64 held = scales ? jpegHeld(source, stored) : 0;
+    if (sourceBytes > maxSourceBytes(requested.tier, scales, held > 0))
         return fail(raw ? "RAW preview exceeds the 256 MiB decoded-image limit." : "Image exceeds the 256 MiB decoded-image limit.");
 
     DecodeTier tier = requested.tier;
@@ -352,7 +382,7 @@ int decodePhoto(const PhotoRequest& requested) {
         if (raw) message["extractUs"] = double(extractUs);
         return message;
     };
-    reply(describe({{"phase", "probe"}, {"bytes", double(bytesOf(target))}, {"scales", scales},
+    reply(describe({{"phase", "probe"}, {"bytes", double(bytesOf(target))}, {"held", double(held)}, {"scales", scales},
         {"pictures", raw ? 1 : glancelot::detail::oneOrSeveral(reader, source)}}, oriented(target)));
 
     char request[4096]{};

@@ -274,11 +274,12 @@ Generated media only. Extend `tests/cache_tests.cpp` through the lead's cmake; a
 
 Granted by the lead for D1B. It adds to the protocol and to the limits; the rules of the tiers stay.
 
-- **Protocol version 3.** `probe` adds `"pictures"`. `probe` and `decoded` add `"format"` and `"orientation"`.
+- **Protocol version 3.** `probe` adds `"pictures"` and `"held"`. `probe` and `decoded` add `"format"` and `"orientation"`.
   - `"pictures"` is 1, or 2 for two or more. The viewer opens an animation only for 2, or if the number is missing.
   - `"format"` is the format of the file's content, such as `JPEG`. `"orientation"` is 1 to 8, as in EXIF. The information panel shows both, and the size from `"sourceWidth"` and `"sourceHeight"`. They stay with the photo in the cache.
+  - `"held"` is what the JPEG codec keeps of the whole file beside the pictures, in bytes: 0, or up to 8 for each pixel of the source if it has to collect the file first. It is the same for Fit and Full. The memory check and the admission add it to the pixels. The viewer refuses less than 0 or more than 1.25 GiB.
 - **The decoder process alone reads pictures.** In the viewer process no image reader opens a photo, an animation or a document. The information panel reads tags in the first 256 KiB of the file with the app's own parser.
-- **`kFitMaxSourceBytes`.** A Fit of a JPEG may start from up to 1 GiB of source pixels (268 megapixels), or 512 MiB (134 megapixels) if the codec has to keep the whole file: a progressive one, or one with its colours in separate scans. Other formats stay at 256 MiB. The codec's own scaled picture stays within 256 MiB, so a Fit of a very large photo can be a little smaller than its bucket. No side is longer than 32,768 pixels.
+- **`kFitMaxSourceBytes`.** A Fit of a JPEG may start from up to 1 GiB of source pixels (268 megapixels), or 512 MiB (134 megapixels) if the codec has to keep the whole file: a progressive one, or one with its colours in separate scans. Other formats stay at 256 MiB. Thumbnails have the same limits. The codec's own scaled picture stays within 256 MiB, so a Fit of a very large photo can be a little smaller than its bucket. No side is longer than 32,768 pixels.
 - **A photo that can't be decoded in full** keeps its Fit, with the status "Scaled preview: the photo is too large to be shown in full detail." No Full decode of it is started while it is on screen.
 - **Damaged or unknown.** Content that starts like a supported format but can't be read is reported as damaged. Only other content gets the list of supported formats.
 
@@ -289,16 +290,17 @@ argv `[--animation, path]`, with an absolute path. One process serves one animat
 | Request | Answer |
 | --- | --- |
 | `open`, with `size` and `changed` from an earlier answer to go on with the same file only | `opened`: `kind` (`still`, `animation` or `pages`), `count` (0 until it is known), `held`, `size`, `changed` |
-| `count` | `count`: the number so far, and `done` |
-| `read`: `number`, and `keep` if its pixels are needed | `picture`: `number`, `delay`, `width`, `height`, or `damaged`. Or `end`. Or `room`: the transfer segment is missing or too small, and `bytes` are needed |
+| `count` | `count`: the number so far, and `done`. It goes on for a few milliseconds, or for one page |
+| `read`: `number`, and `keep` if its pixels are needed | `picture`: `number`, `delay`, `width`, `height`, or `damaged`. Or `end`, for pages with their `count`. Or `wait`, with the `count` of the pages found so far: this one isn't found yet, so the viewer asks again. Or `room`: the transfer segment is missing or too small, and `bytes` are needed |
 | `room`: `key` of a new segment | the answer to the `read` before |
 | `release` | `released`: the file is closed until the next read |
 
 - Any request can be answered with `failed`: the file can't be read, or isn't the same one any more.
 - Pixels are RGBA8888 in sRGB without gaps, converted by the same function as photos. The viewer copies them out before its next request.
-- GIF and WebP pictures come in order from the first. Pages come in any order.
-- **Limits:** 15 seconds for an answer, 64 KiB for a message, 256 MiB and 32,768 pixels on a side for a picture. The viewer checks the version, the id, the kind of answer, the number and the size of each picture.
-- **Lifetime:** the process ends when the animation is closed, when all pictures are in memory, after a file read error, and when its input ends. The viewer stops it if it breaks a limit. Playback then tries the missing picture once more with a new process; after that only the user does.
+- GIF and WebP pictures come in order from the first. Pages come in any order, the right way up, as the photo does.
+- `open` looks for a second page, and goes on for 50 milliseconds at most, so that nearly every document has its number at once. A long one on a slow drive gets it later, while its first pages are shown.
+- **Limits:** 15 seconds for an answer, 64 KiB for a message, 256 MiB and 32,768 pixels on a side for a picture. The viewer checks the version, the id, the kind of answer, the number and the size of each picture. The number in a `wait` has to grow. A picture is shown for 655,350 milliseconds at most, as long as a GIF can ask for.
+- **Lifetime:** the process ends when the animation is closed, when all pictures are in memory, after a file read error, and when its input ends. The viewer stops it if it breaks a limit, and looks every second whether it writes while nothing was asked. Playback then tries the missing picture once more with a new process; after that only the user does.
 
 ## Not covered
 
