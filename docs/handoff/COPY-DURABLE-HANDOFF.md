@@ -172,6 +172,8 @@ Lessons for the list of red runs: a condition inside `QTRY_*` must not change an
 | 5, a held Space key | It acts once, like Enter and Escape |
 | 6, the handoff | Corrected |
 
+After the first run of round 11: at a photo, Space did nothing on "Close this message", because Space is also the shortcut for playing an animation there. The button takes the key now (`pressesNotice` in `ui/DeleteFlow.qml`). **For the lead:** by reading, the same goes for the buttons of the top bar at a photo, also on `main`. `UiButton` could take the key for all of them; that is a change of its own.
+
 ### For B2-UNDO (finding 3 of round 1)
 
 Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to return the `Saved` answer instead of a text, because three routes need it:
@@ -272,6 +274,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | Round 11: a saved copy counts although its name is taken, or can't be checked | `aSavedCopyWhoseNameIsTakenIsNoSuccess` |
 | Round 11: a held file goes to the trash while its folder can't be read | `heldFileGoesToTheGivenTrash` |
 | Round 11: each new folder has a notice of its own; a held Space key closes several | `noticesOfOneKindShareOne`, `aHeldSpaceClosesOne` |
+| Round 11: Space doesn't press the close button at a photo | `aHeldSpaceClosesOne(at a photo)` |
 | Windows only: a new file at a name that is free again isn't checked | `anInPlaceWriteThatWasNotSavedKeepsWhatItHeld(the original is gone, …)` |
 | Windows only: an error for a copied file isn't remembered | `afterAnErrorNothingIsMovedThere(a move with an error for the file, …)`, `anInPlaceWriteThatWasNotSavedKeepsWhatItHeld(the new file has an error)` |
 | Windows only: a read-only file keeps its second name | `afterAnErrorItsFolderWaits(read-only originals to put back)` |
@@ -325,7 +328,12 @@ operation_journal 27.9 s, operation_journal_service 57.3 s, path_writes 0.1 s, a
 operation_journal 208 passed, 0 failed, 8 skipped (23.9 s); lasting_notice_ui 10 passed (4.5 s); asset_group_ui 92 passed (118.6 s)
 ```
 
-Rounds 9 to 11: no result yet when this was written. A run at the head of round 11 is in the queue.
+Rounds 9 to 11, with everything that is stacked on them, at `26d86531` (Ubuntu 24.04, off screen, three programs at a time): all programs of this packet passed except `lasting_notice_ui` (11 passed, 3 failed). Two causes:
+
+- `escapeClosesTheNoticeOnly` (both rows) and `aHeldSpaceClosesOne`: a fault of the tests. A change of the view gives the photos the keyboard a moment later, and the test had already put it on the button. Lesson: let the window finish what a command began before the test sets the focus.
+- The same cause hid the fault with Space at a photo, which `restart_report_ui` of PR 129 found. It is described under round 11.
+
+Both are corrected after that run.
 
 Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld` (5), `aNameThatEndsInADotIsLeftAlone` (1) and `aProgramThatHasTheCopyOpen` (8); `oneRefusedNameDoesNotStopTheFolder` and the rows "name, …" exist only on Windows. `aWholeCopyThatCannotBeChecked` exists only on Windows, and `aSavedCopyInUseSaysSo` (`operation_journal`) skips itself elsewhere. The rows "through a link" of `aMoveSavesTheNameOfItsFolder` and `afterAnErrorNothingIsMovedThere` exist only on POSIX, and `aFolderThatCannotBeOpenedIsNoErrorOfTheDrive` skips itself on Windows. `aCopyThatCannotBeChecked` exists only on POSIX and skips itself for root, as in the Docker image. `distinct_names` runs only the cases about how such a name is written.
 
