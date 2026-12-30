@@ -1244,23 +1244,38 @@ private slots:
             QVERIFY2(result["detail"].toString().contains("another drive is in its place now"), qPrintable(result["detail"].toString()));
         }
         QCOMPARE(QDir(rig.journalDir()).entryList({"op-*.gjl"}).size(), qsizetype(1));      // the only pointer to it
-        if (!there) return;
+        if (there) QCOMPARE(bytesOf(i.backupPath), QByteArray("a photo"));
+    }
+    // A file that a check found, and then another drive is there with a file of that name.
+    void nothingIsPutBackFromAnotherDrive() {
+        Rig rig;
+        const QString held = rig.held("a.jpg");
+        QVariantMap row;
+        {
+            Report r(rig);
+            QVERIFY(r.check());
+            row = r.only();
+            QCOMPARE(row["state"].toString(), "occupied");
+        }
+        rig.renumber(true);
         const auto journal = OperationJournal::open(rig.journalDir(), nullptr);
         QVERIFY(journal);
         bool valid = false;
-        QCOMPARE(journal->restoreBackup({row["operation"].toString().toULongLong(&valid, 16)}, 0).code, Code::Unwritable); // it isn't that file
+        const quint64 id = row["operation"].toString().toULongLong(&valid, 16);
         QVERIFY(valid);
-        QCOMPARE(bytesOf(i.backupPath), QByteArray("a photo"));
-        QVERIFY(!QFileInfo::exists(rig.file("a.jpg")));
+        QCOMPARE(journal->restoreBackup({id}, quint32(row["index"].toInt())).code, Code::Unwritable);
+        QCOMPARE(bytesOf(held), QByteArray("the photo a.jpg"));
+        QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray("somebody else's"));
     }
     // A copy that was cut short, to a drive that comes back with another number. While the original is as it was, nothing is lost with it.
     void anInterruptedCopyToADriveWithAnotherNumber_data() {
-        QTest::addColumn<bool>("untouched");
-        QTest::newRow("the original is as it was") << true;
-        QTest::newRow("the original has changed") << false;
+        QTest::addColumn<bool>("untouched"); QTest::addColumn<bool>("sourceToo");
+        QTest::newRow("the original is as it was") << true << false;
+        QTest::newRow("the original has changed") << false << false;
+        QTest::newRow("the original was on it as well") << true << true;
     }
     void anInterruptedCopyToADriveWithAnotherNumber() {
-        QFETCH(bool, untouched);
+        QFETCH(bool, untouched); QFETCH(bool, sourceToo);
         Rig rig;
         writeBytes(rig.file("a.jpg"), "a photo");
         ItemIntent i = rig.intent(Kind::Copy, "a.jpg", "b.jpg");
@@ -1271,8 +1286,8 @@ private slots:
             QVERIFY(QFile::remove(rig.file("a.jpg")));
             writeBytes(rig.file("a.jpg"), "another photo");
         });
-        rig.renumber(true, false, false);
-        bool goes = untouched;
+        rig.renumber(true, false, sourceToo);
+        bool goes = untouched && !sourceToo;                                // a file on another drive isn't that original
 #ifdef Q_OS_WIN
         goes = false;                                                       // another number is another drive there
 #endif
