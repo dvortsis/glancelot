@@ -59,6 +59,7 @@ class LastingNoticeUiTests final : public QObject {
         h->viewer.trigger(view);
         const bool both = view == "view-combined";
         QTRY_VERIFY_WITH_TIMEOUT(flag(*h, "combinedMode") == both && (both || flag(*h, "gridMode") == (view == "view-grid")), kWait);
+        QCoreApplication::processEvents();                                               // the view takes the focus a little later
     }
     static QString nameOf(QQuickItem* item) {
         QString name;
@@ -241,8 +242,15 @@ private slots:
         QCOMPARE(h->window->visibility() == QWindow::FullScreen, fullScreen);
     }
     // A held Space closes one as well. Some systems send a release with each repeat, which would press the button again and again.
+    // At a photo Space is a shortcut as well. The button that has the keyboard comes first.
+    void aHeldSpaceClosesOne_data() {
+        QTest::addColumn<QString>("view");
+        QTest::newRow("in the grid") << "view-grid";
+        QTest::newRow("at a photo") << "view-preview";
+    }
     void aHeldSpaceClosesOne() {
-        show("view-grid");
+        QFETCH(QString, view);
+        show(view);
         if (QTest::currentTestFailed()) return;
         for (const char* words : {"One.", "Two.", "Three.", "Four."}) QVERIFY(call("keepNotice", words, "info"));
         QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
