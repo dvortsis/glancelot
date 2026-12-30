@@ -7,14 +7,14 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 | Branch, PR | `claude/copy-durable`, PR 126 |
 | Exact base | `claude/b2-slim-b2` at `b5ad5d48` (PR 106, approved in round 4), merged in |
 | To see only this packet | `git diff b5ad5d48 HEAD` |
-| Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required. Round 2 at `5511fe1c` (`COPY-DURABLE-REVIEW-R2.md` on `claude/review-copy-durable-r2`): approved. Round 3 at `846db7cb` (`COPY-DURABLE-REVIEW-R3.md` on `claude/review-copy-durable-r3`): approved by reading. Round 4 at `e95a04f3` (`COPY-DURABLE-REVIEW-R4.md` on `claude/review-copy-durable-r4`): approved by reading. Rounds 5 and 6 at `80f9ff88` (`COPY-DURABLE-REVIEW-R5.md` on `claude/review-copy-durable-r5`): changes required |
-| Still to review | rounds 7 and 8: `git diff 80f9ff88 HEAD` |
+| Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required. Round 2 at `5511fe1c` (`COPY-DURABLE-REVIEW-R2.md` on `claude/review-copy-durable-r2`): approved. Round 3 at `846db7cb` (`COPY-DURABLE-REVIEW-R3.md` on `claude/review-copy-durable-r3`): approved by reading. Round 4 at `e95a04f3` (`COPY-DURABLE-REVIEW-R4.md` on `claude/review-copy-durable-r4`): approved by reading. Rounds 5 and 6 at `80f9ff88` (`COPY-DURABLE-REVIEW-R5.md` on `claude/review-copy-durable-r5`): changes required. Rounds 7 and 8 at `c6f6aabd` (`COPY-DURABLE-REVIEW-R6.md` on `claude/review-copy-durable-r6`): changes required, by reading |
+| Still to review | rounds 9 and 10: `git diff c6f6aabd HEAD` |
 
 ## Where this stands on December 29, 2026
 
-- **Rounds 4 to 8 are built and tested on Linux,** see point 4. The numbers for the flush step were calculated, not measured.
-- **Rounds 2 to 8 have never been built or run on Windows.**
-- **Next steps, in this order:** (1) the lead's include line for `cmake/LastingNoticeTests.cmake`; (2) the run with one fix taken away at a time, for rounds 2 to 8, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff 80f9ff88 HEAD`; (5) the pull request becomes ready, then the full gate.
+- **Rounds 4 to 10 are built and tested on Linux,** see point 4. Of rounds 9 and 10 only the programs named there. The numbers for the flush step were calculated, not measured.
+- **Rounds 2 to 10 have never been built or run on Windows.**
+- **Next steps, in this order:** (1) the lead's include line for `cmake/LastingNoticeTests.cmake`; (2) the run with one fix taken away at a time, for rounds 2 to 10, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff c6f6aabd HEAD`; (5) the pull request becomes ready, then the full gate.
 
 ## What changed
 
@@ -143,17 +143,34 @@ Also in this round: a second notice that stays doesn't replace the first one. Th
 
 Lessons for the list of red runs: a condition inside `QTRY_*` must not change anything, because it is asked again. A hook that fails "the first" question also fails it in a later part of the test, if nothing asked before. A handler such as `Keys.onTabPressed` takes the key; where it does nothing, it has to set `event.accepted = false`.
 
+## Round 9: the sixth review (December 30, 2026)
+
+| Finding | What was done |
+| --- | --- |
+| With the lead | The rules for a folder with an earlier error also hold for in-place writes, for a file with two names and for a further New folder (lead decisions). The contract has them, with the two exceptions for an original that moves in one step |
+| 1, another drive at the same place | The path counts only while the same volume is there. The volume number was read already, so this costs no further call |
+| 2, a full disk | It stays remembered (lead decision). The texts of a move, of a copy and of New folder say to free some space if the drive is full, and to restart |
+| 3, a quick Tab in the address field | Left as it is (lead decision) |
+| 4, "An older copy" | The report says that the file also has another name, which couldn't be removed, and that the next start tries again |
+| 5, Windows and an error of a copied file | Remembered for the file's folder, for a new copy and for a replace |
+| 6, a third notice | Notices that stay are shown one after the other, the oldest first. Each is spoken when it comes, and again when it is its turn. A key that is held down closes only one |
+
+## Round 10: what the parts on top of this one asked for (December 30, 2026)
+
+- **A folder that was moved or copied in part says so, also when the journal stopped it:** `Incomplete: NotRecorded: ...`. Before, it was reported with the reason alone. If nothing of the folder was moved or copied, the new empty folder goes again, as after an error of the drive, and only the reason is reported.
+- **Put back has an answer of its own, `Code::Unconfirmed`,** for a file that has its name again when that isn't settled: the drive reported an error for the name, or the other name can't be removed. Before, both were `Unwritable`, the answer for a place that can't be written to. The public header has the new value at the end of the list.
+
 ### For B2-UNDO (finding 3)
 
 Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to return the `Saved` answer instead of a text, because three routes need it:
 
-- `inPlace()` turns `CannotTell` into plain success. A move must keep its original there.
+- `inPlace()` turns `CannotTell` and `NotAsked` into plain success. `NotAsked` is also the answer for a folder that had an error before. A move must keep its original in both cases, and a copy must say it.
 - A move on one drive that replaces a file ignores the text in `replaceError` and reports success.
 - On Windows the old file is deleted even when the flush of the new name failed. It should stay, as in `replaceInPlace`. That changes the Windows rows "name, replace" of `aCopyThatTheDriveDidNotSaveIsNeverDone` and needs a message of its own, because two files are there then.
 
 ## Pre-handoff checklist
 
-**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 8 there are none yet,** except the failed rows of round 8, which failed on the code before it. The table after this one lists what to run.
+**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 10 there are none yet,** except the failed rows of round 8, which failed on the code before it. The table after this one lists what to run.
 
 | Change | Tests that failed |
 | --- | --- |
@@ -173,7 +190,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 `oneLineThatBreaksTheRulesIsEnough` hasn't been run in either form.
 
-**To run for rounds 2 to 8,** each with the test that should fail. `oneLineThatBreaksTheRulesIsEnough` belongs to the last row of the table above:
+**To run for rounds 2 to 9,** each with the test that should fail. `oneLineThatBreaksTheRulesIsEnough` belongs to the last row of the table above:
 
 | Change | Test |
 | --- | --- |
@@ -225,11 +242,23 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | An original in a folder that waits is moved there, or doesn't get its name beside the other one | `afterAnErrorItsFolderWaits`, `afterAnErrorNothingIsSettledInThisRun` |
 | "Put back" takes the file's own second name for another file, or removes a name before the first one is confirmed | `afterAnErrorNothingIsSettledInThisRun` |
 | The list of kept files takes a file with both names for two versions | `afterAnErrorNothingIsSettledInThisRun` |
+| Round 9: one of the three conditions of `inPlaceBeside` is left out | `anInPlaceWriteThatWasNotSavedKeepsWhatItHeld` |
+| Round 10: a folder that the journal stopped gives only the reason, or keeps its empty new folder | `aFolderSaysWhyItStopped` |
+| Round 10: Put back answers `Unwritable` after an error of the drive | `whatTheUserPutsBackIsSettledOnceItIsSaved`, `afterAnErrorNothingIsSettledInThisRun` |
+| Round 10: Put back answers `Unwritable` when the other name stays | `aSecondNameThatCannotBeRemovedIsNoOlderCopy` |
+| One of the second comparisons of two names is left out | `aNameThatIsTakenWhileTheDriveSavesItStays`, `anUnfinishedCopyStaysWhenItsNameIsTaken` |
+| `trashBackup` doesn't ask whether the file has two names | `afterAnErrorNothingIsSettledInThisRun` |
+| The notice about copies doesn't know the reason | `afterAnErrorNothingIsMovedThere`, `afterAnErrorTheNoticeSaysWhatToDo` |
+| Nobody is told that a new folder couldn't be confirmed | `aNewFolderCountsOnceItIsSaved`, `aNewFolderIsCreatedOnAWorker`, `aSecondNewFolderWaitsForTheFirst` |
+| Another drive at the same place counts as the same folder | `aFolderOfAnotherDriveIsAnotherFolder` |
+| A second name that can't be removed is called an older copy | `aSecondNameThatCannotBeRemovedIsNoOlderCopy` |
+| A later notice replaces an earlier one; a held key closes several | `escapeClosesTheNoticeOnly` |
+| Windows only: an error for a copied file isn't remembered | `afterAnErrorNothingIsMovedThere(a move with an error for the file, …)`, `anInPlaceWriteThatWasNotSavedKeepsWhatItHeld(the new file has an error)` |
 | Windows only: a read-only file keeps its second name | `afterAnErrorItsFolderWaits(read-only originals to put back)` |
 | Windows only: the service doesn't send it | `aWholeCopyThatCannotBeChecked` |
 | Windows only: recovery takes a file in use for saved | `aSavedCopyInUseSaysSo` |
 
-**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`. **Granted by the lead on December 29, 2026:** the call of `keepNotice(text, kind)`, a function of its own in `ui/DeleteFlow.qml`, and in `ui/Main.qml` the settings `noticeFloor`, `ownTabOrder` and `onNoticeLeft` and the functions for Tab and Shift+Tab in the Both view. Round 6 adds no file. Round 7 changes the line of `ui/Main.qml` that shows RenameFlow's notice, asked for with finding 5, and adds no file. Round 8 adds `tests/lasting_notice_ui_tests.cpp` and `cmake/LastingNoticeTests.cmake`, asked for by the lead. **Outside of the grants, one line each, for the Tab key that the first run found:** the photo's handler in `ui/Main.qml` and the address field in `ui/FolderTree.qml`. No shared header, and the root `CMakeLists.txt` is not changed.
+**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`. **Granted by the lead on December 29, 2026:** the call of `keepNotice(text, kind)`, a function of its own in `ui/DeleteFlow.qml`, and in `ui/Main.qml` the settings `noticeFloor`, `ownTabOrder` and `onNoticeLeft` and the functions for Tab and Shift+Tab in the Both view. Round 6 adds no file. Round 7 changes the line of `ui/Main.qml` that shows RenameFlow's notice, asked for with finding 5, and adds no file. Round 8 adds `tests/lasting_notice_ui_tests.cpp` and `cmake/LastingNoticeTests.cmake`, asked for by the lead. Round 9 adds no file. **Outside of the grants, one line each, for the Tab key that the first run found:** the photo's handler in `ui/Main.qml` and the address field in `ui/FolderTree.qml`. No shared header, and the root `CMakeLists.txt` is not changed. Round 10 adds one value and two comments in `include/glancelot/operation_journal.hpp`, asked for by the lead.
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
@@ -270,11 +299,19 @@ operation_journal 27.9 s, operation_journal_service 57.3 s, path_writes 0.1 s, a
 
 `asset_group_ui` took 193 s before the tests of the notice moved, with other programs beside it. The rest of the 16 programs hasn't run at round 8. `7b7f810d` changes how a file with both names is listed; there operation_journal (32.94 s), operation_journal_service (62.94 s) and path_writes passed again. The commits after that change only documents.
 
+`c6f6aabd` changes only documents since then. These three programs ran there once more, one after the other:
+
+```text
+operation_journal 208 passed, 0 failed, 8 skipped (23.9 s); lasting_notice_ui 10 passed (4.5 s); asset_group_ui 92 passed (118.6 s)
+```
+
+ROUND9
+
 Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld` (5), `aNameThatEndsInADotIsLeftAlone` (1) and `aProgramThatHasTheCopyOpen` (8); `oneRefusedNameDoesNotStopTheFolder` and the rows "name, …" exist only on Windows. `aWholeCopyThatCannotBeChecked` exists only on Windows, and `aSavedCopyInUseSaysSo` (`operation_journal`) skips itself elsewhere. The rows "through a link" of `aMoveSavesTheNameOfItsFolder` and `afterAnErrorNothingIsMovedThere` exist only on POSIX, and `aFolderThatCannotBeOpenedIsNoErrorOfTheDrive` skips itself on Windows. `aCopyThatCannotBeChecked` exists only on POSIX and skips itself for root, as in the Docker image. `distinct_names` runs only the cases about how such a name is written.
 
 About `f27cf334`: that row was a fault of the test: its hook was meant to fail only the first replace, and failed the second one too. Fixed in `915fd268`, where the program passes (30.3 s).
 
-Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 8 haven't been built or run on Windows.**
+Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 10 haven't been built or run on Windows.**
 
 ```text
 mutation                    11 passed, 0 failed, 0 skipped
@@ -317,7 +354,10 @@ An earlier, quieter run of the first version gave 2.06 and 3.65 ms for 60 KB wit
 16. **After an error in recovery every item of that folder waits,** also one that had nothing to ask the drive. An original gets its name back meanwhile, if it can have two (round 8). *Alternative:* only those that ask.
 17. **A copy into a folder that had an error asks again,** and the best answer is then "couldn't be confirmed", with the notice. *Alternative:* no question at all; then a second error would go unnoticed.
 18. **The rule for moves holds for a rename on one drive too,** and for each item by itself: items for another folder go on.
-19. **A folder is known by its number on the drive and by its path.** Some file systems give a folder a new number. *Alternative:* the number alone.
+19. **A folder is known by its number on the drive and by its path.** Some file systems give a folder a new number. *Alternative:* the number alone. Round 9: the path counts only while the same volume is there, or when the volume can't be read.
+20. **The texts about a full drive are the same for every error:** "free some space if the drive is full, then restart Glancelot". *Alternative:* a reason of its own for a full drive; but the drive can also fill up later, and its first error may name another cause.
+21. **On Windows, not being allowed to open the new file for writing counts like a folder that we may not open.** It is read-only then, and that is so every time. A file that another program has open is different: what was held stays.
+22. **The notices that stay are shown one at a time,** without a number of how many wait. *Alternative:* all together; that wouldn't fit at 540x360 with 200 % text.
 
 ## Unverified
 

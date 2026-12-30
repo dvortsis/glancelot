@@ -599,6 +599,8 @@ QVariantMap makeFolder(const QString& parentDirectory, const QString& folderName
 
     result[QStringLiteral("success")] = true;
     result[QStringLiteral("path")] = cleanTarget;
+    // After an earlier error for the place the drive isn't believed any more, so the person is told.
+    if (journaling != Journaling::Never && copy_safety::isInUnsavedFolder(cleanParent)) result[QStringLiteral("unconfirmed")] = true;
     return result;
 }
 }

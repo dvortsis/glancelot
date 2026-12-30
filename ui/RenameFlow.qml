@@ -200,6 +200,7 @@ Item {
             newFolderField.forceActiveFocus(Qt.TabFocusReason)
             newFolderErrorLabel.Accessible.announce(newFolderFailure)
         } else if (!result.success) tellLater(folderFailure(name, result, false), result.left === true)
+        if (result.success && result.unconfirmed) tellLater(host.fillText(qsTr("The folder “%1” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."), [name]), true)
         if (folderWaiting) startFolder()
     }
 

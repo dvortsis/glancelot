@@ -187,6 +187,10 @@ Moved moveBack(const QString& from, const QString& to, bool folder, QString* err
     if (!folder && code == 0) {
         if (!confirmed()) return Moved::Unconfirmed;    // with both names, until a start that can save the first one
         hook(Point::MoveBackLinked, from);
+        // The drive may have taken long, and another program may have used the name meanwhile.
+        const Look first = look(from), second = look(to);
+        if (first.seen != Seen::Present || second.seen != Seen::Present) { *error = QStringLiteral("the file or its name can't be read any more"); return Moved::Failed; }
+        if (first.now.identity.file != 0 && second.now.identity.file != 0 && first.now.identity != second.now.identity) { *error = systemError(EEXIST); return Moved::Occupied; }
         if (::unlink(nativePath(from).constData()) == 0) return Moved::Yes;
         code = errno;       // both names stay; the next start removes the extra one
     } else {
@@ -407,7 +411,12 @@ private:
             if (name.seen == Seen::Present) {
                 if (!extraName(path, held, original.path, name)) return occupied;
                 if (syncName(original.path) == Synced::No) return {Held::Unreachable, {}, path, {}};      // the next start looks again
-                return removeName(path) ? Held{Held::ExtraRemoved, {}, path, {}, true} : occupied;
+                // The drive may have taken long, so both names are compared once more right before one goes.
+                const Look still = look(path, original.identity.volume), own = look(original.path, original.identity.volume);
+                if (!extraName(path, still, original.path, own))
+                    return still.seen == Seen::Present && own.seen == Seen::Present ? occupied : Held{Held::Unreachable, {}, path, {}};
+                if (removeName(path)) return {Held::ExtraRemoved, {}, path, {}, true};
+                return {Held::Kept, BackupState::TargetOccupied, path, QStringLiteral("%1 also has the name %2, which couldn't be removed. Glancelot tries again when it next starts.").arg(file, shown(path))};
             }
             if (!isOriginal(original, held))
                 return {Held::Kept, BackupState::IdentityMismatch, path, notTheOriginal(path)};
@@ -479,7 +488,7 @@ private:
                     if (source.seen == Seen::Unreachable) return tryLater();
                     return unknown(QStringLiteral("the original is gone, replaced or changed; an unfinished copy is still at %1").arg(shown(intent.partialPath)));
                 }
-                if (placed && syncName(intent.target) == Synced::No) return tryLater();
+                if (placed && !(syncName(intent.target) != Synced::No && stillPlaced(intent))) return tryLater();
                 if (!removePartial(intent, partial)) return tryLater();
                 if (!placed) return notStarted();
             }
@@ -498,6 +507,10 @@ private:
         return unknown(QStringLiteral("%1 is %2 and %3 is %4").arg(shown(intent.source.path),
             source.seen == Seen::Absent ? QStringLiteral("gone") : intact ? QStringLiteral("still there") : QStringLiteral("a different item"),
             shown(intent.target), target.seen == Seen::Absent ? QStringLiteral("not there") : QStringLiteral("there, but not proven complete")));
+    }
+    // Whether the partial is still a second name of the file at the target, right before it goes: the drive may have taken long.
+    bool stillPlaced(const ItemIntent& intent) const {
+        return extraName(intent.partialPath, lookIn(intent.partialPath, folder_), intent.target, lookIn(intent.target, folder_));
     }
     // Only a regular file with a temporary name beside the target, and never the original itself.
     bool removePartial(const ItemIntent& intent, const Look& partial) {
@@ -558,7 +571,7 @@ private:
             const bool placed = extraName(intent.partialPath, partial, intent.target, target);
             if (verdict.outcome != Outcome::Pending && !placed)
                 return unknown(QStringLiteral("something else changed the file before the new content was in place, which is still at %1").arg(shown(intent.partialPath)));
-            if (placed && syncName(intent.target) == Synced::No) return tryLater();
+            if (placed && !(syncName(intent.target) != Synced::No && stillPlaced(intent))) return tryLater();
             if (!removePartial(intent, partial)) return tryLater();
         }
         return verdict;
@@ -1063,13 +1076,21 @@ Status OperationJournal::restoreBackup(OperationId operation, quint32 index) {
     const bool both = name.seen == Seen::Present && extraName(h.path, h.held, original.path, name);     // it has its own name again already
     const auto keepOne = [&] {
         if (syncName(original.path) == Synced::No) return Moved::Unconfirmed;
+        const Look own = look(original.path, original.identity.volume);     // once more, because the drive may have taken long
+        if (!extraName(h.path, look(h.path, original.identity.volume), original.path, own)) {
+            if (own.seen == Seen::Present) return Moved::Occupied;
+            error = QStringLiteral("the file or its name can't be read any more");
+            return Moved::Failed;
+        }
         if (removeName(h.path)) return Moved::Yes;
         error = QStringLiteral("the file has its name again, but its other name, %1, can't be removed").arg(shown(h.path));
         return Moved::Failed;
     };
     const Moved moved = both ? keepOne() : name.seen == Seen::Present ? Moved::Occupied
         : moveBack(h.path, original.path, h.held.now.kind == TargetKind::Folder && !h.held.now.link, &error);
-    if (moved == Moved::Unconfirmed) return {Code::Unwritable, QStringLiteral("the file has its name again, but the drive reported an error when that was saved. Glancelot looks at it again when it next starts")};
+    if (moved == Moved::Unconfirmed) return {Code::Unconfirmed, QStringLiteral("the file has its name again, but the drive reported an error when that was saved. Glancelot looks at it again when it next starts")};
+    if (moved == Moved::Failed && extraName(h.path, look(h.path, original.identity.volume), original.path, look(original.path, original.identity.volume)))
+        return {Code::Unconfirmed, both ? error : QStringLiteral("the file has its name again, but its other name, %1, can't be removed").arg(shown(h.path))};
     if (moved != Moved::Yes) return {moved == Moved::Occupied ? Code::Conflict : Code::Unwritable, error};
     return h.proven ? h.record(Outcome::Pending, {})
                     : h.record(Outcome::Unknown, QStringLiteral("the file was put back, but it was changed while it was away")
@@ -1114,6 +1135,9 @@ Status OperationJournal::saveCopy(OperationId operation, quint32 index, const QS
 Status OperationJournal::trashBackup(OperationId operation, quint32 index) {
     HeldItem h = openHeld(*d->core, operation.value, index);
     if (h.status.code != Code::Ok) return h.status;
+    const TargetSnapshot& original = h.original();
+    if (extraName(h.path, h.held, original.path, look(original.path, original.identity.volume)))
+        return {Code::Conflict, QStringLiteral("the file has its own name again, and this is only its other name. Glancelot looks at it again when it next starts")};
     MutationTarget target = h.held.now;
 #ifdef Q_OS_WIN
     target.path = std::filesystem::path(QDir::toNativeSeparators(h.path).toStdWString());   // the shell takes no \\?\ prefix

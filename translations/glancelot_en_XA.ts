@@ -2052,6 +2052,10 @@
         <translation>[Thé fõldér wàsñ&apos;t çréàtéd. %1]</translation>
     </message>
     <message>
+        <source>The folder “%1” was created, but Glancelot couldn&apos;t confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[Thé fõldér “%1” wàs çréàtéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt ît îs sàvéd, béçàûsé thé drîvé répõrtéd àñ érrõr éàrlîér. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
+    </message>
+    <message>
         <source>The folder “%1” wasn&apos;t created. %2</source>
         <translation>[Thé fõldér “%1” wàsñ&apos;t çréàtéd. %2]</translation>
     </message>
@@ -3372,8 +3376,8 @@
         <translation>[Nõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk whéthér thé déstîñàtîõñ fõldér îs sàvéd. Ýõû çàñ trý àgàîñ, õr çõpý thé rést théré îñstéàd.]</translation>
     </message>
     <message>
-        <source>Not everything in this folder was moved, because the destination folder couldn&apos;t be saved to the disk. The rest is still where it was. You can copy the rest there instead. To move it there, restart Glancelot first.</source>
-        <translation>[Nõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé thé déstîñàtîõñ fõldér çõûldñ&apos;t bé sàvéd tõ thé dîsk. Thé rést îs stîll whéré ît wàs. Ýõû çàñ çõpý thé rést théré îñstéàd. Tõ mõvé ît théré, réstàrt Glàñçélõt fîrst.]</translation>
+        <source>Not everything in this folder was moved, because the destination folder couldn&apos;t be saved to the disk. The rest is still where it was. You can copy the rest there instead. To move it there, free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[Nõt évérýthîñg îñ thîs fõldér wàs mõvéd, béçàûsé thé déstîñàtîõñ fõldér çõûldñ&apos;t bé sàvéd tõ thé dîsk. Thé rést îs stîll whéré ît wàs. Ýõû çàñ çõpý thé rést théré îñstéàd. Tõ mõvé ît théré, fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
     </message>
     <message>
         <source>Not everything in this folder was moved.</source>
@@ -3416,8 +3420,8 @@
         <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk whéthér thé déstîñàtîõñ fõldér îs sàvéd. Ýõû çàñ trý àgàîñ, õr çõpý ît théré îñstéàd.]</translation>
     </message>
     <message>
-        <source>It wasn&apos;t moved, because the destination folder couldn&apos;t be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, restart Glancelot first.</source>
-        <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé thé déstîñàtîõñ fõldér çõûldñ&apos;t bé sàvéd tõ thé dîsk. Thé õrîgîñàl îs ûñçhàñgéd. Ýõû çàñ çõpý ît théré îñstéàd. Tõ mõvé ît théré, réstàrt Glàñçélõt fîrst.]</translation>
+        <source>It wasn&apos;t moved, because the destination folder couldn&apos;t be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé thé déstîñàtîõñ fõldér çõûldñ&apos;t bé sàvéd tõ thé dîsk. Thé õrîgîñàl îs ûñçhàñgéd. Ýõû çàñ çõpý ît théré îñstéàd. Tõ mõvé ît théré, fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
     </message>
     <message>
         <source>It wasn&apos;t moved, because this drive can&apos;t confirm that files are saved. You can copy it there instead.</source>
@@ -3426,6 +3430,10 @@
     <message>
         <source>It wasn&apos;t moved, because Glancelot couldn&apos;t check whether the copy was saved. You can try again, or copy it there instead.</source>
         <translation>[Ît wàsñ&apos;t mõvéd, béçàûsé Glàñçélõt çõûldñ&apos;t çhéçk whéthér thé çõpý wàs sàvéd. Ýõû çàñ trý àgàîñ, õr çõpý ît théré îñstéàd.]</translation>
+    </message>
+    <message>
+        <source>Copied, but Glancelot couldn&apos;t confirm that every file is saved, because the drive reported an error. Check the copies before you delete the originals. Free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[Çõpîéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt évérý fîlé îs sàvéd, béçàûsé thé drîvé répõrtéd àñ érrõr. Çhéçk thé çõpîés béfõré ýõû délété thé õrîgîñàls. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
     </message>
     <message>
         <source>Copied, but Glancelot couldn&apos;t confirm that every file is saved. Check the copies before you delete the originals.</source>
