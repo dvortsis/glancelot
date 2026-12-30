@@ -5,8 +5,8 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `aac42e8c`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff aac42e8c HEAD`, which also shows batch 16 until PR 125 has it |
+| Exact base | `f92bd2d7`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff f92bd2d7 HEAD`, which also shows batch 16 until PR 125 has it |
 | Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md` and `-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one. `-R3.md`: APPROVED at `23853b44` by reading |
 | New since that review | One line in `ui/TransferFlow.qml` with its test (a paste that "Stop and close" drops is named if the window stays), and the merge of PR 125, without a conflict |
 | State | See "Where this stands" |
@@ -189,7 +189,7 @@ Third round:
 
 ## Grant check
 
-`git diff --name-only aac42e8c HEAD`, without the files of batch 16:
+`git diff --name-only f92bd2d7 HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
