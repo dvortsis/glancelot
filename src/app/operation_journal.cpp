@@ -15,6 +15,7 @@
 #include <QThread>
 #include <algorithm>
 #include <atomic>
+#include <filesystem>
 #include <tuple>
 #include <utility>
 
@@ -76,18 +77,32 @@ std::unique_ptr<FileLock> Core::own(quint64 id, Status* status) const {
     return nullptr;
 }
 
-Core::Preimages Core::preimages(std::optional<quint64> only) const {
+Core::Preimages Core::preimages(std::optional<quint64> only, bool* whole) const {
     Preimages found;
-    QDirIterator it(dir, {only ? QStringLiteral("pre-%1-*.bin").arg(hex(*only)) : QStringLiteral("pre-*.bin")}, QDir::Files | QDir::Hidden);
-    while (it.hasNext()) {
-        it.next();
-        const QFileInfo info = it.fileInfo();       // the size comes with the listing; asking for each file takes seconds
-        const QString name = info.completeBaseName();
-        bool ok = false;
-        const qint64 index = name.mid(21).toUInt(&ok);          // pre-<16 hex>-<index>
-        found[name.mid(4, 16).toULongLong(nullptr, 16)].push_back({ok ? index : -1, info.size()});
+    const QString start = QStringLiteral("pre-") + (only ? hex(*only) + QLatin1Char('-') : QString());
+    std::error_code error;
+    if (hook(Point::List, dir)) error = std::make_error_code(std::errc::io_error);
+    // Not a QDirIterator, which can't say that it had to stop.
+    std::filesystem::directory_iterator it, end;
+    if (!error) it = std::filesystem::directory_iterator(QDir(dir).filesystemPath(), error);
+    while (!error && it != end) {
+        const QString file = QFileInfo(it->path()).fileName();
+        std::error_code gone;                       // between the listing and the look
+        if (file.startsWith(start) && file.endsWith(QLatin1String(".bin")) && it->is_regular_file(gone)) {
+            const auto bytes = it->file_size(gone);         // the size comes with the listing; asking for each file takes seconds
+            const QString name = file.chopped(4);
+            bool ok = false;
+            const qint64 index = name.mid(21).toUInt(&ok);          // pre-<16 hex>-<index>
+            if (!gone) found[name.mid(4, 16).toULongLong(nullptr, 16)].push_back({ok ? index : -1, qint64(bytes)});
+        }
+        it.increment(error);
     }
+    if (whole) *whole = !error;
     return found;
+}
+bool Core::openItem(const Scan& scan, qint64 index) {
+    const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), index, ByIndex{});
+    return scan.health != Health::Good || item == scan.items.end() || item->index != index || item->outcome == Outcome::Unknown || item->outcome == Outcome::OriginalDisplaced;
 }
 bool Core::cutShort(const Scan& scan, const std::vector<Preimage>& kept) {
     return std::any_of(kept.begin(), kept.end(), [&](const Preimage& p) { return !std::binary_search(scan.items.begin(), scan.items.end(), p.index, ByIndex{}); });
@@ -100,8 +115,9 @@ bool Core::mayRemove(quint64 id, const Scan& scan, Why why) const {
         if (why == Why::Prune ? !prunable(s, scan.unresolved()) : !quiet(s, scan.unresolved())) return false;
     }
     // Asked of the disk, not of the record: the end of a record can be lost, and then it doesn't mention what it kept.
-    const auto kept = preimages(id).value(id);
-    return std::all_of(kept.begin(), kept.end(), [&](const Preimage& p) {
+    bool whole = false;
+    const auto kept = preimages(id, &whole).value(id);
+    return whole && std::all_of(kept.begin(), kept.end(), [&](const Preimage& p) {
         const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), p.index, ByIndex{});
         return item != scan.items.end() && item->index == p.index && item->outcome != Outcome::Unknown;
     });
@@ -211,6 +227,9 @@ bool Core::remove(quint64 id, std::unique_ptr<FileLock> owner, Why why) {
     // Nothing goes unless everything can: a virus scanner that has the record open mustn't cost the copies it names.
     const Deletable record(operationPath(id));
     if (!record) return false;
+    bool whole = false;
+    (void)preimages(id, &whole);
+    if (!whole) return false;           // copies that aren't seen would stay without the record that names them
     if (why == Why::Discard)
         for (QDirIterator it(dir, copies, QDir::Files | QDir::Hidden); it.hasNext();) if (!Deletable(it.next())) return false;
     // Preimages first: a crash in between leaves a record without them, never a file that no record names.
@@ -296,7 +315,10 @@ std::unique_ptr<Claim> claim(const Core& core, quint64 id) {
     case Health::Future: return refuse(Code::Conflict, "a newer version wrote this record");
     default: return refuse(Code::Conflict, "no such operation");
     }
-    if (Core::cutShort(c->scan, core.preimages(id).value(id))) return refuse(Code::Corrupt, "the end of the operation's record is lost");
+    bool whole = false;
+    const auto kept = core.preimages(id, &whole).value(id);
+    if (!whole) return refuse(Code::Busy, "the journal's folder can't be read right now");
+    if (Core::cutShort(c->scan, kept)) return refuse(Code::Corrupt, "the end of the operation's record is lost");
     if (!c->log.open(core.operationPath(id), c->scan.goodBytes)) return refuse(Code::Unwritable, "the operation's record can't be written");
     c->status = okStatus();
     return c;
@@ -385,17 +407,19 @@ std::unique_ptr<Operation> OperationJournal::begin(const OperationHeader& header
     return operation;
 }
 
-std::vector<OperationSummary> OperationJournal::list(std::size_t max) const {
+std::vector<OperationSummary> OperationJournal::list(std::size_t max, Status* status) const {
     Core& core = *d->core;
-    const Core::Preimages kept = core.preimages();      // before the records: an intent comes before its preimage
+    bool whole = false;
+    const Core::Preimages kept = core.preimages({}, &whole);    // before the records: an intent comes before its preimage
     struct Row { Core::Entry entry; bool running{}; };
     std::vector<Row> all;
     for (const quint64 id : core.ids()) all.push_back({core.entry(id)});
+    give(status, whole ? okStatus() : Status{Code::Busy, QStringLiteral("the journal's folder can't be read right now")});
     const auto undecided = [](const Core::Entry& e) { return e.health != Health::Corrupt && !terminal(e.summary.state) && !e.summary.reconciled; };
     if (std::any_of(all.begin(), all.end(), [&](const Row& row) { return undecided(row.entry); })) {
         // The lock is only free for good while journal.lock is held; the record may have been finished since it was read.
         FileLock journalLock(core.dir + QStringLiteral("/journal.lock"));
-        const bool locked = core.lockJournal(journalLock, kLockTimeoutMs, nullptr);
+        const bool locked = core.lockJournal(journalLock, kLockTimeoutMs, status);
         for (Row& row : all) if (undecided(row.entry)) row.running = !locked || !core.ownerGone(row.entry.summary.id.value);
     }
     std::vector<OperationSummary> shown;
@@ -408,6 +432,8 @@ std::vector<OperationSummary> OperationJournal::list(std::size_t max) const {
         if (undecided(e) && row.running) {
             s.notStarted += s.unknown;
             s.unknown = 0;
+            s.inUse = true;
+            s.waiting = e.scan && !e.scan->waiting.isEmpty();
         } else if (e.health != Health::Corrupt && !terminal(s.state)) {
             s.state = State::Interrupted;
             if (e.scan && !s.reconciled && Core::cutShort(*e.scan, kept.value(s.id.value))) { s.damaged = true; s.unknown += std::exchange(s.notStarted, 0); }
@@ -448,9 +474,13 @@ std::shared_ptr<const Scan> Core::scanned(quint64 id) {
 }
 }
 
-struct OperationJournal::Listing { Core::Preimages preimages; };
-std::shared_ptr<const OperationJournal::Listing> OperationJournal::listing() const { return std::make_shared<const Listing>(Listing{d->core->preimages()}); }
-const Core::Preimages* detail::listed(const OperationJournal::Listing* listing) { return listing ? &listing->preimages : nullptr; }
+struct OperationJournal::Listing { Core::Preimages preimages; bool whole{}; };
+std::shared_ptr<const OperationJournal::Listing> OperationJournal::listing() const {
+    auto now = std::make_shared<Listing>();
+    now->preimages = d->core->preimages({}, &now->whole);
+    return now;
+}
+const Core::Preimages* detail::listed(const OperationJournal::Listing* listing) { return listing && listing->whole ? &listing->preimages : nullptr; }
 
 std::vector<OperationJournal::ItemRecord> OperationJournal::items(OperationId operation, quint32 first, std::size_t max, Status* status, bool openOnly) const {
     QFile file(d->core->operationPath(operation.value));
@@ -489,7 +519,7 @@ Status OperationJournal::dismiss(OperationId operation) {
     if (!owner || !core.mayRemove(operation.value, scan, Core::Why::Dismiss)) return conflict("the operation is unfinished, or it still keeps a file or its earlier content");
     return core.remove(operation.value, std::move(owner), Core::Why::Dismiss) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
-Status OperationJournal::discard(OperationId operation, DiscardConsent consent, std::vector<BackupFinding>* found, std::stop_token cancel) {
+Status OperationJournal::discard(OperationId operation, DiscardConsent consent, std::vector<BackupFinding>* found, std::stop_token cancel, std::optional<quint32> copies) {
     Core& core = *d->core;
     const quint64 id = operation.value;
     if (found) found->clear();
@@ -524,18 +554,17 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
         if (!others.empty()) return refuse(others);
         if (unsearched) return away(*unsearched);
     }
+    if (copies && *copies != held.copies) return conflict("it keeps another number of copies");
     return core.remove(id, std::move(owner), Core::Why::Discard) ? okStatus() : Status{Code::Busy, QStringLiteral("the record is in use")};
 }
 std::vector<OperationJournal::KeptCopy> OperationJournal::keptCopies(OperationId operation, std::size_t max, const Listing* listing) const {
     Core& core = *d->core;
-    auto files = listing ? listing->preimages.value(operation.value) : core.preimages(operation.value).value(operation.value);
+    const Core::Preimages* now = listed(listing);
+    auto files = now ? now->value(operation.value) : core.preimages(operation.value).value(operation.value);
     if (files.empty()) return {};
     const auto known = core.scanned(operation.value);
     const Scan& scan = *known;
-    const auto isOpen = [&scan](qint64 index) {
-        const auto item = std::lower_bound(scan.items.begin(), scan.items.end(), index, ByIndex{});
-        return scan.health != Health::Good || item == scan.items.end() || item->index != index || item->outcome == Outcome::Unknown || item->outcome == Outcome::OriginalDisplaced;
-    };
+    const auto isOpen = [&scan](qint64 index) { return Core::openItem(scan, index); };
     std::sort(files.begin(), files.end(), [](const Core::Preimage& a, const Core::Preimage& b) { return a.index < b.index; });
     std::stable_partition(files.begin(), files.end(), [&](const Core::Preimage& p) { return isOpen(p.index); });
     QFile file(core.operationPath(operation.value));
@@ -566,16 +595,21 @@ Status Operation::recordIntents(const std::vector<ItemIntent>& intents) {
     if (intents.size() > kMaxIntentBatch) return {Code::LimitExceeded, QStringLiteral("too many items in one batch")};
     QByteArray lines;
     std::vector<quint32> seen;
-    QHash<QString, quint64> volumes;
+    QHash<QString, Where> places;
+    const auto place = [&places](const QString& path) {
+        const QString folder = folderOf(path);
+        if (!places.contains(folder)) { quint64 volume{}; const bool there = folderVolume(folder, &volume) == Seen::Present; places[folder] = {there ? volume : 0, there ? mountPoint(folder) : QString(), {}}; }
+        return places.value(folder);
+    };
     for (const ItemIntent& intent : intents) {
         if (intent.index >= d->items.size() || d->items[intent.index] != Private::NoIntent
             || std::find(seen.begin(), seen.end(), intent.index) != seen.end()) return conflict("the item index is out of range or already used");
         if (const char* problem = intentProblem(intent, d->header, d->core->operationPath(d->id))) return conflict(problem);
         if (!intent.preimagePath.isEmpty() && intent.preimagePath != preimagePathFor(intent.index)) return conflict("the preimage must be in this journal");
         seen.push_back(intent.index);
-        const QString folder = folderOf(intent.target.isEmpty() ? intent.source.path : intent.target);
-        if (!volumes.contains(folder)) { quint64 volume{}; volumes[folder] = folderVolume(folder, &volume) == Seen::Present ? volume : 0; }
-        lines += intentLine(intent, volumes.value(folder));
+        Where where = place(intent.target.isEmpty() ? intent.source.path : intent.target);
+        where.sourceMount = place(intent.source.path).mount;
+        lines += intentLine(intent, where);
     }
     if (intents.empty()) return okStatus();
     const qint64 wanted = d->log.size() + lines.size() + (d->outstanding + qint64(intents.size())) * kOutcomeReserve;

@@ -34,9 +34,10 @@ Item {
     property string noticeText: ""
     property string noticeKind: "info" // "info" (nothing happened, and why), "alert" (something went wrong) or "success"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
-    property var keptTexts: []
-    readonly property string keptNotice: keptTexts.join("\n")
-    property string keptKind: "info"
+    // Several wait for their turn, the oldest first, so that none goes unread.
+    property var keptNotices: [] // [{text, kind}]
+    readonly property string keptNotice: keptNotices.length > 0 ? keptNotices[0].text : ""
+    readonly property string keptKind: keptNotices.length > 0 ? keptNotices[0].kind : "info"
     readonly property string shownNotice: noticeText.length > 0 ? noticeText : keptNotice
     readonly property string shownKind: noticeText.length > 0 ? noticeKind : keptKind
     property Item noticeFloor: null // while this is on screen, the notice is above it
@@ -161,16 +162,15 @@ Item {
         else Qt.callLater(() => { if (planId === id) confirmDialog.open() }) // after the question whether to stop has gone
     }
     function showNotice(text, kind) { noticeKind = kind || "info"; noticeText = text; noticeTimer.restart() }
-    // A second one doesn't take the place of the first, which nobody may have read: the last two are shown together.
+    // A second one doesn't take the place of the first, which nobody may have read. It is spoken now, and shown when that is closed.
     function keepNotice(text, kind) {
-        const before = keptTexts.filter(t => t !== text).slice(-1)
-        keptKind = kind === "alert" || (before.length > 0 && keptKind === "alert") ? "alert" : kind || "info"
-        keptTexts = before.concat([text])
+        if (!keptNotices.some(n => n.text === text)) keptNotices = keptNotices.concat([{ text: text, kind: kind || "info" }])
         noticeLabel.Accessible.announce(text)
     }
     function closeNotice() { // the one on screen
-        if (noticeText.length === 0) keptTexts = []
-        else { noticeText = ""; noticeTimer.stop() }
+        if (noticeText.length > 0) { noticeText = ""; noticeTimer.stop(); return }
+        keptNotices = keptNotices.slice(1)
+        if (keptNotice.length > 0) noticeLabel.Accessible.announce(keptNotice)
     }
     function focusNotice(reason) {
         if (!notice.visible || !noticeClose.visible) return false
@@ -548,9 +548,10 @@ Item {
                 text: qsTr("Close this message")
                 iconName: "close"
                 iconOnly: true
+                ignoreKeyRepeat: true // a held key closes one, not all of them
                 onClicked: flow.closeNotice()
                 Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape // it closes this, and nothing else
-                Keys.onEscapePressed: flow.closeNotice()
+                Keys.onEscapePressed: event => { if (!event.isAutoRepeat) flow.closeNotice() }
                 Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(true) }
                 Keys.onBacktabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(false) }
             }

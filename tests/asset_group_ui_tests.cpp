@@ -643,10 +643,10 @@ private slots:
         QTest::newRow("last copy without a name") << "CopyUnconfirmed: the copy could not be confirmed. The copy is x/.~gl0123abcd.tmp." << "The original wasn't found or couldn't be checked, and the copy couldn't get its own name. It's “%1/.~gl0123abcd.tmp”. Rename it to keep it." << false;
         QTest::newRow("in use, removed") << "InUse: another program is using the new copy. Source preserved." << "Another program was using the new copy, so it was removed. The original is unchanged. Try again." << true;
         QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
-        QTest::newRow("not tried after an error") << "FolderNotSaved: not moved, because the folder could not be saved to disk." << "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, restart Glancelot first." << true;
+        QTest::newRow("not tried after an error") << "FolderNotSaved: not moved, because the folder could not be saved to disk." << "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, free some space if the drive is full, then restart Glancelot." << true;
         QTest::newRow("not tried, the folder is unchecked") << "FolderNotChecked: not moved, because it could not be checked whether the folder is saved." << "It wasn't moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy it there instead." << true;
         QTest::newRow("a folder in part, no reason") << "Incomplete: not everything in this folder was transferred." << "Not everything in this folder was moved." << true;
-        QTest::newRow("a folder in part, after an error") << "Incomplete: FolderNotSaved: not everything in this folder was transferred." << "Not everything in this folder was moved, because the destination folder couldn't be saved to the disk. The rest is still where it was. You can copy the rest there instead. To move it there, restart Glancelot first." << true;
+        QTest::newRow("a folder in part, after an error") << "Incomplete: FolderNotSaved: not everything in this folder was transferred." << "Not everything in this folder was moved, because the destination folder couldn't be saved to the disk. The rest is still where it was. You can copy the rest there instead. To move it there, free some space if the drive is full, then restart Glancelot." << true;
         QTest::newRow("a folder in part, the drive can't confirm") << "Incomplete: CannotConfirm: not everything in this folder was transferred." << "Not everything in this folder was moved, because this drive can't confirm that files are saved. You can copy the rest there instead." << true;
         QTest::newRow("a folder in part, the folder is unchecked") << "Incomplete: FolderNotChecked: not everything in this folder was transferred." << "Not everything in this folder was moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy the rest there instead." << true;
         QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
@@ -801,7 +801,14 @@ private slots:
         }
         if (!closed) QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "newFolderDialog"), kWait);
         QCOMPARE(QFile::exists(made), stays || !(closed && fails));
-        if (!closed) QCOMPARE(notice.size(), 0);
+        if (closed) return;
+        if (!fails) { QCOMPARE(notice.size(), 0); return; }
+        QTRY_COMPARE_WITH_TIMEOUT(notice.size(), 1, kWait);                             // the drive reported an error for that place before
+        const QString said = notice.at(0).at(0).toString();
+        QCOMPARE(said, QString("The folder “Trip” was created, but Glancelot couldn't confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot."));
+        QTRY_VERIFY_WITH_TIMEOUT(item(h, "deleteNoticeClose")->isVisible(), kWait);     // it stays until it is closed
+        QCOMPARE(item(h, "deleteNotice")->property("text").toString(), said);
+        QVERIFY(!h.object("deleteNoticeTimer")->property("running").toBool());
     }
     // A second one waits for the first, whose dialog has closed, and is then made once. If the first fails, that is said when no dialog covers it.
     void aSecondNewFolderWaitsForTheFirst_data() {
@@ -858,8 +865,11 @@ private slots:
         QCOMPARE(notice.size(), 0);
         gate->go.release();
         QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "newFolderDialog"), kWait);
-        QTRY_COMPARE_WITH_TIMEOUT(notice.size(), fails ? 1 : 0, kWait);
-        if (fails) QVERIFY2(notice.at(0).at(0).toString().startsWith("The folder “First” wasn't created."), qPrintable(notice.at(0).at(0).toString()));
+        QTRY_COMPARE_WITH_TIMEOUT(notice.size(), fails ? 2 : 0, kWait);
+        QStringList said;
+        for (const auto& one : std::as_const(notice)) said << one.at(0).toString();
+        QCOMPARE(said.filter("The folder “First” wasn't created.").size(), fails ? 1 : 0);
+        QCOMPARE(said.filter("The folder “Second” was created, but").size(), fails ? 1 : 0);  // after that error nobody believes the drive
         QCOMPARE(gate->asked.load(), 2);
         QCOMPARE(QDir(scene.media.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name), fails ? QStringList{"Second"} : (QStringList{"First", "Second"}));
     }
