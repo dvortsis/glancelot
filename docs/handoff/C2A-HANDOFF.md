@@ -7,7 +7,7 @@ Marks by key and pointer on the canvas and in the grid, keyboard advance, next u
 | Branch | `claude/c2a`, draft PR 134, stacked on `claude/c1b` (PR 131) |
 | Exact base | `claude/c1b` at `9c1f896e9fd89b95e15bda7f93a6bf813fa239c2`, with `claude/rating-badge` at `f1e1e65637ca9f8addc8b5d1b8c80cf40d1b8abd` merged in as `e83b4c77`, and later at `be484383` as `7c64aae4` |
 | To see only this part | `git diff e83b4c77 HEAD` |
-| State | Built and tested on Linux, see "Runs" (December 30, 2026). Never built on Windows. Waits for C1B's next version. Not ready for review |
+| State | Work in progress, paused on December 30, 2026. Built and tested on Linux up to 083b9af0, see "Runs"; the commits after it were never built. Never built on Windows. Waits for C1B's next version. Not ready for review |
 
 `claude/dialog-frame` is contained. `lead/integrate-16` itself isn't an ancestor; what it has beyond that is documents, evidence and CI, so it wasn't merged.
 
@@ -133,6 +133,20 @@ Patch B, on `culling_ui`:
 
 Patch C, on both: `aKeyOnTheCanvasMarksThePhoto` when the bar ignores the keys, `aMarkShowsAtOnceAndIsWritten` when a mark shows only once it is written, and the details list in `rating_badge_ui` when it has no badge. Other tests fail with them.
 
+## Runs
+
+All on Linux, offscreen, with the software renderer, on the commit named, with the CMake lines above added.
+
+| Commit | What | Result |
+| --- | --- | --- |
+| 94cf28f3 | the new programs | `culling_controller` and `command_routing` pass; `culling_ui` red in `theSettingIsInBrowsing` |
+| 0b9f9b50 | the same, with an earlier version of C1B's changes | all pass but `theReferenceWindowHasTheNewKey` |
+| 4860a81c | neighbours: file watching, recovery, folder tree, `sidecar_write`, `window_slots`, `late_baseline`, `meta_roles_ui` and the budget test `fs_watch_budget` | pass; red: `rating_badge_ui` (2 tests), `meta_roles` (2 tests) |
+| 083b9af0 | the new programs and the user interface neighbours | `culling_controller`, `culling_ui`, `command_routing`, `translation_coverage_ui`, `monitor_output`, `layout_presets_ui`, `command_handlers_ui`, `reference_pin`, `b1_followup_ui`, `open_filter_ui`, `command_list_ui`, `dialog_frame_ui`, `failed_open_ui`, `folder_grid`, `input_ui`, `meta_roles` pass; red: one test each in `shortcuts_help`, `perf_enum_ui`, `rating_badge_ui` |
+| ebc61dd9 | patch A | `whatAdvances`, `theSettingIsKept`, `aLabelTogglesForAll` and `aFailedMarkIsTakenBack` fail as wanted. `quickKeysMarkThePhotoThatWasShown` stayed green and was strengthened after that. Then the program ran into its time limit, so the rest of the patch says nothing yet |
+
+Missing, because work was paused on December 30, 2026 before they had their turn: the three red neighbours at the current head with their fixes, the new note in the shortcut sheet with its test, patch A again (with short deadlines), patch B, patch C, the branch together with C1B's current version, and the full offscreen suite.
+
 ## Red tests on the way, with their lesson
 
 - `theSettingIsInBrowsing`: Settings gives its focus to the list of sections a moment after it opens, so the test's Space went there. Wait for a dialog's own first focus before giving it to something else.
@@ -168,9 +182,11 @@ C1B's next version says for stars, flag and label one by one whether the photo's
 
 ## Next steps
 
-1. Lead: the CMake lines above.
-2. The Linux runs: the two new programs, then the neighbours and one full offscreen run, then the three patches.
-3. Fix what they show, look at screenshots of the bar and the tiles, mark the pull request ready, fresh review.
+1. Run `culling_controller`, `culling_ui`, `rating_badge_ui`, `perf_enum_ui`, `shortcuts_help` and `translation_coverage_ui` at the head. The fixes for the three red neighbours were never run.
+2. Run patches A, B and C. Look at each row that stays green.
+3. When C1B is approved: merge it, apply the prepared change (see "When C1B's changes come in"), and run the same list with `sidecar_write`.
+4. Lead: the CMake lines above, then the full offscreen suite and the first Windows build.
+5. Mark the pull request ready, fresh review.
 
 ## Open questions for the lead
 
