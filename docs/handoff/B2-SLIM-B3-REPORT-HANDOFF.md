@@ -5,8 +5,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `9bf95b98`, the tip of PR 128, merged in |
-| To see only this part | `git diff 9bf95b98 HEAD` |
+| Exact base | `04e73a8a`, the tip of PR 128, merged in |
+| To see only this part | `git diff 04e73a8a HEAD` |
 | Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`. "Second round" below answers it |
 | New since that review | `5b3a688b`, and the merges of PR 128 `2dd9fa52` and `682d52c9`. The first of them had one conflict, in the contract: both sides are kept |
 | State | See "Where this stands" |
@@ -111,7 +111,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 ## Grant check
 
-`git diff --name-only 9bf95b98 HEAD`:
+`git diff --name-only 04e73a8a HEAD`:
 
 ```
 CMakeLists.txt
