@@ -91,6 +91,34 @@ private slots:
         QVERIFY(answer.isFinished() && !answer.result());
         QCOMPARE(desk->calls(), QStringList());
     }
+    void aRefusalIsTheNewestNews() {
+        ViewerController viewer;
+        QVERIFY(viewer.revealInFileManager("held bad"));
+        QVERIFY(running("held bad"));
+        QVERIFY(!viewer.revealInFileManager()); // nothing is open
+        desk->gate.release();
+        QVERIFY(settled());
+        QCOMPARE(viewer.status(), QString("No photo or folder is open to reveal."));
+    }
+    // Explorer takes no path of 260 characters or more; Linux has no such limit.
+    void theMessageSaysThatAPathIsTooLong_data() {
+        QTest::addColumn<int>("length");
+        QTest::newRow("259") << 259;
+        QTest::newRow("260") << 260;
+    }
+    void theMessageSaysThatAPathIsTooLong() {
+        QFETCH(int, length);
+        QString path = QDir::tempPath() + "/bad ";
+        path += QString(length - path.size(), 'x');
+        ViewerController viewer;
+        QVERIFY(viewer.revealInFileManager(path));
+#ifdef Q_OS_WIN
+        const QString said = length < 260 ? failed : QStringLiteral("The path is too long for the file manager. Shorten the name of a folder above it, then try again.");
+#else
+        const QString said = failed;
+#endif
+        QTRY_COMPARE_WITH_TIMEOUT(viewer.status(), said, 10000);
+    }
     void aLateFailureIsNoNews_data() {
         QTest::addColumn<QString>("then");
         for (const char* then : {"photo", "folder", "request"}) QTest::newRow(then) << QString(then);

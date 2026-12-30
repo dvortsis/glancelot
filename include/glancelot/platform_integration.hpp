@@ -9,8 +9,9 @@ namespace glancelot {
 class PlatformIntegration {
 public:
     // Shows `path` in the system's file manager: a folder is opened; a file is selected in its folder (Linux: the folder is
-    // opened). Nothing else is ever opened or started: a folder that stands for something else, such as a link, is selected in
-    // the folder above it.
+    // opened). A file is never opened or started, and nothing but the item that was asked for is shown. Windows: a folder that the
+    // shell calls a link or something else than a plain folder is selected in the folder above it, and an item that the shell
+    // takes for another one is refused. From about 260 characters on the shell takes no path. Linux: a link to a folder is opened.
     // Returns at once and doesn't touch the disk: a worker of its own does the rest, and the answer is false if the item is gone
     // or the system refuses. A path with a name that Windows can mix up is refused at once. A newer request takes the place of
     // one that still waits, whose future is then cancelled. A request that hangs, on a drive that is away, holds the next one up

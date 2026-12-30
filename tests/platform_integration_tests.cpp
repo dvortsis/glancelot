@@ -1,5 +1,6 @@
 #ifdef _WIN32
 #include "platform_fixture_capture.hpp"
+#include "system_path_test_support.hpp"
 #endif
 #include "glancelot/platform_integration.hpp"
 #include <QTest>
@@ -72,6 +73,25 @@ class PlatformIntegrationTests : public QObject {
         QVERIFY2(capture.children.first().endsWith("\\"+name,Qt::CaseInsensitive),qPrintable(capture.children.first()));
         verifyOnlyTheShell();
     }
+    static bool giveClass(const QString& folder,const QString& id) {
+        QFile settings(folder+"/desktop.ini");const QByteArray text="[.ShellClassInfo]\r\nCLSID="+id.toLatin1()+"\r\n";
+        return settings.open(QIODevice::WriteOnly)&&settings.write(text)==text.size()
+            &&SetFileAttributesW(QDir::toNativeSeparators(folder).toStdWString().c_str(),FILE_ATTRIBUTE_SYSTEM); // or Windows ignores the file
+    }
+    // Nothing was asked for, which is right only if the shell has no path for the item or takes it for another one.
+    void verifyRefused(const QString& item) {
+        QCOMPARE(platform_fixture::state().execute.calls,0);QCOMPARE(platform_fixture::state().shell.calls,0);
+        QVERIFY(platform_fixture::state().launches.isEmpty());
+        const QString path=shellPath(item);QVERIFY2(path.isEmpty()||!sameItem(path,item),qPrintable(path));
+    }
+    static QString shellPath(const QString& item) {
+        const HRESULT com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+        PIDLIST_ABSOLUTE list=nullptr;PWSTR text=nullptr;QString path;
+        if(SUCCEEDED(SHParseDisplayName(QDir::toNativeSeparators(item).toStdWString().c_str(),nullptr,&list,0,nullptr))&&list
+           &&SUCCEEDED(SHGetNameFromIDList(list,SIGDN_FILESYSPATH,&text))){path=QString::fromWCharArray(text);CoTaskMemFree(text);}
+        ILFree(list);if(SUCCEEDED(com))CoUninitialize();
+        return path;
+    }
     // No program is started, and the shell is asked on a thread of its own with a COM apartment of its own.
     void verifyOnlyTheShell() {
         const auto& capture=platform_fixture::state();
@@ -141,6 +161,7 @@ private slots:
         QTest::newRow("program")<<"tool.exe";
         QTest::newRow("archive")<<"photos.zip";
         QTest::newRow("folder with a class")<<"photos.{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+        QTest::newRow("folder with a class in a file")<<"styled";
         QTest::newRow("folder with a class, slash at the end")<<"photos.{20D04FE0-3AEA-1069-A2D8-08002B30309D}/";
     }
     void nothingIsFollowedOrStarted() {
@@ -149,8 +170,47 @@ private slots:
         const QString item=root.filePath(name);
         if(name.startsWith("to "))QVERIFY(QFile::link(name.contains("folder")?directory:photo,item));
         else if(name.contains('{'))QVERIFY(QDir().mkdir(item));
+        else if(name=="styled")QVERIFY(QDir().mkdir(item)&&giveClass(item,"{20D04FE0-3AEA-1069-A2D8-08002B30309D}"));
         else QVERIFY(makeFile(item));
-        QCOMPARE(reveal(item),shown);verifySelected(name.endsWith('/')?name.chopped(1):name);
+        const auto answer=reveal(item);
+        const QString asked=name.endsWith('/')?item.chopped(1):item;
+        if(answer==notShown)verifyRefused(asked);
+        else {QCOMPARE(answer,shown);verifySelected(QFileInfo(asked).fileName());}
+    }
+    // A folder above the item can stand for something else. The item itself is shown, or nothing.
+    void onlyTheItemThatWasAskedFor_data() {
+        QTest::addColumn<bool>("byFile");QTest::addColumn<bool>("folder");
+        QTest::newRow("folder, class in the name above")<<false<<true;QTest::newRow("file, class in the name above")<<false<<false;
+        QTest::newRow("folder, class in a file above")<<true<<true;QTest::newRow("file, class in a file above")<<true<<false;
+    }
+    void onlyTheItemThatWasAskedFor() {
+        QFETCH(bool,byFile);QFETCH(bool,folder);
+        const QString id="{59031a47-3f72-44a7-89c5-5595fe6b30ee}";
+        QTemporaryDir root(sandbox.filePath("above-XXXXXX"));QVERIFY(root.isValid());
+        const QString above=root.filePath(byFile?QString("photos"):"photos."+id),item=above+(folder?"/Downloads":"/a.png");
+        QVERIFY(QDir().mkdir(above));
+        if(byFile)QVERIFY(giveClass(above,id));
+        QVERIFY(folder?QDir().mkdir(item):makeFile(item));
+        const auto answer=reveal(item);const auto& capture=platform_fixture::state();
+        const QString seen=capture.execute.calls?capture.execute.folder:capture.shell.children.value(0);
+        if(answer==notShown){verifyRefused(item);return;}
+        QCOMPARE(answer,shown);QCOMPARE(capture.execute.calls+capture.shell.calls,1);
+        QVERIFY2(sameItem(seen,item),qPrintable(seen));
+        if(!folder)QCOMPARE(capture.execute.calls,0);
+        verifyOnlyTheShell();
+    }
+    // A path that only the \\?\ form reaches: the item is shown, or the answer is no.
+    void aVeryLongPath_data() {QTest::addColumn<bool>("file");QTest::newRow("folder")<<false;QTest::newRow("file")<<true;}
+    void aVeryLongPath() {
+        QFETCH(bool,file);
+        pathtest::Folder root;QVERIFY(root.valid());
+        const QString folder=root.path(QString(150,'x'))+'/'+QString(150,'y'),item=file?folder+"/a.png":folder;
+        QVERIFY(pathtest::makeFolder(root.path(QString(150,'x')))&&pathtest::makeFolder(folder));
+        if(file)QVERIFY(pathtest::write(item,"generated"));
+        const auto answer=reveal(item);const auto& capture=platform_fixture::state();
+        QVERIFY(answer.has_value());QVERIFY(capture.launches.isEmpty());
+        QCOMPARE(capture.execute.calls,*answer&&!file?1:0);QCOMPARE(capture.shell.calls,*answer&&file?1:0);
+        if(*answer)QVERIFY((file?capture.shell.children.value(0):capture.execute.folder).endsWith(QDir::toNativeSeparators(item).right(150)));
     }
     // DiagnosticsFolder's way, on a worker of its own: the apartment that is there stays, and none is left behind.
     void theCallersApartmentIsKept() {
@@ -371,6 +431,8 @@ private slots:
         row("leading dash", "-select", "-select");
         row("quotes", "say \"hi\", it's", "say%20%22hi%22,%20it's");
         row("other letters", "\u5199\u771f \u00e9t\u00e9", "%E5%86%99%E7%9C%9F%20%C3%A9t%C3%A9");
+        row("backslash", "a\\b", "a%5Cb");
+        row("control characters", "tab\t, bell\a", "tab%09,%20bell%07");
         row("lnk", "trip.lnk", "trip.lnk");
         row("exe", "trip.exe", "trip.exe");
     }
@@ -394,6 +456,13 @@ private slots:
         QVERIFY(!glancelot::PlatformIntegration::revealInFileManagerAndWait(root.filePath("missing")));
         QVERIFY(!glancelot::PlatformIntegration::revealInFileManagerAndWait({}));
         QVERIFY(!QFileInfo::exists(capturePath));
+    }
+    void aVeryLongPath() {
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const QString inside = QString(200, 'x') + '/' + QString(200, 'y');
+        QVERIFY(QDir(root.path()).mkpath(inside));
+        QCOMPARE(reveal(root.filePath(inside)), shown);
+        verifyLaunch("xdg-open", {"file://" + root.filePath(inside)}, QDir::currentPath());
     }
     void twoSlashesAtTheStartAreNoComputer() {
         QTemporaryDir root; QVERIFY(root.isValid());

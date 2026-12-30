@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -42,7 +43,30 @@ struct FreeIdList {
 };
 using IdList = std::unique_ptr<ITEMIDLIST_ABSOLUTE, FreeIdList>;
 
-// The shell gets the item itself (its ID list) and never a text that it or a program would have to take apart.
+// Whether the shell means the item at `item`. A folder on the way can stand for something else, and then it means another one.
+bool isItem(PCIDLIST_ABSOLUTE list, const std::filesystem::path& item) {
+    PWSTR text = nullptr;
+    if (FAILED(SHGetNameFromIDList(list, SIGDN_FILESYSPATH, &text)) || !text) return false;
+    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> owner(text, &CoTaskMemFree);
+    if (CompareStringOrdinal(text, -1, item.c_str(), -1, TRUE) == CSTR_EQUAL) return true;
+    std::error_code error; // another spelling of the same one, such as a short name
+    return std::filesystem::equivalent(detail::systemPath(std::filesystem::path(text)), detail::systemPath(item), error) && !error;
+}
+
+// A folder can carry the class of something else, in its name or in its desktop.ini, and Explorer then shows that instead.
+bool hasClass(const std::filesystem::path& folder, DWORD attributes) {
+    if (folder.filename().native().find(L".{") != std::wstring::npos) return true;
+    if (!(attributes & (FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY))) return false; // Windows doesn't read the file then
+    const std::filesystem::path settings = folder / L"desktop.ini";
+    for (const wchar_t* key : {L"CLSID", L"CLSID2"}) {
+        wchar_t value[64]{};
+        if (GetPrivateProfileStringW(L".ShellClassInfo", key, L"", value, DWORD(std::size(value)), settings.c_str())) return true;
+    }
+    return false;
+}
+
+// Opens only the item that was asked for. The shell gets the item itself (its ID list) and never a text that it or a program would
+// have to take apart.
 bool reveal(const QString& path) {
     std::filesystem::path item(QDir::toNativeSeparators(path).toStdWString());
     if (!item.has_filename()) item = item.parent_path(); // without a separator at the end; a drive stays as it is
@@ -58,9 +82,10 @@ bool reveal(const QString& path) {
     SFGAOF kind = 0;
     if (FAILED(SHParseDisplayName(item.c_str(), nullptr, &parsed, asked, &kind)) || !parsed) return false;
     const IdList list(parsed);
+    if (!isItem(list.get(), item)) return false;
 
-    // A plain folder both on the disk and for the shell: no link, no archive, and no "name.{class}", which stands for something else.
-    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) && (kind & asked) == plain && item.filename().native().find(L".{") == std::wstring::npos) {
+    // A plain folder both on the disk and for the shell: no link, no archive, and nothing that stands for something else.
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) && (kind & asked) == plain && !hasClass(item, attributes)) {
         SHELLEXECUTEINFOW info{};
         info.cbSize = sizeof(info);
         // With the class, the verb is always the one for folders, whatever the item has become meanwhile. NOASYNC: this thread ends soon.
