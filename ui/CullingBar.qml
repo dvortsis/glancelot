@@ -193,7 +193,7 @@ Item {
                     objectName: "cullingProgress"
                     visible: bar.culling.progressKnown && implicitWidth <= bar.room - 2 * bar.target - 2 * parent.spacing
                     height: bar.target
-                    leftPadding: Theme.gapXs; rightPadding: Theme.gapXs // in line with the marks above it in a narrow window
+                    leftPadding: Theme.textScale > 1 ? Theme.gapXs : 0 // in line with the marks above it when the bar has several rows
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     readonly property string reviewed: bar.culling.reviewed.toLocaleString(Qt.locale(), "f", 0)

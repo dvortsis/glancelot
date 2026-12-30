@@ -338,7 +338,9 @@ private slots:
             for (const QRectF& other : taken) QVERIFY2(!other.adjusted(0.5, 0.5, -0.5, -0.5).intersects(where), name);
             taken << where;
         }
-        if (size == kLarge) QCOMPARE(taken.back().y(), taken.front().y()); // one row where there is room
+        if (text == 1.0) QCOMPARE(taken.back().y(), taken.front().y()); // one row where there is room
+        auto* toast = part("statusToast");
+        QVERIFY(!toast->isVisible() || place(toast).top() >= place(part("topBar")).bottom()); // no room, no note
         QVERIFY(allWritten(media));
     }
     // The shown mark goes back, and the notice names the photo.

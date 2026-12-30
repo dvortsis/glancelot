@@ -2470,8 +2470,8 @@ ApplicationWindow {
         readonly property bool defaultHint: viewer.status === "Open a photo to begin."
         // The canvas already says this, and keeps saying it when the bars hide.
         readonly property bool onCanvas: (app.openFailed && viewer.status === app.failureStatus) || (app.changedUnread && viewer.status === app.changedStatus)
-        // C2A: what a key did, or a notice above the bar, has this place meanwhile.
-        readonly property bool stepsAside: canvas.rendererError.length === 0 && !cullingBar.detached && (cullingBar.saying || (cullingBar.shown && deleteFlow.noticeText.length > 0))
+        // C2A: what a key did, or a notice above the bar, has this place meanwhile. Above a high bar in a low window there is none.
+        readonly property bool stepsAside: canvas.rendererError.length === 0 && !cullingBar.detached && (cullingBar.saying || (cullingBar.shown && (deleteFlow.noticeText.length > 0 || y < area.y)))
         visible: !stepsAside && ((app.combinedMode && app.paneAvailable("preview") && canvas.rendererError.length > 0) || !app.gridMode && !app.combinedMode && (viewer.loading || canvas.rendererError.length > 0
                  || (viewer.status.length > 0 && app.hudVisible && !onCanvas && !(emptyState.visible && defaultHint))))
         Label {
