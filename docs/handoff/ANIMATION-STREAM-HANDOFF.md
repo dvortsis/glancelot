@@ -100,7 +100,7 @@ The log of that run doesn't have the counts. At `c081427a`, before the three new
 
 #### One thing broken at a time
 
-Linux, the same code. One build holds all the changes, and a variable switches on one of them. Each line is a run of its own, of only the test function or row that it names. The runs were made at `c081427a`, those marked with * at `5145a38c`, and those marked with ** at `5e833b94`. Both add only tests, the second also a call for one. With nothing broken, the same build passes `errorWhileCounting`, `movedFileIsReadOnce` and the tests marked with * and **.
+Linux, the same code. One build holds all the changes, and a variable switches on one of them. Each line is a run of its own, of only the test function or row that it names. The runs were made at `c081427a`, those marked with * at `5145a38c`, and those marked with ** at `5e833b94`. Both add only tests, the second also a call for one. With nothing broken, the same build passes `errorWhileCounting`, `movedFileIsReadOnce` and the tests marked with *.
 
 | Broken | Test that fails | Result |
 | --- | --- | --- |
