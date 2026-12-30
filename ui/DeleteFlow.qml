@@ -35,7 +35,7 @@ Item {
     property string noticeKind: "info" // "info" (nothing happened, and why), "alert" (something went wrong) or "success"
     // A text that asks for something stays until it is closed. It gives way to a short one, and is there again afterwards.
     // Several wait for their turn, the oldest first, so that none goes unread.
-    property var keptNotices: [] // [{text, kind}]
+    property var keptNotices: [] // [{text, kind}], and {group, names} for one that others of its kind join
     readonly property string keptNotice: keptNotices.length > 0 ? keptNotices[0].text : ""
     readonly property string keptKind: keptNotices.length > 0 ? keptNotices[0].kind : "info"
     readonly property string shownNotice: noticeText.length > 0 ? noticeText : keptNotice
@@ -148,6 +148,15 @@ Item {
     // A second one doesn't take the place of the first, which nobody may have read. It is spoken now, and shown when that is closed.
     function keepNotice(text, kind) {
         if (!keptNotices.some(n => n.text === text)) keptNotices = keptNotices.concat([{ text: text, kind: kind || "info" }])
+        noticeLabel.Accessible.announce(text)
+    }
+    // One of several that differ only in a name, such as ten new folders. The next one joins the first, so that nobody closes ten of them.
+    // `group`: { id, name, say(names) }, where say() puts all of them into one text. What is spoken is only the new one.
+    function joinNotice(text, kind, group) {
+        const at = keptNotices.findIndex(n => n.group === group.id)
+        const names = (at < 0 ? [] : keptNotices[at].names).concat([group.name])
+        const one = { text: at < 0 ? text : group.say(names), kind: kind, group: group.id, names: names }
+        keptNotices = at < 0 ? keptNotices.concat([one]) : keptNotices.map((n, i) => i === at ? one : n)
         noticeLabel.Accessible.announce(text)
     }
     function closeNotice() { // the one on screen
@@ -550,6 +559,8 @@ Item {
                 onClicked: flow.closeNotice()
                 Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape // it closes this, and nothing else
                 Keys.onEscapePressed: event => { if (!event.isAutoRepeat) flow.closeNotice() }
+                Keys.onSpacePressed: event => event.accepted = event.isAutoRepeat // a held Space may come as many presses and releases
+                Keys.onReleased: event => event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat
                 Keys.onTabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(true) }
                 Keys.onBacktabPressed: event => { event.accepted = flow.ownTabOrder; if (event.accepted) flow.noticeLeft(false) }
             }

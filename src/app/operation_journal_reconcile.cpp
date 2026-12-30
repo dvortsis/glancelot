@@ -183,19 +183,22 @@ Moved moveBack(const QString& from, const QString& to, bool folder, QString* err
     *error = systemError(code);
     return code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS ? Moved::Occupied : Moved::Failed;
 #else
-    int code = folder ? 0 : addName(from, to);
-    if (!folder && code == 0) {
+    // Folders have one name only, and two names of a file can't be told from two files where files have no number.
+    const bool oneName = folder || look(from).now.identity.file == 0;
+    int code = oneName ? 0 : addName(from, to);
+    if (!oneName && code == 0) {
         if (!confirmed()) return Moved::Unconfirmed;    // with both names, until a start that can save the first one
         hook(Point::MoveBackLinked, from);
         // The drive may have taken long, and another program may have used the name meanwhile.
         const Look first = look(from), second = look(to);
         if (first.seen != Seen::Present || second.seen != Seen::Present) { *error = QStringLiteral("the file or its name can't be read any more"); return Moved::Failed; }
-        if (first.now.identity.file != 0 && second.now.identity.file != 0 && first.now.identity != second.now.identity) { *error = systemError(EEXIST); return Moved::Occupied; }
+        if (first.now.identity.file == 0 || second.now.identity.file == 0) { *error = QStringLiteral("it couldn't be checked whether both names are one file"); return Moved::Failed; }
+        if (first.now.identity != second.now.identity) { *error = systemError(EEXIST); return Moved::Occupied; }
         if (::unlink(nativePath(from).constData()) == 0) return Moved::Yes;
         code = errno;       // both names stay; the next start removes the extra one
     } else {
-        // Folders can't be hard-linked, and neither can files on some volumes.
-        if (folder || code == EPERM || code == EOPNOTSUPP || code == ENOSYS) code = renameNoReplace(from, to);
+        // Some volumes have no second names.
+        if (oneName || code == EPERM || code == EOPNOTSUPP || code == ENOSYS) code = renameNoReplace(from, to);
     }
     if (code == 0) return confirmed() ? Moved::Yes : Moved::Unconfirmed;
     *error = systemError(code);
@@ -408,6 +411,7 @@ private:
             if (name.seen == Seen::Unreachable) return {Held::Unreachable, {}, path, {}};
             const QString file = QFileInfo(original.path).fileName();
             const Held occupied{Held::Kept, BackupState::TargetOccupied, path, stillThere(intent, original, path)};
+            const Held alsoHas{Held::Kept, BackupState::TargetOccupied, path, QStringLiteral("%1 also has the name %2, which couldn't be removed. Glancelot tries again when it next starts.").arg(file, shown(path))};
             if (name.seen == Seen::Present) {
                 if (!extraName(path, held, original.path, name)) return occupied;
                 if (syncName(original.path) == Synced::No) return {Held::Unreachable, {}, path, {}};      // the next start looks again
@@ -416,7 +420,7 @@ private:
                 if (!extraName(path, still, original.path, own))
                     return still.seen == Seen::Present && own.seen == Seen::Present ? occupied : Held{Held::Unreachable, {}, path, {}};
                 if (removeName(path)) return {Held::ExtraRemoved, {}, path, {}, true};
-                return {Held::Kept, BackupState::TargetOccupied, path, QStringLiteral("%1 also has the name %2, which couldn't be removed. Glancelot tries again when it next starts.").arg(file, shown(path))};
+                return alsoHas;
             }
             if (!isOriginal(original, held))
                 return {Held::Kept, BackupState::IdentityMismatch, path, notTheOriginal(path)};
@@ -433,6 +437,9 @@ private:
             if (moved == Moved::Yes) return {Held::Restored, BackupState::Restored, path, QStringLiteral("%1 was put back after an interrupted replace.").arg(file), true};
             if (moved == Moved::Unconfirmed) return {Held::Unreachable, {}, path, {}};     // the next start looks again
             if (moved == Moved::Occupied) return {occupied.what, occupied.state, path, occupied.message, true};
+            // It has its own name again, and only the other one couldn't go.
+            if (!before && extraName(path, look(path, original.identity.volume), original.path, look(original.path, original.identity.volume)))
+                return {alsoHas.what, alsoHas.state, path, alsoHas.message, true};
             return {Held::Kept, BackupState::RestoreFailed, path, QStringLiteral("%1 could not be put back (%2). It is kept as %3.").arg(file, error, shown(path))};
         }
         return {};
@@ -1067,11 +1074,17 @@ Status OperationJournal::saveCopy(OperationId operation, quint32 index, const QS
     }
     if (!syncFile(to)) return drop(Code::Unwritable, QStringLiteral("the copy can't be synced to the disk"));
     to.close();
+    const FileIdentity copy = look(to.fileName()).now.identity;
     QString error;
     Synced saved{};
     const Moved moved = moveBack(to.fileName(), path, false, &error, [&saved](const QString& name) { return saved = syncName(name); });
-    if (moved == Moved::Unconfirmed) to.remove();       // only the temporary name, where the copy has both
-    else if (moved != Moved::Yes)
+    if (moved == Moved::Unconfirmed) {
+        // The drive may have taken long, and another program may have used the name meanwhile.
+        const Look own = look(path);
+        if (own.seen != Seen::Present || own.now.identity.file == 0 || copy.file == 0) return drop(Code::Unwritable, QStringLiteral("the drive reported an error, and the copy couldn't be checked"));
+        if (own.now.identity != copy) return drop(Code::Conflict, QStringLiteral("the name is taken"));
+        to.remove();                                    // only the temporary name, where the copy has both
+    } else if (moved != Moved::Yes)
         return drop(moved == Moved::Occupied ? Code::Conflict : Code::Unwritable, moved == Moved::Occupied ? QStringLiteral("the name is taken") : error);
     const Scan scan = scanFile(core.operationPath(operation.value));
     const auto item = std::find_if(scan.items.begin(), scan.items.end(), [index](const ItemState& i) { return i.index == index; });
@@ -1088,7 +1101,9 @@ Status OperationJournal::trashBackup(OperationId operation, quint32 index) {
     HeldItem h = openHeld(*d->core, operation.value, index);
     if (h.status.code != Code::Ok) return h.status;
     const TargetSnapshot& original = h.original();
-    if (extraName(h.path, h.held, original.path, look(original.path, original.identity.volume)))
+    const Look name = look(original.path, original.identity.volume);
+    if (name.seen == Seen::Unreachable) return {Code::Unwritable, QStringLiteral("the folder can't be read right now")};
+    if (extraName(h.path, h.held, original.path, name))
         return {Code::Conflict, QStringLiteral("the file has its own name again, and this is only its other name. Glancelot looks at it again when it next starts")};
     MutationTarget target = h.held.now;
 #ifdef Q_OS_WIN

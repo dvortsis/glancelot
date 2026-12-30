@@ -2052,6 +2052,10 @@
         <translation>[Thé fõldér wàsñ&apos;t çréàtéd. %1]</translation>
     </message>
     <message>
+        <source>%1 new folders may not be saved yet: %2. The drive reported an error earlier. Free some space if the drive is full, then restart Glancelot.</source>
+        <translation>[%1 ñéw fõldérs màý ñõt bé sàvéd ýét: %2. Thé drîvé répõrtéd àñ érrõr éàrlîér. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
+    </message>
+    <message>
         <source>The folder “%1” was created, but Glancelot couldn&apos;t confirm that it is saved, because the drive reported an error earlier. Free some space if the drive is full, then restart Glancelot.</source>
         <translation>[Thé fõldér “%1” wàs çréàtéd, bût Glàñçélõt çõûldñ&apos;t çõñfîrm thàt ît îs sàvéd, béçàûsé thé drîvé répõrtéd àñ érrõr éàrlîér. Fréé sõmé spàçé îf thé drîvé îs fûll, théñ réstàrt Glàñçélõt.]</translation>
     </message>
@@ -2130,6 +2134,10 @@
     <message>
         <source>Keeps its name</source>
         <translation>[Kééps îts ñàmé]</translation>
+    </message>
+    <message>
+        <source>and %L1 more</source>
+        <translation>[àñd %L1 mõré]</translation>
     </message>
 </context>
 <context>

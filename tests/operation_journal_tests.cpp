@@ -379,6 +379,8 @@ private slots:
     void stillHeldIsBounded();
     void keptCopyCanBeSaved();
     void aSavedCopyThatIsNotConfirmedSaysSo();
+    void aSavedCopyWhoseNameIsTakenIsNoSuccess_data();
+    void aSavedCopyWhoseNameIsTakenIsNoSuccess();
     void aSavedCopyInUseSaysSo();
     void aFilePutBackIsSettledOnceItIsSaved();
     void afterAnErrorItsFolderWaits_data();
@@ -387,7 +389,10 @@ private slots:
     void aNameThatIsTakenWhileTheDriveSavesItStays();
     void anUnfinishedCopyStaysWhenItsNameIsTaken_data();
     void anUnfinishedCopyStaysWhenItsNameIsTaken();
+    void aSecondNameThatCannotBeRemovedIsNoOlderCopy_data();
     void aSecondNameThatCannotBeRemovedIsNoOlderCopy();
+    void bothNamesStayWithoutProof_data();
+    void bothNamesStayWithoutProof();
     void afterAnErrorNothingIsSettledInThisRun_data();
     void afterAnErrorNothingIsSettledInThisRun();
     void aFileThatHasItsNameAgainIsSettledOnceItIsSaved();
@@ -1393,6 +1398,11 @@ void OperationJournalTests::heldFileGoesToTheGivenTrash() {
     QVERIFY(QFile::exists(rig.file(".tmp_rename_0a")));                           // never deleted instead
     QCOMPARE(journal->list().at(0).heldBackups, 1u);
     rig.trash.fails = false;
+    // Nobody can say whether the file has its own name too, so it isn't thrown away.
+    detail::setHookForTesting([own = rig.file("a.jpg")](Point p, const QString& path) { return p == Point::Look && path == own; });
+    QCOMPARE(journal->trashBackup(id, 0).code, Code::Unwritable);
+    QVERIFY(QFile::exists(rig.file(".tmp_rename_0a")));
+    detail::setHookForTesting({});
     QCOMPARE(journal->trashBackup(id, 0).code, Code::Ok);
     QVERIFY(QFile::exists(rig.trash.bin + "/.tmp_rename_0a"));
     QCOMPARE(resultOf(*journal).outcome, Outcome::Failed);
@@ -2247,6 +2257,33 @@ void OperationJournalTests::aSavedCopyThatIsNotConfirmedSaysSo() {
     QCOMPARE(bytesOf(saved), kOld);
     QCOMPARE(journal->keptCopies(id).size(), 1u);
 }
+// A drive may take long before it reports the error. What has the name then may be another program's file, or nothing that can be checked.
+void OperationJournalTests::aSavedCopyWhoseNameIsTakenIsNoSuccess_data() {
+    QTest::addColumn<bool>("taken");
+    QTest::newRow("taken") << true;
+    QTest::newRow("it can't be checked") << false;
+}
+void OperationJournalTests::aSavedCopyWhoseNameIsTakenIsNoSuccess() {
+    QFETCH(bool, taken);
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, false)};
+    const QString into = rig.file("saved"), saved = into + "/a.xmp";
+    QVERIFY(QDir().mkpath(into));
+    bool there = false;
+    detail::setHookForTesting([&](Point point, const QString& path) {
+        if (point != Point::SyncFolder || QDir::cleanPath(path) != into || !QFile::exists(saved)) return false;
+        if (taken) there = QFile::remove(saved) && writeBytes(saved, "another program's");
+        else { glancelot::copy_safety::noFileIndexHookForTesting = noIndex; there = true; }
+        return true;
+    });
+    const Status status = journal->saveCopy(id, 0, saved);
+    QVERIFY(there);
+    QCOMPARE(status.code, taken ? Code::Conflict : Code::Unwritable);
+    QCOMPARE(entriesIn(into), QStringList{"a.xmp"});                              // the temporary one is gone
+    QCOMPARE(bytesOf(saved), taken ? QByteArray("another program's") : kOld);
+    QCOMPARE(journal->keptCopies(id).size(), 1u);
+}
 // Another program has the copy open, so nobody can ask whether it is saved. The copy counts, and the message says so.
 void OperationJournalTests::aSavedCopyInUseSaysSo() {
 #ifndef Q_OS_WIN
@@ -2394,7 +2431,15 @@ void OperationJournalTests::anUnfinishedCopyStaysWhenItsNameIsTaken() {
     }
 }
 // It is the same file, so the report says that. The next start tries it again.
+void OperationJournalTests::aSecondNameThatCannotBeRemovedIsNoOlderCopy_data() {
+    QTest::addColumn<bool>("both");
+    QTest::newRow("it had both names already") << true;
+#ifndef Q_OS_WIN                                                                  // it moves in one step there
+    QTest::newRow("this start gave it its own name back") << false;
+#endif
+}
 void OperationJournalTests::aSecondNameThatCannotBeRemovedIsNoOlderCopy() {
+    QFETCH(bool, both);
 #ifndef Q_OS_WIN
     if (::geteuid() == 0) QSKIP("root removes every file.");
 #endif
@@ -2402,9 +2447,11 @@ void OperationJournalTests::aSecondNameThatCannotBeRemovedIsNoOlderCopy() {
     const QByteArray photo = bytesOf(rig.file("a.jpg"));
     const QString own = rig.file("a.jpg"), held = rig.file(".tmp_rename_0a");
     QVERIFY(rig.crash("case", "away"));
-    std::error_code error;
-    std::filesystem::create_hard_link(QFileInfo(held).filesystemFilePath(), QFileInfo(own).filesystemFilePath(), error);
-    QVERIFY2(!error, error.message().c_str());
+    if (both) {
+        std::error_code error;
+        std::filesystem::create_hard_link(QFileInfo(held).filesystemFilePath(), QFileInfo(own).filesystemFilePath(), error);
+        QVERIFY2(!error, error.message().c_str());
+    }
     {
 #ifdef Q_OS_WIN
         QFile open(held);                                                         // Qt doesn't share the right to delete
@@ -2412,11 +2459,14 @@ void OperationJournalTests::aSecondNameThatCannotBeRemovedIsNoOlderCopy() {
 #else
         const QByteArray folder = QFile::encodeName(rig.media());
         const auto allow = qScopeGuard([&] { ::chmod(folder.constData(), 0700); });
-        QCOMPARE(::chmod(folder.constData(), 0500), 0);
+        if (both) QCOMPARE(::chmod(folder.constData(), 0500), 0);
+        else detail::setHookForTesting([folder](Point point, const QString&) { if (point == Point::MoveBackLinked) ::chmod(folder.constData(), 0500); return false; });
 #endif
         const auto journal = rig.open();
         const auto report = journal->reconcile();
+        detail::setHookForTesting({});
         QCOMPARE(report.backups.size(), 1u);
+        QCOMPARE(report.backups[0].state, BackupState::TargetOccupied);
         const QString said = report.backups[0].message;
         QVERIFY2(said.contains("also has the name") && !said.contains("older copy"), qPrintable(said));
         QCOMPARE(resultOf(*journal).message, said);
@@ -2429,6 +2479,40 @@ void OperationJournalTests::aSecondNameThatCannotBeRemovedIsNoOlderCopy() {
     rig.open()->reconcile();
     QCOMPARE(bytesOf(own), photo);
     QVERIFY(!QFile::exists(held));
+}
+// Where nobody can tell any more that both names are one file, neither goes. The next start looks again.
+void OperationJournalTests::bothNamesStayWithoutProof_data() {
+    QTest::addColumn<bool>("person");
+    QTest::newRow("recovery") << false;
+    QTest::newRow("put back by the person") << true;
+}
+void OperationJournalTests::bothNamesStayWithoutProof() {
+#ifdef Q_OS_WIN
+    QSKIP("it moves in one step here");
+#else
+    QFETCH(bool, person);
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, true)};
+    const QString own = rig.file("a.xmp"), held = rig.file(".~gb0000000b.tmp");
+    detail::setHookForTesting([folder = QDir::cleanPath(rig.media())](Point point, const QString& path) {
+        if (point == Point::SyncFolder && QDir::cleanPath(path) == folder) glancelot::copy_safety::noFileIndexHookForTesting = noIndex;
+        return false;
+    });
+    if (person) QCOMPARE(journal->restoreBackup(id, 0).code, Code::Unwritable);
+    else {
+        journal->reconcile();
+        QCOMPARE(journal->list().at(0).displaced, 1u);
+    }
+    QVERIFY(glancelot::copy_safety::noFileIndexHookForTesting.load());
+    QCOMPARE(bytesOf(own), kOld);
+    QCOMPARE(bytesOf(held), kOld);
+    detail::setHookForTesting({});
+    glancelot::copy_safety::noFileIndexHookForTesting = nullptr;
+    rig.open()->reconcile();
+    QCOMPARE(bytesOf(own), kOld);
+    QVERIFY(!QFile::exists(held));
+#endif
 }
 // Whatever got the error, nothing in that folder is settled until the program is started again, and the drive isn't asked.
 void OperationJournalTests::afterAnErrorNothingIsSettledInThisRun_data() {
