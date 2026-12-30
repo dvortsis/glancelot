@@ -2273,7 +2273,7 @@ ApplicationWindow {
         anchors.fill: parent
         z: 26
         onFlowClosed: if (!app.modalOpen) Qt.callLater(app.focusContent)
-        onNoticeRequested: text => deleteFlow.showNotice(text, "info") // TransferFlow sends only refusals here
+        onNoticeRequested: text => deleteFlow.showNotice(text, "info") // refusals, and that copies couldn't be confirmed
     }
     TransferHud { // COPY-MOVE-01 (F020) async file copy and move progress HUD
         id: transferHud
