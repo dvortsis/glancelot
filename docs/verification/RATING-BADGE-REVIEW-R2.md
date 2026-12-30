@@ -1,0 +1,53 @@
+# RATING-BADGE review, fix round, second reviewer: PR 122
+
+**Verdict: CHANGES REQUIRED** at `f1e1e65637ca9f8addc8b5d1b8c80cf40d1b8abd`, for one finding: in a right-to-left layout, "Viewing" and "No preview" are placed against the wrong side of the rating. Left to right I found nothing blocking.
+
+- **Reviewed:** `git diff 87debc08d7416e26f888ff8afa09a461ade14852 48127c2035e8963fdb5b09824fd615cd0f9d84bd`. After `48127c20` only the handoff changed.
+- **Reviewer:** fresh context, no part in the packet or in the first review.
+- **How:** by reading the code and the Linux logs at `11f73842` and `48127c20`. I built and ran nothing. The pixel figures below come from a small calculation outside the repository: the placement rules, the grid's tile sizes and the character widths of the bundled fonts. It agrees with the sizes in the logs and in round 1 to within about 1 px. None of them was seen on a running program.
+
+## Must be fixed
+
+### R2B-1. Right to left, a mark covers the rating, or "Viewing" disappears although it fits
+
+`ui/PhotoGrid.qml:1223`, in `ratingSlot.clears`: `Theme.gapXs + markWidth + Theme.gapXxs <= item.badge.x`.
+
+`ui/Main.qml:19-21` (and `ui/DetachedPaneHost.qml:23-25`) mirror all anchors when the layout direction is right to left. The rating then sits at the left of the photo and the marks at the bottom right. `badge.x` isn't mirrored: it is now 4 px plus the link badge, and no longer the room beside the rating. So the check is wrong in both directions.
+
+| Case, right to left | Now | Left to right, same tile |
+| --- | --- | --- |
+| Text 100 %, window 540 x 360, grid size 1, the current photo is a rated link (photo area 105 x 60) | no "Viewing" and no eye | the word |
+| Text 150 %, window 540 x 440, grid size 0, the current photo is a link rated 1 (79 x 44) | the eye covers about 3 x 6 px of the rating | no eye |
+| The same tile with a failed preview | the warning sign covers about 7 x 10 px of the rating | no sign |
+| Text 125 %, the same window and size, failed preview (79 x 48) | the warning sign covers about 4 x 2 px | no sign |
+| Text 150 %, window 540 x 360, grid size 2, the current photo is rated and not a link (148 x 53) | the eye | the word |
+
+- **Severity:** medium. It happens at text sizes that Settings offers. It needs a right-to-left layout, and the app has no such translation yet; but `docs/SUPPORTED-CAPABILITIES.md` lists right-to-left mirroring, and the brief for this review names it. At `87debc08`, "Viewing" already used `mark.x` in the same way; the fix extends that to "No preview". Before the packet, "Viewing" always showed its word.
+- **Fix:** measure the room from the badge's own margin, which has no direction: `preview.width - item.badge.width - item.badge.anchors.rightMargin` in place of `item.badge.x`. In the calculation, right to left then gives the mirror image of left to right in all 210,600 cases, and no mark touches the rating.
+- **Test:** `theBadgeFitsEveryTile` never runs right to left. It needs some of its sizes in that direction, with a guard that restores the direction. Its own `fits` (`tests/rating_badge_ui_tests.cpp`, `4 + width + 2 <= mark->x()`) makes the same assumption, so it must use the mirrored distance. The new rows must fail on `48127c20`.
+
+## Not blocking
+
+- **R2B-2. A photo can lose its visible rating at 150 % text too**, not only from 175 % as R2-1 of the first review says. By calculation it takes a link in a photo area 96 to about 101 px wide and at most 51 px high. The main window at its full width doesn't get there; a grid beside other panes or in its own window can. The tile's tooltip (`ui/PhotoGrid.qml:1087`) doesn't mention the rating, so only a screen reader still gets it. For `E6-PART2`: drop the word "Link" first, or add the rating to the tooltip.
+- **R2B-3. "Viewing" lies over "No preview"** when the current photo's preview failed: both use the bottom left corner. This was so before the packet. The test puts a tile in exactly this state and doesn't compare the two. The text in the middle of the tile still says it. For `E6-PART2`.
+- **R2B-4. The file type and the link badge can overlap each other** on narrow tiles from 125 % text: by calculation up to about 127 px wide for JPG at 200 %, and wider for longer types. This was so before the packet, and the rating doesn't make it worse. For `E6-PART2`, with R2-2.
+
+## What I checked
+
+| Question | Result |
+| --- | --- |
+| The rating leaves the photo or covers another badge, left to right | Never. The three places follow from the sizes alone, and each requires the badge to fit. Same result in the calculation, 100 to 200 % text, JPG, DNG and WEBP |
+| Narrow, wide and tiny photos | All badges sit on the tile's photo area, not on the drawn picture, so the picture's shape changes nothing |
+| Ratings outside -1 to 5, or unknown | No badge and nothing in the name (`stars`); tested with 6, 7, -2 and 100 |
+| Accessible name | Has the rating also where the badge isn't drawn; the test checks that on every tile |
+| Binding loops | None. The place depends on the badges' sizes, never on their visibility. The test fails on any QML warning from the two files |
+| Work while scrolling | None on a GPU: `inView` runs under the software renderer only |
+| Cost per tile | A few bindings more on every tile, no new items and no new text to measure. The placement check for "No preview" runs only after a failure. Not measured |
+| The changed tests can fail | Yes: 30 of 32 faults were caught at `11f73842`, and the other two and F-1 at `48127c20`, in the logs. A fault in the right-to-left layout isn't caught |
+| Speed | No fixed sleeps, deadlines of 15 s. 14 s on Linux, with a limit of 300 s |
+| `underPlain > 0` on Windows | Should hold. It rests on one tile (window 540 x 440, 200 % text), where the badge needs 44 px and has 39.8, with the widths that round 1 measured on Windows. In height about 25 px are to spare. The font is the bundled one |
+
+## Unverified
+
+- R2B-1 on a running program, and which system languages switch the shipped program to right to left.
+- Windows with the fixed code, a real screen, display scaling, a real screen reader, and the cost of the fix.
