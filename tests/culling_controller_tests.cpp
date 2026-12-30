@@ -44,6 +44,7 @@ struct Rig {
     QString shown, current;
     QString filter;                          // the names that pass contain it
     int steps{};
+    bool late{}, stepping{};                 // the step to the next photo is taken only when its picture arrives
     std::unique_ptr<SidecarService> service;
     std::unique_ptr<CullingController> culling;
     QStringList notices, found, none;
@@ -79,7 +80,7 @@ struct Rig {
     void start() {
         service = std::make_unique<SidecarService>(nullptr, sidecar::Options{QStringLiteral(GLANCELOT_DECODER_PATH), 60000, 60000, 0, 30000, 60000});
         culling = std::make_unique<CullingController>(*service, CullingController::Viewer{
-            [this] { return shown; }, [this] { return current; }, [] { return true; }, [this] { step(); }, [this] { return media(); },
+            [this] { return shown; }, [this] { return current; }, [this] { return !stepping; }, [this] { step(); }, [this] { return media(); },
             [this]() -> const std::vector<std::filesystem::path>& { return files; }, [this](const QString& name) { return name.contains(filter); }});
         QObject::connect(culling.get(), &CullingController::notice, culling.get(), [this](const QString& text, bool) { notices << text; });
         QObject::connect(culling.get(), &CullingController::unreviewedFound, culling.get(), [this](const QString& path) { found << path.section('/', -1); });
@@ -87,6 +88,11 @@ struct Rig {
     }
     void step() {
         ++steps;
+        if (late) stepping = true;
+        else goOn();
+    }
+    void goOn() {
+        stepping = false;
         for (std::size_t i = 0; i + 1 < files.size(); ++i)
             if (directory_scan::keyFor(directory_scan::displayPath(files[i])) == directory_scan::keyFor(current)) {
                 current = QDir::fromNativeSeparators(directory_scan::displayPath(files[i + 1]));
@@ -95,7 +101,7 @@ struct Rig {
         culling->follow();
     }
     void open(const QString& path) { shown = current = path; culling->follow(); }
-    void pictureArrives() { shown = current; culling->follow(); }
+    void pictureArrives() { if (stepping) goOn(); shown = current; culling->follow(); }
     int rating(const QString& path) const { return culling->marksOf(path).value("rating", -100).toInt(); }
     // What the file says, read past the controller.
     std::optional<std::int8_t> written(const QString& path) const {
@@ -152,6 +158,7 @@ private slots:
         rig.open(photos.front());
         for (int i = 0; i < 20; ++i) {
             QCOMPARE(rig.shown, photos[i]);
+            rig.late = i % 2;                                            // the viewer may still be on its way at the second key, or not
             QVERIFY(rig.culling->markShown("rate-1"));                   // a slip
             QVERIFY(rig.culling->markShown(QStringLiteral("rate-%1").arg(1 + i % 5)));
             if (i < 19) QCOMPARE(rig.steps, i + 1);                      // one step for the two keys; the last photo has no next
