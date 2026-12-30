@@ -1123,8 +1123,7 @@ void FormatTests::testBitmapOverSizeLimit() {
     const QString path = QDir(m_tempDir->path()).filePath(QStringLiteral("size.bmp"));
     QVERIFY(writeFile(path, bytes));
     QCOMPARE(decodePhoto(path).first.value("error").toString(), QStringLiteral("Image exceeds the 256 MiB decoded-image limit."));
-    const QString error = decodeThumbnail(path).first.value("error").toString();
-    QVERIFY2(error.startsWith("Image decode failed"), qPrintable(error));
+    QCOMPARE(decodeThumbnail(path).first.value("error").toString(), QStringLiteral("Invalid or unsupported image dimensions."));
 }
 
 // A floating-point picture whose red runs through the values while blue runs back.
