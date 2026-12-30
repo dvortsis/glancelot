@@ -128,12 +128,13 @@ QByteArray webp(int pictures, int damaged = -1) {
     return "RIFF" + le(quint32(chunks.size() + 4), 4) + "WEBP" + chunks;
 }
 
-// The first page can say that it has another size, of so many pixels each way.
-QByteArray tiff(int pages, quint32 side = 0) {
-    const QSize canvas(kCell.width() * kColumns, kCell.height() * kRows);
-    const quint32 pixels = quint32(canvas.width() * canvas.height()), directory = 2 + 9 * 12 + 4;
+// The first page can say that it has another size, of so many pixels each way. The large one has twice the width and height.
+QByteArray tiff(int pages, quint32 side = 0, int large = -1) {
+    constexpr quint32 directory = 2 + 9 * 12 + 4;
     QByteArray out("II*\0\x08\0\0\0", 8);
     for (int page = 0; page < pages; ++page) {
+        const QSize cell = page == large ? 2 * kCell : kCell, canvas(cell.width() * kColumns, cell.height() * kRows);
+        const quint32 pixels = quint32(canvas.width() * canvas.height());
         const quint32 at = quint32(out.size());
         const bool other = page == 0 && side > 0;
         const quint32 width = other ? side : quint32(canvas.width()), height = other ? side : quint32(canvas.height());
@@ -141,7 +142,7 @@ QByteArray tiff(int pages, quint32 side = 0) {
         out += le(9, 2) + entry(256, width) + entry(257, height) + entry(258, 8) + entry(259, 1) + entry(262, 1) + entry(273, at + directory)
              + entry(277, 1) + entry(278, height) + entry(279, pixels) + le(page + 1 < pages ? at + directory + pixels : 0, 4);
         for (int y = 0; y < canvas.height(); ++y)
-            for (int x = 0; x < canvas.width(); ++x) out += char(y / kCell.height() * kColumns + x / kCell.width() <= page ? 0 : 255);
+            for (int x = 0; x < canvas.width(); ++x) out += char(y / cell.height() * kColumns + x / cell.width() <= page ? 0 : 255);
     }
     return out;
 }
@@ -257,6 +258,8 @@ private slots:
     void neverTwoAtOnce();
     void readsAheadAfterEachMove_data();
     void readsAheadAfterEachMove();
+    void readsAheadAfterStepsBack();
+    void largePageAmongSmallOnes();
     void largePictures_data();
     void largePictures();
     void manyTinyPictures();
@@ -289,6 +292,7 @@ private slots:
     void otherPhotoInTheMiddle();
     void closedWithAMessageUnderWay();
     void endsWhileReading();
+    void endWaitsForARead();
     void stopsAtTheEndWithoutLoop();
     void cutOff();
     void cutOffAfterTheFirst();
@@ -538,6 +542,51 @@ void AnimationStreamTests::readsAheadAfterEachMove() {
     QVERIFY(shows(controller, 0));
 }
 
+// What was dropped for a step back, or was never there, is read as soon as it is among the next ones again.
+void AnimationStreamTests::readsAheadAfterStepsBack() {
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(m_files["tiff"], 1);
+    UNTIL(loaded.count() == 1);
+    AnimationTestHooks::memoryLimit = 10 * (controller.frameImage().sizeInBytes() + detail::kPictureCost);
+    controller.clear();
+    controller.load(m_files["tiff"], 1);
+    UNTIL(loaded.count() == 2);
+    controller.pause();
+    controller.jumpToFrame(50);
+    UNTIL(shows(controller, 50) && int(Reads::last) == 57);
+    controller.previousFrame(); // now 53 to 57 make room
+    UNTIL(shows(controller, 49) && int(Reads::last) == 43);
+    controller.nextFrame();
+    UNTIL(int(Reads::last) == 57);
+    Stall stall(80);
+    controller.jumpToFrame(80);
+    UNTIL(int(Stall::stuck) == 1);
+    for (int i = 0; i < 5; ++i) controller.previousFrame(); // past pictures that nobody has read
+    Stall::back.release();
+    UNTIL(shows(controller, 75));
+    UNTIL(int(Reads::last) == 78);
+}
+
+// The last page is larger than the others, so there is no longer room for all that are here.
+void AnimationStreamTests::largePageAmongSmallOnes() {
+    constexpr int pages = 10;
+    const QString path = write("uneven.tif", tiff(pages, 0, pages - 1));
+    AnimationController controller;
+    QSignalSpy loaded(&controller, &AnimationController::loaded);
+    controller.load(path, 1);
+    UNTIL(loaded.count() == 1);
+    QCOMPARE(controller.frameCount(), pages);
+    const qint64 limit = pages * (controller.frameImage().sizeInBytes() + detail::kPictureCost);
+    QVERIFY(AnimationTestHooks::keptBytes > limit); // all of them, while there is no such limit
+    AnimationTestHooks::memoryLimit = limit;
+    controller.clear();
+    controller.load(path, 2);
+    UNTIL(loaded.count() == 2);
+    QCOMPARE(int(Reads::last), pages - 1);
+    QVERIFY2(AnimationTestHooks::keptBytes <= limit, qPrintable(QString::number(qint64(AnimationTestHooks::keptBytes))));
+}
+
 void AnimationStreamTests::largePictures_data() {
     QTest::addColumn<qint64>("limit");
     QTest::addColumn<int>("kept");
@@ -590,6 +639,7 @@ void AnimationStreamTests::manyTinyPictures() {
     QVERIFY(AnimationTestHooks::mostBytes <= most * (4 + detail::kPictureCost));
     controller.jumpToFrame(5000);
     UNTIL(controller.currentFrame() == 5000);
+    QVERIFY(AnimationTestHooks::mostBytes <= most * (4 + detail::kPictureCost)); // nor those on the way
 }
 
 // Delays of a WebP file can be hours. Together they are more than an int holds.
@@ -1132,6 +1182,25 @@ void AnimationStreamTests::endsWhileReading() {
         if (round % 5 == 0) controller.clear();
     }
     QCOMPARE(int(Reads::now), 0); // none after its controller
+}
+
+// A read that returns in time isn't left behind.
+void AnimationStreamTests::endWaitsForARead() {
+    struct Job {
+        QSemaphore begun{0};
+        std::atomic<bool> done{false};
+    };
+    const auto job = std::make_shared<Job>();
+    {
+        detail::AnimationThread thread;
+        thread.pool().start([job] {
+            job->begun.release();
+            QThread::msleep(100); // sleep-ok: the thread's end has to wait for this
+            job->done = true;
+        });
+        QVERIFY(job->begun.tryAcquire(1, kDeadline));
+    }
+    QVERIFY(job->done.load());
 }
 
 void AnimationStreamTests::stopsAtTheEndWithoutLoop() {
