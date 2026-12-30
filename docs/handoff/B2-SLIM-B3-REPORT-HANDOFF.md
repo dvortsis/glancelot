@@ -5,27 +5,51 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `04627004`, the tip of PR 128, merged in |
-| To see only this part | `git diff 04627004 HEAD` |
+| Exact base | `23853b44`, the tip of PR 128, merged in |
+| To see only this part | `git diff 23853b44 HEAD` |
+| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`. "Second round" below answers it |
+| New since that review | `5b3a688b`, and the merges of PR 128 `2dd9fa52` and `682d52c9`. The first of them had one conflict, in the contract: both sides are kept |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
-## Where this stands on December 29, 2026
+## Where this stands on December 30, 2026
 
-- **Built and tested on Linux at `211414ac`:** 28 of 28 programs passed. **After that, and not built yet:**
-  - rounds 3 to 8 of PR 126, merged forward (they are built and tested on Linux on their own branch). Two conflicts here: in the contract both sentences are kept, and in `byKind` both rules hold, with one row more in `afterAnErrorItsFolderWaits`. Since round 7 an error for a folder counts until the next start, so "Check again" in the report window settles nothing more there;
-  - `b7e0686e`: a restart asks for the name of everything that it finds finished, not only of a copy with two names, and looks again at the next start when the drive reports an error (`operation_journal_reconcile.cpp`, note 4 of the second review of PR 126). New test: `whatIsFoundFinishedIsSettledOnceItIsSaved`, six rows;
-  - `4ff9bfca`: a row's icon is no longer drawn once it has left the list (new test: `nothingIsDrawnOutsideOfTheList`, four rows), and the question before Discard says "It may be the last one" for a single copy (`discardAsksFirst` compares the whole sentence now).
-- **Never built or run on Windows. Never reviewed.**
-- The changes under "Fail-before evidence" are ready as one patch for this head.
-- **Open runs:** the lead queues them. No result for this head. The Windows run of the stack at `bbdf2112` had not happened yet.
-- **The icons outside of the list: the cause was not the one named here before.** The icons don't use the curve renderer. Qt 6.8.3's software renderer, which the tests and their pictures use, still draws a shape that lies wholly outside of its clip, and then without clipping. The app draws with the graphics card, or in safe mode with a software graphics device; both clip. So a person would see it only after forcing that renderer, which the app's safe mode undoes. The other lists of the app draw their icons in the same way, and at least those of the paste and trash dialogs show it in the pictures.
-- **Next steps, in this order:** (1) build this head on Linux, run `command_routing` first, then the 28 programs and `lasting_notice_ui`, whose include line the lead adds with PR 126; (2) the changes under "Fail-before evidence"; (3) new pictures at 540 x 360; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review. This lands last, after PR 126, 125 and 128, because it switches recording on.
+- **The second round has never been built.** The round before it passed on Linux at `e3b17a44`, with the whole stack: 30 of 30 programs.
+- **Never built or run on Windows.**
+- The changes under "Fail-before evidence" and the pictures are ready as patches for this head. Neither has run.
+- **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review of the second round. This lands last, after PR 126, 125 and 128, because it switches recording on.
+
+## Second round
+
+| Point of the review | What changed | Test |
+| --- | --- | --- |
+| B1. "This won't come up by itself again" | "… won't come up by itself while its place can't be checked. It stays in this list." | `whatAnActionSays`, `whatIsSaidAfterTheWindowClosed` |
+| Two findings that aren't described | The question before Discard counts the versions that no finished change replaced, and says of a file only what is known about it | `discardAsksFirst`, `discardPromisesNothingAboutAFileItForgets` |
+| S1. The full journal | It is said in the past | `aFullJournalOpensItOnce` |
+| S2. A failure after the window was closed | It names the file and what was asked for, has the "alert" sign, and stays until it is closed | `whatIsSaidAfterTheWindowClosed`, `itCanBeClosedWhileADriveHangs` |
+| S3 and Q1 (lead decision of December 30) | **The window no longer opens by itself after a start.** When something is kept or unclear, a lasting notice says so, with the button "Show". It takes neither the focus nor a key. It counts as seen when the window was in sight or the person closed the notice. When nothing is left, a short notice says so once | `whatIsLeftIsSaidInANotice`, `closingTheNoticeCountsAsSeen`, `theCommandTakesTheNoticeAway`, `nothingLeftIsSaidOnce`, `tabGoesThroughTheNotice` |
+| S4. How to find the window again | The window names the command, and the Help sheet lists it | `whatIsLeftIsSaidInANotice`, `shortcuts_help` |
+| S5. The explanation in a small window | The list starts at the top, and scrolls to a row once the person moves | `itFitsASmallWindowWithLargeText` |
+| S6. Missing evidence | The result at `e3b17a44` is below. The changes on purpose still wait for a machine | |
+| N1. An open menu | A full journal, the only case that still opens the window, waits for it | `aFullJournalWaitsForAnOpenMenu` |
+| N2. "Show in folder" fails | The sentence allows for a file that is gone | `aFileThatCannotBeShownIsNamed` |
+| N4. Names with a dot | On Linux the sentence for an unfinished copy says that the file manager may hide it | read only |
+| N5. No row can make room | The sentence no longer promises it | `aFullJournalOpensItOnce` |
+| N7. Speech | What an action did is announced as well | `whatAnActionSays` |
+| N8. Large targets, long texts | Both are part of the test | `itFitsASmallWindowWithLargeText` |
+| N9. The file dialog | The test goes through the real one, with its name | `savingACopy` |
+| From the reviews of PR 125 | Discard passes four values. "Another drive is in its place" has words of its own, in the row and in the answer | `theActionNamesTheRow`, `eachRowOffersWhatIsPossible`, `discardThatIsRefusedNamesThePlace` |
+
+**Left:**
+
+- **N3**, "Show in folder" asks the disk on the UI thread: it has a packet of its own.
+- **N6:** the service for ratings (C1B) needs the same line in `app/main.cpp` that looks again after a change. Whoever lands second adds it.
+- **Many leftovers of one kind in one folder** are single rows. One group with a count would be better, for example after a drive error during ratings. Each row has its own state and actions, so this is more than a few lines, and needs a row in the queue.
 
 ## What changed
 
 - **`ui/RestartReport.qml`**: one list with everything that is kept, files that may be about a loss first. The current row opens and has the buttons that are possible for it: Put back, Show in folder, Move to Trash, Save a copy, Don't show again, Discard. It is loaded only when it is needed.
-- **It opens by itself** for something new after the start-up check, and once per session when a change couldn't be recorded because the journal is full. It waits until no other dialog, slideshow or text entry is in the way.
+- **After the start-up check a notice says what is left,** with a button that opens the window. The window opens by itself only once per session, when a change couldn't be recorded because the journal is full. Both wait until no other dialog, slideshow or text entry is in the way, and the window also for an open menu.
 - **The command "Show files kept after an interruption"** opens it at any time. Without kept files it is off and says so. While the first check runs it is available, and the window says that it is checking.
 - **`app/main.cpp`** installs the journal before the first file service, checks once after the first picture (or when it is clear that there is none), and looks again after each change. In safe mode it checks only when the person asks.
 - **`RestartReport`**: `empty`, `journalFull()`, and a check that doesn't make the `journal` folder (it is made when a change to files is prepared). Without the last one, the first start of somebody who only views photos would have changed the settings folder, and `scripts/verify-recovery.py` checks that it doesn't.
@@ -47,14 +71,17 @@ New: `restart_report_ui_tests` (`restart_report_ui`), through the shipped `Main.
 | Command: off with its reason, on while it isn't checked, without a service | `theCommandIsOffOnlyWhenNothingIsKept` |
 | A shortcut does nothing behind the open window | `keysDoNothingBehindTheWindow` |
 | Checking; a drive that hangs; an answer after closing; the folder can't be used | `itSaysThatItIsChecking`, `itCanBeClosedWhileADriveHangs`, `theListCannotBeRead` |
+| The notice after a start: words, focus, keys, speech; closed or shown counts as seen; nothing left is said once | `whatIsLeftIsSaidInANotice`, `closingTheNoticeCountsAsSeen`, `theCommandTakesTheNoticeAway`, `nothingLeftIsSaidOnce`, `tabGoesThroughTheNotice` |
 | Waits for another dialog; minimized means not seen | `itWaitsForAnotherDialog`, `aMinimizedWindowHasShownNothing` |
+| A list that may lack something | `aListThatMayLackSomethingSaysSo` |
+| An answer after the window was closed | `whatIsSaidAfterTheWindowClosed` |
 | Order, counts of what isn't listed, no promise of undo or history | `filesComeFirst` |
-| Full journal: once per session | `aFullJournalOpensItOnce` |
-| What each row offers and says | `eachRowOffersWhatIsPossible`, `discardIsNotOfferedWhileTheRecordIsNeeded` |
+| Full journal: once per session, not over an open menu | `aFullJournalOpensItOnce`, `aFullJournalWaitsForAnOpenMenu` |
+| What each row offers and says | `eachRowOffersWhatIsPossible`, `discardIsNotOfferedWhileTheRecordIsNeeded`, `discardWaitsWithTheRestOfItsChange`, `aFileThatCannotBeShownIsNamed` |
 | Actions: what they pass on, the focus after them, a double-click, every answer | `theActionNamesTheRow`, `theFocusGoesToTheRowThatFollows`, `aDoubleClickActsOnOneRow`, `keysWorkAfterADoubleClickOnARow`, `whatAnActionSays`, `anActionThatCannotStartSaysSo`, `savingACopy` |
-| Discard: Cancel first, copies counted, second question, refusals | `discardAsksFirst`, `whatCannotBeReadNeedsASecondYes`, `theQuestionStaysWithItsRow`, `discardThatIsRefusedNamesThePlace` |
+| Discard: Cancel first, copies counted, second question, refusals | `discardAsksFirst`, `discardPromisesNothingAboutAFileItForgets`, `whatCannotBeReadNeedsASecondYes`, `theQuestionStaysWithItsRow`, `discardThatIsRefusedNamesThePlace` |
 | 10,000 rows by keyboard | `everyRowOfALongListIsInReach` |
-| 540x360, 100 % and 200 % text | `itFitsASmallWindowWithLargeText` |
+| 540x360, 100 % and 200 % text, large targets and longer texts | `itFitsASmallWindowWithLargeText` |
 | An icon that leaves the list, pixel by pixel, above and below it | `nothingIsDrawnOutsideOfTheList` |
 | A real journal: announced, put back, nothing to say at the next start | `aPhotoIsPutBackThroughTheWindow` |
 
@@ -70,21 +97,28 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 4. **After an action the focus goes to the row,** never to a button of the row that took its place, so a second press does nothing.
 5. **"Don't show again" appears only for a place that can't be checked and that nobody has seen yet.** Being in front of the person counts as seen, so it is mostly there when the list was opened by the command.
 6. **Discard isn't offered while the same record still leads to a file** or can't be looked at.
-7. **Announced means in sight:** the window is open and not minimized. Otherwise the next start announces it again.
+7. **Announced means in sight:** the window is open and not minimized, or the person closed the notice. Otherwise the next start announces it again.
 8. **The check waits for the first picture on screen;** without one, a timer looks every two seconds whether loading has ended.
 9. **"Show in folder" uses the viewer's existing call,** which also marks the file on Windows.
 
 10. **The icon goes by its opacity,** because the text beside it keeps its place then, and by its position in the list. Alternatives: the same in `ui/UiIcon.qml`, which would cost every icon of the app a look at the list around it, for a renderer that only tests use; or a `layer`, which would cost a texture per row.
 
+11. **The notice is the one of COPY-DURABLE,** and only gets a second button. It goes away when the window opens by the command.
+12. **When a change couldn't be finished but nothing is kept,** the short notice has the "warning" sign. Alternative: a lasting one, which would have nothing to show.
+13. **A failure that comes after the window was closed stays until it is closed.** A success goes by itself.
+14. **An open menu is noticed by the focus** in the layer of the popups, because the menus have no common place that could be asked.
+15. **Discard isn't offered** when the number of kept versions isn't known, or while another row of the same change can only be decided later.
+
 ## Grant check
 
-`git diff --name-only 04627004 HEAD`:
+`git diff --name-only 23853b44 HEAD`:
 
 ```
 CMakeLists.txt
 app/main.cpp
 cmake/OperationJournalTests.cmake
 docs/contracts/OPERATION-JOURNAL.md
+docs/decisions/2026-12-21-b2-slim.md
 docs/handoff/B2-SLIM-B3-REPORT-HANDOFF.md
 include/glancelot/viewer_controller.hpp
 src/app/command_registry.cpp
@@ -99,13 +133,17 @@ tests/operation_journal_ui_tests.cpp
 tests/restart_report_tests.cpp
 tests/restart_report_ui_tests.cpp
 translations/glancelot_en_XA.ts
+ui/DeleteFlow.qml
 ui/Main.qml
 ui/RestartReport.qml
+ui/ShortcutCheatSheet.qml
 ```
 
-Granted for this step by the lead:
+Granted for this step by the lead, and confirmed after the first review:
 
 - `ui/Main.qml`: the `Loader` (queue row), the term in `modalOpen`, the line in `commandBlockedReason`.
+- Second round: `ui/ShortcutCheatSheet.qml`, one line, and the dated line in `docs/decisions/2026-12-21-b2-slim.md`.
+- **To confirm:** three lines in the `Loader`'s `Connections` in `ui/Main.qml` pass the notice on, and `ui/DeleteFlow.qml`, which shows it, got the second button. The lead's decision names this notice, but not the files.
 - `CMakeLists.txt`: `ui/RestartReport.qml` in `qt_add_qml_module`, and the journal's sources with `restart_report` in the app's target.
 - `include/glancelot/viewer_controller.hpp`, `src/app/viewer_controller.cpp`: the property `restartReport` in its frozen form, with a setter for `main.cpp`.
 - `app/main.cpp`, `ui/RestartReport.qml`, `src/app/restart_report.*`, the block in `src/app/command_registry.cpp`, the tests, `cmake/OperationJournalTests.cmake`, the catalog: queue row and earlier grants.
@@ -120,8 +158,8 @@ Granted for this step by the lead:
 | --- | --- |
 | Z1: No term in `modalOpen` | `keysDoNothingBehindTheWindow` |
 | Z2: The command is never off; off while the check runs | `theCommandIsOffOnlyWhenNothingIsKept` |
-| Z3: Opens without waiting for `free` | `itWaitsForAnotherDialog`, `aMinimizedWindowHasShownNothing` |
-| Z4: `announcementShown` at the announcement | `itWaitsForAnotherDialog`, `aMinimizedWindowHasShownNothing` |
+| Z3: A full journal opens the window without waiting | `aFullJournalWaitsForAnOpenMenu` |
+| Z4: The notice counts as seen when it comes up | `whatIsLeftIsSaidInANotice` |
 | Z5: No `fullSaid` | `aFullJournalOpensItOnce` |
 | Z6: Rows in the order of the service, without groups | `filesComeFirst` |
 | Z7: No counts of what isn't listed | `filesComeFirst` |
@@ -132,7 +170,7 @@ Granted for this step by the lead:
 | Z10c: The question reads the current row, not the one it was opened for | `theQuestionStaysWithItsRow` |
 | Z11: Discard without the question; the focus on Discard | `discardAsksFirst` |
 | Z12: No second question | `whatCannotBeReadNeedsASecondYes` |
-| Z13: An answer after closing isn't said | `itCanBeClosedWhileADriveHangs` |
+| Z13: An answer after closing isn't said | `itCanBeClosedWhileADriveHangs`, `whatIsSaidAfterTheWindowClosed` |
 | Z14: `Close` is off while an action runs | `itCanBeClosedWhileADriveHangs` |
 | Z15: A `Repeater`, or every row open | `everyRowOfALongListIsInReach` |
 | Z16: The current row isn't brought into sight | `everyRowOfALongListIsInReach`, `itFitsASmallWindowWithLargeText` |
@@ -146,10 +184,28 @@ Granted for this step by the lead:
 | Z26: The icon is always drawn | `nothingIsDrawnOutsideOfTheList` |
 | Z27: The icon goes only when its whole square is outside | `nothingIsDrawnOutsideOfTheList(record, above the list)` |
 | Z28: One copy is spoken of as several | `discardAsksFirst(one copy)` |
+| Z30: The notice doesn't wait | `itWaitsForAnotherDialog`, `aMinimizedWindowHasShownNothing` |
+| Z31: The question goes by the state of the row | `discardAsksFirst` |
+| Z32, Z33: The question speaks of an unclear result as of any other | `discardPromisesNothingAboutAFileItForgets` |
+| Z34, Z35: Discard while the rest can only be decided later; with an unknown number of versions | `discardWaitsWithTheRestOfItsChange`; `eachRowOffersWhatIsPossible` |
+| Z36: The second question has the old row | `theQuestionStaysWithItsRow` |
+| Z37: Closing the notice doesn't count | `closingTheNoticeCountsAsSeen` |
+| Z38: The notice stays when the window opens | `theCommandTakesTheNoticeAway`, `whatIsLeftIsSaidInANotice` |
+| Z39, Z49: The notice takes the focus; its button shows beside another text | `whatIsLeftIsSaidInANotice` |
+| Z40: A lasting notice although nothing is left | `nothingLeftIsSaidOnce` |
+| Z41: An answer after closing names neither the file nor the action | `itCanBeClosedWhileADriveHangs`, `whatIsSaidAfterTheWindowClosed` |
+| Z42: The list starts at the first row | `itFitsASmallWindowWithLargeText` |
+| Z43: What an action did isn't announced | `whatAnActionSays` |
+| Z44: An open menu doesn't count | `aFullJournalWaitsForAnOpenMenu` |
+| Z45: Opening doesn't look again | `aListThatMayLackSomethingSaysSo` |
+| Z46, Z47: Tab passes over the notice's first button | `tabGoesThroughTheNotice` |
+| Z48: No words for another drive | `eachRowOffersWhatIsPossible`, `discardThatIsRefusedNamesThePlace` |
+| Z50: The file dialog has no name | `savingACopy` |
+| Z51: What was put back and isn't listed isn't counted | `filesComeFirst` |
 
 ## Test output
 
-Linux test machine (Ubuntu 24.04, GCC, Release, off screen), `211414ac`:
+**This head: none yet.** The head before this round, `e3b17a44`, passed 30 of 30 programs on the Linux test machine. The times below are from an earlier one (Ubuntu 24.04, GCC, Release, off screen), `211414ac`:
 
 ```text
 restart_report_ui 4.70 s, b1_followup_opened_ui 73.31 s, b1_followup_targets_ui 41.06 s, command_list_ui 39.77 s,
@@ -177,12 +233,14 @@ Red runs on the way, and why:
 - **On Windows, when its machine is ready:** the programs above. `restart_report_ui` and `operation_journal_ui` skip nothing on Linux, but they have never been compiled with MSVC. `recovery_process` starts the app itself, so it shows whether the app starts with recording switched on. And by hand in a test profile: end the program in the middle of a move, start it again, and look at the window.
 - **Speed on a normal PC:** the first check under 2 seconds for one move of 20,000 files and for 500 unclear operations, and how smoothly 10,000 rows scroll on a screen. On the Linux test machine, off screen, the window opens with 10,000 rows in 0.19 s, and 30 rows down with the arrow key take 0.3 s.
 - **The catalog was written by hand** in the style of the others. `lupdate` should find nothing new in the contexts "RestartReport", "Main" and "Journal".
-- **The design review needs new pictures.** Those from the Linux run at `211414ac` are all looked at: the report at 1280 x 800 and at 540 x 360 with 100 % and 200 % text, each also with the next row open, and the question before Discard with one copy and with four.
-  - *Fixed, not seen yet:* the icons outside of the list, and the wording for a single copy.
+- **The design review needs new pictures.** A patch takes them: the notice, the window while it checks, with nothing kept, an unusable folder, a full journal, a damaged record and the lines for what isn't listed, and the questions before Discard, each dark, light, in high contrast, and with longer texts and large targets, at 1280 x 800 and at 540 x 360 with 200 % text; and the pictures that the review of PR 128 asks for. Longer texts stand in for en_XA. Those from the Linux run at `211414ac` are all looked at: the report at 1280 x 800 and at 540 x 360 with 100 % and 200 % text, each also with the next row open, and the question before Discard with one copy and with four.
+  - *Fixed, not seen yet:* the icons outside of the list, the wording for a single copy, and everything of the second round.
   - *Polish:* with 200 % text, the lines of a sentence in a row stand further apart than those of its title. The line height of 1.4 is the one that the other dialogs use.
   - *Good:* the title and Close stay in view in the smallest window, the opened row shows its actions, the row that is open has the focus ring, and the focus of Discard is on Cancel.
   - A real screen reader wasn't used.
 - **The program under test writes to its settings folder now** once it changes a file. The tests that start it have a folder of their own; `acceptance_tests` and the window slot tests, which were still to check, don't start it.
+
+**UI skills:** `application-interface-design` was read before the QML work of the second round.
 
 ## Open questions for the lead
 
