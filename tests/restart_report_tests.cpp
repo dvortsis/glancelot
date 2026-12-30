@@ -79,8 +79,8 @@ struct Rig {
         writeBytes(record, lines);
     }
     // The recorded drive has another number than the one that is there. `damagedLater`: a line after it can't be read. `sourceToo`: the
-    // original was on it as well.
-    void renumber(bool samePlace, bool damagedLater = false, bool sourceToo = true) const {
+    // original was on it as well. `numbered`: its files have numbers. `folderToo`: the folder that the change went to is on it.
+    void renumber(bool samePlace, bool damagedLater = false, bool sourceToo = true, bool numbered = true, bool folderToo = true) const {
         const QDir folder(journalDir());
         const QString record = folder.filePath(folder.entryList({"op-*.gjl"}).at(0));
         QByteArrayList lines = bytesOf(record).split('\n');
@@ -90,8 +90,9 @@ struct Rig {
         const auto other = [](const QJsonValue& number) { return journal::detail::hex(number.toString().toULongLong(nullptr, 16) + 1); };
         QJsonObject source = intent["source"].toObject();
         if (sourceToo) source["vol"] = other(source["vol"]);
+        if (!numbered) source["file"] = journal::detail::hex(0);
         intent["source"] = source;
-        intent["folderVol"] = other(intent["folderVol"]);
+        if (folderToo) intent["folderVol"] = other(intent["folderVol"]);
         if (!samePlace) intent["mount"] = "/another/place";
         lines[1] = journal::detail::sealLine(intent).chopped(1);
         QByteArray all = lines.join('\n');
@@ -1409,7 +1410,7 @@ private slots:
             QVERIFY(QFile::remove(rig.file("a.jpg")));
             writeBytes(rig.file("a.jpg"), "another photo");
         });
-        rig.renumber(true, false, sourceToo);
+        rig.renumber(true, false, sourceToo, !sourceToo);                   // without numbers, only size and time could tell
         bool goes = untouched && !sourceToo;                                // a file on another drive isn't that original
 #ifdef Q_OS_WIN
         goes = false;                                                       // another number is another drive there
@@ -1424,6 +1425,33 @@ private slots:
         QCOMPARE(QDir(rig.journalDir()).entryList({"op-*.gjl"}).isEmpty(), goes);
         QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray(untouched ? "a photo" : "another photo"));
         QCOMPARE(bytesOf(i.partialPath), QByteArray("a ph"));               // Discard touches no file of the person
+    }
+    // The drive of the original has another number, and its files have none. A file with the same size and time isn't proof of anything.
+    void anOriginalOnADriveWithAnotherNumber_data() {
+        QTest::addColumn<Kind>("kind"); QTest::addColumn<bool>("begun");
+        QTest::newRow("a copy that had begun") << Kind::Copy << true;
+        QTest::newRow("a copy") << Kind::Copy << false;
+        QTest::newRow("a move") << Kind::Move << false;
+        QTest::newRow("to the trash") << Kind::Trash << false;
+    }
+    void anOriginalOnADriveWithAnotherNumber() {
+        QFETCH(Kind, kind); QFETCH(bool, begun);
+        Rig rig;
+        writeBytes(rig.file("a.jpg"), "a photo");
+        ItemIntent i = rig.intent(kind, "a.jpg", "b.jpg");
+        if (kind == Kind::Trash) i.target.clear();
+        if (begun) i.partialPath = copy_safety::temporaryPathFor(i.target);
+        rig.interrupt(i, [&](Operation&, const ItemIntent& intent) { if (begun) writeBytes(intent.partialPath, "a ph"); });
+        rig.renumber(true, false, true, false, false);
+        Report r(rig);
+        QVERIFY(r.check());
+        const QVariantMap row = begun ? r.only() : r.unclear();
+        QCOMPARE(row["type"].toString(), QString(begun ? "partial" : "unclear"));
+        const QVariantMap one = r.report()["operations"].toList().value(0).toMap();
+        QCOMPARE(one["unknown"].toInt(), 1);
+        QCOMPARE(one["notStarted"].toInt(), 0);
+        QCOMPARE(bytesOf(rig.file("a.jpg")), QByteArray("a photo"));
+        if (begun) QCOMPARE(bytesOf(i.partialPath), QByteArray("a ph"));
     }
     // Outside Windows, a drive can have another number once it was mounted again.
     void aDriveWithAnotherNumber_data() {

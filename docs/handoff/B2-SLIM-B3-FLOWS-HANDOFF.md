@@ -5,18 +5,18 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `f92bd2d7`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff f92bd2d7 HEAD`, which also shows batch 16 until PR 125 has it |
-| Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md` and `-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one. `-R3.md`: APPROVED at `23853b44` by reading |
-| New since that review | One line in `ui/TransferFlow.qml` with its test (a paste that "Stop and close" drops is named if the window stays), and the merge of PR 125, without a conflict |
+| Exact base | `266a9711`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff 266a9711 HEAD`, which also shows batch 16 until PR 125 has it |
+| Reviewed before | `B2-SLIM-B3-FLOWS-REVIEW.md` and `-R2.md`, both CHANGES REQUIRED. "Third round" below answers the second one. `-R3.md`: APPROVED at `23853b44` by reading. `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `3fcb49e3` by reading |
+| New since that review | One line in `ui/TransferFlow.qml` with its test (a paste that "Stop and close" drops is named if the window stays: "What you pasted last wasn't copied.", so that it can't be taken for an earlier copy that stopped partway), and the merge of PR 125, without a conflict |
 | State | See "Where this stands" |
 
 ## Where this stands on December 30, 2026
 
-- **The second and third round have never been built.** The round before it passed on Linux at the top of the stack (`e3b17a44`), 30 of 30 programs.
+- **The second and third round are built and tested on Linux** at the top of the stack (`26d86531`): every program of this part passed. The one line since then has never been built.
 - **What PR 126 changed here.** Its rounds changed `ui/TransferFlow.qml`, and rounds 4, 5 and 7 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files. Since round 7 a notice can say that it stays (`tellLater(text, keep)`); here only the new folder that could not be removed uses that.
 - **Never built or run on Windows.**
-- **Open runs:** the whole stack at the head of PR 129. No result for this head.
+- **Open runs:** the whole stack at the head of PR 129, which is queued. No result for this head.
 - The changes under "Fail-before evidence" are ready as one patch for this head.
 - **Next steps, in this order:** (1) the Linux run; (2) the changes under "Fail-before evidence", one at a time; (3) the Windows run; (4) the reviewer's look at the third round. PR 126 and PR 125 land first. PR 114 changes `ui/DeleteFlow.qml` and the rename dialog too, so expect a conflict there.
 
@@ -189,7 +189,7 @@ Third round:
 
 ## Grant check
 
-`git diff --name-only f92bd2d7 HEAD`, without the files of batch 16:
+`git diff --name-only 266a9711 HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
@@ -218,7 +218,9 @@ The three flows, their tests and the catalog are granted for this step; `ui/Main
 
 ## Test output
 
-Linux test machine (Ubuntu 24.04, GCC, Release, off screen), at the top of the stack (PR 129, `211414ac`), which contains this branch as it was then:
+**Second and third round,** Linux test machine, at the top of the stack (`26d86531`): every program of this part passed, `operation_journal_ui` in 33 s and `asset_group_ui` in 88 s.
+
+**First round,** Linux test machine (Ubuntu 24.04, GCC, Release, off screen), at the top of the stack (PR 129, `211414ac`), which contains this branch as it was then:
 
 ```text
 operation_journal_ui 18.3 s, operation_journal_service 30.3 s, asset_group_ui 67.9 s, asset_group 11.8 s, b1_followup_ui 31.1 s,
