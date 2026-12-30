@@ -76,7 +76,7 @@ In all three cases nothing is lost, and the result is a failure or a delay.
 
 - **The photo is never written.** The diff adds no path to one. The stars inside it are read through the shared open.
 - **Trying the replace again** happens only while the sidecar is still the file that was sealed, by kind, identity, size and time. A replace that left the original under its recorded name isn't repeated.
-- **No success without a save.** Every photo starts as Cancelled, a target that wasn't reached settles as Cancelled or Unrecorded, and one failed sidecar makes the photo a failure without marks.
+- **No success without a save.** A photo whose sidecars were found starts as Unchanged, but every sidecar gets a result on every path: one that was not reached is Cancelled or Unrecorded. One failed sidecar makes the photo a failure without marks.
 - **Cancellation:** the waits end with the stop request, and what was replaced by then is recorded and reported.
 - **Bounds:** the names of replaced sidecars are kept only while a read runs. The cache remembers 4,096 invalidations, and then treats every older read as out of date.
 - **Locks:** the lock of the counter is taken before the lane's, never the other way round.
