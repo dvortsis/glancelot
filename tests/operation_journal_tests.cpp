@@ -229,7 +229,7 @@ struct Rig {
         writeBytes(file("a.xmp"), kOld);
     }
     ~Rig() { detail::setHookForTesting({}); glancelot::copy_safety::noFileIndexHookForTesting = nullptr; detail::limits() = {}; }
-    std::unique_ptr<OperationJournal> open() { return OperationJournal::open(journalDir(), nullptr, &trash); }   // a new start of the viewer
+    std::unique_ptr<OperationJournal> open() { glancelot::copy_safety::forgetUnsavedFoldersForTesting(); return OperationJournal::open(journalDir(), nullptr, &trash); }   // a new start of the viewer
     void start(QProcess& p, const QStringList& args) const {
         p.start(QCoreApplication::applicationFilePath(), QStringList{args.first(), journalDir(), media()} + args.mid(1));
     }
@@ -384,6 +384,9 @@ private slots:
     void whatIsFoundFinishedIsSettledOnceItIsSaved();
     void afterAnErrorItsFolderWaits_data();
     void afterAnErrorItsFolderWaits();
+    void afterAnErrorNothingIsSettledInThisRun_data();
+    void afterAnErrorNothingIsSettledInThisRun();
+    void aFileThatHasItsNameAgainIsSettledOnceItIsSaved();
     void whatTheUserPutsBackIsSettledOnceItIsSaved();
     void aRecordIsOnTheDiskBeforeAnythingStarts();
     void aLinkedFolderIsNotFollowed_data();
@@ -2339,17 +2342,17 @@ void OperationJournalTests::aFilePutBackIsSettledOnceItIsSaved() {
     QVERIFY(rig.crash("case", "away"));
     detail::setHookForTesting(unsaved(rig.media()));
 #ifdef Q_OS_WIN
-    const int starts = 1;                                                         // it moves in one step, so the next start finds it settled
+    const bool both = false;                                                      // it moves in one step there
 #else
-    const int starts = 2;
+    const bool both = true;
 #endif
-    for (int start = 0; start < starts; ++start) {
+    for (int start = 0; start < 2; ++start) {
         const auto journal = rig.open();
         const auto report = journal->reconcile();
         QCOMPARE(tally(report)[4], 0);
         QVERIFY(!journal->list().at(0).reconciled);
         QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
-        QCOMPARE(QFile::exists(held), starts == 2);                               // on POSIX with both names
+        QCOMPARE(QFile::exists(held), both);
     }
     detail::setHookForTesting({});
     const auto journal = rig.open();
@@ -2398,6 +2401,69 @@ void OperationJournalTests::whatIsFoundFinishedIsSettledOnceItIsSaved() {
     QCOMPARE(resultOf(*journal).outcome, Outcome::Done);
     QVERIFY(QFile::exists(finished));
     if (!second.isEmpty()) QVERIFY(!QFile::exists(partial));
+}
+// As after a move back in one step: nothing is at the other name, and the folder's error was never settled.
+void OperationJournalTests::aFileThatHasItsNameAgainIsSettledOnceItIsSaved() {
+    Rig rig;
+    const QByteArray photo = bytesOf(rig.file("a.jpg"));
+    QVERIFY(rig.crash("case", "away"));
+    QVERIFY(QFile::rename(rig.file(".tmp_rename_0a"), rig.file("a.jpg")));
+    detail::setHookForTesting(unsaved(rig.media()));
+    {
+        const auto journal = rig.open();
+        journal->reconcile();
+        QVERIFY(!journal->list().at(0).reconciled);
+    }
+    detail::setHookForTesting({});
+    const auto journal = rig.open();
+    journal->reconcile();
+    QVERIFY(journal->list().at(0).reconciled);
+    QCOMPARE(resultOf(*journal).outcome, Outcome::Pending);
+    QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
+}
+// Whatever got the error, nothing in that folder is settled until the program is started again, and the drive isn't asked.
+void OperationJournalTests::afterAnErrorNothingIsSettledInThisRun_data() {
+    QTest::addColumn<QString>("first");
+    for (const char* first : {"recovery", "a copy saved from the journal", "a file put back", "something else", "something else, for the folder above"}) QTest::newRow(first) << QString(first);
+}
+void OperationJournalTests::afterAnErrorNothingIsSettledInThisRun() {
+    QFETCH(QString, first);
+    Rig rig;
+    const auto journal = rig.open();
+    const OperationId id{brokenWrite(*journal, rig, true)};
+    int asked = 0;
+    detail::setHookForTesting([&asked, folder = QDir::cleanPath(rig.media())](Point point, const QString& path) {
+        return point == Point::SyncFolder && QDir::cleanPath(path) == folder && ++asked == 1;
+    });
+    const auto fail = [](const QString& folder) { glancelot::copy_safety::askAboutFolder(folder, [](bool) { return true; }); };
+    if (first == "recovery") journal->reconcile();
+    else if (first == "a file put back") QCOMPARE(journal->restoreBackup(id, 0).code, Code::Unwritable);
+    else if (first == "a copy saved from the journal") {
+        const Status status = journal->saveCopy(id, 0, rig.file("b.xmp"));
+        QCOMPARE(status.code, Code::Ok);
+        QVERIFY2(status.detail.contains("couldn't confirm"), qPrintable(status.detail));
+    } else fail(first == "something else" ? rig.media() : rig.temp.path());
+    const int before = asked;
+    QCOMPARE(before, first.startsWith("something else") ? 0 : 1);
+
+    const bool away = !QFile::exists(rig.file("a.xmp"));
+    QCOMPARE(away, first != "recovery" && first != "a file put back");
+    journal->reconcile();
+    QCOMPARE(journal->list().at(0).displaced, 1u);
+    QCOMPARE(!QFile::exists(rig.file("a.xmp")), away);                             // what is under the other name stays there
+    const Status copied = journal->saveCopy(id, 0, rig.file("c.xmp"));
+    QCOMPARE(copied.code, Code::Ok);
+    QVERIFY2(copied.detail.contains("couldn't confirm"), qPrintable(copied.detail));
+    if (away) QCOMPARE(journal->restoreBackup(id, 0).code, Code::Unwritable);      // it has its name again, and that isn't recorded
+    QCOMPARE(journal->list().at(0).displaced, 1u);
+    QCOMPARE(asked, before);
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
+
+    const auto next = rig.open();
+    next->reconcile();
+    QCOMPARE(next->list().at(0).displaced + next->list().at(0).heldBackups, 0u);
+    QCOMPARE(bytesOf(rig.file("a.xmp")), kOld);
+    QCOMPARE(entriesIn(rig.media()).filter(".~g"), QStringList{});
 }
 // The drive reports an error for a folder once. In that pass nothing more in it is settled, and no second name goes.
 void OperationJournalTests::afterAnErrorItsFolderWaits_data() {
@@ -2458,9 +2524,12 @@ void OperationJournalTests::afterAnErrorItsFolderWaits() {
         journal->reconcile();
         QCOMPARE(asked, 1);
         for (const auto& s : journal->list()) { QVERIFY(!s.reconciled); QCOMPARE(s.done, 0u); }
-        for (int i = 0; i < 2; ++i) QCOMPARE(bytesOf(names.at(i)), bytes.at(i));
+        const bool waits = what == "originals";                                   // the second one keeps its other name
+        QCOMPARE(bytesOf(names.at(0)), bytes.at(0));
+        QCOMPARE(bytesOf(waits ? second.at(1) : names.at(1)), bytes.at(1));
+        QCOMPARE(QFile::exists(names.at(1)), !waits);
 #ifdef Q_OS_WIN
-        if (held) second.clear();                                                 // it moves in one step there
+        if (held) second.removeFirst();                                           // it moves in one step there
 #endif
         for (const QString& name : std::as_const(second)) QVERIFY2(QFile::exists(name), qPrintable(name));
         if (taken) QVERIFY(!bytesOf(rig.onlyRecord()).contains("\"final\""));

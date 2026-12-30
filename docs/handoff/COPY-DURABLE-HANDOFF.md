@@ -7,14 +7,14 @@ A copy is recorded as done, reported as finished and counted as reason enough to
 | Branch, PR | `claude/copy-durable`, PR 126 |
 | Exact base | `claude/b2-slim-b2` at `b5ad5d48` (PR 106, approved in round 4), merged in |
 | To see only this packet | `git diff b5ad5d48 HEAD` |
-| Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required. Round 2 at `5511fe1c` (`COPY-DURABLE-REVIEW-R2.md` on `claude/review-copy-durable-r2`): approved. Round 3 at `846db7cb` (`COPY-DURABLE-REVIEW-R3.md` on `claude/review-copy-durable-r3`): approved by reading. Round 4 at `e95a04f3` (`COPY-DURABLE-REVIEW-R4.md` on `claude/review-copy-durable-r4`): approved by reading |
-| Still to review | only rounds 5 and 6: `git diff e95a04f3 HEAD` |
+| Reviewed so far | round 1 at `fafb106d` (`docs/verification/COPY-DURABLE-REVIEW.md` on `claude/review-copy-durable`): changes required. Round 2 at `5511fe1c` (`COPY-DURABLE-REVIEW-R2.md` on `claude/review-copy-durable-r2`): approved. Round 3 at `846db7cb` (`COPY-DURABLE-REVIEW-R3.md` on `claude/review-copy-durable-r3`): approved by reading. Round 4 at `e95a04f3` (`COPY-DURABLE-REVIEW-R4.md` on `claude/review-copy-durable-r4`): approved by reading. Rounds 5 and 6 at `80f9ff88` (`COPY-DURABLE-REVIEW-R5.md` on `claude/review-copy-durable-r5`): changes required |
+| Still to review | round 7: `git diff 80f9ff88 HEAD` |
 
 ## Where this stands on December 29, 2026
 
-- **Rounds 4 to 6 are written and have never been built or run.** The numbers for the flush step were calculated, not measured.
-- Round 3 (`a7fd96f8`) was built on Linux, and all eleven programs of point 4 passed there. **Rounds 2 to 6 have never been built or run on Windows.**
-- **Next steps, in this order:** (1) build and run the programs of point 4 on Linux, and fix what that finds; (2) the run with one fix taken away at a time, for rounds 2 to 6, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff e95a04f3 HEAD`; (5) the pull request becomes ready, then the full gate.
+- **Rounds 4 to 7 are written and have never been built or run.** The numbers for the flush step were calculated, not measured.
+- Round 3 (`a7fd96f8`) was built on Linux, and all eleven programs of point 4 passed there. **Rounds 2 to 7 have never been built or run on Windows.**
+- **Next steps, in this order:** (1) build and run the programs of point 4 on Linux, and fix what that finds; (2) the run with one fix taken away at a time, for rounds 2 to 7, and its rows in point 1; (3) the same programs on Windows; (4) a review of `git diff 80f9ff88 HEAD`; (5) the pull request becomes ready, then the full gate.
 
 ## What changed
 
@@ -109,7 +109,21 @@ Also in this round:
 ## Round 6: the lead's answers to round 5 (December 29, 2026)
 
 - **What a stopped move didn't try has a reason and a text of its own,** `FolderNotSaved`: "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged." Only a move stops this way. The item that met the error keeps its own text.
-- **Recovery follows the same rule:** after an error for a folder, that pass settles nothing more in it, and the next pass asks again. It holds for all operations that the pass looks at.
+- **Recovery follows the same rule:** after an error for a folder, nothing more in it is settled. Round 7 changed for how long.
+
+## Round 7: the fifth review (December 29, 2026)
+
+| Finding | What was done |
+| --- | --- |
+| With the lead | **An error for a folder counts until the program is started again,** for every part of the program (lead decision). The contract has the rule. The code is `isInUnsavedFolder` and `askAboutFolder` in `copy_safety.hpp`; copies, moves, New folder, in-place writes, recovery, putting back and saving a kept copy all use it |
+| 1, Escape | On "Close this message" it closes the notice and does nothing else |
+| 2, the bar at the top | The notice stays below it in every case. If it doesn't fit between the bar and the progress, it waits for the end of the transfer |
+| 3, a folder that can't be opened | That is never an error of the drive now. For the folder that a file goes into, only that item fails (`NotConfirmed`). For the folder above that, the move stops with a reason of its own, `FolderNotChecked`, unless we aren't allowed to open it |
+| 4, a folder that was moved in part | Its line says why the rest wasn't moved: an error, a drive that can't confirm, or a folder that couldn't be checked |
+| 5, New folder that couldn't be removed again | Uses the notice that stays |
+| 6, spoken twice | By reading: our code announces each of these texts once. `keepNotice`, New folder's error, its progress and the line in the results are announced and also have the role `AlertMessage`; `showNotice` relies on the role alone. Whether a screen reader reads the role as well can only be heard, so nothing is changed |
+
+Also in this round: a second notice that stays doesn't replace the first one. The last two are shown together. The notice has a right-to-left row.
 
 ### For B2-UNDO (finding 3)
 
@@ -121,7 +135,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 ## Pre-handoff checklist
 
-**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 6 there are none yet.** The table after this one lists what to run.
+**1. Fail-before evidence.** One place changed at a time, rebuilt, the tests of this packet run, the source restored. **These rows are from round 1. For rounds 2 to 7 there are none yet.** The table after this one lists what to run.
 
 | Change | Tests that failed |
 | --- | --- |
@@ -141,7 +155,7 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 `oneLineThatBreaksTheRulesIsEnough` hasn't been run in either form.
 
-**To run for rounds 2 to 6,** each with the test that should fail. `oneLineThatBreaksTheRulesIsEnough` belongs to the last row of the table above:
+**To run for rounds 2 to 7,** each with the test that should fail. `oneLineThatBreaksTheRulesIsEnough` belongs to the last row of the table above:
 
 | Change | Test |
 | --- | --- |
@@ -177,12 +191,21 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 | The failure is said behind the next dialog; the waiting state blinks | `aSecondNewFolderWaitsForTheFirst` |
 | Nothing is announced | `aNewFolderIsCreatedOnAWorker`, `whatCannotBeConfirmedIsSaidInTheResults`, `aNoticeThatAsksForSomethingStays` |
 | Round 6: recovery settles something in a folder after an error | `afterAnErrorItsFolderWaits` |
+| Round 7: a part of the program doesn't remember an error for a folder, or doesn't look | `afterAnErrorNothingIsMovedThere`, `afterAnErrorNothingIsSettledInThisRun` |
+| Folders below don't count, or a link hides the folder | `afterAnErrorNothingIsMovedThere` |
+| A file that has its name again is settled without asking | `aFileThatHasItsNameAgainIsSettledOnceItIsSaved` |
+| A folder that can't be opened counts as an error, is remembered, or doesn't stop the move | `aFolderThatCannotBeOpenedIsNoErrorOfTheDrive` |
+| Two ask about one folder at the same time; there is no limit | `aFolderIsAskedAboutByOneAtATime`, `thereIsALimitForTheFolders` |
+| A folder that was moved in part gives no reason | `aMoveThatStopsInTheMiddleOfAFolder`, `whatCouldNotBeCheckedIsSaid` |
+| Escape does something else, or nothing; the second notice replaces the first | `escapeClosesTheNoticeOnly` |
+| The notice covers the bar at the top | `aNoticeThatStaysLeavesTheProgressFree` |
+| A new folder that couldn't be removed uses the short notice | `aNewFolderIsCreatedOnAWorker` |
 | What wasn't tried has the text of a removed copy | `anErrorInTheFolderEndsAMove`, `aMoveSavesTheNameOfItsFolder` |
 | The dialog doesn't know `FolderNotSaved` | `whatCouldNotBeCheckedIsSaid(not tried after an error)` |
 | Windows only: the service doesn't send it | `aWholeCopyThatCannotBeChecked` |
 | Windows only: recovery takes a file in use for saved | `aSavedCopyInUseSaysSo` |
 
-**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`. **Granted by the lead on December 29, 2026:** the call of `keepNotice(text, kind)`, a function of its own in `ui/DeleteFlow.qml`, and in `ui/Main.qml` the settings `noticeFloor`, `ownTabOrder` and `onNoticeLeft` and the functions for Tab and Shift+Tab in the Both view. Round 6 adds no file. No shared header and no CMake.
+**2. Grant check.** `git diff --name-only b5ad5d48 HEAD`: `docs/contracts/OPERATION-JOURNAL.md`, `src/app/copy_move_service.cpp`, `src/app/copy_safety.hpp`, `src/app/mutation_journal.{cpp,hpp}`, `src/app/operation_journal.cpp`, `src/app/operation_journal_{format,reconcile}.cpp`, `src/app/operation_journal_internal.hpp`, four test files, this document, and the wording of the packet's own queue row. All belong to B2-SLIM-B or were granted with this packet. Round 2 adds `ui/TransferFlow.qml` (two reasons and one notice, from the lead's answer to finding 7), its three entries in `translations/glancelot_en_XA.ts`, `tests/asset_group_ui_tests.cpp` and `tests/path_writes_tests.cpp`. Round 3 adds `src/app/mutation_service.cpp`, a file of B2-SLIM-B. Round 4 adds `ui/RenameFlow.qml`, `tests/asset_group_tests.cpp` and `tests/operation_journal_tests.cpp`, and `ui/Main.qml`: the comment the lead asked for, and one line that shows RenameFlow's notice, as for the other dialogs. Round 5 adds `ui/DeleteFlow.qml`, granted for the notice, and more of `ui/Main.qml`. **Granted by the lead on December 29, 2026:** the call of `keepNotice(text, kind)`, a function of its own in `ui/DeleteFlow.qml`, and in `ui/Main.qml` the settings `noticeFloor`, `ownTabOrder` and `onNoticeLeft` and the functions for Tab and Shift+Tab in the Both view. Round 6 adds no file. Round 7 changes the line of `ui/Main.qml` that shows RenameFlow's notice, asked for with finding 5, and adds no file. No shared header and no CMake.
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
@@ -205,11 +228,11 @@ file_operation_service, copy_move, copy_safety, mutation, path_writes, distinct_
 
 `meta_roles`, the twelfth program, last passed at `f27cf334`; round 3 doesn't touch what it tests.
 
-Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld` (5), `aNameThatEndsInADotIsLeftAlone` (1) and `aProgramThatHasTheCopyOpen` (8); `oneRefusedNameDoesNotStopTheFolder` and the rows "name, …" exist only on Windows. `aWholeCopyThatCannotBeChecked` exists only on Windows, and `aSavedCopyInUseSaysSo` (`operation_journal`) skips itself elsewhere. The rows "through a link" of `aMoveSavesTheNameOfItsFolder` exist only on POSIX. `aCopyThatCannotBeChecked` exists only on POSIX and skips itself for root, as in the Docker image. `distinct_names` runs only the cases about how such a name is written.
+Skipped on Linux: in `operation_journal_service` the rows of `aLeftoverIsADayOld` (5), `aNameThatEndsInADotIsLeftAlone` (1) and `aProgramThatHasTheCopyOpen` (8); `oneRefusedNameDoesNotStopTheFolder` and the rows "name, …" exist only on Windows. `aWholeCopyThatCannotBeChecked` exists only on Windows, and `aSavedCopyInUseSaysSo` (`operation_journal`) skips itself elsewhere. The rows "through a link" of `aMoveSavesTheNameOfItsFolder` and `afterAnErrorNothingIsMovedThere` exist only on POSIX, and `aFolderThatCannotBeOpenedIsNoErrorOfTheDrive` skips itself on Windows. `aCopyThatCannotBeChecked` exists only on POSIX and skips itself for root, as in the Docker image. `distinct_names` runs only the cases about how such a name is written.
 
 About `f27cf334`: that row was a fault of the test: its hook was meant to fail only the first replace, and failed the second one too. Fixed in `915fd268`, where the program passes (30.3 s).
 
-Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 6 haven't been built or run on Windows.**
+Round 1 on Windows (MSVC, Release, off screen, targeted), one small step before its code tip. **Rounds 2 to 7 haven't been built or run on Windows.**
 
 ```text
 mutation                    11 passed, 0 failed, 0 skipped
@@ -243,13 +266,16 @@ An earlier, quieter run of the first version gave 2.06 and 3.65 ms for 60 KB wit
 7. **A file or folder that can't be opened to ask for the flush** isn't the same as a drive without the command. The item fails as unconfirmed, and the move goes on with the next one.
 8. **A partial isn't marked while the lock of its operation can't be taken,** because then it can't be told whether the operation is still running.
 9. **A flush step takes about 0.1 s, and longer only where a flush costs much by itself:** twice that cost is added, up to a second in all. To see the cost, every fourth whole step is doubled, unless it took more than half a second. *Alternatives:* 0.5 s for every drive, which is simpler, but Cancel then waits that long everywhere, and a drive that suddenly becomes slow holds it longer; or 0.1 s for every drive, which made some drives many times slower.
-10. **For the folder that a move goes into, only an error counts.** That folder isn't ours, and it may be one that can't be opened to ask.
+10. **For the folder above the destination, no permission to open it doesn't count.** That folder isn't ours. Anything else that keeps us from asking stops the move (round 7).
 11. **The line about unconfirmed copies scrolls with the list,** so that Close stays in the window at 540x360.
 12. **The notice that stays has a function of its own,** `keepNotice`, instead of a third argument of `showNotice`. Tests call `showNotice` with two arguments, and Qt finds a function of a component only by its exact number of them.
 13. **The close button is also there under a short notice** and closes what is on screen, so it never disappears while it has the keyboard.
 14. **After an error for any folder a move stops,** not only for the folder above the destination. *Alternative:* only for that one.
 15. **What a stopped move didn't try** has a text of its own (lead decision, December 29, 2026).
 16. **After an error in recovery every item of that folder waits,** also one that had nothing to ask the drive. *Alternative:* only those that ask.
+17. **A copy into a folder that had an error asks again,** and the best answer is then "couldn't be confirmed", with the notice. *Alternative:* no question at all; then a second error would go unnoticed.
+18. **The rule for moves holds for a rename on one drive too,** and for each item by itself: items for another folder go on.
+19. **A folder is known by its number on the drive and by its path.** Some file systems give a folder a new number. *Alternative:* the number alone.
 
 ## Unverified
 

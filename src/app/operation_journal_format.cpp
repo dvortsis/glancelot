@@ -52,7 +52,7 @@ bool readIndex(const QJsonObject& record, quint32* index) {
 }
 }
 
-void setHookForTesting(Hook value) { const std::lock_guard lock(seamMutex); seam() = std::move(value); }
+void setHookForTesting(Hook value) { if (!value) copy_safety::forgetUnsavedFoldersForTesting(); const std::lock_guard lock(seamMutex); seam() = std::move(value); }
 bool hook(Point point, const QString& path) {
     Hook current;
     { const std::lock_guard lock(seamMutex); current = seam(); }
@@ -340,8 +340,8 @@ bool syncFile(QFile& file) {
     return ::fsync(file.handle()) == 0;
 #endif
 }
-Synced syncFolder(const QString& folder) {
-    if (hook(Point::SyncFolder, folder)) return Synced::No;
+Synced syncFolder(const QString& folder, bool* reported) {
+    if (hook(Point::SyncFolder, folder)) { if (reported) *reported = true; return Synced::No; }
 #ifdef Q_OS_WIN
     return Synced::Yes;
 #else
@@ -351,7 +351,10 @@ Synced syncFolder(const QString& folder) {
     do result = ::fsync(fd); while (result != 0 && errno == EINTR);
     const int code = errno;
     ::close(fd);
-    return result == 0 ? Synced::Yes : code == EINVAL || code == ENOSYS || code == EOPNOTSUPP ? Synced::CannotTell : Synced::No;
+    if (result == 0) return Synced::Yes;
+    if (code == EINVAL || code == ENOSYS || code == EOPNOTSUPP) return Synced::CannotTell;
+    if (reported) *reported = true;
+    return Synced::No;
 #endif
 }
 

@@ -99,9 +99,20 @@ QString folderAbove(const QString& folder) {
 #endif
 }
 
+// Whether the system doesn't let us open `folder`. Then nobody can ask about it, today or later, and that is no error.
+bool mayNotOpen(const QString& folder) {
+#ifdef Q_OS_WIN
+    Q_UNUSED(folder)
+    return false;
+#else
+    return ::access(QFile::encodeName(folder).constData(), R_OK) != 0 && errno == EACCES;
+#endif
+}
+
 const QString kCannotWrite = QStringLiteral("Cannot open destination file for writing.");
 const QString kNotSaved = QStringLiteral("Could not save the copy to disk. Source preserved.");
 const QString kFolderNotSaved = QStringLiteral("FolderNotSaved: not moved, because the folder could not be saved to disk. Source preserved."); // of what wasn't tried any more
+const QString kFolderNotChecked = QStringLiteral("FolderNotChecked: not moved, because it could not be checked whether the folder is saved. Source preserved."); // this too
 
 // Whether a target's name is taken. Gone also when its folder is still to be made in a folder that opens.
 copy_safety::Presence targetPresence(const QString& targetPath) {
@@ -397,17 +408,76 @@ Saved syncToDisk(QFile& file) {
 #endif
 }
 
-// Makes the names in `folder` durable: on POSIX, syncing a file doesn't sync the entry that names it. A folder that may be written but
-// not read can't be synced. Windows has no equivalent call; there the flush of a file covers its name.
-Saved syncFolder(const QString& folder) {
-    if (injectFault(FaultPoint::SyncFolder, folder, 0)) return Saved::No;
+// What isInUnsavedFolder and askAboutFolder work with.
+struct UnsavedFolders {
+    QMutex mutex;
+    QWaitCondition answered;
+    QSet<QString> folders, asking;  // as namesOf gives them
+    bool all{false};                // more than can be told apart
+    std::atomic<bool> any{false};   // so that nothing is looked up as long as there are none
+};
+UnsavedFolders& unsavedFolders() {
+    static UnsavedFolders& value = *new UnsavedFolders; // never destroyed, as above
+    return value;
+}
 #ifdef Q_OS_WIN
-    return Saved::Yes;
+HANDLE openForIdentity(const QString& path);
+#endif
+// How `folder` is remembered: by its path, and by what it is on its drive. Some file systems give a folder another number later.
+QStringList namesOf(const QString& folder) {
+    const QString real = QFileInfo(folder).canonicalFilePath();
+    QStringList names{inFlightKey(real.isEmpty() ? folder : real)};
+#ifdef Q_OS_WIN
+    BY_HANDLE_FILE_INFORMATION info{};
+    const HANDLE handle = openForIdentity(folder);
+    if (handle == INVALID_HANDLE_VALUE) return names;
+    if (GetFileInformationByHandle(handle, &info) && (info.nFileIndexHigh != 0 || info.nFileIndexLow != 0))
+        names << QStringLiteral("%1 %2").arg(info.dwVolumeSerialNumber).arg((quint64(info.nFileIndexHigh) << 32) | info.nFileIndexLow);
+    CloseHandle(handle);
 #else
-    const int fd = ::open(QFile::encodeName(folder).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd < 0) return errno == EACCES ? Saved::NotAsked : Saved::No;
-    const Saved saved = flushDescriptor(fd);
-    ::close(fd);
+    struct stat info {};
+    if (::stat(QFile::encodeName(folder).constData(), &info) == 0) names << QStringLiteral("%1 %2").arg(quint64(info.st_dev)).arg(quint64(info.st_ino));
+#endif
+    return names;
+}
+bool hasOneOf(const QSet<QString>& set, const QStringList& names) {
+    return std::any_of(names.begin(), names.end(), [&set](const QString& name) { return set.contains(name); });
+}
+bool isUnsaved(const QString& folder) {
+    UnsavedFolders& unsaved = unsavedFolders();
+    if (!unsaved.any.load()) return false;
+    const QStringList names = namesOf(folder);
+    QMutexLocker locker(&unsaved.mutex);
+    return unsaved.all || hasOneOf(unsaved.folders, names);
+}
+
+// Makes the names in `folder` durable: on POSIX, syncing a file doesn't sync the entry that names it. A folder that can't be opened
+// can't be asked about. Windows has no equivalent call; there the flush of a file covers its name.
+// In an unsaved folder nothing is confirmed any more: the answer is NotAsked then, or No without `askAgain`, and there it isn't asked about.
+Saved syncFolder(const QString& folder, bool askAgain = true) {
+#ifdef Q_OS_WIN
+    const bool known = isInUnsavedFolder(folder);
+    if (known && !askAgain) return Saved::No;
+    if (injectFault(FaultPoint::SyncFolder, folder, 0)) {
+        askAboutFolder(folder, [](bool) { return true; });
+        return Saved::No;
+    }
+    return known ? Saved::NotAsked : Saved::Yes;
+#else
+    Saved saved = Saved::No;
+    askAboutFolder(folder, [&](bool known) {
+        if (known && !askAgain) return false;
+        if (injectFault(FaultPoint::SyncFolder, folder, 0)) return true;
+        saved = Saved::NotAsked;
+        if (injectFault(FaultPoint::OpenFolder, folder, 0)) return false;
+        const int fd = ::open(QFile::encodeName(folder).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (fd < 0) return false;
+        saved = flushDescriptor(fd);
+        ::close(fd);
+        if (saved == Saved::No) return true;
+        if (saved == Saved::Yes && isInUnsavedFolder(folder)) saved = askAgain ? Saved::NotAsked : Saved::No;
+        return false;
+    });
     return saved;
 #endif
 }
@@ -1045,6 +1115,47 @@ bool createNewFolder(const QString& path) {
 
 bool saveNamesIn(const QString& folder) { return syncFolder(folder) != Saved::No; }
 
+bool isInUnsavedFolder(const QString& folder) {
+    if (!unsavedFolders().any.load()) return false;
+    QString at = clean(folder);
+    for (;;) {
+        if (isUnsaved(at)) return true;
+        const QString real = QFileInfo(at).canonicalFilePath(); // empty when it doesn't exist yet
+        if (!real.isEmpty()) at = clean(real);
+        const QString above = QFileInfo(at).absolutePath();
+        if (above == at || (!real.isEmpty() && !isSameVolume(at, above))) return false;
+        at = above;
+    }
+}
+
+void askAboutFolder(const QString& folder, const std::function<bool(bool known)>& flush) {
+    const QStringList names = namesOf(folder);
+    UnsavedFolders& unsaved = unsavedFolders();
+    QMutexLocker locker(&unsaved.mutex);
+    while (hasOneOf(unsaved.asking, names)) unsaved.answered.wait(&unsaved.mutex);
+    const bool known = unsaved.all || hasOneOf(unsaved.folders, names);
+    for (const QString& name : names) unsaved.asking.insert(name);
+    locker.unlock();
+    const bool failed = flush(known);
+    locker.relock();
+    for (const QString& name : names) unsaved.asking.remove(name);
+    if (failed) {
+        for (const QString& name : names) unsaved.folders.insert(name);
+        unsaved.all = unsaved.all || unsaved.folders.size() > 2 * kMostUnsavedFolders; // each one has up to two names
+        if (unsaved.all) unsaved.folders.clear();
+        unsaved.any.store(true);
+    }
+    unsaved.answered.wakeAll();
+}
+
+void forgetUnsavedFoldersForTesting() {
+    UnsavedFolders& unsaved = unsavedFolders();
+    QMutexLocker locker(&unsaved.mutex);
+    unsaved.folders.clear();
+    unsaved.all = false;
+    unsaved.any.store(false);
+}
+
 QString backupPathFor(const QString& targetPath) {
     // An existing ".~gb" may be the only copy of an earlier original (COPY-SAFETY-01 review N2): never reuse one.
     for (int attempt = 0; attempt < 9; ++attempt) {
@@ -1327,6 +1438,7 @@ int removeStaleTemporaries(const QString& directory, const Unnamed& unnamed, std
 }
 
 void setFaultHookForTesting(FaultHook hook) {
+    if (!hook) forgetUnsavedFoldersForTesting();
     QMutexLocker locker(&safetyMutex());
     faultHook() = std::move(hook);
 }
@@ -1912,19 +2024,29 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             return answer == copy_safety::Saved::CannotTell ? cannotConfirm
                  : answer == copy_safety::Saved::NotAsked ? notConfirmed : kNotSaved;
         };
-        // Confirms the names in `folder`. When the drive reports an error for a folder, the rest of a move isn't tried.
-        const auto folderSaved = [&stopWhy, mode](const QString& folder) {
-            const auto answer = copy_safety::syncFolder(folder);
+        // Confirms the names in `folder`. When the drive reports an error for a folder, or did so before, the rest of a move isn't tried.
+        const auto folderSaved = [&stopWhy, mode](const QString& folder, bool lastCopy = false) {
+            const auto answer = copy_safety::syncFolder(folder, mode == TransferMode::Copy || lastCopy);
             if (mode == TransferMode::Move && answer == copy_safety::Saved::No && stopWhy.isEmpty()) stopWhy = kFolderNotSaved;
             return answer;
         };
-        // A move confirms the destination folder's own name too, once, with the first thing that it puts there. Only an error counts: the
-        // folder above isn't ours, and may not be one that we can open. `name` is the answer for the new thing in the destination.
-        auto destinationSaved = [&, aboveSaved = false](copy_safety::Saved name) mutable {
-            if (mode != TransferMode::Move || aboveSaved || name != copy_safety::Saved::Yes) return name;
-            const QString above = folderAbove(destinationDirectory);
-            aboveSaved = !isSameVolume(clean(destinationDirectory), above) || folderSaved(above) != copy_safety::Saved::No;
-            return aboveSaved ? name : copy_safety::Saved::No;
+        // A move confirms the destination folder's own name too, with the first thing that it puts there. The folder above isn't ours, and
+        // may be one that we aren't allowed to open. Any other reason why it couldn't be asked about ends the move, like an error. For each
+        // thing after that, it looks whether an error was reported meanwhile. `name` is the answer for the new thing in `folder`.
+        auto destinationSaved = [&, aboveAsked = false](copy_safety::Saved name, const QString& folder) mutable {
+            if (mode != TransferMode::Move || name != copy_safety::Saved::Yes) return name;
+            if (const QString above = aboveAsked ? QString() : folderAbove(destinationDirectory); !above.isEmpty() && isSameVolume(clean(destinationDirectory), above)) {
+                const auto answer = folderSaved(above);
+                if (answer == copy_safety::Saved::No) return answer;
+                if (answer == copy_safety::Saved::NotAsked && !mayNotOpen(above)) {
+                    if (stopWhy.isEmpty()) stopWhy = kFolderNotChecked;
+                    return answer;
+                }
+            }
+            aboveAsked = true;
+            if (!copy_safety::isInUnsavedFolder(folder)) return name;
+            if (stopWhy.isEmpty()) stopWhy = kFolderNotSaved;
+            return copy_safety::Saved::No;
         };
         const auto intentFor = [&](const QString& source, const QString& target, journal::Kind kind, const QString& partial) {
             journal::ItemIntent intent;
@@ -2027,7 +2149,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
             const journal::Kind transferKind = mode == TransferMode::Move ? journal::Kind::Move : journal::Kind::Copy;
             const auto outcomeOf = [&](const QString& message) {
                 const auto is = [&](const char* code) { return message.startsWith(QLatin1String(code)); };
-                return is("Cancelled") || is("NotRecorded") ? journal::Outcome::Cancelled : is("Changed") ? journal::Outcome::Changed
+                return is("Cancelled") || is("NotRecorded") || is("FolderNotSaved") ? journal::Outcome::Cancelled : is("Changed") ? journal::Outcome::Changed
                     : is("InUse") ? journal::Outcome::InUse : is("DestinationChanged") ? journal::Outcome::Collision : is("Missing") ? journal::Outcome::Missing
                     : is("Cannot open source") ? copy_safety::whyNot(src, false) : journal::Outcome::Failed;
             };
@@ -2040,6 +2162,11 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 return false;
             };
             if (name_guard::ambiguous({src, destPath})) return fail(QStringLiteral("UnsupportedPath: ") + name_guard::text());
+            // Nothing is moved into a folder that the drive reported an error for, or below one. Items for another folder go on.
+            if (mode == TransferMode::Move && copy_safety::isInUnsavedFolder(dstDir)) {
+                state->completedItems.fetch_add(1);
+                return fail(kFolderNotSaved);
+            }
             const auto skip = [&] {
                 settle(journal::Outcome::Skipped);
                 state->completedItems.fetch_add(1);
@@ -2167,7 +2294,8 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 // Takes our own folder back while it is empty: rmdir takes no other. One that was there before stays.
                 const auto removeNewFolder = [&] { return created && QDir().rmdir(destPath); };
                 // What is copied into it is only as safe as the folder's own name.
-                if (const auto saved = destinationSaved(folderSaved(QFileInfo(destPath).absolutePath())); !isSaved(saved)) {
+                const QString parent = QFileInfo(destPath).absolutePath();
+                if (const auto saved = destinationSaved(folderSaved(parent), parent); !isSaved(saved)) {
                     settle(journal::Outcome::Failed, whyNotSaved(saved)); // before the folder goes, as for a file
                     removeNewFolder();
                     return fail(whyNotSaved(saved));
@@ -2200,12 +2328,14 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
 
                 state->completedItems.fetch_add(1);
                 // Nothing of it was moved, because the drive didn't confirm it: no empty folder stays behind.
-                if (!allChildrenOk && (stopWhy == cannotConfirm || stopWhy == kFolderNotSaved) && !state->cancelled.load() && removeNewFolder()) return fail(stopWhy == cannotConfirm ? cannotConfirm : kNotSaved);
+                const bool stopped = !allChildrenOk && !state->cancelled.load() && (stopWhy == cannotConfirm || stopWhy == kFolderNotSaved || stopWhy == kFolderNotChecked);
+                if (stopped && removeNewFolder()) return fail(stopWhy == kFolderNotSaved ? kNotSaved : stopWhy == kFolderNotChecked ? notConfirmed : cannotConfirm);
                 mutatedSources.append(src);
                 mutatedDestinations.append(destPath);
                 // A child failed, or Cancel stopped the rest: never a clean success, for a copy or a move (N-7).
                 // When the journal stopped, the files in here that didn't run are not reported one by one, so this says why.
-                if (!allChildrenOk) return fail(stopWhy == notRecorded ? notRecorded : QStringLiteral("Incomplete: not everything in this folder was transferred."));
+                if (!allChildrenOk) return fail(stopWhy == notRecorded ? notRecorded
+                    : QStringLiteral("Incomplete: %1not everything in this folder was transferred.").arg(stopped ? stopWhy.section(QLatin1Char(' '), 0, 0) + QLatin1Char(' ') : QString()));
                 ++successfulCount;
                 QMetaObject::invokeMethod(&state->relay, [self, src, destPath, message = warning.isEmpty() ? notice() : warning]() {
                     if (self) emit self->itemFinished(src, destPath, true, message);
@@ -2416,7 +2546,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                         settle(journal::Outcome::Unknown, message); // keeps the record, and with it the name: the sweep leaves a recorded file alone
                         return fail(message);
                     }
-                    folderSaved(targetDir);
+                    folderSaved(targetDir, true);
                 }
                 return fail(copyUnconfirmed);
             };
@@ -2525,7 +2655,7 @@ quint64 CopyMoveService::Private::startBatch(const QList<BatchItem>& items, cons
                 if (copyState.size != sourceState.size) return takeBack(mismatch);
                 auto name = temporary->nameSaved();
                 if (name != copy_safety::Saved::No) name = (std::max)(name, folderSaved(targetDir));
-                name = destinationSaved(name);
+                name = destinationSaved(name, targetDir);
                 if (!isSaved(name)) {
                     const auto now = copy_safety::stateOf(destPath); // it may have been made read-only since
                     if (now.sameContents(copyState)) copyState = now;

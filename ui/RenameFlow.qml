@@ -66,10 +66,10 @@ Item {
     readonly property string runningItem: renameRunning !== 0 ? leaf(renameRunningPath) : ""
     readonly property string runningFolder: folderRunning !== 0 ? folderRunningName : ""
     property bool endedBadly: false
-    property var laterNotices: []            // texts for when no dialog is open
+    property var laterNotices: []            // texts for when no dialog is open: { text, keep }
 
     signal flowClosed()
-    signal noticeRequested(string text) // about something whose dialog has closed
+    signal noticeRequested(string text, bool keep) // about something whose dialog has closed. `keep`: it stays until it is closed
     onRenameBusyChanged: if (!renameBusy) renameSlow = false
     onFolderBusyChanged: if (!folderBusy) folderSlow = false
 
@@ -217,7 +217,7 @@ Item {
         } else if (result.stranded) { // only this text says where the item is, so it stays until the user closes it
             strandedReports = strandedReports.concat([{ path: path, text: renameErrorText(result.error) }])
             showStranded()
-        } else tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), renameErrorText(result.error)]))
+        } else tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), renameErrorText(result.error)]), false)
         carryOnRename()
     }
     // Nothing was renamed, because it couldn't be recorded. The service offers the same rename again, for a user who has read that.
@@ -229,7 +229,7 @@ Item {
         endedBadly = true
         if (!here) {
             mutationService.planRename("", "", "file")
-            tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), plan.unrecordedText]))
+            tellLater(host.fillText(qsTr("“%1” wasn't renamed. %2"), [leaf(path), plan.unrecordedText]), false)
             return
         }
         renamePlan = plan
@@ -247,12 +247,14 @@ Item {
         renameFailure = report.text
     }
     // About something whose dialog has closed. It waits while a dialog is open, which would cover it.
-    function tellLater(text) { laterNotices = laterNotices.concat([text]); showLater() }
+    function tellLater(text, keep) { laterNotices = laterNotices.concat([{ text: text, keep: keep }]); showLater() }
     function showLater() {
         if (laterNotices.length === 0 || strandedReports.length > 0 || host.modalOpen) return
-        const text = laterNotices.join("\n")
+        const waiting = laterNotices
         laterNotices = []
-        noticeRequested(text)
+        for (const notice of waiting.filter(n => n.keep)) noticeRequested(notice.text, true)
+        const others = waiting.filter(n => !n.keep).map(n => n.text).join("\n")
+        if (others.length > 0) noticeRequested(others, false)
     }
     Connections {
         target: root.host
@@ -309,7 +311,7 @@ Item {
                 if (!newFolderField.activeFocus) newFolderDialog.focusWithRing(newFolderField)
                 newFolderErrorLabel.Accessible.announce(newFolderFailure)
             }
-        } else if (!result.success) tellLater(folderFailure(name, result, false))
+        } else if (!result.success) tellLater(folderFailure(name, result, false), result.left === true)
         if (folderWaiting) startFolder()
     }
 

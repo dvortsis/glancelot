@@ -5,8 +5,8 @@ First half of part 3 of B2-SLIM-B: the service behind the restart report, and th
 | | |
 | --- | --- |
 | Branch, PR | `claude/b2-slim-b3`, PR 125 |
-| Exact base | `80f9ff88`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
-| To see only this part | `git diff 80f9ff88 HEAD` |
+| Exact base | `76836774`, the tip of `claude/copy-durable` (PR 126), merged in without conflicts |
+| To see only this part | `git diff 76836774 HEAD` |
 | Reviewed before | `docs/verification/B2-SLIM-B3-REVIEW.md` on `claude/review-b2-slim-b3`: CHANGES REQUIRED. "Second round" below answers it |
 | State | See "Where this stands" |
 
@@ -162,7 +162,7 @@ Two tests found faults in the first version of this part, and failed until they 
 
 ## Grant check
 
-`git diff --name-only 80f9ff88 HEAD`:
+`git diff --name-only 76836774 HEAD`:
 
 ```
 cmake/OperationJournalTests.cmake

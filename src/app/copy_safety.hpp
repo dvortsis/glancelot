@@ -130,6 +130,20 @@ bool createNewFolder(const QString& path);
 // Windows has no such call, and nothing is done.
 bool saveNamesIn(const QString& folder);
 
+// The folders for which the drive reported an error in this run of the program, when it was told to save the names in them. What is in
+// one or below it doesn't count as confirmed until the program is started again. A folder is recognised by what it is on its drive, so
+// the way to it (a link, another mount) makes no difference, and by its path. Only the drive's own error counts, not a folder that can't
+// be opened. For any thread but the GUI's: these look at the disk.
+// Whether `folder` is one of them, or is below one on the same drive. It need not exist yet.
+bool isInUnsavedFolder(const QString& folder);
+// Runs `flush`, which asks the drive about the names in `folder`, and remembers the folder when that returns true: the drive reported an
+// error. `known` tells whether it had done so before. For one folder, one question at a time: a second one waits for the first.
+void askAboutFolder(const QString& folder, const std::function<bool(bool known)>& flush);
+// More than this many aren't told apart: then every folder counts as one of them.
+inline constexpr int kMostUnsavedFolders = 1000;
+// Test-only: as after a new start of the program. Taking the fault hook away does the same.
+void forgetUnsavedFoldersForTesting();
+
 using Unnamed = std::function<QStringList(const QStringList& files, const std::stop_token& stop)>;
 // Removes leftover temporaries (isTemporaryName) in `directory` that are older than 24 hours, e.g. after a crash. Another window may
 // be writing a younger one. The age is that of the file itself, by its creation and change times: its modified time is the
@@ -154,6 +168,7 @@ enum class FaultPoint {
     Sync,        // flush/fsync of a copy's contents, before it gets its name, and on the way through a large file (bytes = written so far);
                  // true makes it fail (simulates a full volume at flush)
     SyncFolder,  // the sync of a folder's entries, before a copy counts as done; true makes it fail
+    OpenFolder,  // POSIX: right before that, when the folder is opened; true makes it fail as if too many files were open
     SyncUnsupported, // inside each of these three (no path): true makes the drive have no such command
     Replace,     // the atomic replace of the target (simulates access denied or a sharing violation)
     BeforeOpen,  // before a new (non-Overwrite) copy is started; returning true is ignored (use it to take the name)
