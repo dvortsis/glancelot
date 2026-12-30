@@ -5,8 +5,8 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `23853b44`, the tip of PR 128, merged in |
-| To see only this part | `git diff 23853b44 HEAD` |
+| Exact base | `9bf95b98`, the tip of PR 128, merged in |
+| To see only this part | `git diff 9bf95b98 HEAD` |
 | Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`. "Second round" below answers it |
 | New since that review | `5b3a688b`, and the merges of PR 128 `2dd9fa52` and `682d52c9`. The first of them had one conflict, in the contract: both sides are kept |
 | State | See "Where this stands" |
@@ -111,7 +111,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 ## Grant check
 
-`git diff --name-only 23853b44 HEAD`:
+`git diff --name-only 9bf95b98 HEAD`:
 
 ```
 CMakeLists.txt
@@ -143,7 +143,7 @@ Granted for this step by the lead, and confirmed after the first review:
 
 - `ui/Main.qml`: the `Loader` (queue row), the term in `modalOpen`, the line in `commandBlockedReason`.
 - Second round: `ui/ShortcutCheatSheet.qml`, one line, and the dated line in `docs/decisions/2026-12-21-b2-slim.md`.
-- **To confirm:** three lines in the `Loader`'s `Connections` in `ui/Main.qml` pass the notice on, and `ui/DeleteFlow.qml`, which shows it, got the second button. The lead's decision names this notice, but not the files.
+- Second round, confirmed on December 30: three lines in the `Loader`'s `Connections` in `ui/Main.qml`, which pass the notice on, and the second button of the notice in `ui/DeleteFlow.qml`.
 - `CMakeLists.txt`: `ui/RestartReport.qml` in `qt_add_qml_module`, and the journal's sources with `restart_report` in the app's target.
 - `include/glancelot/viewer_controller.hpp`, `src/app/viewer_controller.cpp`: the property `restartReport` in its frozen form, with a setter for `main.cpp`.
 - `app/main.cpp`, `ui/RestartReport.qml`, `src/app/restart_report.*`, the block in `src/app/command_registry.cpp`, the tests, `cmake/OperationJournalTests.cmake`, the catalog: queue row and earlier grants.
