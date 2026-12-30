@@ -5,15 +5,15 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `587c02cf`, the tip of PR 128, merged in |
-| To see only this part | `git diff 587c02cf HEAD` |
+| Exact base | `0a2d334f`, the tip of PR 128, merged in |
+| To see only this part | `git diff 0a2d334f HEAD` |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
 ## Where this stands on December 29, 2026
 
 - **Built and tested on Linux at `211414ac`:** 28 of 28 programs passed. **After that, and not built yet:**
-  - the last round of PR 126, merged forward (built and tested on its own branch);
+  - rounds 3 and 4 of PR 126, merged forward (round 3 was built and tested on its own branch, round 4 nowhere). Here only the contract had a conflict: both sentences are kept;
   - `b7e0686e`: a restart asks for the name of everything that it finds finished, not only of a copy with two names, and looks again at the next start when the drive reports an error (`operation_journal_reconcile.cpp`, note 4 of the second review of PR 126). New test: `whatIsFoundFinishedIsSettledOnceItIsSaved`, six rows;
   - `4ff9bfca`: a row's icon is no longer drawn once it has left the list (new test: `nothingIsDrawnOutsideOfTheList`, four rows), and the question before Discard says "It may be the last one" for a single copy (`discardAsksFirst` compares the whole sentence now).
 - **Never built or run on Windows. Never reviewed.**
@@ -78,7 +78,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 ## Grant check
 
-`git diff --name-only 587c02cf HEAD`:
+`git diff --name-only 0a2d334f HEAD`:
 
 ```
 CMakeLists.txt
