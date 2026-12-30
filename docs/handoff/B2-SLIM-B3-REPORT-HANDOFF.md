@@ -5,20 +5,20 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-report`, stacked on `claude/b2-slim-b3-flows` (PR 128) |
-| Exact base | `04e73a8a`, the tip of PR 128, merged in |
-| To see only this part | `git diff 04e73a8a HEAD` |
-| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round" |
-| New since the second review | `git diff d84a214d 2732b21d`, for a new reviewer. Before it, only merges of PR 128 |
+| Exact base | `1019b2bb`, the tip of PR 128, merged in |
+| To see only this part | `git diff 1019b2bb HEAD` |
+| Reviewed before | `B2-SLIM-B3-REPORT-REVIEW.md`, CHANGES REQUIRED, at `e3b17a44`: see "Second round". `B2-SLIM-B3-REPORT-REVIEW-R2.md`, CHANGES REQUIRED, at `26d86531`: see "Third round". `B2-SLIM-B3-LAST-FIXES-REVIEW.md`: APPROVED at `2732b21d` by reading |
+| New since the last review | Nothing of this part. Two small changes came with the merges of PR 125 and PR 128 |
 | State | See "Where this stands" |
 | Order | **COPY-DURABLE (PR 126) has to land before this one,** because this one calls `install()` |
 
 ## Where this stands on December 30, 2026
 
 - **The second round was built and run on Linux** at `26d86531`, with the whole stack. All programs passed but four; see "Test output". Their causes are fixed.
-- **The third round hasn't been built yet.** A run of the whole stack at `2732b21d` is queued.
+- **The third round hasn't been built yet.** A run of the whole stack at this branch's head is queued.
 - **Never built or run on Windows.**
 - The changes under "Fail-before evidence" and the pictures are ready as patches for this head. Neither has run.
-- **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) a review of the third round. This lands last, after PR 126, 125 and 128, because it switches recording on.
+- **Next steps, in this order:** (1) the whole stack on Linux at this head; (2) the changes under "Fail-before evidence"; (3) the pictures; (4) the Windows run, with the first start of the app itself (`recovery_process`); (5) the lead's merge. This lands last, after PR 126, 125 and 128, because it switches recording on.
 
 ## Third round
 
@@ -41,6 +41,7 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 **Left:**
 
 - **N6.** A double-click on the close button of another notice can also close this one behind it, and then it counts as seen. The list still has everything.
+- **Both panels open at 540x360.** About 120 pixels are left for the notice. The buttons stay in sight, and the text is a narrow column that scrolls. The test opens one panel at a time; the pictures have both.
 - **N8.** With several windows open each shows the notice, and closing it in one leaves it in the others.
 - **The right number for a folder** needs more than a few lines where the recording begins: the count there also has to be enough for a move that turns out to go to another drive, where every file in the folder has a record of its own. A follow-up.
 
@@ -138,7 +139,7 @@ No test covers the lines in `app/main.cpp`. `recovery_process` starts the progra
 
 ## Grant check
 
-`git diff --name-only 04e73a8a HEAD`:
+`git diff --name-only 1019b2bb HEAD`:
 
 ```
 CMakeLists.txt
