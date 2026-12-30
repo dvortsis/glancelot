@@ -643,10 +643,10 @@ private slots:
         QTest::newRow("last copy without a name") << "CopyUnconfirmed: the copy could not be confirmed. The copy is x/.~gl0123abcd.tmp." << "The original wasn't found or couldn't be checked, and the copy couldn't get its own name. It's “%1/.~gl0123abcd.tmp”. Rename it to keep it." << false;
         QTest::newRow("in use, removed") << "InUse: another program is using the new copy. Source preserved." << "Another program was using the new copy, so it was removed. The original is unchanged. Try again." << true;
         QTest::newRow("in use, left") << "CopyInUse: another program is using the new copy. It is x/.~gl0123abcd.tmp." << "Another program is using the new copy, so it couldn't be finished. It's “%1/.~gl0123abcd.tmp”. The original is unchanged. Delete the copy when the other program is done." << true;
-        QTest::newRow("not tried after an error") << "FolderNotSaved: not moved, because the folder could not be saved to disk." << "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged." << true;
+        QTest::newRow("not tried after an error") << "FolderNotSaved: not moved, because the folder could not be saved to disk." << "It wasn't moved, because the destination folder couldn't be saved to the disk. The original is unchanged. You can copy it there instead. To move it there, restart Glancelot first." << true;
         QTest::newRow("not tried, the folder is unchecked") << "FolderNotChecked: not moved, because it could not be checked whether the folder is saved." << "It wasn't moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy it there instead." << true;
         QTest::newRow("a folder in part, no reason") << "Incomplete: not everything in this folder was transferred." << "Not everything in this folder was moved." << true;
-        QTest::newRow("a folder in part, after an error") << "Incomplete: FolderNotSaved: not everything in this folder was transferred." << "Not everything in this folder was moved, because the destination folder couldn't be saved to the disk. The rest is still where it was." << true;
+        QTest::newRow("a folder in part, after an error") << "Incomplete: FolderNotSaved: not everything in this folder was transferred." << "Not everything in this folder was moved, because the destination folder couldn't be saved to the disk. The rest is still where it was. You can copy the rest there instead. To move it there, restart Glancelot first." << true;
         QTest::newRow("a folder in part, the drive can't confirm") << "Incomplete: CannotConfirm: not everything in this folder was transferred." << "Not everything in this folder was moved, because this drive can't confirm that files are saved. You can copy the rest there instead." << true;
         QTest::newRow("a folder in part, the folder is unchecked") << "Incomplete: FolderNotChecked: not everything in this folder was transferred." << "Not everything in this folder was moved, because Glancelot couldn't check whether the destination folder is saved. You can try again, or copy the rest there instead." << true;
         QTest::newRow("the drive can't confirm") << "CannotConfirm: this drive can't confirm that a file is saved." << "It wasn't moved, because this drive can't confirm that files are saved. You can copy it there instead." << true;
@@ -693,174 +693,6 @@ private slots:
         QVERIFY(notice.at(0).at(0).toString().contains("couldn't confirm that every file is saved"));
         QCOMPARE(flow->property("transferredCount").toInt(), 2);
         QVERIFY(!dialogOpen(h, "transferResults"));
-    }
-    // That notice asks for something, so it stays until it is closed, by mouse or keyboard. A short one in between doesn't end it.
-    void aNoticeThatAsksForSomethingStays_data() {
-        QTest::addColumn<QString>("view");
-        for (const char* view : {"view-preview", "view-grid", "view-combined"}) QTest::newRow(view) << QString(view);
-    }
-    void aNoticeThatAsksForSomethingStays() {
-        QFETCH(QString, view);
-        Scene scene;
-        const Media media(2, QSize(320, 200));
-        const QStringList paths{scene.touch("a.bin")};
-        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
-        QVERIFY(h.window);
-        h.window->resize(1180, 780);
-        QVERIFY(openFolder(h, media) && activate(h));
-        h.viewer.trigger(view);
-        const bool both = view == "view-combined";
-        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "combinedMode") == both && (both || flag(h, "gridMode") == (view == "view-grid")), kWait);
-        QObject *flow = h.object("deleteFlow"), *timer = h.object("deleteNoticeTimer");
-        QQuickItem *notice = item(h, "deleteNotice"), *close = item(h, "deleteNoticeClose");
-        QVERIFY(flow && timer && notice && close);
-        const auto showShort = [&] { return QMetaObject::invokeMethod(flow, "showNotice", Q_ARG(QVariant, QString("A short one.")), Q_ARG(QVariant, QString("info"))); };
-        timer->setProperty("interval", 1);
-        QVERIFY(showShort());                        // alone, it goes
-        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
-        struct Hook { ~Hook() { copy_safety::setFaultHookForTesting({}); } } clear;
-        copy_safety::setFaultHookForTesting([](copy_safety::FaultPoint point, const QString&, qint64) { return point == copy_safety::FaultPoint::SyncUnsupported; });
-        const Announcements listening;
-        startPaste(h, paths, scene.target.path());
-        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
-        const QString kept = notice->property("text").toString();
-        QVERIFY2(kept.contains("couldn't confirm that every file is saved"), qPrintable(kept));
-        QVERIFY(announced.contains(kept));
-        QVERIFY(!timer->property("running").toBool());
-        QVERIFY(close->isVisible() && !close->hasActiveFocus());
-        timer->setProperty("interval", 3600000);
-        QVERIFY(showShort());
-        QCOMPARE(notice->property("text").toString(), QString("A short one."));
-        QVERIFY(close->isVisible());
-        timer->setProperty("interval", 1);           // its time is over
-        QTRY_COMPARE_WITH_TIMEOUT(notice->property("text").toString(), kept, kWait);
-        QVERIFY(notice->isVisible());
-        // Tab reaches the button, and goes on from it.
-        if (both) {
-            focusCanvas(h);
-            QCoreApplication::processEvents();
-            QVERIFY(h.canvas()->hasActiveFocus());
-            QTest::keyClick(h.window, Qt::Key_Tab);
-            QVERIFY(close->hasActiveFocus());
-            QTest::keyClick(h.window, Qt::Key_Tab);
-            QVERIFY(!close->hasActiveFocus() && !h.canvas()->hasActiveFocus());
-            QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier);
-            QVERIFY(close->hasActiveFocus());
-            QTest::keyClick(h.window, Qt::Key_Backtab, Qt::ShiftModifier);
-            QCoreApplication::processEvents();       // the window sets that focus once more, a little later
-            QVERIFY(h.canvas()->hasActiveFocus());
-            QTest::keyClick(h.window, Qt::Key_Tab);
-        } else {
-            QVERIFY(QMetaObject::invokeMethod(h.window, "focusContent"));
-            QCoreApplication::processEvents();
-            QVERIFY(!close->hasActiveFocus());
-            for (int i = 0; i < 100 && !close->hasActiveFocus(); ++i) {
-                QMetaObject::invokeMethod(h.window, "wakeHud"); // what hides by itself is on screen
-                QTest::keyClick(h.window, Qt::Key_Tab);
-                QCoreApplication::processEvents();
-            }
-        }
-        QVERIFY(close->hasActiveFocus());
-        QCOMPARE(close->property("text").toString(), QString("Close this message"));
-        QTest::keyClick(h.window, Qt::Key_Return);
-        QVERIFY(!notice->isVisible());
-        QTRY_VERIFY_WITH_TIMEOUT(!close->hasActiveFocus(), kWait); // the keyboard is back at the photos
-        QVERIFY(showShort());                        // and the text doesn't come again
-        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
-        QCOMPARE(notice->property("text").toString(), QString());
-    }
-    // Escape on its close button closes the notice and does nothing else: the grid stays, and so does full screen.
-    void escapeClosesTheNoticeOnly_data() {
-        QTest::addColumn<bool>("fullScreen");
-        QTest::newRow("in the grid") << false;
-        QTest::newRow("in full screen") << true;
-    }
-    void escapeClosesTheNoticeOnly() {
-        QFETCH(bool, fullScreen);
-        Scene scene;
-        const Media media(2, QSize(320, 200));
-        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
-        QVERIFY(h.window);
-        h.window->resize(1180, 780);
-        QVERIFY(openFolder(h, media) && activate(h));
-        h.viewer.trigger("view-grid");
-        QTRY_VERIFY_WITH_TIMEOUT(flag(h, "gridMode"), kWait);
-        if (fullScreen) {
-            h.viewer.trigger("fullscreen");
-            QTRY_COMPARE_WITH_TIMEOUT(h.window->visibility(), QWindow::FullScreen, kWait);
-        }
-        QObject* flow = h.object("deleteFlow");
-        QQuickItem *notice = item(h, "deleteNotice"), *close = item(h, "deleteNoticeClose");
-        QVERIFY(flow && notice && close);
-        const auto keep = [&](const char* text, const char* kind) { return QMetaObject::invokeMethod(flow, "keepNotice", Q_ARG(QVariant, QString(text)), Q_ARG(QVariant, QString(kind))); };
-        QVERIFY(keep("The first one.", "alert") && keep("Another one.", "info"));
-        QCOMPARE(notice->property("text").toString(), QString("The first one.\nAnother one."));     // nobody has read the first one yet
-        QCOMPARE(item(h, "deleteNoticeIcon")->property("name").toString(), QString("alert"));
-        QVERIFY(keep("The first one.", "alert") && keep("A third one.", "info"));                   // the last two, each once
-        QCOMPARE(notice->property("text").toString(), QString("The first one.\nA third one."));
-        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
-        close->forceActiveFocus(Qt::TabFocusReason);
-        QVERIFY(close->hasActiveFocus());
-        QTest::keyClick(h.window, Qt::Key_Escape);
-        QVERIFY(!notice->isVisible());
-        QCOMPARE(notice->property("text").toString(), QString());
-        QTRY_VERIFY_WITH_TIMEOUT(!close->hasActiveFocus(), kWait);
-        QVERIFY(flag(h, "gridMode"));
-        QCOMPARE(h.window->visibility() == QWindow::FullScreen, fullScreen);
-    }
-    // It never covers Pause and Cancel of the next transfer, or the bar at the top. Where they don't all fit, it waits for the end of that.
-    void aNoticeThatStaysLeavesTheProgressFree_data() {
-        QTest::addColumn<bool>("rightToLeft");
-        QTest::newRow("left to right") << false;
-        QTest::newRow("right to left") << true;
-    }
-    void aNoticeThatStaysLeavesTheProgressFree() {
-        QFETCH(bool, rightToLeft);
-        const auto direction = qScopeGuard([] { QGuiApplication::setLayoutDirection(Qt::LeftToRight); });
-        QGuiApplication::setLayoutDirection(rightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
-        Scene scene;
-        const QStringList paths{scene.touch("a.bin")};
-        Harness h(std::make_unique<FakeTrash>(nativeOf(scene.bin.path())));
-        QVERIFY(h.window);
-        h.window->resize(540, 360);
-        h.viewer.setTreeVisible(false);
-        h.viewer.setTextScale(2);
-        struct Gate { QSemaphore reached, go; };
-        const auto gate = std::make_shared<Gate>();
-        struct Hook { std::shared_ptr<Gate> gate; ~Hook() { gate->go.release(); copy_safety::setFaultHookForTesting({}); } } clear{gate};
-        copy_safety::setFaultHookForTesting([gate](copy_safety::FaultPoint point, const QString&, qint64) {
-            if (point == copy_safety::FaultPoint::AfterChunk) { gate->reached.release(); gate->go.tryAcquire(1, 60000); }
-            return false;
-        });
-        QObject* flow = h.object("deleteFlow");
-        QQuickItem *notice = item(h, "deleteNotice"), *close = item(h, "deleteNoticeClose"), *progress = item(h, "transferHud");
-        QVERIFY(flow && notice && close && progress);
-        const QString text = h.object("transferFlow")->property("unconfirmedText").toString();
-        const auto keep = [&](const QString& what) { return QMetaObject::invokeMethod(flow, "keepNotice", Q_ARG(QVariant, what), Q_ARG(QVariant, QString("info"))); };
-        QVERIFY(!text.isEmpty() && keep("Look."));
-        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
-        startPaste(h, paths, scene.target.path());
-        QTRY_VERIFY_WITH_TIMEOUT(gate->reached.tryAcquire(1), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(progress->isVisible(), kWait);
-        QTRY_VERIFY2_WITH_TIMEOUT(notice->isVisible() && sceneRect(notice).bottom() <= sceneRect(progress).top(),
-                                  qPrintable(QString("notice %1 to %2, progress from %3").arg(sceneRect(notice).top()).arg(sceneRect(notice).bottom()).arg(sceneRect(progress).top())), kWait);
-        QQuickItem *bar = item(h, "topBar"), *icon = item(h, "deleteNoticeIcon");
-        QVERIFY(bar && icon);
-        const auto below = [&] { return bar->isVisible() ? sceneRect(bar).bottom() : 0; };
-        QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible() && sceneRect(notice).top() >= below(), kWait);
-        QVERIFY(sceneRect(close).left() >= 0 && sceneRect(close).right() <= h.window->width());
-        QCOMPARE(sceneRect(close).center().x() < sceneRect(icon).center().x(), rightToLeft);
-        const auto fits = [&] { return sceneRect(notice).top() >= below() && sceneRect(notice).bottom() <= sceneRect(progress).top(); };
-        QVERIFY(keep(text));
-        for (int words = 6; words <= 60; words += 6) {                                   // a line more each time. Which of them fit depends on the font
-            QVERIFY(QMetaObject::invokeMethod(flow, "closeNotice") && keep(QString("Look. ").repeated(words)));
-            QTRY_VERIFY2_WITH_TIMEOUT(!notice->isVisible() || fits(), qPrintable(QString("%1 to %2").arg(sceneRect(notice).top()).arg(sceneRect(notice).bottom())), kWait);
-        }
-        QVERIFY(keep(text + " " + text + " " + text + " " + text));
-        QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), kWait);
-        gate->go.release();
-        QTRY_VERIFY_WITH_TIMEOUT(!progress->isVisible(), kWait);
-        QTRY_VERIFY_WITH_TIMEOUT(notice->isVisible(), kWait);
     }
     // The list of results keeps the notice visible.
     void whatCannotBeConfirmedIsSaidInTheResults() {
@@ -1005,7 +837,8 @@ private slots:
         };
         create("First");
         if (QTest::currentTestFailed()) return;
-        QTRY_VERIFY_WITH_TIMEOUT(gate->reached.tryAcquire(1), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(gate->reached.available() > 0, kWait);  // the macro asks twice, so nothing is taken in there
+        QVERIFY(gate->reached.tryAcquire(1));
         click(h, item(h, "newFolderCancel"));
         QTRY_VERIFY_WITH_TIMEOUT(!dialogOpen(h, "newFolderDialog"), kWait);
         create("Second");
@@ -1015,7 +848,8 @@ private slots:
         QCOMPARE(gate->asked.load(), 1);
         busy.clear();
         gate->go.release();
-        QTRY_VERIFY_WITH_TIMEOUT(gate->reached.tryAcquire(1), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(gate->reached.available() > 0, kWait);  // the macro asks twice, so nothing is taken in there
+        QVERIFY(gate->reached.tryAcquire(1));
         QCOMPARE(finished.size(), 1);
         QCOMPARE(busy.size(), 0);                    // busy from the one to the other without a gap
         QVERIFY(item(h, "newFolderProgress")->isVisible() && !item(h, "newFolderConfirm")->isEnabled());

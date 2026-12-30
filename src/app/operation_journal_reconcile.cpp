@@ -66,7 +66,15 @@ bool removeName(const QString& path) {
     const std::wstring name = nativePath(path);
     if (DeleteFileW(name.c_str())) return true;
     const DWORD attributes = GetFileAttributesW(name.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY) || linkCount(path) > 1) return false;     // 0: the volume counts none
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY)) return false;
+    if (linkCount(path) > 1) {      // 0: the volume counts none
+        const HANDLE handle = CreateFileW(name.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) return false;
+        FILE_DISPOSITION_INFO_EX one{FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE};
+        const bool gone = SetFileInformationByHandle(handle, FileDispositionInfoEx, &one, sizeof(one)) != 0;
+        CloseHandle(handle);
+        return gone;
+    }
     if (!SetFileAttributesW(name.c_str(), attributes & ~DWORD(FILE_ATTRIBUTE_READONLY))) return false;
     if (DeleteFileW(name.c_str())) return true;
     SetFileAttributesW(name.c_str(), attributes);
@@ -146,6 +154,19 @@ int renameNoReplace(const QString& from, const QString& to) {
 #endif
 }
 #endif
+// Gives a file the name `to` beside the one it has. It takes nothing away, and nothing that stands at `to` is replaced. 0, or the
+// system's error, for example on a volume that has no second names.
+#ifdef Q_OS_WIN
+DWORD addName(const QString& from, const QString& to) {
+    if (hook(Point::AddName, from)) return ERROR_INVALID_FUNCTION;
+    return CreateHardLinkW(nativePath(to).c_str(), nativePath(from).c_str(), nullptr) ? DWORD(ERROR_SUCCESS) : GetLastError();
+}
+#else
+int addName(const QString& from, const QString& to) {
+    if (hook(Point::AddName, from)) return EPERM;
+    return ::linkat(AT_FDCWD, nativePath(from).constData(), AT_FDCWD, nativePath(to).constData(), 0) == 0 ? 0 : errno;
+}
+#endif
 // Never replaces what stands at `to`, whenever it appeared, and never copies. `ask` finds out whether the new name is on the device.
 Moved moveBack(const QString& from, const QString& to, bool folder, QString* error, const std::function<Synced(const QString&)>& ask = syncName) {
     const auto confirmed = [&] {
@@ -162,15 +183,14 @@ Moved moveBack(const QString& from, const QString& to, bool folder, QString* err
     *error = systemError(code);
     return code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS ? Moved::Occupied : Moved::Failed;
 #else
-    int code = 0;
-    if (!folder && ::linkat(AT_FDCWD, nativePath(from).constData(), AT_FDCWD, nativePath(to).constData(), 0) == 0) {
+    int code = folder ? 0 : addName(from, to);
+    if (!folder && code == 0) {
         if (!confirmed()) return Moved::Unconfirmed;    // with both names, until a start that can save the first one
         hook(Point::MoveBackLinked, from);
         if (::unlink(nativePath(from).constData()) == 0) return Moved::Yes;
         code = errno;       // both names stay; the next start removes the extra one
     } else {
         // Folders can't be hard-linked, and neither can files on some volumes.
-        if (!folder) code = errno;
         if (folder || code == EPERM || code == EOPNOTSUPP || code == ENOSYS) code = renameNoReplace(from, to);
     }
     if (code == 0) return confirmed() ? Moved::Yes : Moved::Unconfirmed;
@@ -393,7 +413,12 @@ private:
                 return {Held::Kept, BackupState::IdentityMismatch, path, notTheOriginal(path)};
             if (before && *before != BackupState::RestoreFailed)
                 return {Held::Kept, BackupState::RestoreFailed, path, nameIsFree(original, path)};
-            if (!before && waits(original.path)) return {Held::Unreachable, {}, path, {}};      // it stays under this name until then
+            // Nothing is moved there until the next start. A file gets its own name beside this one, if it can have two and the next
+            // start can tell that both are one file.
+            if (!before && waits(original.path)) {
+                if (held.now.kind == TargetKind::File && !held.now.link && held.now.identity.file != 0 && !name_guard::ambiguous({path, original.path})) addName(path, original.path);
+                return {Held::Unreachable, {}, path, {}};
+            }
             QString error = QStringLiteral("it was tried before");
             const Moved moved = before ? Moved::Failed : moveBack(path, original.path, original.kind == TargetKind::Folder && !original.link, &error);
             if (moved == Moved::Yes) return {Held::Restored, BackupState::Restored, path, QStringLiteral("%1 was put back after an interrupted replace.").arg(file), true};
@@ -1036,7 +1061,14 @@ Status OperationJournal::restoreBackup(OperationId operation, quint32 index) {
     const Look name = look(original.path, original.identity.volume);
     if (name.seen == Seen::Unreachable) return {Code::Unwritable, QStringLiteral("the folder can't be read right now")};
     QString error = QStringLiteral("the name is taken");
-    const Moved moved = name.seen == Seen::Present ? Moved::Occupied
+    const bool both = name.seen == Seen::Present && extraName(h.path, h.held, original.path, name);     // it has its own name again already
+    const auto keepOne = [&] {
+        if (syncName(original.path) == Synced::No) return Moved::Unconfirmed;
+        if (removeName(h.path)) return Moved::Yes;
+        error = QStringLiteral("the file has its name again, but its other name, %1, can't be removed").arg(shown(h.path));
+        return Moved::Failed;
+    };
+    const Moved moved = both ? keepOne() : name.seen == Seen::Present ? Moved::Occupied
         : moveBack(h.path, original.path, h.held.now.kind == TargetKind::Folder && !h.held.now.link, &error);
     if (moved == Moved::Unconfirmed) return {Code::Unwritable, QStringLiteral("the file has its name again, but the drive reported an error when that was saved. Glancelot looks at it again when it next starts")};
     if (moved != Moved::Yes) return {moved == Moved::Occupied ? Code::Conflict : Code::Unwritable, error};

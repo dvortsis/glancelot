@@ -1121,7 +1121,7 @@ ApplicationWindow {
                     app.hudVisible = true; hideHud.restart()
                     Qt.callLater(filmstripPanel.focusCurrent)
                     event.accepted = true
-                }
+                } else event.accepted = false // a handler for one key takes it unless it says otherwise; without the strip Tab goes on
             }
             Accessible.name: qsTr("Photo canvas")
             Accessible.description: app.openFailed ? app.fillText(qsTr("%1. %2"), [viewer.fileName, app.failureReason]) : viewer.fileName.length ? app.fillText(qsTr("%1, %2 by %3 pixels"), [viewer.fileName, viewer.imageWidth, viewer.imageHeight]) : qsTr("Open or drop a photo to begin")
