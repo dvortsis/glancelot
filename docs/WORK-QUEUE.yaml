@@ -2112,7 +2112,7 @@ tasks:
   - id: COPY-DURABLE
     title: "A copy is reported once it is safely on the drive"
     state: "review"
-    state_note: "PR 126. Approved at 5511fe1c; the last round after it is built and tested on Linux only. Paused on December 26, 2026: next are a Windows run, the fail-before run and a review of the last round."
+    state_note: "PR 126. Approved by reading at e95a04f3; the round after it needs a review. Built and tested on Linux up to round 3 only: next are runs on Linux and Windows and the fail-before run."
     branch: "claude/copy-durable"
     pr: 126
     wave: 4

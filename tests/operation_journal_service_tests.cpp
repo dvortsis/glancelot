@@ -9,6 +9,7 @@
 #include <csignal>
 #include <mutex>
 #include <thread>
+#include <utility>
 #ifndef Q_OS_WIN
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -1873,7 +1874,13 @@ private slots:
         }
     }
     // Nothing of the folder was moved, so no empty one stays behind.
+    void aFolderThatCannotBeConfirmedLeavesNothing_data() {
+        QTest::addColumn<bool>("error");
+        QTest::newRow("the drive can't tell") << false;
+        QTest::newRow("the drive reports an error") << true;
+    }
     void aFolderThatCannotBeConfirmedLeavesNothing() {
+        QFETCH(bool, error);
         Rig rig;
         rig.install();
         Transfer t(rig);
@@ -1881,14 +1888,15 @@ private slots:
         QVERIFY(QDir().mkpath(album + "/inner"));
         QVERIFY(writeBytes(album + "/inner/a.jpg", "a") && writeBytes(album + "/inner/b.jpg", "b"));
         bool file = false;                           // the folders are confirmed, the first file isn't
-        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString&, qint64) {
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
             file |= point == FaultPoint::Sync;
+            if (error) return point == FaultPoint::BeforeRename || (point == FaultPoint::SyncFolder && file && path.endsWith("/inner"));
             return point == FaultPoint::BeforeRename || (point == FaultPoint::SyncUnsupported && file);
         });
         QVERIFY(t.run({album}, CopyMoveService::TransferMode::Move));
         copy_safety::setFaultHookForTesting({});
         QCOMPARE(entriesIn(t.to), QStringList{});
-        QVERIFY(t.errors.value("album").startsWith("CannotConfirm: "));
+        QVERIFY2(t.errors.value("album").startsWith(error ? "Could not save the copy to disk." : "CannotConfirm: "), qPrintable(t.errors.value("album")));
         QCOMPARE(bytesOf(album + "/inner/a.jpg"), QByteArray("a"));
         QCOMPARE(bytesOf(album + "/inner/b.jpg"), QByteArray("b"));
     }
@@ -1906,6 +1914,49 @@ private slots:
         QCOMPARE(entriesIn(t.to), QStringList{});
         QCOMPARE(bytesOf(album + "/a.jpg"), QByteArray("a"));
         QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, Outcome::Failed);
+    }
+    // After an error in the folder that a move goes to, the rest isn't tried. A copy goes on.
+    void anErrorInTheFolderEndsAMove_data() {
+        QTest::addColumn<QString>("first");
+        QTest::addColumn<bool>("moves");
+        for (const char* first : {"a photo", "a photo that is gone by then", "a folder"}) for (const bool moves : {true, false})
+            QTest::addRow("%s, %s", moves ? "move" : "copy", first) << QString(first) << moves;
+    }
+    void anErrorInTheFolderEndsAMove() {
+        QFETCH(QString, first);
+        QFETCH(bool, moves);
+        Rig rig;
+        rig.install();
+        Transfer t(rig);
+        QStringList items = rig.photos(3);
+        const QString photo = items.at(0), album = rig.file("album");
+        const QByteArray bytes = bytesOf(photo);
+        const bool folder = first == "a folder", gone = first == "a photo that is gone by then";
+        if (folder) {
+            QVERIFY(QDir().mkpath(album) && writeBytes(album + "/a.jpg", "a"));
+            items[0] = album;
+        }
+        bool reported = false;                       // by the copying thread, read after it is done
+        QStringList begun;
+        const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
+        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+            if (point == FaultPoint::AfterChunk) begun << QFileInfo(path).fileName();
+            if (point == FaultPoint::Place && gone && QFile::exists(photo)) return QFile::remove(photo); // so its copy is the last one, and stays
+            if (point == FaultPoint::SyncFolder && QDir::cleanPath(path) == t.to && !std::exchange(reported, true)) return true;
+            return point == FaultPoint::BeforeRename;
+        });
+        QVERIFY(t.run(items, moves ? CopyMoveService::TransferMode::Move : CopyMoveService::TransferMode::Copy));
+        QVERIFY(reported);
+        QCOMPARE(t.succeeded, moves ? 0 : 2);
+        QCOMPARE(begun.contains("p001.jpg"), !moves);
+        QStringList expected = gone ? QStringList{"p000.jpg"} : QStringList{};
+        if (!moves) expected << "p001.jpg" << "p002.jpg";
+        QCOMPARE(entriesIn(t.to), expected);
+        if (gone) QCOMPARE(bytesOf(t.to + "/p000.jpg"), bytes);
+        else if (folder) QCOMPARE(bytesOf(album + "/a.jpg"), QByteArray("a"));
+        else QCOMPARE(bytesOf(photo), bytes);
+        QVERIFY(QFile::exists(items.at(1)) && QFile::exists(items.at(2)));
+        if (moves) QCOMPARE(t.errors.value("p002.jpg"), QString("Could not save the copy to disk. Source preserved."));
     }
     // Cancel waits for a flush that is running, so what is written in between follows the drive. But every flush has a cost of its own, and a
     // drive where that is high must not become slow by many small ones. Calculated for a drive, so no time passes here.
@@ -1936,22 +1987,23 @@ private slots:
     }
     // The step of a drive that has shown that it is fast, and what comes then.
     void aDriveThatBecomesSlowGetsSmallSteps_data() {
-        QTest::addColumn<qint64>("written"); QTest::addColumn<int>("times"); QTest::addColumn<qint64>("ms"); QTest::addColumn<bool>("becomesSmall");
-        QTest::newRow("its fast part is full") << qint64(0) << 1 << qint64(7000) << true;                  // 0: a whole step
-        QTest::newRow("photos of less than 1 MB show it too") << qint64(900 << 10) << 4 << qint64(460) << true;
-        QTest::newRow("photos of less than 1 MB, as fast as before") << qint64(900 << 10) << 8 << qint64(29) << false;
-        QTest::newRow("a sidecar says nothing") << qint64(2048) << 8 << qint64(40) << false;
+        QTest::addColumn<qint64>("written"); QTest::addColumn<int>("times"); QTest::addColumn<qint64>("ms"); QTest::addColumn<double>("keeps"); // of its step; 0: nothing but the least
+        QTest::newRow("its fast part is full") << qint64(0) << 1 << qint64(7000) << 0.0;                  // 0: a whole step
+        QTest::newRow("photos of less than 1 MB show it too") << qint64(900 << 10) << 4 << qint64(460) << 0.0;
+        QTest::newRow("photos of less than 1 MB, as fast as before") << qint64(900 << 10) << 8 << qint64(29) << 0.9;
+        QTest::newRow("a sidecar says nothing") << qint64(2048) << 8 << qint64(40) << 0.9;
+        QTest::newRow("one uneven flush") << qint64(900 << 10) << 1 << qint64(300) << 0.5;
     }
     void aDriveThatBecomesSlowGetsSmallSteps() {
-        QFETCH(qint64, written); QFETCH(int, times); QFETCH(qint64, ms); QFETCH(bool, becomesSmall);
+        QFETCH(qint64, written); QFETCH(int, times); QFETCH(qint64, ms); QFETCH(double, keeps);
         const Drive drive{20, 100};
         copy_safety::FlushStep step(1 << 20);
         for (int i = 0; i < 12; ++i) step.measured(step.bytes(), drive.ms(step.bytes()));
         const qint64 before = step.bytes();
         QVERIFY2(before >= 10 << 20, qPrintable(QString::number(before)));
         for (int i = 0; i < times; ++i) step.measured(written > 0 ? written : step.bytes(), ms);
-        if (becomesSmall) QCOMPARE(step.bytes(), qint64(1) << 20);
-        else QVERIFY2(step.bytes() >= before * 9 / 10, qPrintable(QString::number(step.bytes())));
+        if (keeps == 0) QCOMPARE(step.bytes(), qint64(1) << 20);
+        else QVERIFY2(double(step.bytes()) >= double(before) * keeps, qPrintable(QString::number(step.bytes())));
     }
     // Many files are smaller than a step, so their only flush is the last one. The next file starts with what it showed.
     void theStepGoesOnFromFileToFile() {
@@ -2007,17 +2059,21 @@ private slots:
     }
     void aNewFolderCountsOnceItIsSaved_data() {
         QTest::addColumn<bool>("error");
-        QTest::newRow("the drive reports an error") << true;
+        QTest::addColumn<bool>("stays");
+        QTest::newRow("the drive reports an error") << true << false;
+        QTest::newRow("the drive reports an error, and it can't be removed again") << true << true;
 #ifndef Q_OS_WIN                                     // there is nothing to ask there
-        QTest::newRow("the drive can't tell") << false;
+        QTest::newRow("the drive can't tell") << false << false;
 #endif
     }
     void aNewFolderCountsOnceItIsSaved() {
         QFETCH(bool, error);
+        QFETCH(bool, stays);
         Rig rig;
         rig.install();
         const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
-        copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
+        copy_safety::setFaultHookForTesting([&, inIt = rig.file("Trip/theirs.txt")](FaultPoint point, const QString& path, qint64) {
+            if (stays && point == FaultPoint::SyncFolder) writeBytes(inIt, "another program's");
             return error ? point == FaultPoint::SyncFolder && QDir::cleanPath(path) == QDir::cleanPath(rig.media()) : point == FaultPoint::SyncUnsupported;
         });
         MutationService service;
@@ -2027,40 +2083,63 @@ private slots:
         const QVariantMap result = done.at(0).at(1).toMap();
         QCOMPARE(result.value("success").toBool(), !error);
         QCOMPARE(result.value("error").toString().isEmpty(), !error);
-        QCOMPARE(QFile::exists(rig.file("Trip")), !error);
+        QCOMPARE(QFile::exists(rig.file("Trip")), !error || stays);
+        QCOMPARE(result.value("left").toBool(), stays);
+        if (stays) QCOMPARE(bytesOf(rig.file("Trip/theirs.txt")), QByteArray("another program's"));
         QCOMPARE(read(*rig.journal).at(0).items.at(0).outcome->outcome, error ? Outcome::Failed : Outcome::Done);
     }
-    // A move confirms the name of its folder, once.
+    // A move confirms the name of its folder, once, whatever the answer is. After an error nothing more is tried.
     void aMoveSavesTheNameOfItsFolder_data() {
-        QTest::addColumn<bool>("error");
-        QTest::newRow("saved") << false;
-        QTest::newRow("the drive reports an error") << true;
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<int>("errors");
+        for (const char* what : {"photos", "folders without files", "through a link"}) {
+#ifdef Q_OS_WIN
+            if (QByteArray(what) == "through a link") continue; // nothing is asked there
+#endif
+            QTest::addRow("%s, saved", what) << QString(what) << 0;
+            QTest::addRow("%s, the drive reports an error", what) << QString(what) << 100;
+            QTest::addRow("%s, the drive reports an error the first time", what) << QString(what) << 1;
+        }
     }
     void aMoveSavesTheNameOfItsFolder() {
-        QFETCH(bool, error);
+        QFETCH(QString, what);
+        QFETCH(int, errors);
+        const bool error = errors > 0, folders = what == "folders without files";
         Rig rig;
         rig.install();
         Transfer t(rig);
-        const QStringList files = rig.photos(2);
-        const QString above = QFileInfo(t.to).absolutePath();
+        QString above = QFileInfo(t.to).absolutePath();
+#ifndef Q_OS_WIN
+        if (what == "through a link") {
+            above = rig.temp.filePath("elsewhere");
+            QVERIFY(QDir().mkpath(above + "/to") && QDir().rmdir(t.to) && QFile::link(above + "/to", t.to));
+        }
+        above = QDir(above).canonicalPath();
+#endif
+        QStringList items = folders ? QStringList{rig.file("album0"), rig.file("album1")} : rig.photos(2);
+        if (folders) for (const QString& item : items) QVERIFY(QDir().mkpath(item));
         int asked = 0;                               // by the copying thread, read after it is done
-        bool inTime = true;
+        bool inTime = false;
         const auto unhook = qScopeGuard([] { copy_safety::setFaultHookForTesting({}); });
         copy_safety::setFaultHookForTesting([&](FaultPoint point, const QString& path, qint64) {
-            if (point == FaultPoint::RemoveSource && asked == 0) inTime = false;
             const bool name = point == FaultPoint::SyncFolder && QDir::cleanPath(path) == above;
-            asked += name;
-            return point == FaultPoint::BeforeRename || (name && error);
+            if (name && ++asked == 1) inTime = QFile::exists(items.at(0));
+            return point == FaultPoint::BeforeRename || (name && asked <= errors);
         });
-        QVERIFY(t.run(files, CopyMoveService::TransferMode::Move));
+        QVERIFY(t.run(items, CopyMoveService::TransferMode::Move));
+        QCOMPARE(asked, 1);
         QVERIFY(inTime);
-        QCOMPARE(asked, error ? 2 : 1);              // after an error the next file asks again
         QCOMPARE(t.succeeded, error ? 0 : 2);
-        for (const QString& file : files) QCOMPARE(QFile::exists(file), error);
+        for (const QString& item : items) QCOMPARE(QFile::exists(item), error);
         QCOMPARE(entriesIn(t.to).size(), error ? 0 : 2);
-        if (error) QCOMPARE(t.errors.value("p000.jpg"), QString("Could not save the copy to disk. Source preserved."));
+        if (error) for (const QString& item : items) QCOMPARE(t.errors.value(QFileInfo(item).fileName()), QString("Could not save the copy to disk. Source preserved."));
+        if (error && !folders) {
+            const auto recorded = read(*rig.journal).at(0).items;
+            QCOMPARE(recorded.at(0).outcome->outcome, Outcome::Failed);
+            QCOMPARE(recorded.at(1).outcome->outcome, Outcome::Cancelled);
+        }
         asked = 0;
-        if (!error) { QVERIFY(t.run(rig.photos(1), CopyMoveService::TransferMode::Copy)); QCOMPARE(asked, 0); }
+        if (!error && !folders) { QVERIFY(t.run(rig.photos(1), CopyMoveService::TransferMode::Copy)); QCOMPARE(asked, 0); }
     }
     // Copied into with Overwrite. It was there before, so it stays, though it is as empty as one of ours.
     void aFolderThatWasThereBeforeStays() {

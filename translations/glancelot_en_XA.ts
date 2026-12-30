@@ -275,6 +275,10 @@
         <source>Only the selected items are moved. You can restore them from the %1.</source>
         <translation>[Õñlý thé séléçtéd îtéms àré mõvéd. Ýõû çàñ réstõré thém frõm thé %1.]</translation>
     </message>
+    <message>
+        <source>Close this message</source>
+        <translation>[Çlõsé thîs méssàgé]</translation>
+    </message>
 </context>
 <context>
     <name>DetachedPaneHost</name>
@@ -2040,8 +2044,12 @@
         <translation>[Fàîléd tõ réñàmé îtém.]</translation>
     </message>
     <message>
-        <source>Failed to create folder.</source>
-        <translation>[Fàîléd tõ çréàté fõldér.]</translation>
+        <source>The drive reported an error, and the new folder “%1” couldn&apos;t be removed again. It may not be saved.</source>
+        <translation>[Thé drîvé répõrtéd àñ érrõr, àñd thé ñéw fõldér “%1” çõûldñ&apos;t bé rémõvéd àgàîñ. Ît màý ñõt bé sàvéd.]</translation>
+    </message>
+    <message>
+        <source>The folder wasn&apos;t created. %1</source>
+        <translation>[Thé fõldér wàsñ&apos;t çréàtéd. %1]</translation>
     </message>
     <message>
         <source>The folder “%1” wasn&apos;t created. %2</source>

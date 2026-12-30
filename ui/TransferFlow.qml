@@ -588,7 +588,10 @@ Item {
                                                 : (n === 1 ? qsTr("1 item wasn't copied") : qsTr("%L1 items weren't copied").arg(n))
             return flow.results.length === 1 ? qsTr("Moved, with 1 thing to check") : qsTr("Moved, with %L1 things to check").arg(flow.results.length)
         }
-        onOpened: closeResults.forceActiveFocus(Qt.TabFocusReason)
+        onOpened: {
+            closeResults.forceActiveFocus(Qt.TabFocusReason)
+            if (flow.unconfirmed) closeResults.Accessible.announce(flow.unconfirmedText)
+        }
         onClosed: flow.flowClosed()
         ColumnLayout {
             anchors.fill: parent
