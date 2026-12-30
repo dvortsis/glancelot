@@ -13,7 +13,7 @@ Last step of part 3 of B2-SLIM-B. A window shows what an interruption left behin
 ## Where this stands on December 29, 2026
 
 - **Built and tested on Linux at `211414ac`:** 28 of 28 programs passed. **After that, and not built yet:**
-  - rounds 3 to 5 of PR 126, merged forward (round 3 was built and tested on its own branch, rounds 4 and 5 nowhere). Here only the contract had a conflict: both sentences are kept;
+  - rounds 3 to 6 of PR 126, merged forward (round 3 was built and tested on its own branch, rounds 4 and 5 nowhere). Here only the contract had a conflict: both sentences are kept;
   - `b7e0686e`: a restart asks for the name of everything that it finds finished, not only of a copy with two names, and looks again at the next start when the drive reports an error (`operation_journal_reconcile.cpp`, note 4 of the second review of PR 126). New test: `whatIsFoundFinishedIsSettledOnceItIsSaved`, six rows;
   - `4ff9bfca`: a row's icon is no longer drawn once it has left the list (new test: `nothingIsDrawnOutsideOfTheList`, four rows), and the question before Discard says "It may be the last one" for a single copy (`discardAsksFirst` compares the whole sentence now).
 - **Never built or run on Windows. Never reviewed.**
@@ -142,6 +142,7 @@ Granted for this step by the lead:
 | Z20: "Waiting for an answer" stays on after the action | `itCanBeClosedWhileADriveHangs` |
 | Z21, Z22: Home and Page Up stop at a heading; the heading above the first row stays out of sight | `everyRowOfALongListIsInReach` |
 | Z23, Z24, Z25: No question about the name in `byKind`, `byPlace`, `byContent` | `whatIsFoundFinishedIsSettledOnceItIsSaved` |
+| Z29: The question for something finished has no memory of an earlier error in its folder | `afterAnErrorItsFolderWaits(copies with their own names, two operations)` |
 | Z26: The icon is always drawn | `nothingIsDrawnOutsideOfTheList` |
 | Z27: The icon goes only when its whole square is outside | `nothingIsDrawnOutsideOfTheList(record, above the list)` |
 | Z28: One copy is spoken of as several | `discardAsksFirst(one copy)` |
