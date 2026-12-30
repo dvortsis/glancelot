@@ -288,6 +288,8 @@ int fakeDecoder(const QByteArray& scenario) {
             if (scenario == "another version") answer["protocol"] = detail::kDecodeProtocolVersion - 1;
             if (scenario == "answers something else") answer["id"] = 1;
             if (scenario == "another picture") answer["number"] = number + 1;
+            if (scenario == "looks for a page and finds no more") answer = {{"phase", "wait"}, {"count", 1}, {"protocol", detail::kDecodeProtocolVersion}, {"id", request.value("id")}};
+            if (scenario == "ends behind the picture") answer = {{"phase", "end"}, {"count", number + 1}, {"protocol", detail::kDecodeProtocolVersion}, {"id", request.value("id")}};
             if (scenario == "more pixels than there is room") answer["height"] = 4000; // more than whole pages of memory give, too
             if (scenario == "too wide") {
                 answer["width"] = tooWide;
@@ -1696,6 +1698,8 @@ void AnimationStreamTests::decoderFails_data() {
     QTest::newRow("another version") << 3;
     QTest::newRow("answers something else") << 3;
     QTest::newRow("another picture") << 3;
+    QTest::newRow("looks for a page and finds no more") << 3;
+    QTest::newRow("ends behind the picture") << 3;
     QTest::newRow("more pixels than there is room") << 3;
     QTest::newRow("too wide") << 3;
     QTest::newRow("no size") << 3;

@@ -169,7 +169,7 @@ QByteArray rawFileWith(const QImage& preview) {
 // A small JPEG file whose header says that it is so large. What counts for a limit is in the header.
 QByteArray jpegHeader(const QByteArray& kind,int side) {
     QByteArray bytes;QBuffer buffer(&bytes);buffer.open(QIODevice::WriteOnly);
-    const bool progressive=kind=="progressive";
+    const bool progressive=kind.startsWith("progressive");
     QImageWriter writer(&buffer,"jpeg");writer.setProgressiveScanWrite(progressive);
     if(!writer.write(photo(QSize(64,48))))return {};
     const auto frame=bytes.indexOf(QByteArray::fromHex(progressive?"ffc2":"ffc0"));
@@ -177,6 +177,12 @@ QByteArray jpegHeader(const QByteArray& kind,int side) {
     for(const int at:{5,7})qToBigEndian<quint16>(quint16(side),bytes.data()+frame+at);
     if(kind=="colours apart")bytes.replace(bytes.indexOf(QByteArray::fromHex("ffda")),14,QByteArray::fromHex("ffda0008010100003f00")); // the first scan has one of the three
     if(kind=="markers without a length")bytes.insert(2,QByteArray::fromHex("ff01ffd0ffd7"));
+    if(kind=="progressive, markers without a length") { // and a comment that looks like the header of another file
+        QByteArray comment(65533,' ');
+        const auto other=QByteArray::fromHex("ffc00011080010001003011100021100031100ffda000c03");
+        comment.replace(4+0xFFE0-26,other.size(),other); // where the length would lead if the bytes behind the marker were one
+        bytes=bytes.left(2)+QByteArray::fromHex("ff01")+bytes.mid(2,18)+QByteArray::fromHex("fffeffff")+comment+bytes.mid(20);
+    }
     if(kind=="an unusual marker")bytes.insert(2,QByteArray::fromHex("ffdc00040000"));
     return bytes;
 }
@@ -443,6 +449,7 @@ private slots:
         QTest::newRow("121 megapixels, colours apart")<<QByteArray("colours apart")<<11000<<QString()<<blocks(11000);
         QTest::newRow("144 megapixels, colours apart")<<QByteArray("colours apart")<<12000<<size<<qint64(0);
         QTest::newRow("144 megapixels, markers without a length")<<QByteArray("markers without a length")<<12000<<QString()<<qint64(0);
+        QTest::newRow("144 megapixels, progressive, markers without a length")<<QByteArray("progressive, markers without a length")<<12000<<size<<qint64(0);
         QTest::newRow("121 megapixels, an unusual marker")<<QByteArray("an unusual marker")<<11000<<QString()<<qint64(11000)*11000*8;
         QTest::newRow("144 megapixels, an unusual marker")<<QByteArray("an unusual marker")<<12000<<size<<qint64(0);
         QTest::newRow("too long a side")<<QByteArray("plain")<<40000<<QString("Image exceeds 32768 pixels on one side.")<<qint64(0);
