@@ -2292,7 +2292,7 @@ void OperationJournalTests::aFilePutBackIsSettledOnceItIsSaved() {
     QCOMPARE(bytesOf(rig.file("a.jpg")), photo);
     QVERIFY(!QFile::exists(held));
 }
-// As after a move back in one step: nothing is at the other name, and the folder's error was never settled.
+// As after a move back in one step, which leaves nothing at the other name.
 void OperationJournalTests::aFileThatHasItsNameAgainIsSettledOnceItIsSaved() {
     Rig rig;
     const QByteArray photo = bytesOf(rig.file("a.jpg"));

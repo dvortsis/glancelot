@@ -2327,6 +2327,18 @@ private slots:
         QVERIFY(copy_safety::isInUnsavedFolder(folder + "/not/there/yet"));
         QVERIFY(!copy_safety::isInUnsavedFolder(rig.temp.path()));
     }
+    // It is the same folder after it was renamed. A new one at its old place counts as well.
+    void aFolderIsKnownByItsNumberAndItsPath() {
+        Rig rig;
+        const auto forget = qScopeGuard([] { copy_safety::forgetUnsavedFoldersForTesting(); });
+        const QString first = rig.file("first"), renamed = rig.file("renamed");
+        QVERIFY(QDir().mkpath(first));
+        copy_safety::askAboutFolder(first, [](bool) { return true; });
+        QVERIFY(QDir().rename(first, renamed) && QDir().mkpath(first));
+        QVERIFY(copy_safety::isInUnsavedFolder(renamed + "/below"));
+        QVERIFY(copy_safety::isInUnsavedFolder(first + "/below"));
+        QVERIFY(!copy_safety::isInUnsavedFolder(rig.media()));
+    }
     // What is remembered has a limit. Beyond it, every folder counts.
     void thereIsALimitForTheFolders() {
         Rig rig;
