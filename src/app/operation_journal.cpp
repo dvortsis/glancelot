@@ -552,8 +552,9 @@ Status OperationJournal::discard(OperationId operation, DiscardConsent consent, 
     };
     // No consent helps: nobody can know what is there, and the drive may come back.
     const auto away = [&](const HeldName& name) {
-        if (found) found->push_back(damagedFinding(id, name, true));
-        return Status{Code::Unwritable, QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(name.path)};
+        const BackupFinding finding = damagedFinding(id, name, true);
+        if (found) found->push_back(finding);
+        return Status{Code::Unwritable, finding.otherDrive ? finding.message : QStringLiteral("the folder can't be read right now: ") + QDir::toNativeSeparators(name.path)};
     };
     // Whatever stays unclear refuses: once the record is gone, nothing names the file any more.
     const HeldNames held = heldNames(core, id, scan, cancel);
