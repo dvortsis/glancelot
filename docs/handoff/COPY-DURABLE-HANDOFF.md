@@ -178,7 +178,9 @@ Overwrite isn't offered in 1.0. Before it is, `replaceFileAtomically` has to ret
 
 **3. Exact base.** `b5ad5d48`, the tip of PR 106.
 
-**4. Tests.** On the Linux test machine (Ubuntu 24.04, GCC, Release, off screen), round 2 at `f27cf334`:
+**4. Tests.** Round 5 changes the notice and the Tab order of the Both view, so these programs belong to a run of it as well: `failed_open_ui`, `stack_confirm_ui`, `b1_followup_opened_ui` and `folder_grid`.
+
+On the Linux test machine (Ubuntu 24.04, GCC, Release, off screen), round 2 at `f27cf334`:
 
 ```text
 file_operation_service, mutation, copy_move, copy_safety, operation_journal (17.9 s), translation_coverage_ui,
