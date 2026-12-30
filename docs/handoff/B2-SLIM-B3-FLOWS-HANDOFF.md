@@ -5,13 +5,13 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 | | |
 | --- | --- |
 | Branch | `claude/b2-slim-b3-flows`, stacked on `claude/b2-slim-b3` (PR 125) |
-| Exact base | `34854b09`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
-| To see only this part | `git diff 34854b09 HEAD`, which also shows batch 16 until PR 125 has it |
+| Exact base | `daffa9a8`, the tip of PR 125, merged in. `lead/integrate-16` (`8cde690c`) is merged in as well, because that has DIALOG-FRAME |
+| To see only this part | `git diff daffa9a8 HEAD`, which also shows batch 16 until PR 125 has it |
 | State | See "Where this stands" |
 
 ## Where this stands on December 29, 2026
 
-- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** the last round of PR 126. Its two new texts in `ui/TransferFlow.qml` met this branch's changes, and the conflict was solved by hand.
+- **Built and tested on Linux** at the top of the stack as it was at `211414ac`: every program passed. **After that, and not built here yet:** rounds 3 and 4 of PR 126. Both changed `ui/TransferFlow.qml`, and round 4 also `ui/RenameFlow.qml`; the conflicts were solved by hand (see below), so a reviewer should look at both files.
 - **Never built or run on Windows. Never reviewed.**
 - **Open runs:** none is waiting.
 - **Both test machines are off,** so nothing has run since December 26. The changes under "Fail-before evidence" are ready as one patch for this head.
@@ -30,7 +30,9 @@ Second half of part 3 of B2-SLIM-B, first step: the rename, new-folder, paste an
 - `src/app/mutation_journal.hpp`: `unrecordedText`, the notice with its reason, translated in the context "Journal" like the notice itself. `renameFinished` also gives `stranded`.
 - `renamePath` and `createFolder` have no caller in QML any more. Tests still use them.
 
-Two conflicts came up when PR 126 was merged forward, both in `onBatchFinished` in `ui/TransferFlow.qml`. The first time both sides had added lines, and both are kept. The second time PR 126 had changed the text of its notice; the new text is used.
+Conflicts came up when PR 126 was merged forward. Two were in `onBatchFinished` in `ui/TransferFlow.qml`. The first time both sides had added lines, and both are kept. The second time PR 126 had changed the text of its notice; the new text is used.
+
+In round 4, PR 126 got a smaller form of this branch's New folder dialog. **This branch's `ui/RenameFlow.qml` is kept as it was.** The line about unconfirmed copies is below the outcome in the list of results here, and in the dialog's message, so a screen reader hears it; `whatCannotBeConfirmedIsSaidInTheResults` allows for that place.
 
 ## Tests
 
@@ -106,7 +108,7 @@ An unrecorded move to another drive keeps its original until the copy is verifie
 
 ## Grant check
 
-`git diff --name-only 34854b09 HEAD`, without the files of batch 16:
+`git diff --name-only daffa9a8 HEAD`, without the files of batch 16:
 
 ```
 cmake/OperationJournalTests.cmake
