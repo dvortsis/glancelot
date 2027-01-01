@@ -10,6 +10,7 @@
 #include <QMetaMethod>
 #include <QPointer>
 #include <QTranslator>
+#include <algorithm>
 #include <memory>
 
 using namespace glancelot;
@@ -312,11 +313,14 @@ private slots:
         record["type"] = QString("record");
         record["state"] = QString("away");
         record["canPutBack"] = record["canTrash"] = false;
+        // By the items on the screen: a button that a Repeater makes isn't found by its name from the window.
+        const auto offered = [this] { const auto found = namedAll(h->window, "restart-hide"); return std::any_of(found.begin(), found.end(), [](const QQuickItem* each) { return each->isVisible(); }); };
         openWith({record});
-        QTRY_VERIFY_WITH_TIMEOUT(shown("restart-hide"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(offered(), kWait);
         record["seen"] = true;
         fake->set({record});
-        QTRY_VERIFY_WITH_TIMEOUT(!shown("restart-hide"), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(!offered(), kWait);
+        QTRY_VERIFY_WITH_TIMEOUT(current() && current()->isVisible() && current()->property("open").toBool(), kWait);      // and its row is still there, and open
     }
     // The window compares the lists itself, so the time goes into the log. There is no tight limit, because the computer may be busy.
     void aVeryLongListIsReadAgain() {
