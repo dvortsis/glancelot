@@ -7,7 +7,7 @@
 | Branch | `claude/c1b`, PR 131, stacked on `claude/b2-slim-b3-report` (PR 129) |
 | Exact base | cut from `2733158b9efe78bacb6b28c00f6648113adc7086`; merged forward up to `4ff9bfcaa011f74029214e4eb4bd19389aee3837`. Then `main` at `5bcb9bdf24006163d515142348987325131010f2` was merged (`994deab6`), which the base doesn't have yet |
 | To see only this part | `git diff 4ff9bfca d4bb6c58`, `git show --cc 994deab6` for the merge, and `git diff 994deab6 HEAD` |
-| State | approved by reading at `d4bb6c58`. Not reviewed yet: the section "The merge of `main`". The runs at `8beb0656` are queued |
+| State | approved by reading at `d4bb6c58`. Not reviewed yet: the section "The merge of `main`". Green on Linux at `8beb0656`. Not built on Windows yet. Open before it lands: the merge of the newer base and the section "Next: after an error of the drive" |
 
 ## What changed
 
@@ -84,9 +84,244 @@ Looked at and left as it is: the worker's listing and its checks, `heldOpen()` a
 
 `tests/sidecar_write_tests.cpp` (`sidecar_write`): a real journal and the real decoder, in a `QTemporaryDir`. The program starts itself as a viewer that is killed, and as a decoder that misbehaves. It has counting stand-ins for `xmp::read` and `xmp::rewrite` and doesn't link the engine; `cleanup()` checks after every test that the count is 0.
 
-(The table of changes that must fail follows with the runs at `a942bc58`.)
+### Changes that must fail
 
-(The runs follow here.)
+Each run has the code of `8beb0656` with the changes below and must fail in the rows named. No row is named for two changes of one run. Other rows that fail because several changes of a run reach them prove nothing and aren't listed. Runs e and f only make sense on Windows and **haven't run yet**.
+
+| Run | Change | Rows that fail |
+| --- | --- | --- |
+| a | `sealed_` is only looked at, not used up | `aRecordRefusesWhatIsNotSealed` |
+| a | a write without a change goes on | `nothingToChangeNeedsNoRecord` |
+| a | undo `RestorePreimage` for a new file | `aNewSidecar` |
+| a | no check for the kind and the link | `whatIsNoOrdinaryFileStays`, `aLinkedSidecarIsNotFollowed` |
+| a | a refused batch doesn't stop the next one | `aJournalThatStopsPartwayStopsTheWrites` |
+| a | `finish` although an outcome was lost | `aLostOutcomeIsFoundAtTheNextStart` |
+| a | the error of the drive is ignored after the replace | `aDriveThatCantSaveIsNotDone` |
+| a | 100 failures of the worker instead of 3 | `aBrokenWorkerIsNotAskedForEveryPhoto` |
+| a | stars don't end a rejection when edits are joined | `previewAndJoinedEditsMatchTheEngine` |
+| a | a photo that is damaged twice counts as unreadable | `aDamagedPhotoCanBeRejected` |
+| a | no `invalidate` after a write | `aWriteMakesTheRowReadAgain` |
+| a | nothing is joined in the queue | `quickKeysBecomeOneWrite`, `pendingWritesAreAnnounced` |
+| a | no check of the edit and the number of photos | `senselessEditsAreNotQueued` |
+| a | sidecar writes count with the others in the history | `ratingsLeaveTheRestOfTheHistory` |
+| a | no check for a regular file in the worker | `noSidecarForWhatIsNoPhoto` |
+| a | a failed photo gets marks too | `aPhotoWithOneBadSidecar` |
+| a | a busy held file isn't waited for | `aFileThatIsOpenForAMomentIsWaitedFor` |
+| a | `Written` instead of `WrittenOverEdit` | `aSaveInTheLastMomentIsKept` (small; too large to read) |
+| a | the temporary copy stays after a failure | `aFailedReplaceLeavesTheSidecar`, `aJournalThatCantSealWritesNothing`, `aDriveThatCantSaveTheNewContentLeavesTheSidecar`, `aChangedSidecarIsNotOverwritten` (another size; same size; same size and time; removed; appeared; appeared at the last moment) |
+| a | the request's number isn't compared | `aBadWorkerLeavesTheSidecar` (another request) |
+| a | the stars the photo shows aren't passed on | `aRejectionKeepsTheStarsInsideThePhoto`, `aRejectionNeedsToKnowTheStars`, `aRejectionKeepsWhatThePhotoShows` (only the shared one has stars; only the photo has stars), `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor` |
+| a | the overlay's number without the range check | `aRatingOutOfRangeCountsAsNone` (-2; 6; 100; -128) |
+| a | the stamp isn't compared | `whatWasReadBeforeAnInvalidationIsNotStored`, `aSidecarWrittenWhileTheGridReads`, `aPhotoThatIsWrittenAgainAndAgainStaysUnread` |
+| a | the write doesn't announce the sidecar to the readers | `singleReadsShareAListing`, `aReadThatAWriteOvertakes` (a sidecar; a new sidecar), `aPhotoThatIsWrittenAgainAndAgainIsUnknown` |
+| a | the decoder accepts every version | `theDecoderChecksItsRequests` (another version) |
+| a | an empty sidecar is edited like any other | `anEmptySidecarIsNotReplaced`, `aSaveThatEndsSoonIsWaitedFor`, `anEmptySidecarHoldsUpNobodyElse`, `aLaterWriteToTheSameSidecarWaits`, `anOlderWriteKeepsItsMoment` |
+| a | a sidecar that contradicts itself isn't looked at closely | `aSidecarThatContradictsItself` (rejected and picked; two labels; both) |
+| a | stars are never in doubt between two sidecars | `sidecarsThatDisagree` (stars and other stars; a rejection and stars; stars and a rejection), `aRejectionKeepsWhatThePhotoShows` (other stars; the own one says none) |
+| a | labels are never in doubt between two sidecars | `sidecarsThatDisagree` (two labels; two labels of their own), `aRejectionKeepsWhatThePhotoShows` (other labels) |
+| a | a folder name of at most 200 characters | `namesOfAllKinds` (a long path) |
+| a | an empty sidecar counts as known | `anEmptySidecarIsUnknown` |
+| a | what another pass has stored is stored again | `whatAnotherPassHasReadIsNotStoredAgain` |
+| a | no second attempt after a failed replace | `aReplaceThatFailsOnceIsTriedOnceMore` |
+| a | no limit for the photos | `photosInTheQueueHaveALimit` |
+| a | a failure of the worker counts as an unreadable file | `aRejectionThatTheWorkerFailsIsSaidToBeSo` |
+| b | the default `seal` answers Ok | `aRecordRefusesWhatIsNotSealed` |
+| b | a new sidecar isn't noticed by a shared listing | `aNewSidecarIsSeenAtOnce` |
+| b | no check for write protection | `whatIsNoOrdinaryFileStays` |
+| b | a photo without a sidecar isn't known | `whatSidecarsSay` |
+| b | the two limits of the history in the other order | `ratingsLeaveTheRestOfTheHistory` |
+| b | the undo way isn't recorded | `aWriteIsRecordedWithTheEarlierContent`, `aNewSidecar` |
+| b | the copy isn't synced | `aDriveThatCantSaveTheNewContentLeavesTheSidecar` |
+| b | the viewer parses a sidecar itself | `manyPhotosAreOneOperation` |
+| b | an overtaken answer isn't replaced | `aSidecarWrittenWhileTheGridReads` |
+| b | closing doesn't wait | `closingWritesWhatIsQueued`, `quickKeysBecomeOneWrite`, `anotherPhotoInBetweenKeepsTheOrder`, `photosInTheQueueHaveALimit` |
+| b | the status of `intents` is ignored | `withoutAJournalNothingIsWritten` (full before the intent), `aJournalThatStopsPartwayStopsTheWrites` |
+| b | every name in the folder is accepted | `aBadWorkerLeavesTheSidecar` (another file; a photo; another folder) |
+| b | only the first sidecar is written | `whichSidecar` (both), `theOwnSidecarGivesTheMarks`, `aPhotoWithOneBadSidecar`, `sidecarsThatDisagree` (stars and other stars; a rejection and stars; stars and a rejection; a rejection of four stars, and four stars; a rejection and a pick; a pick and no pick; two labels; two labels of their own; a rejection and a label; stars and a pick), `aRejectionKeepsWhatThePhotoShows` (only the shared one has stars; only the own one has stars; only the photo has stars; other stars; the own one says none; other labels), `aRejectionNeedsToKnowTheOtherSidecar`, `aRejectionWaitsForTheOtherSidecar` |
+| b | the held file isn't compared | `aFileThatIsStillOpenIsNobodysEdit` |
+| b | unknown stars count as none | `aRejectionNeedsToKnowTheStars` |
+| b | only a photo's own sidecar name counts when a later write is held back | `aLaterWriteToTheSameSidecarWaits` |
+| b | only the sidecars that are still to be written hold a later write back | `aWriteThatIsPartlyDoneComesFirst` (other stars; a rejection that is taken back), `aWriteThatIsPartlyDoneCanEndEarly` (it gives up) |
+| b | a sidecar that is left when the app closes is still looked at | `aWriteThatIsPartlyDoneCanEndEarly` (the app closes) |
+| b | a rejection in the second sidecar counts as 0 stars | `aRejectionInOnlyOneSidecar` (the shared one, without stars) |
+| b | a refused trial edit counts as proof | `aDoubtIsNotAboutTheOtherMark` |
+| b | the reason of the second attempt is given | `aFailureGivesItsFirstReason` |
+| b | the rating counts as in doubt every time | `aSidecarThatContradictsItself` (two labels) |
+| b | nine rounds instead of five | `aPhotoThatIsWrittenAgainAndAgainStaysUnread` |
+| c | closing doesn't stop the write that runs | `closingInTheMiddleKeepsWhatIsDone` |
+| c | `writesPending` isn't announced at the start | `pendingWritesAreAnnounced` |
+| c | the first write in the queue is joined, not the last | `anotherPhotoInBetweenKeepsTheOrder` |
+| c | the sidecars in the order of the list, not of the photo | `theOwnSidecarGivesTheMarks` |
+| c | an edit without content is accepted | `aBadWorkerLeavesTheSidecar` (nothing new) |
+| c | `hasStars` is always true | `aLabelLeavesTheStarsInsideThePhoto`, `sidecarsThatDisagree` (a pick and no pick; two labels; two labels of their own) |
+| c | `rating()` ignores the rejection | `whatSidecarsSay`, `aNewSidecarIsSeenAtOnce`, `aRejectionKeepsTheStarsInsideThePhoto`, `aDamagedPhotoCanBeRejected`, `aRejectionKeepsWhatThePhotoShows` (only the shared one has stars; only the own one has stars; only the photo has stars; other stars; the own one says none; other labels), `aSidecarThatContradictsItself` (two labels) |
+| c | the engine's refusal is ignored | `aSidecarThatCantBeEditedStays`, `aSidecarThatIsCutShortStays`, `manyPhotosAreOneOperation`, `aPhotoWithOneBadSidecar`, `aRejectionNeedsToKnowTheOtherSidecar` |
+| c | a held file that can't be read isn't said | `aFileThatCantBeComparedIsSaidToBeSo` |
+| c | the size of the held file isn't compared | `aSaveInTheLastMomentIsKept` (too large to read) |
+| c | no wait when it is the last write | `anOlderWriteKeepsItsMoment` |
+| c | the label counts as in doubt every time | `aSidecarThatContradictsItself` (rejected and picked) |
+| c | finished photos still count in the queue | `photosInTheQueueHaveALimit` |
+| c | an answer that stays overtaken counts as known | `aPhotoThatIsWrittenAgainAndAgainIsUnknown` |
+| e | the attempt goes on although the file changed | `aSidecarInUseIsWaitedFor` (it is saved) |
+| e | the checksum isn't compared | `aChangedSidecarIsNotOverwritten` (same size and time) |
+| e | the sidecar is looked up as for a rename or a deletion | `namesOfAllKinds` (a long path) |
+| f | a file in use isn't waited for | `aSidecarInUseIsWaitedFor` (it is only read) |
+| g | each photo gets its own target | `manyPhotosAreOneOperation`, `theOwnSidecarGivesTheMarks`, `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor` |
+| g | only the stars inside the photo are passed on | `aRejectionKeepsWhatThePhotoShows` (only the shared one has stars; only the own one has stars) |
+| g | an unknown other sidecar counts as one without stars | `aRejectionNeedsToKnowTheOtherSidecar` |
+| g | two rejections with different stars before are in doubt | `sidecarsThatDisagree` (both rejected, with other stars before; both rejected, one with stars before), `aRejectionKeepsWhatThePhotoShows` (other stars; the own one says none) |
+| g | flags are never in doubt between two sidecars | `sidecarsThatDisagree` (a rejection and stars; stars and a rejection; a rejection of four stars, and four stars; a rejection and a pick; a pick and no pick) |
+| g | a write that waits holds up the others | `anEmptySidecarHoldsUpNobodyElse` |
+| g | a flag in the first sidecar hides the stars of the second | `starsAndFlagCanBeInTwoSidecars` (the own one has the flag; picked here, the own one has a label) |
+| g | stars in the first sidecar hide the flag of the second | `starsAndFlagCanBeInTwoSidecars` (the shared one has the flag) |
+| g | stars in a sidecar that a rejection hides aren't passed on | `aRejectionInOnlyOneSidecar` (the own one, and the shared one has stars) |
+| g | `path_writes` without a reason for `heldOpen` | `everyPlaceAsksOrHasAReason` |
+| h | the first photo of a sidecar decides, not the one it speaks for | `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor` |
+| i | the outcome is recorded before the replace (in the process that is killed) | `killed` (after the seal, existing sidecar; after the seal, new sidecar) |
+
+On Linux every row of the runs a, b, c, g, h and i failed, and no row failed that no change explains. Three expectations were wrong at first:
+
+- In run a, `aRejectionKeepsWhatThePhotoShows (only the own one has stars)` stayed green, because another change of that run removes the doubt that the row would show. Run g proves the row.
+- In run b, `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor` stayed green, because another change of that run writes only one sidecar. Its change is alone in run h now. `pendingWritesAreAnnounced` doesn't depend on waiting at the end; runs a and c prove it.
+- In run g, the rows of `killed` failed, but only because the record refused the replace once the outcome was there. Run i has the same change below that check.
+
+What the new and changed rows of the last rounds say when they fail:
+
+| New or changed row | Run | What it says |
+| --- | --- | --- |
+| `aSaveInTheLastMomentIsKept(small)` | a | `Compared values are not the same Actual (result.photos.at(0).code) : 0 Expected (SidecarCode::WrittenOverEdit): 2` |
+| `aSaveInTheLastMomentIsKept(too large to read)` | a | `Compared values are not the same Actual (result.photos.at(0).code) : 0 Expected (SidecarCode::WrittenOverEdit): 2` |
+| `aRejectionKeepsWhatThePhotoShows(only the shared one has stars)` | a | `Compared values are not the same Actual (result.photos.at(0).marks->starsBeforeReject): 0 Expected (shown) : 4` |
+| `aRejectionKeepsWhatThePhotoShows(only the photo has stars)` | a | `Compared values are not the same Actual (result.photos.at(0).marks->starsBeforeReject): 0 Expected (shown) : 3` |
+| `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor()` | a | `Compared values are not the same Actual (client.read(jpg).rating()) : std::optional(0) Expected (std::optional<std::int8_t>(2)): std::optional(2)` |
+| `aPhotoThatIsWrittenAgainAndAgainStaysUnread()` | a | `Compared values are not the same Actual (asked): 1 Expected (5) : 5` |
+| `aPhotoThatIsWrittenAgainAndAgainIsUnknown()` | a | `Compared values are not the same Actual (int(contentOf(log).count("read"))): 1 Expected (round) : 2` |
+| `anEmptySidecarHoldsUpNobodyElse()` | a | `Compared values are not the same Actual (client.results[0].id): 1 Expected (second) : 2` |
+| `aLaterWriteToTheSameSidecarWaits()` | a | `Compared values are not the same Actual (client.results[0].photos.at(0).code): 0 Expected (SidecarCode::Changed) : 4` |
+| `anOlderWriteKeepsItsMoment()` | a | `'!QTest::qWaitFor([&] { return client.results.size() > 1; }, 500)' returned FALSE. ()` |
+| `aSidecarThatContradictsItself(rejected and picked)` | a | `Compared values are not the same Actual (doubtsIn(before)): "" Expected (doubts) : "stars flag"` |
+| `aSidecarThatContradictsItself(two labels)` | a | `Compared values are not the same Actual (doubtsIn(before)): "" Expected (doubts) : "label"` |
+| `aSidecarThatContradictsItself(both)` | a | `Compared values are not the same Actual (doubtsIn(before)): "" Expected (doubts) : "stars flag label"` |
+| `sidecarsThatDisagree(stars and other stars)` | a | `Compared values are not the same Actual (doubtsIn(before)): "" Expected (doubts) : "stars"` |
+| `sidecarsThatDisagree(a rejection and stars)` | a | `Compared values are not the same Actual (doubtsIn(before)): "flag" Expected (doubts) : "stars flag"` |
+| `sidecarsThatDisagree(stars and a rejection)` | a | `Compared values are not the same Actual (doubtsIn(before)): "flag" Expected (doubts) : "stars flag"` |
+| `aRejectionKeepsWhatThePhotoShows(other stars)` | a | `Compared values are not the same Actual (doubtsIn(client.read(photo))): "" Expected (unmarked) : "stars"` |
+| `aRejectionKeepsWhatThePhotoShows(the own one says none)` | a | `Compared values are not the same Actual (doubtsIn(client.read(photo))): "" Expected (unmarked) : "stars"` |
+| `sidecarsThatDisagree(two labels)` | a | `Compared values are not the same Actual (doubtsIn(before)): "" Expected (doubts) : "label"` |
+| `sidecarsThatDisagree(two labels of their own)` | a | `Compared values are not the same Actual (doubtsIn(before)): "" Expected (doubts) : "label"` |
+| `aRejectionKeepsWhatThePhotoShows(other labels)` | a | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "" Expected (rejected) : "label"` |
+| `namesOfAllKinds(a long path)` | a | `Compared values are not the same Actual (client.write({photo}, stars(3)).written): 0 Expected (1) : 1` |
+| `whatAnotherPassHasReadIsNotStoredAgain()` | a | `Compared values are not the same Actual (cache.stamp()): 22 Expected (*stored) : 21` |
+| `aReplaceThatFailsOnceIsTriedOnceMore()` | a | `Compared values are not the same Actual (result.photos.at(0).code): 13 Expected (SidecarCode::Written) : 0` |
+| `photosInTheQueueHaveALimit()` | a | `Compared values are not the same Actual (service.write({c, d}, stars(1))): 2 Expected (0u) : 0` |
+| `aRejectionThatTheWorkerFailsIsSaidToBeSo()` | a | `Compared values are not the same Actual (result.photos.at(0).code) : 9 Expected (SidecarCode::WorkerFailed): 12` |
+| `photosInTheQueueHaveALimit()` | b | `'QFile::exists(rig.file("c.xmp")) && !QFile::exists(rig.file("d.xmp"))' returned FALSE. ()` |
+| `sidecarsThatDisagree(stars and other stars)` | b | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "" Expected (doubtsIn(after)) : "stars"` |
+| `sidecarsThatDisagree(a rejection and stars)` | b | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "" Expected (doubtsIn(after)) : "stars flag"` |
+| `sidecarsThatDisagree(stars and a rejection)` | b | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "" Expected (doubtsIn(after)) : "stars flag"` |
+| `sidecarsThatDisagree(a rejection of four stars, and four stars)` | b | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "" Expected (doubtsIn(after)) : "flag"` |
+| `sidecarsThatDisagree(a rejection and a pick)` | b | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "" Expected (doubtsIn(after)) : "flag"` |
+| `sidecarsThatDisagree(a pick and no pick)` | b | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "" Expected (doubtsIn(after)) : "flag"` |
+| `sidecarsThatDisagree(two labels)` | b | `Compared values are not the same Actual (doubtsIn(after)) : "label" Expected (doubts == "label" ? QString() : doubts): ""` |
+| `sidecarsThatDisagree(two labels of their own)` | b | `Compared values are not the same Actual (doubtsIn(after)) : "label" Expected (doubts == "label" ? QString() : doubts): ""` |
+| `sidecarsThatDisagree(a rejection and a label)` | b | `Compared values are not the same Actual (doubtsIn(after)) : "label" Expected (doubts == "label" ? QString() : doubts): ""` |
+| `sidecarsThatDisagree(stars and a pick)` | b | `'*result.photos.at(0).marks == after.marks' returned FALSE. ()` |
+| `aRejectionKeepsWhatThePhotoShows(only the shared one has stars)` | b | `Compared values are not the same Actual (result.photos.at(0).sidecars.size()): 1 Expected (2) : 2` |
+| `aRejectionKeepsWhatThePhotoShows(only the own one has stars)` | b | `Compared values are not the same Actual (result.photos.at(0).sidecars.size()): 1 Expected (2) : 2` |
+| `aRejectionKeepsWhatThePhotoShows(only the photo has stars)` | b | `Compared values are not the same Actual (result.photos.at(0).sidecars.size()): 1 Expected (2) : 2` |
+| `aRejectionKeepsWhatThePhotoShows(other stars)` | b | `Compared values are not the same Actual (result.photos.at(0).sidecars.size()): 1 Expected (2) : 2` |
+| `aRejectionKeepsWhatThePhotoShows(the own one says none)` | b | `Compared values are not the same Actual (result.photos.at(0).sidecars.size()): 1 Expected (2) : 2` |
+| `aRejectionKeepsWhatThePhotoShows(other labels)` | b | `Compared values are not the same Actual (result.photos.at(0).sidecars.size()): 1 Expected (2) : 2` |
+| `aRejectionNeedsToKnowTheOtherSidecar()` | b | `Compared values are not the same Actual (result.photos.at(0).code): 0 Expected (SidecarCode::Refused) : 10` |
+| `aRejectionWaitsForTheOtherSidecar()` | b | `Compared values are not the same Actual (client.results[1].photos.at(0).marks->starsBeforeReject): 0 Expected (4) : 4` |
+| `aLaterWriteToTheSameSidecarWaits()` | b | `Compared values are not the same Actual (client.results[0].id): 2 Expected (first) : 1` |
+| `aWriteThatIsPartlyDoneComesFirst(other stars)` | b | `'!QTest::qWaitFor([&] { return client.results.size() > 1; }, 500)' returned FALSE. ()` |
+| `aWriteThatIsPartlyDoneComesFirst(a rejection that is taken back)` | b | `'!QTest::qWaitFor([&] { return client.results.size() > 1; }, 500)' returned FALSE. ()` |
+| `aWriteThatIsPartlyDoneCanEndEarly(it gives up)` | b | `'at(first) < at(second) && at(second) != client.results.end()' returned FALSE. ()` |
+| `aWriteThatIsPartlyDoneCanEndEarly(the app closes)` | b | `'at(first) < at(second) && at(second) != client.results.end()' returned FALSE. ()` |
+| `aRejectionInOnlyOneSidecar(the shared one, without stars)` | b | `Compared values are not the same Actual (ratingInTheGrid(*file)): 0 Expected (before) : 3` |
+| `aDoubtIsNotAboutTheOtherMark()` | b | `Compared values are not the same Actual (doubtsIn(said)) : "stars flag label" Expected (QStringLiteral("stars flag")): "stars flag"` |
+| `aFailureGivesItsFirstReason()` | b | `Compared values are not the same Actual (result.photos.at(0).detail) : "the file could not be replaced safely" Expected (QStringLiteral("injected replace failure")): "injected replace failure"` |
+| `aSidecarThatContradictsItself(two labels)` | b | `Compared values are not the same Actual (doubtsIn(before)): "stars flag label" Expected (doubts) : "label"` |
+| `aPhotoThatIsWrittenAgainAndAgainStaysUnread()` | b | `Compared values are not the same Actual (asked): 9 Expected (5) : 5` |
+| `sidecarsThatDisagree(a pick and no pick)` | c | `Compared values are not the same Actual (result.photos.at(0).hasStars): 1 Expected (after.hasStars) : 0` |
+| `sidecarsThatDisagree(two labels)` | c | `Compared values are not the same Actual (result.photos.at(0).hasStars): 1 Expected (after.hasStars) : 0` |
+| `sidecarsThatDisagree(two labels of their own)` | c | `Compared values are not the same Actual (result.photos.at(0).hasStars): 1 Expected (after.hasStars) : 0` |
+| `aRejectionKeepsWhatThePhotoShows(only the shared one has stars)` | c | `Compared values are not the same Actual (client.read(photo).rating()) : std::optional(0) Expected (std::optional<std::int8_t>(-1)): std::optional(-1)` |
+| `aRejectionKeepsWhatThePhotoShows(only the own one has stars)` | c | `Compared values are not the same Actual (client.read(photo).rating()) : std::optional(0) Expected (std::optional<std::int8_t>(-1)): std::optional(-1)` |
+| `aRejectionKeepsWhatThePhotoShows(only the photo has stars)` | c | `Compared values are not the same Actual (client.read(photo).rating()) : std::optional(0) Expected (std::optional<std::int8_t>(-1)): std::optional(-1)` |
+| `aRejectionKeepsWhatThePhotoShows(other stars)` | c | `Compared values are not the same Actual (client.read(photo).rating()) : std::optional(0) Expected (std::optional<std::int8_t>(-1)): std::optional(-1)` |
+| `aRejectionKeepsWhatThePhotoShows(the own one says none)` | c | `Compared values are not the same Actual (client.read(photo).rating()) : std::optional(0) Expected (std::optional<std::int8_t>(-1)): std::optional(-1)` |
+| `aRejectionKeepsWhatThePhotoShows(other labels)` | c | `Compared values are not the same Actual (client.read(photo).rating()) : std::optional(0) Expected (std::optional<std::int8_t>(-1)): std::optional(-1)` |
+| `aSidecarThatContradictsItself(two labels)` | c | `Compared values are not the same Actual (before.rating()) : std::optional(0) Expected (std::optional<std::int8_t>(-1)): std::optional(-1)` |
+| `aRejectionNeedsToKnowTheOtherSidecar()` | c | `Compared values are not the same Actual (result.photos.at(0).code): 12 Expected (SidecarCode::Refused) : 10` |
+| `aFileThatCantBeComparedIsSaidToBeSo()` | c | `Compared values are not the same Actual (result.photos.at(0).code) : 0 Expected (SidecarCode::WrittenNotChecked): 15` |
+| `aSaveInTheLastMomentIsKept(too large to read)` | c | `Compared values are not the same Actual (result.photos.at(0).code) : 0 Expected (SidecarCode::WrittenOverEdit): 2` |
+| `anOlderWriteKeepsItsMoment()` | c | `'!QTest::qWaitFor([&] { return client.results.size() > 1; }, 500)' returned FALSE. ()` |
+| `aSidecarThatContradictsItself(rejected and picked)` | c | `Compared values are not the same Actual (doubtsIn(before)): "stars flag label" Expected (doubts) : "stars flag"` |
+| `photosInTheQueueHaveALimit()` | c | `'service.write({c}, stars(4)) != 0' returned FALSE. ()` |
+| `aPhotoThatIsWrittenAgainAndAgainIsUnknown()` | c | `'!said[0].known' returned FALSE. ()` |
+| `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor()` | g | `Compared values are not the same Actual (client.write({raw, jpg}, flag(xmp::Flag::Reject)).written): 1 Expected (2) : 2` |
+| `aRejectionKeepsWhatThePhotoShows(only the shared one has stars)` | g | `Compared values are not the same Actual (result.photos.at(0).marks->starsBeforeReject): 3 Expected (shown) : 4` |
+| `aRejectionKeepsWhatThePhotoShows(only the own one has stars)` | g | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "stars" Expected (rejected) : ""` |
+| `aRejectionNeedsToKnowTheOtherSidecar()` | g | `Compared values are not the same Actual (contentOf(rig.file("IMG.CR2.xmp"))): "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Glancelot\">\n <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n <rdf:Des` |
+| `sidecarsThatDisagree(both rejected, with other stars before)` | g | `Compared values are not the same Actual (doubtsIn(before)): "stars" Expected (doubts) : ""` |
+| `sidecarsThatDisagree(both rejected, one with stars before)` | g | `Compared values are not the same Actual (doubtsIn(before)): "stars" Expected (doubts) : ""` |
+| `aRejectionKeepsWhatThePhotoShows(other stars)` | g | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "stars" Expected (rejected) : ""` |
+| `aRejectionKeepsWhatThePhotoShows(the own one says none)` | g | `Compared values are not the same Actual (doubtsIn(result.photos.at(0))): "stars" Expected (rejected) : ""` |
+| `sidecarsThatDisagree(a rejection and stars)` | g | `Compared values are not the same Actual (doubtsIn(before)): "stars" Expected (doubts) : "stars flag"` |
+| `sidecarsThatDisagree(stars and a rejection)` | g | `Compared values are not the same Actual (doubtsIn(before)): "stars" Expected (doubts) : "stars flag"` |
+| `sidecarsThatDisagree(a rejection of four stars, and four stars)` | g | `Compared values are not the same Actual (doubtsIn(before)): "" Expected (doubts) : "flag"` |
+| `sidecarsThatDisagree(a rejection and a pick)` | g | `Compared values are not the same Actual (doubtsIn(before)): "" Expected (doubts) : "flag"` |
+| `sidecarsThatDisagree(a pick and no pick)` | g | `Compared values are not the same Actual (doubtsIn(before)): "" Expected (doubts) : "flag"` |
+| `anEmptySidecarHoldsUpNobodyElse()` | g | `Compared values are not the same Actual (client.results[0].id): 1 Expected (second) : 2` |
+| `starsAndFlagCanBeInTwoSidecars(the own one has the flag)` | g | `Compared values are not the same Actual (int(client.read(photo).rating().value_or(-9))): -9 Expected (4) : 4` |
+| `starsAndFlagCanBeInTwoSidecars(picked here, the own one has a label)` | g | `'result.photos.at(0).hasStars && result.photos.at(0).hasFlag' returned FALSE. ()` |
+| `starsAndFlagCanBeInTwoSidecars(the shared one has the flag)` | g | `'picked.hasStars && picked.hasFlag' returned FALSE. ()` |
+| `aRejectionInOnlyOneSidecar(the own one, and the shared one has stars)` | g | `'client.read(photo).flagInDoubt' returned FALSE. ()` |
+| `everyPlaceAsksOrHasAReason()` | g | `'problems.isEmpty()' returned FALSE. ()` |
+| `aSharedSidecarGetsTheStarsOfThePhotoItSpeaksFor()` | h | `Compared values are not the same Actual (client.read(jpg).rating()) : std::optional(4) Expected (std::optional<std::int8_t>(2)): std::optional(2)` |
+
+### Runs
+
+Linux, in the project's container, at `8beb065674cc2f6f33672eaecc913cc75a4f02c1`. The commits after it change only documents.
+
+```
+ 1/11 Test  #38: operation_journal ................   Passed   28.22 sec
+ 2/11 Test  #95: sidecar_write ....................   Passed   39.61 sec
+ 3/11 Test  #39: operation_journal_service ........   Passed   50.58 sec
+ 4/11 Test  #94: xmp_engine .......................   Passed   24.48 sec
+ 5/11 Test  #41: operation_journal_ui .............   Passed   18.63 sec
+ 6/11 Test #102: meta_roles_ui ....................   Passed    7.74 sec
+ 7/11 Test  #81: long_paths .......................   Passed    0.02 sec
+ 8/11 Test  #82: long_paths_journal ...............   Passed    0.01 sec
+ 9/11 Test  #83: path_writes ......................   Passed    0.08 sec
+10/11 Test  #42: restart_report_ui ................   Passed    5.06 sec
+11/11 Test  #40: restart_report ...................   Passed   17.17 sec
+100% tests passed, 0 tests failed out of 11
+1/2 Test  #23: fs_watch .........................   Passed   76.11 sec
+2/2 Test #101: meta_roles .......................   Passed   16.31 sec
+100% tests passed, 0 tests failed out of 2
+```
+
+`long_paths` and `long_paths_journal` have cases for Windows only, so they say nothing here.
+
+```
+run a: Totals: 68 passed, 84 failed, 0 skipped, 0 blacklisted, 204275ms
+run b: Totals: 94 passed, 58 failed, 0 skipped, 0 blacklisted, 23354ms
+run c: Totals: 110 passed, 42 failed, 0 skipped, 0 blacklisted, 203109ms
+run g: Totals: 119 passed, 33 failed, 0 skipped, 0 blacklisted, 128796ms (sidecar_write)
+run g: Totals: 28 passed, 1 failed, 0 skipped, 0 blacklisted, 72ms (path_writes)
+run h: Totals: 151 passed, 1 failed, 0 skipped, 0 blacklisted, 35023ms
+run i: Totals: 148 passed, 4 failed, 0 skipped, 0 blacklisted, 33759ms
+```
+
+Five tests skip themselves for an account that may read or write every file, or that can't make a link: `whatIsNoOrdinaryFileStays`, `aLinkedSidecarIsNotFollowed`, `aFileThatCantBeComparedIsSaidToBeSo`, `aFileThatIsOpenForAMomentIsWaitedFor` and `aRejectionNeedsToKnowTheStars`. None was skipped in these runs.
+
+Earlier runs that were red or didn't end, with cause and lesson:
+
+- The first one (`0a3b7904`): `ratingsLeaveTheRestOfTheHistory` expected a wrong number (fixed in `b547be66`), and `aRatingOutOfRangeCountsAsNone` compared a file's time with another clock (`fa897afe`). Lesson: give a test's files a fixed time.
+- `e6115160` didn't link: the service used a function that only the journal's sources have (`ffef7170`). Lesson: what the service uses from `mutation_journal.hpp` is inline there.
 
 ### A test that had to change
 
@@ -117,6 +352,19 @@ Looked at and left as it is: the worker's listing and its checks, `heldOpen()` a
 20. **Later writes overtake one that waits for another program's save,** unless one of their photos could share a sidecar with one of its photos. All of its photos count, also those that are written by then, because its result says what they have. They are compared by the sidecar's name without its folder, as in decision 15. So two photos of the same name in two folders wait for each other, which costs two seconds at most.
 21. **100,000 photos** may wait or run in all writes together, and as many in reads. A single request is always taken when nothing else is there.
 
+## Next: after an error of the drive
+
+The plan for the lead's decision of December 31, 2026; nothing of it is built yet. The newer base also gives a text after a replace when the drive reported an error for that folder earlier in this run of the program, or when nobody could ask the drive. From the first error on, nothing in that folder counts as confirmed until the program starts again.
+
+1. **Saved, with a note.** `Unconfirmed` becomes a code that `landed()`: the photo has its marks and counts as written. The journal still records the item as `Failed`, as its contract says, so the history offers no undo for it. A new sidecar gives no text after an earlier error, so the service asks `isInUnsavedFolder()` itself. That costs nothing as long as there was no error.
+2. **Once per folder and session.** `WriteResult` gets the list of folders that the person hasn't been told about yet. The service keeps the set, so C2 only shows what is in the list.
+3. **At most one kept copy for each sidecar.** When a write isn't confirmed, what the replace moved aside stays only if the sidecar has no kept copy yet, and if it isn't itself content that this service wrote without a confirmation. Otherwise it is removed with the existing `removeBackup()`, which compares it with the sealed copy first. So a sidecar that was made after the error leaves no copy, because nothing of it was ever confirmed. A version that another program saved at the last moment doesn't match and stays as before (`WrittenOverEdit`).
+4. **The copy goes after a confirmed write.** A new call of the journal, `releaseBackup(operation, index, content)`, does it like `trashBackup()`: it takes the record, and removes the copy only if that is the recorded original and the sidecar has the new, confirmed content. Then the record holds nothing and goes with the history, or at once when none of its writes can be undone. If the record or the file is in use, the next confirmed write tries again.
+5. **After a restart** the service finds the copies in the journal: the operations of sidecar writes that hold a file, once per session at the first write, and again when a write isn't confirmed.
+6. **Speed.** All of this runs on the service's own thread. It asks the drive nothing more: the answers are those of the replace. Without an error the only addition is the one look at the journal's list per session. After one, each write hashes two small files, as every confirmed write does today.
+
+Tests, each shown to fail before: a drive that reports one error and then works, with 20 ratings of one photo (one copy, with the state before the first) and one rating each of 20 photos (one copy each); the note comes once; a restart and another rating (no copy, no record that holds one); a restart and another error (still one copy); a new sidecar (no copy); another program's version stays; and the number of questions to the drive is the same as without the change.
+
 ## Known limit
 
 A RAW and a JPEG whose stars differ, where the RAW has its own sidecar and both have the shared one, which has no stars: rejected together and unmarked again, each shows its own stars as before, but the shared sidecar now has the JPEG's, so the RAW's stars are `starsInDoubt`. A rejection has to write down the stars, and one file can't say two numbers. The same format change as in decision 18 could end it.
@@ -137,7 +385,11 @@ A RAW and a JPEG whose stars differ, where the RAW has its own sidecar and both 
 
 Answered on December 25, 2026: `app/main.cpp` may connect `SidecarService::finished` to `RestartReport::refresh` (done), C2 installs the rating overlay, and sidecar writes get a limit of their own in the journal (decision 14). On December 30, 2026: the catalog is part of this packet, a photo's own metadata is never a conflict, and photos at very long paths are to be supported.
 
-Open: decision 18 and the known limit need a change of the sidecar format, in CLOUD-FILES.
+Open:
+
+1. Decision 18 and the known limit need a change of the sidecar format, in CLOUD-FILES.
+2. `releaseBackup()` needs a grant for `include/glancelot/operation_journal.hpp`, `src/app/operation_journal_reconcile.cpp`, a paragraph in the contract and a test in `tests/operation_journal_tests.cpp`.
+3. A photo that isn't rated again keeps its copy, and the window for kept files lists it. Asking the drive again at the next start would prove little, because a system can forget an error once it has reported it. Only new content is a proof. Proposed: leave it like that.
 
 ## Unverified
 
